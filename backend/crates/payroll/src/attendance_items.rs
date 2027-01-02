@@ -32,7 +32,7 @@
 use access::Caller;
 use audit::{Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
-use kernel::AppError;
+use kernel::{AppError, Money};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tenancy::settings::{SheetAttendanceSource, SheetPolicy, sheet_policy};
@@ -40,12 +40,13 @@ use uuid::Uuid;
 
 use crate::calc::{EARLY_LEAVE, SHORT_HOURS};
 use crate::company_names::lock_open_runs;
-use crate::components::hold_allowance_codes;
+use crate::components::{MAX_AMOUNT, hold_allowance_codes};
 use crate::entry_names::label;
 use crate::entry_ways::{EntryPaymentWay, ItemWays};
-use crate::formula::{Formula, Limits, Part, Problem, Sentence, Variable, Vocabulary};
+use crate::formula::{Exact, Formula, Limits, Part, Problem, Sentence, Variable, Vocabulary};
 use crate::item_base::{
-    self, ABSENCE, BASE_ITEMS, MISSING_PUNCH, OF_A_BASE, OVERTIME, PENALTY, RunFormula, kind_of,
+    self, ABSENCE, BASE_ITEMS, FixedPrice, FixedUnit, MISSING_PUNCH, OF_A_BASE, OVERTIME, PENALTY,
+    RunFormula, fixed_units, kind_of,
 };
 use crate::item_example::{AttendanceItemExample, AttendanceItemSample};
 use crate::item_settings::{
@@ -66,6 +67,52 @@ const OF_OVERTIME: [Variable; 6] = [
     Variable::Rate,
     Variable::Hours,
 ];
+
+/// An amount for each day or each time, whatever the wage is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct FixedDeduction {
+    pub amount: Money,
+    pub per: FixedUnit,
+    /// To stand behind the amount, e.g. "per day".
+    pub per_ar: String,
+    pub per_en: String,
+}
+
+/// What a fixed amount of an item can be for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct FixedUnitChoice {
+    pub per: FixedUnit,
+    pub name_ar: String,
+    pub name_en: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct FixedDeductionInput {
+    /// 1 to 100 000 000 000 halalas (else OUT_OF_RANGE).
+    pub amount: Money,
+    /// One of `offered_fixed_units`, else NOT_OFFERED.
+    pub per: FixedUnit,
+}
+
+impl FixedDeductionInput {
+    /// 400 `fixed.per` NOT_OFFERED, also for an item that has no fixed amount; `fixed.amount` OUT_OF_RANGE.
+    fn price(self, code: &str) -> Result<FixedPrice, AppError> {
+        if !fixed_units(code).contains(&self.per) {
+            return Err(invalid("fixed.per", NOT_OFFERED));
+        }
+        if !(1..=MAX_AMOUNT).contains(&self.amount.halalas()) {
+            return Err(invalid("fixed.amount", "OUT_OF_RANGE"));
+        }
+        Ok(FixedPrice {
+            amount: Exact::from_halalas(self.amount.halalas()),
+            per: self.per,
+        })
+    }
+}
 
 /// A deduction that attendance or leave works out, a disciplinary penalty or overtime, for the company or for one pay group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -107,7 +154,7 @@ pub struct AttendanceItem {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub setting_key: Option<String>,
     /// What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
-    /// the full wage, of a penalty the basic salary. Empty with `whole_formula`.
+    /// the full wage, of a penalty the basic salary. Empty with `whole_formula` and with `fixed`.
     pub base: Vec<Part>,
     /// Not stated here: a pay group follows the company, the company the built-in base.
     pub base_inherited: bool,
@@ -118,6 +165,14 @@ pub struct AttendanceItem {
     /// `may_write_formula` is false: switching the setting off changes nobody's pay. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub whole_formula: bool,
+    /// An amount per day or per occurrence in place of a base, in force here, maybe the company's. Something happens once a day at the
+    /// most. It is held to the same limit as a base: never more than the same days or minutes at the full wage. Null: there is a base
+    /// or a whole formula. Always sent, as the next one.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub fixed: Option<FixedDeduction>,
+    /// What a fixed amount can be for; the first one is where to start. Empty: this item has no fixed amount.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub offered_fixed_units: Vec<FixedUnitChoice>,
     /// Another `formula` can be sent: OVERTIME, while the setting `payroll.overtime_whole_formula` is on. False with
     /// `whole_formula` true: show the formula; a `base` with `formula` null can replace it, and null for both takes it
     /// back. Always sent.
@@ -173,6 +228,11 @@ pub struct AttendanceItemInput {
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Vec<Part>>))]
     #[serde(default, deserialize_with = "present")]
     pub formula: Option<Option<Vec<Part>>>,
+    /// A fixed amount in place of a base. NOT_ALLOWED together with `base` or `formula`. While one stands here this field is always said
+    /// (left out: REQUIRED), so none is removed unsaid. Null takes it back.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<FixedDeductionInput>))]
+    #[serde(default, deserialize_with = "present")]
+    pub fixed: Option<Option<FixedDeductionInput>>,
     /// Left out: as it is now. Null: not stated here any more. Another one than `offered_payment_ways` says is NOT_OFFERED. A change
     /// reaches a calculated run with its next calculation, never a run that was sent or locked, and no entry that exists.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<PaymentWay>))]
@@ -187,17 +247,20 @@ pub struct AttendanceItemInput {
     pub description: Option<String>,
 }
 
-/// A base, or a whole formula, to look at without saving it: one of the two.
+/// A base, a whole formula or a fixed amount, to look at without saving it: one of the three.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct AttendanceItemCheckInput {
-    /// REQUIRED without `formula`.
+    /// REQUIRED without `formula` and `fixed`.
     #[serde(default)]
     pub base: Option<Vec<Part>>,
     /// NOT_OFFERED where `may_write_formula` is false, NOT_ALLOWED together with `base`.
     #[serde(default)]
     pub formula: Option<Vec<Part>>,
+    /// As in the change of the setting. In the example all the hours of `sample` are on one day, so one occurrence.
+    #[serde(default)]
+    pub fixed: Option<FixedDeductionInput>,
     /// An employee to work the line out for. Left out: no example.
     #[serde(default)]
     pub sample: Option<AttendanceItemSample>,
@@ -224,14 +287,22 @@ pub struct AttendanceItemCheck {
 enum Written<'a> {
     Base(&'a [Part]),
     Formula(&'a [Part]),
+    Fixed(FixedPrice),
 }
 
 impl<'a> Written<'a> {
-    /// None: neither. Both: `formula` NOT_ALLOWED.
+    /// None: none of them. `base` and `formula`: `formula` NOT_ALLOWED; `fixed` with another: `fixed` NOT_ALLOWED.
     fn of(
         base: Option<&'a Vec<Part>>,
         formula: Option<&'a Vec<Part>>,
+        fixed: Option<FixedPrice>,
     ) -> Result<Option<Self>, AppError> {
+        if let Some(fixed) = fixed {
+            return match (base, formula) {
+                (None, None) => Ok(Some(Written::Fixed(fixed))),
+                _ => Err(invalid("fixed", "NOT_ALLOWED")),
+            };
+        }
         match (base, formula) {
             (Some(_), Some(_)) => Err(invalid("formula", "NOT_ALLOWED")),
             (Some(base), None) => Ok(Some(Written::Base(base))),
@@ -244,13 +315,14 @@ impl<'a> Written<'a> {
         match self {
             Written::Base(_) => "base",
             Written::Formula(_) => "formula",
+            Written::Fixed(_) => "fixed",
         }
     }
 
     const fn limits(self) -> Limits {
         match self {
             Written::Base(_) => Limits::BASE,
-            Written::Formula(_) => Limits::WHOLE,
+            Written::Formula(_) | Written::Fixed(_) => Limits::WHOLE,
         }
     }
 
@@ -258,6 +330,8 @@ impl<'a> Written<'a> {
         let (parts, variables) = match self {
             Written::Base(base) => (base, OF_A_BASE.to_vec()),
             Written::Formula(formula) => (formula, OF_OVERTIME.to_vec()),
+            // An amount and a unit that are offered: nothing is left to be wrong.
+            Written::Fixed(_) => return Vec::new(),
         };
         Formula::read(
             parts,
@@ -273,6 +347,7 @@ impl<'a> Written<'a> {
         match self {
             Written::Base(base) => item_base::whole(code, base),
             Written::Formula(formula) => Some(formula.to_vec()),
+            Written::Fixed(fixed) => Some(fixed.parts()),
         }
     }
 
@@ -282,6 +357,7 @@ impl<'a> Written<'a> {
         match self {
             Written::Base(base) => Written::Base(cut(base)),
             Written::Formula(formula) => Written::Formula(cut(formula)),
+            Written::Fixed(fixed) => Written::Fixed(fixed),
         }
     }
 }
@@ -299,11 +375,9 @@ async fn may_write_formula(tx: &mut TenantTx, code: &str) -> Result<bool, AppErr
     Ok(code == OVERTIME && tenancy::settings::overtime_whole_formula(tx).await?)
 }
 
-/// What is stated here is a whole formula, not the frame around a base.
-fn stands_whole(code: &str, own: &Stated) -> bool {
-    let parts = own.formula.as_deref();
-    let written = parts.and_then(|parts| item_base::written(code, parts));
-    matches!(written, Some(RunFormula::Whole(_)))
+/// What is stated here: a base, a whole formula or a fixed amount.
+fn stands(code: &str, own: &Stated) -> Option<RunFormula> {
+    item_base::written(code, own.formula.as_deref()?)
 }
 
 fn known(code: &str) -> Result<&'static str, AppError> {
@@ -352,6 +426,26 @@ async fn source_here(
 /// whole formula can be written.
 type Around<'a> = (&'a Names, SheetPolicy, SheetAttendanceSource, bool);
 
+fn choice(per: FixedUnit) -> FixedUnitChoice {
+    let (ar, en) = per.names();
+    FixedUnitChoice {
+        per,
+        name_ar: ar.to_owned(),
+        name_en: en.to_owned(),
+    }
+}
+
+fn shown_price(price: &FixedPrice) -> Result<FixedDeduction, AppError> {
+    let (ar, en) = price.per.names();
+    let amount = price.amount.to_halalas().ok_or_else(AppError::internal)?;
+    Ok(FixedDeduction {
+        amount: Money::from_halalas(amount),
+        per: price.per,
+        per_ar: ar.to_owned(),
+        per_en: en.to_owned(),
+    })
+}
+
 fn answer(
     code: &str,
     pay_group_id: Option<Uuid>,
@@ -373,9 +467,10 @@ fn answer(
         tracing::error!(item = %code, "the stored base of an attendance item does not read");
         AppError::internal()
     })?;
-    let (base, whole_formula) = match &written {
-        RunFormula::Base(base) => (base.parts().to_vec(), false),
-        RunFormula::Whole(_) => (Vec::new(), true),
+    let (base, whole_formula, fixed) = match &written {
+        RunFormula::Base(base) => (base.parts().to_vec(), false, None),
+        RunFormula::Whole(_) => (Vec::new(), true, None),
+        RunFormula::Fixed(fixed) => (Vec::new(), false, Some(shown_price(fixed)?)),
     };
     let of_company = match rule_in(&mut policy, code) {
         Some(rule) => *rule == taking(code),
@@ -404,6 +499,8 @@ fn answer(
             parts,
         },
         whole_formula,
+        fixed,
+        offered_fixed_units: fixed_units(code).iter().map(|per| choice(*per)).collect(),
         may_write_formula,
         payment_way: paid.way,
         payment_way_inherited: own.ways.is_none(),
@@ -452,7 +549,7 @@ pub async fn list(
 
 /// Needs `payroll.component.manage`. Every problem of a base or of a whole formula, the whole formula in words, and an example for
 /// the amounts of `sample` ([`crate::item_example`]); nothing is saved and nobody's pay is read. 404 unknown item. 400 `base`
-/// REQUIRED; `formula` NOT_ALLOWED or NOT_OFFERED; `sample.…` OUT_OF_RANGE, TOO_MANY, REPEATED or INVALID_VALUE (an allowance that
+/// REQUIRED; `formula` NOT_ALLOWED or NOT_OFFERED; `fixed` as in [`set`]; `sample.…` OUT_OF_RANGE, TOO_MANY, REPEATED or INVALID_VALUE (an allowance that
 /// is not in use, HOUSING too while it is switched off).
 pub async fn check(
     module: &Payroll,
@@ -466,7 +563,8 @@ pub async fn check(
         .await?;
     caller.require(&mut tx, COMPONENT_MANAGE).await?;
     let code = known(code)?;
-    let written = Written::of(input.base.as_ref(), input.formula.as_ref())?
+    let fixed = input.fixed.map(|fixed| fixed.price(code)).transpose()?;
+    let written = Written::of(input.base.as_ref(), input.formula.as_ref(), fixed)?
         .ok_or_else(|| invalid("base", "REQUIRED"))?;
     if matches!(written, Written::Formula(_)) && !may_write_formula(&mut tx, code).await? {
         return Err(invalid("formula", NOT_OFFERED));
@@ -505,7 +603,8 @@ pub async fn check(
 
 /// Needs `payroll.component.manage`. What the company (`pay_group_id` None) or one pay group states about the item from now on.
 /// 404 unknown item or pay group. 400 `enabled`, `payment_way` NOT_OFFERED; `default_payment_way` NOT_ALLOWED; `description` TOO_LONG,
-/// INVALID_VALUE or NOT_OFFERED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED;
+/// INVALID_VALUE or NOT_OFFERED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED; `fixed` NOT_ALLOWED or REQUIRED, `fixed.per` NOT_OFFERED,
+/// `fixed.amount` OUT_OF_RANGE;
 /// `base`, `formula` or either with `.<place of the part>` and a [`crate::formula::ProblemCode`]. 409 `expected_version`
 /// STALE_VERSION. Audited.
 pub async fn set(
@@ -554,10 +653,17 @@ pub async fn set(
     };
     let writes = may_write_formula(&mut tx, code).await?;
     let formula = input.formula.as_ref().and_then(Option::as_ref);
-    let written = Written::of(input.base.as_ref(), formula)?;
-    // A client that does not know of whole formulas would remove the one that stands without a word.
-    if input.formula.is_none() && stands_whole(code, own) {
-        return Err(invalid("formula", "REQUIRED"));
+    let fixed = input.fixed.flatten().map(|fixed| fixed.price(code));
+    let written = Written::of(input.base.as_ref(), formula, fixed.transpose()?)?;
+    // A client that does not know of whole formulas or fixed amounts would remove the one that stands without a word.
+    match stands(code, own) {
+        Some(RunFormula::Whole(_)) if input.formula.is_none() => {
+            return Err(invalid("formula", "REQUIRED"));
+        }
+        Some(RunFormula::Fixed(_)) if input.fixed.is_none() => {
+            return Err(invalid("fixed", "REQUIRED"));
+        }
+        _ => {}
     }
     // The one that stands may be sent again with a change of something else.
     if let Some(Written::Formula(formula)) = written
@@ -662,7 +768,7 @@ async fn record(
     let shown = |item: &AttendanceItem| {
         json!({
             "enabled": item.enabled, "enabled_inherited": item.enabled_inherited, "formula": item.formula,
-            "base_inherited": item.base_inherited, "whole_formula": item.whole_formula, "payment_way": item.payment_way,
+            "base_inherited": item.base_inherited, "whole_formula": item.whole_formula, "fixed": item.fixed, "payment_way": item.payment_way,
             "payment_way_inherited": item.payment_way_inherited, "default_payment_way": item.default_payment_way,
             "description": item.description,
         })

@@ -1678,3 +1678,19 @@ English stays as it is. Found by a search for «اعتماد» in `payroll`, `ta
 - SG-1 and SG-6: `GET /v1/payroll/pay-groups` also says `currency` (that of the company) and `new_group_month`, the month a group that is made now runs first. The first month does not depend on the legal entity: it is this month, by the same rule as `month` of the people of a group that never ran.
 - SG-2: `GET /v1/payroll/pay-groups/{id}/members` takes `from_pay_group_id`, ids of groups comma-separated as the other filters, with both values of `who`.
 - No migration. Test: `payroll/tests/pay_group_members_db.rs`.
+
+### A fixed amount for a deduction of attendance (claude-backend, 2027-01-02)
+Branch `task/T-0280-fixed-deduction-server`, on the three server gaps. No migration: 0182 is not used. The amount is stored as a formula (`50 × number of days`), so a run, a locked month, a correction and a later difference keep it like every formula.
+
+| Item | Per |
+|---|---|
+| ABSENCE | day (half a day takes half) |
+| LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH | occurrence, once a day at the most |
+| unpaid leave, sick days, penalties, overtime | no fixed amount |
+
+- The unit of an item is one entry in `item_base::fixed_units`; the answer lists what is offered, with the words to show. Changing what an item starts with is a change of that entry. A stored amount keeps its unit only while the unit stays offered, so an old one must stay in the list.
+- The limit of the law stays above it: never more than the same days or minutes at the full wage (`lowered_to` says so). A fixed amount for ten late minutes is therefore mostly lowered to the worth of ten minutes. More than that is a penalty and belongs to discipline.
+- With free late minutes in the month, every late day that is deducted counts, and the amount is held to the minutes beyond the free ones.
+- API: `fixed` and `offered_fixed_units` on an attendance item, `fixed` in the change and in the check. While a fixed amount stands, `fixed` must be said in every change (400 `fixed` REQUIRED), as with a whole formula.
+- **For claude-web:** the choice "fixed amount / formula" in the form of an attendance item, the amount with its unit in words, and both locale files for the variable key `OCCURRENCES`.
+- **Deploy:** api and worker of the release before cannot read such a formula, and their runs would fail. Offer it in the web only when they are gone.

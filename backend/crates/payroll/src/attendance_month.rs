@@ -33,7 +33,7 @@ use uuid::Uuid;
 use crate::attendance_difference::{self, DueDifferences, PaidDifference, WaitingDifference};
 use crate::calc::{
     AttendanceMinutes, DAY_X100, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, KeptPay, LateRule,
-    PayBefore, SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, WageStretch, day_minutes,
+    MinuteDays, PayBefore, SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, WageStretch, day_minutes,
 };
 use crate::item_base::{ItemBase, LATE, UNPAID_LEAVE};
 use crate::item_switches::Switches;
@@ -295,7 +295,8 @@ impl AttendanceRates {
             ..rates.clone()
         };
         let same_base = |one: &ItemBase, other: &ItemBase| {
-            (&one.monthly, &one.problem, &one.own) == (&other.monthly, &other.problem, &other.own)
+            (&one.monthly, &one.problem, &one.own, &one.fixed)
+                == (&other.monthly, &other.problem, &other.own, &other.fixed)
         };
         self.bases.len() == other.bases.len()
             && self.bases.iter().all(|(code, base)| {
@@ -441,16 +442,27 @@ pub(crate) fn within_the_day(
 ) -> (i64, AttendanceMinutes) {
     let day = day_minutes(weekly_hours, work_days_per_week);
     let mut sum = [0i64; 3];
+    let mut on_days = [0i64; 3];
     for minutes in days {
         let mut left = day;
-        for (total, wanted) in sum.iter_mut().zip(minutes) {
+        for ((total, days), wanted) in sum.iter_mut().zip(&mut on_days).zip(minutes) {
             let taken = (*wanted).clamp(0, left);
             *total += taken;
+            *days += i64::from(taken > 0);
             left -= taken;
         }
     }
     let [late, early_leave, short] = sum;
-    (late, AttendanceMinutes { early_leave, short })
+    let minutes = AttendanceMinutes {
+        early_leave,
+        short,
+        days: MinuteDays {
+            late: on_days[0],
+            early_leave: on_days[1],
+            short: on_days[2],
+        },
+    };
+    (late, minutes)
 }
 
 /// The minutes of `day` that `policy` deducts and nobody waived. None of a day that is taken whole
@@ -1790,7 +1802,9 @@ pub(crate) mod tests {
         assert_eq!((found.absent_days, found.excused_days), (1, 1));
         assert_eq!((found.late_minutes, found.excused_minutes), (40, 20));
         assert_eq!(found.overtime_minutes, 60);
-        assert_eq!(found.to_deduct(40, 5), (40, AttendanceMinutes::default()));
+        let (late, rest) = found.to_deduct(40, 5);
+        assert_eq!((late, rest.early_leave, rest.short), (40, 0, 0));
+        assert_eq!(rest.days.late, 1);
         assert_eq!(found.late_rule.allowance_minutes, 30);
         assert!(found.not_priced.is_empty());
     }
@@ -1802,6 +1816,11 @@ pub(crate) mod tests {
         let all = AttendanceMinutes {
             early_leave: 30,
             short: 60,
+            days: MinuteDays {
+                late: 0,
+                early_leave: 1,
+                short: 1,
+            },
         };
         for (rule, minutes, unpriced) in [
             (SheetDeductionRule::Unset, AttendanceMinutes::default(), 2),
@@ -1883,6 +1902,8 @@ pub(crate) mod tests {
         let (late, rest) = within_the_day(&[[300, 120, 200], [10, 0, 0]], 40, 5);
         assert_eq!(late, 310);
         assert_eq!((rest.early_leave, rest.short), (120, 60));
+        let days = rest.days;
+        assert_eq!((days.late, days.early_leave, days.short), (2, 1, 1));
     }
 
     #[test]

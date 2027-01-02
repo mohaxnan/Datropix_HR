@@ -1425,6 +1425,7 @@ mod tests {
             },
             problem: None,
             own: None,
+            fixed: None,
         };
         let rates = AttendanceRates {
             bases: BTreeMap::from([(ABSENCE.to_owned(), base)]),
@@ -1965,6 +1966,7 @@ mod tests {
                 lowered_to: None,
             },
             problem: None,
+            fixed: None,
             own: Some(OwnFormula {
                 parts,
                 items: BTreeMap::from([("PHONE".to_owned(), Exact::new(1, 3).unwrap())]),

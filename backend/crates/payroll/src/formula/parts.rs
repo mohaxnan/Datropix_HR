@@ -17,6 +17,8 @@ pub enum Variable {
     HoursInDay,
     Hours,
     Days,
+    /// How many times something happened, once a day at the most: beside a fixed amount each time.
+    Occurrences,
     Value,
     Multiplier,
     Rate,
@@ -41,7 +43,7 @@ pub enum Variable {
 }
 
 impl Variable {
-    pub const ALL: [Variable; 20] = [
+    pub const ALL: [Variable; 21] = [
         Variable::DaysInMonth,
         Variable::WorkingDays,
         Variable::VacationDays,
@@ -49,6 +51,7 @@ impl Variable {
         Variable::HoursInDay,
         Variable::Hours,
         Variable::Days,
+        Variable::Occurrences,
         Variable::Value,
         Variable::Multiplier,
         Variable::Rate,
@@ -73,6 +76,7 @@ impl Variable {
             Variable::HoursInDay => "HOURS_IN_DAY",
             Variable::Hours => "HOURS",
             Variable::Days => "DAYS",
+            Variable::Occurrences => "OCCURRENCES",
             Variable::Value => "VALUE",
             Variable::Multiplier => "MULTIPLIER",
             Variable::Rate => "RATE",
@@ -105,6 +109,7 @@ impl Variable {
             Variable::HoursInDay => ("ساعات اليوم", "Hours of a day"),
             Variable::Hours => ("عدد الساعات", "Number of hours"),
             Variable::Days => ("عدد الأيام", "Number of days"),
+            Variable::Occurrences => ("عدد المرات", "Number of times"),
             Variable::Value => ("القيمة", "Value"),
             Variable::Multiplier => ("المضاعف", "Multiplier"),
             Variable::Rate => ("معدل الساعة", "Rate of the hour"),

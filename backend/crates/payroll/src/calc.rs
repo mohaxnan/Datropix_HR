@@ -939,6 +939,15 @@ pub enum ByFormula {
 pub struct AttendanceMinutes {
     pub early_leave: i64,
     pub short: i64,
+    pub days: MinuteDays,
+}
+
+/// On how many days there were minutes to deduct: what a fixed amount per occurrence is counted with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MinuteDays {
+    pub late: i64,
+    pub early_leave: i64,
+    pub short: i64,
 }
 
 /// Sick days of one pay tier and the share of the daily wage they lose (Art. 117, T-0169).
@@ -1491,6 +1500,11 @@ impl EmployeeMonth {
             let minutes = AttendanceMinutes {
                 early_leave: part(days.minutes.early_leave, own.minutes.early_leave),
                 short: part(days.minutes.short, own.minutes.short),
+                days: MinuteDays {
+                    late: part(days.minutes.days.late, own.minutes.days.late),
+                    early_leave: part(days.minutes.days.early_leave, own.minutes.days.early_leave),
+                    short: part(days.minutes.days.short, own.minutes.days.short),
+                },
             };
             let mut sick_reduced = Vec::new();
             for sick in &days.sick_reduced {
@@ -1527,6 +1541,9 @@ impl EmployeeMonth {
             own.late_minutes -= late_minutes;
             own.minutes.early_leave -= minutes.early_leave;
             own.minutes.short -= minutes.short;
+            own.minutes.days.late -= minutes.days.late;
+            own.minutes.days.early_leave -= minutes.days.early_leave;
+            own.minutes.days.short -= minutes.days.short;
             let free = own.late_rule.allowance_minutes.max(0);
             own.late_rule.allowance_minutes = free - free.min(late_minutes);
             before.push(then);
@@ -1642,12 +1659,15 @@ impl EmployeeMonth {
     /// So far at the full wage, which is the most the law allows. Overtime has a floor in place of a limit.
     fn at_own_base(&self, line: PayLine) -> PayLine {
         match self.bases.get(&line.code) {
-            Some(base) if line.kind == LineKind::Deduction => at_its_base(
-                line,
-                base,
-                self.day_price().chosen(),
-                self.hours_taken_off(),
-            ),
+            Some(base) if line.kind == LineKind::Deduction => {
+                let times = match line.code.as_str() {
+                    EARLY_LEAVE => self.minutes.days.early_leave,
+                    SHORT_HOURS => self.minutes.days.short,
+                    _ => self.minutes.days.late,
+                };
+                let (divisor, hours) = (self.day_price().chosen(), self.hours_taken_off());
+                at_its_base(line, base, divisor, hours, times)
+            }
             _ => line,
         }
     }
@@ -2780,6 +2800,7 @@ mod tests {
         input.minutes = AttendanceMinutes {
             early_leave: 60,
             short: 480,
+            ..AttendanceMinutes::default()
         };
         let result = calculate(&input);
         // 1 300 000 / 30 days / 8 hours = 5 416.67 an hour.
@@ -3125,6 +3146,7 @@ mod tests {
     fn a_base_is_priced_with_the_hours_of_the_policy() {
         let base = ItemBase {
             own: None,
+            fixed: None,
             monthly: Exact::whole(3_600),
             rule: crate::item_rules::LineFormula {
                 sentence: crate::formula::Sentence {
@@ -4783,6 +4805,7 @@ mod tests {
                     rule: rule(),
                     problem: None,
                     own: None,
+                    fixed: None,
                 },
             );
             month

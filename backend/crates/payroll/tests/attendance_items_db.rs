@@ -84,6 +84,7 @@ async fn set(w: &World, scope: Option<Uuid>, base: Option<Vec<Part>>) -> Attenda
         enabled: None,
         base,
         formula: None,
+        fixed: None,
         payment_way: None,
         default_payment_way: None,
         description: None,
@@ -276,6 +277,7 @@ async fn a_switch_is_offered_only_where_it_works_and_an_approved_month_keeps_it(
             enabled: Some(enabled),
             base: None,
             formula: None,
+            fixed: None,
             payment_way: None,
             default_payment_way: None,
             description: None,
@@ -372,6 +374,7 @@ async fn what_cannot_be_a_base_is_refused_and_an_allowance_in_it_stays() {
             enabled: None,
             base: Some(base),
             formula: None,
+            fixed: None,
             payment_way: None,
             default_payment_way: None,
             description: None,
@@ -402,6 +405,7 @@ async fn what_cannot_be_a_base_is_refused_and_an_allowance_in_it_stays() {
         let input = AttendanceItemCheckInput {
             base: Some(parts),
             formula: None,
+            fixed: None,
             sample: None,
         };
         let checked = attendance_items::check(&w.module, &who, UNPAID_LEAVE, &input)
@@ -486,6 +490,7 @@ async fn overtime_follows_its_base_and_a_penalty_marks_no_run() {
             enabled: None,
             base,
             formula: None,
+            fixed: None,
             payment_way: None,
             default_payment_way: None,
             description: None,
@@ -598,6 +603,7 @@ async fn write_overtime(
         enabled: None,
         base,
         formula: Some(formula),
+        fixed: None,
         payment_way: None,
         default_payment_way: None,
         description: None,
@@ -634,6 +640,7 @@ async fn the_whole_formula_of_overtime_waits_for_the_setting_and_changes_no_pay_
         let input = AttendanceItemCheckInput {
             base,
             formula,
+            fixed: None,
             sample: None,
         };
         attendance_items::check(&w.module, &who, code, &input).await

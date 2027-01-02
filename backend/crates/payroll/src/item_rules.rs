@@ -42,7 +42,9 @@ use crate::formula::{
     Exact, Formula, Function, ItemName, Limits, LineProblem, Operator, Part, Sentence, TextValue,
     Value, Values, Variable, order_of, sentence, work_out_line,
 };
-use crate::item_base::{self, BASE_ITEMS, ItemBase, OwnFormula, RunBase, RunFormula, value_of};
+use crate::item_base::{
+    self, BASE_ITEMS, FixedPrice, ItemBase, OwnFormula, RunBase, RunFormula, value_of,
+};
 use crate::pay_items::PayItemKind;
 use crate::payslips::PayComponentName;
 use crate::query_failed;
@@ -174,7 +176,7 @@ impl RunRules {
             .formulas
             .iter()
             .flat_map(|(code, formula)| formula.items().into_iter().chain([code.as_str()]));
-        for code in of_allowances.chain(self.bases.iter().flat_map(|base| base.formula().items())) {
+        for code in of_allowances.chain(self.bases.iter().flat_map(|base| base.items())) {
             if !names.contains_key(code) {
                 names.insert(code.to_owned(), both(DELETED_ITEM));
             }
@@ -303,9 +305,14 @@ impl SpokenRules<'_> {
     ) {
         let rules = self.rules.bases.iter().zip(&self.of_bases);
         for (rule, words) in rules.filter(|(rule, _)| which(rule)) {
+            let mut fixed = None;
             let (monthly, used, problem, own) = match worked.written(rule) {
                 Ok(Written::Base(monthly, used)) => (monthly, used, None, None),
                 Ok(Written::Whole(own, used)) => (Exact::ZERO, used, None, Some(own)),
+                Ok(Written::Fixed(price)) => {
+                    fixed = Some(price);
+                    (Exact::ZERO, Vec::new(), None, None)
+                }
                 Err(problem) => {
                     // A penalty is asked for only when there is one.
                     let takes = rule.code == item_base::PENALTY
@@ -323,11 +330,11 @@ impl SpokenRules<'_> {
             } else {
                 month.day_price().chosen()
             };
-            // A whole formula says itself what it names ([`crate::calc`]).
-            if own.is_none() {
+            // A whole formula says itself what it names ([`crate::calc`]), and a fixed amount asks for no wage.
+            if own.is_none() && fixed.is_none() {
                 values.push(value_of(Variable::DaysInMonth, Exact::whole(days)));
             }
-            if rule.by_the_hour() {
+            if rule.by_the_hour() && fixed.is_none() {
                 values.push(value_of(Variable::HoursInDay, month.hours_taken_off()));
             }
             let base = ItemBase {
@@ -340,6 +347,7 @@ impl SpokenRules<'_> {
                 },
                 problem,
                 own,
+                fixed,
             };
             let whole = base.own.is_some();
             month.bases.insert(rule.code.clone(), base);
@@ -427,6 +435,7 @@ enum Written {
     Base(Exact, Vec<Used>),
     /// The values used are those of the allowances.
     Whole(OwnFormula, Vec<Used>),
+    Fixed(FixedPrice),
 }
 
 /// What a formula gives for one person.
@@ -559,6 +568,7 @@ impl Worked {
                 let (monthly, used) = self.base(base)?;
                 Ok(Written::Base(monthly, used))
             }
+            RunFormula::Fixed(price) => Ok(Written::Fixed(*price)),
             RunFormula::Whole(formula) => {
                 let mut items = BTreeMap::new();
                 for item in formula.items() {
@@ -814,7 +824,8 @@ mod tests {
     use super::*;
     use crate::calc::{
         AttendanceMinutes, Calculated, DayRules, DaysX100, EARLY_LEAVE, LEGAL_OVERTIME_PREMIUM_BP,
-        LateRule, LineKind, PayLine, Proration, SHORT_HOURS, SICK_LEAVE_REDUCED, SickReduction,
+        LateRule, LineKind, MinuteDays, PayLine, Proration, SHORT_HOURS, SICK_LEAVE_REDUCED,
+        SickReduction,
     };
 
     fn var(variable: Variable) -> Part {
@@ -1175,6 +1186,7 @@ mod tests {
             minutes: AttendanceMinutes {
                 early_leave: 480,
                 short: 480,
+                ..AttendanceMinutes::default()
             },
             days_added: 1,
             days_deducted: 1,
@@ -1557,6 +1569,11 @@ mod tests {
             minutes: AttendanceMinutes {
                 early_leave: 17,
                 short: 43,
+                days: MinuteDays {
+                    late: 3,
+                    early_leave: 1,
+                    short: 2,
+                },
             },
             ..month(days, days - before, before, DayRules::default())
         }
@@ -1733,6 +1750,47 @@ mod tests {
             assert_eq!(taken(&found, code), lines, "{code}");
         }
         assert_eq!(found.net, plain.net);
+    }
+
+    /// An amount per day or per occurrence, whatever he earns: 7.50 for a day and a half at 5.00, three late days, and never more
+    /// than the same minutes at the full wage.
+    #[test]
+    fn a_fixed_amount_is_taken_per_day_or_per_occurrence_within_the_law() {
+        let fixed = |halalas: i64| {
+            let of = in_a_run().filter_map(|code| {
+                let per = *item_base::fixed_units(code).first()?;
+                let amount = Exact::from_halalas(halalas);
+                Some((code, FixedPrice { amount, per }.parts()))
+            });
+            rules(&of.collect::<Vec<_>>())
+        };
+        let month = month_with_everything(31, 0);
+        let (found, stops) = worked(&fixed(500), &month);
+        assert!(stops.is_empty());
+        for (code, amount) in [
+            ("ABSENCE", 750),
+            ("LATE", 1_500),
+            (EARLY_LEAVE, 500),
+            (SHORT_HOURS, 1_000),
+            (item_base::MISSING_PUNCH, 500),
+        ] {
+            assert_eq!(taken(&found, code), [(amount, None)], "{code}");
+        }
+        let plain = calculate(&month);
+        assert_eq!(taken(&found, "UNPAID_LEAVE"), taken(&plain, "UNPAID_LEAVE"));
+        let late = found.lines.iter().find(|line| line.code == "LATE").unwrap();
+        let rule = late.formula.as_ref().unwrap();
+        let values: Vec<&str> = rule.values.iter().map(|v| v.value.as_str()).collect();
+        assert_eq!(rule.sentence.en, "5 × Number of times");
+        assert_eq!(values, ["3"]);
+
+        // 8.00 three times is more than his 30 minutes are worth.
+        let (dearer, _) = worked(&fixed(800), &month);
+        let [(law, _)] = taken(&plain, "LATE")[..] else {
+            panic!("one line of lateness");
+        };
+        assert!(law < 2_400);
+        assert_eq!(taken(&dearer, "LATE"), [(law, Some(law))]);
     }
 
     /// An allowance that pays nothing in this part of a month costs nothing in a base either; one he does not have is 0.

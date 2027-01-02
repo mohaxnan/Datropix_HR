@@ -11814,7 +11814,7 @@ export interface components {
         AttendanceItem: {
             /**
              * @description What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
-             *     the full wage, of a penalty the basic salary. Empty with `whole_formula`.
+             *     the full wage, of a penalty the basic salary. Empty with `whole_formula` and with `fixed`.
              */
             base: components["schemas"]["FormulaPart"][];
             /** @description Not stated here: a pay group follows the company, the company the built-in base. */
@@ -11834,6 +11834,7 @@ export interface components {
             enabled: boolean;
             /** @description Not stated here: a pay group follows the company, the company the built-in value. */
             enabled_inherited: boolean;
+            fixed?: components["schemas"]["FixedDeduction"] | null;
             /**
              * @description The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage, and no
              *     hour of overtime pays less than the hour of the full wage and half the hour of the basic salary.
@@ -11862,6 +11863,8 @@ export interface components {
             may_write_formula?: boolean;
             name_ar: string;
             name_en: string;
+            /** @description What a fixed amount can be for; the first one is where to start. Empty: this item has no fixed amount. */
+            offered_fixed_units?: components["schemas"]["FixedUnitChoice"][];
             /** @description The ways that can be sent. */
             offered_payment_ways?: components["schemas"]["PaymentWay"][];
             /**
@@ -11903,10 +11906,11 @@ export interface components {
             /** @description It can be saved: `problems` is empty. */
             valid: boolean;
         };
-        /** @description A base, or a whole formula, to look at without saving it: one of the two. */
+        /** @description A base, a whole formula or a fixed amount, to look at without saving it: one of the three. */
         AttendanceItemCheckInput: {
-            /** @description REQUIRED without `formula`. */
+            /** @description REQUIRED without `formula` and `fixed`. */
             base?: components["schemas"]["FormulaPart"][] | null;
+            fixed?: components["schemas"]["FixedDeductionInput"] | null;
             /** @description NOT_OFFERED where `may_write_formula` is false, NOT_ALLOWED together with `base`. */
             formula?: components["schemas"]["FormulaPart"][] | null;
             sample?: components["schemas"]["AttendanceItemSample"] | null;
@@ -11944,6 +11948,11 @@ export interface components {
              * @description The `version` that was read.
              */
             expected_version: number;
+            /**
+             * @description A fixed amount in place of a base. NOT_ALLOWED together with `base` or `formula`. While one stands here this field is always said
+             *     (left out: REQUIRED), so none is removed unsaid. Null takes it back.
+             */
+            fixed?: null | components["schemas"]["FixedDeductionInput"];
             /**
              * @description The whole formula in place of a base: at most 400 parts. NOT_OFFERED where `may_write_formula` is false, but the one that
              *     stands here can be sent again. NOT_ALLOWED together with `base`. A formula that is the frame around a base is saved as that
@@ -16718,6 +16727,37 @@ export interface components {
          * @enum {string}
          */
         FileUpdateRowStatus: "CHANGED" | "UNCHANGED" | "REJECTED";
+        /** @description An amount for each day or each time, whatever the wage is. */
+        FixedDeduction: {
+            amount: components["schemas"]["Money"];
+            per: components["schemas"]["FixedUnit"];
+            /** @description To stand behind the amount, e.g. "per day". */
+            per_ar: string;
+            per_en: string;
+        };
+        FixedDeductionInput: {
+            /** @description 1 to 100 000 000 000 halalas (else OUT_OF_RANGE). */
+            amount: components["schemas"]["Money"];
+            /** @description One of `offered_fixed_units`, else NOT_OFFERED. */
+            per: components["schemas"]["FixedUnit"];
+        };
+        /** @description An amount for each day or each time, whatever the wage is. */
+        FixedPrice: {
+            /** @description In riyals and exact, as `monthly`. */
+            amount: string;
+            per: components["schemas"]["FixedUnit"];
+        };
+        /**
+         * @description What a fixed amount is for. DAY: each day, half of it for half a day. OCCURRENCE: each time, once a day at the most.
+         * @enum {string}
+         */
+        FixedUnit: "DAY" | "OCCURRENCE";
+        /** @description What a fixed amount of an item can be for. */
+        FixedUnitChoice: {
+            name_ar: string;
+            name_en: string;
+            per: components["schemas"]["FixedUnit"];
+        };
         /**
          * @description DEFAULT = no stored value (the default in code) · PLAN = from the subscription plan · TENANT = company override.
          * @enum {string}
@@ -16968,10 +17008,11 @@ export interface components {
          *     `WORKING_DAYS` are the days of the month in service, absent and leave days too. `VACATION_DAYS` and `DAYS_TYPE` are
          *     about a leave whose salary is paid ahead: 0 and WORKING in an ordinary run, which every run is today.
          *     `AWARD_WAGE` and the values after it are about the end of the service and only for the formulas of a settlement
-         *     (getSettlementFormulas); a pay item refuses them (VARIABLE_NOT_ALLOWED). `FIXED_TERM_CONTRACT` is a condition.
+         *     (getSettlementFormulas); a pay item refuses them (VARIABLE_NOT_ALLOWED). `OCCURRENCES` stands only in the formula of a fixed
+         *     amount per occurrence, which nobody writes as a formula. `FIXED_TERM_CONTRACT` is a condition.
          * @enum {string}
          */
-        FormulaVariableKey: "DAYS_IN_MONTH" | "WORKING_DAYS" | "VACATION_DAYS" | "DAYS_TYPE" | "HOURS_IN_DAY" | "HOURS" | "DAYS" | "VALUE" | "MULTIPLIER" | "RATE" | "FIXED_AMOUNT" | "FULL_PACKAGE" | "BASIC_SALARY" | "AWARD_WAGE" | "LEAVE_WAGE" | "SERVICE_DAYS" | "SERVICE_YEARS" | "LEAVE_DAYS" | "REMAINING_CONTRACT_DAYS" | "FIXED_TERM_CONTRACT";
+        FormulaVariableKey: "DAYS_IN_MONTH" | "WORKING_DAYS" | "VACATION_DAYS" | "DAYS_TYPE" | "HOURS_IN_DAY" | "HOURS" | "DAYS" | "OCCURRENCES" | "VALUE" | "MULTIPLIER" | "RATE" | "FIXED_AMOUNT" | "FULL_PACKAGE" | "BASIC_SALARY" | "AWARD_WAGE" | "LEAVE_WAGE" | "SERVICE_DAYS" | "SERVICE_YEARS" | "LEAVE_DAYS" | "REMAINING_CONTRACT_DAYS" | "FIXED_TERM_CONTRACT";
         /** @description What a formula of this item may be made of. */
         FormulaWords: {
             /** @description The allowances in use, without the item itself: the amount entered for the employee is the variable `FIXED_AMOUNT`. */
@@ -18152,6 +18193,7 @@ export interface components {
         };
         /** @description What one person's day or hour of an item is priced from. */
         ItemBase: {
+            fixed?: components["schemas"]["FixedPrice"] | null;
             /** @description The base for a full month, in riyals and exact: a whole number, or a fraction such as `10000/3`. */
             monthly: string;
             own?: components["schemas"]["OwnFormula"] | null;

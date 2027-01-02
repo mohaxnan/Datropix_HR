@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::calc::{
     AttendanceMinutes, DayRules, EARLY_LEAVE, EmployeeMonth, HOUSING, LEGAL_OVERTIME_PREMIUM_BP,
-    LateRule, SHORT_HOURS, SICK_LEAVE_REDUCED, SickReduction, calculate,
+    LateRule, MinuteDays, SHORT_HOURS, SICK_LEAVE_REDUCED, SickReduction, calculate,
 };
 use crate::components::MAX_AMOUNT;
 use crate::field_error;
@@ -185,6 +185,12 @@ impl AttendanceItemSample {
             minutes: AttendanceMinutes {
                 early_leave: minutes(EARLY_LEAVE),
                 short: minutes(SHORT_HOURS),
+                // All the hours of the sample on one day.
+                days: MinuteDays {
+                    late: 1,
+                    early_leave: 1,
+                    short: 1,
+                },
             },
             rules,
             within_the_salary: false,

@@ -718,6 +718,7 @@ async fn group_states(w: &World, run: Uuid, code: &str, enabled: Option<bool>) {
         enabled,
         base: None,
         formula: None,
+        fixed: None,
         payment_way: None,
         default_payment_way: None,
         description: None,
@@ -804,6 +805,82 @@ async fn minutes_only_his_group_takes_are_given_back_when_the_day_is_corrected()
     let december = run_of(&w, "2026-12").await;
     let back = line(&payslip(&w, december, w.late).await, DIFFERENCE);
     assert_eq!(back.map(|(_, amount)| amount), Some(2_500));
+    w.db.drop_database().await;
+}
+
+/// T-0280: 20.00 each time he leaves early, in place of what the hour is worth. The locked month keeps it: the corrected day gives back
+/// what it took, although the group has gone back to the base by then.
+#[tokio::test]
+async fn a_fixed_amount_per_occurrence_is_taken_and_given_back() {
+    use payroll::attendance_items::{self, AttendanceItemInput, FixedDeductionInput};
+    use payroll::item_base::FixedUnit;
+    const EARLY: &str = "EARLY_LEAVE";
+    let w = world().await;
+    let run = run_of(&w, MONTH).await;
+    let hr = caller(&w.hr);
+    let group = payroll::runs::get(&w.module, &hr, run)
+        .await
+        .unwrap()
+        .pay_group_id;
+    let state = async |code: &str, fixed: Option<Option<(i64, FixedUnit)>>| {
+        let scope = Some(group);
+        let list = attendance_items::list(&w.module, &hr, scope).await.unwrap();
+        let now = list.items.into_iter().find(|item| item.code == code);
+        let input = AttendanceItemInput {
+            expected_version: now.unwrap().version,
+            fixed: fixed.map(|fixed| {
+                fixed.map(|(halalas, per)| FixedDeductionInput {
+                    amount: Money::from_halalas(halalas),
+                    per,
+                })
+            }),
+            ..AttendanceItemInput::default()
+        };
+        attendance_items::set(&w.module, &hr, &meta(), code, scope, &input).await
+    };
+    let each_time = |halalas: i64| Some(Some((halalas, FixedUnit::Occurrence)));
+    for (code, fixed, field, problem) in [
+        (EARLY, each_time(0), "fixed.amount", "OUT_OF_RANGE"),
+        (
+            EARLY,
+            Some(Some((1, FixedUnit::Day))),
+            "fixed.per",
+            "NOT_OFFERED",
+        ),
+        ("UNPAID_LEAVE", each_time(1), "fixed.per", "NOT_OFFERED"),
+    ] {
+        let error = state(code, fixed).await.unwrap_err();
+        let detail = &error.details[0];
+        assert_eq!(
+            (detail.field.as_str(), detail.code.as_str()),
+            (field, problem)
+        );
+    }
+    let stated = state(EARLY, each_time(2_000)).await.unwrap();
+    let fixed = stated.fixed.unwrap();
+    assert_eq!(
+        (fixed.amount.halalas(), fixed.per_en.as_str()),
+        (2_000, "per occurrence")
+    );
+    assert!(stated.base.is_empty() && !stated.base_inherited && !stated.whole_formula);
+    let unsaid = state(EARLY, None).await.unwrap_err();
+    assert_eq!(unsaid.details[0].field, "fixed");
+    assert_eq!(unsaid.details[0].code, "REQUIRED");
+
+    confirm(&w).await;
+    calculate(&w, run).await;
+    let slip = payslip(&w, run, w.late).await;
+    assert_eq!(line(&slip, EARLY), Some((Some(60), 2_000)));
+    send(&w, run).await.unwrap();
+    approve_and_lock(&w, run).await.unwrap();
+    let back = state(EARLY, Some(None)).await.unwrap();
+    assert!(back.fixed.is_none() && back.base_inherited);
+
+    assert_eq!(he_left_at_five(&w).await, 1);
+    add_difference(&w, w.late).await;
+    let december = run_of(&w, "2026-12").await;
+    let back = line(&payslip(&w, december, w.late).await, DIFFERENCE);
+    assert_eq!(back.map(|(_, amount)| amount), Some(2_000));
     w.db.drop_database().await;
 }
 

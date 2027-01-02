@@ -46911,7 +46911,7 @@ components:
             $ref: "#/components/schemas/FormulaPart"
           description: |-
             What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
-            the full wage, of a penalty the basic salary. Empty with `whole_formula`.
+            the full wage, of a penalty the basic salary. Empty with `whole_formula` and with `fixed`.
         base_inherited:
           type: boolean
           description: "Not stated here: a pay group follows the company, the company the built-in base."
@@ -46925,6 +46925,19 @@ components:
           description: |-
             The company wrote all of `formula` itself and not only a base. Only for OVERTIME. It is in force also while
             `may_write_formula` is false: switching the setting off changes nobody's pay. Always sent.
+        fixed:
+          oneOf:
+            - $ref: "#/components/schemas/FixedDeduction"
+              description: |-
+                An amount per day or per occurrence in place of a base, in force here, maybe the company's. Something happens once a day at the
+                most. It is held to the same limit as a base: never more than the same days or minutes at the full wage. Null: there is a base
+                or a whole formula. Always sent, as the next one.
+            - type: "null"
+        offered_fixed_units:
+          type: array
+          items:
+            $ref: "#/components/schemas/FixedUnitChoice"
+          description: "What a fixed amount can be for; the first one is where to start. Empty: this item has no fixed amount."
         may_write_formula:
           type: boolean
           description: |-
@@ -46947,6 +46960,69 @@ components:
           items:
             $ref: "#/components/schemas/PaymentWay"
           description: The ways that can be sent.
+    FixedUnit:
+      type: string
+      description: "What a fixed amount is for. DAY: each day, half of it for half a day. OCCURRENCE: each time, once a day at the most."
+      enum:
+        - DAY
+        - OCCURRENCE
+    FixedDeduction:
+      type: object
+      description: An amount for each day or each time, whatever the wage is.
+      required:
+        - amount
+        - per
+        - per_ar
+        - per_en
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+        per:
+          $ref: "#/components/schemas/FixedUnit"
+        per_ar:
+          type: string
+          description: To stand behind the amount, e.g. "per day".
+        per_en:
+          type: string
+    FixedUnitChoice:
+      type: object
+      description: What a fixed amount of an item can be for.
+      required:
+        - per
+        - name_ar
+        - name_en
+      properties:
+        per:
+          $ref: "#/components/schemas/FixedUnit"
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    FixedDeductionInput:
+      type: object
+      required:
+        - amount
+        - per
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: 1 to 100 000 000 000 halalas (else OUT_OF_RANGE).
+        per:
+          $ref: "#/components/schemas/FixedUnit"
+          description: One of `offered_fixed_units`, else NOT_OFFERED.
+      additionalProperties: false
+    FixedPrice:
+      type: object
+      description: An amount for each day or each time, whatever the wage is.
+      required:
+        - amount
+        - per
+      properties:
+        amount:
+          type: string
+          description: In riyals and exact, as `monthly`.
+        per:
+          $ref: "#/components/schemas/FixedUnit"
     AttendanceItemList:
       type: object
       required:
@@ -47004,6 +47080,13 @@ components:
             stands here can be sent again. NOT_ALLOWED together with `base`. A formula that is the frame around a base is saved as that
             base. While a whole formula stands here this field is always said (left out: REQUIRED), so none is removed unsaid.
             Null takes it back.
+        fixed:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/FixedDeductionInput"
+          description: |-
+            A fixed amount in place of a base. NOT_ALLOWED together with `base` or `formula`. While one stands here this field is always said
+            (left out: REQUIRED), so none is removed unsaid. Null takes it back.
         payment_way:
           oneOf:
             - type: "null"
@@ -47027,7 +47110,7 @@ components:
       additionalProperties: false
     AttendanceItemCheckInput:
       type: object
-      description: "A base, or a whole formula, to look at without saving it: one of the two."
+      description: "A base, a whole formula or a fixed amount, to look at without saving it: one of the three."
       properties:
         base:
           type:
@@ -47035,7 +47118,7 @@ components:
             - "null"
           items:
             $ref: "#/components/schemas/FormulaPart"
-          description: REQUIRED without `formula`.
+          description: REQUIRED without `formula` and `fixed`.
         formula:
           type:
             - array
@@ -47043,6 +47126,12 @@ components:
           items:
             $ref: "#/components/schemas/FormulaPart"
           description: NOT_OFFERED where `may_write_formula` is false, NOT_ALLOWED together with `base`.
+        fixed:
+          oneOf:
+            - $ref: "#/components/schemas/FixedDeductionInput"
+              description: |-
+                As in the change of the setting. In the example all the hours of `sample` are on one day, so one occurrence.
+            - type: "null"
         sample:
           oneOf:
             - $ref: "#/components/schemas/AttendanceItemSample"
@@ -47283,7 +47372,8 @@ components:
         `WORKING_DAYS` are the days of the month in service, absent and leave days too. `VACATION_DAYS` and `DAYS_TYPE` are
         about a leave whose salary is paid ahead: 0 and WORKING in an ordinary run, which every run is today.
         `AWARD_WAGE` and the values after it are about the end of the service and only for the formulas of a settlement
-        (getSettlementFormulas); a pay item refuses them (VARIABLE_NOT_ALLOWED). `FIXED_TERM_CONTRACT` is a condition.
+        (getSettlementFormulas); a pay item refuses them (VARIABLE_NOT_ALLOWED). `OCCURRENCES` stands only in the formula of a fixed
+        amount per occurrence, which nobody writes as a formula. `FIXED_TERM_CONTRACT` is a condition.
       enum:
         - DAYS_IN_MONTH
         - WORKING_DAYS
@@ -47292,6 +47382,7 @@ components:
         - HOURS_IN_DAY
         - HOURS
         - DAYS
+        - OCCURRENCES
         - VALUE
         - MULTIPLIER
         - RATE
@@ -52556,6 +52647,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/OwnFormula"
               description: "Only with OVERTIME, where the whole formula is the company's own: `monthly` is 0 and means nothing. Not sent otherwise."
+            - type: "null"
+        fixed:
+          oneOf:
+            - $ref: "#/components/schemas/FixedPrice"
+              description: "A fixed amount in place of a base: `monthly` is 0 and means nothing. Not sent otherwise."
             - type: "null"
     OwnFormula:
       type: object

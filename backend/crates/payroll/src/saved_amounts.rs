@@ -32,6 +32,7 @@ pub(crate) fn base_of(monthly: i64) -> ItemBase {
         },
         problem: None,
         own: None,
+        fixed: None,
     }
 }
 
@@ -111,6 +112,7 @@ fn with_off(month: &mut EmployeeMonth, off: &str) {
             month.minutes = AttendanceMinutes {
                 early_leave: 20,
                 short: 15,
+                ..AttendanceMinutes::default()
             };
             month.overtime_minutes = 155;
             month.days_added = 2;
