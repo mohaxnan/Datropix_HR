@@ -543,7 +543,8 @@ pub enum EosLineKind {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EosLine {
     /// EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, NO_AWARD, LEAVE_ENCASHMENT, LOAN_OUTSTANDING,
-    /// CUSTODY_CHARGE, and since T-0152 NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION.
+    /// CUSTODY_CHARGE, and since T-0152 NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION; AWARD_BY_FORMULA and LEAVE_BY_FORMULA
+    /// (T-0290 S-B): what the formula of his pay group gives above the lines of the rules.
     pub code: String,
     pub kind: EosLineKind,
     /// Halalas, ≥ 0 (the kind gives the direction).
@@ -554,7 +555,7 @@ pub struct EosLine {
     pub unit: Option<QuantityUnit>,
     /// The rate or fraction applied, e.g. "5000bp" or "1/3"; of a notice line "1/30" (a day of the
     /// monthly wage); of the Art. 77 line how it was reached: CONTRACT_AMOUNT, 15_DAYS_PER_YEAR,
-    /// REMAINING_TERM or MINIMUM_2_MONTHS.
+    /// REMAINING_TERM, MINIMUM_2_MONTHS or GROUP_FORMULA.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub rate: Option<String>,
     /// The monthly wage the line was calculated from (halalas), kept so a sheet shows it without
