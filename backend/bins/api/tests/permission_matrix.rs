@@ -333,6 +333,10 @@ const COMPANY_TASK_OWNED: [(&str, &str); 4] = [
     ("PUT", "/v1/approvals/chains/{chain_id}/tasks"),
 ];
 
+/// T-0236: a path is removed once, so no second role could get a 2xx here. Who may (owner, hr_admin; 403 for everybody else, 404
+/// for another company's) is tested in crates/approvals tests/approvals_db.rs.
+const CHAIN_REMOVED_ONCE: [(&str, &str); 1] = [("DELETE", "/v1/approvals/chains/{chain_id}")];
+
 /// T-0206: what succeeds once per request and day (the reminder) or per waiting step (taking it over),
 /// so no second role could get a 2xx here. Who may is tested in crates/reports tests/all_requests_db.rs.
 const REMIND_ONCE: [(&str, &str); 3] = [
@@ -6608,13 +6612,14 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // Nobody is named: an earlier case ends the employment of `target`.
         case(
             "POST",
             "/v1/company-tasks",
             "/v1/company-tasks".into(),
             Some(json!({
                 "module": "GENERAL", "name_ar": "مهمة تجريبية", "name_en": "Synthetic task",
-                "assignee": {"kind": "PERSON", "membership_id": target}
+                "assignee": null
             })),
             ADMINS,
         ),
@@ -6727,6 +6732,13 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "POST",
+            "/v1/approvals/chains/{chain_id}/copy",
+            format!("/v1/approvals/chains/{chain}/copy"),
+            Some(json!({"name": "Fallback copy"})),
+            ADMINS,
+        ),
+        case(
             "PUT",
             "/v1/approvals/chains/{chain_id}",
             format!("/v1/approvals/chains/{chain}"),
@@ -6752,6 +6764,30 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/approvals/requests".into(),
             Some(json!({"request_type_code": "matrix", "facts": {"days": 2}})),
             EVERYONE,
+        ),
+        // T-0298: every row of the answer says whether it was decided; who may is tested in crates/approvals.
+        case(
+            "GET",
+            "/v1/approvals/requests/counts",
+            "/v1/approvals/requests/counts".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/requests/decisions",
+            "/v1/approvals/requests/decisions".into(),
+            Some(
+                json!({"decision": "APPROVE", "requests": [{"request_id": Uuid::now_v7(), "activation": 1}]}),
+            ),
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/all-requests/counts",
+            "/v1/approvals/all-requests/counts?overdue=false".into(),
+            None,
+            HR,
         ),
         // T-0206: every request of the people in the reader's reach.
         case(
@@ -6816,6 +6852,21 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/approvals/inbox",
             "/v1/approvals/inbox".into(),
+            None,
+            EVERYONE,
+        ),
+        // T-0298: each reads only what waits for him or what he decided; tested in crates/approvals.
+        case(
+            "GET",
+            "/v1/approvals/my-approvals",
+            "/v1/approvals/my-approvals".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/my-approvals/counts",
+            "/v1/approvals/my-approvals/counts".into(),
             None,
             EVERYONE,
         ),
@@ -7572,6 +7623,7 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
         &meta,
         request_type.id,
         &approvals::config::ChainInput {
+            after_actions: None,
             name: "Fallback".into(),
             priority: 0,
             condition: None,
@@ -7790,6 +7842,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(COMPANY_TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
         .chain(REMIND_ONCE.iter())
+        .chain(CHAIN_REMOVED_ONCE.iter())
         .chain(SETTLEMENT_SHEET_ONCE.iter())
         .chain(SHEET_REMINDER_ELSEWHERE.iter())
         .chain(EMAIL_TEST_NEEDS_SERVER.iter())
@@ -8211,6 +8264,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
             &audit::RequestMeta::default(),
             switch.id,
             &approvals::config::ChainInput {
+                after_actions: None,
                 name: "Synthetic chain".to_owned(),
                 priority: 0,
                 condition: None,

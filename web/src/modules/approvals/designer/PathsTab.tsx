@@ -23,7 +23,7 @@ import { ChainDialog } from '../ChainDialog';
 import { useDirectory } from '../pickers';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
 import { DepartmentHeadNotice } from './DepartmentHeadNotice';
-import { CONDITION_TYPES } from './formModel';
+import { CONDITION_TYPES, chainsUsingField } from './formModel';
 import type { DesignerContext } from './RequestTypeDesigner';
 
 /** 409 `expected_version` STALE_VERSION: the path changed since this screen read it. */
@@ -72,12 +72,14 @@ function useConditionSentence(fields: readonly FormField[]) {
  */
 export function PathsTab({ context }: { context: DesignerContext }) {
   const { t } = useApprovalsTranslation();
-  const { type, chains, form, setChains, reloadChains, notify } = context;
+  const { type, chains, form, unusedFields, setChains, reloadChains, notify } = context;
   const { roles } = useDirectory();
   const actor = useStepActorLabel(roles);
   const chainName = useChainName();
   const fields = conditionFields(form?.fields ?? []);
-  const sentence = useConditionSentence(form?.fields ?? []);
+  const sentence = useConditionSentence(form?.fields ?? unusedFields);
+  // A path saved while a built-in type still took fields (q1180-1): say that its condition asks for one nobody fills in.
+  const asksUnused = (chain: Chain) => unusedFields.some((field) => field.key && chainsUsingField([chain], field.key).length > 0);
   const client = useApiClient();
   const [editing, setEditing] = useState<Chain | 'new' | null>(null);
   const [moving, setMoving] = useState(false);
@@ -224,7 +226,10 @@ export function PathsTab({ context }: { context: DesignerContext }) {
                   {chainName(chain.name)}
                   {shadowed.has(chain.id) ? <span className="block text-xs font-normal text-warning-fg">{t('chains.order.neverApplies')}</span> : null}
                 </th>
-                <td className={`${tdClasses} max-w-xs`}>{sentence(chain.condition)}</td>
+                <td className={`${tdClasses} max-w-xs`}>
+                  {sentence(chain.condition)}
+                  {asksUnused(chain) ? <span className="block text-xs text-warning-fg">{t('rd.paths.unused_field')}</span> : null}
+                </td>
                 <td className={tdClasses}>
                   <ol className="flex list-inside list-decimal flex-col gap-1">
                     {chain.steps.map((step, stepIndex) => (

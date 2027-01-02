@@ -382,6 +382,7 @@ async fn a_new_phone_is_bound_through_the_company_chain() {
         &RequestMeta::default(),
         type_id,
         &ChainInput {
+            after_actions: None,
             name: "HR only".into(),
             priority: 10,
             condition: None,

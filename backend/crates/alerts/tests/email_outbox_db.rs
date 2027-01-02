@@ -1426,6 +1426,75 @@ async fn a_notice_for_the_app_only_never_goes_by_mail() {
     w.db.drop_database().await;
 }
 
+/// T-0236: a notice somebody asked a mail for is mailed although the company does not mail its kind, at once or in the
+/// digest, as its person chose; who switched mail off or muted the kind gets none, and the company's mail switch counts.
+#[tokio::test]
+async fn an_asked_mail_passes_the_kinds_of_the_company_only() {
+    let w = world().await;
+    let mut body = settings_body(true);
+    body.kinds = serde_json::from_value(serde_json::json!([
+        { "kind": "REQUEST_APPROVED", "enabled": false },
+    ]))
+    .unwrap();
+    settings::update(
+        w.db.app_user(),
+        Some(&w.keyring),
+        LOCAL,
+        &caller(&w.hr),
+        &RequestMeta::default(),
+        &body,
+    )
+    .await
+    .unwrap();
+    let daily = staff(&w.db, w.tenant).await;
+    choose(&w, &daily, EmailMode::Daily, &[], "EN").await;
+    let off = staff(&w.db, w.tenant).await;
+    choose(&w, &off, EmailMode::Off, &[], "EN").await;
+    let muted = staff(&w.db, w.tenant).await;
+    choose(&w, &muted, EmailMode::Instant, &["REQUEST_APPROVED"], "EN").await;
+    let to = [&w.staff, &daily, &off, &muted].map(|who| who.membership_id);
+    let kind = NotificationKind::RequestApproved;
+    let notice =
+        |asked| Notice::new(kind, EntityType::ApprovalRequest, Uuid::now_v7()).mail_asked(asked);
+    let (plain, asked) = (notice(false), notice(true));
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    for one in [&plain, &asked] {
+        assert_eq!(alerts::notify(&mut tx, one, &to).await.unwrap(), 4);
+    }
+    tx.commit().await.unwrap();
+
+    let collected = collect(&w).await;
+    assert_eq!((collected.mails, collected.notices), (1, 1));
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    assert_eq!(script.sent().len(), 1);
+    assert_eq!(last_row(&w).await.status, "SENT");
+    let now = Utc::now();
+    backdate(&w, &daily, windows_at(now).daily.end - Duration::hours(1)).await;
+    let digested = digest(&w, now).await;
+    assert_eq!((digested.mails, digested.notices), (1, 1));
+
+    // Asked for later, about the notice they have: mailed once.
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    for _ in 0..2 {
+        let told =
+            alerts::notify::told_already(&mut tx, std::slice::from_ref(&plain), &to[..1], true)
+                .await
+                .unwrap();
+        assert!(told.contains(&to[0]));
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(collect(&w).await.mails, 1);
+    assert_eq!(collect(&w).await.mails, 0);
+
+    enable(&w, &w.hr, false).await;
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    alerts::notify(&mut tx, &notice(true), &to).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(collect(&w).await.mails, 0);
+    w.db.drop_database().await;
+}
+
 /// E5 (S3): a DAILY and a WEEKLY member each get ONE digest per period with the counts of what they did
 /// not get by mail yet; the approval went at once (mandatory); a second run, or a notice that arrives
 /// late in the same period, adds no second digest; the next period mails the straggler; the mails say

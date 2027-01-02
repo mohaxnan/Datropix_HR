@@ -118,7 +118,7 @@ pub struct AvailableType {
     pub submit_mode: SubmitMode,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub form_version: Option<i32>,
-    /// The published fields (for a built-in type: its extra fields only).
+    /// The published fields (none for a built-in type).
     pub fields: Vec<FormField>,
     /// The submit limit refuses a new request now.
     pub limit_reached: bool,
@@ -163,7 +163,8 @@ pub struct DryRunStep {
     pub assignee_membership_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub assignee_role_code: Option<String>,
-    /// `no_actor` (missing manager, inactive person, no main department head or branch manager …),
+    /// `no_actor` (missing manager, empty role, nobody of the head kind asked for …), `chosen_person_left`
+    /// (the person named in the step is no active user any more),
     /// `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes
     /// to HR admin. `skipped`: the step is passed
     /// over. `auto_approved` / `auto_rejected`: the system decides the step (T-0236; after a
@@ -274,6 +275,29 @@ pub(crate) async fn fields_of(
         .map(Option::unwrap_or_default)
 }
 
+/// Does this type take form fields? A built-in one does not: its module asks what it needs. What a
+/// company stored on one before (T-0147) is kept and readable, and nothing uses it (T-0236).
+fn takes_fields(request_type: &RequestType) -> bool {
+    request_type.takes_fields
+}
+
+/// Does the published form of this type, or its draft, ask for an amount?
+pub(crate) async fn asks_amount(
+    tx: &mut TenantTx,
+    request_type: &RequestType,
+) -> Result<bool, AppError> {
+    if !takes_fields(request_type) {
+        return Ok(false);
+    }
+    let rows = versions(tx, request_type.id).await?;
+    Ok(rows
+        .iter()
+        .filter(|row| {
+            row.published_at.is_none() || Some(row.version) == request_type.published_form_version
+        })
+        .any(|row| form::asks_amount(&row.fields)))
+}
+
 /// The latest version's fields (draft or published), for a copy.
 pub(crate) async fn latest_fields(
     tx: &mut TenantTx,
@@ -350,7 +374,10 @@ pub async fn condition_facts(
         .published_form_version
         .and_then(|v| rows.iter().find(|row| row.version == v));
     let draft = rows.iter().find(|row| row.published_at.is_none());
-    let fields = draft.or(published).map_or(&[][..], |row| &row.fields);
+    let fields = draft
+        .or(published)
+        .filter(|_| takes_fields(&request_type))
+        .map_or(&[][..], |row| &row.fields);
     Ok(crate::fact_catalog::of_type(
         &request_type.code,
         request_type.module.as_deref(),
@@ -407,24 +434,21 @@ pub async fn get_form(
     })
 }
 
-/// A built-in type takes no file field: whoever sees the answers opens the files, and its module may
-/// need a narrower circle (a medical paper on leave, T-0208).
-fn refuse_file_fields(fields: &[FormField]) -> Result<(), AppError> {
-    let problems: Vec<_> = fields
-        .iter()
-        .enumerate()
-        .filter(|(_, field)| field.field_type == FieldType::Attachment)
-        .map(|(i, _)| field_error(format!("fields[{i}].field_type"), "NOT_ALLOWED"))
-        .collect();
-    if problems.is_empty() {
+/// 400 `fields` NOT_ALLOWED for a built-in type ([`takes_fields`]).
+fn refuse_builtin(request_type: &RequestType) -> Result<(), AppError> {
+    if takes_fields(request_type) {
         Ok(())
     } else {
-        Err(AppError::validation(problems))
+        Err(AppError::validation(vec![field_error(
+            "fields",
+            "NOT_ALLOWED",
+        )]))
     }
 }
 
 /// Saves the draft fields (creates the draft = published + 1 when there is none). Removing a field
-/// that a chain condition uses → 409 naming the chains. Needs `approvals.type.manage`.
+/// that a chain condition uses → 409 naming the chains. 400 `fields` NOT_ALLOWED for a built-in type.
+/// Needs `approvals.type.manage`.
 pub async fn put_form(
     engine: &Approvals,
     caller: &Caller<'_>,
@@ -437,12 +461,10 @@ pub async fn put_form(
         .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
     let request_type = lock_type(&mut tx, request_type_id).await?;
+    refuse_builtin(&request_type)?;
     let rows = versions(&mut tx, request_type_id).await?;
     let book = KeyBook::from_versions(rows.iter().map(|row| row.fields.as_slice()));
     let fields = form::normalize_fields(&input.fields, &book)?;
-    if facts_come_from_record(&request_type.code, request_type.module.as_deref()) {
-        refuse_file_fields(&fields)?;
-    }
     // Removing a field a chain condition uses is blocked until the condition changes (§3.2).
     let current = rows
         .iter()
@@ -519,7 +541,8 @@ pub async fn put_form(
     Ok(saved.view(request_type_id))
 }
 
-/// Drops the unpublished draft; the published version stays. Needs `approvals.type.manage`.
+/// Drops the unpublished draft; the published version stays. 400 `fields` NOT_ALLOWED for a built-in
+/// type: what is stored there is kept. Needs `approvals.type.manage`.
 pub async fn discard_draft(
     engine: &Approvals,
     caller: &Caller<'_>,
@@ -530,7 +553,7 @@ pub async fn discard_draft(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
-    lock_type(&mut tx, request_type_id).await?;
+    refuse_builtin(&lock_type(&mut tx, request_type_id).await?)?;
     sqlx::query(
         "DELETE FROM approval_form_versions WHERE tenant_id = $1 AND request_type_id = $2 AND published_at IS NULL",
     )
@@ -720,14 +743,19 @@ async fn check(
     tx: &mut TenantTx,
     request_type: &RequestType,
 ) -> Result<PublishCheck, AppError> {
-    let rows = versions(tx, request_type.id).await?;
+    // Fields stored on a built-in type are not in use: it has nothing to publish.
+    let mut rows = versions(tx, request_type.id).await?;
+    if !takes_fields(request_type) {
+        rows.clear();
+    }
     let published: Vec<FormField> = request_type
         .published_form_version
         .and_then(|v| rows.iter().find(|row| row.version == v))
         .map(|row| row.fields.clone())
         .unwrap_or_default();
     let draft_row = rows.iter().find(|row| row.published_at.is_none());
-    let draft: Vec<FormField> = draft_row.map(|row| row.fields.clone()).unwrap_or_default();
+    // The form this check is about: the draft, or the published one when nothing is drafted.
+    let fields = draft_row.map_or_else(|| published.clone(), |row| row.fields.clone());
     let next_version = draft_row
         .map(|row| row.version)
         .unwrap_or(request_type.published_form_version.unwrap_or(0) + 1);
@@ -740,9 +768,9 @@ async fn check(
     if request_type.lifecycle == TypeLifecycle::Published && draft_row.is_none() {
         errors.push(issue("NOTHING_TO_PUBLISH", "form".to_owned()));
     }
-    let custom = request_type.module.is_none();
+    let custom = takes_fields(request_type);
     if custom
-        && draft.is_empty()
+        && fields.is_empty()
         && request_type.description_ar.is_none()
         && request_type.description_en.is_none()
     {
@@ -758,24 +786,25 @@ async fn check(
     } else if chains.iter().all(|chain| chain.condition.is_none()) {
         warnings.push(issue("FALLBACK_ONLY", "chains".to_owned()));
     }
+    let amount = form::asks_amount(&fields);
     for chain in &chains {
         if let Some(condition) = chain
             .condition
             .as_ref()
             .and_then(|c| Condition::parse(c).ok())
-            && !condition_fits(&condition, &draft, custom)
+            && !condition_fits(&condition, &fields, custom)
         {
             errors.push(issue(
                 "CONDITION_FIELD_MISSING",
                 format!("chains[{}].condition", chain.id),
             ));
         }
-        // A path stored before T-0160 may still let the clock approve a money request: block.
-        // The same for a kind a person must approve (s879-1).
+        // A path stored before the rule (T-0160, s879-1, T-0236), or a form that asks for an amount now:
+        // silence may not decide, so the type is not published until the path is changed.
         let module = request_type.module.as_deref();
-        for problem in crate::money::problems_of(&request_type.code, module, &chain.steps) {
+        for problem in crate::money::problems_of(&request_type.code, module, amount, &chain.steps) {
             errors.push(issue(
-                crate::money::NOT_ALLOWED_FOR_MONEY,
+                &problem.code,
                 format!("chains[{}].{}", chain.id, problem.field),
             ));
         }
@@ -804,7 +833,7 @@ async fn check(
     if members.is_empty() {
         errors.push(issue("AUDIENCE_EMPTY", "audience".to_owned()));
     }
-    let changes = form::changes(&published, &draft);
+    let changes = form::changes(&published, &fields);
     for change in &changes {
         if change.kind == form::FormChangeKind::Removed {
             warnings.push(issue(
@@ -1065,8 +1094,10 @@ pub async fn available(
         }
         let (limit_reached, next) = limit_state(&mut tx, &request_type, subject_ref, now).await?;
         let fields = match request_type.published_form_version {
-            Some(version) => fields_of(&mut tx, request_type.id, version).await?,
-            None => Vec::new(),
+            Some(version) if takes_fields(&request_type) => {
+                fields_of(&mut tx, request_type.id, version).await?
+            }
+            _ => Vec::new(),
         };
         items.push(AvailableType {
             id: request_type.id,
@@ -1149,7 +1180,9 @@ pub async fn dry_run(
         });
     }
     let (limit_reached, next) = limit_state(&mut tx, &request_type, subject_ref, now).await?;
-    let fields = if input.use_draft {
+    let fields = if !takes_fields(&request_type) {
+        Vec::new()
+    } else if input.use_draft {
         let rows = versions(&mut tx, request_type.id).await?;
         rows.iter()
             .find(|row| row.published_at.is_none())

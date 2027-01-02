@@ -20,17 +20,18 @@ type Values = Required<{ [K in keyof AfterApproval]-?: NonNullable<AfterApproval
 
 function valuesOf(after: AfterApproval | null | undefined): Values {
   return {
-    notify_subject_on_approve: !!after?.notify_subject_on_approve,
+    notify_subject_on_approve: after?.notify_subject_on_approve ?? true,
     notify_manager_on_approve: !!after?.notify_manager_on_approve,
     notify_role_codes: [...(after?.notify_role_codes ?? [])],
     notify_membership_ids: [...(after?.notify_membership_ids ?? [])],
-    notify_subject_on_reject: !!after?.notify_subject_on_reject,
+    notify_subject_on_reject: after?.notify_subject_on_reject ?? true,
   };
 }
 
 /**
  * Tab «بعد الاعتماد» (spec 10 §3.5): the tasks a final approval opens (T-0148 W2, saved on their own), and
- * who is told on final approval and on rejection. The requester always is. Notices carry the type and the
+ * who is told on final approval and on rejection. The requester always is; the employee concerned unless
+ * it is switched off here. Notices carry the type and the
  * request number only, never answers.
  */
 export function AfterTab({ context }: { context: DesignerContext }) {

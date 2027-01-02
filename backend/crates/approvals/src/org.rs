@@ -13,6 +13,7 @@ use access::{Caller, Subject};
 use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, EmployeeRef};
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::condition::Facts;
@@ -20,7 +21,7 @@ use crate::query_failed;
 
 pub type OrgFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
 
-/// A unit of the company whose head answers an approval step (T-0171, T-0236). The step kind of each
+/// A unit or group of the company whose head answers an approval step (T-0171, T-0236). The step kind of each
 /// row is [`crate::chain::StepActor::head_of`]; its lookup is [`OrgDirectory::head`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HeadOf {
@@ -32,17 +33,35 @@ pub enum HeadOf {
     MainDepartment,
     /// The subject's work location (branch): only its head.
     Branch,
+    /// The area of the subject's work location: only its manager.
+    Area,
+    /// The subject's business unit: only its manager.
+    BusinessUnit,
+    /// The employee groups the subject is a member of today, oldest first: the main manager of the
+    /// first one that can answer.
+    Group,
 }
 
 impl HeadOf {
-    pub const ALL: [HeadOf; 3] = [HeadOf::Department, HeadOf::MainDepartment, HeadOf::Branch];
+    pub const ALL: [HeadOf; 6] = [
+        HeadOf::Department,
+        HeadOf::MainDepartment,
+        HeadOf::Branch,
+        HeadOf::Area,
+        HeadOf::BusinessUnit,
+        HeadOf::Group,
+    ];
 
     /// The reason written in the history when nobody answers. DEPARTMENT_HEAD keeps its own code
     /// (T-0171); the other kinds use the general `no_actor`, which every reader already shows.
     pub const fn missing_reason(self) -> &'static str {
         match self {
             HeadOf::Department => "no_department_head",
-            HeadOf::MainDepartment | HeadOf::Branch => "no_actor",
+            HeadOf::MainDepartment
+            | HeadOf::Branch
+            | HeadOf::Area
+            | HeadOf::BusinessUnit
+            | HeadOf::Group => "no_actor",
         }
     }
 }
@@ -56,6 +75,37 @@ pub struct AudienceCandidate {
     /// The org unit and every unit above it.
     pub org_units: Vec<Uuid>,
     pub hire_date: Option<NaiveDate>,
+}
+
+/// A department or a work location, by its names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RequesterUnit {
+    pub id: Uuid,
+    pub name_ar: String,
+    pub name_en: String,
+}
+
+/// Full time or part time, as the newest contract says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RequesterEmploymentKind {
+    FullTime,
+    PartTime,
+}
+
+/// Where the sender of a request works today (T-0298).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RequesterWork {
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub department: Option<RequesterUnit>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub work_location: Option<RequesterUnit>,
+    /// Null without a contract.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub employment_kind: Option<RequesterEmploymentKind>,
 }
 
 /// The org directory, read inside the caller's tenant transaction.
@@ -105,6 +155,16 @@ pub trait OrgDirectory: Send + Sync {
         _refs: &'a [Uuid],
     ) -> OrgFuture<'a, HashMap<Uuid, EmployeeRef>> {
         Box::pin(async { Ok(HashMap::new()) })
+    }
+
+    /// Where the person behind a membership works today; `None` = no employee record (T-0298). The caller
+    /// decides who may see it. Default: nobody has one.
+    fn work_of<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _membership_id: Uuid,
+    ) -> OrgFuture<'a, Option<RequesterWork>> {
+        Box::pin(async { Ok(None) })
     }
 
     /// [`Self::subject`] of many references at once; an unknown one is left out (T-0206).

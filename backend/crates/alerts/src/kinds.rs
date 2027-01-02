@@ -451,6 +451,9 @@ pub struct NotificationParams {
     /// to HR, there is no payslip to open; left out = the payslip answers them. SALARY_CHANGED: OWN = it is the reader's own pay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
+    /// REQUEST_APPROVED: the action of the approval path that sent it (T-0236); its text is the notification's `message`, read live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_no: Option<i32>,
 }
 
 impl NotificationParams {
@@ -518,6 +521,9 @@ impl NotificationParams {
             .is_some_and(|days| !(0..=36_600).contains(&days))
         {
             return Err("pending_days");
+        }
+        if self.message_no.is_some_and(|no| !(0..=99).contains(&no)) {
+            return Err("message_no");
         }
         Ok(())
     }

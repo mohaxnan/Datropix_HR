@@ -8,21 +8,25 @@ use std::sync::Arc;
 use access::Caller;
 use approvals::Approvals;
 use approvals::audience::Audience;
+use approvals::bulk::{BulkDecisionInput, BulkDecisionResult};
 use approvals::config::AfterApproval;
 use approvals::config::{
-    Chain, ChainInput, ChainPage, RequestType, RequestTypeInput, RequestTypePage, RequestTypeUpdate,
+    Chain, ChainCopyInput, ChainInput, ChainPage, RequestType, RequestTypeInput, RequestTypePage,
+    RequestTypeUpdate,
 };
+use approvals::counts::RequestStatusCounts;
 use approvals::delegations::{Delegation, DelegationInput, DelegationPage};
 use approvals::designer::{
     AudiencePreview, AvailableTypePage, DryRun, DryRunInput, PublishCheck, PublishInput,
     RequestForm, RequestFormInput,
 };
 use approvals::fact_catalog::ConditionFactCatalogue;
+use approvals::my_approvals::{MyApprovalCounts, MyApprovalPage, MyApprovalsFilter};
 use approvals::overview::{OverviewFilter, RequestOverviewPage};
 use approvals::remind::RequestReminder;
 use approvals::requests::{
-    ApprovalRequest, CancelInput, DecisionInput, HistoryPage, RequestDetail, RequestPage,
-    RequestStatus, ResubmitInput, SubmitRequest,
+    ApprovalRequest, CancelInput, DecisionInput, HistoryPage, MyRequestsFilter, RequestDetail,
+    RequestPage, RequestState, RequestStatus, ResubmitInput, SubmitRequest,
 };
 use approvals::stand_in::{DecideForInput, HandOverInput};
 use axum::extract::State;
@@ -73,6 +77,7 @@ pub(crate) fn engine(state: &AppState) -> Approvals {
         .with_taken_back(Arc::new(::attendance::short_absence::TakenBackAbsences))
         .with_taken_back(Arc::new(::attendance::overtime_request::TakenBackOvertime))
         .with_taken_back(Arc::new(payroll::trips::TakenBackTrips))
+        .with_chain_part(Arc::new(tasks::chain_tasks::PathTasks))
 }
 
 /// The modules' decide guards of the generic engine.
@@ -112,7 +117,7 @@ mod tests {
             assert_eq!(access::catalog::meta(code).scoped, !pay.company_wide);
             checked += 1;
         }
-        assert_eq!(checked, 6);
+        assert_eq!(checked, 7);
         // The rights that open a request besides its path (s876-1).
         for kind in approvals::kinds::REQUEST_KINDS {
             if let Some(right) = kind.reader_right {
@@ -192,6 +197,54 @@ pub struct HistoryQuery {
     pub cursor: Option<String>,
 }
 
+/// The caller's own requests.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct MyRequestsQuery {
+    /// Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG).
+    pub q: Option<String>,
+    /// Only requests in this state.
+    #[param(inline)]
+    pub status: Option<RequestStatus>,
+    /// OPEN: waiting for a decision or sent back to you. CLOSED: approved, rejected or cancelled. With `status`, both must hold.
+    #[param(inline)]
+    pub state: Option<RequestState>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+/// [`MyRequestsQuery`] and [`MyApprovalsQuery`] without pages and state.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct MySearchQuery {
+    /// Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG).
+    pub q: Option<String>,
+}
+
+/// The caller's approvals.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct MyApprovalsQuery {
+    /// Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG).
+    pub q: Option<String>,
+    /// Only requests in this state.
+    #[param(inline)]
+    pub status: Option<RequestStatus>,
+    /// true: only what waits for your decision now. false: only what does not. With `status`, both must hold.
+    pub waiting: Option<bool>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
 /// The list of every request in the reader's reach.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -215,6 +268,24 @@ pub struct AllRequestsQuery {
     pub limit: Option<u32>,
     /// `page.next_cursor` of the previous page; omit for the first page.
     pub cursor: Option<String>,
+}
+
+/// [`AllRequestsQuery`] without pages and state.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct AllRequestsCountQuery {
+    /// Part of the name or the employee code of the person the request is about (at most 100 characters).
+    pub q: Option<String>,
+    pub request_type_code: Option<String>,
+    /// Only requests whose approver is past the time limit.
+    pub overdue: Option<bool>,
+    /// Sent on or after this day (`YYYY-MM-DD`, Saudi time).
+    #[param(value_type = Option<String>, format = Date)]
+    pub from: Option<CivilDate>,
+    /// Sent on or before this day (`YYYY-MM-DD`, Saudi time).
+    #[param(value_type = Option<String>, format = Date)]
+    pub to: Option<CivilDate>,
 }
 
 /// [`AllRequestsQuery`] without pages.
@@ -415,7 +486,7 @@ pub async fn list_available_request_types(
     operation_id = "getRequestForm",
     params(RequestTypePath, FormQuery),
     responses(
-        (status = 200, description = "The form fields of that version.", body = RequestForm),
+        (status = 200, description = "The form fields of that version. Of a built-in type: fields stored on it earlier, which are kept but not in use.", body = RequestForm),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -443,7 +514,7 @@ pub async fn get_request_form(
     params(RequestTypePath),
     request_body = RequestFormInput,
     responses(
-        (status = 200, description = "The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409).", body = RequestForm),
+        (status = 200, description = "The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). 400 `fields` NOT_ALLOWED for a built-in type: its module asks what it needs.", body = RequestForm),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -470,7 +541,7 @@ pub async fn update_request_form(
     operation_id = "discardRequestFormDraft",
     params(RequestTypePath),
     responses(
-        (status = 204, description = "The unpublished draft is discarded; the published version stays."),
+        (status = 204, description = "The unpublished draft is discarded; the published version stays. 400 `fields` NOT_ALLOWED for a built-in type: what is stored there is kept."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -766,6 +837,65 @@ pub async fn update_chain(
     Ok(ApiJson(chain))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/v1/approvals/chains/{chain_id}",
+    tag = "approvals",
+    operation_id = "deleteApprovalChain",
+    params(ChainPath, ChainVersionQuery),
+    responses(
+        (status = 204, description = "Taken off the list of its type for good. Requests that wait on it go on and keep the tasks and the actions it had. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_chain(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ChainPath>,
+    ApiQuery(query): ApiQuery<ChainVersionQuery>,
+) -> Result<StatusCode, ApiError> {
+    approvals::config::remove_chain(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.chain_id,
+        query.expected_version,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/approvals/chains/{chain_id}/copy",
+    tag = "approvals",
+    operation_id = "copyApprovalChain",
+    params(ChainPath),
+    request_body = ChainCopyInput,
+    responses(
+        (status = 201, description = "The new chain: the same conditions, steps, priority and tasks, switched off. Checked like a new chain: 400 names a stored step that is refused today.", body = Chain),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn copy_chain(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ChainPath>,
+    ApiJson(input): ApiJson<ChainCopyInput>,
+) -> Result<(StatusCode, ApiJson<Chain>), ApiError> {
+    let chain = approvals::config::copy_chain(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.chain_id,
+        &input,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, ApiJson(chain)))
+}
+
 // --- requests -------------------------------------------------------------------------------------
 
 #[utoipa::path(
@@ -773,21 +903,78 @@ pub async fn update_chain(
     path = "/v1/approvals/requests",
     tag = "approvals",
     operation_id = "listMyRequests",
-    params(PageQuery),
+    params(MyRequestsQuery),
     responses(
-        (status = 200, description = "Your own requests, newest first.", body = RequestPage),
+        (status = 200, description = "Your own requests that fit the filter, newest first. The filter works over all of them, so a page is empty only when none fits.", body = RequestPage),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
 pub async fn list_my_requests(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
-    ApiQuery(query): ApiQuery<PageQuery>,
+    ApiQuery(query): ApiQuery<MyRequestsQuery>,
 ) -> Result<ApiJson<RequestPage>, ApiError> {
     let page = PageRequest::new(query.limit, query.cursor)?;
-    let requests =
-        approvals::requests::list_mine(&engine(&state), &caller(&state, principal), &page).await?;
+    let filter = MyRequestsFilter {
+        q: query.q,
+        status: query.status,
+        state: query.state,
+    };
+    let requests = approvals::requests::list_mine_of(
+        &engine(&state),
+        &caller(&state, principal),
+        &filter,
+        &page,
+    )
+    .await?;
     Ok(ApiJson(requests))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/approvals/requests/counts",
+    tag = "approvals",
+    operation_id = "countMyRequests",
+    params(MySearchQuery),
+    responses(
+        (status = 200, description = "How many of your own requests that fit `q` are in each state (`listMyRequests`).", body = RequestStatusCounts),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn count_my_requests(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<MySearchQuery>,
+) -> Result<ApiJson<RequestStatusCounts>, ApiError> {
+    let counts = approvals::requests::count_mine(
+        &engine(&state),
+        &caller(&state, principal),
+        query.q.as_deref(),
+    )
+    .await?;
+    Ok(ApiJson(counts))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/approvals/requests/decisions",
+    tag = "approvals",
+    operation_id = "decideRequests",
+    request_body = BulkDecisionInput,
+    responses(
+        (status = 200, description = "What happened to each request, in the order asked. Each one is decided by itself with every check of `decideRequest`, so one that is refused holds up no other, and those decided stay decided. Requests that carry money are left for their own page (CARRIES_MONEY). 400 `requests` REQUIRED, TOO_MANY (more than 50), DUPLICATE; `comment` TOO_LONG: nothing was decided.", body = BulkDecisionResult),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn decide_requests(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<BulkDecisionInput>,
+) -> Result<ApiJson<BulkDecisionResult>, ApiError> {
+    let result =
+        approvals::bulk::decide(&engine(&state), &caller(&state, principal), &meta, &input).await?;
+    Ok(ApiJson(result))
 }
 
 #[utoipa::path(
@@ -842,6 +1029,35 @@ pub async fn list_all_requests(
         approvals::overview::list(&engine(&state), &caller(&state, principal), &filter, &page)
             .await?;
     Ok(ApiJson(requests))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/approvals/all-requests/counts",
+    tag = "approvals",
+    operation_id = "countAllRequests",
+    params(AllRequestsCountQuery),
+    responses(
+        (status = 200, description = "How many requests of `listAllRequests` are in each state under the same filter. Needs `approvals.request.read`; only those you may see are counted. 400 `q` TOO_LONG, `from` AFTER_TO.", body = RequestStatusCounts),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn count_all_requests(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<AllRequestsCountQuery>,
+) -> Result<ApiJson<RequestStatusCounts>, ApiError> {
+    let filter = OverviewFilter {
+        q: query.q,
+        request_type_code: query.request_type_code,
+        status: None,
+        overdue: query.overdue.unwrap_or(false),
+        from: query.from,
+        to: query.to,
+    };
+    let counts =
+        approvals::overview::counts(&engine(&state), &caller(&state, principal), &filter).await?;
+    Ok(ApiJson(counts))
 }
 
 #[utoipa::path(
@@ -904,7 +1120,7 @@ pub async fn get_request(
     operation_id = "remindRequestApprover",
     params(RequestPath),
     responses(
-        (status = 200, description = "Whoever the request waits for was told again (APPROVAL_REMINDER). Needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited.", body = RequestReminder),
+        (status = 200, description = "Whoever the request waits for was told again (APPROVAL_REMINDER). For a request you sent yourself no permission is needed; any other needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited.", body = RequestReminder),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -1123,6 +1339,59 @@ pub async fn list_inbox(
     let requests =
         approvals::requests::inbox(&engine(&state), &caller(&state, principal), &page).await?;
     Ok(ApiJson(requests))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/approvals/my-approvals",
+    tag = "approvals",
+    operation_id = "listMyApprovals",
+    params(MyApprovalsQuery),
+    responses(
+        (status = 200, description = "Requests that wait for your decision (`listApprovalInbox`) and those on which a step was decided by you or in your name, newest first.", body = MyApprovalPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_my_approvals(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<MyApprovalsQuery>,
+) -> Result<ApiJson<MyApprovalPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = MyApprovalsFilter {
+        q: query.q,
+        status: query.status,
+        waiting: query.waiting,
+    };
+    let found =
+        approvals::my_approvals::list(&engine(&state), &caller(&state, principal), &filter, &page)
+            .await?;
+    Ok(ApiJson(found))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/approvals/my-approvals/counts",
+    tag = "approvals",
+    operation_id = "countMyApprovals",
+    params(MySearchQuery),
+    responses(
+        (status = 200, description = "How many requests of `listMyApprovals` that fit `q` wait for you, and how many are in each state.", body = MyApprovalCounts),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn count_my_approvals(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<MySearchQuery>,
+) -> Result<ApiJson<MyApprovalCounts>, ApiError> {
+    let counts = approvals::my_approvals::counts(
+        &engine(&state),
+        &caller(&state, principal),
+        query.q.as_deref(),
+    )
+    .await?;
+    Ok(ApiJson(counts))
 }
 
 #[utoipa::path(

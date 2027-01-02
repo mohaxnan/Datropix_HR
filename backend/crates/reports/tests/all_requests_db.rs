@@ -184,6 +184,7 @@ impl World {
             &meta(),
             created.id,
             &ChainInput {
+                after_actions: None,
                 name: "Only path".into(),
                 priority: 0,
                 condition: None,
@@ -486,6 +487,32 @@ async fn a_reader_learns_only_of_requests_he_may_open() {
         }
     }
 
+    // The numbers on the chips are those of the list, and know of nothing out of reach either (T-0298).
+    w.approve(w.owner, of_ali).await;
+    w.approve(w.admin, of_ali).await;
+    for (reader, waiting, approved) in [(w.hr_all, 1, 1), (w.hr_first, 0, 1), (w.top, 1, 0)] {
+        // The chosen state does not narrow them.
+        let filter = OverviewFilter {
+            status: Some(RequestStatus::Approved),
+            ..OverviewFilter::default()
+        };
+        let counts = overview::counts(&engine, &caller(reader), &filter)
+            .await
+            .unwrap();
+        assert_eq!(counts.all, waiting + approved);
+        assert_eq!((counts.in_approval, counts.approved), (waiting, approved));
+        let listed = w.ids(reader, &filter).await.len();
+        assert_eq!(i64::try_from(listed).unwrap(), approved);
+        let found = overview::counts(&engine, &caller(reader), &search("nobody"))
+            .await
+            .unwrap();
+        assert_eq!(found.all, 0);
+    }
+    let refused = overview::counts(&engine, &caller(w.ali), &all)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+
     // The search tells nothing either: a person out of reach is like a name nobody has.
     for q in ["BASMA", "بسمة", "nobody", "%"] {
         let found = w.list(w.hr_first, &search(q)).await.unwrap();
@@ -738,6 +765,59 @@ async fn amounts_need_the_right_of_their_module() {
     w.db.drop_database().await;
 }
 
+/// T-0298: whoever sent a request reminds about it without `approvals.request.read`, by the same rules.
+#[tokio::test]
+async fn the_sender_reminds_about_his_own_request() {
+    let w = World::new().await;
+    let id = w.send(w.ali, "leave", json!({"days": 2})).await;
+    let can_remind = async |who| {
+        requests::get(&w.engine(), &caller(who), id)
+            .await
+            .unwrap()
+            .can_remind
+    };
+    assert!(can_remind(w.ali).await);
+    assert_eq!(w.remind(w.ali, id).await.unwrap(), 1);
+    assert_eq!(w.reminders_of(w.owner).await, 1);
+    assert!(!can_remind(w.ali).await);
+    for who in [w.ali, w.hr_all] {
+        let refused = w.remind(who, id).await.unwrap_err();
+        assert_eq!(refused.details[0].code, "ALREADY_SENT_TODAY");
+    }
+    w.approve(w.owner, id).await;
+    w.approve(w.admin, id).await;
+    w.clock.advance(TimeDelta::days(1));
+    assert!(!can_remind(w.ali).await);
+    let refused = w.remind(w.ali, id).await.unwrap_err();
+    assert_eq!(refused.details[0].code, "NOT_WAITING");
+}
+
+/// T-0298: an approver finds a request by the name or the employee code of its person.
+#[tokio::test]
+async fn an_approver_searches_by_person() {
+    use approvals::my_approvals::{MyApprovalsFilter, list};
+
+    let w = World::new().await;
+    let of_ali = w.send(w.ali, "leave", json!({"days": 2})).await;
+    let of_basma = w.send(w.basma, "leave", json!({"days": 2})).await;
+    for (q, expected) in [
+        ("علي", vec![of_ali]),
+        ("basma", vec![of_basma]),
+        ("type LEAVE", vec![of_basma, of_ali]),
+        ("خالد", vec![]),
+    ] {
+        let filter = MyApprovalsFilter {
+            q: Some(q.into()),
+            ..MyApprovalsFilter::default()
+        };
+        let found = list(&w.engine(), &caller(w.owner), &filter, &page(50, None))
+            .await
+            .unwrap();
+        let ids: Vec<_> = found.items.iter().map(|item| item.request.id).collect();
+        assert_eq!(ids, expected, "{q}");
+    }
+}
+
 #[tokio::test]
 async fn one_reminder_a_day_goes_to_whoever_may_decide() {
     let w = World::new().await;
@@ -763,8 +843,10 @@ async fn one_reminder_a_day_goes_to_whoever_may_decide() {
     assert_eq!((can_remind, reminded), (true, false));
 
     // Without the right; out of reach, which answers like a request that does not exist.
-    let refused = w.remind(w.ali, id).await.unwrap_err();
-    assert_eq!(refused.code, ErrorCode::Forbidden);
+    for unknown in [of_basma, Uuid::now_v7()] {
+        let refused = w.remind(w.ali, unknown).await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Forbidden);
+    }
     for unknown in [of_basma, Uuid::now_v7()] {
         let refused = w.remind(w.hr_first, unknown).await.unwrap_err();
         assert_eq!(refused.code, ErrorCode::NotFound);

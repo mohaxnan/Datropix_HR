@@ -3,16 +3,19 @@
 //! audited with before/after (spec §10). No delete: a type is disabled, a chain deactivated.
 //! Editing a chain bumps its `version`; running requests keep their own snapshot.
 
+use std::collections::BTreeSet;
+
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Utc};
 use db::{DbError, TenantTx};
-use kernel::{AppError, ErrorCode, PageInfo, Timestamp};
+use kernel::{AppError, EmployeeRef, ErrorCode, PageInfo, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::after_actions::AfterAction;
 use crate::audience::Audience;
 use crate::chain::{ChainCandidate, StepActor, StepSpec, validate_steps};
 use crate::condition::{Condition, is_fact_key};
@@ -23,6 +26,7 @@ pub const TYPE_CREATE: Action = Action::new("approvals.type.create");
 pub const TYPE_UPDATE: Action = Action::new("approvals.type.update");
 pub const CHAIN_CREATE: Action = Action::new("approvals.chain.create");
 pub const CHAIN_UPDATE: Action = Action::new("approvals.chain.update");
+pub const CHAIN_REMOVE: Action = Action::new("approvals.chain.remove");
 
 /// Who may submit requests of a type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,11 +157,13 @@ impl SubmitLimit {
 
 /// Who is told after the final decision (the requester always is). In-app notices carry the type
 /// and the request only, never answers.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct AfterApproval {
-    #[serde(default)]
+    /// Default true. The person a request is about is told of the approval when somebody else sent it;
+    /// who sent his own is told as the requester.
+    #[serde(default = "told")]
     pub notify_subject_on_approve: bool,
     /// The subject's direct manager.
     #[serde(default)]
@@ -168,8 +174,26 @@ pub struct AfterApproval {
     /// Up to 20 specific people (memberships), told on approval.
     #[serde(default)]
     pub notify_membership_ids: Vec<Uuid>,
-    #[serde(default)]
+    /// Default true. The same for a refusal.
+    #[serde(default = "told")]
     pub notify_subject_on_reject: bool,
+}
+
+/// The person a request is about is told unless the company says no.
+fn told() -> bool {
+    true
+}
+
+impl Default for AfterApproval {
+    fn default() -> Self {
+        Self {
+            notify_subject_on_approve: told(),
+            notify_manager_on_approve: false,
+            notify_role_codes: Vec::new(),
+            notify_membership_ids: Vec::new(),
+            notify_subject_on_reject: told(),
+        }
+    }
 }
 
 /// A new request type. Without `code` (the designer): the server generates `c_` + 8 characters
@@ -266,15 +290,17 @@ pub struct RequestType {
     /// The form version employees fill; null = never published (or a type without a form).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub published_form_version: Option<i32>,
-    /// An unpublished form draft exists (the designer's "unpublished changes" bar).
+    /// An unpublished form draft exists (the designer's "unpublished changes" bar). Always false for a built-in type.
     pub has_draft_form: bool,
+    /// false for a built-in type, by its module or its code: it takes no form fields.
+    pub takes_fields: bool,
     pub audience: Audience,
     pub submit_limit: SubmitLimit,
     pub requester_can_cancel: bool,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub reference_prefix: Option<String>,
     pub after_approval: AfterApproval,
-    /// Fields of the published form (0 without one).
+    /// Fields of the published form (0 without one, and for a built-in type).
     pub fields_count: i32,
     /// Active chains.
     pub chains_count: i32,
@@ -306,6 +332,10 @@ pub struct ChainInput {
     /// 1–20 ordered steps.
     pub steps: Vec<StepSpec>,
     pub active: bool,
+    /// Up to 10, done in this order once a request on this path is approved. Left out or null: none on a new path, and a
+    /// changed path keeps those it has.
+    #[serde(default)]
+    pub after_actions: Option<Vec<AfterAction>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -318,11 +348,27 @@ pub struct Chain {
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>, required = true))]
     pub condition: Option<Value>,
     pub steps: Vec<StepSpec>,
+    /// What is done once a request on this path is approved (T-0236). A path of a pay group has none.
+    pub after_actions: Vec<AfterAction>,
+    /// Everybody the steps (`membership_id`, `reassign_to_membership_id`) and the actions name, each person once (T-0236).
+    pub people: Vec<ChainPerson>,
     pub active: bool,
     /// +1 on every change.
     pub version: i32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+/// A person the steps or actions of a path name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ChainPerson {
+    pub membership_id: Uuid,
+    /// False: he is no active user of the company any more, so he can take no step and is told nothing.
+    pub active: bool,
+    /// Null for a user without an employee record.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub person: Option<EmployeeRef>,
 }
 
 /// The chains of one request type (bounded: always one page), highest priority first.
@@ -353,7 +399,7 @@ pub(crate) use type_columns;
 
 macro_rules! chain_columns {
     () => {
-        "id, request_type_id, name, priority, condition, steps, active, version, created_at, updated_at"
+        "id, request_type_id, name, priority, condition, steps, after_actions, active, version, created_at, updated_at"
     };
 }
 
@@ -543,6 +589,7 @@ pub async fn create_type(
         let (fields, chains) = source
             .map(|source| (source.fields, source.chains))
             .unwrap_or_default();
+        let asks_amount = crate::form::asks_amount(&fields);
         if !fields.is_empty() {
             let book = crate::form::KeyBook::from_versions([fields.as_slice()]);
             let fields = crate::form::normalize_fields(&fields, &book)?;
@@ -555,9 +602,14 @@ pub async fn create_type(
             )
             .await?;
         }
-        // A copied path keeps no automatic approval on a money type (T-0160).
+        // A copied path keeps nothing that silence or the system may not decide (T-0160, T-0236).
         for chain in &chains {
-            crate::money::check_steps(&created.code, created.module.as_deref(), &chain.steps)?;
+            let module = created.module.as_deref();
+            let problems =
+                crate::money::problems_of(&created.code, module, asks_amount, &chain.steps);
+            if !problems.is_empty() {
+                return Err(AppError::validation(problems));
+            }
         }
         insert_chains_with_fallback(&mut tx, created.id, &chains).await?;
         created = find_type(&mut tx, created.id)
@@ -889,6 +941,7 @@ async fn copy_source(tx: &mut TenantTx, id: Uuid) -> Result<Source, AppError> {
             condition: chain.condition,
             steps: chain.steps,
             active: true,
+            after_actions: Some(chain.after_actions),
         })
         .collect();
     Ok(Source {
@@ -941,8 +994,8 @@ async fn insert_chains_with_fallback(
     for chain in &all {
         validate_steps(&chain.steps)?;
         sqlx::query(
-            "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active, after_actions) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(tenant)
         .bind(request_type_id)
@@ -951,6 +1004,7 @@ async fn insert_chains_with_fallback(
         .bind(&chain.condition)
         .bind(steps_json(&chain.steps)?)
         .bind(chain.active)
+        .bind(actions_json(chain.after_actions.as_deref().unwrap_or_default())?)
         .execute(&mut **tx)
         .await
         .map_err(query_failed("insert designer chain"))?;
@@ -975,6 +1029,7 @@ pub(crate) fn fallback_chain(priority: i32) -> ChainInput {
             reassign_to_membership_id: None,
         }],
         active: true,
+        after_actions: None,
     }
 }
 
@@ -1012,7 +1067,7 @@ pub async fn types_with_path_on_group(
     let rows: Vec<(Uuid, String, String, String, Value)> = sqlx::query_as(
         "SELECT t.id, t.code, t.name_ar, t.name_en, c.condition FROM approval_chains c \
          JOIN approval_request_types t ON t.tenant_id = c.tenant_id AND t.id = c.request_type_id \
-         WHERE c.tenant_id = $1 AND c.condition IS NOT NULL AND strpos(c.condition::text, $2) > 0 \
+         WHERE c.tenant_id = $1 AND c.removed_at IS NULL AND c.condition IS NOT NULL AND strpos(c.condition::text, $2) > 0 \
          ORDER BY t.code, t.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1295,7 +1350,8 @@ pub async fn list_chains(
     find_type(&mut tx, request_type_id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    let items = chains_of(&mut tx, request_type_id).await?;
+    let mut items = chains_of(&mut tx, request_type_id).await?;
+    fill_people(engine, &mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(ChainPage {
         items,
@@ -1321,19 +1377,8 @@ pub async fn create_chain(
         .await?
         .ok_or_else(AppError::not_found)?;
     validate_chain(engine, &mut tx, caller, &request_type, input, None).await?;
-    let row = sqlx::query(concat!("INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ", chain_columns!()))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(request_type_id)
-    .bind(input.name.trim())
-    .bind(input.priority)
-    .bind(&input.condition)
-    .bind(steps_json(&input.steps)?)
-    .bind(input.active)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(unique_conflict("priority", "Another active chain of this type has the same priority."))?;
-    let chain = to_chain(&row)?;
+    let mut chain = insert_chain(&mut tx, request_type_id, input).await?;
+    fill_people(engine, &mut tx, std::slice::from_mut(&mut chain)).await?;
     record(
         &mut tx,
         caller,
@@ -1347,6 +1392,28 @@ pub async fn create_chain(
     .await?;
     tx.commit().await?;
     Ok(chain)
+}
+
+/// Writes a checked chain.
+async fn insert_chain(
+    tx: &mut TenantTx,
+    request_type_id: Uuid,
+    input: &ChainInput,
+) -> Result<Chain, AppError> {
+    let row = sqlx::query(concat!("INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active, \
+         after_actions) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ", chain_columns!()))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request_type_id)
+    .bind(input.name.trim())
+    .bind(input.priority)
+    .bind(&input.condition)
+    .bind(steps_json(&input.steps)?)
+    .bind(input.active)
+    .bind(actions_json(input.after_actions.as_deref().unwrap_or_default())?)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(unique_conflict("priority", "Another active chain of this type has the same priority."))?;
+    to_chain(&row)
 }
 
 /// Full replace; bumps `version`. Needs `approvals.type.manage`. `expected_version` = the version the
@@ -1366,27 +1433,7 @@ pub async fn update_chain(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
-    let before = sqlx::query(concat!(
-        "SELECT ",
-        chain_columns!(),
-        " FROM approval_chains WHERE tenant_id = $1 AND id = $2 AND bound_to IS NULL FOR UPDATE"
-    ))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(chain_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(query_failed("find chain"))?
-    .as_ref()
-    .map(to_chain)
-    .transpose()?
-    .ok_or_else(AppError::not_found)?;
-    if expected_version.is_some_and(|expected| expected != before.version) {
-        return Err(AppError {
-            code: ErrorCode::Conflict,
-            message: "This path was changed since you read it. Read it again.".to_owned(),
-            details: vec![field_error("expected_version", "STALE_VERSION")],
-        });
-    }
+    let before = lock_chain(&mut tx, chain_id, expected_version).await?;
     let request_type = find_type(&mut tx, before.request_type_id)
         .await?
         .ok_or_else(AppError::internal)?;
@@ -1400,7 +1447,7 @@ pub async fn update_chain(
     )
     .await?;
     let row = sqlx::query(concat!("UPDATE approval_chains SET name = $3, priority = $4, condition = $5, steps = $6, active = $7, \
-         version = version + 1 WHERE tenant_id = $1 AND id = $2 RETURNING ", chain_columns!()))
+         after_actions = COALESCE($8, after_actions), version = version + 1 WHERE tenant_id = $1 AND id = $2 RETURNING ", chain_columns!()))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(chain_id)
     .bind(input.name.trim())
@@ -1408,10 +1455,12 @@ pub async fn update_chain(
     .bind(&input.condition)
     .bind(steps_json(&input.steps)?)
     .bind(input.active)
+    .bind(input.after_actions.as_deref().map(actions_json).transpose()?)
     .fetch_one(&mut *tx)
     .await
     .map_err(unique_conflict("priority", "Another active chain of this type has the same priority."))?;
-    let after = to_chain(&row)?;
+    let mut after = to_chain(&row)?;
+    fill_people(engine, &mut tx, std::slice::from_mut(&mut after)).await?;
     record(
         &mut tx,
         caller,
@@ -1425,6 +1474,168 @@ pub async fn update_chain(
     .await?;
     tx.commit().await?;
     Ok(after)
+}
+
+/// The listed chain `chain_id`, locked until the commit. 404 for an unknown or removed one and for the chain of a record;
+/// 409 `expected_version` STALE_VERSION when another version was read.
+async fn lock_chain(
+    tx: &mut TenantTx,
+    chain_id: Uuid,
+    expected_version: Option<i32>,
+) -> Result<Chain, AppError> {
+    let chain = sqlx::query(concat!(
+        "SELECT ",
+        chain_columns!(),
+        " FROM approval_chains WHERE tenant_id = $1 AND id = $2 AND bound_to IS NULL AND removed_at IS NULL FOR UPDATE"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(chain_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find chain"))?
+    .as_ref()
+    .map(to_chain)
+    .transpose()?
+    .ok_or_else(AppError::not_found)?;
+    if expected_version.is_some_and(|expected| expected != chain.version) {
+        return Err(chain_conflict(
+            "This path was changed since you read it. Read it again.",
+            "expected_version",
+            "STALE_VERSION",
+        ));
+    }
+    Ok(chain)
+}
+
+fn chain_conflict(message: &str, field: &str, code: &str) -> AppError {
+    AppError {
+        code: ErrorCode::Conflict,
+        message: message.to_owned(),
+        details: vec![field_error(field, code)],
+    }
+}
+
+/// The name of a copied chain.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ChainCopyInput {
+    /// 1–200 characters.
+    pub name: String,
+}
+
+/// A new chain of the same type with the conditions, steps, actions and priority of `chain_id` and what modules hang on it
+/// ([`crate::ChainPart`]). It is off until somebody switches it on. Checked like a new chain ([`create_chain`]): a stored
+/// step that is refused today is named (400). Needs `approvals.type.manage`. Audited.
+pub async fn copy_chain(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    chain_id: Uuid,
+    input: &ChainCopyInput,
+) -> Result<Chain, AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, TYPE_MANAGE).await?;
+    let from = lock_chain(&mut tx, chain_id, None).await?;
+    let request_type = find_type(&mut tx, from.request_type_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let copy = ChainInput {
+        name: input.name.clone(),
+        priority: from.priority,
+        condition: from.condition,
+        steps: from.steps,
+        active: false,
+        after_actions: Some(from.after_actions),
+    };
+    validate_chain(engine, &mut tx, caller, &request_type, &copy, None).await?;
+    let mut chain = insert_chain(&mut tx, request_type.id, &copy).await?;
+    for part in &engine.chain_parts {
+        part.copied(&mut tx, chain_id, chain.id, caller.principal.membership_id)
+            .await?;
+    }
+    fill_people(engine, &mut tx, std::slice::from_mut(&mut chain)).await?;
+    let mut after = chain_snapshot(&chain);
+    after["copied_from"] = chain_id.to_string().into();
+    record(
+        &mut tx,
+        caller,
+        meta,
+        CHAIN_CREATE,
+        "approval_chain",
+        chain.id,
+        None,
+        Some(after),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(chain)
+}
+
+/// Takes a chain off the list of its type for good. Requests that wait on it go on with their own steps. 409 `chain`
+/// LAST_FALLBACK for the last active chain without conditions: a request that fits no other would have no path. Needs
+/// `approvals.type.manage`. `expected_version`: see [`update_chain`]. Audited.
+pub async fn remove_chain(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    chain_id: Uuid,
+    expected_version: Option<i32>,
+) -> Result<(), AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, TYPE_MANAGE).await?;
+    // One removal at a time in a type: two people who each remove one of the last two fallbacks would leave none.
+    sqlx::query(
+        "SELECT t.id FROM approval_request_types t WHERE t.tenant_id = $1 AND t.id = \
+           (SELECT c.request_type_id FROM approval_chains c WHERE c.tenant_id = $1 AND c.id = $2) FOR NO KEY UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(chain_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("lock the type of a chain"))?;
+    let before = lock_chain(&mut tx, chain_id, expected_version).await?;
+    if before.active && before.condition.is_none() {
+        let another = chains_of(&mut tx, before.request_type_id)
+            .await?
+            .iter()
+            .any(|chain| chain.id != chain_id && chain.active && chain.condition.is_none());
+        if !another {
+            return Err(chain_conflict(
+                "This is the last active path without conditions. Requests that fit no other path need it.",
+                "chain",
+                "LAST_FALLBACK",
+            ));
+        }
+    }
+    sqlx::query(
+        "UPDATE approval_chains SET removed_at = now(), active = false, version = version + 1 \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(chain_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("remove chain"))?;
+    record(
+        &mut tx,
+        caller,
+        meta,
+        CHAIN_REMOVE,
+        "approval_chain",
+        chain_id,
+        Some(chain_snapshot(&before)),
+        None,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// The chain that belongs to the record `bound_to` ([`save_bound_chain`]); `None` = it has none. No permission check
@@ -1477,6 +1688,7 @@ pub async fn save_bound_chain(
         condition: None,
         steps,
         active: false,
+        after_actions: None,
     };
     validate_chain(engine, tx, caller, &request_type, &input, None).await?;
     let before = bound_chain(tx, type_code, bound_to).await?;
@@ -1529,8 +1741,8 @@ pub async fn save_bound_chain(
     Ok(after)
 }
 
-/// The chains of a type, highest priority first; a chain that belongs to one record ([`bound_chain`]) is not one of
-/// them.
+/// The chains of a type, highest priority first; a removed one and one that belongs to a record ([`bound_chain`])
+/// are not among them.
 pub(crate) async fn chains_of(
     tx: &mut TenantTx,
     request_type_id: Uuid,
@@ -1538,7 +1750,7 @@ pub(crate) async fn chains_of(
     let rows = sqlx::query(concat!(
         "SELECT ",
         chain_columns!(),
-        " FROM approval_chains WHERE tenant_id = $1 AND request_type_id = $2 AND bound_to IS NULL \
+        " FROM approval_chains WHERE tenant_id = $1 AND request_type_id = $2 AND bound_to IS NULL AND removed_at IS NULL \
          ORDER BY active DESC, priority DESC, created_at"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1547,6 +1759,46 @@ pub(crate) async fn chains_of(
     .await
     .map_err(query_failed("list chains"))?;
     rows.iter().map(to_chain).collect()
+}
+
+/// Who the steps and actions of these paths name, and whether each of them is still a user.
+async fn fill_people(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    chains: &mut [Chain],
+) -> Result<(), AppError> {
+    let named_by = |chain: &Chain| -> BTreeSet<Uuid> {
+        chain
+            .steps
+            .iter()
+            .flat_map(|step| [step.membership_id, step.reassign_to_membership_id])
+            .flatten()
+            .chain(
+                chain
+                    .after_actions
+                    .iter()
+                    .flat_map(|action| action.to.membership_ids.iter().copied()),
+            )
+            .collect()
+    };
+    let all: BTreeSet<Uuid> = chains.iter().flat_map(named_by).collect();
+    if all.is_empty() {
+        return Ok(());
+    }
+    let all: Vec<Uuid> = all.into_iter().collect();
+    let active = org::active_members(tx, &all).await?;
+    let names = engine.org.names(tx, &all).await?;
+    for chain in chains {
+        chain.people = named_by(chain)
+            .into_iter()
+            .map(|membership_id| ChainPerson {
+                membership_id,
+                active: active.contains(&membership_id),
+                person: names.get(&membership_id).cloned(),
+            })
+            .collect();
+    }
+    Ok(())
 }
 
 /// An approval path and its request type as another module names them (T-0236: where a company task is used).
@@ -1585,7 +1837,7 @@ pub async fn path_names_of_type(
     ))
 }
 
-/// The paths `chain_ids` of any type, by type and name. An unknown one, and one that belongs to a record
+/// The paths `chain_ids` of any type, by type and name. An unknown or removed one, and one that belongs to a record
 /// ([`bound_chain`]), is left out. No permission check (the calling module asks).
 pub async fn path_names(tx: &mut TenantTx, chain_ids: &[Uuid]) -> Result<Vec<PathName>, AppError> {
     if chain_ids.is_empty() {
@@ -1594,7 +1846,7 @@ pub async fn path_names(tx: &mut TenantTx, chain_ids: &[Uuid]) -> Result<Vec<Pat
     let rows: Vec<(Uuid, String, bool, Uuid, String, String)> = sqlx::query_as(
         "SELECT c.id, c.name, c.active, t.id, t.name_ar, t.name_en \
          FROM approval_chains c JOIN approval_request_types t ON t.tenant_id = c.tenant_id AND t.id = c.request_type_id \
-         WHERE c.tenant_id = $1 AND c.id = ANY($2) AND c.bound_to IS NULL ORDER BY t.name_ar, c.name, c.id",
+         WHERE c.tenant_id = $1 AND c.id = ANY($2) AND c.bound_to IS NULL AND c.removed_at IS NULL ORDER BY t.name_ar, c.name, c.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(chain_ids)
@@ -1614,6 +1866,23 @@ pub async fn path_names(tx: &mut TenantTx, chain_ids: &[Uuid]) -> Result<Vec<Pat
             },
         )
         .collect())
+}
+
+/// Whether a request still waits for a decision on one of `chain_ids`, removed ones included. No permission check (the
+/// calling module asks).
+pub async fn requests_wait_on(tx: &mut TenantTx, chain_ids: &[Uuid]) -> Result<bool, AppError> {
+    if chain_ids.is_empty() {
+        return Ok(false);
+    }
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM approval_requests \
+         WHERE tenant_id = $1 AND chain_id = ANY($2) AND status = 'IN_APPROVAL')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(chain_ids)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find requests that wait on a chain"))
 }
 
 /// A stored chain as a selection candidate. A stored condition always parses (it was validated on
@@ -1673,13 +1942,15 @@ async fn validate_chain(
     if let Err(error) = validate_steps(&input.steps) {
         problems.extend(error.details);
     }
-    // Payroll, loans, end of service: a timeout never approves (T-0160). The same for a kind a person must
-    // approve (s879-1).
+    // Silence decides nothing that carries money and never the last step (T-0160, s879-1, T-0236).
     problems.extend(crate::money::problems_of(
         &request_type.code,
         request_type.module.as_deref(),
+        crate::designer::asks_amount(tx, request_type).await?,
         &input.steps,
     ));
+    let actions = input.after_actions.as_deref().unwrap_or_default();
+    problems.extend(crate::after_actions::problems_of(actions));
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }
@@ -1718,6 +1989,20 @@ async fn validate_chain(
             ));
         }
     }
+    for (i, action) in actions.iter().enumerate() {
+        for (at, code) in action.to.role_codes.iter().enumerate() {
+            if !crate::chain::is_role_code(code) || !role_exists(tx, code).await? {
+                let field = format!("after_actions[{i}].to.role_codes[{at}]");
+                problems.push(field_error(field, "NOT_FOUND"));
+            }
+        }
+        for (at, person) in action.to.membership_ids.iter().enumerate() {
+            if !org::is_active_member(tx, *person).await? {
+                let field = format!("after_actions[{i}].to.membership_ids[{at}]");
+                problems.push(field_error(field, "NOT_FOUND"));
+            }
+        }
+    }
     if problems.is_empty() {
         Ok(())
     } else {
@@ -1749,6 +2034,10 @@ fn names_problems(name_ar: &str, name_en: &str) -> Vec<kernel::FieldError> {
 
 fn steps_json(steps: &[StepSpec]) -> Result<Value, AppError> {
     serde_json::to_value(steps).map_err(|_| AppError::internal())
+}
+
+fn actions_json(actions: &[AfterAction]) -> Result<Value, AppError> {
+    json_of(&crate::after_actions::tidy(actions))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1792,7 +2081,7 @@ fn type_snapshot(value: &RequestType) -> Value {
 fn chain_snapshot(value: &Chain) -> Value {
     serde_json::json!({
         "name": value.name, "priority": value.priority, "condition": value.condition,
-        "steps": value.steps, "active": value.active, "version": value.version,
+        "steps": value.steps, "after_actions": value.after_actions, "active": value.active, "version": value.version,
     })
 }
 
@@ -1828,13 +2117,17 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<RequestType, sqlx::
     let audience: Option<Value> = row.try_get("audience")?;
     let submit_limit: Value = row.try_get("submit_limit")?;
     let after_approval: Option<Value> = row.try_get("after_approval")?;
+    let code: String = row.try_get("code")?;
+    let module: Option<String> = row.try_get("module")?;
+    // Fields stored on a built-in type are kept, but not in use (T-0236).
+    let takes_fields = !crate::requests::facts_come_from_record(&code, module.as_deref());
     let fields_count: i32 = row.try_get("fields_count")?;
     Ok(RequestType {
         id: row.try_get("id")?,
-        code: row.try_get("code")?,
+        code,
         name_ar: row.try_get("name_ar")?,
         name_en: row.try_get("name_en")?,
-        module: row.try_get("module")?,
+        module,
         enabled: row.try_get("enabled")?,
         submit_mode: SubmitMode::from_db(&submit_mode),
         created_at: Timestamp::from(created_at),
@@ -1848,7 +2141,8 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<RequestType, sqlx::
             TypeLifecycle::Published
         },
         published_form_version: row.try_get("published_form_version")?,
-        has_draft_form: row.try_get("has_draft_form")?,
+        takes_fields,
+        has_draft_form: takes_fields && row.try_get("has_draft_form")?,
         audience: audience
             .map(serde_json::from_value)
             .transpose()
@@ -1862,7 +2156,7 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<RequestType, sqlx::
             .transpose()
             .map_err(decode)?
             .unwrap_or_default(),
-        fields_count,
+        fields_count: if takes_fields { fields_count } else { 0 },
         chains_count: row.try_get("chains_count")?,
         // Filled by `designer::fill_publishable` before a type leaves the crate.
         publishable: false,
@@ -1872,6 +2166,7 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<RequestType, sqlx::
 fn to_chain(row: &sqlx::postgres::PgRow) -> Result<Chain, AppError> {
     let read = || -> Result<Chain, sqlx::Error> {
         let steps: Value = row.try_get("steps")?;
+        let after_actions: Value = row.try_get("after_actions")?;
         let created_at: DateTime<Utc> = row.try_get("created_at")?;
         let updated_at: DateTime<Utc> = row.try_get("updated_at")?;
         Ok(Chain {
@@ -1882,6 +2177,10 @@ fn to_chain(row: &sqlx::postgres::PgRow) -> Result<Chain, AppError> {
             condition: row.try_get("condition")?,
             steps: serde_json::from_value(steps)
                 .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            after_actions: serde_json::from_value(after_actions)
+                .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            // Filled by `fill_people` before a path leaves the crate through the API.
+            people: Vec::new(),
             active: row.try_get("active")?,
             version: row.try_get("version")?,
             created_at: Timestamp::from(created_at),
