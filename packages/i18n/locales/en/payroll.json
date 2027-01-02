@@ -2062,7 +2062,18 @@
     "hint": "Overtime accepted on the attendance sheet is counted by itself. Enter only what is not on the sheet.",
     "warnOne": "This employee has overtime accepted on the attendance sheet ({{h}}), and it is counted by itself. What you enter here is counted on top of it.",
     "warnMany": "These employees have overtime accepted on the attendance sheet, and it is counted by itself: {{names}}. What you enter here is counted on top of it.",
-    "leftOutSheet": "The attendance sheet was left out of pay, and its punches do not count. Days with punches: {{days}}."
+    "leftOutSheet": "The attendance sheet was left out of pay, and its punches do not count. Days with punches: {{days}}.",
+    "leftAlone": {
+      "title_one": "1 day of leave this run does not count",
+      "title_other": "{{count}} days of leave this run does not count",
+      "about": "Each of these days got an attendance difference after the run was locked. That difference settles the day, so this run does not count it and nothing is deducted twice.",
+      "status": {
+        "PENDING": "The difference is not decided yet",
+        "ADDED": "The difference goes to a later salary",
+        "IGNORED": "The difference is not counted",
+        "SETTLED_OUTSIDE": "Settled outside payroll"
+      }
+    }
   },
   "twice": {
     "title": "The run was not sent: something may be paid twice",
