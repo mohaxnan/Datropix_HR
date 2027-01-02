@@ -476,20 +476,21 @@ async fn calculate_all(
     // Before the savepoint: undoing it would let go of a lock that was taken after it (q1116-1).
     crate::gosi::hold_rates(tx).await?;
     crate::ensure_setup(tx).await?;
-    savepoint(tx, "SAVEPOINT payroll_last_salary").await?;
-    let done = calculate_each(module, tx, last_day, open, found).await;
-    // After a failed statement too: then only this is accepted.
-    savepoint(tx, "ROLLBACK TO SAVEPOINT payroll_last_salary").await?;
-    savepoint(tx, "RELEASE SAVEPOINT payroll_last_salary").await?;
-    done
-}
-
-async fn savepoint(tx: &mut TenantTx, statement: &'static str) -> Result<(), AppError> {
-    sqlx::query(statement)
+    sqlx::query("SAVEPOINT payroll_last_salary")
         .execute(&mut **tx)
         .await
-        .map(|_| ())
-        .map_err(query_failed("the savepoint of a last salary"))
+        .map_err(query_failed("open the savepoint of a last salary"))?;
+    let done = calculate_each(module, tx, last_day, open, found).await;
+    // After a failed statement too: then only this is accepted.
+    sqlx::query("ROLLBACK TO SAVEPOINT payroll_last_salary")
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("undo the calculation of a last salary"))?;
+    sqlx::query("RELEASE SAVEPOINT payroll_last_salary")
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("close the savepoint of a last salary"))?;
+    done
 }
 
 async fn calculate_each(
