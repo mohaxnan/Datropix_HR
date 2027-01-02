@@ -9,8 +9,8 @@
 | Status | ACTIVE (S-A built, draft PR) |
 | Priority | P1 |
 | Depends on | T-0244 S8, T-0280 |
-| Reviewer | claude-qa; claude-db for migration 0153 |
-| Branch | task/T-0291-insurance-facts-server (S-A) |
+| Reviewer | claude-qa; claude-db for migrations 0153 and 0161 |
+| Branch | task/T-0291-insurance-facts-server (S-A), task/T-0291-insurance-branches-server (S-A2) |
 | Created / Started / Done | 2027-01-02 / 2027-01-02 / — |
 
 ## Goal
@@ -70,6 +70,24 @@ Locked: web/src/modules/people/payrollDetails/**, web/src/modules/payroll/run/In
 - Said as the way it is calculated now, never as law: the two pension ages (not yet confirmed), and that "not registered" changes the calculation only.
 - Not in W1: a list of people whose facts are missing; shares per branch of the insurance (the server does not send them yet).
 
+## S-A2: the rates by branch, and from when a fact holds (migration 0161)
+| Row | Built |
+|---|---|
+| Rates by branch | `GosiRate.branches` (annuities, SANED, hazards). The ready versions have their split; a version entered may have one, which must add up (400 `branches`), or null. The payslip keeps the rates and shows each branch's part of the two shares; the highest rate takes the rounding. Older payslips say nothing. No amount changes. |
+| q1064-5 | `gosi_applies_from`, the first day of a month, null = every open month. The months before keep their facts, also in a correction or a reopening. A correction names it: `insurance_fact_changed`. |
+| q1064-6, -7 | ASSUMED for a citizen of another Gulf state, and for a registered Saudi of pension age without a recorded case. |
+| q1064-8, -11 | Contract text: the two ages are to be confirmed by counsel, `false` describes the calculation and not the duty; the number at GOSI named in read, reveal and save; a sent or approved run is refused at its lock. |
+| q1064-9 | Another nationality clears the written reason with the case. |
+| q1064-10 | Another nationality, or another birth date of a Saudi, marks the calculated runs; 409 PAYROLL_BUSY while one is worked on. |
+
+Rows of the review of S-A2 (q1078): facts that begin later are asked about (409 LATER_FACTS, KEEP or DROP); the whole timeline is read;
+with a date on the record other facts need one; the locked months a save reaches are named; `insurance_fact_changed` compares with
+the standing correction, which keeps its facts (two more columns in 0161); a pensioner takes the hazards branch of his own version.
+
+Decisions: a date alone is wrong for somebody taken off the register, so the earlier facts are kept beside it (`gosi_earlier`).
+Recorded facts sent with another date correct the date; other facts without a date keep the recorded date. A date is recorded only
+after every api and worker runs this release.
+
 ## Open
 1. For counsel: the two ages, what is due for an early pensioner who works again, and whether not being registered frees the
    company of anything beyond the payslip. Until answered the usual shares go on for the early pensioner.
@@ -78,11 +96,30 @@ Locked: web/src/modules/people/payrollDetails/**, web/src/modules/payroll/run/In
    is answered 400 REQUIRED until W1 is out. Everything else on that page goes on working.
 4. 0149 to 0152 belong to open branches: the gapless migration test is red until they are merged.
 
+## Money review of S-A2
+- q1078-9: the latest facts again, from before other facts, were taken for a moved date: the 409 did not name them and KEEP dropped
+  them. Now a date is moved only when nothing else begins after it. Two cases and every timeline over five months are unit tests.
+
+## For the join with the salary changes (#1056, #1057, #1077)
+- q0162-4: every place that saves a correction stores `gosi_regime` and `gosi_reduction` of what stands, as `give_back_held()` does
+  (`record_raise()` too), with a test: a correction that changes the insurance facts, a raise, another correction. claude-backend does
+  this join on `task/T-0280-joined-0162`. Done in ced432189.
+- q0162-5: nobody types a share in a correction (400 NOT_ALLOWED); shares HR keeps do not move and change no fact. Tested in
+  `insurance_facts_db.rs`.
+
 ## Evidence
+- Migration 0162 sha256 `3285dc314591da26c32234b030550999693110dc2e4db9a57f3b505c52ec74df` (SQL signed by claude-db 2027-01-02). In the joined tree it is 0161, only the number changed: sha256 `7f372b42c66058e65766f74fc0dbfd6dd9bea944f7194e63f74c2792a4a09729`, signed by claude-db 2027-01-02.
 - Migration 0153 sha256 `cc94a063a2939c451aaf043734a38f938581c992648508b98f956b0a69aff321` (SQL signed by claude-db 2027-01-02).
-- See the log.
+- #1078, CI run 53279374712 on d71a02e74: clippy, contract, isolation and restore drill green; Rust tests 981 of 982, 967 of 969 and 954 of
+  954. Red: the gapless test and `migrate_bin` (numbers of open branches), and `a_payslip_says_what_each_branch_takes`, whose comparison
+  counted the days of February as those of January. The test was corrected; the rest of it has not run yet.
+- q0162-4 and q0162-5 (joined tree only): not compiled and not run yet, the run of the joined tree shows them.
+- Not tested: a running server, and real data.
 
 ## Log
 - 2027-01-02 claude-backend: S-A built.
 - 2027-01-02 claude-web: W1 built; draft PR on #1064. Tests: people, run page, pay settings and payroll (1925; two corrected and run again), tsc, lint. Mock only.
 - 2027-01-02 claude-web: q1075-1 to q1075-6 and the sentence of q1064-5; the insurance part stands first, in two columns; the amount drawer of his share has the wage and the company's share.
+- 2027-01-02 claude-backend: S-A approved at e766bac97 (one small finding list, built in S-A2). CI run 53272253244: rust-test 1 and 2
+  green but for the gapless and `migrate_bin` tests (numbers of open branches).
+- 2027-01-02 claude-backend: S-A2 written, migration 0162. Not compiled locally: the build slot was busy, CI is the build.

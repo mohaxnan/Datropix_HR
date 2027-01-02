@@ -17,21 +17,20 @@ import { AddTypeLink, InPlaceOfTab, useAskedType, useBackFromPage } from './loan
 import { ADVANCE_KEY } from './loanPolicy';
 import { useLoanTypes } from './loanTypeChanges';
 
-type Task = { what: 'off' | 'on' | 'delete'; type: LoanType };
-type Said = { tone: 'success' | 'warning'; text: string };
+type Task = { what: 'off' | 'on' | 'delete'; type: LoanType; /** He said so already, in place of deleting it. */ sure?: true };
+type Said = { tone: 'success' | 'warning'; text: string; /** The focus stays on the switch. */ stay?: boolean };
 
-/** What a type is, and how many loans have it when some do. */
+/** What a type is. */
 export function TypeAbout({ type }: { type: LoanType }) {
   const { t } = usePayrollTranslation();
   const about = type.description ?? (type.ready ? t(`paySettings.loans.what.${type.kind}`) : null);
-  // None is not said; that it is not shown to him is, or it would look like none.
-  const count = type.loan_count === null ? t('paySettings.loans.types.countHidden') : type.loan_count > 0 ? t('paySettings.loans.types.count', { n: type.loan_count }) : null;
-  return (
-    <>
-      {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : null}
-      {count ? <span className="block text-muted-foreground">{count}</span> : null}
-    </>
-  );
+  return about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : null;
+}
+
+/** How many loans have a type. None is not said; that it is not shown to him is, or it would look like none. */
+export function useTypeCount() {
+  const { t } = usePayrollTranslation();
+  return ({ loan_count: n }: LoanType) => (n === null ? t('paySettings.loans.types.countHidden') : n > 0 ? t('paySettings.loans.types.count', { n }) : null);
 }
 
 /** The company's types of loan (T-0279 S4): the ready ones, then its own, and what this reader may do to each. */
@@ -40,6 +39,7 @@ export function LoanTypes({ settings, onSettings, perEntity }: { settings: Setti
   const nameOf = useItemName();
   const focusKey = new URLSearchParams(useLocationSearch()).get('focus');
   const { state, reload, setData, read } = useLoanTypes();
+  const countOf = useTypeCount();
   const [task, setTask] = useState<Task | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const [opened, setOpened] = useState<{ asked: string; type: LoanType | null } | null>(null);
@@ -63,14 +63,16 @@ export function LoanTypes({ settings, onSettings, perEntity }: { settings: Setti
     setTask(next);
   }
   /** The change shows at once; the list is then read again, for what else it changed. */
-  function finish(text: string, change?: (before: LoanType[]) => LoanType[], tone: Said['tone'] = 'success') {
+  function finish(text: string, change?: (before: LoanType[]) => LoanType[], tone: Said['tone'] = 'success', stay = false) {
     if (change) setData({ ...list, items: change(types) });
     setTask(null);
-    setSaid({ tone, text });
+    setSaid({ tone, text, stay });
     void read();
   }
   const put = (type: LoanType) => (before: LoanType[]) => (before.some(({ id }) => id === type.id) ? before.map((one) => (one.id === type.id ? type : one)) : [...before, type]);
 
+  /** Off for a type that loans have is asked first; not knowing counts as having. */
+  const asksFirst = ({ what, type, sure }: Task) => what === 'off' && type.loan_count !== 0 && !sure;
   const rows = types.map((type): ItemRow => {
     const name = nameOf(type);
     const button = (what: 'delete', icon: ReactNode) => (
@@ -88,16 +90,17 @@ export function LoanTypes({ settings, onSettings, perEntity }: { settings: Setti
       // "Active" = it can be asked for: a type the policy holds back is not.
       state: type.offered ? 'on' : 'off',
       about: <TypeAbout type={type} />,
+      more: { tone: 'info', lines: [countOf(type)].filter(Boolean) },
       actions: mayChange ? (
         <>
-          {!type.ready && type.loan_count === 0 ? button('delete', <Trash2Icon aria-hidden="true" />) : null}
+          {button('delete', <Trash2Icon aria-hidden="true" />)}
           <Link href={loanTypeHref(type.id)} data-form-of={type.id} title={t('paySettings.items.act.edit')} className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'max-md:size-11')}>
             <PencilIcon aria-hidden="true" />
             <span className="sr-only">
               {t('paySettings.items.act.edit')}: {name}
             </span>
           </Link>
-          <RowSwitch on={type.offered} label={t('paySettings.items.use', { name })} onPress={() => open({ what: type.offered ? 'off' : 'on', type })} />
+          <RowSwitch on={type.offered} busy={task?.type.id === type.id && task.what !== 'delete'} label={t('paySettings.items.use', { name })} onPress={() => (task ? undefined : open({ what: type.offered ? 'off' : 'on', type }))} />
         </>
       ) : undefined,
     };
@@ -136,6 +139,7 @@ export function LoanTypes({ settings, onSettings, perEntity }: { settings: Setti
         <LoanTypeSwitchDialog
           type={task.type}
           stop={task.what === 'off'}
+          atOnce={!asksFirst(task)}
           types={types}
           perEntity={perEntity}
           settings={settings}
@@ -143,13 +147,14 @@ export function LoanTypes({ settings, onSettings, perEntity }: { settings: Setti
           read={read}
           onClose={close}
           onGone={gone(task.type)}
-          onSaved={(after) => finish(t(task.what === 'off' ? 'paySettings.items.turn.offDone' : 'paySettings.items.turn.onDone', { name: nameOf(after) }), put(after))}
+          onSaved={(after, also) => finish([t(task.what === 'off' ? 'paySettings.items.turn.offDone' : 'paySettings.items.turn.onDone', { name: nameOf(after) }), also].filter(Boolean).join(' '), put(after), 'success', !asksFirst(task) && !task.sure)}
         />
       ) : task?.what === 'delete' ? (
         <LoanTypeDeleteDialog
           type={task.type}
           read={read}
           onClose={close}
+          onInstead={(type) => open({ what: 'off', type, sure: true })}
           onSaved={({ id }) => finish(t('paySettings.items.done.deleted', { name: nameOf(task.type) }), (before) => before.filter((one) => one.id !== id))}
         />
       ) : null}

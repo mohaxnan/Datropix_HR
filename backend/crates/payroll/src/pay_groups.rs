@@ -323,8 +323,8 @@ pub async fn list(
 }
 
 /// The groups of every legal entity (or of one) in the order of [`PayGroupList`], also those turned off; a missing
-/// default group is made.
-pub(crate) async fn all(
+/// default group is made. No permission check: for a module above that made its own.
+pub async fn all(
     tx: &mut TenantTx,
     legal_entity_id: Option<Uuid>,
 ) -> Result<Vec<PayGroup>, AppError> {

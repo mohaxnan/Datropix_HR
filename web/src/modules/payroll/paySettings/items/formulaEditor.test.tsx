@@ -500,7 +500,7 @@ describe('the form', () => {
     const api = setup();
     const { user } = await open(api);
     expect(within(row('BASIC')!).queryByRole('link')).toBeNull();
-    expect(within(row('HOUSING')!).queryByRole('switch')).toBeNull();
+    expect(within(row('HOUSING')!).getByRole('switch')).toBeChecked();
     expect(row('HOUSING')).toHaveTextContent('معادلة مخصصة');
     const form = await edit(user, 'HOUSING');
     expect(form.getByRole('textbox', { name: /الاسم \(بالعربية\)/ })).toBeDisabled();

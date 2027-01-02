@@ -656,8 +656,8 @@ describe('adding in the column of an item', () => {
     const row = await api.row(1);
     const pluses = row.getAllByRole('button', { name: /^أضف:/ }).map((one) => one.textContent!);
     expect(pluses.some((text) => /جزاء تأديبي|التأمينات|قسط|الغياب|المرضية/.test(text))).toBe(false);
-    await user.click(row.getByRole('button', { name: /^أضف: إضافة أخرى/ }));
-    const form = await drawer(/^إضافة: إضافة أخرى/);
+    await user.click(row.getByRole('button', { name: /^أضف: إضافات أخرى/ }));
+    const form = await drawer(/^إضافة: إضافات أخرى/);
     await user.type(form.getByLabelText(/^المبلغ/), '10');
     // The reason is kept in two places here, and that is said; none of it is cut (q967-4).
     expect(form.getByLabelText(/^السبب/)).toHaveAccessibleDescription(/ويُحفظ أيضًا ملاحظةً للبند/);

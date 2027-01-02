@@ -16,6 +16,9 @@ export function Alert({ children, tone = 'warning' }: { children: ReactNode; ton
   );
 }
 
+/** A number that came with a refusal as the code of a field of its own. */
+export const countIn = (failure: ApiFailure | null, name: 'employee_count' | 'run_count') => Number(failure?.details.find(({ field }) => field === name)?.code ?? 0);
+
 /** The items whose formula names this one, by the refusal IN_FORMULA. */
 const inFormulaOf = (failure: ApiFailure | null) =>
   failure?.details.some(({ code }) => code === 'IN_FORMULA') ? [...new Set(failure.details.flatMap(({ field }) => (field.startsWith('formula_of:') ? [field.slice('formula_of:'.length)] : [])))] : null;
@@ -37,7 +40,8 @@ export function useTrouble(refused: Readonly<Record<string, string>>, items: rea
       ? t('paySettings.items.refused.inFormula', { names: named.join(t('paySettings.items.form.and')) })
       : t('paySettings.items.refused.inSomeFormula')
     : refusal
-      ? t(refusal)
+      ? // How many people it is about, where the answer says it.
+        t(refusal, { n: countIn(failure, 'employee_count') })
       : null;
   return {
     /** For the dialog: a refusal that has no sentence of its own here. */

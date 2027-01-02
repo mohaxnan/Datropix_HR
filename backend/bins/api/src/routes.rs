@@ -643,6 +643,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_pay_items::update_pay_item,
             payroll_pay_items::delete_pay_item
         ))
+        .routes(routes!(payroll_pay_items::restore_pay_item))
         .routes(routes!(
             payroll_ticket_policy::get_ticket_policy,
             payroll_ticket_policy::set_ticket_policy
@@ -875,10 +876,32 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             eos::list_eos_settlements,
             eos::create_eos_settlement
         ))
+        .routes(routes!(eos::export_eos_settlements))
         .routes(routes!(eos::get_eos_settlement))
+        .routes(routes!(
+            eos::get_settlement_settings,
+            eos::set_settlement_settings
+        ))
+        .routes(routes!(eos::set_group_leave_pay))
         .routes(routes!(eos::recalculate_eos_settlement))
         .routes(routes!(eos::resolve_eos_settlement_custody))
         .routes(routes!(eos::resolve_eos_settlement_exit_lines))
+        // T-0290 S-G: what somebody puts into a draft by hand.
+        .routes(routes!(eos::list_eos_settlement_items))
+        .routes(routes!(eos::add_eos_settlement_entry))
+        .routes(routes!(
+            eos::change_eos_settlement_entry,
+            eos::delete_eos_settlement_entry
+        ))
+        .routes(routes!(
+            eos::get_eos_settlement_amount_history,
+            eos::set_eos_settlement_amount
+        ))
+        .routes(routes!(eos::add_eos_settlement_remark))
+        .routes(routes!(
+            eos::change_eos_settlement_remark,
+            eos::delete_eos_settlement_remark
+        ))
         .routes(routes!(eos::record_eos_settlement_payment))
         .routes(routes!(eos::reverse_eos_settlement_payment))
         .routes(routes!(eos::submit_eos_settlement))
@@ -889,6 +912,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::get_exit_case, eos::update_exit_case))
         .routes(routes!(eos::confirm_exit_case))
         .routes(routes!(eos::cancel_exit_case))
+        .routes(routes!(eos::close_exit_case))
         .routes(routes!(eos::get_employee_exit_case))
         // T-0257 slice 1: resignation requests.
         .routes(routes!(

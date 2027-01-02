@@ -22,6 +22,7 @@ import { SettingsCard } from '../SettingsHead';
 import { BackLink, FORM_ID, FormHead, isFormAddress } from './ItemFormPage';
 import type { SettableGroups } from './ItemValueFields';
 import type { Said } from './ItemsCard';
+import { ExampleLine } from './ExampleLine';
 import { LeaveQuestion } from './LeaveQuestion';
 import { WayChoice } from './WayChoice';
 import { type AdditionWays, choosesWay, sameWays, statedWays, waysInForce } from './additionWays';
@@ -284,6 +285,8 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
   /** The way the group would follow; null: that of the company could not be read. */
   const followedWays = company ? waysInForce(company) : item.payment_way_inherited ? waysInForce(item) : null;
   const ofFullWage = inForce !== undefined && sameParts(inForce, [{ type: 'VARIABLE', key: 'FULL_PACKAGE' }]);
+  /** What the example is worked out with; a whole formula that cannot be written now cannot be asked about either. */
+  const example = way === 'WHOLE' ? (mayWrite ? { formula: [...whole] } : null) : byWhole || !inForce ? null : { base: [...inForce] };
   const rules = code === 'OVERTIME' && can(PERMISSION.timeAttendanceRead) ? { href: TIME_PATHS.policies, text: t('paySettings.items.openPolicy') } : code === 'DISCIPLINARY_DEDUCTION' && can(PERMISSION.disciplineRuleManage) ? { href: '/discipline/table', text: t('paySettings.items.basis.DISCIPLINARY_DEDUCTION') } : rule && attendance?.readCodes.some(can) ? { href: `${attendance.href}?focus=${rule}`, text: t('paySettings.items.amount.rulesLink') } : null;
   return (
     <>
@@ -400,6 +403,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
           ) : followed ? (
             <FormulaSentence title={t('paySettings.items.value.companyFormula')} text={sentenceOf(followed)} />
           ) : null}
+          {example ? <ExampleLine code={code} written={example} ready={problems.length === 0} words={known.words} /> : null}
           {kept ? (
             <InlineMessage>
               <p>{t(way === 'WHOLE' ? 'paySettings.items.amount.whole.kept' : 'paySettings.items.amount.whole.keptCompany')}</p>

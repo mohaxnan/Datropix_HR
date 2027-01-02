@@ -180,12 +180,16 @@ export type EntryNameJoinInput = Schemas['EntryNameJoinInput'];
 export type EntryNamesJoined = Schemas['EntryNamesJoined'];
 /** An allowance, an addition or a deduction as the company sets it up (T-0280 S2). */
 export type PayItem = Schemas['PayItem'];
+/** A ready item the company took off its list. */
+export type RemovedPayItem = Schemas['RemovedPayItem'];
 export type PayItemKind = Schemas['PayItemKind'];
 export type PayItemList = Schemas['PayItemList'];
 export type PayItemInput = Schemas['PayItemInput'];
 export type PayItemPatch = Schemas['PayItemPatch'];
 /** A deduction attendance or leave works out (T-0280 S3d). */
 export type AttendanceItem = Schemas['AttendanceItem'];
+export type AttendanceItemCheck = Schemas['AttendanceItemCheck'];
+export type AttendanceItemSample = Schemas['AttendanceItemSample'];
 export type AttendanceItemInput = Schemas['AttendanceItemInput'];
 export type EntryPaymentWay = Schemas['EntryPaymentWay'];
 export type PayItemSetting = Schemas['PayItemSetting'];

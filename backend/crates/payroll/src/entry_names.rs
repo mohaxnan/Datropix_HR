@@ -21,8 +21,9 @@ use crate::calc::{WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED};
 use crate::entry_switches::EntrySwitches;
 use crate::entry_ways::{EntryPaymentWay, Ways};
 use crate::group_rights::{GroupRight, groups_with};
+use crate::item_base::OVERTIME;
 use crate::item_settings::{PaymentWay, known_group};
-use crate::payslip_pdf::{ENTRY_LABELS, SYSTEM_LABELS};
+use crate::payslip_pdf::{ENTRY_LABELS, SYSTEM_LABELS, name_before};
 use crate::runs::{EntryKind, OTHER_ADDITION, OTHER_DEDUCTION};
 use crate::{Payroll, field_error, invalid, is_code, query_failed};
 
@@ -68,21 +69,21 @@ const READY_ADDITIONS: [ReadyType; 10] = [
     ),
     ready(
         "ADD_READY_SALES_INCENTIVE",
-        "حافز المبيعات",
+        "حوافز المبيعات",
         "Sales incentive",
     ),
-    ready("ADD_READY_PERFORMANCE", "مكافأة الأداء", "Performance bonus"),
+    ready("ADD_READY_PERFORMANCE", "حوافز أداء", "Performance bonus"),
     ready("ADD_READY_KPI", "مكافأة مؤشرات الأداء", "KPI bonus"),
     ready(
         "ADD_READY_RETENTION",
-        "مكافأة الاستمرار في العمل",
+        "منحة الاحتفاظ بالموظف",
         "Retention bonus",
     ),
-    ready("ADD_READY_RAMADAN", "مكافأة رمضان", "Ramadan bonus"),
-    ready("ADD_READY_EID", "مكافأة العيد", "Eid bonus"),
+    ready("ADD_READY_RAMADAN", "بدل رمضان", "Ramadan bonus"),
+    ready("ADD_READY_EID", "بدل العيد", "Eid bonus"),
     ready(
         "ADD_READY_TRIP_EXPENSES",
-        "مصاريف رحلة عمل",
+        "مصروفات رحلات العمل",
         "Business trip expenses",
     ),
     ReadyType {
@@ -101,7 +102,11 @@ pub(crate) const PENALTY_BY_HAND: &str = "DED_READY_PENALTY";
 /// As [`READY_ADDITIONS`], for deductions.
 const READY_DEDUCTIONS: [ReadyType; 2] = [
     ready(PENALTY_BY_HAND, "خصم جزائي", "Penalty deduction"),
-    ready("DED_READY_ADJUSTMENT", "تسوية يدوية", "Manual adjustment"),
+    ready(
+        "DED_READY_ADJUSTMENT",
+        "تعديل استثنائي",
+        "Manual adjustment",
+    ),
 ];
 
 pub(crate) fn ready_type(code: &str) -> Option<&'static ReadyType> {
@@ -111,8 +116,7 @@ pub(crate) fn ready_type(code: &str) -> Option<&'static ReadyType> {
         .find(|ready| ready.code == code)
 }
 
-/// What an addition every company has, or one of [`READY_DEDUCTIONS`], is for, in our words (Arabic, English), until the company
-/// writes its own.
+/// What an addition or a deduction every company has is for, in our words (Arabic, English), until the company writes its own.
 pub(crate) fn about_type(code: &str) -> Option<(&'static str, &'static str)> {
     Some(match code {
         "BONUS" => (
@@ -173,12 +177,36 @@ pub(crate) fn about_type(code: &str) -> Option<(&'static str, &'static str)> {
             "An addition that fits no other type; a note says what it is",
         ),
         PENALTY_BY_HAND => (
-            "جزاء يُكتب باليد ولم يُسجَّل في المخالفات. المخالفة المسجّلة يخصمها المسير تلقائيًا في بند «جزاء تأديبي»، فلا تُكتب هنا مرة ثانية",
-            "A penalty typed by hand that was not recorded as a violation. The run takes a recorded one by itself on the line \"Disciplinary deduction\": do not enter it here again",
+            "خصم عن مخالفة غير مسجّلة في المخالفات، فالمسجّلة يخصمها المسير تلقائيًا",
+            "A deduction for a violation that was not recorded: the run takes a recorded one by itself",
         ),
         "DED_READY_ADJUSTMENT" => (
-            "خصم لتصحيح مبلغ في هذا الشهر لا يناسبه نوع آخر، مثل فرق في الحساب. لا يُستخدم لمبلغ صُرف بالزيادة في شهر سابق، فله نوع خاص: «استرداد مبلغ صُرف بالزيادة سابقًا»",
-            "A deduction that corrects an amount of this month and fits no other type, such as a difference in the calculation. Not for an amount overpaid in an earlier month: use the type \"Overpaid in an earlier month\"",
+            "خصم لمرة واحدة يصحح مبلغًا في راتب هذا الشهر",
+            "A single deduction that corrects an amount in the pay of this month",
+        ),
+        "ADVANCE_RECOVERY" => (
+            "استرداد سلفة على الراتب صُرفت للموظف ولم تُسجَّل في السلف",
+            "Takes back a salary advance that was paid to the employee and not recorded as a loan",
+        ),
+        "DAMAGE_OR_LOSS" => (
+            "قيمة ضرر أو فقد تسبب به الموظف في ممتلكات الشركة",
+            "The value of company property the employee damaged or lost",
+        ),
+        "TRAFFIC_FINE" => (
+            "مخالفة مرورية على مركبة الشركة يتحملها الموظف",
+            "A traffic fine on a company vehicle that the employee bears",
+        ),
+        "PHONE_BILL" => (
+            "ما زاد من فاتورة هاتف العمل ويتحمله الموظف",
+            "The part of the work phone bill that the employee bears",
+        ),
+        "PRIOR_OVERPAYMENT" => (
+            "استرداد مبلغ صُرف للموظف بالزيادة في شهر سابق",
+            "Takes back an amount the employee was paid too much in an earlier month",
+        ),
+        OTHER_DEDUCTION => (
+            "خصم لا تناسبه الأنواع الأخرى، وتُكتب معه ملاحظة توضحه",
+            "A deduction that fits no other type; a note says what it is",
         ),
         _ => return None,
     })
@@ -279,7 +307,10 @@ pub fn is_reserved_name(name: &str) -> bool {
         && SYSTEM_LABELS
             .iter()
             .filter(|(code, _, _)| is_reserved_code(code))
-            .flat_map(|(_, ar, en)| [*ar, *en])
+            .flat_map(|(code, ar, en)| {
+                let (old_ar, old_en) = name_before(code).unwrap_or((ar, en));
+                [*ar, *en, old_ar, old_en]
+            })
             .chain(RESERVED_ALIASES)
             .chain(
                 ALSO_BY_HAND
@@ -586,12 +617,20 @@ pub(crate) fn label(code: &str) -> Option<(&'static str, &'static str)> {
         .or_else(|| ready_type(code).map(|ready| (ready.name_ar, ready.name_en)))
 }
 
-/// The listed type of `kind` with this Arabic or English name, with either word for a deduction.
+/// The listed type of `kind` with this Arabic or English name, or that was called so until T-0280 S3q, with either word for a
+/// deduction. A name of today comes first.
 fn listed_named(kind: EntryKind, name: &str) -> Option<&'static str> {
+    let find = |name_of: fn(&str) -> Option<(&'static str, &'static str)>| {
+        let mut codes = listed(kind).iter().copied();
+        codes.find(|code| is_called(name_of(code), name))
+    };
+    find(label).or_else(|| find(name_before))
+}
+
+/// `name` is one of these two, in any spelling.
+fn is_called(names: Option<(&str, &str)>, name: &str) -> bool {
     let key = same_item_key(name);
-    listed(kind).iter().copied().find(|code| {
-        label(code).is_some_and(|(ar, en)| same_item_key(ar) == key || same_item_key(en) == key)
-    })
+    names.is_some_and(|(ar, en)| same_item_key(ar) == key || same_item_key(en) == key)
 }
 
 /// A name an addition or a deduction can be saved with.
@@ -638,6 +677,19 @@ pub struct EntryNameList {
     /// reverse). Both can exist; they stay two names.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub other_kind: Option<EntryName>,
+    /// How overtime is paid, in the pay group that was asked for, else as the company states it: for the form that enters hours, also
+    /// by somebody with rights in one pay group only. The same for every `kind`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub overtime_ways: EntryWays,
+}
+
+/// The ways an entry can take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EntryWays {
+    pub payment_way: PaymentWay,
+    /// The way it takes when none is sent.
+    pub default_payment_way: EntryPaymentWay,
 }
 
 /// (code, Arabic name, English name) of a remembered name.
@@ -670,10 +722,35 @@ fn remembered_entry(kind: EntryKind, (code, name_ar, name_en): Remembered) -> En
 }
 
 /// Needs `payroll.run.edit_amounts` (T-0244 S3: only who writes entries types their names). The names
-/// offered while HR types: `q` = the letters so far. `pay_group_id`: how the additions are paid there (404 unknown).
+/// offered while HR types: `q` = the letters so far. `pay_group_id`: the names and the ways of payment there. 404 unknown, and for
+/// somebody whose right is that of pay groups, one he has no such role in. Without it: the company's, which every one of them reads.
 pub async fn suggest(
     module: &Payroll,
     caller: &Caller<'_>,
+    kind: EntryKind,
+    q: Option<&str>,
+    pay_group_id: Option<Uuid>,
+) -> Result<EntryNameList, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    // The names are those of the company, without a person: enough to write entries in one pay group.
+    let his = groups_with(&mut tx, caller, GroupRight::EditAmounts).await?;
+    known_group(&mut tx, pay_group_id).await?;
+    if let (Some(his), Some(group)) = (his, pay_group_id)
+        && !his.contains(&group)
+    {
+        return Err(AppError::not_found());
+    }
+    let found = offered(&mut tx, kind, q, pay_group_id).await?;
+    tx.commit().await?;
+    Ok(found)
+}
+
+/// What [`suggest`] answers, in the caller's transaction and without a permission check. The caller knows the pay group.
+pub(crate) async fn offered(
+    tx: &mut TenantTx,
     kind: EntryKind,
     q: Option<&str>,
     pay_group_id: Option<Uuid>,
@@ -688,17 +765,10 @@ pub async fn suggest(
         return Err(invalid("q", "TOO_LONG"));
     }
     let keys = spellings(&q);
-    let mut tx = module
-        .database()
-        .begin_tenant(&caller.principal.tenant)
-        .await?;
-    // The names are those of the company, without a person: enough to write entries in one pay group.
-    groups_with(&mut tx, caller, GroupRight::EditAmounts).await?;
-    known_group(&mut tx, pay_group_id).await?;
-    let ways = Ways::read(&mut tx, pay_group_id).await?;
-    let off = stopped_types(&mut tx).await?;
-    let switches = EntrySwitches::read(&mut tx, pay_group_id).await?;
-    let own_instead = own_instead(&mut tx).await?;
+    let ways = Ways::read(tx, pay_group_id).await?;
+    let off = stopped_types(tx).await?;
+    let switches = EntrySwitches::read(tx, pay_group_id).await?;
+    let own_instead = own_instead(tx).await?;
     let is_off = |kind: EntryKind, code: &str| {
         let of_company = off.contains(&(kind.db_value().to_owned(), code.to_owned()));
         switches.is_off(kind, code, of_company) || own_instead.contains(code)
@@ -735,7 +805,7 @@ pub async fn suggest(
     .bind(&keys)
     .bind(MAX_SUGGESTIONS)
     .bind(pay_group_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("suggest entry names"))?;
     items.extend(remembered.into_iter().map(|r| remembered_entry(kind, r)));
@@ -756,13 +826,17 @@ pub async fn suggest(
         .bind(other_kind.db_value())
         .bind(&keys)
         .bind(pay_group_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(query_failed("find the name in the other kind"))?
         .map(|r| remembered_entry(other_kind, r))
     };
-    tx.commit().await?;
+    let overtime = ways.of(EntryKind::Overtime, OVERTIME);
     Ok(EntryNameList {
+        overtime_ways: EntryWays {
+            payment_way: overtime.way,
+            default_payment_way: overtime.default,
+        },
         items: items
             .into_iter()
             .map(|name| name.with_ways(&ways))
@@ -810,10 +884,14 @@ pub(crate) async fn own_instead(tx: &mut TenantTx) -> Result<HashSet<&'static st
         .collect())
 }
 
-/// The ready type of S3f or S3l with this name, in either language. Such a name can be older than the ready type: then the item of
-/// the company that has it, also as its English name, comes first. The older listed types were always found before that.
+/// The ready type of S3f or S3l with this name, in either language, or an older listed type that got this name with T-0280 S3q. Such a
+/// name can be older than the type, or than its new name: then the item of the company that has it, also as its English name, comes
+/// first. The names the older listed types always had were always found before that.
 pub(crate) fn ready_named(kind: EntryKind, name: &str) -> Option<&'static str> {
-    listed_named(kind, name).filter(|code| ready_type(code).is_some())
+    listed_named(kind, name).filter(|code| {
+        let before = name_before(code);
+        ready_type(code).is_some() || (before.is_some() && !is_called(before, name))
+    })
 }
 
 /// The company's own item whose English name is typed, when a ready type of S3f or S3l has that name too ([`ready_named`]); a joined
@@ -1371,10 +1449,33 @@ mod tests {
         }
         assert_eq!(of(Deduction, "تسوية يدوية", None), None);
         assert!(about_type(PENALTY_BY_HAND).is_some());
-        // The text names the other type as the list does.
-        let (ar, en) = about_type("DED_READY_ADJUSTMENT").unwrap();
-        let (other_ar, other_en) = label("PRIOR_OVERPAYMENT").unwrap();
-        assert!(ar.contains(other_ar) && en.contains(other_en));
+    }
+
+    /// T-0280 S3q: what the company called so before we did is its own; the names we always had find our type first, as ever.
+    #[test]
+    fn a_new_name_of_ours_never_takes_an_item_of_the_company() {
+        for (kind, new, old) in [
+            (Deduction, "أخرى", "خصم آخر"),
+            (Deduction, "Other", "Other deduction"),
+            (Addition, "إضافات أخرى", "إضافة أخرى"),
+            (Deduction, "أضرار في أصول", "تلف أو فقدان عهدة"),
+        ] {
+            assert!(ready_named(kind, new).is_some(), "{new}");
+            assert_eq!(ready_named(kind, old), None, "{old}");
+            assert_eq!(listed_named(kind, new), listed_named(kind, old), "{new}");
+        }
+        let own = item_of(Deduction, None, Some("أخرى"), None, true).unwrap();
+        assert!(matches!(own, EntryItem::Name { .. }));
+        // Lines of the system keep their old names to themselves too.
+        for name in [
+            "العمل الإضافي",
+            "وقت إضافي",
+            "نسيان بصمة",
+            "خصم البصمة الناقصة",
+            "Early leave",
+        ] {
+            assert!(is_reserved_name(name), "{name}");
+        }
     }
 
     #[test]
@@ -1382,8 +1483,13 @@ mod tests {
         for kind in [Addition, Deduction] {
             for code in listed(kind) {
                 let (ar, en) = label(code).unwrap();
-                assert_eq!(listed_named(kind, ar), Some(*code));
-                assert_eq!(listed_named(kind, en), Some(*code));
+                let (old_ar, old_en) = name_before(code).unwrap_or((ar, en));
+                for name in [ar, en, old_ar, old_en] {
+                    assert_eq!(listed_named(kind, name), Some(*code), "{name}");
+                }
+                // Every one says what it is for (T-0280 S3q).
+                let (about_ar, about_en) = about_type(code).unwrap();
+                assert!(about_ar.chars().count() <= 100 && about_en.chars().count() <= 110);
             }
         }
         // The types with a printed name are exactly the listed ones (the advance is a system line).

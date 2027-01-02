@@ -1,8 +1,8 @@
 import type { DependencyList } from 'react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { type ApiFailure, type ClientResult, callApi, useApiLoad } from '@/lib/apiResult';
 
-type Page<T> = { items: T[]; page: { has_more: boolean; next_cursor?: string | null } };
+type Page<T> = { items: T[]; total?: number; page: { has_more: boolean; next_cursor?: string | null } };
 
 /**
  * A cursor-paged list: the first page through `useApiLoad` (loading / failed / ready), then
@@ -14,6 +14,12 @@ export function usePaged<T>(load: (cursor?: string) => Promise<ClientResult<Page
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreFailure, setMoreFailure] = useState<ApiFailure | null>(null);
   const [edits, setEdits] = useState<{ map: (items: T[]) => T[] } | null>(null);
+
+  /** One for each first page: a later page that was asked for before is not put under it. */
+  const round = useRef(0);
+  useEffect(() => {
+    round.current += 1;
+  }, [first.state]);
 
   // A new first page (reload / inputs changed) starts over.
   const [seen, setSeen] = useState(first.state);
@@ -33,8 +39,10 @@ export function usePaged<T>(load: (cursor?: string) => Promise<ClientResult<Page
     if (!cursor) return;
     setLoadingMore(true);
     setMoreFailure(null);
+    const mine = round.current;
     const outcome = await callApi(() => load(cursor));
     setLoadingMore(false);
+    if (mine !== round.current) return;
     if (!outcome.ok) {
       setMoreFailure(outcome.failure);
       return;

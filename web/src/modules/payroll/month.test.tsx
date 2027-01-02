@@ -261,10 +261,16 @@ describe('on the payroll page', () => {
     const first = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
     const card = within(await screen.findByRole('region', { name: /^حالة مسير الرواتب/ }));
     expect(card.getByText('لم يُفحص في هذه الزيارة.')).toBeInTheDocument();
+    // No share is claimed before a check.
+    expect(card.getByRole('img', { name: 'لم تُعرف نسبة الرواتب السليمة بعد' })).toHaveTextContent('—');
     expect(api.asked.check).not.toHaveBeenCalled();
     await first.user.click(card.getByRole('button', { name: 'افحص الآن' }));
     // One sentence for all legal entities; the details open where somebody is not paid.
     expect(await card.findByText(/راتب واحد لن يُدفع/)).toBeInTheDocument();
+    // One stopped: never a hundred, and not called good.
+    const share = card.getByRole('img', { name: /^رواتب بلا سبب يوقفها: \d+%$/ });
+    expect(Number(/\d+/.exec(share.textContent!)![0])).toBeLessThan(100);
+    expect(card.getByText(/^(متوسط|يحتاج إلى مراجعة)$/)).toBeInTheDocument();
     expect(card.getByRole('link', { name: 'تفاصيل' })).toHaveAttribute('href', `/payroll/month?entity=${api.run.legal_entity_id}&month=${api.run.month}`);
     const asked = api.asked.check.mock.calls.length;
     first.unmount();

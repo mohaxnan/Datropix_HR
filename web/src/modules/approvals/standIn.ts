@@ -13,8 +13,8 @@ export function reasonError(reason: string): string | null {
 }
 
 /** `you`: about the one who acts; `them`: about the person the step would go to. */
-const ABOUT_A_PERSON = ['OWN_REQUEST', 'DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN'] as const;
-const ABOUT_THE_GIVER = ['DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN'] as const;
+const ABOUT_A_PERSON = ['OWN_REQUEST', 'DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN', 'PREPARED_THE_SETTLEMENT'] as const;
+const ABOUT_THE_GIVER = ['DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN', 'PREPARED_THE_SETTLEMENT'] as const;
 const ABOUT_THE_CHOICE = ['YOURSELF', 'SAME_PERSON', 'NOT_FOUND', 'CANNOT_DECIDE'] as const;
 const ABOUT_THE_STEP = ['SEVERAL_APPROVERS', 'WAITS_FOR_YOU'] as const;
 

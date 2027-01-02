@@ -202,8 +202,9 @@ export function draftProblems(values: DraftValues, limits: { today: string }): D
 export function draftServerErrors(details: ReadonlyArray<{ field: string; code: string }>): DraftErrors {
   const errors: DraftErrors = serverFieldErrors(details);
   const ofContract = details
-    .filter(({ field }) => field.startsWith('contract.'))
-    .map(({ field, code }) => ({ field: field.slice('contract.'.length), code }));
+    // Housing that is switched off is refused as on a contract that is there already.
+    .filter(({ field }) => field.startsWith('contract.') || field === 'housing_allowance')
+    .map(({ field, code }) => ({ field: field.replace(/^contract\./, ''), code }));
   for (const [field, problem] of Object.entries(contractServerErrors(ofContract))) errors[contractField(field as ContractField)] = problem;
   return errors;
 }

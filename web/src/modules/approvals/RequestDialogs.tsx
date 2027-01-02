@@ -1,5 +1,5 @@
 import { PlusIcon, Trash2Icon } from 'lucide-react';
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, Input, InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -135,12 +135,18 @@ export function DecisionDialog({
   request,
   decision,
   label,
+  about,
+  waits = false,
   onClose,
   onStale,
   onDecided,
 }: {
   request: ApprovalRequest;
   decision: Decision;
+  /** What he decides on, where the page knows it better than the one line of the request. */
+  about?: ReactNode;
+  /** That is not known yet: nothing can be confirmed. */
+  waits?: boolean;
   /** "#1A2B3C4D" — for the title. */
   label: string;
   onClose: () => void;
@@ -196,6 +202,7 @@ export function DecisionDialog({
       hasErrors={!!error}
       onClose={refusal?.stale ? onStale : onClose}
       hideSubmit={refusal?.stale}
+      submitDisabled={waits}
       onSubmit={submit}
       submitLabel={t(`decide.${confirmKey}`)}
       submitVariant={decision === 'REJECT' ? 'destructive' : 'default'}
@@ -208,7 +215,7 @@ export function DecisionDialog({
         </InlineMessage>
       ) : null}
       <SentForLine request={request} className="text-sm font-medium" />
-      <RequestFactsLine request={request} className="text-sm font-medium" />
+      {about ?? <RequestFactsLine request={request} className="text-sm font-medium" />}
       <CommentField
         label={required ? t('decide.commentRequired') : t('decide.commentOptional')}
         hint={required ? t('decide.commentRequiredHint') : undefined}
