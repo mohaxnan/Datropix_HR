@@ -2420,3 +2420,10 @@
 - `?ask=send|approve|reject` on the run page opens the question of its button, once.
 - 2027-01-02: T-0291 W1 (`task/T-0291-insurance-facts-web`). Of the payroll details every field left out is kept, except `gosi_prior_periods`: always send it. `overFresh` lays what was typed over a new read; use it wherever one record has two forms. The scratchpad is shared with other agents and keeps old files: write logs into an own folder there, or an old log is read as a new result.
 - 2027-01-02: whole pay items page (`task/T-0280-pay-items-whole-page-web`). `SettingsRoutePage` loads its sections with `React.lazy`: a test file imports the section itself (`import '@/modules/payroll/paySettings/PaySections';`), or its first `findBy` pays for the cold import. `typecheck`, `lint`, `tokens` and `build` exist only in `web/`; run them there without `-s` and look at the exit code.
+
+## 2027-01-02 — T-0288: cut-off day and sending without a sheet (branch `task/T-0288-cutoff-web`)
+- `cutoffReleased` (`payGroups/cutoffModel.ts`) keeps the cut-off day out of production builds until `VITE_PAY_GROUP_CUTOFF=on`.
+- The yes of a run without its sheet is a mark (`unconfirmed.check`): calculate with it, then send with it. A calculation without it takes the yes back. `unconfirmed` undefined = an older server, null = nobody.
+- A dialog whose title must have the focus needs `onOpenAutoFocus`; an effect alone loses to the first button.
+- A new item of the group menu changes `groupRights.test.tsx`; a new `may_change_*` flag needs its `false` in `groupRoleMock.ts`.
+- Do not edit files while a long test run is going: it reads the changed ones.

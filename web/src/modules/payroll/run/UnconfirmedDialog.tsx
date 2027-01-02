@@ -82,7 +82,13 @@ export function UnconfirmedDialog({
           {unconfirmed.overtime_minutes > 0 ? <p className="font-semibold">{t('withoutSheet.overtime', { h: t('payslip.hours', { h: formatHours(unconfirmed.overtime_minutes) }) })}</p> : null}
           <p>{t('withoutSheet.later')}</p>
         </InlineMessage>
-        {waitsForSomebody(run, data) ? <SheetWaits run={run} data={data} onAgain={onAgain} onLost={() => undefined} /> : null}
+        {waitsForSomebody(run, data) ? (
+          <div className="flex flex-col gap-2 text-sm">
+            {/* The list below carries these words for a screen reader. */}
+            <p aria-hidden="true" className="font-semibold">{t('runPage.sheet.waitsFor')}</p>
+            <SheetWaits run={run} data={data} onAgain={onAgain} onLost={() => undefined} />
+          </div>
+        ) : null}
         <div className="text-sm">
           <SheetLinks run={run} attendance={data} openOnly />
         </div>
