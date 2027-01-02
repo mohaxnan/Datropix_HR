@@ -179,6 +179,11 @@ const TICKETS: Kind = kind!(
 /// Always in this order, so that two calculations lock the rows in the same one.
 const KINDS: [Kind; 2] = [TRIPS, TICKETS];
 
+/// Is `code` the item of a request that a run pays and holds ([`KINDS`])? A settlement does not pay such a line (q1138-9).
+pub(crate) fn pays(code: &str) -> bool {
+    KINDS.iter().any(|kind| kind.code == code)
+}
+
 /// The day a ticket request of `year` that was made at `created_at` counts from for a settlement, as [`TICKETS`] has it.
 pub(crate) fn ticket_began(year: i32, created_at: DateTime<Utc>) -> Option<NaiveDate> {
     let first = NaiveDate::from_ymd_opt(year, 1, 1)?;

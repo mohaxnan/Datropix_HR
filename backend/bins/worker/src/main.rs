@@ -264,7 +264,9 @@ fn registry(
     // End of service (T-0122): the approval is the human confirmation (loans settled with it).
     registry.register_job(
         eos::decision::DECISION_JOB,
-        eos::decision::DecisionHandler,
+        eos::decision::DecisionHandler {
+            module: eos::Eos::new(database.clone(), Arc::new(kernel::SystemClock)),
+        },
         JobOptions::default(),
     )?;
     // Custody requests (T-0154): approved → waits for the hand-over (the custody officers are told);

@@ -299,6 +299,8 @@ mod tests {
                 "attendance_to_take",
                 "attendance_left_out_to_pay",
                 "attendance_left_out_to_take",
+                "salary_to_pay",
+                "salary_to_take",
                 "award_by_formula",
                 "award_raised_to_rules",
                 "leave_by_formula",

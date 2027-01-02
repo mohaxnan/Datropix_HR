@@ -1095,6 +1095,20 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  chosen_by_membership_id) \
                  SELECT s.tenant_id, s.id, d.id, e.id, 'TAKE', repeat('0', 64), $3 FROM e, s, d",
     },
+    // T-0290 (0176): a day whose salary a settlement pays, of a new employee.
+    TenantTable {
+        name: "payroll_settled_days",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fsy_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities WHERE $3::uuid IS NOT NULL LIMIT 1 RETURNING tenant_id, id), \
+                 s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+                 wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+                 SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e \
+                 RETURNING tenant_id, id, employee_id) \
+                 INSERT INTO payroll_settled_days (tenant_id, settlement_id, employee_id, work_date) \
+                 SELECT tenant_id, id, employee_id, DATE '2026-12-31' FROM s",
+    },
     // T-0152 S2 (0118): the one payment of a CONFIRMED settlement. The seeded settlement is paid already and a
     // statement cannot confirm another one, so the own-tenant insert meets the one-per-settlement key
     // (`OWN_INSERT_REFUSED` in isolation.rs); with another tenant id the same row is refused by RLS first.
@@ -2257,6 +2271,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          chosen_by_membership_id) \
          SELECT $1, s.id, d.id, d.employee_id, 'LEAVE_OUT', 'Synthetic reason', repeat('0', 64), $3 FROM time_sheet_differences d \
          JOIN eos_settlements s ON s.tenant_id = d.tenant_id AND s.employee_id = d.employee_id WHERE d.tenant_id = $1",
+        // T-0290 (0176): and it pays the last day of each.
+        "INSERT INTO payroll_settled_days (tenant_id, settlement_id, employee_id, work_date) \
+         SELECT tenant_id, id, employee_id, last_working_day FROM eos_settlements WHERE tenant_id = $1",
         // T-0152 S2 (0118): that settlement confirmed and paid (a payment exists only for a CONFIRMED one).
         "UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = $1",
         "UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = $1",

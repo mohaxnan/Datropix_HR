@@ -306,7 +306,13 @@ async fn drain(w: &World) {
     let job = eos::decision::DECISION_JOB;
     let options = jobs::JobOptions::default();
     registry
-        .register_job(job.clone(), eos::decision::DecisionHandler, options)
+        .register_job(
+            job.clone(),
+            eos::decision::DecisionHandler {
+                module: w.eos.clone(),
+            },
+            options,
+        )
         .unwrap();
     for event in [
         approvals::REQUEST_APPROVED,

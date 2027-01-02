@@ -289,7 +289,7 @@ async fn payslips_now(
     if stored.is_none() {
         let by = caller.principal.membership_id;
         let group = crate::pay_groups::default_group(tx, legal_entity_id).await?;
-        if let Some(id) = insert_run(tx, legal_entity_id, group, days, by).await? {
+        if let Some(id) = insert_run(tx, legal_entity_id, group, days, Some(by)).await? {
             // Boxed: the calculation is a large future.
             Box::pin(calculate_in(module, tx, id)).await?;
             return Ok((None, payslips_of(tx, id, None).await?));

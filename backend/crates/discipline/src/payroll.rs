@@ -494,6 +494,54 @@ pub async fn settle_outside(
     Ok(())
 }
 
+/// Frees what the runs `runs` hold of `employee`: inside a calculation that is undone (T-0290).
+pub async fn release_of(tx: &mut TenantTx, employee: Uuid, runs: &[Uuid]) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE discipline_violations SET payroll_run_id = NULL, held_amount = 0 \
+         WHERE tenant_id = $1 AND employee_id = $2 AND payroll_run_id = ANY($3) AND deducted_at IS NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(runs)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("release the penalties of one person"))?;
+    Ok(())
+}
+
+/// The confirmed final `settlement` of `employee` took `amount` of his penalty `id` with his last salary (T-0290): it counts as deducted, as a
+/// locked run's share does ([`confirm_run`]). Returns the run that held it, which has to be calculated again. None: it is not open for
+/// that amount any more, and nothing changed.
+pub async fn deduct_in_settlement(
+    tx: &mut TenantTx,
+    (settlement, employee): (Uuid, Uuid),
+    id: Uuid,
+    amount: i64,
+) -> Result<Option<Option<Uuid>>, AppError> {
+    let Some(now) = lock_for_outside(tx, id).await? else {
+        return Ok(None);
+    };
+    if !now.open || now.objection_open || amount <= 0 || now.remaining < amount {
+        return Ok(None);
+    }
+    let done = sqlx::query(concat!(
+        "UPDATE discipline_violations v SET held_amount = 0, payroll_run_id = NULL, deducted_total = v.deducted_total + $3, \
+         deducted_at = CASE WHEN v.deducted_total + $3 >= ",
+        effective_amount!(),
+        " THEN now() END, deducted_by_settlement_id = $4 \
+         WHERE v.tenant_id = $1 AND v.id = $2 AND v.employee_id = $5"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(amount)
+    .bind(settlement)
+    .bind(employee)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("deduct a penalty in a settlement"))?;
+    Ok((done.rows_affected() == 1).then_some(now.held_by))
+}
+
 /// The company gives up what is left of penalty `id` (migration 0105): it is never held again. A hold of another
 /// run is given up with it. The caller locked the row ([`lock_for_outside`]) and checked it is open; `reason` is
 /// 10-300 characters, stays under RLS and is never logged.

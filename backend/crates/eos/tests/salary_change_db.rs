@@ -93,6 +93,10 @@ async fn the_award_is_of_the_pay_on_the_last_working_day() {
     )
     .await
     .unwrap();
+    let module = eos::Eos::new(
+        db.app_user().clone(),
+        std::sync::Arc::new(kernel::SystemClock),
+    );
     // One settlement per day tried; each is undone, because a person has one open settlement.
     for (last_day, wage) in [
         (day(2026, 12, 31), 1_000_000),
@@ -104,6 +108,7 @@ async fn the_award_is_of_the_pay_on_the_last_working_day() {
             .await
             .unwrap();
         let settlement = eos::settlements::create_in(
+            &module,
             &mut tx,
             person,
             TerminationType::EmployerTermination,

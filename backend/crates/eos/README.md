@@ -125,6 +125,16 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   total: `additions_outside_total`, fact `settlement_additions_outside`. The trip and ticket items are outside until the company states
   something else. That it was handed over is recorded nowhere yet.
 
+## The settlement pays the last salary (T-0290 S-F1, `last_salary`; payroll's migration 0176)
+
+- `salary_months`: each month up to the last working day that no run paid, with the lines of a payslip, and the months a run keeps or paid too
+  long. Which and how much is `payroll::last_salary`; here are the decision, the refusals, the warnings and the facts of the approval.
+- HR leaves a month out with a reason (then a run pays it) or pays one that was skipped. A month with a `problem` stops the sending.
+- His loans are not in these months, for the settlement takes them whole; but an instalment keeps its room under the limits of the month.
+- Sending holds the open runs, calculates again (409 SALARY_CHANGED when the draft says something else) and claims the days. The approval
+  calculates once more: another amount sends the settlement back, else the penalties and custody charges in it count as deducted.
+- Reading a settlement calculates no month: its warnings are those of the last calculation.
+
 ## The settlement takes the attendance differences (T-0290, `settlement_differences`; payroll's migration 0174)
 
 - `attendance_lines`: one line for each changed day of a closed month that no run has, once no later run covers him, with day, cause, state

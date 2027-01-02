@@ -439,6 +439,8 @@ async fn missing_months(
     .await
     .map_err(query_failed("list the locked runs before a run"))?;
     let months: BTreeSet<NaiveDate> = locked.iter().map(|(_, month, ..)| *month).collect();
+    // His final settlement pays them (T-0290).
+    let settled = crate::last_salary::settled_months(tx, &ids).await?;
     // His legal entity and his group in each month, which may be others today.
     let Some(last) = own.pred_opt() else {
         return Err(AppError::internal());
@@ -458,6 +460,7 @@ async fn missing_months(
             .filter(|one| one.hire_date <= end && one.left_on.is_none_or(|left| month <= left))
             .filter(|one| paid.get(&one.id).is_none_or(|paid| month < *paid))
             .filter(|one| !decided.contains(&(one.id, month)))
+            .filter(|one| !settled.contains(&(one.id, month)))
             .collect();
         let homes: Vec<(Uuid, Uuid)> = missing
             .iter()

@@ -425,6 +425,14 @@ const SETTLEMENT_DIFFERENCES_ELSEWHERE: [(&str, &str); 1] = [(
     "/v1/eos/settlements/{settlement_id}/attendance-differences/{difference_id}",
 )];
 
+/// T-0290 S-F1: a decision needs a leaver with a month no run has paid, and the amount that was shown. Every default role (owner and
+/// hr_admin allowed through `eos.settlement.manage`; hr_officer, manager, employee 403), himself and another company (404) are in
+/// crates/eos tests/last_salary_db.rs.
+const SETTLEMENT_SALARY_ELSEWHERE: [(&str, &str); 1] = [(
+    "PUT",
+    "/v1/eos/settlements/{settlement_id}/salary-months/{month}",
+)];
+
 /// T-0278 S0: a salary change needs the version read just before it, so one body fits one caller only. Every default role
 /// (owner, hr_admin and hr_officer allowed through `people.employee.write` + `payroll.run.read`; manager, employee 403)
 /// and another company (404) are in crates/payroll tests/salary_db.rs.
@@ -4792,9 +4800,14 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         awaiting.push(id);
     }
     let last = chrono::NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+    let settlements = eos::Eos::new(
+        db.app_user().clone(),
+        std::sync::Arc::new(kernel::SystemClock),
+    );
     let mut drafts = Vec::new();
     for who in [employee_id, employees[0]] {
         let draft = eos::settlements::create_in(
+            &settlements,
             &mut tx,
             who,
             eos::rules::TerminationType::Resignation,
@@ -7874,6 +7887,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(LATE_JOINERS_ELSEWHERE.iter())
         .chain(OWED_MONTHS_ELSEWHERE.iter())
         .chain(SETTLEMENT_DIFFERENCES_ELSEWHERE.iter())
+        .chain(SETTLEMENT_SALARY_ELSEWHERE.iter())
         .chain(SALARY_CHANGE_ELSEWHERE.iter())
         .chain(PAY_ITEMS_ELSEWHERE.iter())
         .chain(TICKET_POLICY_ELSEWHERE.iter())
