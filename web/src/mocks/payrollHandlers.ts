@@ -443,8 +443,8 @@ function changesInMonth(db: PayrollDb, run: PayrollRun, stored: Parameters<typeo
 export function calculate(db: PayrollDb, run: PayrollRun) {
   // An open run that was never locked takes the day basis and the part month of today (T-0286).
   if (run.day_rules && run.pay_group_id && !run.locked_at) {
-    const { day_basis, proration } = dayRulesOf(db, run.pay_group_id);
-    run.day_rules = { ...run.day_rules, day_basis, proration };
+    const { day_basis, proration, worked_days } = dayRulesOf(db, run.pay_group_id);
+    run.day_rules = { ...run.day_rules, day_basis, proration, worked_days };
   }
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);

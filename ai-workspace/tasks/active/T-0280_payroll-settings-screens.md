@@ -1607,3 +1607,20 @@ Branch `task/T-0280-months-groups-log-server`, on `task/T-0280-joined-0162`. Ser
 **Open rows:**
 - q1133-5: `getPayrollMonthState` counts the waiting requests of the whole legal entity for the default group, the overview only those of the group. The two can show different numbers for the same group.
 - q1133-7: whoever decides through a role or a delegation does not see the earlier comments in the log of the run (`reason_withheld`), though he sees them in the request itself.
+
+### Words of the server about a pay run: «الموافقة» (written by claude-web, 2027-01-02; for a server builder)
+
+The joined web (`task/T-0280-joined-payroll-web`) says «الموافقة» for the act and for the request about a pay run. What the server prints itself still says «الاعتماد». The rule: the act and the request are «الموافقة»; the button
+«اعتماد المسير», the adjective «معتمد», the verb «اعتمد» and the right «اعتماد مسير الرواتب نهائياً (قفل)» stay. Settlements, loans, leave and the other reports keep their words.
+
+| Row | Where (at 37662bae2) | Now | To be |
+|---|---|---|---|
+| w1 | `payroll/src/lib.rs:272`, name of the request type (also for companies that exist: see how a changed name of a built-in type reaches them) | اعتماد مسير رواتب | الموافقة على مسير الرواتب |
+| w2 | `payroll/src/summary_pdf.rs:134`, state of a sent run | مرسل للاعتماد | مرسل للموافقة |
+| w3 | `payroll/src/summary_pdf.rs:217` and `:698`, `payslip_pdf.rs:671`, a trial run | مسير تجريبي — لا يُرسل للاعتماد ولا يُقفل ولا يُصرف | مسير تجريبي — لا يُرسل للموافقة ولا يُقفل ولا يُصرف |
+| w4 | `payroll/src/run_table.rs:944`, Excel of a trial run | مسير تجريبي: لا يُرسل للاعتماد … | مسير تجريبي: لا يُرسل للموافقة … |
+| w5 | `reports/src/payroll.rs:176`, state of a sent run | بانتظار الاعتماد | بانتظار الموافقة |
+| w6 | `reports/src/insurance_people.rs:153`, source of the figures | قسيمة المسير المرسل للاعتماد | قسيمة المسير المرسل للموافقة |
+| w7 | PDF, Excel and `/columns`: the names of the difference lines | the old names | the names of #1145 |
+
+English stays as it is. Found by a search for «اعتماد» in `payroll`, `tasks`, `reports/src/payroll.rs` and `reports/src/insurance_people.rs`, and in the migrations for lines about a run (none). Tests that quote these words change with them.

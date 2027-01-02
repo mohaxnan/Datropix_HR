@@ -93,3 +93,17 @@ T-0251 S1, T-0278 S7, T-0286, ADR-0018
 - q1134-3, q1134-4: the text of `day_divisor`; tests of a raise, absence, formulas and a change of the worked days alone. **Not run yet.**
 - The next batch head, with these rows, #1136, #1140 and the repaired 0172: clippy of the workspace (all targets, all features, `-D warnings`) and format clean at `78500343a`. Signatures of 0163 to 0172 agree. No test has run on it.
 - CI run 53299754261 is finished: shards 1054 of 1058, 1018 of 1022 and 1020 of 1022, every red explained and repaired in that head. Batch run 53301825044: isolation and lint passed; the contract check and the restore drill were red and are repaired.
+
+## Web: the choice on the calculation settings page (claude-web, 2027-01-02)
+Branch `task/T-0287-part-month-web`, on the joined web `task/T-0280-joined-payroll-web` (17d44c720).
+
+- The card "pay of a part month" offers «أجر اليوم × أيام الخدمة», for the company and for a pay group. Its number of days is chosen inside the card: by the calendar, or always 24, 26 or 30. The amounts come from the preview of the server, for
+  a wage of 6,000: who joins on the 2nd, the 16th and the last day, who leaves on the 1st, the 15th and the day before the last, in a month of 28, 30 or 31 days.
+- Where the count gives less than the calendar share, the row and a sentence say that the run pays the share.
+- **Repaired:** any other change of the settings dropped `worked_days`, which put a fixed number back to the calendar. The number is now a part of the value of the setting, so a run that differs in it alone, and the question about open runs, see it.
+- With 24 or 26 days the choice is closed and says why. Chosen together they are not sent. When the server refuses because of a pay group that follows the company, the page says where to look.
+- The notes of the columns follow the rule: part month, leaver, days before joining, days before a raise. A rule without a sentence gets none. The note of the days before a raise said ÷ 30 for other rules, which was never so (q1056-1).
+- **Not complete:** the page says that what is paid for days of leave is not part of this choice yet (waits for T-0290). Our notes of the reference have no Arabic text for the three parts: «حسب التقويم» and «بشكل ثابت» are its words, the rest is ours.
+- Open rows of the review of the column notes, not blocking: q1145-5 (by parts, calendar basis, 24 or 26 days, own lines, joined and left in one month: the item and the difference can both be smaller than the sentences say; the pay is right);
+  q1145-6 (the two older prorations, which nobody can choose, do not say "never less than the calendar share").
+- Checked: tsc, lint, 373 tests of calculation settings, pay groups, rights of a group and the run's columns, build, i18n. Not run: CI, the whole suite, a real server. Pictures of the mock, outside the repo.

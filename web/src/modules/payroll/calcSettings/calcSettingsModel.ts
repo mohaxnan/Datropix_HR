@@ -11,6 +11,9 @@ import type { ApiFailure } from '@/lib/apiResult';
  * changes inside the month pays for the days before (T-0280 S7), which changes it. These three are chosen at the run's table too. A pay
  * group that states nothing follows the company; the company that states nothing has the value the system starts
  * with. Only the values the answer lists as offered may be chosen; the screen never names another one as a choice.
+ *
+ * The proration BY_PARTS (T-0287) has a part of its own, how the worked days are counted (`worked_days`), stated and inherited with
+ * it. Here the two are one value: BY_PARTS = by the calendar, BY_PARTS_26 = at most 26 days ({@link partsOf}, {@link statedParts}).
  */
 
 export type CalculationSettings = Schemas['CalculationSettings'];
@@ -23,15 +26,29 @@ export type Setting = (typeof SETTINGS)[number];
 /** The values that have words (`payroll:calc.<setting>.value.<value>`); another one (a newer server) is never offered or printed. */
 const WORDED: Record<Setting, readonly string[]> = {
   day_basis: ['DAYS_30', 'CALENDAR_DAYS', 'DAYS_24', 'DAYS_26'],
-  proration: ['CALENDAR_DAYS', 'DAY_BASIS'],
+  proration: ['CALENDAR_DAYS', 'DAY_BASIS', 'BY_PARTS', 'BY_PARTS_24', 'BY_PARTS_26', 'BY_PARTS_30'],
   joiner_difference: ['IN_PAY', 'OWN_LINES'],
   paid_leave_difference: ['IN_PAY', 'OWN_LINES'],
   salary_change_in_month: ['WHOLE_MONTH', 'FROM_ITS_DAY'],
 };
 export const hasWords = (setting: Setting, value: string): boolean => WORDED[setting].includes(value);
 
+export type WorkedDays = Schemas['WorkedDays'];
+const BY_PARTS = 'BY_PARTS';
+export const isByParts = (proration: string): boolean => proration === BY_PARTS || proration.startsWith(`${BY_PARTS}_`);
+const partsOf = (worked: WorkedDays | null | undefined): string => (worked?.by === 'FIXED' ? `${BY_PARTS}_${worked.days}` : BY_PARTS);
+/** The fixed number of worked days in a value of `proration`; null = the calendar. */
+export const workedDaysIn = (proration: string): number | null => Number(/^BY_PARTS_(\d+)$/.exec(proration)?.[1] ?? 0) || null;
+/** The two fields of the server behind a value of `proration`. The worked days are sent with BY_PARTS only. */
+export function statedParts(proration: string): { proration: Schemas['Proration']; worked_days?: WorkedDays } {
+  if (!isByParts(proration)) return { proration: proration as Schemas['Proration'] };
+  const days = workedDaysIn(proration);
+  return { proration: BY_PARTS, worked_days: days === null ? { by: 'CALENDAR', days: null } : { by: 'FIXED', days } };
+}
+
 /** The value in force for the next run opened. The newer settings are optional in the generated client: without them their built-in value holds. */
-export const valueOf = (settings: CalculationSettings | DayRules, setting: Setting): string => settings[setting] ?? (setting === 'salary_change_in_month' ? 'WHOLE_MONTH' : 'IN_PAY');
+export const valueOf = (settings: CalculationSettings | DayRules, setting: Setting): string =>
+  setting === 'proration' && settings.proration === BY_PARTS ? partsOf(settings.worked_days) : (settings[setting] ?? (setting === 'salary_change_in_month' ? 'WHOLE_MONTH' : 'IN_PAY'));
 
 /** Not stated in this scope: a group follows the company, the company the value the system starts with. */
 export const isInherited = (settings: CalculationSettings, setting: Setting): boolean =>
@@ -48,7 +65,10 @@ const OFFERED = {
 /** What the server offers for a setting, in its order, without what the screen has no words for. */
 export function offeredOf(settings: CalculationSettings, setting: Setting): string[] {
   const offered: readonly string[] = settings[OFFERED[setting]] ?? [];
-  return [...new Set(offered)].filter((value) => hasWords(setting, value));
+  // Each way to count the worked days is a value of its own.
+  const ways = (settings.offered_worked_days ?? []).map(partsOf);
+  const values = setting === 'proration' ? offered.flatMap((value) => (value === BY_PARTS ? ways : [value])) : offered;
+  return [...new Set(values)].filter((value) => hasWords(setting, value));
 }
 
 /**
@@ -85,13 +105,31 @@ export function inputOf(now: CalculationSettings, change: Partial<Stated>): Calc
   const own = Object.keys(read)
     .filter((key) => key.endsWith(INHERITED) && read[key] === false)
     .map((key) => key.slice(0, -INHERITED.length));
-  return { ...Object.fromEntries(own.map((name) => [name, read[name]])), ...statedOf(now), ...change, expected_version: now.version ?? 0 } as CalculationSettingsInput;
+  const stated = { ...statedOf(now), ...change };
+  return {
+    ...Object.fromEntries(own.map((name) => [name, read[name]])),
+    ...stated,
+    ...(stated.proration ? statedParts(stated.proration) : {}),
+    expected_version: now.version ?? 0,
+  } as CalculationSettingsInput;
 }
+
+const isRefused = (failure: ApiFailure | null | undefined, field: string, code: string): boolean => !!failure?.details.some((detail) => detail.field === field && detail.code === code);
 
 /** 400 NOT_OFFERED on the name of a setting: the settings the server refused the value of. */
 export function notOffered(failure: ApiFailure | null | undefined): Setting[] {
-  if (!failure) return [];
-  return SETTINGS.filter((setting) => failure.details.some((detail) => detail.field === setting && detail.code === 'NOT_OFFERED'));
+  return SETTINGS.filter((setting) => isRefused(failure, setting, 'NOT_OFFERED') || (setting === 'proration' && isRefused(failure, 'worked_days', 'NOT_OFFERED')));
+}
+
+/** 400 PAIR_NOT_OFFERED: BY_PARTS with a day of 24 or 26 days, here or in a pay group that follows this scope. */
+export const pairRefused = (failure: ApiFailure | null | undefined): boolean => isRefused(failure, 'proration', 'PAIR_NOT_OFFERED');
+
+/** The server takes BY_PARTS with this day basis (`pair_is_offered` in calculation_settings.rs). */
+export const takesParts = (basis: string): boolean => (fixedDays(basis) ?? 30) >= 30;
+
+/** What holds once `draft` is saved; `above`: the settings where it states nothing, null = not known. */
+export function holdsWith(settings: CalculationSettings, draft: Stated, above: CalculationSettings | null, setting: Setting): string | null {
+  return draft[setting] ?? (above ? valueOf(above, setting) : isInherited(settings, setting) ? valueOf(settings, setting) : null);
 }
 
 /** A run was opened with other values than its group's settings say now: it keeps its own. */

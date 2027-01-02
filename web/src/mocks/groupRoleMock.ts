@@ -102,6 +102,10 @@ export function asGroupManager(db: PayrollDb, manager: GroupManagerMock, behind:
       return HttpResponse.json({ ...body, items, total: items.length });
     }
     if (path === '/entry-names') return [...manager.roles.values()].some((role) => ROLE_RIGHTS[role].includes('EDIT_AMOUNTS')) ? undefined : refuse(request);
+    if (path === '/calculation-settings/preview') {
+      const { pay_group_id: group } = (await request.clone().json()) as Schemas['CalculationPreviewInput'];
+      return has('VIEW', group ?? null) ? undefined : refuse(request);
+    }
     const history = /^\/payslips\/([^/]+)\/payment-history$/.exec(path);
     if (history) {
       const runId = [...db.payslips].find(([, slips]) => slips.some(({ id }) => id === history[1]))?.[0];

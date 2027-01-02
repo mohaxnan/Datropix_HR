@@ -9,8 +9,9 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0287 web: in `calcSettingsModel.ts` the worked days are a part of the value of `proration` (`BY_PARTS_26`); `statedParts` splits it for the server. A setting of the server that hangs on another one must travel in its value, or a save of a third setting clears it. `columnRules.ts` gives a rule without a sentence no note, never another rule's.
 - 2027-01-02, joined payroll web (`task/T-0280-joined-payroll-web`): words about a pay run say «الموافقة» for the act and the request («للموافقة», «بانتظار الموافقة»); the button «اعتماد المسير», the adjective «معتمد» and the verb «اعتمد» stay. Settlements, loans and leave keep their own words.
-  Before a question that states figures, read the run again when the consent is older than the page (`isReadAgain` in `run/RunActions.tsx`). Joining: merge the locales key by key, generate the client, never by hand. `proration: BY_PARTS` has no words yet, so the page does not offer it.
+  Before a question that states figures, read the run again when the consent is older than the page (`isReadAgain` in `run/RunActions.tsx`). Joining: merge the locales key by key, generate the client, never by hand. 
 - 2027-01-02, T-0280 S3q: settings of pay items save at once. `useAtOnce(atOnce, submit)` sends without showing the dialog and shows it only when the change did not end well. `InfoMark` (`components/ui/info-mark.tsx`) holds what a list does not say; its popover has the role dialog, so a test must name the dialog it wants.
   A payslip with `facts.words` below 3 has the old names (`oldItemLine.*`). A field that asks the server about a formula must stay mounted while the formula is wrong for a moment, or what was typed is lost.
 - 2027-01-02, run page as a whole: `LOAN_PAYOUT` is an addition for the server and stands in the band of the loans in the new table only (`isPayout` in `groupedTable.ts`). `daysToPay` (`landing/landingModel.ts`) says nothing for a month that is finished, nor for an older month that was never run.
