@@ -39,8 +39,15 @@
 ## Checked
 - Typecheck clean on the last code. Before parts 10 to 13: lint of the whole web clean; afterwards the changed files only.
 - After part 10: approvals 392 passed; late leave, salary and attendance of a settlement passed. Texts 37 passed.
-- NOT run: the whole web suite (stopped twice part-way, without a failure up to there), the build and its budgets, Rust, a browser, a real server.
+- NOT run: the whole web suite (two runs were stopped to save the battery: the first during lint, before the suite began; the second part-way through the suite, with no failure up to there), the build and its budgets, Rust, a browser, a real server.
 
 ## HANDOFF
 - #1191 (payroll words in parts) is not in main yet: join it and run `words.test.ts`, which names missing imports.
 - 0184 waits for its signature.
+
+## Later: the review (B1, B2, q1190-W1) and the join of main 99da28395 (#1191)
+- B1, B2, W1 repaired in `83dc00183` with tests.
+- Resolved by hand in the join: `packages/i18n/locales/{ar,en}/people.json` (main's words for where a group is used, plus the violation), `web/src/modules/people/groups/groupUi.tsx` (main's links, plus the violations table), `web/src/mocks/mockApiClient.ts` and the notebook (both sides).
+- Added because of the join: the word "Violations" for the new summary on the group card (it would have shown a raw key), `groups.test.tsx`, and the word parts that `TransfersPage`, `BlocksView` (run) and `ReopenRunDialog` (work) show.
+- The late leave words stay in `payrun.json`: they come with their hook, so no page can lack them, and the file is small (10 kB).
+- Checked on the joined tree: typecheck, `payroll/words`, `people/groups`, i18n. NOT run there: the whole suite, lint of the whole web, the build, a browser.

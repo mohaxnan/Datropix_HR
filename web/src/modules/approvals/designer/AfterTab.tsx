@@ -2,12 +2,13 @@ import { XIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { PathTasksNote } from '@/modules/tasks/company/PathTasksNote';
 import { TypeRules } from '@/modules/tasks/admin/TypeRules';
 import { approvalsApi } from '../approvalsApi';
-import type { AfterApproval } from '../approvalsTypes';
+import { type AfterApproval, subjectTold } from '../approvalsTypes';
 import { useMemberLabel, usePick } from '../approvalsUi';
 import { MemberField, useDirectory } from '../pickers';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
@@ -31,7 +32,7 @@ function valuesOf(after: AfterApproval | null | undefined): Values {
 /**
  * Tab «بعد الاعتماد» (spec 10 §3.5): the tasks a final approval opens (T-0148 W2, saved on their own), and
  * who is told on final approval and on rejection. The requester always is; the employee concerned unless
- * it is switched off here. Notices carry the type and the
+ * it is switched off here, or the type is one he must not know of. Notices carry the type and the
  * request number only, never answers.
  */
 export function AfterTab({ context }: { context: DesignerContext }) {
@@ -46,6 +47,7 @@ export function AfterTab({ context }: { context: DesignerContext }) {
   const [person, setPerson] = useState('');
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const told = subjectTold(type);
   const isDirty = JSON.stringify(values) !== JSON.stringify(saved);
 
   useEffect(() => setDirty('after', isDirty), [isDirty, setDirty]);
@@ -83,11 +85,12 @@ export function AfterTab({ context }: { context: DesignerContext }) {
     <div className="flex max-w-3xl flex-col gap-5">
       <TypeRules type={type} />
       <PathTasksNote typeId={type.id} />
+      {told ? null : <InlineMessage tone="info">{t('chains.after.subjectNotTold')}</InlineMessage>}
       <fieldset className="flex flex-col gap-1 rounded-card border border-border p-4">
         <legend className="px-1 text-sm font-semibold">{t('rd.after.notify_approved')}</legend>
         {box(t('rd.after.requester_always'), true)}
-        {box(t('rd.after.subject'), values.notify_subject_on_approve, (v) => set('notify_subject_on_approve', v))}
-        {box(t('rd.after.manager'), values.notify_manager_on_approve, (v) => set('notify_manager_on_approve', v))}
+        {told ? box(t('rd.after.subject'), values.notify_subject_on_approve, (v) => set('notify_subject_on_approve', v)) : null}
+        {box(t(told ? 'rd.after.manager' : 'chains.after.to.manager'), values.notify_manager_on_approve, (v) => set('notify_manager_on_approve', v))}
         <fieldset className="mt-2 flex flex-col gap-1">
           <legend className="text-sm font-medium">{t('rd.after.role')}</legend>
           {roles === undefined ? <p className="text-sm text-muted-foreground">{t('common.loadingMore')}</p> : null}
@@ -149,7 +152,7 @@ export function AfterTab({ context }: { context: DesignerContext }) {
       <fieldset className="flex flex-col gap-1 rounded-card border border-border p-4">
         <legend className="px-1 text-sm font-semibold">{t('rd.after.notify_rejected')}</legend>
         {box(t('rd.after.requester_always'), true)}
-        {box(t('rd.after.subject'), values.notify_subject_on_reject, (v) => set('notify_subject_on_reject', v))}
+        {told ? box(t('rd.after.subject'), values.notify_subject_on_reject, (v) => set('notify_subject_on_reject', v)) : null}
       </fieldset>
 
       <p className="text-xs text-muted-foreground">{t('rd.after.privacy')}</p>

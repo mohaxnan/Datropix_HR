@@ -12,6 +12,7 @@ import { reasonLength } from '../reopen/reopenModel';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { SkipItemsList } from './SkipItems';
 import { SKIP_REASON, type SkipRefusal, refusalClasses, skipReasonProblem, skipReasonRefused, skipRefusal, wagesDueAsked } from './skipModel';
+import '@/modules/payroll/words/work';
 
 /**
  * Skips the month of an open run that was never sent (T-0244 S5): no salary run for it, with a written reason. What

@@ -16,6 +16,8 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type PayGroup, groupsOf } from './payGroupsModel';
 import { usePayGroups } from './PayGroupUi';
 import { usePaidInSar } from './usePaidInSar';
+import '@/modules/payroll/words/settings';
+import '@/modules/payroll/words/work';
 
 /**
  * `/payroll/pay-groups` — the first page of the payroll settings (T-0280 S1): a card for each pay group (T-0250 S1) with

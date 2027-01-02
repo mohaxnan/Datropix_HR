@@ -13,6 +13,7 @@ import { LoadMore, TableRegion, usePick } from '@/modules/approvals/approvalsUi'
 import { usePaged } from '@/modules/approvals/usePaged';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import '@/modules/payroll/words/run';
 import { RolesGate } from '../../groupRights';
 import { useGroupName, usePayGroups } from '../../payGroups/PayGroupUi';
 import { PAYROLL_PATHS, isMonth, readTransferPath } from '../../paths';

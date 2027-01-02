@@ -5,6 +5,8 @@ export const PEOPLE_PATHS = {
   /** People whose entry is not finished (T-0210). */
   drafts: '/people/employee-drafts',
   newDraft: '/people/employee-drafts/new',
+  /** Who was invited to sign in, and where that stands (T-0264 S4). */
+  invitations: '/people/invitations',
   draft: (id: string) => `/people/employee-drafts/${encodeURIComponent(id)}`,
   employee: (id: string) => `/people/employees/${encodeURIComponent(id)}`,
   /** The employee's file opened on the pay tab (links from the payslip). */
@@ -44,6 +46,8 @@ export const PEOPLE_PATHS = {
   /** Employee groups (T-0172): the list, one group, a new one. */
   groups: '/people/groups',
   group: (id: string) => `/people/groups/${encodeURIComponent(id)}`,
+  /** The group, opened at the people named in it. */
+  groupPeople: (id: string) => `/people/groups/${encodeURIComponent(id)}?part=people`,
   newGroup: '/people/groups/new',
   importJisr: '/people/import',
   /** Many employee files completed from one Excel file (T-0151 S2); the list's filters come along in the address. */

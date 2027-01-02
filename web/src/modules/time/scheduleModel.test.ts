@@ -141,6 +141,25 @@ describe('pattern form', () => {
     expect(errors['days.7.0.start']?.key).toBe('patterns.err.time');
   });
 
+  // T-0255: the save replaces the whole pattern; a field left out is reset by the server.
+  it('keeps the flexible start and the check-out opening of a saved pattern, and of its copy', () => {
+    const saved = {
+      ...newPatternForm('FIXED'),
+      id: 'p', code: 'P', kind: 'FIXED', note: null, periods: [{ weekday: 7, seq: 1, start_time: '08:00', end_time: '16:00', ends_next_day: false, unpaid_break_minutes: 0 }],
+      ramadan_periods: [], has_ramadan_times: false, work_days: [7], check_in_closes_after: 240, flexible_start_minutes: 90, check_out_opens_before: 45, daily_cap_minutes: 600,
+    } as unknown as WorkPattern;
+    expect(formToInput(patternToForm(saved))).toMatchObject({ flexible_start_minutes: 90, check_out_opens_before: 45 });
+    expect(formToInput(copyForm(saved, 'FIXED', { name_ar: 'أ', name_en: 'A' }))).toMatchObject({ flexible_start_minutes: 90, check_out_opens_before: 45 });
+    // No limit is said by leaving the field out.
+    expect(formToInput(patternToForm({ ...saved, check_out_opens_before: null }))).not.toHaveProperty('check_out_opens_before');
+  });
+
+  it('a flexible start needs one period on every day', () => {
+    const form = { ...twoPeriodForm(), flexible_start_minutes: '30' };
+    expect(validatePatternForm(form).flexible_start_minutes).toEqual({ key: 'error.ONE_PERIOD_ONLY' });
+    expect(validatePatternForm({ ...form, flexible_start_minutes: '0' }).flexible_start_minutes).toBeUndefined();
+  });
+
   it('round-trips a saved pattern; a day with other times is "customized"', () => {
     const saved = {
       id: 'p1',

@@ -114,13 +114,19 @@ export function validateDocument(values: DocumentValues): DocumentErrors {
   return errors;
 }
 
-/** The request body; call only after `validateDocument` found nothing. */
-export function toDocumentInput(values: DocumentValues): IdentityDocumentInput {
+/**
+ * The request body; call only after `validateDocument` found nothing. `original`: on edit, a date nobody touched goes
+ * back as it was stored (its own calendar, and the day on the paper even where our calendar gives another one).
+ */
+export function toDocumentInput(values: DocumentValues, original: IdentityDocument | null = null): IdentityDocumentInput {
+  const before = original ? documentValues(original) : null;
+  const date = (field: 'issue_date' | 'expiry_date') =>
+    original && before?.calendar === values.calendar && before[field] === values[field] ? original[field] : toRecordedDate(values[field], values.calendar);
   return {
     document_type: values.document_type,
     number: normalizeDocumentNumber(values.number),
-    issue_date: toRecordedDate(values.issue_date, values.calendar),
-    expiry_date: toRecordedDate(values.expiry_date, values.calendar),
+    issue_date: date('issue_date'),
+    expiry_date: date('expiry_date'),
     issue_place: values.issue_place.trim() || null,
   };
 }

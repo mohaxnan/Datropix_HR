@@ -107,6 +107,20 @@ describe('private parts', () => {
     expect(db.file.homes.get(FULL)).toMatchObject({ personal_email: null, national_address: { short_address: 'ABCD1234', city: 'الرياض' } });
   }, 30_000);
 
+  it('a family member keeps a birth date whose day is not the one our calendar gives', async () => {
+    const { user, db } = open(FULL, HR);
+    const birth_date = { gregorian: '2019-08-30', hijri: '1441-01-01', calendar_source: 'HIJRI' } as const;
+    const [first] = db.file.dependants.get(FULL)!;
+    db.file.dependants.set(FULL, [{ ...first!, name: 'Test Child', birth_date }]);
+    await user.click(await screen.findByRole('tab', { name: 'Personal' }));
+    await user.click(screen.getByRole('button', { name: 'Show Family' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit Test Child' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText(/^Name/), ' Second');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(db.file.dependants.get(FULL)).toMatchObject([{ name: 'Test Child Second', birth_date }]));
+  }, 30_000);
+
   it('does not keep a family member without a reason', async () => {
     const { user, db } = open(EMPTY, HR);
     await user.click(await screen.findByRole('tab', { name: 'Personal' }));

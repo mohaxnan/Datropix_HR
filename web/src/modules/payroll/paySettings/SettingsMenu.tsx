@@ -19,6 +19,7 @@ import { useGroupRights } from '../groupRights';
 import { PAYROLL_PATHS } from '../paths';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type MenuEntry, type MenuItem, matches, openPage, otherItems, partOf, payItems } from './menuModel';
+import '@/modules/payroll/words/settings';
 
 const HUB = '/admin/settings';
 const isHub = (path: string) => path.replace(/\/$/, '') === HUB;

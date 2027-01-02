@@ -7,6 +7,7 @@ export type GroupMembershipInput = Schemas['GroupMembershipInput'];
 export type GroupMembers = Schemas['GroupMembers'];
 export type GroupMember = Schemas['GroupMember'];
 export type GroupUse = Schemas['GroupUse'];
+export type GroupUseKind = Schemas['GroupUseKind'];
 export type GroupRules = Schemas['GroupRules'];
 export type GroupRuleSet = Schemas['GroupRuleSet'];
 export type GroupCondition = Schemas['GroupCondition'];

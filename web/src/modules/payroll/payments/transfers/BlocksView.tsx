@@ -9,6 +9,7 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { saveBlob } from '@/modules/letters/lettersModel';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
+import '@/modules/payroll/words/run';
 import { useMayOpen, useRunRights } from '../../groupRights';
 import { PAYROLL_PATHS } from '../../paths';
 import { payrollApi } from '../../payrollApi';

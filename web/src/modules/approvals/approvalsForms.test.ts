@@ -15,6 +15,7 @@ import {
   rowsToFacts,
   serverFieldErrors,
   stepErrorPath,
+  stepValues,
   toCondition,
   toStepSpec,
   validateChain,
@@ -144,6 +145,18 @@ describe('steps and chains', () => {
     expect(validateStep({ ...newStep(), actor: 'ROLE', role_code: 'HR Admin', sla_days: '91' })).toEqual({
       role_code: 'approvals:picker.roleInvalid',
       sla_days: 'approvals:chains.slaInvalid',
+    });
+  });
+
+  // The step is sent whole: without its employee the server refuses the path (REQUIRED_FOR_REASSIGN).
+  it('keeps who takes over a step that waited too long', () => {
+    const stored = { actor: 'DIRECT_MANAGER' as const, manager_level: 1, sla_days: 2, on_timeout: 'REASSIGN' as const, reassign_to_membership_id: 'aaaaaaaa-0000-4000-8000-000000000001' };
+    expect(toStepSpec(stepValues(stored))).toEqual(stored);
+    // Another choice names nobody (ONLY_FOR_REASSIGN).
+    expect(toStepSpec({ ...stepValues(stored), on_timeout: 'ESCALATE' })).not.toHaveProperty('reassign_to_membership_id');
+    expect(validateStep({ ...stepValues(stored), reassign_to: '', sla_days: '0' })).toEqual({
+      reassign_to: 'approvals:form.required',
+      sla_days: 'approvals:chains.reassignNeedsDays',
     });
   });
 
@@ -315,6 +328,7 @@ describe('what the time limit of a step may do (T-0236)', () => {
     [{ code: 'x', module: 'payroll' }, [], 'money'],
     [{ code: 'attendance_review' }, [], 'person'],
     [{ code: 'discipline_penalty' }, [], 'person'],
+    [{ code: 'violation_report', module: 'discipline' }, [], 'person'],
     [{ code: 'general' }, [{ field_type: 'AMOUNT' }], 'amount'],
   ] as const)('%o passes no step by silence', (type, fields, why) => {
     const rules = stepRules(type, fields);
@@ -335,6 +349,7 @@ describe('what the time limit of a step may do (T-0236)', () => {
   it('only a resignation refuses an automatic rejection', () => {
     expect(stepRules({ code: 'resignation' })).toMatchObject({ person: true, rejects: true });
     expect(stepRules({ code: 'attendance_review' })).toMatchObject({ person: true, rejects: false });
+    expect(stepRules({ code: 'violation_report' })).toMatchObject({ person: true, rejects: false });
     // An amount in the form still lets the system approve a step.
     expect(stepRules({ code: 'general' }, [{ field_type: 'AMOUNT' }])).toMatchObject({ person: false, rejects: false });
   });

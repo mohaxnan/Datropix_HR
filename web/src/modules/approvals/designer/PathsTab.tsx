@@ -19,6 +19,7 @@ import {
   noPersonAfter,
   silenceRefused,
   stepRules,
+  subjectTold,
   timeoutInForce,
 } from '../approvalsTypes';
 import { Badge, StepRulesNote, TableRegion, tdClasses, thClasses, useChainName, usePersonLabel, useStepActorLabel } from '../approvalsUi';
@@ -51,7 +52,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
   const { type, chains, form, unusedFields, setChains, reloadChains, notify } = context;
   const { roles } = useDirectory();
   const actor = useStepActorLabel(roles);
-  const actionLine = useActionLine(roles);
+  const actionLine = useActionLine(roles, subjectTold(type));
   const rules = stepRules(type, form?.fields ?? []);
   const chainName = useChainName();
   const person = usePersonLabel();
@@ -322,6 +323,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
           catalogue={catalogue}
           rules={rules}
           binding={binding}
+          told={subjectTold(type)}
           onClose={() => setEditing(null)}
           onSaved={(chain) => saved(chain, editing === 'new')}
           onReload={() => {

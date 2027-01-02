@@ -802,7 +802,9 @@
       "left": "{{name}} is not an active user of the company and gets nothing.",
       "somebody": "One of those chosen",
       "line": "{{kind}} to: {{who}}",
-      "lineWithText": "{{kind}} with a text to: {{who}}"
+      "lineWithText": "{{kind}} with a text to: {{who}}",
+      "lineNobody": "{{kind}} to: nobody",
+      "subjectNotTold": "This request is a report about the employee concerned, so they are not told of it, even if they hold a chosen role or are chosen by name."
     }
   },
   "rd": {

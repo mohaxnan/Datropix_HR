@@ -18,7 +18,7 @@ const LONG = 'إجازة طويلة';
 const GENERAL = 'المسار العام';
 const NOTICE: AfterAction = { kind: 'NOTICE', to: { requester: true, membership_ids: [MOCK_COLLEAGUE] }, text_ar: null, text_en: 'Hand over your work.' };
 
-function setup({ actions, extra = [], prepare }: { actions?: AfterAction[]; extra?: RequestHandler[]; prepare?: (db: ApprovalsDb) => unknown } = {}) {
+function setup({ actions, extra = [], prepare, tab = 'paths' }: { tab?: string; actions?: AfterAction[]; extra?: RequestHandler[]; prepare?: (db: ApprovalsDb) => unknown } = {}) {
   const db = createApprovalsDb({ withRequests: false });
   prepare?.(db);
   const type = db.types[0]!;
@@ -30,7 +30,7 @@ function setup({ actions, extra = [], prepare }: { actions?: AfterAction[]; extr
     return undefined;
   });
   const client = createMockApiClient([...extra, spy, ...createPeopleHandlers(createPeopleDb({ count: 6 })), ...createApprovalsHandlers(db)]);
-  window.history.replaceState(null, '', `/admin/request-types/${type.id}?tab=paths`);
+  window.history.replaceState(null, '', `/admin/request-types/${type.id}?tab=${tab}`);
   const { user } = renderScreen(<RequestTypeDesigner id={type.id} />, { client, locale: 'en' });
   const edit = async (name = GENERAL) => {
     await user.click(await screen.findByRole('button', { name: `Edit ${name}` }));
@@ -182,6 +182,39 @@ describe('actions after the approval', () => {
     await closed();
     expect(sent.at(-1)?.after_actions).toEqual([]);
     expect(chain(GENERAL).after_actions).toEqual([]);
+  });
+});
+
+describe('a violation report: the employee concerned must not know of it', () => {
+  const NOT_TOLD = /^This request is a report about the employee concerned, so they are not told of it/;
+  const report = (db: ApprovalsDb) => {
+    Object.assign(db.types[0]!, { code: 'violation_report', module: 'discipline', kind: 'BUILT_IN' });
+  };
+  const toSubject: AfterAction = { kind: 'NOTICE', to: { subject: true }, text_ar: null, text_en: null };
+
+  it('the actions of a path neither offer nor list him, and a stored action for him alone asks for somebody else', async () => {
+    const { chain, user, edit, row } = setup({ prepare: report, actions: [toSubject, { ...toSubject, to: { subject: true, manager: true } }] });
+    const dialog = await edit();
+    expect(row(GENERAL).getByText('Send a notification to: nobody')).toBeInTheDocument();
+    expect(row(GENERAL).getByText('Send a notification to: Direct manager of the employee concerned')).toBeInTheDocument();
+    expect(dialog.getByText(NOT_TOLD)).toBeInTheDocument();
+    expect(dialog.queryByRole('checkbox', { name: 'Employee concerned' })).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Choose who gets it.')).toBeInTheDocument();
+    await user.click(dialog.getAllByRole('checkbox', { name: 'Requester' })[0]!);
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await closed();
+    expect(chain(GENERAL).after_actions!.map(({ to }) => [to.requester, to.subject, to.manager])).toEqual([
+      [true, false, false],
+      [false, false, true],
+    ]);
+  });
+
+  it.each([true, false])('the tab "After approval" (violation report: %s)', async (isReport) => {
+    setup({ tab: 'after', prepare: isReport ? report : undefined });
+    await screen.findByRole('group', { name: 'Notify on rejection' });
+    expect(screen.queryAllByRole('checkbox', { name: 'Employee concerned' })).toHaveLength(isReport ? 0 : 2);
+    expect(screen.queryAllByText(NOT_TOLD)).toHaveLength(isReport ? 1 : 0);
   });
 });
 

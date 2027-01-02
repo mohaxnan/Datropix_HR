@@ -60,6 +60,7 @@ export function ChainDialog({
   catalogue,
   rules = FREE_STEPS,
   binding = false,
+  told = true,
   onClose,
   onSaved,
   onReload,
@@ -73,6 +74,8 @@ export function ChainDialog({
   rules?: StepRules;
   /** The new-phone request (T-0242 S3-10): warn while the path lets the system approve it. */
   binding?: boolean;
+  /** False: a type the employee concerned must not know of; no action names him. */
+  told?: boolean;
   onClose: () => void;
   onSaved: (chain: Chain) => void;
   /** The path changed since the screen read it (409 STALE_VERSION): close and read the paths again. */
@@ -81,7 +84,10 @@ export function ChainDialog({
   const { t } = useApprovalsTranslation();
   const client = useApiClient();
   const { members, roles } = useDirectory();
-  const [values, setValues] = useState<ChainValues>(() => chainValues(chain, existing));
+  const [values, setValues] = useState<ChainValues>(() => {
+    const stored = chainValues(chain, existing);
+    return told ? stored : { ...stored, actions: stored.actions.map((action) => ({ ...action, subject: false })) };
+  });
   const [errors, setErrors] = useState<ChainErrors>(EMPTY_ERRORS);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -283,6 +289,7 @@ export function ChainDialog({
         people={chain?.people ?? []}
         members={members}
         roles={roles}
+        told={told}
         onChange={(actions, removed) => {
           update({ actions });
           if (removed !== undefined) setErrors((prev) => ({ ...prev, actionErrors: prev.actionErrors.filter((_, i) => i !== removed) }));

@@ -1,5 +1,5 @@
 import { configure, screen, waitFor, within } from '@testing-library/react';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, type Permissions, grantedPermissions } from '@/lib/permissions';
@@ -12,6 +12,7 @@ import { RequestTypeDesigner } from '@/modules/approvals/designer/RequestTypeDes
 import { renderScreen } from '@/test/fakeApi';
 import { GroupRoutePage } from './GroupEditorPage';
 import { GroupsPage } from './GroupsPage';
+import type { GroupUse } from './groupsApi';
 
 configure({ asyncUtilTimeout: 8_000 });
 
@@ -39,6 +40,11 @@ function render(ui: ReactElement, api: ReturnType<typeof mockApi>, permissions: 
   return renderScreen(ui, { client: api.client, permissions, locale: 'en' });
 }
 
+const chooseDelete = async (user: ReturnType<typeof render>['user'], name: string) => {
+  await user.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+};
+
 const preview = () => within(screen.getByRole('region', { name: 'Who it holds today' }));
 /** Waits for the page, then for this text in the preview. */
 const inPreview = async (text: string | RegExp) => within(await screen.findByRole('region', { name: 'Who it holds today' })).findByText(text);
@@ -56,12 +62,19 @@ describe('employee groups list (T-0172)', () => {
     const card = async (name: string) => within((await screen.findByRole('link', { name })).closest('li')!);
     const safety = await card('Safety committee');
     expect(safety.getByText('List of names')).toBeInTheDocument();
-    expect(safety.getByText('Members today: 2')).toBeInTheDocument();
+    expect(safety.getByText('Employees (2)')).toBeInTheDocument();
+    expect(safety.getByRole('link', { name: 'View details Safety committee' })).toHaveAttribute('href', `/people/groups/${api.people.groups.groups[1]!.id}`);
+    expect(safety.getByRole('link', { name: 'Add member Safety committee' })).toHaveAttribute('href', `/people/groups/${api.people.groups.groups[1]!.id}?part=people`);
+    expect(await safety.findByText('Not used')).toBeInTheDocument();
     expect(safety.getByText('No manager')).toBeInTheDocument();
     const operations = await card('Operations past probation');
     expect(operations.getByText('By rules')).toBeInTheDocument();
-    expect(operations.getByText(`Group manager: ${api.people.employees[0]!.full_name_en}`)).toBeInTheDocument();
-    expect((await card('Empty one')).getByText('Holds nobody today')).toBeInTheDocument();
+    expect(operations.getByText(new RegExp(api.people.employees[0]!.full_name_en))).toBeInTheDocument();
+    expect(operations.getByText('and 1 more manager')).toHaveAttribute('title', api.people.employees[1]!.full_name_en);
+    expect(screen.getByText('Results: 3 of 3')).toBeInTheDocument();
+    const empty = await card('Empty one');
+    expect(empty.getByText('Employees (0)')).toBeInTheDocument();
+    expect(empty.getByText('Holds nobody today')).toBeInTheDocument();
   });
 
   it('refuses to delete a group in use and says where it is used; deletes one that is not', async () => {
@@ -70,7 +83,7 @@ describe('employee groups list (T-0172)', () => {
     const type = api.approvals.types[0]!;
     type.audience = { group_ids: [operations!.id] };
     const { user } = render(<GroupsPage />, api);
-    await user.click(await screen.findByRole('button', { name: 'Delete Operations past probation' }));
+    await chooseDelete(user, 'Operations past probation');
     let dialog = within(await screen.findByRole('dialog'));
     expect(await dialog.findByText(/It cannot be deleted because it is in use/)).toBeInTheDocument();
     expect(dialog.getByRole('link', { name: type.name_en })).toHaveAttribute('href', `/admin/request-types/${type.id}?tab=audience`);
@@ -78,7 +91,7 @@ describe('employee groups list (T-0172)', () => {
     await user.click(dialog.getAllByRole('button', { name: 'Close' })[0]!);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: 'Delete Safety committee' }));
+    await chooseDelete(user, 'Safety committee');
     dialog = within(await screen.findByRole('dialog'));
     expect(await dialog.findByText('No setting uses it, so it can be deleted.')).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Delete group' }));
@@ -86,7 +99,7 @@ describe('employee groups list (T-0172)', () => {
     expect(api.people.groups.groups.map((group) => group.id)).toEqual([operations!.id]);
   });
 
-  it('says in words that a leave type or an attendance policy names it, and opens the page where it is changed', async () => {
+  it('says in words that a leave type, an attendance policy or a violation names it, and opens the page where it is changed', async () => {
     const api = mockApi();
     const id = '70000000-0000-4000-8000-0000000000a1';
     const use = { id, name_ar: 'سياسة' } as const;
@@ -94,23 +107,26 @@ describe('employee groups list (T-0172)', () => {
       { ...use, kind: 'LEAVE_TYPE_AUDIENCE', name_en: 'Study leave', code: null },
       { ...use, kind: 'TIME_POLICY_TARGET', name_en: 'Field hours', code: 'OVERTIME' },
       { ...use, kind: 'TIME_POLICY_TARGET', id: `${id.slice(0, -1)}2`, name_en: 'Field places', code: 'PUNCH_LOCATION' },
+      { ...use, kind: 'VIOLATION_RULE_AUDIENCE', name_en: 'Late arrival', code: null },
     ];
     const { user } = render(<GroupsPage />, api);
-    await user.click(await screen.findByRole('button', { name: 'Delete Safety committee' }));
+    await chooseDelete(user, 'Safety committee');
     const dialog = within(await screen.findByRole('dialog'));
-    expect(await dialog.findByText(/^Who can ask for the leave/)).toBeInTheDocument();
-    expect(dialog.getAllByText(/^Whom an attendance policy covers/)).toHaveLength(2);
+    expect(await dialog.findByText(/^Who can take the leave type/)).toBeInTheDocument();
+    expect(dialog.getAllByText(/^Who the attendance policy covers/)).toHaveLength(2);
+    expect(dialog.getByText(/^Who the violation applies to/)).toBeInTheDocument();
     const to = (name: string) => dialog.getByRole('link', { name }).getAttribute('href');
     expect(to('Study leave')).toBe('/admin/leave');
-    expect(to('Field hours')).toMatch(/\?kind=OVERTIME$/);
+    expect(to('Field hours')).toBe('/admin/time/policies');
     expect(to('Field places')).toMatch(/policies/);
+    expect(to('Late arrival')).toBe('/discipline/table');
   });
 
   it('a group named by a setting after the dialog opened: the server refusal (409 IN_USE) shows the uses', async () => {
     const api = mockApi();
     const safety = api.people.groups.groups[1]!;
     const { user } = render(<GroupsPage />, api);
-    await user.click(await screen.findByRole('button', { name: 'Delete Safety committee' }));
+    await chooseDelete(user, 'Safety committee');
     const dialog = within(await screen.findByRole('dialog'));
     await dialog.findByText('No setting uses it, so it can be deleted.');
     api.approvals.types[0]!.audience = { group_ids: [safety.id] };
@@ -119,16 +135,84 @@ describe('employee groups list (T-0172)', () => {
     expect(api.people.groups.groups).toContain(safety);
   });
 
+  it('finds a group by its name or its manager, orders by members, and says how many are shown', async () => {
+    const api = mockApi();
+    const { user } = render(<GroupsPage />, api);
+    const names = () => screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    await screen.findByRole('link', { name: 'Safety committee' });
+    await user.type(screen.getByLabelText('Search by group or manager'), api.people.employees[1]!.employee_code);
+    // The extra manager counts too.
+    expect(names()).toEqual(['Operations past probation']);
+    expect(screen.getByText('Results: 1 of 2')).toBeInTheDocument();
+    await user.clear(screen.getByLabelText('Search by group or manager'));
+    await user.type(screen.getByLabelText('Search by group or manager'), 'لجنه السلامه');
+    expect(names()).toEqual(['Safety committee']);
+    await user.type(screen.getByLabelText('Search by group or manager'), ' nobody');
+    expect(screen.getByText('No group has this name or this manager.')).toBeInTheDocument();
+    await user.clear(screen.getByLabelText('Search by group or manager'));
+    await user.selectOptions(screen.getByLabelText('Sort by'), 'Fewest members');
+    const least = names();
+    await user.selectOptions(screen.getByLabelText('Sort by'), 'Most members');
+    expect(names()).toEqual([...least].reverse());
+  });
+
+  it('says where each group is used, per kind, and links each setting to its own screen', async () => {
+    const api = mockApi();
+    const [operations] = api.people.groups.groups;
+    const named = (kind: GroupUse['kind'], id: string, code: string | null = null) => ({ kind, id, code, name_ar: id, name_en: id });
+    api.people.groups.usesOf = (id) =>
+      id === operations!.id
+        ? [named('REQUEST_TYPE_AUDIENCE', 'r1'), named('REQUEST_TYPE_AUDIENCE', 'r2'), named('APPROVAL_PATH_CONDITION', 'r3'), named('LEAVE_TYPE_AUDIENCE', 'l1'), named('TIME_POLICY_TARGET', 't1', 'EXCUSE'), named('TIME_POLICY_TARGET', 't2', 'PUNCH_LOCATION'), named('VIOLATION_RULE_AUDIENCE', 'v1')]
+        : [];
+    const { user } = render(<GroupsPage />, api);
+    const row = within(await screen.findByRole('listitem', { name: 'Operations past probation' }));
+    expect((await row.findByText('Request types')).textContent).toBe('Request types 2');
+    expect(row.getByText('Violations')).toBeInTheDocument();
+    await user.click(row.getByRole('button', { name: 'Where Operations past probation is used' }));
+    const links = within(await screen.findByRole('dialog')).getAllByRole('link');
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/admin/request-types/r1?tab=audience',
+      '/admin/request-types/r2?tab=audience',
+      '/admin/request-types/r3?tab=paths',
+      '/admin/leave',
+      '/admin/time/policies?kind=EXCUSE',
+      '/admin/time/punch-places?tab=policies',
+      '/discipline/table',
+    ]);
+  });
+
+  it('a list of uses that could not be read says so and can be asked again', async () => {
+    const api = mockApi();
+    let fail = true;
+    const broken = http.get('*/v1/people/groups/:id/uses', () => (fail ? new HttpResponse(null, { status: 500 }) : undefined));
+    const client = createMockApiClient([broken, ...createPeopleHandlers(api.people)]);
+    const { user } = render(<GroupsPage />, { ...api, client });
+    const row = within(await screen.findByRole('listitem', { name: 'Safety committee' }));
+    expect(await row.findByText('Could not be read.')).toBeInTheDocument();
+    fail = false;
+    await user.click(row.getByRole('button', { name: 'Try again' }));
+    expect(await row.findByText('Not used')).toBeInTheDocument();
+  });
+
   it('a reader without the right to change sees no add, edit or delete', async () => {
     const api = mockApi();
     render(<GroupsPage />, api, grantedPermissions([PERMISSION.employeeRead]));
     await screen.findByRole('link', { name: 'Safety committee' });
     expect(screen.queryByRole('link', { name: 'New group' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Add member/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View details Safety committee' })).toBeInTheDocument();
   });
 });
 
 describe('group editor', () => {
+  it('opened from "Add member" it stands at the people of the group, ready to choose one', async () => {
+    const api = mockApi();
+    at(`/people/groups/${api.people.groups.groups[1]!.id}?part=people`);
+    render(<GroupRoutePage />, api);
+    expect(await screen.findByLabelText('Add an employee')).toHaveFocus();
+  });
+
   it('builds a group by unit, shows who is in and why, adds a person by name and saves', async () => {
     const api = mockApi();
     at('/people/groups/new');
@@ -158,6 +242,67 @@ describe('group editor', () => {
       people: [{ employee_id: first!.id, mode: 'INCLUDE' }],
       version: 1,
     });
+  });
+
+  it('keeps, adds and removes the managers beside the main one', async () => {
+    const api = mockApi();
+    const group = api.people.groups.groups[0]!;
+    const [main, second, third] = api.people.employees;
+    const label = (person: typeof main) => `${person!.full_name_en} (${person!.employee_code})`;
+    at(`/people/groups/${group.id}`);
+    const { user } = render(<GroupRoutePage />, api);
+    const save = async () => {
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(window.location.pathname).toBe('/people/groups'));
+    };
+    // The main manager is not offered beside himself.
+    const picker = await screen.findByLabelText('Add another manager');
+    await within(picker).findByRole('option', { name: label(third) });
+    expect(within(picker).queryByRole('option', { name: label(main) })).not.toBeInTheDocument();
+    await user.selectOptions(picker, label(third));
+    await save();
+    expect(group.extra_manager_ids).toEqual([second!.id, third!.id]);
+  });
+
+  it('needs a main manager beside others, and marks one who has left', async () => {
+    const api = mockApi();
+    const group = api.people.groups.groups[0]!;
+    at(`/people/groups/${group.id}`);
+    const { user } = render(<GroupRoutePage />, api);
+    const main = await screen.findByLabelText('Main manager (optional)');
+    await within(main).findAllByRole('option');
+    await user.selectOptions(main, '');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Choose the main manager, or remove the other managers.')).toBeInTheDocument();
+    await user.selectOptions(main, api.people.employees[4]!.id);
+    api.people.employees[1]!.status = 'INACTIVE';
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('A marked manager has left. Remove him.')).toBeInTheDocument();
+    expect(group.version).toBe(1);
+  });
+
+  it('offers the first other manager only after the main one', async () => {
+    const api = mockApi();
+    at(`/people/groups/${api.people.groups.groups[1]!.id}`);
+    const { user } = render(<GroupRoutePage />, api);
+    const add = await screen.findByRole('button', { name: 'Add another manager' });
+    expect(add).toBeDisabled();
+    const main = screen.getByLabelText('Main manager (optional)');
+    await within(main).findByRole('option', { name: new RegExp(api.people.employees[0]!.full_name_en) });
+    await user.selectOptions(main, api.people.employees[0]!.id);
+    await user.click(add);
+    expect(screen.getByLabelText('Add another manager')).toBeInTheDocument();
+  });
+
+  it('builds a group from a company field and shows who is in', async () => {
+    const api = mockApi();
+    at('/people/groups/new');
+    const { user } = render(<GroupRoutePage />, api);
+    await user.selectOptions(await screen.findByLabelText('Condition 1'), 'A company field');
+    await user.selectOptions(await screen.findByLabelText('The field'), 'Uniform size');
+    await user.selectOptions(screen.getByLabelText('Its value is one of these'), 'Medium');
+    expect(await inPreview('Count: 1')).toBeInTheDocument();
+    expect(preview().getByText(api.people.employees[0]!.full_name_en)).toBeInTheDocument();
   });
 
   it('a list whose named members are all removed holds nobody, and says so', async () => {
@@ -220,6 +365,9 @@ describe('group editor', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reload the group' }));
     expect(await screen.findByDisplayValue('Changed elsewhere')).toBeInTheDocument();
+    // Nothing differs from what was read: nothing to save.
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.type(screen.getByLabelText(/^Description/), ' وأكثر');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(window.location.pathname).toBe('/people/groups'));
     expect(api.writes.at(-1)!.searchParams.get('expected_version')).toBe('2');

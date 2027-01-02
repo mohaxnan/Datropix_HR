@@ -40,6 +40,7 @@ import {
   toInput,
 } from './salaryModel';
 import { type Lost, type PreviewResult, type Settled, lookFor, previewSalary, readFirst, saveSalary } from './saveSalary';
+import '@/modules/payroll/words/run';
 
 /** The answer to the last press on "save", when it was not saved. */
 type Problem =
