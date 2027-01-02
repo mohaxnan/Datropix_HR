@@ -323,6 +323,16 @@ const EXIT_PLAN_OWNED: [(&str, &str); 6] = [
     ("GET", "/v1/exit-plan-match"),
 ];
 
+/// T-0209: a task of the company is changed by id with the version it has, and so are the tasks of a path, so no second
+/// role could get a 2xx here. `tasks.rule.manage` for each of them (403 for everybody else, 404 for another company's) is
+/// tested in crates/tasks tests/company_tasks_db.rs.
+const COMPANY_TASK_OWNED: [(&str, &str); 4] = [
+    ("PUT", "/v1/company-tasks/{task_id}"),
+    ("DELETE", "/v1/company-tasks/{task_id}"),
+    ("POST", "/v1/company-tasks/{task_id}/active"),
+    ("PUT", "/v1/approvals/chains/{chain_id}/tasks"),
+];
+
 /// T-0206: what succeeds once per request and day (the reminder) or per waiting step (taking it over),
 /// so no second role could get a 2xx here. Who may is tested in crates/reports tests/all_requests_db.rs.
 const REMIND_ONCE: [(&str, &str); 3] = [
@@ -6590,6 +6600,31 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // T-0209: the company's tasks and what a path opens follow `tasks.rule.manage`.
+        case(
+            "GET",
+            "/v1/company-tasks",
+            "/v1/company-tasks".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/company-tasks",
+            "/v1/company-tasks".into(),
+            Some(json!({
+                "module": "GENERAL", "name_ar": "مهمة تجريبية", "name_en": "Synthetic task",
+                "assignee": {"kind": "PERSON", "membership_id": target}
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/request-types/{request_type_id}/chain-tasks",
+            format!("/v1/approvals/request-types/{type_id}/chain-tasks"),
+            None,
+            ADMINS,
+        ),
         // T-0236 slice 6: the catalogue of condition facts is designer configuration.
         case(
             "GET",
@@ -6762,6 +6797,14 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/approvals/requests/{request_id}",
             format!("/v1/approvals/requests/{decide}"),
+            None,
+            HR,
+        ),
+        // T-0209: whoever may open the request reads what its approval opens.
+        case(
+            "GET",
+            "/v1/approvals/requests/{request_id}/tasks-after-approval",
+            format!("/v1/approvals/requests/{decide}/tasks-after-approval"),
             None,
             HR,
         ),
@@ -7783,6 +7826,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(OBJECTION_OWNED.iter())
         .chain(TASK_OWNED.iter())
         .chain(EXIT_PLAN_OWNED.iter())
+        .chain(COMPANY_TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
         .chain(REMIND_ONCE.iter())
         .chain(SETTLEMENT_SHEET_ONCE.iter())

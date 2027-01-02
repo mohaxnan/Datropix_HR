@@ -742,6 +742,17 @@ WHERE r.tenant_id = :'tenant'::uuid;
 -- T-0258 S1 (migration 0113): an exit plan on the synthetic rule (a draft for everyone).
 INSERT INTO exit_plans (tenant_id, rule_id)
 SELECT tenant_id, id FROM task_rules WHERE tenant_id = :'tenant'::uuid;
+-- T-0209 (migration 0179): a task of the company, and the rule of the approval path that opens it.
+INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, assignee_membership_id)
+SELECT tenant_id, 'GENERAL', 'مهمة تجريبية', 'Synthetic company task', 3, 'PERSON', id
+FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
+INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, chain_id)
+SELECT tenant_id, 'REQUEST_CHAIN_APPROVED', 'مهام تجريبية', 'Synthetic path tasks', '[]', id
+FROM approval_chains WHERE tenant_id = :'tenant'::uuid AND bound_to IS NULL ORDER BY id LIMIT 1;
+INSERT INTO approval_chain_tasks (tenant_id, rule_id, company_task_id, position)
+SELECT r.tenant_id, r.id, c.id, 0
+FROM task_rules AS r JOIN company_tasks AS c ON c.tenant_id = r.tenant_id
+WHERE r.tenant_id = :'tenant'::uuid AND r.chain_id IS NOT NULL;
 -- T-0111 files (migration 0040): metadata only; the encrypted bytes live in object storage, outside this drill.
 INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, uploaded_by_membership_id)
 SELECT tenant_id, 'synthetic_record', gen_random_uuid(), 'synthetic.pdf', 'application/pdf', 10,

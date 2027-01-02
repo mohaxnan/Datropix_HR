@@ -784,6 +784,8 @@ pub struct FollowUpFacts {
     pub requester_membership_id: Uuid,
     /// Who approved the last step (none for an AUTO_APPROVE without a person).
     pub last_approver_membership_id: Option<Uuid>,
+    /// The approval path the request runs on (T-0236: the tasks of that path).
+    pub chain_id: Uuid,
     /// `amount` (or `principal`) from the request facts, in halalas, when the type carries one.
     pub amount: Option<i64>,
     /// The flat request facts the conditions of a task line read (T-0199): codes, whole numbers,
@@ -798,7 +800,7 @@ pub async fn follow_up_facts(
 ) -> Result<Option<FollowUpFacts>, AppError> {
     let failed = |error: sqlx::Error| AppError::from(db::DbError::from(error));
     let row = sqlx::query(
-        "SELECT t.code, t.module, r.entity_ref, r.subject_ref, r.requester_membership_id, r.facts, \
+        "SELECT t.code, t.module, r.entity_ref, r.subject_ref, r.requester_membership_id, r.chain_id, r.facts, \
            (SELECT h.actor_membership_id FROM approval_history h \
             WHERE h.tenant_id = r.tenant_id AND h.request_id = r.id AND h.event = 'APPROVE' \
             ORDER BY h.occurred_at DESC, h.id DESC LIMIT 1) AS last_approver \
@@ -824,6 +826,7 @@ pub async fn follow_up_facts(
         subject_ref: row.try_get("subject_ref").map_err(failed)?,
         requester_membership_id: row.try_get("requester_membership_id").map_err(failed)?,
         last_approver_membership_id: row.try_get("last_approver").map_err(failed)?,
+        chain_id: row.try_get("chain_id").map_err(failed)?,
         amount,
         facts: match facts {
             Value::Object(facts) => facts,
@@ -1684,6 +1687,26 @@ pub async fn get(
         can_cancel,
         can_resubmit,
     })
+}
+
+/// The status of request `id` for whoever may open it: the rule of [`get`], for another part of its page
+/// (T-0236: the tasks that will follow). 404 unknown, 403 for anybody else.
+pub async fn status_for_reader(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    id: Uuid,
+) -> Result<RequestStatus, AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::require_module_access(&mut tx, caller).await?;
+    let request = engine::load(&mut tx, id, false)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    sees_answers(engine, &mut tx, caller, &request).await?;
+    tx.commit().await?;
+    Ok(request.status)
 }
 
 /// Leaves the amounts out of `view` for a reader who is no party to the request and lacks the module's

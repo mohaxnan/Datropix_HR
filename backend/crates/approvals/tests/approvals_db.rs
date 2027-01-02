@@ -585,6 +585,35 @@ async fn self_approval_is_impossible_and_a_missing_actor_falls_back_to_hr_admin(
     assert_eq!(decided.status, RequestStatus::Approved);
 }
 
+/// T-0209: another part of the page of a request (what its approval opens) has the readers of the request.
+#[tokio::test]
+async fn the_status_of_a_request_is_told_to_whoever_may_open_it() {
+    let w = World::new().await;
+    w.request_type(
+        "permit",
+        vec![(0, None, vec![manager_step(1, 0, OnTimeout::Escalate)])],
+    )
+    .await;
+    let id = w.submit(w.employee, "permit", json!({})).await.unwrap().id;
+    let status = async |who, id| {
+        approvals::requests::status_for_reader(&w.engine(), &w.caller(who), id)
+            .await
+            .map_err(|error| error.code)
+    };
+    for who in [w.owner, w.hr, w.manager, w.employee, w.manager2, w.other] {
+        let opened = approvals::requests::get(&w.engine(), &w.caller(who), id)
+            .await
+            .map(|detail| detail.request.status)
+            .map_err(|error| error.code);
+        assert_eq!(status(who, id).await, opened);
+    }
+    assert_eq!(status(w.employee, id).await, Ok(RequestStatus::InApproval));
+    assert_eq!(status(w.manager, id).await, Ok(RequestStatus::InApproval));
+    assert_eq!(status(w.other, id).await, Err(ErrorCode::Forbidden));
+    let unknown = status(w.hr, Uuid::now_v7()).await;
+    assert_eq!(unknown, Err(ErrorCode::NotFound));
+}
+
 #[tokio::test]
 async fn returned_request_resubmits_into_a_new_round_and_keeps_history() {
     let w = World::new().await;
