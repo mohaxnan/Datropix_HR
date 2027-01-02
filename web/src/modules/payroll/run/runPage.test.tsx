@@ -278,7 +278,7 @@ describe('sending right after a new calculation (q955-6)', () => {
     });
     return { api, next };
   }
-  const CONFIRM = { name: 'نعم، أرسل للاعتماد' };
+  const CONFIRM = { name: 'نعم، أرسل للموافقة' };
 
   it('waits for the warnings of that calculation before it can be confirmed', async () => {
     const { api, next } = slowly();

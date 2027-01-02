@@ -23,7 +23,7 @@ import { departmentHeadFor } from './departmentHeads';
 import { seedDrafts } from './draftHandlers';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
-import { addMockSettlement, createEosDb, createEosHandlers, giveMockExit } from './eosHandlers';
+import { addMockSettlement, createEosDb, createEosHandlers, giveMockExit, recalculateMockSettlement } from './eosHandlers';
 import { addMockExitCase, confirmMockExitCase, createExitCasesDb, createExitCasesHandlers } from './exitCasesMock';
 import { confirmMockExit, createExitPlansDb, createExitPlansHandlers } from './exitPlansMock';
 import { createFilesDb, createFilesHandlers, seedFile } from './filesHandlers';
@@ -239,6 +239,28 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   Object.assign(unpaid, { status: 'CONFIRMED', submitted_at: unpaid.created_at, confirmed_at: unpaid.created_at });
   const rejected = addMockSettlement(eos, { employee_id: people.employees[3]!.id, termination_type: 'RESIGNATION', last_working_day: people.today });
   rejected.approval_request_id = seedRejectedSettlement(approvals, rejected.id, 'رصيد الإجازة لا يطابق آخر كشف. راجعه ثم أرسل التسوية من جديد.');
+  // T-0290 S-G: what HR did by hand to the draft that came back: a lower leave balance pay with its reason, an addition, a deduction, a remark.
+  eos.files = files;
+  const hand = { created_at: rejected.created_at, created_by: null, version: 1, file_count: 0, unusable_file_count: 0 };
+  eos.byHand.set(rejected.id, {
+    entries: [
+      { ...hand, id: 'b5000000-0000-4000-8000-0000000000d1', kind: 'ADDITION', code: 'BONUS', name_ar: 'مكافأة', name_en: 'Bonus', amount: 150_000, note: 'مكافأة إنجاز المشروع' },
+      { ...hand, id: 'b5000000-0000-4000-8000-0000000000d2', kind: 'DEDUCTION', code: 'DED_READY_PENALTY', name_ar: 'جزاء', name_en: 'Penalty', amount: 20_000, note: null },
+    ],
+    remarks: [{ ...hand, id: 'b6000000-0000-4000-8000-0000000000d1', body: 'راجعنا رصيد الإجازة مع الموظف.' }],
+    edits: [
+      { part: 'LEAVE', amount: rejected.leave_encashment, calculated: rejected.leave_encashment, is_calculated: true, reason: null, by: null, at: rejected.created_at },
+      { part: 'LEAVE', amount: rejected.leave_encashment - 100_000, calculated: rejected.leave_encashment, is_calculated: false, reason: 'أيام أخذها ولم تُسجّل بعد', by: null, at: rejected.created_at },
+    ],
+  });
+  recalculateMockSettlement(eos, rejected);
+  const draftOnly = (ownerId: string, action: string) => {
+    const of = eos.settlements.find(({ id }) => [...(eos.byHand.get(id)?.entries ?? []), ...(eos.byHand.get(id)?.remarks ?? [])].some((one) => one.id === ownerId));
+    if (!of) return { status: 404 as const };
+    return action === 'open' || of.status === 'DRAFT' ? null : { status: 409 as const, field: 'status', code: 'NOT_DRAFT' };
+  };
+  files.modules.eos_settlement_entry = draftOnly;
+  files.modules.eos_settlement_remark = draftOnly;
   const leave = createLeaveDb({ employees: people.employees, approvals, files, opensPapers: true });
   leave.types.find((type) => type.code === 'SICK')!.paper_after_days = 1;
   const sheet = createSheetDb(time, { owner: true, seed: true });

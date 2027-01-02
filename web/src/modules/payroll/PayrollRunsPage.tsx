@@ -199,7 +199,7 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
       ) : view === 'list' ? (
         <GroupList rows={shown} month={month} today={today} nameOf={rowName} people={people.people} payDates={people.payDates} tasks={tasks} />
       ) : (
-        <Timeline rows={shown} month={month} today={today} nameOf={rowName} entityName={entities.name} stepPeople={steps.of} payDates={people.payDates} tasks={tasks} />
+        <Timeline rows={shown} month={month} today={today} nameOf={rowName} entityName={entities.name} stepPeople={steps.of} people={people.people} payDates={people.payDates} tasks={tasks} />
       )}
       {tasks.dialogs}
     </>

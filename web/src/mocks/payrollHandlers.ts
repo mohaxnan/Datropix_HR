@@ -30,7 +30,7 @@ import type {
   RunTableInput,
   UnpaidDays,
 } from '@/modules/payroll/payrollTypes';
-import { START_WAYS } from '@/modules/payroll/paySettings/items/additionWays';
+import { START_WAYS, waysInput } from '@/modules/payroll/paySettings/items/additionWays';
 import { createEntryFileHandlers } from './entryFileHandlers';
 import { noteCount, runNotesHandlers } from './runNotesMock';
 import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandlers';
@@ -861,6 +861,7 @@ function suggest(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION', q: string, group
         .slice(0, 50),
     ].map((item) => ({ ...item, ...takenBySystem(kind, item.code, item.name_ar, item.name_en), ...ways(item) })),
     other_kind: !key ? null : (listedName(other, q) ?? db.entryNames.find((item) => item.kind === other && !item.stopped_at && matchKey(item.name_ar) === key) ?? null),
+    overtime_ways: waysInput(overtimeWays(db.payItems, group)) as Required<Schemas['EntryWays']>,
   };
 }
 

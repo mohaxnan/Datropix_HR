@@ -46,6 +46,7 @@ import { maySkip } from '../skip/skipModel';
 import { isTrial, trialRefusalOf } from '../trial/trialModel';
 import { TrialRefusalMessage } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import type { PaidFigures } from './paidFigures';
 import { readPayslips } from './payslips';
 import type { RunData } from './runData';
 import { useRunFiles } from './runFiles';
@@ -80,6 +81,8 @@ export function RunActions({
   lines,
   sendNotes,
   payslips,
+  paid,
+  onPaidAgain,
   onPayslipsAgain,
   late,
   onLateDetails,
@@ -108,6 +111,9 @@ export function RunActions({
   sendNotes: ReactNode;
   /** Of the calculation the run has now. */
   payslips: RunData['payslipsNow'];
+  /** Whom the run pays and how much. */
+  paid: PaidFigures;
+  onPaidAgain: () => void;
   onPayslipsAgain: () => void;
   /** The pay changed after the calculation: who, why and, once calculated again, by how much. */
   late: LateChanges | null;
@@ -523,7 +529,8 @@ export function RunActions({
             onSubmit={() => send()}
             submitLabel={t('send.confirm')}
             // Not before the warnings of this very calculation are on screen (q955-6).
-            submitDisabled={payslips.status !== 'ready'}
+            // And not while nobody can say who is left out (q1084-2).
+            submitDisabled={payslips.status !== 'ready' || paid.state === 'checking' || paid.state === 'failed'}
           >
             {isRunBusy(sendFailure) ? <RunBusy at="send" /> : null}
             <TrialRefusalMessage failure={sendFailure} run={run} />
@@ -531,8 +538,7 @@ export function RunActions({
               {[
                 { label: t('col.entity'), value: entityName },
                 { label: t('col.month'), value: monthLabel(run.month) },
-                { label: t('totals.employees'), value: <span className="tabular-nums">{run.employee_count}</span> },
-                { label: t('totals.net'), value: <Sar halalas={run.net_total} unit /> },
+                ...paidFacts(paid, t),
               ].map(({ label, value }) => (
                 <div key={label}>
                   <dt className="text-xs text-muted-foreground">{label}</dt>
@@ -540,6 +546,13 @@ export function RunActions({
                 </div>
               ))}
             </dl>
+            <PaidDoubt
+              paid={paid}
+              onRetry={() => {
+                onPaidAgain();
+                void rereadRun();
+              }}
+            />
             <InDoubt state={payslips} onRetry={onPayslipsAgain} />
             {sendNotes}
           </FormDialog>
@@ -595,6 +608,33 @@ export function RunActions({
       </div>
     </>
   );
+}
+
+/** Whom the run pays and the net they get, then how many are left out; nothing while that is not known. */
+function paidFacts(paid: PaidFigures, t: ReturnType<typeof usePayrollTranslation>['t']): Array<{ label: string; value: ReactNode }> {
+  if (paid.state === 'checking' || paid.state === 'failed') return [];
+  const count = (n: number) => <span className="tabular-nums">{n}</span>;
+  return [
+    { label: t(paid.state === 'known' ? 'runPage.paid.people' : 'totals.employees'), value: count(paid.people) },
+    { label: t('totals.net'), value: paid.net === null ? '—' : <Sar halalas={paid.net} unit /> },
+    ...(paid.state === 'known' ? [{ label: t('runPage.paid.leftOut'), value: count(paid.leftOut) }] : []),
+  ];
+}
+
+/** What is not known about those figures. */
+function PaidDoubt({ paid, onRetry }: { paid: PaidFigures; onRetry: () => void }) {
+  const { t } = usePayrollTranslation();
+  if (paid.state === 'checking') return <p role="status" className="text-sm text-muted-foreground">{t('runPage.paid.checking')}</p>;
+  if (paid.state === 'failed') {
+    return (
+      <InlineMessage tone="warning" role="alert" className="flex flex-wrap items-center justify-between gap-2">
+        <p>{t('runPage.paid.failed')}</p>
+        <LineButton onClick={onRetry}>{t('approval.retry')}</LineButton>
+      </InlineMessage>
+    );
+  }
+  const text = paid.state === 'whole' ? t('runPage.paid.whole') : paid.net === null ? t('runPage.paid.netHidden') : null;
+  return text ? <p className="text-sm text-muted-foreground">{text}</p> : null;
 }
 
 /** Before sending: by name, whose amount may be wrong. The other warnings are only counted. */
