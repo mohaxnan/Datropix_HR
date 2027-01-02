@@ -482,7 +482,8 @@ pub async fn masked_id_numbers(
     (principal, meta): (&Principal, &RequestMeta),
     employees: &[Uuid],
 ) -> Result<HashMap<Uuid, String>, AppError> {
-    let rows: Vec<(Uuid, Option<Vec<u8>>, Option<Vec<u8>>)> = sqlx::query_as(
+    type Sealed = Option<Vec<u8>>;
+    let rows: Vec<(Uuid, Sealed, Sealed)> = sqlx::query_as(
         "SELECT id, national_id_enc, iqama_number_enc FROM employees WHERE tenant_id = $1 AND id = ANY($2) \
            AND (national_id_enc IS NOT NULL OR iqama_number_enc IS NOT NULL)",
     )

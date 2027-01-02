@@ -445,7 +445,7 @@ async fn a_row_says_what_somebody_should_look_at() {
             .unwrap();
         assert_eq!(found.total, 10);
         seen.extend(found.items);
-        cursor = found.page.next_cursor;
+        cursor = found.page.next_cursor().map(str::to_owned);
         if cursor.is_none() {
             break;
         }
