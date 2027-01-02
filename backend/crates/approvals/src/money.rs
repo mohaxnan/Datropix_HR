@@ -291,6 +291,7 @@ mod tests {
                 "leave_raised_to_rules",
                 "compensation_by_formula",
                 "compensation_raised_to_rules",
+                "earlier_months_paid_less",
             ],
         ),
         (

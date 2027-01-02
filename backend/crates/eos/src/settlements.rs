@@ -22,12 +22,14 @@ use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, EmployeeRef, Money, PageInfo, Timestamp};
 use loans::loans::PayoutMethod;
+use payroll::late_joiners::OwedEarlierMonth;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
 use crate::decision::LOAN_PAYOUT_IN_PAYROLL;
+use crate::earlier_months::{self, AnsweredEarlierMonth, Step, refuse_owed};
 use crate::exit_lines::{self, CompensationBasis, CompensationTerm, SettlementExit};
 use crate::formula_rules::{self, SettlementFormulaKind, SettlementFormulaUse, StatedFormula};
 use crate::rule_versions::{self, EosRulesUse, rules_on};
@@ -362,6 +364,14 @@ pub struct Settlement {
     /// The review of his last days (`GET …/attendance-sheet`). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub attendance_sheet: SettlementSheet,
+    /// Months since he joined whose payroll run was locked without him and that nothing has paid (warning EARLIER_MONTH_OWED), oldest
+    /// first. Answer each with `PUT …/earlier-months/{month}`. Filled by the settlement and its document until it is paid, and
+    /// in the answers of sending it and of that operation; empty in the list and in the answers of other changes. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub owed_months: Vec<OwedEarlierMonth>,
+    /// The months that were answered in this settlement, oldest first, and those a cancelled one of his answered. Filled where `owed_months` is. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub answered_months: Vec<AnsweredEarlierMonth>,
     /// Sum of the ADDITION `entries`, paid by this settlement. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub additions_total: Money,
@@ -419,7 +429,10 @@ pub struct Settlement {
     /// ATTENDANCE_SHEET_MISSING (days up to the last working day were not reviewed), ATTENDANCE_SHEET_CHANGED (they are not as they were
     /// when they were confirmed): each blocks sending while the company asks for the sheet (`final_needs_sheet`); once it was sent it
     /// is only said, the second one until it is paid. NO_SHEET_REVIEWER (the sheet waits, and nobody but the leaver can confirm
-    /// it: hand it to somebody). These three are said by the settlement and its document, not in the list.
+    /// it: hand it to somebody). These three are said by the settlement and its document, not in the list,
+    /// EARLIER_MONTH_OWED (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one
+    /// is left; said where `owed_months` is filled, and by one that came back to DRAFT because of it), EARLIER_MONTH_PAID_LESS (an
+    /// addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`; said there too).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -1704,6 +1717,7 @@ pub async fn submit(
             LOAN_PAYOUT_IN_PAYROLL,
         ));
     }
+    refuse_owed(&mut tx, fresh.employee_id, Step::Send).await?;
     // What HR confirmed holds for the amounts HR saw. When the recalculation above took a confirmation back,
     // nothing is sent (and, as for every refusal here, nothing of the recalculation is stored): HR recalculates
     // or sets the exit lines again, sees the amounts of today and confirms them.
@@ -1740,6 +1754,9 @@ pub async fn submit(
     }
     settlement_sheets::refuse_without(module, &mut tx, &fresh).await?;
     let mut facts = settlement_amounts::facts_of(&fresh);
+    for (name, value) in earlier_months::facts_of(&mut tx, &fresh).await? {
+        facts.insert(name.to_owned(), json!(value));
+    }
     facts.insert(
         "termination_type".to_owned(),
         json!(fresh.termination_type.db_value()),
@@ -1771,6 +1788,7 @@ pub async fn submit(
     .map_err(query_failed("submit settlement"))?;
     let mut after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     say_no_free_approver(module, &mut tx, &mut after).await?;
+    earlier_months::say(&mut tx, &mut after).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -1810,6 +1828,7 @@ pub async fn cancel(
         .execute(&mut *tx)
         .await
         .map_err(query_failed("cancel settlement"))?;
+    earlier_months::released(&mut tx, caller, meta, (id, None)).await?;
     let after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     audit::record(
         &mut tx,
@@ -2097,6 +2116,7 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<Settleme
     say_no_free_approver(module, &mut tx, &mut found).await?;
     say_rules(&mut tx, &mut found).await?;
     settlement_sheets::say(module, &mut tx, &mut found).await?;
+    earlier_months::say(&mut tx, &mut found).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -2119,6 +2139,7 @@ pub async fn document(
     say_no_free_approver(module, &mut tx, &mut settlement).await?;
     say_rules(&mut tx, &mut settlement).await?;
     settlement_sheets::say(module, &mut tx, &mut settlement).await?;
+    earlier_months::say(&mut tx, &mut settlement).await?;
     let facts = people::directory::employee_facts(&mut tx, settlement.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;
@@ -2251,6 +2272,8 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
         entries: Vec::new(),
         remarks: Vec::new(),
         attendance_sheet: SettlementSheet::default(),
+        owed_months: Vec::new(),
+        answered_months: Vec::new(),
         additions_total: money("additions_total")?,
         deductions_total: money("deductions_total")?,
         net_amount,

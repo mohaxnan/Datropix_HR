@@ -387,7 +387,8 @@ pub struct PayLine {
     /// GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
     /// CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203),
     /// SALARY_HELD (what a court hold keeps back, T-0244), LOAN_PAYOUT (a loan paid out with the run, one line per loan
-    /// with the name of its type; no wage, T-0279 S5), or the code of a one-off
+    /// with the name of its type; no wage, T-0279 S5), EARLIER_MONTH_PAY (the pay of a month since he joined, whose run was locked
+    /// without him; see `earlier_month`; T-0280 S7), or the code of a one-off
     /// entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
     pub code: String,
     pub kind: LineKind,
@@ -425,6 +426,9 @@ pub struct PayLine {
     /// other line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correction: Option<CorrectedPayslip>,
+    /// Only with EARLIER_MONTH_PAY: which month this is the pay of (T-0280 S7). Not sent for any other line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier_month: Option<EarlierMonthPay>,
     /// Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE (T-0278 S7), PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE
     /// SALARY_CHANGE_BASIC and SALARY_CHANGE_ALLOWANCE (T-0280 S7): the code of the earning the line belongs to. All lines of
     /// one earning together are what is paid of it. Not
@@ -444,6 +448,26 @@ impl PayLine {
     pub fn component(&self) -> &str {
         self.of_code.as_deref().unwrap_or(&self.code)
     }
+
+    /// The money belongs to an earlier month, which the line names: it is pay of that month, not of this one, and its name is
+    /// that of the line, not of its code.
+    pub fn is_of_another_month(&self) -> bool {
+        self.correction.is_some() || self.earlier_month.is_some()
+    }
+}
+
+/// The month an EARLIER_MONTH_PAY line pays (T-0280 S7): he had joined, and its run was locked without him.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EarlierMonthPay {
+    /// The decision to pay it (`PayrollLateJoiner.decision.id`).
+    pub id: Uuid,
+    /// `YYYY-MM`.
+    pub month: String,
+    /// The code of the basic salary or of the allowance this line is for, in a run whose `day_rules.joiner_difference` is OWN_LINES.
+    /// Not sent when one line pays the whole month.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
 }
 
 /// The corrected payslip whose difference a line pays or takes (T-0203).
@@ -892,13 +916,18 @@ pub fn wage_due(result: &Calculated) -> i64 {
 }
 
 /// [`wage_due`] of a stored payslip. What a corrected earlier payslip brings is wage of that month, not of
-/// this one (T-0203), and a loan paid out with the run is no wage (T-0279 S5).
+/// this one (T-0203), so is an earlier month since he joined, and a loan paid out with the run is no wage (T-0279 S5).
 pub(crate) fn wage_due_of(gross: i64, lines: &[PayLine]) -> i64 {
     let of_other_months_or_not_earned: i64 = lines
         .iter()
         .filter(|l| match l.kind {
             LineKind::Earning => {
-                l.code == CORRECTION_ADDED || l.code == loans::run_payout::LINE_CODE
+                let codes = [
+                    CORRECTION_ADDED,
+                    crate::late_joiners::LINE_CODE,
+                    loans::run_payout::LINE_CODE,
+                ];
+                codes.contains(&l.code.as_str())
             }
             LineKind::Deduction => NOT_EARNED.contains(&l.code.as_str()),
             LineKind::Employer => false,
@@ -977,6 +1006,7 @@ pub(crate) fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
         name_en: None,
         overtime: None,
         correction: None,
+        earlier_month: None,
         of_code: None,
         formula: None,
     }
@@ -1506,6 +1536,21 @@ impl EmployeeMonth {
             + self.housing_of_a_full_month()
             + self.other
             + self.recurring.iter().map(|(_, amount)| amount).sum::<i64>()
+    }
+
+    /// [`EmployeeMonth::monthly_wage`] by code: what each part is in a full month. Two rows of one code are one part.
+    pub(crate) fn parts_of_a_full_month(&self) -> BTreeMap<String, i64> {
+        let mut parts = BTreeMap::new();
+        let fixed = [
+            ("BASIC", self.basic),
+            (HOUSING, self.housing_of_a_full_month()),
+            ("OTHER", self.other),
+        ];
+        let recurring = self.recurring.iter().map(|(code, a)| (code.as_str(), *a));
+        for (code, amount) in fixed.into_iter().chain(recurring) {
+            *parts.entry(code.to_owned()).or_insert(0) += amount;
+        }
+        parts
     }
 
     /// The monthly wage that days added by hand are priced from: the full one. After a change of pay inside the month nobody says

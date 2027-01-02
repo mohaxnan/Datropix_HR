@@ -255,6 +255,24 @@ impl AttendanceRates {
             ..self
         }
     }
+
+    /// A day or an hour costs the same with both. What a formula says in words is not compared: an allowance that got another name
+    /// moves no price (q1077-12).
+    pub(crate) fn prices_as(&self, other: &AttendanceRates) -> bool {
+        let without_bases = |rates: &AttendanceRates| AttendanceRates {
+            bases: BTreeMap::new(),
+            ..rates.clone()
+        };
+        let same_base = |one: &ItemBase, other: &ItemBase| {
+            (&one.monthly, &one.problem, &one.own) == (&other.monthly, &other.problem, &other.own)
+        };
+        self.bases.len() == other.bases.len()
+            && self.bases.iter().all(|(code, base)| {
+                let other = other.bases.get(code);
+                other.is_some_and(|other| same_base(base, other))
+            })
+            && without_bases(self) == without_bases(other)
+    }
 }
 
 fn is_zero(days: &i64) -> bool {

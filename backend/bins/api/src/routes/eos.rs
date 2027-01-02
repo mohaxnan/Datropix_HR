@@ -11,6 +11,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
 use eos::Eos;
+use eos::earlier_months::EarlierMonthAnswerInput;
 use eos::exit_cases::{
     ExitCancelInput, ExitCase, ExitCaseInput, ExitCasePatch, ExitCaseStatus, ExitConfirmInput,
     ExitTaskProgress,
@@ -711,6 +712,40 @@ pub async fn delete_eos_settlement_entry(
             query.expected_version,
         )
         .await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct SettlementMonthPath {
+    pub settlement_id: Uuid,
+    /// `YYYY-MM`.
+    pub month: String,
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/eos/settlements/{settlement_id}/earlier-months/{month}",
+    tag = "eos",
+    operation_id = "answerEosSettlementMonth",
+    params(SettlementMonthPath),
+    request_body = EarlierMonthAnswerInput,
+    responses(
+        (status = 200, description = "The settlement with the answer. PAID_OUTSIDE is possible until it is paid, IN_SETTLEMENT while it is a draft. Answering a month of `answered_months` again replaces the answer named in `replaces`; the same answer of the same person again changes nothing. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `month` INVALID_FORMAT, `reason` LENGTH (10 to 300), `entry_id` REQUIRED / NOT_FOUND / NOT_AN_ADDITION / NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT / CANCELLED, `payment` ALREADY_PAID, `month` NOT_OWED, `check` CHANGED and `replaces` ANSWERED_MEANWHILE (read it again).", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn answer_eos_settlement_month(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementMonthPath>,
+    ApiJson(input): ApiJson<EarlierMonthAnswerInput>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    let place = (path.settlement_id, path.month.as_str());
+    Ok(ApiJson(
+        eos::earlier_months::answer(&module(&state), &caller, &meta, place, &input).await?,
     ))
 }
 

@@ -531,6 +531,9 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("compensation_by_formula", Amount),
             fact("compensation_raised_to_rules", Amount),
             fact("formulas_not_worked_out", Number),
+            fact("earlier_months_paid_less", Amount),
+            fact("earlier_months_in_settlement", Number),
+            fact("earlier_months_paid_outside", Number),
         ],
     ),
     (

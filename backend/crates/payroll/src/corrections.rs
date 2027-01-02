@@ -866,6 +866,7 @@ fn never_calculated_again(code: &str, from_sheet: bool) -> bool {
             CORRECTION_ADDED,
             CORRECTION_DEDUCTED,
             crate::holds::LINE_CODE,
+            crate::late_joiners::LINE_CODE,
             loans::run_payout::LINE_CODE,
         ]
         .contains(&code)
@@ -1130,7 +1131,7 @@ fn fixed_pay(
     for line in lines {
         let code = line.component();
         let fixed = ["BASIC", "HOUSING", "OTHER"].contains(&code) || allowances.contains_key(code);
-        if fixed && line.kind == LineKind::Earning && line.correction.is_none() {
+        if fixed && line.kind == LineKind::Earning && !line.is_of_another_month() {
             *pay.entry(code.to_owned()).or_default() += line.amount;
         }
     }
@@ -1178,7 +1179,7 @@ async fn moves_prices(
         Some(Json(last)) => paid.at(&last),
         None => paid,
     };
-    Ok(now.clone().at(new) != now)
+    Ok(!now.clone().at(new).prices_as(&now))
 }
 
 /// A run with a changed day of a closed month on the payslip of one person.

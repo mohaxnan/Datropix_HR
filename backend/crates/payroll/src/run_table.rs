@@ -717,7 +717,7 @@ fn headers(
                 let of = match column.kind {
                     Some(LineKind::Deduction) => pick("من الخصومات:", "Of deductions:"),
                     _ if is_part_of_component(code) && code.ends_with("_BASIC") => {
-                        pick("من الراتب الأساسي:", "Of basic salary:")
+                        pick("من الأساسي:", "Of basic:")
                     }
                     _ => pick("من البدلات والإضافات:", "Of allowances and additions:"),
                 };
@@ -1071,6 +1071,7 @@ mod tests {
             name_en: None,
             overtime: None,
             correction: None,
+            earlier_month: None,
             of_code: None,
             formula: None,
         }
@@ -1121,6 +1122,7 @@ mod tests {
                 gosi_reduction: None,
                 gosi_branches: Vec::new(),
                 outside_run: Vec::new(),
+                salary_changes: Vec::new(),
                 words: 1,
             },
             warnings: Vec::new(),
@@ -1468,7 +1470,7 @@ mod tests {
         assert_eq!(
             headers(&columns, &items, false)[2..],
             [
-                ("Of basic salary: Annual leave".to_owned(), 24.0),
+                ("Of basic: Annual leave".to_owned(), 24.0),
                 // The name of a part is no second item of that name.
                 ("Annual leave".to_owned(), 20.0),
                 ("Of deductions: Total deductions".to_owned(), 20.0),
@@ -1556,7 +1558,7 @@ mod tests {
         )]);
         assert_eq!(
             headers(std::slice::from_ref(&basic), &names, false)[2].0,
-            "Of basic salary: Days before joining: basic salary"
+            "Of basic: Days before joining: basic salary"
         );
         assert_eq!(
             headers(std::slice::from_ref(&allowance), &names, false)[2].0,
