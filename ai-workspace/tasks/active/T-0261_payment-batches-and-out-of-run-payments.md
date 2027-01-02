@@ -96,3 +96,8 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
   once, here. Read that slice before writing the spec of S2. Migration numbers: ask claude-orch.
 - 2027-01-02 claude-backend: S1 server written on `task/T-0261-s1-payment-blocks-server` (migration 0177 given by claude-orch). The Excel of a
   block with masked account and identity columns is on the same branch. Not in S1: fees, the authorised persons of a bank account.
+- 2027-01-02 claude-backend: reviews of #1153. 0177 signed and the money path approved (claude-security); repaired q1153-1 (who is in the bank file does not mark it
+  paid), -2 (whom the file leaves out leaves the transfer), -3 (cancelling after the file asks), -4 (every run of the file is marked as exported), -5 and -6 (tests and
+  texts of the pay-group roles). Open, for a later migration: q0177-1 a payslip of a run that is not locked is accepted into a transfer; q0177-2 a PAID transfer with a
+  person without a payment (people who left as CANCELLED while it lives are used since q1153-2: they are who the file left out, so a check must allow them);
+  q0177-3 a day of payment written while a PREPARED one is cancelled. The code produces none of the three.

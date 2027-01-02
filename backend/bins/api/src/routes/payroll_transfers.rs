@@ -71,7 +71,7 @@ fn caller(state: &AppState, principal: access::Principal) -> access::Caller<'_> 
     operation_id = "getRunPaymentBlocks",
     params(PayrollRunPath),
     responses(
-        (status = 200, description = "The salaries of a LOCKED run by way of payment, with the transfers of each and how the sums lead to the net of the run (T-0261). Needs payroll.run.read. 404 unknown run; 409 `status` RUN_NOT_LOCKED.", body = RunPaymentBlocks),
+        (status = 200, description = "The salaries of a LOCKED run by way of payment, with the transfers of each and how the sums lead to the net of the run (T-0261). Needs payroll.run.read, or a role in the pay group of the run. 404 unknown run; 409 `status` RUN_NOT_LOCKED.", body = RunPaymentBlocks),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -120,7 +120,7 @@ pub async fn export_run_payment_block(
     params(PayrollRunPath),
     request_body = PayrollTransferInput,
     responses(
-        (status = 200, description = "Prepares a transfer of a block, or records it as paid at once: all of its people or nobody, without the caller himself. Each paid salary is recorded as by recordRunPayments. Needs payroll.run.manage. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED; the other refusals are in PayrollTransferInput. Audited.", body = PayrollTransferResult),
+        (status = 200, description = "Prepares a transfer of a block, or records it as paid at once: all of its people or nobody, without the caller himself. Each paid salary is recorded as by recordRunPayments. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED; the other refusals are in PayrollTransferInput. Audited.", body = PayrollTransferResult),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -179,7 +179,7 @@ pub async fn list_payroll_transfers(
     operation_id = "getPayrollTransfer",
     params(PayrollTransferPath),
     responses(
-        (status = 200, description = "A transfer with everybody it has or had. Needs payroll.run.read. 404 unknown transfer.", body = PayrollTransferDetail),
+        (status = 200, description = "A transfer with everybody it has or had. Needs payroll.run.read, or a role in the pay group of the run. 404 unknown transfer.", body = PayrollTransferDetail),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -203,7 +203,7 @@ pub async fn get_payroll_transfer(
     params(PayrollTransferPath),
     request_body = PayrollTransferDayInput,
     responses(
-        (status = 200, description = "Another planned day for a PREPARED transfer. Needs payroll.run.manage. 404 unknown transfer; 409 `state` NOT_PREPARED. Audited.", body = PayrollTransferResult),
+        (status = 200, description = "Another planned day for a PREPARED transfer. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown transfer; 409 `state` NOT_PREPARED. Audited.", body = PayrollTransferResult),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -229,7 +229,7 @@ pub async fn change_payroll_transfer_day(
     params(PayrollTransferPath),
     request_body = PayrollTransferCancelInput,
     responses(
-        (status = 200, description = "Cancels a PREPARED or PAID transfer with a reason: every salary of it is to be paid again, a loan paid with one waits again, and the transfer stays in the log. All of it or nothing. Needs payroll.run.manage. 404 unknown transfer; 409 `state` CANCELLED; 409 `people[<employee id>]` RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED (take the signed sheet back first), LOAN_REPAID; 400 `people` OWN_SALARY (a paid one has the caller's own salary). Audited.", body = PayrollTransferResult),
+        (status = 200, description = "Cancels a PREPARED or PAID transfer with a reason: every salary of it is to be paid again, a loan paid with one waits again, and the transfer stays in the log. All of it or nothing. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown transfer; 409 `state` CANCELLED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (see the input); 409 `people[<employee id>]` RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED (take the signed sheet back first), LOAN_REPAID; 400 `people` OWN_SALARY (a paid one has the caller's own salary). Audited.", body = PayrollTransferResult),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -255,7 +255,7 @@ pub async fn cancel_payroll_transfer(
     params(PayrollTransferPath),
     request_body = PayrollTransferPayInput,
     responses(
-        (status = 200, description = "Marks a PREPARED transfer paid, with the day and a reason. The caller's own salary leaves it, stays to be paid, and is named in the answer. Needs payroll.run.manage. 404 unknown transfer; 409 `state` NOT_PREPARED; 400 `people` OWN_SALARY (it has only himself), `way` CASH_NOT_EXEMPT. The same answer for the same save sent again. Audited.", body = PayrollTransferResult),
+        (status = 200, description = "Marks a PREPARED transfer paid, with the day and a reason. The caller's own salary leaves it, stays to be paid, and is named in the answer. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown transfer; 409 `state` NOT_PREPARED; 409 `people` OWN_SALARY_IN_FILE: the bank file of it was made with the caller's own salary in it, so somebody else marks it paid (then PAY is not in `allowed_actions` either); 400 `people` OWN_SALARY (it has only himself), `way` CASH_NOT_EXEMPT. The same answer for the same save sent again. Audited.", body = PayrollTransferResult),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -447,6 +447,7 @@ async fn a_loan_is_paid_once_with_its_run_and_repaid_from_the_next_month() {
     let input = payroll::transfers::PayrollTransferCancelInput {
         expected_version: transfer.version,
         reason: "Synthetic reason".into(),
+        acknowledge_bank_file: false,
     };
     let ended =
         payroll::transfers::cancel(&w.payroll, &caller(&w.hr), &meta(), transfer.id, &input).await;

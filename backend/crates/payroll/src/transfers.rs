@@ -9,7 +9,8 @@
 //!   pays or carries it elsewhere, and its run is not reopened.
 //! - What is recorded for people ([`payments::record`]) is a transfer too: one per way of payment, `recorded_singly`.
 //!   Payments recorded before migration 0177 have none.
-//! - Nobody pays himself: the caller's own salary stays out of what he makes or pays, and the answer names him.
+//! - Nobody pays himself: the caller's own salary stays out of what he makes or pays, and the answer names him. Once the bank file
+//!   of a transfer was made with him in it, his money may be on its way: then somebody else marks it paid (q1153-1).
 //! - Locks: the runs first ([`payments::lock_runs`]), then the numbers of the company, then open runs (loans). Every change of a
 //!   transfer holds the lock of its run.
 
@@ -150,7 +151,7 @@ pub struct PayrollTransfer {
 }
 
 /// Why a salary is not in a transfer any more. CANCELLED: with the whole transfer. UNDONE: its payment was taken back alone.
-/// OWN_SALARY: the one who marked the transfer paid does not pay himself.
+/// OWN_SALARY: the one who marked the transfer paid does not pay himself. NOT_IN_FILE: its bank file left him out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -158,6 +159,7 @@ pub enum TransferLeave {
     Cancelled,
     Undone,
     OwnSalary,
+    NotInFile,
 }
 
 impl TransferLeave {
@@ -166,6 +168,7 @@ impl TransferLeave {
             "CANCELLED" => Ok(TransferLeave::Cancelled),
             "UNDONE" => Ok(TransferLeave::Undone),
             "OWN_SALARY" => Ok(TransferLeave::OwnSalary),
+            "NOT_IN_FILE" => Ok(TransferLeave::NotInFile),
             _ => Err(sqlx::Error::Decode("unknown transfer leave".into())),
         }
     }
@@ -273,6 +276,10 @@ pub struct PayrollTransferCancelInput {
     pub expected_version: i32,
     /// 10–300 characters (LENGTH). HR only.
     pub reason: String,
+    /// True = the person knows that the bank file of this PREPARED transfer was made and may be at the bank. Without it such a
+    /// transfer is 409 `acknowledge_bank_file` BANK_FILE_EXPORTED. Default false.
+    #[serde(default)]
+    pub acknowledge_bank_file: bool,
 }
 
 /// Another day for a PREPARED transfer.
@@ -445,7 +452,8 @@ async fn stored(
              LEFT JOIN payroll_salary_places s ON s.tenant_id = p.tenant_id AND s.run_id = p.run_id \
                     AND s.employee_id = p.employee_id AND s.closed_at IS NULL AND s.transfer_id = p.transfer_id \
              WHERE p.tenant_id = t.tenant_id AND p.transfer_id = t.id \
-               AND (p.closed_at IS NULL OR (t.state = 'CANCELLED' AND p.closed_as = 'CANCELLED'))) AS sums \
+               AND (p.closed_at IS NULL OR (t.state = 'CANCELLED' AND p.closed_as = 'CANCELLED' \
+                    AND (t.file_exported_at IS NULL OR p.closed_at > t.file_exported_at)))) AS sums \
          WHERE t.tenant_id = $1 AND ($3::uuid IS NULL OR t.id = $3) AND ($4::uuid IS NULL OR t.run_id = $4) \
            AND (NOT $5::boolean OR t.state <> 'CANCELLED') \
            AND ($6::uuid[] IS NULL OR r.pay_group_id = ANY($6)) \
@@ -483,6 +491,11 @@ async fn stored(
         .map_err(query_failed("decode transfers"))
 }
 
+/// The caller's own salary is in the bank file of it: taken out now, it would be open again and sent a second time.
+const fn own_in_file(transfer: &Stored) -> bool {
+    transfer.has_own && transfer.file_exported_at.is_some()
+}
+
 /// What may be done with it now. Cancelling may still be refused for a loan that is being repaid.
 fn actions(transfer: &Stored, rights: &Rights) -> Vec<PayrollTransferAction> {
     use PayrollTransferAction::{Cancel, ChangeDay, Export, Pay};
@@ -498,7 +511,7 @@ fn actions(transfer: &Stored, rights: &Rights) -> Vec<PayrollTransferAction> {
         PayrollTransferState::Prepared => vec![
             (
                 Pay,
-                pays && transfer.has_others && (!in_cash || rights.cash),
+                pays && transfer.has_others && !own_in_file(transfer) && (!in_cash || rights.cash),
             ),
             (Cancel, pays),
             (ChangeDay, pays),
@@ -712,8 +725,11 @@ async fn people_of(
         Option<DateTime<Utc>>,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT p.payslip_id, p.run_id, r.period_start, p.employee_id, p.amount, s.state, p.closed_as, p.closed_at \
+        "SELECT p.payslip_id, p.run_id, r.period_start, p.employee_id, p.amount, s.state, \
+                CASE WHEN p.closed_as = 'CANCELLED' AND p.closed_at <= t.file_exported_at THEN 'NOT_IN_FILE' \
+                     ELSE p.closed_as END, p.closed_at \
          FROM payroll_transfer_people p \
+         JOIN payroll_transfers t ON t.tenant_id = p.tenant_id AND t.id = p.transfer_id \
          JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          LEFT JOIN payroll_salary_places s ON s.tenant_id = p.tenant_id AND s.run_id = p.run_id \
                 AND s.employee_id = p.employee_id AND s.closed_at IS NULL AND p.closed_at IS NULL \
@@ -1384,7 +1400,8 @@ async fn held_by(
 }
 
 /// Needs `payroll.run.manage`. Marks a PREPARED transfer paid. The caller's own salary leaves it and is named in the answer.
-/// 404 unknown transfer; 409 `state` NOT_PREPARED, `expected_version` STALE; 400 `people` OWN_SALARY, `way` CASH_NOT_EXEMPT.
+/// 404 unknown transfer; 409 `state` NOT_PREPARED, `expected_version` STALE, `people` OWN_SALARY_IN_FILE; 400 `people`
+/// OWN_SALARY, `way` CASH_NOT_EXEMPT.
 /// The same answer for the same save sent again. Audited.
 pub async fn pay(
     module: &Payroll,
@@ -1424,6 +1441,13 @@ pub async fn pay(
         .partition(|amount| own == Some(amount.employee_id));
     if others.is_empty() {
         return Err(invalid("people", "OWN_SALARY"));
+    }
+    if own_in_file(&transfer) {
+        return Err(conflict(
+            "Your own salary is in the bank file of this transfer: somebody else marks it paid.",
+            "people",
+            "OWN_SALARY_IN_FILE",
+        ));
     }
     let himself = own.filter(|_| !mine.is_empty());
     if himself.is_some() {
@@ -1480,7 +1504,7 @@ async fn own_left(
 }
 
 /// Needs `payroll.run.manage`. Cancels a PREPARED or PAID transfer: all of it or nothing. 404 unknown transfer; 409 `state`
-/// CANCELLED, `expected_version` STALE; 409 `people[<employee id>]` RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED, LOAN_REPAID; 400
+/// CANCELLED, `expected_version` STALE, `acknowledge_bank_file` BANK_FILE_EXPORTED; 409 `people[<employee id>]` RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED, LOAN_REPAID; 400
 /// `people` OWN_SALARY (a paid one has the caller's own salary). Audited.
 pub async fn cancel(
     module: &Payroll,
@@ -1510,6 +1534,13 @@ pub async fn cancel(
     }
     let (_, before) = shown(&mut tx, caller, transfer_id).await?;
     let paid = transfer.state == PayrollTransferState::Paid;
+    if !paid && transfer.file_exported_at.is_some() && !input.acknowledge_bank_file {
+        return Err(conflict(
+            "The bank file of this transfer was made and may be at the bank. Say so to cancel it.",
+            "acknowledge_bank_file",
+            crate::reopen::BANK_FILE_EXPORTED,
+        ));
+    }
     if paid && transfer.has_own {
         return Err(invalid("people", "OWN_SALARY"));
     }
@@ -1590,6 +1621,27 @@ pub async fn change_day(
 
 // --- the bank file and the reopening ------------------------------------------------------------
 
+/// Locks the runs of a transfer in the order of every payment, before its bank file is made: each of them is marked as exported.
+pub(crate) async fn lock_for_file(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    transfer_id: Uuid,
+) -> Result<(), AppError> {
+    let payslips: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT p.payslip_id FROM payroll_transfer_people p \
+         JOIN payroll_transfers t ON t.tenant_id = p.tenant_id AND t.id = p.transfer_id \
+         WHERE p.tenant_id = $1 AND p.transfer_id = $2 AND t.run_id = $3 AND p.closed_at IS NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(transfer_id)
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the payslips of a bank file"))?;
+    lock_runs_of(tx, run_id, &payslips).await?;
+    Ok(())
+}
+
 /// Whose salaries the bank file of a PREPARED transfer pays: run of the payslip → employees. 400 `transfer_id` NOT_IN_RUN;
 /// 409 `transfer_id` NOT_PREPARED. The caller holds the lock of the run.
 pub(crate) async fn for_file(
@@ -1633,13 +1685,34 @@ pub(crate) async fn for_file(
     Ok(by_run)
 }
 
-/// The bank file of this transfer was made now.
-pub(crate) async fn file_made(tx: &mut TenantTx, transfer_id: Uuid) -> Result<(), AppError> {
+/// The bank file of this transfer was made now, without `left_out` (run of the payslip, employee): they leave it. They are stored
+/// as CANCELLED and told apart by their time, before that of the file ([`people_of`]). Who read it with them reads it again.
+pub(crate) async fn file_made(
+    tx: &mut TenantTx,
+    transfer_id: Uuid,
+    left_out: &[(Uuid, Uuid)],
+) -> Result<(), AppError> {
+    let (runs, employees): (Vec<Uuid>, Vec<Uuid>) = left_out.iter().copied().unzip();
     sqlx::query(
-        "UPDATE payroll_transfers SET file_exported_at = clock_timestamp() WHERE tenant_id = $1 AND id = $2",
+        "UPDATE payroll_transfer_people p SET closed_at = clock_timestamp(), closed_as = 'CANCELLED' \
+         FROM UNNEST($3::uuid[], $4::uuid[]) AS x (run_id, employee_id) \
+         WHERE p.tenant_id = $1 AND p.transfer_id = $2 AND p.closed_at IS NULL \
+           AND p.run_id = x.run_id AND p.employee_id = x.employee_id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(transfer_id)
+    .bind(&runs)
+    .bind(&employees)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("take out whom a bank file leaves out"))?;
+    sqlx::query(
+        "UPDATE payroll_transfers SET file_exported_at = clock_timestamp(), version = version + $3 \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(transfer_id)
+    .bind(i32::from(!left_out.is_empty()))
     .execute(&mut **tx)
     .await
     .map_err(query_failed("record the bank file of a transfer"))?;

@@ -3,6 +3,7 @@
 //! prepared, paid and cancelled with the rules of a single record, and what is recorded for people is a transfer too.
 
 use payroll::carry::{self, SalaryCarryInput};
+use payroll::payment_block_file::{BLOCK_EXPORTED, BlockFileDetails};
 use payroll::payment_blocks::{
     PaymentBlockState, PaymentProblem, RunPaymentBlock, RunPaymentBlocks, SalaryPaymentWay,
 };
@@ -12,6 +13,8 @@ use payroll::transfers::{
     PayrollTransferInput, PayrollTransferPaid, PayrollTransferPayInput, PayrollTransferResult,
     PayrollTransferState, TransferFilter, TransferLeave,
 };
+
+use secrets::{FieldRef, Keyring, LocalKek};
 
 use super::*;
 
@@ -149,6 +152,7 @@ async fn cancel(
     let input = PayrollTransferCancelInput {
         expected_version,
         reason: REASON.into(),
+        acknowledge_bank_file: false,
     };
     transfers::cancel(&w.module, &caller(who), &meta(), id, &input).await
 }
@@ -280,7 +284,7 @@ async fn a_block_is_prepared_paid_and_cancelled() {
     assert_eq!(problems(&now, "E1"), [no_id, PaymentProblem::OtherWayNow]);
     bank(&w, E1, Some(true)).await;
 
-    // The bank file of it has only him; the file of the run leaves him out.
+    // No bank file of a transfer without anybody in it; the file of the run leaves him out.
     no_accounts(&w).await;
     let reasons = async |input: WpsFileInput| {
         let file = payroll::wps::export(&w.module, &caller(&w.hr), &meta(), run, &input)
@@ -295,8 +299,6 @@ async fn a_block_is_prepared_paid_and_cancelled() {
         transfer_id: Some(id),
         ..WpsFileInput::default()
     };
-    let his = ("E1".to_owned(), SkipReason::NoIban);
-    assert_eq!(reasons(of_transfer(first.id)).await, [his]);
     let all = reasons(WpsFileInput::default()).await;
     assert!(all.contains(&("E1".to_owned(), SkipReason::InTransfer)));
     let both = WpsFileInput {
@@ -305,6 +307,10 @@ async fn a_block_is_prepared_paid_and_cancelled() {
     };
     for (input, answer) in [
         (both, invalid("transfer_id NOT_ALLOWED")),
+        (
+            of_transfer(first.id),
+            conflict(&format!("people[{}] NO_IBAN", w.people[E1])),
+        ),
         (of_transfer(run), invalid("transfer_id NOT_IN_RUN")),
     ] {
         let file = payroll::wps::export(&w.module, &caller(&w.hr), &meta(), run, &input).await;
@@ -347,7 +353,7 @@ async fn a_block_is_prepared_paid_and_cancelled() {
         "SELECT after_data FROM audit_events WHERE tenant_id = $1 AND action = $2",
     )
     .bind(w.tenant.tenant_id.as_uuid())
-    .bind(payroll::payment_block_file::BLOCK_EXPORTED.code())
+    .bind(BLOCK_EXPORTED.code())
     .fetch_all(&mut *tx)
     .await
     .unwrap();
@@ -369,7 +375,7 @@ async fn a_block_is_prepared_paid_and_cancelled() {
     );
     let moved = change(another(Some(day(2026, 11, 5)), 1)).await.unwrap();
     assert_eq!(moved.transfer.version, 2);
-    assert!(moved.transfer.file_exported_at.is_some());
+    assert_eq!(moved.transfer.file_exported_at, None);
     let stale = conflict("expected_version STALE");
     assert_eq!(refused(change(another(None, 1)).await), stale);
     assert_eq!(refused(pay(&w, &w.second_hr, first.id, 1).await), stale);
@@ -496,6 +502,315 @@ async fn who_marks_a_transfer_paid_leaves_it() {
     w.db.drop_database().await;
 }
 
+/// HR1 is in the file that goes to the bank. If he marked it paid, he would be open again and in the next file.
+#[tokio::test]
+async fn who_is_in_the_bank_file_does_not_mark_it_paid() {
+    use SalaryPaymentWay::WageFile;
+    let mut w = banked().await;
+    with_keys(&mut w).await;
+    let run = locked(&w, "2026-10").await;
+    let rows = page(&w, &w.second_hr, run).await;
+    let ask = form(WageFile, targets(&rows, &[E1, HR1]), None);
+    let id = create(&w, &w.second_hr, run, &ask)
+        .await
+        .unwrap()
+        .transfer
+        .id;
+    let actions = async |who| {
+        let found = transfers::get(&w.module, &caller(who), id).await.unwrap();
+        found.transfer.allowed_actions
+    };
+    assert!(actions(&w.hr).await.contains(&PayrollTransferAction::Pay));
+    bank_file(&w, &w.second_hr, run, id).await;
+    assert!(!actions(&w.hr).await.contains(&PayrollTransferAction::Pay));
+    assert_eq!(
+        refused(pay(&w, &w.hr, id, 1).await),
+        conflict("people OWN_SALARY_IN_FILE")
+    );
+    // Nothing moved: he is in it still, and somebody else marks both paid.
+    let done = pay(&w, &w.second_hr, id, 1).await.unwrap();
+    assert_eq!((done.transfer.people, done.left_out.len()), (2, 0));
+    let wages = block(&done.page, WageFile);
+    assert_eq!((wages.paid.people, wages.rest.people), (2, 0));
+    at_most_once(&w).await;
+    w.db.drop_database().await;
+}
+
+/// E2 has no account when the file is made: he is not in it, so paying the transfer does not pay him, and he is open again.
+#[tokio::test]
+async fn whom_the_bank_file_leaves_out_is_not_paid_with_it() {
+    use SalaryPaymentWay::{NoWay, WageFile};
+    let mut w = banked().await;
+    with_keys(&mut w).await;
+    bank_registered(&w, E2).await;
+    let run = locked(&w, "2026-10").await;
+    let rows = page(&w, &w.second_hr, run).await;
+    let ask = form(WageFile, targets(&rows, &[E1, E2]), None);
+    let made = create(&w, &w.second_hr, run, &ask).await.unwrap();
+    let id = made.transfer.id;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET iban_enc = NULL, iban_bidx = NULL WHERE id = $1")
+        .bind(w.people[E2])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let input = WpsFileInput {
+        transfer_id: Some(id),
+        ..WpsFileInput::default()
+    };
+    let file = payroll::wps::export(&w.module, &caller(&w.hr), &meta(), run, &input)
+        .await
+        .unwrap();
+    assert_eq!(file.record_count, 1);
+    let skipped: Vec<_> = file
+        .skipped
+        .iter()
+        .map(|s| (s.employee_id, s.reason))
+        .collect();
+    assert_eq!(skipped, [(w.people[E2], SkipReason::NoIban)]);
+    // It is another transfer now: who read it with him reads it again.
+    assert_eq!(
+        refused(pay(&w, &w.second_hr, id, 1).await),
+        conflict("expected_version STALE")
+    );
+    let done = pay(&w, &w.second_hr, id, 2).await.unwrap();
+    adds_up(&done.page);
+    assert_eq!(done.transfer.people, 1);
+    let e2 = &block(&done.page, NoWay).people[0];
+    assert_eq!(e2.employee.employee_id, w.people[E2]);
+    assert_eq!(
+        (e2.status, e2.transfer_id),
+        (SalaryPaymentStatus::Due, None)
+    );
+    let left = async || {
+        let found = transfers::get(&w.module, &caller(&w.hr), id).await.unwrap();
+        let left: Vec<_> = found.people.iter().map(|p| p.left).collect();
+        (found.transfer.people, left)
+    };
+    let not_in_file = Some(TransferLeave::NotInFile);
+    assert_eq!(left().await, (1, vec![None, not_in_file]));
+    // Cancelled later it still tells the two apart.
+    cancel(&w, &w.second_hr, id, 3).await.unwrap();
+    let cancelled = Some(TransferLeave::Cancelled);
+    assert_eq!(left().await, (1, vec![cancelled, not_in_file]));
+    at_most_once(&w).await;
+    w.db.drop_database().await;
+}
+
+/// He is recorded as registered, so his salary goes into the file of wages.
+async fn bank_registered(w: &World, index: usize) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET gosi_registered = true WHERE id = $1")
+        .bind(w.people[index])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The bank may have the file already: cancelling says so first. Without a file nobody is asked.
+#[tokio::test]
+async fn a_transfer_whose_bank_file_was_made_is_cancelled_knowingly() {
+    use SalaryPaymentWay::WageFile;
+    let mut w = banked().await;
+    with_keys(&mut w).await;
+    let run = locked(&w, "2026-10").await;
+    let rows = page(&w, &w.hr, run).await;
+    let ask = form(WageFile, targets(&rows, &[E1]), None);
+    let id = create(&w, &w.hr, run, &ask).await.unwrap().transfer.id;
+    bank_file(&w, &w.hr, run, id).await;
+    assert_eq!(
+        refused(cancel(&w, &w.hr, id, 1).await),
+        conflict("acknowledge_bank_file BANK_FILE_EXPORTED")
+    );
+    let input = PayrollTransferCancelInput {
+        expected_version: 1,
+        reason: REASON.into(),
+        acknowledge_bank_file: true,
+    };
+    let done = transfers::cancel(&w.module, &caller(&w.hr), &meta(), id, &input)
+        .await
+        .unwrap();
+    assert_eq!(done.transfer.state, PayrollTransferState::Cancelled);
+    w.db.drop_database().await;
+}
+
+/// A role counts in its pay group only, and for what it gives.
+#[tokio::test]
+async fn a_role_in_the_pay_group_is_enough_there_and_nowhere_else() {
+    use SalaryPaymentWay::WageFile;
+    let w = banked().await;
+    let run = locked(&w, "2026-10").await;
+    let (here, elsewhere) = {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let here: Uuid = sqlx::query_scalar("SELECT pay_group_id FROM payroll_runs WHERE id = $1")
+            .bind(run)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        let elsewhere: Uuid = sqlx::query_scalar(
+            "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) VALUES ($1, $2, 'مجموعة') RETURNING id",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(w.entity)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        (here, elsewhere)
+    };
+    let pays = with_role(&w, here, "PAYMENT_OFFICER").await;
+    let views = with_role(&w, here, "RUN_VIEWER").await;
+    let stranger = with_role(&w, elsewhere, "PAYROLL_ADMIN").await;
+    let forbidden = ErrorCode::Forbidden;
+    let file = async |who: &Principal| {
+        payroll::payment_block_file::rows(&w.module, &caller(who), &meta(), run, WageFile).await
+    };
+
+    let rows = page(&w, &w.hr, run).await;
+    let ask = form(WageFile, targets(&rows, &[E1, HR1]), None);
+    for who in [&views, &stranger] {
+        assert_eq!(refused(create(&w, who, run, &ask).await).0, forbidden);
+    }
+    let made = create(&w, &pays, run, &ask).await.unwrap();
+    let id = made.transfer.id;
+    let all = TransferFilter::default();
+    for (who, seen) in [(&pays, 1), (&views, 1), (&stranger, 0)] {
+        assert_eq!(log(&w, who, &all).await.len(), seen);
+    }
+    let found = transfers::get(&w.module, &caller(&views), id)
+        .await
+        .unwrap();
+    let may = found.transfer.allowed_actions;
+    assert_eq!(may, [PayrollTransferAction::Export]);
+    assert_eq!(file(&views).await.unwrap().rows.len(), 2);
+    assert_eq!(refused(file(&pays).await).0, forbidden);
+    assert_eq!(refused(file(&stranger).await).0, forbidden);
+    for who in [&views, &stranger] {
+        assert_eq!(refused(pay(&w, who, id, 1).await).0, forbidden);
+        assert_eq!(refused(cancel(&w, who, id, 1).await).0, forbidden);
+    }
+    let found = transfers::get(&w.module, &caller(&stranger), id).await;
+    assert_eq!(refused(found).0, forbidden);
+    let found = transfers::blocks(&w.module, &caller(&stranger), run).await;
+    assert_eq!(refused(found).0, forbidden);
+    assert_eq!(pay(&w, &pays, id, 1).await.unwrap().transfer.people, 2);
+    w.db.drop_database().await;
+}
+
+/// The account and the identity number: the last four, for who reads every employee file, and each such read is recorded.
+#[tokio::test]
+async fn the_file_of_a_block_masks_the_account_and_the_identity() {
+    use SalaryPaymentWay::WageFile;
+    let mut w = world().await;
+    with_keys(&mut w).await;
+    let run = locked(&w, "2026-10").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let group: Uuid = sqlx::query_scalar("SELECT pay_group_id FROM payroll_runs WHERE id = $1")
+        .bind(run)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    let views = with_role(&w, group, "RUN_VIEWER").await;
+    let details = async |who: &Principal| {
+        let file =
+            payroll::payment_block_file::rows(&w.module, &caller(who), &meta(), run, WageFile)
+                .await
+                .unwrap();
+        assert_eq!(file.rows[0].employee_code, "E1");
+        file.rows[0].details.clone()
+    };
+    let reads = async || {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events WHERE action = 'people.personal.list_view'",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        count
+    };
+    assert_eq!(details(&views).await, BlockFileDetails::Hidden);
+    assert_eq!(reads().await, 0);
+    let BlockFileDetails::Shown {
+        account, id_number, ..
+    } = details(&w.hr).await
+    else {
+        panic!("HR reads every employee file");
+    };
+    assert_eq!(account.unwrap(), format!("{}4321", "*".repeat(20)));
+    assert_eq!(id_number.unwrap(), "******0001");
+    assert_eq!(reads().await, 1);
+    w.db.drop_database().await;
+}
+
+/// An employee who has only this role in one pay group.
+async fn with_role(w: &World, group: Uuid, role: &str) -> Principal {
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let member = member_with_role(migrator, app, w.tenant, DefaultRole::Employee).await;
+    let mut tx = app.begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, created_by_membership_id) \
+         VALUES ($1, $2, $3, $4, $3)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(group)
+    .bind(member.membership_id)
+    .bind(role)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    member
+}
+
+/// Gives the company its keys, and E1, E2 and HR1 an account and an identity number that can be opened (synthetic).
+async fn with_keys(w: &mut World) {
+    let keyring = Arc::new(Keyring::new(Arc::new(LocalKek::for_tests(7))));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for index in [E1, E2, HR1] {
+        let person = w.people[index];
+        let mut sealed = Vec::new();
+        for (column, value) in [
+            ("iban_enc", format!("SA000000000000000000432{index}")),
+            ("national_id_enc", format!("100000000{index}")),
+        ] {
+            let field = FieldRef {
+                table: "employees",
+                column,
+                row: person.as_bytes(),
+            };
+            let value = keyring.seal_field(&mut tx, field, value.as_bytes()).await;
+            sealed.push(value.unwrap());
+        }
+        sqlx::query(
+            "UPDATE employees SET iban_enc = $2, iban_bidx = $4, national_id_enc = $3, national_id_bidx = $4 WHERE id = $1",
+        )
+        .bind(person)
+        .bind(&sealed[0])
+        .bind(&sealed[1])
+        .bind([person.as_bytes().as_slice(); 2].concat())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    w.module.keyring = Some(keyring);
+}
+
+/// Makes the bank file of a transfer; needs [`with_keys`].
+async fn bank_file(w: &World, who: &Principal, run: Uuid, transfer: Uuid) {
+    let input = WpsFileInput {
+        transfer_id: Some(transfer),
+        ..WpsFileInput::default()
+    };
+    payroll::wps::export(&w.module, &caller(who), &meta(), run, &input)
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn what_is_recorded_for_people_is_a_transfer_too() {
     use PayrollTransferState::{Cancelled, Paid};
@@ -615,7 +930,8 @@ async fn stored(w: &World, statement: &'static str, run: Uuid, person: Uuid) -> 
 #[tokio::test]
 async fn a_salary_of_an_earlier_month_is_paid_with_the_later_transfer() {
     use SalaryPaymentWay::{Direct, WageFile};
-    let w = banked().await;
+    let mut w = banked().await;
+    with_keys(&mut w).await;
     let october = locked(&w, "2026-10").await;
     let rows = page(&w, &w.hr, october).await;
     let next = SalaryCarryInput {
@@ -647,6 +963,14 @@ async fn a_salary_of_an_earlier_month_is_paid_with_the_later_transfer() {
         .await
         .unwrap();
     assert_eq!(made.transfer.people, 2);
+    // Its bank file has both months, so both are marked.
+    bank_file(&w, &w.second_hr, november, made.transfer.id).await;
+    for run in [october, november] {
+        let run = payroll::runs::get(&w.module, &caller(&w.hr), run)
+            .await
+            .unwrap();
+        assert!(run.wps_exported_at.is_some(), "{}", run.month);
+    }
     let input = PayrollTransferPayInput {
         expected_version: 1,
         paid: paid_on(12, 1),
