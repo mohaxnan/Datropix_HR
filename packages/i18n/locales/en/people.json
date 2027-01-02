@@ -567,7 +567,8 @@
       "nonSaudiFixed": "A non-Saudi's contract is always fixed term (Art. 37). Choose fixed term.",
       "partTimeFixed": "A part-time contract is always fixed term. Choose fixed term.",
       "workDays": "Enter a number from 1 to 7.",
-      "eosFullTime": "End-of-service award is the worker's right under the Labor Law (Arts. 84 and 8); a contract term cannot remove it."
+      "eosFullTime": "End-of-service award is the worker's right under the Labor Law (Arts. 84 and 8); a contract term cannot remove it.",
+      "housingOff": "Housing is turned off in the pay components, so no amount is saved for it. Enter 0, or turn it on in the payroll settings."
     },
     "warning": {
       "PART_TIME_HOURS_NOT_BELOW_HALF": "The hours are not less than half the company's usual working day, so this may not count as part time. Check the hours or the kind.",

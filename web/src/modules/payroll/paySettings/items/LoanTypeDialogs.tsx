@@ -10,6 +10,7 @@ import { useItemName } from './itemName';
 import { Alert, useTrouble } from './itemTrouble';
 import { ADVANCE_KEY } from './loanPolicy';
 import { type ReadTypes, changeType, removeType } from './loanTypeChanges';
+import { useAtOnce } from './useAtOnce';
 
 // The questions about a type of loan (T-0279 S4): on / off, delete; built as those of the pay items.
 
@@ -30,12 +31,13 @@ interface DialogProps {
 }
 
 /**
- * Off or on, asked first. A type that follows the rule of an advance is also held back by a setting of the policy: turning it
+ * Off or on; `atOnce`: without the question. A type that follows the rule of an advance is also held back by a setting of the policy: turning it
  * on turns that on too, and the question names the other types that come back with it.
  */
 export function LoanTypeSwitchDialog({
   type: opened,
   stop,
+  atOnce,
   types,
   perEntity,
   settings,
@@ -44,7 +46,7 @@ export function LoanTypeSwitchDialog({
   onClose,
   onSaved,
   onGone,
-}: DialogProps & { stop: boolean; types: readonly LoanType[]; /** A legal entity may have its own setting for the type. */ perEntity: boolean; settings: readonly SettingView[]; onSettings: (settings: SettingView[]) => void }) {
+}: DialogProps & { stop: boolean; atOnce: boolean; types: readonly LoanType[]; /** A legal entity may have its own setting for the type. */ perEntity: boolean; settings: readonly SettingView[]; onSettings: (settings: SettingView[]) => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const nameOf = useItemName();
@@ -115,6 +117,9 @@ export function LoanTypeSwitchDialog({
     return release(now, turnedOn);
   }
 
+  const hidden = useAtOnce(atOnce, submit);
+  if (hidden) return null;
+
   const effects = [
     t(stop ? 'paySettings.loans.turnOff' : 'paySettings.loans.turnOn'),
     ...(heldBack ? [t('paySettings.loans.types.policyToo')] : []),
@@ -146,16 +151,23 @@ export function LoanTypeSwitchDialog({
 }
 
 /** The question before a type goes for good. */
-export function LoanTypeDeleteDialog({ type: opened, read, onClose, onSaved }: Omit<DialogProps, 'onGone'>) {
+export function LoanTypeDeleteDialog({ type: opened, read, onClose, onSaved, onInstead }: Omit<DialogProps, 'onGone'> & { /** Turn it off in place of deleting it. */ onInstead: (type: LoanType) => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const nameOf = useItemName();
   const [type, setType] = useState(opened);
   const [saving, setSaving] = useState(false);
   const trouble = useTrouble(REFUSED);
-  const used = (type.loan_count ?? 0) > 0;
+  const [refused, setRefused] = useState(false);
+  const used = refused || (type.loan_count ?? 0) > 0;
+  const stays = used || type.ready;
+  const instead = stays && type.offered;
 
   async function submit() {
+    if (stays) {
+      if (instead) onInstead(type);
+      return false;
+    }
     trouble.clear();
     setSaving(true);
     const outcome = await removeType(client, type, read);
@@ -165,8 +177,9 @@ export function LoanTypeDeleteDialog({ type: opened, read, onClose, onSaved }: O
       setType(outcome.item);
       if (!outcome.item.loan_count) trouble.setNotice(t('paySettings.loans.types.refused.stale'));
     } else if (outcome.kind === 'refused') {
-      trouble.setFailure(outcome.failure);
-      void read();
+      if (outcome.failure.details.some(({ code }) => code === 'TYPE_USED')) setRefused(true);
+      else trouble.setFailure(outcome.failure);
+      void read().then((now) => setType((before) => now?.find(({ id }) => id === before.id) ?? before));
     } else if (outcome.kind === 'notSaved' || outcome.kind === 'unknown') trouble.lost(outcome.kind);
     return false;
   }
@@ -179,11 +192,16 @@ export function LoanTypeDeleteDialog({ type: opened, read, onClose, onSaved }: O
       hasErrors={false}
       onClose={onClose}
       onSubmit={submit}
-      submitLabel={t('paySettings.items.delete.action')}
-      submitVariant="destructive"
-      hideSubmit={used}
+      submitLabel={t(stays ? 'paySettings.items.delete.instead' : 'paySettings.items.delete.action')}
+      submitVariant={stays ? 'default' : 'destructive'}
+      hideSubmit={stays && !instead}
     >
-      {used ? <Alert>{t('paySettings.loans.types.refused.used')}</Alert> : <p className="text-sm">{t('paySettings.loans.types.deleteAbout')}</p>}
+      {stays ? (
+        <Alert>
+          <p>{t(type.ready ? (instead ? 'paySettings.loans.types.refused.ready' : 'paySettings.loans.types.refused.readyOff') : instead ? 'paySettings.loans.types.refused.used' : 'paySettings.loans.types.refused.usedOff')}</p>
+          {type.loan_count ? <p>{t('paySettings.loans.types.count', { n: type.loan_count })}</p> : null}
+        </Alert>
+      ) : <p className="text-sm">{t('paySettings.loans.types.deleteAbout')}</p>}
       {trouble.message}
     </FormDialog>
   );

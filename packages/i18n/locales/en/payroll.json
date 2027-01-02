@@ -328,12 +328,12 @@
     "OTHER": "Other allowances",
     "OVERTIME": "Overtime",
     "ABSENCE": "Absence",
-    "UNPAID_LEAVE": "Unpaid leave",
-    "SICK_LEAVE_REDUCED": "Sick leave deduction",
-    "LATE": "Late arrival",
-    "EARLY_LEAVE": "Early leave",
+    "UNPAID_LEAVE": "Unpaid Leave",
+    "SICK_LEAVE_REDUCED": "Sick leave deductions",
+    "LATE": "Late Arrival",
+    "EARLY_LEAVE": "Early Departure",
     "SHORT_HOURS": "Short hours",
-    "MISSING_PUNCH": "Missing punch",
+    "MISSING_PUNCH": "Missing Punch",
     "GOSI_EMPLOYEE": "GOSI (employee share)",
     "GOSI_EMPLOYER": "GOSI (employer share)",
     "ADDITION": "Addition",
@@ -351,14 +351,14 @@
     "COMMISSION": "Commission",
     "ALLOWANCE_DIFFERENCE": "Allowance difference",
     "PRIOR_UNDERPAYMENT": "Underpaid in an earlier month",
-    "OTHER_ADDITION": "Other addition",
-    "DAMAGE_OR_LOSS": "Damage or loss of company property",
+    "OTHER_ADDITION": "Other additions",
+    "DAMAGE_OR_LOSS": "Asset Damage",
     "TRAFFIC_FINE": "Traffic fine",
     "PHONE_BILL": "Phone bill",
     "PRIOR_OVERPAYMENT": "Overpaid in an earlier month",
     "DED_READY_PENALTY": "Penalty deduction",
     "DED_READY_ADJUSTMENT": "Manual adjustment",
-    "OTHER_DEDUCTION": "Other deduction",
+    "OTHER_DEDUCTION": "Other",
     "ADD_READY_SPECIAL_ALLOWANCE": "Special allowance",
     "ADD_READY_SALES_INCENTIVE": "Sales incentive",
     "ADD_READY_PERFORMANCE": "Performance bonus",
@@ -3771,7 +3771,8 @@
       "same": "The new salary was saved, from {{date}}. The amounts of this run do not change, but it has to be calculated again.",
       "sameDraft": "The new salary was saved, from {{date}}. The amounts of this run do not change.",
       "notHere": "The new salary was saved, from {{date}}. This run does not change."
-    }
+    },
+    "housingOff": "Housing is turned off in the pay components, so no amount is saved for it. Enter 0, or turn it on in the payroll settings."
   },
   "drawer": {
     "close": "Close",
@@ -4633,7 +4634,8 @@
         "confirmedSheet": "A month whose sheet is confirmed keeps what it was confirmed with. To change it, open the sheet again and confirm it anew, as long as the run was not sent.",
         "asCompanyOn": "The pay group “{{group}}” follows the setting of the company, which is on now, and changes with it.",
         "asCompanyOff": "The pay group “{{group}}” follows the setting of the company, which is off now, and changes with it.",
-        "asCompanyUnknown": "The pay group “{{group}}” follows the setting of the company and changes with it. That setting cannot be read right now, so it may be on or off."
+        "asCompanyUnknown": "The pay group “{{group}}” follows the setting of the company and changes with it. That setting cannot be read right now, so it may be on or off.",
+        "checkAfter": "This takes from wages, so check its legal basis."
       },
       "save": {
         "stale": "Nothing was saved. Someone else changed these before you: {{names}}. Their new values are shown now, and what you typed in the others is kept. Check them, then save.",
@@ -4765,12 +4767,15 @@
       },
       "refused": {
         "inOpenRun": "It cannot be turned off now, because it has amounts in runs that were not sent yet:",
-        "used": "This item is not deleted, because it was used in a run, a salary or a payslip, or another name was joined into it. Turn it off instead.",
+        "used": "This item is in use, so it is not deleted. Turn it off instead.",
         "ready": "Every company has this item, so it is not deleted. Turn it off instead.",
         "contract": "This item is part of the employee's contract and is changed there, not here.",
         "stale": "Nothing was saved, because someone else changed this item before you. Check it, then try again if you still want the change.",
         "inFormula": "This is not possible now, because the formulas of these items use it: {{names}}. Take it out of them first.",
-        "inSomeFormula": "This is not possible now, because the formula of another item uses it. Take it out of it first."
+        "inSomeFormula": "This is not possible now, because the formula of another item uses it. Take it out of it first.",
+        "locked": "Nothing was changed: it cannot be turned off or deleted yet, because the page that fills it is not there yet.",
+        "inContracts": "Housing stays on while it is in the contracts of employees. Employees: {{n}}.",
+        "usedOff": "This item is in use, so it is not deleted. It is off now."
       },
       "lost": {
         "notSaved": "No answer came from the server, and the change is not saved so far. Try again.",
@@ -4781,7 +4786,12 @@
         "title": "Delete “{{name}}”?",
         "action": "Delete",
         "aboutAllowance": "This allowance leaves the list and cannot be brought back. No employee has it, so nobody's pay changes. If it is on an earlier payslip, it is not deleted.",
-        "aboutName": "This name leaves the list and cannot be brought back. No run has an entry with it, so nobody's pay changes. If another name was joined into it, it is not deleted."
+        "aboutName": "This name leaves the list and cannot be brought back. No run has an entry with it, so nobody's pay changes. If another name was joined into it, it is not deleted.",
+        "people": "Employees: {{n}}",
+        "runs": "Payroll runs: {{n}}",
+        "entries": "Times used: {{n}}",
+        "instead": "Turn it off instead",
+        "aboutReady": "Nobody has used it. It leaves the list, and can be put back later from the form that adds an item."
       },
       "done": {
         "added": "“{{name}}” was added.",
@@ -4968,6 +4978,40 @@
         "offDone": "“{{name}}” is off for the pay group “{{group}}”.",
         "followDoneOn": "“{{name}}” follows the company now in the pay group “{{group}}”, and is on.",
         "followDoneOff": "“{{name}}” follows the company now in the pay group “{{group}}”, and is off."
+      },
+      "more": {
+        "info": "About “{{name}}”",
+        "warning": "A note on “{{name}}”"
+      },
+      "lock": {
+        "NOT_FILLED": "It cannot be turned off or deleted yet, because the page that fills it is not there yet."
+      },
+      "removed": {
+        "title": "Ready items taken off the list",
+        "about": "Put back what you need in place of adding a new item.",
+        "restore": "Put back",
+        "restoreNamed": "Put “{{name}}” back",
+        "done": "“{{name}}” is back on the list and turned on.",
+        "gone": "“{{name}}” is off the list. To put it back, open the form that adds an item.",
+        "taken": "This is the name of a ready item that was taken off the list. Put it back in place of adding a new one."
+      },
+      "example": {
+        "title": "Example",
+        "DAYS": "Number of days",
+        "HOURS": "Number of hours",
+        "amount": "Enter an amount with at most 2 decimals.",
+        "waits": "Working out the example…",
+        "none": "The example cannot be worked out with these numbers.",
+        "result": {
+          "ADDITION": "Added to the salary: {{amount}}",
+          "DEDUCTION": "Deducted from the salary: {{amount}}"
+        },
+        "limited": {
+          "ADDITION": "The amount was raised to the legal minimum.",
+          "DEDUCTION": "The amount was lowered so that it is not more than the full wage."
+        },
+        "about": "Made-up numbers that are not saved, for a month of 30 days and 48 hours in 6 days a week.",
+        "aboutSick": "Made-up numbers that are not saved, for a month of 30 days. The sick days are of the part paid at 75%."
       }
     },
     "loans": {
@@ -5014,7 +5058,9 @@
         "refused": {
           "used": "This type is not deleted, because at least one loan has it. Turn it off instead.",
           "ready": "Every company has this type, so it is not deleted. Turn it off instead.",
-          "stale": "Nothing was saved, because someone else changed this type before you. Check it, then try again if you still want the change."
+          "stale": "Nothing was saved, because someone else changed this type before you. Check it, then try again if you still want the change.",
+          "usedOff": "This type is not deleted, because at least one loan has it. It is off now.",
+          "readyOff": "Every company has this type, so it is not deleted. It is off now."
         },
         "deleteAbout": "This type leaves the list and cannot be brought back. No loan was ever asked for with it.",
         "lastOne": "This is the last type on offer. Once it is off, nobody can ask for a loan.",
@@ -5726,6 +5772,25 @@
     "BASIC": "Basic salary",
     "HOUSING": "Housing allowance",
     "TRANSPORT": "Transport allowance"
+  },
+  "oldItemLine": {
+    "OVERTIME": "Overtime",
+    "UNPAID_LEAVE": "Unpaid leave",
+    "SICK_LEAVE_REDUCED": "Sick leave deduction",
+    "MISSING_PUNCH": "Missing punch",
+    "LATE": "Late arrival",
+    "EARLY_LEAVE": "Early leave",
+    "ABSENCE": "Absence",
+    "ADD_READY_PERFORMANCE": "Performance bonus",
+    "ADD_READY_SALES_INCENTIVE": "Sales incentive",
+    "ADD_READY_RAMADAN": "Ramadan bonus",
+    "ADD_READY_EID": "Eid bonus",
+    "ADD_READY_RETENTION": "Retention bonus",
+    "ADD_READY_TRIP_EXPENSES": "Business trip expenses",
+    "OTHER_ADDITION": "Other addition",
+    "DED_READY_ADJUSTMENT": "Manual adjustment",
+    "DAMAGE_OR_LOSS": "Damage or loss of company property",
+    "OTHER_DEDUCTION": "Other deduction"
   },
   "outsideRun": {
     "title": "To pay by hand outside the run",

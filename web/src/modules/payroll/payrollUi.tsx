@@ -102,6 +102,7 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
     if (frozen) return pick(frozen.name_ar, frozen.name_en);
     if (facts && (facts.words ?? 0) < 2 && isRenamedLine(code)) return t(`oldLine.${code}`);
     const own = names.find((name) => name.code === code);
+    if (facts && (facts.words ?? 0) < 3 && !own && isRenamedItem(code)) return t(`oldItemLine.${code}`);
     // An ordinary allowance of the company that also has a name here: the company's own name goes first.
     if (isKnownLineCode(code) && !(own && code === 'TRANSPORT')) return t(`line.${code}`);
     return own ? pick(own.name_ar, own.name_en) : readableCode(code);
@@ -111,6 +112,14 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
 
 /** What payslips calculated before T-0280 S3c call by another name (server: `payslip_pdf::OLD_NAMES`). */
 const isRenamedLine = (code: string): code is 'BASIC' | 'HOUSING' | 'TRANSPORT' => ['BASIC', 'HOUSING', 'TRANSPORT'].includes(code);
+
+/** And what those calculated before T-0280 S3q do (server: `payslip_pdf::OLD_ITEM_NAMES`). */
+const RENAMED_ITEMS = [
+  ...['OVERTIME', 'UNPAID_LEAVE', 'SICK_LEAVE_REDUCED', 'MISSING_PUNCH', 'LATE', 'EARLY_LEAVE', 'ABSENCE'] as const,
+  ...['ADD_READY_PERFORMANCE', 'ADD_READY_SALES_INCENTIVE', 'ADD_READY_RAMADAN', 'ADD_READY_EID', 'ADD_READY_RETENTION', 'ADD_READY_TRIP_EXPENSES', 'OTHER_ADDITION'] as const,
+  ...['DED_READY_ADJUSTMENT', 'DAMAGE_OR_LOSS', 'OTHER_DEDUCTION'] as const,
+];
+const isRenamedItem = (code: string): code is (typeof RENAMED_ITEMS)[number] => (RENAMED_ITEMS as readonly string[]).includes(code);
 
 type Translate = ReturnType<typeof usePayrollTranslation>['t'];
 

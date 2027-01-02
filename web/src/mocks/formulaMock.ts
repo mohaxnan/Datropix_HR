@@ -15,6 +15,8 @@ interface MockSetting {
   formula: FormulaPart[] | null;
   /** Of housing, which has no row of its own; its version is the one of this. */
   description?: string | null;
+  /** Of housing: since when the company has it off. */
+  stopped_at?: string | null;
   /** How an addition is paid; null: nothing is stated. */
   ways?: AdditionWays | null;
   /** The switch of a pay group; null: as the company, whose own switch is the name that is stopped. */
@@ -107,7 +109,7 @@ export function usersOf(db: PayrollDb, code: string): Detail[] {
 }
 
 /** The switch is a part of the setting, and so is the description of housing: changing either raises the version. */
-export function bumpSetting(db: PayrollDb, code: string, change: Pick<MockSetting, 'description'> = {}) {
+export function bumpSetting(db: PayrollDb, code: string, change: Pick<MockSetting, 'description' | 'stopped_at'> = {}) {
   const scopes = db.payItems.settings.get(code) ?? new Map<string, MockSetting>();
   const before = scopes.get('');
   scopes.set('', { calculation: null, formula: null, ...before, ...change, version: (before?.version ?? 0) + 1 });
