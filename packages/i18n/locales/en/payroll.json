@@ -448,7 +448,9 @@
     "rules": {
       "EIGHT_OR_CONTRACT": "8 hours, or the contract's day when it is shorter",
       "CONTRACT": "the contract's day as it is"
-    }
+    },
+    "policy": "Hours of a day by his hour rate policy at the time: {{n}}. At most 8 of them count for overtime.",
+    "raised": "Raised to what the law gives for his contract: {{amount}}"
   },
   "fact": {
     "absent": "Absent days",
@@ -4857,7 +4859,7 @@
           "TAKEN": "Never more is deducted than the same days or minutes at the full wage. When the formula gives more, that limit is deducted.",
           "OVERTIME": "When the overtime hour is worked out from something other than the full wage, the law sets the least it pays: the hour of the full wage and 50% of the hour of the basic salary, on a day of at most 8 hours. When the formula gives less, this minimum counts.",
           "PENALTY": "It holds for violations recorded after it is saved. Penalties recorded before keep their amount. A penalty day is never more than a day of the full wage.",
-          "OVERTIME_FULL": "The hour is worked out from the full wage now, so the hours of its day follow the setting “How an hour is counted”.",
+          "OVERTIME_FULL": "The hour is worked out from the full wage now. For whoever has no hour policy the hours of the day follow the setting “How an hour is counted”. For the others they are the hours of their policy, at most 8.",
           "OVERTIME_WHOLE": "Whatever the formula is, the law sets the least an overtime hour pays: the hour of the full wage and 50% of the hour of the basic salary, on a day of at most 8 hours. When the formula gives less, this minimum counts, and the payslip says so. When it cannot be worked out for an employee, the run cannot be sent until that is corrected."
         },
         "group": "Pay group",
@@ -5122,7 +5124,7 @@
     },
     "policies": {
       "hours": "How an hour is counted",
-      "hoursAbout": "The hours of a day that the day wage is divided by, for the rate of an overtime hour. A change counts at once: an open run with overtime asks to be calculated again when it is sent, a sent run is not locked if its amount would change, and a locked run stays as it is.",
+      "hoursAbout": "For whoever has no hour rate policy. The hours of a day that the day wage is divided by, for the rate of an overtime hour. A change counts at once: an open run with overtime asks to be calculated again when it is sent, a sent run is not locked if its amount would change, and a locked run stays as it is.",
       "paying": "Paying the wage",
       "payingAbout": "Confirming that a wage was received, and the exemption for paying in cash.",
       "rules": "Deductions from attendance",
@@ -5385,6 +5387,72 @@
       "added_other": "{{count}} employees were added to the exemption.",
       "removed_one": "One employee was removed from exemption.",
       "removed_other": "{{count}} employees were removed from exemption."
+    },
+    "hours": {
+      "title": "Hour rate policies",
+      "about": "How many hours a day has when an hour of work is priced, and for whom.",
+      "add": "Add a policy",
+      "addTitle": "Add an hour rate policy",
+      "editTitle": "Edit the hour rate policy",
+      "name": "Policy",
+      "nameAr": "Name in Arabic",
+      "nameEn": "Name in English",
+      "hours": "Hours a day",
+      "hoursHint": "3 to 12. Each number belongs to one policy.",
+      "choose": "Choose",
+      "usedBy": "{{n}} (in the policy “{{policy}}”)",
+      "people": "Employees",
+      "actions": "Actions",
+      "default": "Default",
+      "isDefault": "Make it the default policy",
+      "defaultAbout": "It holds for everybody who is not placed in a policy.",
+      "defaultTaken": "It holds for everybody who is not placed in a policy, in place of “{{policy}}”.",
+      "defaultOff": "No policy is the default then: for whoever is not placed in one, the contract decides.",
+      "defaultStays": "The default policy cannot be deleted. Make another one the default first, or take the default off it.",
+      "contract": "As in the contract",
+      "contractHours": "The weekly hours of his contract over his work days",
+      "everybodyElse": "Whoever is not placed in a policy",
+      "andEverybodyElse": "and whoever is not placed in a policy",
+      "chosenPeople": "Employees I choose",
+      "allPeople": "All employees",
+      "allAbout": "Everybody who is active now is placed in it and leaves the policy he was in. Who joins later is not placed: the default policy holds for him, else his contract.",
+      "choosePeople": "Choose employees",
+      "count": "Employees in it: {{n}}",
+      "nobody": "Nobody is placed in it.",
+      "leaving": "Employees who leave another policy for this one: {{n}}",
+      "runs": "Payroll runs that were calculated ask to be calculated again. A run that was sent, or was locked before, keeps the hours it was calculated with.",
+      "effect": {
+        "overtime": "Overtime: at most 8 hours of the policy count, and never less is paid than the law gives for his contract.",
+        "lateness": "Lateness, early leave and short hours: an hour never costs more than an hour of his day by the contract.",
+        "formulas": "Pay items: every allowance or deduction whose formula uses “Hours of a day” changes too.",
+        "wholeMonth": "Placing or moving somebody counts for the whole of every month that is not sent yet and was never locked, not from the day you do it.",
+        "newPeople": "A new employee is in no policy until he is placed in one."
+      },
+      "save": "Save",
+      "saved": "The policy “{{name}}” was saved.",
+      "moved": "Employees who left another policy: {{n}}",
+      "movedFrom": "{{name}}: was in “{{policy}}”",
+      "nameTaken": "There is a policy with this name.",
+      "hoursTaken": "Another policy has these hours.",
+      "stale": "Somebody else changed this policy before you: {{names}}. What he changed is shown now, and the rest of what you typed stayed. Check it, then save.",
+      "stalePeople": "Somebody else changed the employees of this policy before you. What you changed stayed. Check it, then save.",
+      "again": "No answer came from the server, and there is a newer version of this policy now: your change may be in it, or somebody else's. Saving again sets it as it stands here, and nobody is placed twice.",
+      "gone": "Somebody else deleted this policy. What you typed is still here; saving adds a new policy.",
+      "editOf": "Edit the policy: {{name}}",
+      "delete": "Delete",
+      "deleteOf": "Delete the policy: {{name}}",
+      "deleteTitle": "Delete the policy “{{name}}”?",
+      "deleteToDefault": "The default policy “{{policy}}” holds for them then.",
+      "deleteToContract": "Their contract decides for them then.",
+      "deleteStale": "Somebody else changed this policy before you. It is shown as it is now. Delete it all the same?",
+      "deleted": "The policy “{{name}}” was deleted.",
+      "pick": {
+        "about": "Whoever you tick is placed in this policy. An employee is in one policy only.",
+        "show": "Show",
+        "all": "All employees",
+        "own": "Who is in this policy",
+        "other": "In the policy “{{policy}}”, hours a day: {{n}}. If you choose him he leaves it."
+      }
     }
   },
   "unread": {

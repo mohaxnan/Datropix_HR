@@ -419,6 +419,20 @@ export type TicketPolicyInput = Schemas['TicketPolicyInput'];
 export type TicketCostInput = Schemas['TicketCostInput'];
 export type TicketPayment = Schemas['TicketPayment'];
 
+/** The hour rate policies of the company (T-0285). */
+export type HourPolicy = Schemas['HourPolicy'];
+export type HourPolicyInput = Schemas['HourPolicyInput'];
+export type HourPolicyUpdate = Schemas['HourPolicyUpdate'];
+export type HourPolicySaved = Schemas['HourPolicySaved'];
+export type HourPolicyEmployee = Schemas['HourPolicyEmployee'];
+export type HourPolicyEmployeePage = Schemas['HourPolicyEmployeePage'];
+export interface HourPolicyEmployeeQuery {
+  policy_id?: string;
+  q?: string;
+  limit?: number;
+  cursor?: string;
+}
+
 /** The business trip policies of the company (T-0283). */
 export type TripPolicy = Schemas['TripPolicy'];
 export type TripPolicySummary = Schemas['TripPolicySummary'];

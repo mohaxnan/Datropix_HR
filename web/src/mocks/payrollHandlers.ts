@@ -56,6 +56,7 @@ import type { RunLoans } from './runLoans';
 import { mask, storedDetails } from './payrollDetailsMock';
 import { type PayItemsMock, allowanceNamed, allowanceStopped, createPayItemsMock, hasAllowanceCode, hasOwnInstead, itemsNobodyHas, payItemHandlers, readyStopped } from './payItemHandlers';
 import { type TicketsMock, createTicketsMock, ticketPolicyHandlers } from './ticketPolicyHandlers';
+import { type HoursMock, createHoursMock, hourPolicyHandlers } from './hourPolicyHandlers';
 import { type TripsMock, createTripsMock, tripPeople, tripPolicyHandlers } from './tripPolicyHandlers';
 import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
@@ -101,6 +102,7 @@ export interface PayrollDb {
   payItems: PayItemsMock;
   tickets: TicketsMock;
   trips: TripsMock;
+  hours: HoursMock;
   /** false: nobody has a punch in any month, so every payslip carries NO_ATTENDANCE_RECORDED (T-0182). */
   attendanceRecorded: boolean;
   /** Where the runs take attendance from, and what the sheet pays (T-0149). */
@@ -209,7 +211,7 @@ export function createPayrollDb({
   withRuns = true,
   files = null,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
-  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], payItems: createPayItemsMock(), tickets: createTicketsMock(), trips: createTripsMock(), attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock(), outside: createOutsideMock(), annualLeave: new Map(people.employees.slice(2, 3).map(({ id }) => [id, 350])) };
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], payItems: createPayItemsMock(), tickets: createTicketsMock(), trips: createTripsMock(), hours: createHoursMock(), attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock(), outside: createOutsideMock(), annualLeave: new Map(people.employees.slice(2, 3).map(({ id }) => [id, 350])) };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -1336,6 +1338,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...payItemHandlers(db),
     ...ticketPolicyHandlers(db.tickets, () => db.people.employees),
     ...tripPolicyHandlers(db.trips, () => tripPeople(db.people)),
+    ...hourPolicyHandlers(db.hours, () => tripPeople(db.people)),
     http.get('*/v1/payroll/entry-names', ({ request }) => {
       const query = new URL(request.url).searchParams;
       const kind = query.get('kind');

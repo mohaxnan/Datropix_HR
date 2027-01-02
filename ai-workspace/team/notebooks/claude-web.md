@@ -9,6 +9,8 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0285: hour rate policies (`payroll/paySettings/hours/`). Send of a group of people only what changes (added, removed), not the list: it survives a change of somebody else and can be sent twice. What stands in `frame.head` of `SettingsSectionPage` stays mounted while the settings load; `frame.denied` replaces the denied state for a page that shows something of its own.
+- 2027-01-02: pages are registered in `app/pages.tsx` (own file `pages-*.js`, budget 51 kB), not in `App.tsx`. A test that counts requests on a sign-in page needs a session of 401 and must wait for the heading.
 - 2027-01-02, T-0279 S4, forgiving: `loans/ForgiveDialog.tsx`, `ForgivenNote.tsx`; what a run keeps is worked out from `useHeldRuns`, and a run the reader may not see is said as unknown, never guessed. A new stage needs a place in
   both status maps, the filter, the totals, the run's drawer, the report, the history and the notices. A forgiven amount is never added to what was paid. Keys of `thisTab` are `<user>.<membership>`; `forgetThisTab(user)` clears one person.
 - 2027-01-02, entry bundle: a new page goes into `app/pages.tsx` (ROUTES, PREFIX_ROUTES, `routeFor`), never into `App.tsx`; only sign-in, public and pre-hire pages are there. The `start-up report` of the build shows modules only: what Vite adds later
