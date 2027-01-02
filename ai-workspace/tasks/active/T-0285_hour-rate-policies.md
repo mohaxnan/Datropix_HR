@@ -101,6 +101,9 @@ Server, draft PR from `task/T-0285-hour-policies-server` on #1048. Migration 015
 - Next: CI on the merged head; web part.
 - 2027-01-02 claude-web (branch `task/T-0285-hour-rate-and-exempt-words-web`, on the web of T-0286): the page says what the hour rate prices, and shows an example that follows the days of the chosen pay group; the names of the
   button and the columns; on the exemption tab the number in the title, the counter of the chosen and the order of the columns. Web only, mock data.
+- 2027-01-02 claude-web (branch `task/T-0285-fifth-web-batch`): web tests no longer go red by timing. `findBy…`/`waitFor` wait 5 s (was 1 s), a test may take 20 s (was 5 s), and shorter limits of single tests are gone.
+  `payoutWay.test.tsx:61` had another cause: it read a sentence that comes only once it is known who reads the loan. Proved by answering `/v1/leave/me` 300 ms late; the same in 7 more tests of loans, repaired.
+  Whole web suite on this Mac, two workers: 752 s before (main 96ddad4d1, 6443 tests), 743 s after (29c553cd4 with this, 6482 tests), all green.
 
 ## Related
 T-0280 S5, T-0251, ADR-0018

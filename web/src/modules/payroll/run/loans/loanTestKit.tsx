@@ -75,14 +75,15 @@ export async function openLoans(api: Api, user: User, id?: string) {
 export const card = (api: Api, id = api.long.id) => within(document.querySelector<HTMLElement>(`[data-loan="${id}"]`)!);
 export async function openSchedule(api: Api, user: User) {
   await openLoans(api, user);
-  await user.click(card(api).getByRole('button', { name: 'تعديل السلفة' }));
+  await user.click(await card(api).findByRole('button', { name: 'تعديل السلفة' }));
   return drawer('تعديل السلفة');
 }
 /** A row of the schedule as it is read. */
 export const rowOf = (month: string) => document.querySelector<HTMLTableRowElement>(`tr[data-month="${month}"]`)!;
 export const read = (month: string) => [...rowOf(month).cells].slice(0, 4).map((cell) => cell.textContent!.trim());
 export const choose = async (user: User, month: string, action: string) => {
-  await user.click(within(rowOf(month)).getByRole('button', { name: `إجراءات قسط ${label(month)}` }));
+  // The actions come once it is known who reads.
+  await user.click(await within(rowOf(month)).findByRole('button', { name: `إجراءات قسط ${label(month)}` }));
   await user.click(await screen.findByRole('menuitem', { name: action }));
 };
 export async function setAmount(user: User, month: string, text: string) {

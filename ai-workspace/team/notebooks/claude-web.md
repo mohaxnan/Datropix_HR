@@ -2545,3 +2545,7 @@
 - `useSavedPart().put` saves a value as it is chosen; with it `SaveLine` takes `atOnce`. Do not disable the control while it saves: it would lose the focus.
 - The mock gives every legal entity a main group, so "one group alone" needs its own answer for `GET /v1/payroll/pay-groups`.
 - A new worktree has no `packages/design-tokens/dist`: run `npm run tokens` in `web` before the dev server.
+## 2027-01-02 — steady web tests (T-0285)
+- Limits stand in one place: `web/src/test/until.ts` (`WAIT_LIMIT`, used by `setup.ts`) and `testTimeout` in `web/vite.config.ts`. `vi.waitFor` keeps its own 1000 ms: use `until` instead.
+- After a `findBy` for one part, another part may still be missing (who reads, the run, a `lazy()` part): wait for it too, no `getBy`. To find such places, answer one request late in `mockApiClient.ts` and run the folder.
+- With `/v1/leave/me` late, up to 38 tests in `payroll/run/loans` still press «تعديل السلفة» or «تخطّي قسط هذا الشهر» at once (`loanDrawer.test.tsx`, `loansAndTools.test.tsx`); the kit is repaired.

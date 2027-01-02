@@ -9,6 +9,7 @@ import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers'
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
+import { until } from '@/test/until';
 import { PAYROLL_PATHS } from '../paths';
 import { cutoffReleased, cutoffShown, oddLength, payDaysAfter } from './cutoffModel';
 import type { GroupSettings } from './groupSettingsModel';
@@ -138,7 +139,7 @@ describe('the last day of one month', () => {
     expect(api.now).toMatchObject({ cutoff_day: 25, windows: { '2026-12': '2026-12-20' } });
     const again = await dialog(user);
     await user.click(again.getByRole('button', { name: 'إعادته إلى تاريخ الاستقطاع (25 من كل شهر)' }));
-    await vi.waitFor(() => expect(api.now.windows).toEqual({}));
+    await until(() => expect(api.now.windows).toEqual({}));
     expect(api.puts[1]!.body).toEqual({ to: null, expected_version: 2 });
   });
 
@@ -162,7 +163,7 @@ describe('the last day of one month', () => {
     expect(await box.findByRole('alert')).toHaveTextContent('راجع الأيام ثم أكّد مرة أخرى');
     expect(api.now.windows['2026-12']).toBe('2026-12-28');
     await user.click(box.getByRole('button', { name: 'تأكيد' }));
-    await vi.waitFor(() => expect(api.now.windows['2026-12']).toBe('2026-12-20'));
+    await until(() => expect(api.now.windows['2026-12']).toBe('2026-12-20'));
   });
 
   it.each([

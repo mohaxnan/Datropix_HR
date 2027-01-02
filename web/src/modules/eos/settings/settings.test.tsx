@@ -139,7 +139,7 @@ describe('a formula', () => {
     expect(leave.getByRole('button', { name: 'حفظ' })).toBeDisabled();
     await user.click(leave.getByLabelText(/^المعادلة/));
     await user.keyboard('{End}+0{Enter}');
-    await waitFor(() => expect(leave.getByRole('button', { name: 'حفظ' })).toBeEnabled(), { timeout: 4000 });
+    await waitFor(() => expect(leave.getByRole('button', { name: 'حفظ' })).toBeEnabled());
     await user.click(leave.getByRole('button', { name: 'حفظ' }));
     expect(await leave.findByText(/حُفظت المعادلة/)).toBeInTheDocument();
     expect(leave.getByText('نسخة واحدة')).toBeInTheDocument();
@@ -183,7 +183,7 @@ describe('a formula', () => {
     // Written and taken away again: the stored one, byte for byte, so there is nothing to save.
     await user.click(leave.getByLabelText(/^المعادلة/));
     await user.keyboard('{End}+1{Enter}');
-    await waitFor(() => expect(save()).toBeEnabled(), { timeout: 4000 });
+    await waitFor(() => expect(save()).toBeEnabled());
     await user.keyboard('{Backspace}{Backspace}');
     expect(save()).toBeDisabled();
     // Opened whole it has every part that is stored.
@@ -245,7 +245,7 @@ describe('a formula', () => {
     addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
     await user.click(award.getByLabelText(/^المعادلة/));
     await user.keyboard('{End}+0{Enter}');
-    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled(), { timeout: 4000 });
+    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled());
     await user.click(award.getByRole('button', { name: 'حفظ' }));
     expect(await award.findByText(/حُفظت نسخة أخرى من هذه المعادلة/)).toBeInTheDocument();
     expect(leave.getByText('المعمول به اليوم:').parentElement).toHaveTextContent(/معادلة محفوظة/);
@@ -257,7 +257,7 @@ describe('a formula', () => {
     const leave = await card(LEAVE);
     await user.click(leave.getByLabelText(/^المعادلة/));
     await user.keyboard('{End}/2{Enter}');
-    expect(await leave.findByRole('alert', {}, { timeout: 4000 })).toHaveTextContent(/أقل من الحد النظامي \(المادة 111.*بدل/);
+    expect(await leave.findByRole('alert')).toHaveTextContent(/أقل من الحد النظامي \(المادة 111.*بدل/);
     expect(leave.getByRole('button', { name: 'حفظ' })).toBeDisabled();
     expect(db.versions.size).toBe(0);
   });
@@ -276,7 +276,7 @@ describe('a formula', () => {
     const award = await card(AWARD);
     await user.click(award.getByLabelText(/^المعادلة/));
     await user.keyboard('{End}+0{Enter}');
-    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled(), { timeout: 4000 });
+    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled());
     await user.click(award.getByRole('button', { name: 'حفظ' }));
     expect(await award.findByText(/حُفظت المعادلة/)).toBeInTheDocument();
     expect(db.versions.get(A)).toHaveLength(1);
@@ -287,13 +287,13 @@ describe('a formula', () => {
     const award = await card(AWARD);
     await user.click(award.getByLabelText(/^المعادلة/));
     await user.keyboard('{End}*2{Enter}');
-    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled(), { timeout: 4000 });
+    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled());
     addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
     await user.click(award.getByRole('button', { name: 'حفظ' }));
     expect(await award.findByText(/حُفظت نسخة أخرى من هذه المعادلة/)).toBeInTheDocument();
     expect(db.versions.get(A)).toHaveLength(1);
     expect(award.getByText('نسخة واحدة')).toBeInTheDocument();
-    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled(), { timeout: 4000 });
+    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled());
     await user.click(award.getByRole('button', { name: 'حفظ' }));
     await waitFor(() => expect(db.versions.get(A)).toHaveLength(2));
   });
@@ -326,7 +326,7 @@ describe('a formula', () => {
     const award = await card(AWARD);
     await user.click(award.getByLabelText(/^المعادلة/));
     await user.keyboard('{End}+0{Enter}');
-    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled(), { timeout: 4000 });
+    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled());
     addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
     broken = true;
     await user.click(award.getByRole('button', { name: 'حفظ' }));
@@ -352,7 +352,7 @@ describe('a formula', () => {
     await waitFor(() => expect(asked).toEqual([null]));
     await user.click(award.getByLabelText(/^المعادلة/));
     await user.keyboard('{End}+0{Enter}');
-    await waitFor(() => expect(asked.at(-1)).not.toBeNull(), { timeout: 4000 });
+    await waitFor(() => expect(asked.at(-1)).not.toBeNull());
   });
 
   it('is ended by the rules of the company, from a day on', async () => {

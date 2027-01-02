@@ -71,7 +71,7 @@ describe('the question to the employee', () => {
     expect(sent).toEqual([{ answer: 'REFUSED', installment: 150_000, together: 350_000, share_bp: 3500 }]);
     expect(db.answers.get(loan.id)).toHaveLength(1);
     expect(screen.queryByRole('button', { name: YES })).toBeNull();
-    expect(screen.getByText(/^أجبت بلا/)).toBeInTheDocument();
+    expect(await screen.findByText(/^أجبت بلا/)).toBeInTheDocument();
   });
 
   it('says yes; going back from the confirmation sends nothing', async () => {
@@ -115,7 +115,7 @@ describe('the question to the employee', () => {
     putAnswer(other.db, other.loan, 'REFUSED');
     await first.send();
     expect(await screen.findByText(/^أجبت عن هذا السؤال من قبل/)).toBeInTheDocument();
-    expect(screen.getByText(/^أجبت بلا/)).toBeInTheDocument();
+    expect(await screen.findByText(/^أجبت بلا/)).toBeInTheDocument();
     other.unmount();
 
     const gone = question();

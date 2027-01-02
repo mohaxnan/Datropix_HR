@@ -149,5 +149,7 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}', 'lint-rules/**/*.test.js', 'keycloak-theme/**/*.test.ts'],
     css: false,
+    // Room for a few waits of `asyncUtilTimeout` (src/test/setup.ts) in one test; the default is 5000 ms.
+    testTimeout: 20_000,
   },
 });

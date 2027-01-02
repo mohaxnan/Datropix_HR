@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFailure, type CallOutcome, NETWORK_FAILURE } from '@/lib/apiResult';
+import { until } from '@/test/until';
 import { AttachmentQueue, POLL_SECONDS } from './attachmentQueue';
 import { MAX_FILE_BYTES, checkFile } from './fileRules';
 import type { FileRecord, FilesApi, NewFileInput } from './filesApi';
@@ -98,7 +99,7 @@ describe('attachment queue: checking again', () => {
     const setup = server();
     setup.register(declared()).status = status;
     const view = queueOn(setup);
-    await vi.waitFor(() => expect(view.item()).toBeDefined());
+    await until(() => expect(view.item()).toBeDefined());
     return { ...view, key: view.item()!.key };
   }
 
@@ -138,7 +139,7 @@ describe('attachment queue: checking again', () => {
     const { queue, records, key } = await withFile('SCAN_FAILED');
     records.length = 0;
     await queue.checkAgain(key);
-    await vi.waitFor(() => expect(queue.getSnapshot().items).toHaveLength(0));
+    await until(() => expect(queue.getSnapshot().items).toHaveLength(0));
   });
 });
 
@@ -146,7 +147,7 @@ describe('attachment queue: sending', () => {
   it('declares name, type, size and SHA-256, then sends the bytes', async () => {
     const { queue, api, item } = queueOn(server());
     await queue.add([pdf()]);
-    await vi.waitFor(() => expect(item()?.state).toBe('checking'));
+    await until(() => expect(item()?.state).toBe('checking'));
     expect(api.register).toHaveBeenCalledTimes(1);
     expect(api.register).toHaveBeenCalledWith({ ...declared(), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(api.upload).toHaveBeenCalledTimes(1);
@@ -159,13 +160,13 @@ describe('attachment queue: sending', () => {
     expect(api.list).not.toHaveBeenCalled();
     queue.stop();
     queue.start(OWNER);
-    await vi.waitFor(() => expect(item()?.state).toBe('checking'));
+    await until(() => expect(item()?.state).toBe('checking'));
   });
 
   it('another record: the files of the first one are not carried over', async () => {
     const { queue, item } = queueOn(server());
     await queue.add([pdf()]);
-    await vi.waitFor(() => expect(item()?.state).toBe('checking'));
+    await until(() => expect(item()?.state).toBe('checking'));
     queue.stop();
     queue.start(null);
     expect(queue.getSnapshot().items).toEqual([]);
@@ -176,20 +177,20 @@ describe('attachment queue: sending', () => {
     let finish: () => void = () => {};
     api.upload.mockImplementationOnce((id) => new Promise((resolve) => (finish = () => resolve(receive(id)))));
     await queue.add([pdf('a.pdf'), pdf('b.pdf')]);
-    await vi.waitFor(() => expect(item(0)?.state).toBe('uploading'));
+    await until(() => expect(item(0)?.state).toBe('uploading'));
     expect(item(1)?.state).toBe('waiting');
     expect(api.register).toHaveBeenCalledTimes(1);
     finish();
-    await vi.waitFor(() => expect(item(1)?.state).toBe('checking'));
+    await until(() => expect(item(1)?.state).toBe('checking'));
   });
 
   it('connection lost while sending: retry sends again without a second registration', async () => {
     const { queue, api, records, item } = queueOn(server());
     api.upload.mockResolvedValueOnce(no(NETWORK_FAILURE));
     await queue.add([pdf()]);
-    await vi.waitFor(() => expect(item()).toMatchObject({ state: 'not_uploaded', problem: 'NETWORK' }));
+    await until(() => expect(item()).toMatchObject({ state: 'not_uploaded', problem: 'NETWORK' }));
     queue.retry(item()?.key ?? '');
-    await vi.waitFor(() => expect(item()).toMatchObject({ state: 'checking', problem: null }));
+    await until(() => expect(item()).toMatchObject({ state: 'checking', problem: null }));
     expect(api.register).toHaveBeenCalledTimes(1);
     expect(records).toHaveLength(1);
   });
@@ -198,12 +199,12 @@ describe('attachment queue: sending', () => {
     const { queue, api, item } = queueOn(server());
     api.upload.mockResolvedValueOnce(no(failure('SERVICE_UNAVAILABLE')));
     await queue.add([pdf('a.pdf'), pdf('b.pdf')]);
-    await vi.waitFor(() => expect(item(1)?.state).toBe('checking'));
+    await until(() => expect(item(1)?.state).toBe('checking'));
     expect(item(0)).toMatchObject({ state: 'not_uploaded', problem: 'SERVICE_UNAVAILABLE' });
     // Attaching as a whole still works: only this file waits.
     expect(queue.getSnapshot().load).toBe('ready');
     queue.retry(item(0)?.key ?? '');
-    await vi.waitFor(() => expect(item(0)?.state).toBe('checking'));
+    await until(() => expect(item(0)?.state).toBe('checking'));
     expect(api.register).toHaveBeenCalledTimes(2);
   });
 
@@ -214,9 +215,9 @@ describe('attachment queue: sending', () => {
       return no(NETWORK_FAILURE);
     });
     await queue.add([pdf()]);
-    await vi.waitFor(() => expect(item()?.state).toBe('not_uploaded'));
+    await until(() => expect(item()?.state).toBe('not_uploaded'));
     queue.retry(item()?.key ?? '');
-    await vi.waitFor(() => expect(item()?.state).toBe('checking'));
+    await until(() => expect(item()?.state).toBe('checking'));
     expect(api.upload).toHaveBeenCalledTimes(1);
   });
 
@@ -227,9 +228,9 @@ describe('attachment queue: sending', () => {
       return no(NETWORK_FAILURE);
     });
     await queue.add([pdf()]);
-    await vi.waitFor(() => expect(item()?.state).toBe('not_uploaded'));
+    await until(() => expect(item()?.state).toBe('not_uploaded'));
     queue.retry(item()?.key ?? '');
-    await vi.waitFor(() => expect(item()?.state).toBe('checking'));
+    await until(() => expect(item()?.state).toBe('checking'));
     expect(api.register).toHaveBeenCalledTimes(1);
     expect(records).toHaveLength(1);
     expect(queue.getSnapshot().items).toHaveLength(1);
@@ -246,10 +247,10 @@ describe('attachment queue: sending', () => {
       return no(NETWORK_FAILURE);
     });
     await queue.add([pdf()]);
-    await vi.waitFor(() => expect(item()?.state).toBe('not_uploaded'));
+    await until(() => expect(item()?.state).toBe('not_uploaded'));
     queue.retry(item()?.key ?? '');
-    await vi.waitFor(() => expect(records).toHaveLength(2));
-    await vi.waitFor(() => expect(records[1]?.status).toBe('QUARANTINED'));
+    await until(() => expect(records).toHaveLength(2));
+    await until(() => expect(records[1]?.status).toBe('QUARANTINED'));
     expect(records[0]?.status).toBe('AWAITING_UPLOAD');
     expect(api.remove).not.toHaveBeenCalled();
   });
@@ -258,9 +259,9 @@ describe('attachment queue: sending', () => {
     const setup = server();
     setup.register(declared('receipt.pdf', 'f'.repeat(64)));
     const { queue, api, records } = queueOn(setup);
-    await vi.waitFor(() => expect(queue.getSnapshot().load).toBe('ready'));
+    await until(() => expect(queue.getSnapshot().load).toBe('ready'));
     await queue.add([pdf()]);
-    await vi.waitFor(() => expect(records[1]?.status).toBe('QUARANTINED'));
+    await until(() => expect(records[1]?.status).toBe('QUARANTINED'));
     expect(records[0]?.status).toBe('AWAITING_UPLOAD');
     expect(api.remove).not.toHaveBeenCalled();
   });
@@ -272,7 +273,7 @@ describe('attachment queue: sending', () => {
       return no(failure('NOT_FOUND'));
     });
     await queue.add([pdf()]);
-    await vi.waitFor(() => expect(item()?.state).toBe('checking'));
+    await until(() => expect(item()?.state).toBe('checking'));
     expect(api.register).toHaveBeenCalledTimes(2);
   });
 
@@ -280,9 +281,9 @@ describe('attachment queue: sending', () => {
     const setup = server();
     setup.register(declared());
     const { queue, api, item } = queueOn(setup);
-    await vi.waitFor(() => expect(item()?.state).toBe('incomplete'));
+    await until(() => expect(item()?.state).toBe('incomplete'));
     await queue.add([pdf()]);
-    await vi.waitFor(() => expect(item()?.state).toBe('checking'));
+    await until(() => expect(item()?.state).toBe('checking'));
     expect(api.register).not.toHaveBeenCalled();
     expect(queue.getSnapshot().items).toHaveLength(1);
   });
@@ -291,8 +292,8 @@ describe('attachment queue: sending', () => {
     const { queue, api, records, item } = queueOn(server());
     api.upload.mockResolvedValueOnce(no(failure('UNSUPPORTED_MEDIA_TYPE', 'CONTENT_TYPE_MISMATCH')));
     await queue.add([pdf()]);
-    await vi.waitFor(() => expect(item()).toMatchObject({ state: 'refused', problem: 'CONTENT_TYPE_MISMATCH' }));
-    await vi.waitFor(() => expect(records).toHaveLength(0));
+    await until(() => expect(item()).toMatchObject({ state: 'refused', problem: 'CONTENT_TYPE_MISMATCH' }));
+    await until(() => expect(records).toHaveLength(0));
   });
 
   it('cancel stops the transfer, removes the registration, and the next file goes', async () => {
@@ -306,10 +307,10 @@ describe('attachment queue: sending', () => {
         }),
     );
     await queue.add([pdf('a.pdf'), pdf('b.pdf')]);
-    await vi.waitFor(() => expect(item()?.state).toBe('uploading'));
+    await until(() => expect(item()?.state).toBe('uploading'));
     await queue.remove(item()?.key ?? '');
     expect(signal?.aborted).toBe(true);
-    await vi.waitFor(() => expect(item()).toMatchObject({ name: 'b.pdf', state: 'checking' }));
+    await until(() => expect(item()).toMatchObject({ name: 'b.pdf', state: 'checking' }));
     expect(records.map((r) => r.file_name)).toEqual(['b.pdf']);
   });
 
@@ -320,12 +321,12 @@ describe('attachment queue: sending', () => {
       (input) => new Promise((resolve) => (finish = () => resolve({ ok: true, data: register(input) }))),
     );
     await queue.add([pdf()]);
-    await vi.waitFor(() => expect(api.register).toHaveBeenCalled());
+    await until(() => expect(api.register).toHaveBeenCalled());
     await queue.remove(item()?.key ?? '');
     expect(queue.getSnapshot().items).toEqual([]);
     finish();
-    await vi.waitFor(() => expect(api.remove).toHaveBeenCalled());
-    await vi.waitFor(() => expect(records).toHaveLength(0));
+    await until(() => expect(api.remove).toHaveBeenCalled());
+    await until(() => expect(records).toHaveLength(0));
     expect(api.upload).not.toHaveBeenCalled();
   });
 
@@ -343,10 +344,10 @@ describe('attachment queue: sending', () => {
     const { queue, item } = queueOn(setup, null);
     await queue.add([pdf()]);
     queue.start(OWNER);
-    await vi.waitFor(() => expect(queue.getSnapshot().load).toBe('off'));
+    await until(() => expect(queue.getSnapshot().load).toBe('off'));
     expect(item()).toMatchObject({ state: 'not_uploaded', problem: 'SERVICE_UNAVAILABLE' });
     queue.retryAll();
-    await vi.waitFor(() => expect(item()?.state).toBe('checking'));
+    await until(() => expect(item()?.state).toBe('checking'));
   });
 });
 
@@ -360,7 +361,7 @@ describe('attachment queue: opening', () => {
     const setup = server();
     setup.register(declared()).status = 'CLEAN';
     const { queue, api, item } = queueOn(setup);
-    await vi.waitFor(() => expect(item()?.state).toBe('ready'));
+    await until(() => expect(item()?.state).toBe('ready'));
     api.open.mockResolvedValueOnce(no(refusal));
     await queue.open(item()?.key ?? '');
     expect(item()).toMatchObject({ ...shown, busy: null, opened: false });
@@ -377,7 +378,7 @@ describe('attachment queue: removing', () => {
   ])('%s keeps the file and says why', async (_name, refusal, problem) => {
     const { queue, api, item } = queueOn(server());
     await queue.add([pdf()]);
-    await vi.waitFor(() => expect(item()?.state).toBe('checking'));
+    await until(() => expect(item()?.state).toBe('checking'));
     api.remove.mockResolvedValueOnce(no(refusal));
     await queue.remove(item()?.key ?? '');
     expect(item()).toMatchObject({ state: 'checking', problem, busy: null });
