@@ -2338,3 +2338,7 @@
   NEXT: the CI run of `task/T-0290-second-server-batch`, then q1142-8 and q1128-3.
 - utoipa leaves a field with `#[serde(skip_deserializing)]` out of the schema although the answer sends it. Use `serde(default, deserialize_with = …)` and `schema(required = true)`. Clippy does not see it; the contract job does.
 - The check of sending and locking a run calculates it again and compares (`inputs.rs`). So whatever a new calculation would leave out is refused by itself, if `for_run` leaves it out also for a sent run; only add the plain reason. Look there before writing a check of your own (q1150-1). A flag that says "a settlement has it" tells an employee that he leaves: never show it to himself.
+- 2027-01-02 T-0299 violations, server (branch `task/T-0299-violations-server`, migration 0182). Lessons: (1) a request about somebody who must
+  not know of it needs `subject_told: false` in `approvals::kinds`: lists, details, notices and the overdue alert each named him. (2) One job belongs to
+  one approvals module: the record of a second kind is looked up in the same handler. (3) The files of a report stay under its id when it becomes a
+  violation: readers use `attachment_owner_id`, never the id of the violation. NEXT: the first CI run (nothing compiled locally), then the money review.

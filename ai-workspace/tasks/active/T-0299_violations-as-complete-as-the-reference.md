@@ -32,6 +32,17 @@ approval, and the company can change the penalties per rule without going above 
 - [ ] Tenant isolation of the new tables and the permission matrix of the new endpoints.
 
 ## Evidence
+- Commits: range 1 up to `8d7d13266`, range 2 `e37ff12d0`, range 3 `e04507882`.
+- Migration 0182 signed by claude-security (sha256 `6228900132b3…`, see `backend/migrations/AREA.md`), tried on PostgreSQL there.
+- Compile, clippy and tests: NOT done yet; the disk was below the stop line, CI compiles. The criteria stay unticked until it is green.
+- Tests written: `crates/discipline/tests/employee_side_db.rs` (exemption before and after payroll, log, files, report approved / about oneself /
+  too late, rules), `bins/api/tests/permission_matrix.rs`, `tests/isolation/src/registry.rs`.
+- Release note: every role that reads the violations of OTHERS may now also report them (`discipline.violation.report`), a read-only
+  role the company made itself too.
+- Open: a rule can be switched off but not deleted; the values of severity are our assumption.
+- Later, not blocking: q0182-1, tie `employee_id` of an exemption and of a report to its violation with a composite FK.
+- The PR needs a money review of its own: exemptions and refunds change pay.
 
 ## Log
 - 2027-01-02 claude-backend: design and contract.
+- 2027-01-02 claude-backend: all three ranges written and pushed, 0182 signed; waits for the first CI run.
