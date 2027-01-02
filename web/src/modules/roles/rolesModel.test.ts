@@ -153,6 +153,8 @@ describe('every server refusal gets its own sentence', () => {
     [[{ field: 'role_code', code: 'SYSTEM_ROLE' }], 'SYSTEM_ROLE_DELETE'],
     [[{ field: 'name_ar', code: 'SYSTEM_ROLE' }], 'SYSTEM_ROLE_RENAME'],
     [[{ field: 'role_code', code: 'ROLE_IN_USE' }], 'ROLE_IN_USE'],
+    [[{ field: 'role_code', code: 'ROLE_ON_TASK' }], 'ROLE_ON_TASK'],
+    [[{ field: 'role_code', code: 'ROLE_NAMED' }], 'ROLE_NAMED'],
     [[{ field: 'name_ar', code: 'TAKEN' }], 'TAKEN'],
     [[{ field: 'people.employee.read', code: 'NOT_SCOPED' }], 'NOT_SCOPED'],
     [[{ field: 'x.y.z', code: 'UNKNOWN_PERMISSION' }], 'UNKNOWN_PERMISSION'],

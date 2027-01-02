@@ -81,10 +81,11 @@ Out (do NOT do here):
 - Left out: paths of a pay group, an order or conditions between the tasks of a path, copying the tasks with a copied request type.
 
 ## Evidence: company tasks, web part (2027-01-02, claude-web)
-- Branch `task/T-0209-company-tasks-web`, built on the contract of the server branch at 5184fbedb (not compiled at that time).
+- Branch `task/T-0209-company-tasks-web`, joined with the server branch at c1fa4f87c.
 - Page `/tasks/company` (settings, "Requests and tasks"): tasks by module, add, change, switch off, delete, the doer changed in the row, where each
   task is used, a notice for tasks whose doer has left or that have nobody, with who stands in.
 - Approval paths of a request type: a column and a drawer with the tasks of each path, in order. A waiting request lists the tasks that will open.
 - Mock data only: nothing was tried against a real server. Not built: notices as an action of a path.
-- Checks: tsc, eslint, stylelint, build with its size limits, i18n tests, tests of tasks, approvals, settings, app, payroll, lib and mocks; pictures in
+- Checks: tsc, eslint, stylelint, build with its size limits, i18n tests, tests of tasks, roles, approvals, settings, app and payroll settings; pictures in
   Arabic and English at 1440 and 390.
+- Roles page: deleting a role that a company task or something else names has a sentence of its own (ROLE_ON_TASK, ROLE_NAMED).
