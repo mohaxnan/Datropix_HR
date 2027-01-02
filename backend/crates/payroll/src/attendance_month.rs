@@ -179,10 +179,14 @@ pub struct AttendanceRates {
     /// S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stretches: Vec<WageStretch>,
-    /// With `stretches`: days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took
+    /// Where `fixed_pay` is sent: days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took
     /// the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub days_beside: i64,
+    /// Halalas: what the fixed components of the month paid, the most its days without pay took together (q1094-1). So days that are given
+    /// back later give back what they took. Sent when the run had that limit: with `stretches`, or with a day basis or a part month that somebody chose; a payslip from before this field has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_pay: Option<i64>,
     /// The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overtime_by_hand: bool,
@@ -203,6 +207,9 @@ pub(crate) struct RaisedRates {
     /// As in [`AttendanceRates`]: a raise that splits the month lays these days on the lower pay, which its payslip did not.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub days_beside: i64,
+    /// As in [`AttendanceRates`]: what the fixed components of the month pay now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_pay: Option<i64>,
     /// The differences of this month that salaries had settled before the raise. The correction pays what they are worth more
     /// now, so a run that prices them again keeps the pay from before it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -219,6 +226,7 @@ impl RaisedRates {
             bases: month.bases.clone(),
             stretches: month.wage_stretches(),
             days_beside: month.unpaid_beside_the_sheet(),
+            fixed_pay: month.kept_fixed_pay(),
             settled: Vec::new(),
         }
     }
@@ -239,6 +247,7 @@ impl AttendanceRates {
             bases: raise.bases.clone(),
             stretches: raise.stretches.clone(),
             days_beside: raise.days_beside,
+            fixed_pay: raise.fixed_pay,
             ..self
         }
     }
@@ -906,6 +915,7 @@ impl RunMonth {
                 switches: found.switches.as_ref().unwrap_or(&self.switches).0.clone(),
                 stretches: month.wage_stretches(),
                 days_beside: month.unpaid_beside_the_sheet(),
+                fixed_pay: month.kept_fixed_pay(),
                 overtime_by_hand: entered.sheet_by_hand,
             }),
             differences: if month.is_some() { due } else { Vec::new() },

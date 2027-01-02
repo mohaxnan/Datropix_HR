@@ -36,7 +36,7 @@ pub(crate) fn base_of(monthly: i64) -> ItemBase {
 }
 
 /// 7 411.37 basic, 1 853.19 housing, 333.33 other, 417.00 transport: nothing divides evenly.
-fn person(days: i64, before: i64, employed: i64) -> EmployeeMonth {
+pub(crate) fn person(days: i64, before: i64, employed: i64) -> EmployeeMonth {
     EmployeeMonth {
         days_in_period: days,
         employed_days: employed,

@@ -11156,7 +11156,7 @@ export interface components {
             };
             /**
              * Format: int64
-             * @description With `stretches`, days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
+             * @description Where `fixed_pay` is sent, days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
              */
             days_beside?: number;
             /**
@@ -11167,6 +11167,11 @@ export interface components {
              *     average. Not sent otherwise.
              */
             days_wage?: number | null;
+            /**
+             * Format: int64
+             * @description Halalas: what the fixed components of the month paid, the most its days without pay took together. So days that are given back later give back what they took. Sent when the run had that limit: with `stretches`, or with a day basis or a part month that somebody chose. A payslip from before this field has none.
+             */
+            fixed_pay?: number;
             /**
              * Format: int64
              * @description Halalas.

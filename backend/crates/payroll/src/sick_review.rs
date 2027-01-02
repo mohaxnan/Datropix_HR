@@ -150,7 +150,7 @@ fn right_amount(
     (amount < paid.amount).then_some(amount)
 }
 
-/// [`right_amount`] in a month whose pay changed inside it (q1085-5). Such a month lays its days without pay on the days of the lower pay
+/// [`right_amount`] in a month whose unpaid days have a limit together (q1085-5). One whose pay changed inside it lays its days without pay on the days of the lower pay
 /// first, so the day that goes is the last one laid, at the wage of its own days, and not at the average of them all.
 fn right_in_a_changed_month(
     paid: Taken,
@@ -262,7 +262,7 @@ pub async fn list(
                 Some(raised) => rates.at(raised),
                 None => rates,
             })
-            .filter(|rates| !rates.stretches.is_empty());
+            .filter(|rates| !rates.stretches.is_empty() || rates.fixed_pay.is_some());
         let base = rates.and_then(|mut rates| rates.bases.remove(SICK_LEAVE_REDUCED));
         let employment = facts.employment;
         let first = employment.as_ref().map_or(from, |e| e.first_day.as_naive());
