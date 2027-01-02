@@ -66,6 +66,43 @@ describe('a line that a formula worked out', () => {
   });
 });
 
+describe('overtime by a whole formula of the company (T-0280 S3n)', () => {
+  async function overtime(rate: string) {
+    const people = createPeopleDb({ count: 8 });
+    const db = createPayrollDb({ people });
+    db.payItems.wholeFormula = true;
+    const run = db.runs.find(({ month }) => month === monthOf(todayCivilDate()))!;
+    const client = createMockApiClient([...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+    await payrollApi.calculate(client, run.id);
+    const person = db.payslips.get(run.id)![0]!.employee_id;
+    const formula: FormulaPart[] = [{ type: 'FUNCTION', name: 'IF' }, { type: 'OPEN' }, { type: 'VARIABLE', key: 'HOURS' }, { type: 'OPERATOR', name: 'MORE' }, { type: 'NUMBER', value: '1' }, { type: 'COMMA' }, { type: 'NUMBER', value: rate }, { type: 'COMMA' }, { type: 'NUMBER', value: '0' }, { type: 'CLOSE' }, { type: 'OPERATOR', name: 'TIMES' }, { type: 'VARIABLE', key: 'HOURS' }];
+    expect((await payrollApi.setAttendanceItem(client, 'OVERTIME', null, { expected_version: 0, formula })).error).toBeUndefined();
+    const entered = await client.POST('/v1/payroll/runs/{run_id}/entries', { params: { path: { run_id: run.id } }, body: { employee_id: person, kind: 'OVERTIME', overtime_minutes: 120 } });
+    expect(entered.error).toBeUndefined();
+    await payrollApi.calculate(client, run.id);
+    const line = db.payslips.get(run.id)!.find(({ employee_id }) => employee_id === person)!.lines.find(({ code }) => code === 'OVERTIME')!;
+    renderScreen(<PayslipPage runId={run.id} employeeId={person} />, { client, permissions: ALL });
+    const block = (await screen.findByText(/^(حُسب بالمعادلة|المعادلة)$/)).closest<HTMLElement>('[data-line-formula]')!;
+    return { line, block };
+  }
+
+  it('the payslip has the formula and its values, and not the steps of the usual hour', async () => {
+    const { line, block } = await overtime('900');
+    expect(line).toMatchObject({ amount: 180_000, overtime: { whole_formula: true, hour_amount: 90_000 } });
+    expect(plain(block.textContent)).toContain('إذا(عدد الساعات > 1، 900، 0) × عدد الساعات');
+    expect(within(block).getByRole('definition')).toHaveTextContent('2');
+    expect(screen.queryByText('كيف حُسب العمل الإضافي')).toBeNull();
+    expect(block.querySelector('[data-limited]')).toBeNull();
+  });
+
+  it('a result below the law is raised, and the line says so', async () => {
+    const { line, block } = await overtime('1');
+    expect(line.formula?.raised_to).toBe(line.amount);
+    expect(line.amount).toBeGreaterThan(200);
+    expect(block.querySelector('[data-limited]')).toHaveTextContent(/^أعطت المعادلة أقل من الحد الأدنى النظامي عن هذه الساعات، فصُرف هذا الحد/);
+  });
+});
+
 describe('a base that gives nothing for somebody who has no such day this month', () => {
   const withBases = async (stops: boolean, locked = false) => {
     const { run, slip, client } = await setup(DOUBLE);
