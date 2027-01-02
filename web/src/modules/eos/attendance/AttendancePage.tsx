@@ -11,10 +11,11 @@ import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { FormDialog, Notice, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
+import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { textareaClasses } from '@/modules/time/scheduleUi';
 import { useSheetTranslation } from '@/modules/time/sheet/useSheetTranslation';
 import { isoWeekday } from '@/modules/time/timeModel';
-import { Clock, DayStatusBadge, Minutes, NoDeductionNote, useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
+import { Clock, DayStatusBadge, Minutes, NoDeductionNote, useDuration, useEmployeeDirectory, useMonthLabel, useMyEmployee } from '@/modules/time/timeUi';
 import { useTimeTranslation } from '@/modules/time/useTimeTranslation';
 import { eosApi } from '../eosApi';
 import { tdClasses, thClasses } from '../eosUi';
@@ -22,7 +23,8 @@ import { PersonSelect } from '../exit/ExitFields';
 import { Fact, FactCard } from '../exit/exitUi';
 import { EOS_PATHS } from '../paths';
 import { useEosTranslation } from '../useEosTranslation';
-import { type Act, type LeaverDay, REASON_MAX, REASON_MIN, type SettlementAttendance, type SheetRequest, isDone, personRefusal, refusalOf } from './attendanceModel';
+import { type Act, type LeaverDay, REASON_MAX, REASON_MIN, type SettlementAttendance, type SheetRequest, type SheetTotals, isDone, overtimeOf, personRefusal, refusalOf, takenElsewhere } from './attendanceModel';
+import { LeftOut } from './LeftOut';
 import { SheetBadge } from './SheetBadge';
 
 /**
@@ -43,7 +45,8 @@ function Review({ id, sheet, onChange, onReload }: { id: string; sheet: Settleme
   const { t } = useEosTranslation();
   const dates = useDateFormatters();
   const pick = usePick();
-  const mayRead = usePermissions().can(PERMISSION.eosRead);
+  const { can } = usePermissions();
+  const mayRead = can(PERMISSION.eosRead);
   const me = useMyEmployee();
   const mine = me.state.status === 'ready' ? me.state.data.employee_id : null;
   const [said, setSaid] = useState<Said | null>(null);
@@ -62,11 +65,17 @@ function Review({ id, sheet, onChange, onReload }: { id: string; sheet: Settleme
   };
   return (
     <>
-      {mayRead ? (
-        <Link href={EOS_PATHS.settlement(id)} className="mb-4 inline-block text-sm text-primary underline-offset-4 hover:underline">
-          {t('attendance.back')}
+      <div className="mb-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+        {mayRead ? (
+          <Link href={EOS_PATHS.settlement(id)} className="inline-block text-primary underline-offset-4 hover:underline">
+            {t('attendance.back')}
+          </Link>
+        ) : null}
+        {/* Whoever reaches this sheet, also one named by the pay group or handed to, may ask for the list: the server answers. */}
+        <Link href={EOS_PATHS.sheets} className="inline-block text-primary underline-offset-4 hover:underline">
+          {t('attendance.sheets.all')}
         </Link>
-      ) : null}
+      </div>
       <PageHeader
         title={t('attendance.pageTitle', { name })}
         subtitle={<SheetBadge sheet={sheet} />}
@@ -74,13 +83,11 @@ function Review({ id, sheet, onChange, onReload }: { id: string; sheet: Settleme
           <>
             {sheet.may_decide && pending ? (
               <>
-                {sheet.days_over ? (
-                  <Button type="button" className="max-md:h-11" onClick={() => open('confirm')}>
-                    <CalendarCheckIcon aria-hidden="true" />
-                    {t('attendance.confirm.open')}
-                  </Button>
-                ) : null}
-                <Button type="button" variant="outline" className="max-md:h-11" onClick={() => open('dismiss')}>
+                <Button type="button" className="max-md:h-11" disabled={!sheet.days_over} onClick={() => open('confirm')}>
+                  <CalendarCheckIcon aria-hidden="true" />
+                  {t('attendance.confirm.open')}
+                </Button>
+                <Button type="button" variant="outline" className="max-md:h-11" disabled={!sheet.days_over} onClick={() => open('dismiss')}>
                   <CalendarXIcon aria-hidden="true" />
                   {t('attendance.dismiss.open')}
                 </Button>
@@ -104,18 +111,32 @@ function Review({ id, sheet, onChange, onReload }: { id: string; sheet: Settleme
       {said ? <Notice text={said.text} tone={said.tone} /> : null}
       <div className="flex flex-col gap-4">
         {sheet.changed ? <InlineMessage tone="warning">{`${t('attendance.warning.ATTENDANCE_SHEET_CHANGED')}${sheet.may_ask ? ` ${t('attendance.askAgain')}` : ''}`}</InlineMessage> : null}
+        {sheet.may_ask && takenElsewhere(sheet) ? <InlineMessage tone="info">{t('attendance.ask.allInSheet')}</InlineMessage> : null}
         {pending && !sheet.days_over ? <InlineMessage tone="info">{t('attendance.notOver', { date: lastDay })}</InlineMessage> : null}
-        {pending && !sheet.may_decide && mine && sheet.requests[0]?.asked_by?.id === mine ? <InlineMessage tone="info">{t('attendance.youAsked')}</InlineMessage> : null}
+        {pending && !sheet.may_decide && mine && sheet.requests[0]?.asked_by?.id === mine ? <InlineMessage tone="info">{t(sheet.requests[0].by_system ? 'attendance.youCaused' : 'attendance.youAsked')}</InlineMessage> : null}
         {sheet.no_reviewer ? <InlineMessage tone="warning">{t(sheet.may_hand_over ? 'attendance.noReviewer' : 'attendance.noReviewerAsk')}</InlineMessage> : null}
         <FactCard title={t('attendance.about')} note={<p className="text-sm text-muted-foreground">{t('attendance.noPay')}</p>}>
           <Fact label={t('attendance.employee')}>
             {name} {sheet.employee ? <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">{sheet.employee.employee_code}</bdi> : null}
           </Fact>
+          <Fact label={t('attendance.sheets.fact.kind')}>{t(`attendance.sheets.kind.${sheet.kind}`)}</Fact>
+          <Fact label={t('attendance.sheets.fact.payGroup')}>{sheet.pay_group ? pick(sheet.pay_group.name_ar, sheet.pay_group.name_en ?? '') : null}</Fact>
+          <Fact label={t('attendance.sheets.fact.from')}>{dates.civil(sheet.from)}</Fact>
           <Fact label={t('attendance.lastDay')}>{lastDay}</Fact>
           <Fact label={t('attendance.condition')}>{t(sheet.required ? 'attendance.required' : 'attendance.notRequired')}</Fact>
           {pending && sheet.waits_for.length > 0 ? <Fact label={t('attendance.waitsFor')}>{sheet.waits_for.map((one) => pick(one.full_name_ar, one.full_name_en)).join(t('attendance.and'))}</Fact> : null}
         </FactCard>
-        {sheet.days.length > 0 ? <Days days={sheet.days} /> : <EmptyState icon={CalendarCheckIcon} title={t('attendance.noDays')} description={t(sheet.days_over ? 'attendance.noDaysText' : 'attendance.noDaysYet')} />}
+        {sheet.left_out ? (
+          <section aria-labelledby="attendance-left-out" className="flex flex-col gap-2 rounded-card border border-border bg-card p-4">
+            <h2 id="attendance-left-out" className="text-base font-semibold">
+              {t('attendance.leftOut.title')}
+            </h2>
+            <LeftOut leftOut={sheet.left_out} />
+          </section>
+        ) : null}
+        {sheet.waiting_requests.length > 0 ? <WaitingRequests sheet={sheet} /> : null}
+        {sheet.days.length > 0 ? <Days days={sheet.days} totals={sheet.totals} /> : <EmptyState icon={CalendarCheckIcon} title={t('attendance.noDays')} description={t(sheet.days_over ? 'attendance.noDaysText' : 'attendance.noDaysYet')} />}
+        {sheet.differences.length > 0 ? <Differences sheet={sheet} /> : null}
         {sheet.requests.length > 0 ? <Requests requests={sheet.requests} /> : null}
       </div>
       {dialog ? <ActDialog key={dialog} kind={dialog} id={id} sheet={sheet} name={name} mine={mine} onClose={close} onDoubt={onReload} /> : null}
@@ -123,13 +144,70 @@ function Review({ id, sheet, onChange, onReload }: { id: string; sheet: Settleme
   );
 }
 
-const COLUMNS = ['day', 'status', 'in', 'out', 'late', 'early', 'short', 'excused', 'overtime', 'notes'] as const;
+const MINUTES = ['planned', 'worked', 'late', 'early', 'short', 'excused', 'overtimeApproved', 'overtimeWaiting'] as const;
+const COLUMNS = ['day', 'status', 'in', 'out', ...MINUTES, 'notes'] as const;
+/** In the order of `MINUTES`; of one day or of all of them. */
+const minutesOf = (of: LeaverDay | SheetTotals) => [of.planned_minutes, of.worked_minutes, of.late_minutes, of.early_leave_minutes, of.short_minutes, of.excused_minutes, of.overtime_approved_minutes, of.overtime_waiting_minutes];
 
-function Days({ days }: { days: readonly LeaverDay[] }) {
+/** His requests that wait and touch these days: decided first, they change the days. */
+function WaitingRequests({ sheet }: { sheet: SettlementAttendance }) {
+  const { t } = useEosTranslation();
+  const dates = useDateFormatters();
+  return (
+    <InlineMessage tone="warning">
+      <p>{t('attendance.waiting.text')}</p>
+      <ul className="list-disc ps-5">
+        {sheet.waiting_requests.map((one) => {
+          const words = `${t(`attendance.waiting.kind.${one.kind}`)}: ${one.from === one.to ? dates.civil(one.from) : t('openAttendance.days', { from: dates.civil(one.from), to: dates.civil(one.to) })}`;
+          return (
+            <li key={one.id}>
+              {one.approval_request_id ? (
+                <Link href={APPROVALS_PATHS.request(one.approval_request_id)} className="font-medium underline underline-offset-4">
+                  {words}
+                </Link>
+              ) : (
+                words
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </InlineMessage>
+  );
+}
+
+/** Changed days of closed months: they are no days of this sheet, and deciding it leaves them as they are. */
+function Differences({ sheet }: { sheet: SettlementAttendance }) {
+  const { t } = useEosTranslation();
+  const { t: words } = useSheetTranslation();
+  const dates = useDateFormatters();
+  const month = useMonthLabel();
+  return (
+    <section aria-labelledby="attendance-differences" className="flex flex-col gap-2 rounded-card border border-border bg-card p-4 text-sm">
+      <h2 id="attendance-differences" className="text-base font-semibold">
+        {t('attendance.differences.title', { number: sheet.differences.length })}
+      </h2>
+      <p className="text-muted-foreground">{t('attendance.differences.text')}</p>
+      <ul className="flex flex-col divide-y divide-border">
+        {sheet.differences.map((one) => (
+          <li key={one.difference_id} className="flex flex-wrap gap-x-3 py-2">
+            <span className="font-medium">{dates.civil(one.work_date)}</span>
+            <span className="text-muted-foreground">{t('differences.sheetOf', { month: month(one.month) })}</span>
+            <span>{words(`diff.cause.${one.cause}`, { defaultValue: words('diff.cause.other') })}</span>
+            <span>{t(`differences.state.${one.state}`)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Days({ days, totals }: { days: readonly LeaverDay[]; totals: SheetTotals }) {
   const { t } = useEosTranslation();
   const { t: sheet } = useSheetTranslation();
   const { t: time } = useTimeTranslation();
   const dates = useDateFormatters();
+  const duration = useDuration();
   const caption = t('attendance.days', { number: days.length });
   return (
     <section aria-labelledby="attendance-days" className="flex flex-col gap-2">
@@ -165,8 +243,8 @@ function Days({ days }: { days: readonly LeaverDay[] }) {
                 <td className={tdClasses}>
                   <Clock instant={day.check_out} />
                 </td>
-                {([day.late_minutes, day.early_leave_minutes, day.short_minutes, day.excused_minutes, day.overtime_minutes] as const).map((value, index) => (
-                  <td key={COLUMNS[index + 4]} className={cn(tdClasses, 'whitespace-nowrap')}>
+                {minutesOf(day).map((value, index) => (
+                  <td key={MINUTES[index]} className={cn(tdClasses, 'whitespace-nowrap')}>
                     <Minutes value={value} />
                   </td>
                 ))}
@@ -186,11 +264,32 @@ function Days({ days }: { days: readonly LeaverDay[] }) {
               </tr>
             ))}
           </tbody>
+          {days.length > 1 ? (
+            <tfoot className="border-t border-border font-medium">
+              <tr>
+                <th scope="row" className={thClasses}>
+                  {t('attendance.total')}
+                </th>
+                <td className={tdClasses} colSpan={3}>
+                  {totals.absent_days > 0 ? t('attendance.leftOut.absent', { number: totals.absent_days }) : null}
+                </td>
+                {minutesOf(totals).map((value, index) => (
+                  <td key={MINUTES[index]} className={cn(tdClasses, 'whitespace-nowrap')}>
+                    {value > 0 ? duration(value) : <span className="text-muted-foreground">—</span>}
+                  </td>
+                ))}
+                <td className={tdClasses} />
+              </tr>
+            </tfoot>
+          ) : null}
         </table>
       </TableRegion>
     </section>
   );
 }
+
+/** Dismissed before dismissing meant to go on without the days (T-0326): it was a rejection. */
+const rejected = (one: SheetRequest) => one.state === 'DISMISSED' && one.day_count === null;
 
 /** Every request and what became of it, the newest first. */
 function Requests({ requests }: { requests: readonly SheetRequest[] }) {
@@ -208,14 +307,15 @@ function Requests({ requests }: { requests: readonly SheetRequest[] }) {
           <li key={one.id} className="border-s-2 border-border ps-3">
             {one.decided_at && (one.state === 'CONFIRMED' || one.state === 'DISMISSED') ? (
               <p>
-                <span className="font-medium">{t(`attendance.did.${one.state}`)}</span> {who(one.decided_by)} · {dates.instant(one.decided_at)}
+                <span className="font-medium">{t(`attendance.did.${rejected(one) ? 'REJECTED' : one.state}`)}</span> {who(one.decided_by)} · {dates.instant(one.decided_at)}
               </p>
             ) : null}
             {one.reason ? <p className="wrap-anywhere whitespace-pre-line">{t('attendance.because', { reason: one.reason })}</p> : null}
-            {one.day_count !== null && one.last_day ? <p>{t('attendance.confirmedDays', { number: one.day_count, date: dates.civil(one.last_day) })}</p> : null}
+            {one.day_count !== null && one.last_day ? <p>{t(one.state === 'DISMISSED' ? 'attendance.leftOutDays' : 'attendance.confirmedDays', { number: one.day_count, date: dates.civil(one.last_day) })}</p> : null}
+            {rejected(one) ? <p>{t('attendance.leftNothingOut')}</p> : null}
             {one.handed_to ? <p>{t('attendance.handedTo', { name: who(one.handed_to) })}</p> : null}
             <p className="text-muted-foreground">
-              {t('attendance.did.ASKED')} {who(one.asked_by)} · {dates.instant(one.asked_at)}
+              {one.by_system ? `${t('attendance.bySystem')}${one.asked_by ? ` ${t('attendance.becauseOf', { name: who(one.asked_by) })}` : ''}` : `${t('attendance.did.ASKED')} ${who(one.asked_by)}`} · {dates.instant(one.asked_at)}
             </p>
           </li>
         ))}
@@ -232,7 +332,12 @@ function ActDialog({ kind, id, sheet, name, mine, onClose, onDoubt }: { kind: Ac
   const { t } = useEosTranslation();
   const client = useApiClient();
   const directory = useEmployeeDirectory({ activeOnly: true });
+  const duration = useDuration();
+  const overtime = overtimeOf(sheet.totals);
   const [text, setText] = useState('');
+  /** He saw that the overtime of these days is not paid by the settlement. */
+  const [leaves, setLeaves] = useState(false);
+  const [unticked, setUnticked] = useState(false);
   const [person, setPerson] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -243,7 +348,7 @@ function ActDialog({ kind, id, sheet, name, mine, onClose, onDoubt }: { kind: Ac
     if (kind === 'dismiss') {
       const reason = text.trim();
       const size = [...reason].length;
-      return size === 0 ? 'form.required' : size < REASON_MIN || size > REASON_MAX ? 'attendance.dismiss.length' : { kind, reason };
+      return size === 0 ? 'form.required' : size < REASON_MIN || size > REASON_MAX ? 'attendance.dismiss.length' : { kind, reason, leaveOvertime: overtime > 0 && leaves };
     }
     if (kind === 'handOver') return person ? { kind, to: person } : 'form.required';
     return { kind };
@@ -253,8 +358,10 @@ function ActDialog({ kind, id, sheet, name, mine, onClose, onDoubt }: { kind: Ac
     const act = check();
     setFailure(null);
     setDoubt(null);
+    const open = kind === 'dismiss' && overtime > 0 && !leaves;
     setError(typeof act === 'string' ? act : null);
-    if (typeof act === 'string') return true;
+    setUnticked(open);
+    if (typeof act === 'string' || open) return true;
     setSaving(true);
     const outcome = await callApi(() => eosApi.reviewAttendance(client, id, act, sheet.days_key));
     if (outcome.ok) {
@@ -289,9 +396,39 @@ function ActDialog({ kind, id, sheet, name, mine, onClose, onDoubt }: { kind: Ac
   const lengths = { min: REASON_MIN, max: REASON_MAX };
   const fields: Partial<Record<Act['kind'], ReactNode>> = {
     dismiss: (
-      <Field label={t('attendance.dismiss.reason')} hint={t('attendance.dismiss.hint', lengths)} required error={error ? t(error, lengths) : undefined}>
-        {(control) => <textarea {...control} name="reason" rows={3} className={textareaClasses} value={text} onChange={(event) => setText(event.target.value)} />}
-      </Field>
+      <>
+        <Field label={t('attendance.dismiss.reason')} hint={t('attendance.dismiss.hint', lengths)} required error={error ? t(error, lengths) : undefined}>
+          {(control) => <textarea {...control} name="reason" rows={3} className={textareaClasses} value={text} onChange={(event) => setText(event.target.value)} />}
+        </Field>
+        {overtime > 0 ? (
+          <div className="flex flex-col gap-2">
+            <InlineMessage tone="warning">
+              <p>{t('attendance.dismiss.overtime', { approved: duration(sheet.totals.overtime_approved_minutes), waiting: duration(sheet.totals.overtime_waiting_minutes) })}</p>
+              <p>{`${t(`attendance.dismiss.overtimeBy.${sheet.attendance_source}`)} ${t('attendance.overtimeUnpaid.after')}`}</p>
+            </InlineMessage>
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="leave_overtime_unpaid"
+                className="size-4 accent-primary"
+                checked={leaves}
+                aria-invalid={unticked}
+                aria-describedby={unticked ? 'attendance-tick' : undefined}
+                onChange={(event) => {
+                  setLeaves(event.target.checked);
+                  setUnticked(false);
+                }}
+              />
+              {t('attendance.dismiss.tick')}
+            </label>
+            {unticked ? (
+              <p id="attendance-tick" role="alert" className="text-sm text-danger-fg">
+                {t('attendance.dismiss.tickNeeded')}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </>
     ),
     handOver: (
       <Field label={t('attendance.handOver.to')} hint={t('attendance.handOver.hint')} required error={error ? t(error) : undefined}>
@@ -302,11 +439,11 @@ function ActDialog({ kind, id, sheet, name, mine, onClose, onDoubt }: { kind: Ac
   return (
     <FormDialog
       title={t(`attendance.${kind}.title`, { name })}
-      description={t(`attendance.${kind}.text`)}
+      description={[t(`attendance.${kind}.text`), ...(kind === 'confirm' ? [t(`attendance.confirm.by.${sheet.attendance_source}`)] : kind === 'ask' && takenElsewhere(sheet) ? [t('attendance.ask.allInSheet')] : [])].join(' ')}
       saving={saving}
       failure={failure}
       denied={t('attendance.denied')}
-      hasErrors={error !== null}
+      hasErrors={error !== null || unticked}
       onClose={() => {
         onClose(null);
         if (doubt === 'unknown') onDoubt();

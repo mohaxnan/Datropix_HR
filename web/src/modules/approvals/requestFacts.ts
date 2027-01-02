@@ -212,6 +212,8 @@ export const FACT_LABELS = [
   'salary_to_take',
   'salary_months_left_out',
   'salary_months_skipped',
+  'sheet_days_left_out',
+  'sheet_overtime_unpaid_minutes',
   'absence_date',
   'absence_hours',
   'absence_minutes',
@@ -418,6 +420,9 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     // And months of his salary that the settlement does not pay.
     { key: 'salary_months_left_out', label: 'salary_months_left_out', read: count, line: true, lineLabel: true },
     { key: 'salary_months_skipped', label: 'salary_months_skipped', read: count, line: true, lineLabel: true },
+    // What the settlement is without because its attendance sheet was dismissed (T-0326).
+    { key: 'sheet_days_left_out', label: 'sheet_days_left_out', read: count, line: true, lineLabel: true },
+    { key: 'sheet_overtime_unpaid_minutes', label: 'sheet_overtime_unpaid_minutes', read: minutesIn, line: true, lineLabel: true },
     { key: 'award_below_calculated', label: 'award_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'leave_below_calculated', label: 'leave_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'termination_type', label: 'termination_type', read: names('terminationType'), line: true },

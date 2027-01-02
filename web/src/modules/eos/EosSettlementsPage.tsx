@@ -89,6 +89,9 @@ export function EosSettlementsPage() {
         subtitle={t('list.subtitle')}
         actions={
           <>
+            <Button asChild variant="outline" className="max-md:h-11">
+              <Link href={EOS_PATHS.sheets}>{t('attendance.sheets.wayIn')}</Link>
+            </Button>
             {can(PERMISSION.eosExitRead) ? (
               <Button asChild variant="outline" className="max-md:h-11">
                 <Link href={EOS_PATHS.exits}>{t('exit.list.wayIn')}</Link>

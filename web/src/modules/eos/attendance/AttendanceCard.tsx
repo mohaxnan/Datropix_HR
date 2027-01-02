@@ -1,10 +1,15 @@
 import { useState } from 'react';
 import { Link } from '@/app/router';
 import { InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { useDuration } from '@/modules/time/timeUi';
+import { eosApi } from '../eosApi';
 import type { Settlement } from '../eosTypes';
 import { EOS_PATHS } from '../paths';
 import { useEosTranslation } from '../useEosTranslation';
-import { SHEET_WARNINGS } from './attendanceModel';
+import { SHEET_MISSING, SHEET_WARNINGS, overtimeWays } from './attendanceModel';
+import { LeftOut } from './LeftOut';
 import { SheetBadge } from './SheetBadge';
 
 /** On the settlement: where the review of the last days stands, what is missing, and the way to the days. */
@@ -18,9 +23,12 @@ export function AttendanceCard({
 }) {
   const { t } = useEosTranslation();
   const sheet = s.attendance_sheet;
-  const missing = SHEET_WARNINGS.filter((code) => s.warnings.includes(code));
+  const duration = useDuration();
+  const said = SHEET_WARNINGS.filter((code) => s.warnings.includes(code));
+  const missing = said.filter((code) => SHEET_MISSING.includes(code));
+  const unpaid = sheet?.overtime_unpaid_minutes ?? 0;
   // Nobody asked and nothing is missing: there are no days to review.
-  const none = !sheet || (sheet.state === 'NOT_ASKED' && missing.length === 0);
+  const none = !sheet || (sheet.state === 'NOT_ASKED' && said.length === 0 && unpaid === 0);
   const [stood, setStood] = useState(!none);
   if (rest === 'known' && stood === none) setStood(!none);
   const unknown = rest !== 'known' && stood;
@@ -48,6 +56,25 @@ export function AttendanceCard({
           ))}
         </InlineMessage>
       ) : null}
+      {sheet?.left_out ? <LeftOut leftOut={sheet.left_out} /> : null}
+      {unpaid > 0 ? (
+        <InlineMessage tone="warning">
+          <p>{t('attendance.overtimeUnpaid.text', { time: duration(unpaid) })}</p>
+          {s.status === 'DRAFT' ? <DraftWays settlement={s} /> : <Ways of={overtimeWays(s, null)} />}
+        </InlineMessage>
+      ) : null}
     </section>
   );
+}
+
+/** In a draft something can still be done, and what it is depends on where his pay group takes attendance from: only the sheet says that. */
+function DraftWays({ settlement: s }: { settlement: Settlement }) {
+  const client = useApiClient();
+  const { state } = useApiLoad(() => eosApi.attendance(client, s.id), [client, s.id, s.calculated_at]);
+  return <Ways of={overtimeWays(s, state.status === 'ready' ? state.data : null)} />;
+}
+
+function Ways({ of: ways }: { of: ReturnType<typeof overtimeWays> }) {
+  const { t } = useEosTranslation();
+  return ways.map((key) => <p key={key}>{t(`attendance.overtimeUnpaid.${key}`)}</p>);
 }

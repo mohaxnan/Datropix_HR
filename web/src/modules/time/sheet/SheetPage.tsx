@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { currentMembership, useOptionalSession } from '@/modules/auth/session';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { EOS_PATHS } from '@/modules/eos/paths';
 import { PAYROLL_PATHS } from '@/modules/payroll/paths';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { TIME_PATHS, readSheetQuery } from '../paths';
@@ -124,7 +125,17 @@ export function SheetPage() {
 
   return (
     <>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        actions={
+          permissions.can(PERMISSION.timeSheetConfirm) || permissions.can(PERMISSION.eosRead) ? (
+            <Button asChild variant="outline" className="max-md:h-11">
+              <Link href={EOS_PATHS.sheets}>{t('settlementSheets')}</Link>
+            </Button>
+          ) : undefined
+        }
+      />
       <div className="flex flex-wrap items-start gap-x-6">
         <MonthNav month={month} today={today} last={lastSheetMonth(list, month, today)} onChange={(next) => go({ month: next })} />
         {list.length > 1 ? (

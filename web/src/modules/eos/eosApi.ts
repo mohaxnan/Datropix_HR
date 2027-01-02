@@ -2,6 +2,7 @@ import type { SettlementDifferenceInput } from './differences/differencesModel';
 import type { SalaryMonthInput } from './salary/salaryModel';
 import type { ApiClient } from '@datropix/api-client';
 import type { Act } from './attendance/attendanceModel';
+import type { SheetsQuery } from './attendance/sheetsModel';
 import type { ListQuery } from './list/settlementFilters';
 import type { GroupLeavePayInput, SettlementFormulaInput, SettlementFormulaPreviewInput, SettlementSettingsInput } from './settings/settingsModel';
 import type { EarlierMonthAnswerInput, EntryKind, RecalculateInput, SettlementAmountInput, SettlementCustodyInput, SettlementEntryInput, SettlementEntryUpdate, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementRemarkInput, SettlementRemarkUpdate, SettlementRequestInput } from './eosTypes';
@@ -43,6 +44,8 @@ export const eosApi = {
    * inbox). 409 `custody: CUSTODY_OUTSTANDING` while an item is neither charged nor waived.
    */
   submit: (client: ApiClient, id: string) => client.POST('/v1/eos/settlements/{settlement_id}/submit', { params: one(id) }),
+  /** The attendance sheets of settlements, the one asked for last first. */
+  sheets: (client: ApiClient, query: SheetsQuery) => client.GET('/v1/eos/settlement-sheets', { params: { query: compact({ limit: EOS_PAGE_SIZE, ...query }) } }),
   /** The last days to review before it is sent. Also for who decides them and may not read the settlement. */
   attendance: (client: ApiClient, id: string) => client.GET('/v1/eos/settlements/{settlement_id}/attendance-sheet', { params: one(id) }),
   /** One step of that review; `daysKey` names the days that were shown. Every step answers how it stands now. */
@@ -54,7 +57,7 @@ export const eosApi = {
       case 'confirm':
         return client.POST('/v1/eos/settlements/{settlement_id}/attendance-sheet/confirm', { params, body: { days_key: daysKey } });
       case 'dismiss':
-        return client.POST('/v1/eos/settlements/{settlement_id}/attendance-sheet/dismiss', { params, body: { reason: act.reason } });
+        return client.POST('/v1/eos/settlements/{settlement_id}/attendance-sheet/dismiss', { params, body: { days_key: daysKey, reason: act.reason, leave_overtime_unpaid: act.leaveOvertime } });
       case 'handOver':
         return client.POST('/v1/eos/settlements/{settlement_id}/attendance-sheet/hand-over', { params, body: { employee_id: act.to } });
     }

@@ -267,7 +267,7 @@ function searched(db: EosDb, query: URLSearchParams): Settlement[] | Response {
 function asAnswered(db: EosDb, settlement: Settlement, sent = false, leaves = sent): Settlement {
   const codes = [...sheetWarnings(db, settlement), ...(leaves ? [] : ['LEAVE_WAITING']), ...(sent ? [] : [...monthsOf(db, settlement).codes, 'BUSINESS_TRIPS_UNPAID', 'FLIGHT_TICKETS_UNPAID'])];
   const read = asRead(db, settlement);
-  return { ...read, ...(leaves ? {} : { open_leaves: [] }), ...(sent ? {} : { owed_months: [], answered_months: [], unpaid_trips: null, unpaid_tickets: null }), attendance_sheet: { state: read.attendance_sheet!.state, changed: false }, warnings: read.warnings.filter((code) => !codes.includes(code)) };
+  return { ...read, ...(leaves ? {} : { open_leaves: [] }), ...(sent ? {} : { owed_months: [], answered_months: [], unpaid_trips: null, unpaid_tickets: null }), attendance_sheet: { ...read.attendance_sheet!, changed: false }, warnings: read.warnings.filter((code) => !codes.includes(code)) };
 }
 
 /** One settlement as it is read: with WAGE_CHANGED while it is not confirmed. The list does not say it. */

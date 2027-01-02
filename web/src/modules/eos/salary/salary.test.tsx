@@ -8,6 +8,7 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { salaryMonth } from '@/mocks/settlementSalaryMock';
+import { giveMockSheet } from '@/mocks/settlementSheetMock';
 import { renderScreen } from '@/test/fakeApi';
 import { EosRoutePage } from '../EosRoutePage';
 import { type SalaryMonth, checkDecision, decisionsFor, standOf } from './salaryModel';
@@ -252,5 +253,24 @@ describe('the last salary in the settlement (T-0290 S-F1)', () => {
     expect(decisionsFor(salaryMonth('2026-03'))).toEqual(['PAY', 'LEAVE_OUT']);
     expect(standOf(salaryMonth('2026-02', { state: 'SKIPPED', decision: 'PAY', problem: 'RUN_CLOSED', counts: false }))).toBe('STUCK');
     expect(checkDecision(salaryMonth('2026-03'), 'PAY', 'left from before').body).toEqual({ decision: 'PAY', reason: null, seen_amount: 385_000 });
+  });
+
+  it('overtime the settlement does not count: the paper never says "all my dues", and names it (T-0326)', async () => {
+    const w = world([salaryMonth('2026-03', { attendance: 'LEFT_OUT', overtime_unpaid_minutes: 90 })]);
+    const at = '2026-04-02T08:00:00Z';
+    const left_out = { by: null, at, reason: 'Agreed', days: 2, absent_days: 0, late_minutes: 0, early_leave_minutes: 0, short_minutes: 0, overtime_approved_minutes: 60, overtime_waiting_minutes: 30 };
+    const request = { id: 'd7000000-0000-4000-8000-0000000000c1', state: 'DISMISSED', asked_at: at, asked_by: null, by_system: true, decided_at: at, decided_by: null, handed_to: null, reason: 'Agreed', day_count: 2, last_day: '2026-03-20', left_out } as const;
+    giveMockSheet(w.db, w.settlement, { requests: [request] });
+    const first = w.show();
+    expect(await screen.findByText(/received the dues listed in this settlement\. It does not cover overtime recorded for me that this settlement does not count: 1 hour 30 minutes\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/all my dues/)).toBeNull();
+    expect((await card()).getByText(/^This settlement goes on without the attendance of these days/)).toBeInTheDocument();
+    expect((await card()).getByText('Overtime of this month that this settlement does not count: 1 hour 30 minutes.')).toBeInTheDocument();
+    first.unmount();
+    // Beside an addition it says only that it is listed, not that it pays this overtime.
+    const entry = { id: 'd7000000-0000-4000-8000-0000000000c2', kind: 'ADDITION', code: 'BONUS', name_ar: 'مكافأة', name_en: 'Bonus', amount: 50_000, note: null, created_at: at, created_by: null, file_count: 0, unusable_file_count: 0, version: 1 } as const;
+    w.settlement.entries = [entry];
+    w.show();
+    expect(await screen.findByText(/this settlement does not count: 1 hour 30 minutes\. Additions are listed separately in this settlement\.$/)).toBeInTheDocument();
   });
 });

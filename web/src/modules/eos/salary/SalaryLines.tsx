@@ -2,7 +2,7 @@ import { useDateFormatters } from '@/lib/date';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { useLineLabel } from '@/modules/payroll/payrollUi';
-import { useMonthLabel } from '@/modules/time/timeUi';
+import { useDuration, useMonthLabel } from '@/modules/time/timeUi';
 import { entriesOf, isOutside } from '../adjust/adjustModel';
 import type { Settlement } from '../eosTypes';
 import { Money } from '../eosUi';
@@ -48,23 +48,30 @@ function PaperMonth({ one }: { one: SalaryMonth }) {
 
 /**
  * What he signs: that he received everything only when the whole salary is here. Else he confirms what the settlement lists, and what is not in
- * its amount is named: months, all of the salary (calculated before it was part of this, or a pay group without any run), what is paid by hand.
+ * its amount is named: months, all of the salary (calculated before it was part of this, or a pay group without any run), what is paid by hand,
+ * overtime that is in no amount.
  */
 export function Receipt({ settlement: s, name }: { settlement: Settlement; name: string }) {
   const { t } = useEosTranslation();
   const month = useMonthLabel();
   const pick = usePick();
+  const duration = useDuration();
   const list = (all: string[]) => all.join(t('months.and'));
   const missing = notHere(s).map((one) => t(`doc.ackMonth.${inSentRun(one) ? 'run' : standOf(one) === 'LEFT_OUT' ? 'leftOut' : 'not'}`, { month: month(one.month) }));
   const byHand = salaryOf(s).filter((one) => one.counts && one.outside_amount > 0).map((one) => t('doc.ackHandMonth', { month: month(one.month), amount: formatSar(one.outside_amount) }));
   // An addition that is paid by hand outside the settlement is listed in it, and not in what he received with it.
   const outside = entriesOf(s).filter(isOutside).map((entry) => t('doc.ackOutsideOne', { name: pick(entry.name_ar, entry.name_en ?? ''), amount: formatSar(entry.amount) }));
   const none = salaryOf(s).every(({ counts }) => !counts) && missing.length === 0;
+  // Overtime recorded for him that no amount here pays (T-0326): he does not confirm that he received it.
+  const unpaid = s.attendance_sheet?.overtime_unpaid_minutes ?? 0;
   const but = [
     ...(missing.length > 0 ? [t('doc.ackMonths', { months: list(missing) })] : []),
     ...(none ? [t('doc.ackNoSalary')] : []),
     ...(byHand.length > 0 ? [t('doc.ackByHand', { months: list(byHand) })] : []),
     ...(outside.length > 0 ? [t('doc.ackOutside', { items: list(outside) })] : []),
+    ...(unpaid > 0 ? [t('doc.ackOvertime', { time: duration(unpaid) })] : []),
+    // One of them may have been typed for it: what it pays is not known here.
+    ...(unpaid > 0 && entriesOf(s).some((entry) => entry.kind === 'ADDITION') ? [t('doc.ackAdditions')] : []),
   ];
   return <p className="leading-relaxed">{but.length === 0 ? t('doc.ack', { name }) : [t('doc.ackListed', { name }), ...but].join(' ')}</p>;
 }
