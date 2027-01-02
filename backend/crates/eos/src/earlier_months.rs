@@ -488,6 +488,7 @@ mod tests {
     #[test]
     fn an_addition_is_compared_with_all_the_months_it_pays() {
         let answered = |entry: u128, paid: i64, known: Option<i64>| AnsweredEarlierMonth {
+            id: Uuid::from_u128(9),
             month: "2026-01".to_owned(),
             answer: EarlierMonthAnswer::InSettlement,
             entry_id: Some(Uuid::from_u128(entry)),
