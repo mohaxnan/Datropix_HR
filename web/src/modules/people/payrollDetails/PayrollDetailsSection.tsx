@@ -1,4 +1,5 @@
-import { LandmarkIcon, PencilIcon } from 'lucide-react';
+import { todayCivilDate } from '@datropix/date-utils';
+import { LandmarkIcon, PencilIcon, ShieldCheckIcon } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, LoadingState } from '@/components/states';
@@ -13,23 +14,33 @@ import { FormDialog } from '../FormDialog';
 import { PEOPLE_PATHS } from '../paths';
 import { DetailList, Ltr, masked } from '../peopleUi';
 import { usePeopleTranslation } from '../usePeopleTranslation';
+import { ReasonField } from '../reviews/ReasonField';
 import {
   DESTINATION_FIELDS,
+  type DetailsPart,
   type DetailsErrors,
   type ValueField,
   type DetailsValues,
   type PayrollDetails,
   type PayrollDetailsInput,
-  type PriorPeriods,
+  GOSI_CASES,
+  REGISTERED,
   type RevealField,
   SALARY_DESTINATIONS,
   type SalaryDestination,
   accountGap,
+  asksCase,
+  changesShares,
   detailsServerErrors,
   detailsValues,
   droppedNumber,
   gosiParts,
+  isAssumed,
   lastFour,
+  needsReason,
+  overFresh,
+  priorOf,
+  registeredOf,
   toDetailsInput,
   validateDetails,
 } from './payrollDetailsModel';
@@ -40,72 +51,91 @@ const save = (client: ReturnType<typeof useApiClient>, employeeId: string, body:
   client.PUT('/v1/people/employees/{employee_id}/payroll-details', { params: { path: { employee_id: employeeId } }, body });
 
 /**
- * Where the salary of one employee goes (bank account in the Kingdom, payroll card, account abroad or cash) and his GOSI
- * facts (T-0244 S8), in his file's Pay tab. The server sends the card and foreign account numbers masked (#818) and
- * they are shown to the last 4; they stay in this section's state only and are never logged or stored in the browser.
+ * Where the salary of one employee goes (bank account in the Kingdom, payroll card, account abroad or cash) and, in a part of
+ * its own, his facts at the social insurance (T-0244 S8, T-0291), in his file's Pay tab. The server sends the numbers masked
+ * (#818) and they are shown to the last 4; they stay in this section's state only and are never logged or stored in the browser.
  */
-export function PayrollDetailsSection({ employeeId }: { employeeId: string }) {
+export function PayrollDetailsSection({ employeeId, saudi }: { employeeId: string; saudi: boolean }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const { can } = usePermissions();
   const details = useApiLoad(() => load(client, employeeId), [client, employeeId]);
-  const [editing, setEditing] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [editing, setEditing] = useState<DetailsPart | null>(null);
+  const [notice, setNotice] = useState<{ part: DetailsPart; text: string } | null>(null);
   // A new read drops every number shown whole (the view remounts).
   const [revision, setRevision] = useState(0);
   const mayWrite = can(PERMISSION.employeeWrite);
   const mayReveal = can(PERMISSION.payrollDetailsReveal);
-
-  let body: ReactNode;
-  if (details.state.status === 'loading') body = <LoadingState lines={3} label={t('payrollDetails.loading')} />;
-  else if (details.state.status === 'failed') {
-    body = <ApiFailureState failure={details.state.failure} onRetry={details.reload} headingLevel={3} />;
-  } else {
-    body = <DetailsView key={revision} details={details.state.data} employeeId={employeeId} mayWrite={mayWrite} mayReveal={mayReveal} />;
-  }
+  const ready = details.state.status === 'ready' ? details.state.data : null;
+  const head = {
+    onEdit:
+      mayWrite && ready
+        ? (part: DetailsPart) => {
+            setNotice(null);
+            setEditing(part);
+          }
+        : null,
+    notice,
+  };
 
   return (
-    <section aria-labelledby="payroll-details-title" className="flex flex-col gap-4 rounded-card border border-border p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 id="payroll-details-title" className="flex items-center gap-2 text-base font-semibold">
-            <LandmarkIcon className="size-4" aria-hidden="true" />
-            {t('payrollDetails.title')}
-          </h2>
-          <p className="text-sm text-muted-foreground">{t('payrollDetails.about')}</p>
-        </div>
-        {mayWrite && details.state.status === 'ready' ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setNotice(null);
-              setEditing(true);
-            }}
-          >
-            <PencilIcon aria-hidden="true" />
-            {t('payrollDetails.edit')}
-          </Button>
-        ) : null}
-      </div>
-      <div role="status" aria-live="polite">
-        {notice ? <InlineMessage tone="success">{notice}</InlineMessage> : null}
-      </div>
-      {body}
-      {editing && details.state.status === 'ready' ? (
+    <>
+      <Part part="destination" {...head}>
+        {details.state.status === 'loading' ? <LoadingState lines={3} label={t('payrollDetails.loading')} /> : null}
+        {details.state.status === 'failed' ? <ApiFailureState failure={details.state.failure} onRetry={details.reload} headingLevel={3} /> : null}
+        {ready ? <DestinationView key={revision} details={ready} employeeId={employeeId} mayWrite={mayWrite} mayReveal={mayReveal} /> : null}
+      </Part>
+      {/* One read for both: while it runs or fails, the first part says so. */}
+      {ready ? (
+        <Part part="insurance" {...head}>
+          <InsuranceView key={revision} details={ready} employeeId={employeeId} saudi={saudi} mayReveal={mayReveal} />
+        </Part>
+      ) : null}
+      {editing && ready ? (
         <DetailsDialog
+          part={editing}
           employeeId={employeeId}
-          details={details.state.data}
-          onClose={() => setEditing(false)}
-          onSaved={(saved) => {
+          saudi={saudi}
+          details={ready}
+          onClose={() => setEditing(null)}
+          onSaved={(saved, recalculates) => {
             details.setData(saved);
             setRevision((value) => value + 1);
-            setEditing(false);
-            setNotice(t('payrollDetails.saved'));
+            setEditing(null);
+            setNotice({ part: editing, text: t(editing === 'destination' ? 'payrollDetails.saved' : recalculates ? 'payrollDetails.insurance.savedShares' : 'payrollDetails.insurance.saved') });
           }}
         />
       ) : null}
+    </>
+  );
+}
+
+function Part({ part, onEdit, notice, children }: { part: DetailsPart; onEdit: ((part: DetailsPart) => void) | null; notice: { part: DetailsPart; text: string } | null; children: ReactNode }) {
+  const { t } = usePeopleTranslation();
+  const own = part === 'destination' ? 'payrollDetails' : 'payrollDetails.insurance';
+  const id = `payroll-details-${part}`;
+  const Icon = part === 'destination' ? LandmarkIcon : ShieldCheckIcon;
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-4 rounded-card border border-border p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 id={id} className="flex items-center gap-2 text-base font-semibold">
+            <Icon className="size-4" aria-hidden="true" />
+            {t(`${own}.title`)}
+          </h2>
+          <p className="text-sm text-muted-foreground">{t(`${own}.about`)}</p>
+        </div>
+        {onEdit ? (
+          <Button type="button" variant="outline" size="sm" onClick={() => onEdit(part)}>
+            <PencilIcon aria-hidden="true" />
+            {t(`${own}.edit`)}
+          </Button>
+        ) : null}
+      </div>
+      <div role="status" aria-live="polite" className="empty:hidden">
+        {notice?.part === part ? <InlineMessage tone="success">{notice.text}</InlineMessage> : null}
+      </div>
+      {children}
     </section>
   );
 }
@@ -156,7 +186,7 @@ function RevealNumber({ employeeId, field, value, mayReveal }: { employeeId: str
   );
 }
 
-function DetailsView({
+function DestinationView({
   details,
   employeeId,
   mayWrite,
@@ -168,20 +198,8 @@ function DetailsView({
   mayReveal: boolean;
 }) {
   const { t } = usePeopleTranslation();
-  const dates = useDateFormatters();
-  const money = useMoney();
   const destination = details.salary_destination;
   const gap = accountGap(details);
-  const amount = (value: number | null) => (value === null ? null : money(value));
-  const gosiRows: Array<{ label: string; value: ReactNode }> =
-    details.gosi_registered_basic !== null
-      ? [
-          { label: t('payrollDetails.field.gosi_registered_basic'), value: amount(details.gosi_registered_basic) },
-          { label: t('payrollDetails.field.gosi_registered_housing'), value: amount(details.gosi_registered_housing) },
-          { label: t('payrollDetails.field.gosi_registered_commission'), value: amount(details.gosi_registered_commission) },
-          { label: t('payrollDetails.field.gosi_registered_wage'), value: amount(details.gosi_registered_wage) },
-        ]
-      : [{ label: t('payrollDetails.field.gosi_registered_wage'), value: amount(details.gosi_registered_wage) }];
   const account: Array<{ label: string; value: ReactNode }> =
     destination === 'BANK_ACCOUNT_KSA'
       ? [
@@ -228,12 +246,6 @@ function DetailsView({
         items={[
           { label: t('payrollDetails.field.salary_destination'), value: t(`payrollDetails.destination.${destination}`) },
           ...account,
-          { label: t('payrollDetails.field.gosi_prior_periods'), value: t(`payrollDetails.prior.${priorChoice(details.gosi_prior_periods)}`) },
-          ...gosiRows,
-          {
-            label: t('payrollDetails.field.gosi_registered_wage_on'),
-            value: details.gosi_registered_wage_on ? dates.civil(details.gosi_registered_wage_on) : null,
-          },
         ]}
       />
       {gap ? (
@@ -250,18 +262,63 @@ function DetailsView({
   );
 }
 
-const priorChoice = (value: boolean | null): PriorPeriods => (value === null ? 'DERIVE' : value ? 'YES' : 'NO');
+/** What HR recorded about him at the social insurance, and on what the shares rest when something is missing (T-0291). */
+function InsuranceView({ details, employeeId, saudi, mayReveal }: { details: PayrollDetails; employeeId: string; saudi: boolean; mayReveal: boolean }) {
+  const { t } = usePeopleTranslation();
+  const dates = useDateFormatters();
+  const money = useMoney();
+  const wage = (field: 'gosi_registered_basic' | 'gosi_registered_housing' | 'gosi_registered_commission' | 'gosi_registered_wage') => {
+    const value = details[field];
+    return { label: t(`payrollDetails.field.${field}`), value: value === null ? null : money(value) };
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      <DetailList
+        items={[
+          { label: t('payrollDetails.field.gosi_registered'), value: t(`payrollDetails.registered.${registeredOf(details.gosi_registered)}`) },
+          { label: t('payrollDetails.field.gosi_number'), value: details.gosi_number_masked ? <RevealNumber employeeId={employeeId} field="GOSI_NUMBER" value={details.gosi_number_masked} mayReveal={mayReveal} /> : null },
+          { label: t('payrollDetails.field.gosi_registered_on'), value: details.gosi_registered_on ? dates.civil(details.gosi_registered_on) : null },
+          ...(saudi || details.gosi_case ? [{ label: t('payrollDetails.field.gosi_case'), value: t(`payrollDetails.case.${details.gosi_case ?? 'UNKNOWN'}`) }] : []),
+          // Which law he is under is a question about a Saudi only.
+          ...(saudi ? [{ label: t('payrollDetails.field.gosi_prior_periods'), value: t(`payrollDetails.prior.${priorOf(details.gosi_prior_periods)}`) }] : []),
+          ...(details.gosi_change_reason ? [{ label: t('payrollDetails.field.gosi_last_reason'), value: details.gosi_change_reason }] : []),
+          ...(details.gosi_registered_basic !== null ? [wage('gosi_registered_basic'), wage('gosi_registered_housing'), wage('gosi_registered_commission')] : []),
+          wage('gosi_registered_wage'),
+          { label: t('payrollDetails.field.gosi_registered_wage_on'), value: details.gosi_registered_wage_on ? dates.civil(details.gosi_registered_wage_on) : null },
+        ]}
+      />
+      {details.gosi_registered === false ? (
+        <InlineMessage tone="info">{t('payrollDetails.insurance.noShare')}</InlineMessage>
+      ) : isAssumed(details, saudi) ? (
+        <InlineMessage tone="info">{t(details.gosi_registered == null ? 'payrollDetails.insurance.assumed' : 'payrollDetails.insurance.assumedLaw')}</InlineMessage>
+      ) : null}
+    </div>
+  );
+}
+
+interface TextOptions {
+  hint?: string;
+  type?: string;
+  ltr?: boolean;
+  inputMode?: 'decimal' | 'numeric';
+  max?: string;
+}
 
 function DetailsDialog({
+  part,
   employeeId,
+  saudi,
   details,
   onClose,
   onSaved,
 }: {
+  part: DetailsPart;
   employeeId: string;
+  saudi: boolean;
   details: PayrollDetails;
   onClose: () => void;
-  onSaved: (saved: PayrollDetails) => void;
+  /** `recalculates`: a fact the insurance shares follow was changed. */
+  onSaved: (saved: PayrollDetails, recalculates: boolean) => void;
 }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
@@ -269,6 +326,8 @@ function DetailsDialog({
   const [errors, setErrors] = useState<DetailsErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  /** Why nothing was saved, where the failure alone does not say it. */
+  const [refused, setRefused] = useState<'unread' | 'changed' | 'busy' | null>(null);
   const destination = values.salary_destination;
   const shown = DESTINATION_FIELDS[destination];
   const money = useMoney();
@@ -290,17 +349,35 @@ function DetailsDialog({
 
   async function submit(): Promise<boolean> {
     setFailure(null);
-    const found = validateDetails(values);
+    setRefused(null);
+    const found = validateDetails(values, details);
     setErrors(found);
     if (Object.keys(found).length > 0) return true;
     setSaving(true);
-    const outcome = await callApi(() => save(client, employeeId, toDetailsInput(values)));
-    setSaving(false);
-    if (outcome.ok) {
-      onSaved(outcome.data);
+    const now = await callApi(() => load(client, employeeId));
+    if (!now.ok) {
+      setSaving(false);
+      setRefused('unread');
       return false;
     }
-    const fieldErrors = detailsServerErrors(outcome.failure.details);
+    // His registration was changed by somebody else meanwhile: what was typed here was typed for another case.
+    if (part === 'insurance' && registeredOf(now.data.gosi_registered) !== registeredOf(details.gosi_registered)) {
+      setSaving(false);
+      setRefused('changed');
+      return false;
+    }
+    const next = overFresh(values, details, now.data);
+    const outcome = await callApi(() => save(client, employeeId, toDetailsInput(next, now.data)));
+    setSaving(false);
+    if (outcome.ok) {
+      onSaved(outcome.data, changesShares(next, now.data));
+      return false;
+    }
+    if (outcome.failure.details.some(({ field, code }) => field === 'month' && code === 'PAYROLL_BUSY')) {
+      setRefused('busy');
+      return false;
+    }
+    const fieldErrors = detailsServerErrors(outcome.failure.details, part);
     setErrors(fieldErrors);
     setFailure(outcome.failure);
     return Object.keys(fieldErrors).length > 0;
@@ -310,7 +387,7 @@ function DetailsDialog({
 
   const text = (
     field: ValueField,
-    { hint, type = 'text', ltr = true, inputMode }: { hint?: string; type?: string; ltr?: boolean; inputMode?: 'decimal' | 'numeric' } = {},
+    { hint, type = 'text', ltr = true, inputMode, max }: TextOptions = {},
   ) => (
     <Field key={field} label={t(`payrollDetails.field.${field}`)} hint={hint} error={errors[field] ? t(errors[field]!) : undefined}>
       {(control) => (
@@ -322,6 +399,7 @@ function DetailsDialog({
           autoComplete="off"
           spellCheck={false}
           inputMode={inputMode}
+          max={max}
           value={values[field] as string}
           onChange={(event) => set(field, event.target.value)}
         />
@@ -331,106 +409,179 @@ function DetailsDialog({
 
   return (
     <FormDialog
-      title={t('payrollDetails.editTitle')}
-      description={t('payrollDetails.editAbout')}
+      title={t(part === 'destination' ? 'payrollDetails.editTitle' : 'payrollDetails.insurance.title')}
+      description={t(part === 'destination' ? 'payrollDetails.editAbout' : 'payrollDetails.insurance.editAbout')}
       saving={saving}
       failure={failure}
       hasErrors={Object.values(errors).some(Boolean)}
       onClose={onClose}
       onSubmit={submit}
     >
-      <Field
-        label={t('payrollDetails.field.salary_destination')}
-        hint={t(`payrollDetails.destinationHint.${destination}`)}
-        error={errors.salary_destination ? t(errors.salary_destination) : undefined}
-        required
-      >
-        {(control) => (
-          <Select {...control} name="salary_destination" value={destination} onChange={(event) => set('salary_destination', event.target.value as SalaryDestination)}>
-            {SALARY_DESTINATIONS.map((one) => (
-              <option key={one} value={one}>
-                {t(`payrollDetails.destination.${one}`)}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      {dropped ? (
-        <div data-drop={dropped}>
-          <InlineMessage tone="warning">
-            {t(dropped === 'payroll_card_number' ? 'payrollDetails.dropCard' : 'payrollDetails.dropForeign')}
-          </InlineMessage>
-        </div>
+      {refused ? (
+        <InlineMessage tone="danger" role="alert">
+          {t(`payrollDetails.refused.${refused}`)}
+        </InlineMessage>
       ) : null}
-      {destination === 'BANK_ACCOUNT_KSA' ? (
-        <p className="text-sm text-muted-foreground">
-          {t(details.has_iban ? 'payrollDetails.ibanKept' : 'payrollDetails.ibanMissing')} {t('payrollDetails.ibanWhere')}
-        </p>
-      ) : null}
-      {shown.includes('payroll_card_number') ? text('payroll_card_number', { hint: withKeep(t('payrollDetails.hint.card')), inputMode: 'numeric' }) : null}
-      {shown.includes('foreign_account') ? text('foreign_account', { hint: withKeep(t('payrollDetails.hint.foreignAccount')) }) : null}
-      {onFile && sealedHere ? (
-        <label className="flex min-h-(--control-height) items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            name="clear_number"
-            className="size-4 accent-primary"
-            checked={clearing}
-            disabled={Boolean(values[sealedHere].trim())}
-            onChange={(event) => {
-              const checked = event.target.checked;
-              setValues((prev) => ({ ...prev, clear_number: checked }));
-            }}
-          />
-          {t(sealedHere === 'payroll_card_number' ? 'payrollDetails.clearCard' : 'payrollDetails.clearForeign', { last4: onFile })}
-        </label>
-      ) : null}
-      {clearing ? <p className="text-sm text-muted-foreground">{t('payrollDetails.clearNumberEffect')}</p> : null}
-      {shown.includes('foreign_bank_bic') ? text('foreign_bank_bic', { hint: t('payrollDetails.hint.bic') }) : null}
-      {shown.includes('foreign_bank_name') ? text('foreign_bank_name', { hint: t('payrollDetails.hint.bankName'), ltr: false }) : null}
-      <fieldset className="flex flex-col gap-4">
-        <legend className="mb-1 text-sm font-medium">{t('payrollDetails.gosi')}</legend>
-        <Field label={t('payrollDetails.field.gosi_prior_periods')} hint={t('payrollDetails.hint.prior')}>
-          {(control) => (
-            <Select
-              {...control}
-              name="gosi_prior_periods"
-              value={values.gosi_prior_periods}
-              onChange={(event) => set('gosi_prior_periods', event.target.value)}
-            >
-              {(['DERIVE', 'YES', 'NO'] as const).map((one) => (
-                <option key={one} value={one}>
-                  {t(`payrollDetails.prior.${one}`)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-        <fieldset className="flex flex-col gap-4" aria-describedby={wageHint}>
-          <legend className="mb-1 text-sm font-medium">{t('payrollDetails.gosiWage')}</legend>
-          <p id={wageHint} className="text-sm text-muted-foreground">
-            {t('payrollDetails.hint.wage')}
-          </p>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            {text('gosi_registered_basic', { inputMode: 'decimal' })}
-            {text('gosi_registered_housing', { inputMode: 'decimal' })}
-            {text('gosi_registered_commission', { hint: t('payrollDetails.hint.commission'), inputMode: 'decimal' })}
-          </div>
-          <p className="text-sm" aria-live="polite" data-gosi-total>
-            {parts.total !== null ? t('payrollDetails.total', { total: money(parts.total) }) : null}
-          </p>
-        </fieldset>
-        {values.legacy_total !== null && !anyPart ? (
-          legacyDropped ? (
-            <div data-legacy-drop>
-              <InlineMessage tone="warning">{t('payrollDetails.legacyDrop', { total: money(values.legacy_total) })}</InlineMessage>
+      {part === 'destination' ? (
+        <>
+          <Field
+            label={t('payrollDetails.field.salary_destination')}
+            hint={t(`payrollDetails.destinationHint.${destination}`)}
+            error={errors.salary_destination ? t(errors.salary_destination) : undefined}
+            required
+          >
+            {(control) => (
+              <Select {...control} name="salary_destination" value={destination} onChange={(event) => set('salary_destination', event.target.value as SalaryDestination)}>
+                {SALARY_DESTINATIONS.map((one) => (
+                  <option key={one} value={one}>
+                    {t(`payrollDetails.destination.${one}`)}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          {dropped ? (
+            <div data-drop={dropped}>
+              <InlineMessage tone="warning">
+                {t(dropped === 'payroll_card_number' ? 'payrollDetails.dropCard' : 'payrollDetails.dropForeign')}
+              </InlineMessage>
             </div>
-          ) : (
-            <InlineMessage tone="info">{t('payrollDetails.legacyTotal', { total: money(values.legacy_total) })}</InlineMessage>
-          )
-        ) : null}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{text('gosi_registered_wage_on', { type: 'date' })}</div>
-      </fieldset>
+          ) : null}
+          {destination === 'BANK_ACCOUNT_KSA' ? (
+            <p className="text-sm text-muted-foreground">
+              {t(details.has_iban ? 'payrollDetails.ibanKept' : 'payrollDetails.ibanMissing')} {t('payrollDetails.ibanWhere')}
+            </p>
+          ) : null}
+          {shown.includes('payroll_card_number') ? text('payroll_card_number', { hint: withKeep(t('payrollDetails.hint.card')), inputMode: 'numeric' }) : null}
+          {shown.includes('foreign_account') ? text('foreign_account', { hint: withKeep(t('payrollDetails.hint.foreignAccount')) }) : null}
+          {onFile && sealedHere ? (
+            <label className="flex min-h-(--control-height) items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="clear_number"
+                className="size-4 accent-primary"
+                checked={clearing}
+                disabled={Boolean(values[sealedHere].trim())}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setValues((prev) => ({ ...prev, clear_number: checked }));
+                }}
+              />
+              {t(sealedHere === 'payroll_card_number' ? 'payrollDetails.clearCard' : 'payrollDetails.clearForeign', { last4: onFile })}
+            </label>
+          ) : null}
+          {clearing ? <p className="text-sm text-muted-foreground">{t('payrollDetails.clearNumberEffect')}</p> : null}
+          {shown.includes('foreign_bank_bic') ? text('foreign_bank_bic', { hint: t('payrollDetails.hint.bic') }) : null}
+          {shown.includes('foreign_bank_name') ? text('foreign_bank_name', { hint: t('payrollDetails.hint.bankName'), ltr: false }) : null}
+        </>
+      ) : (
+        <>
+          <InsuranceFacts values={values} details={details} saudi={saudi} errors={errors} text={text} set={set} onClear={(clear) => setValues((prev) => ({ ...prev, clear_gosi_number: clear }))} />
+          <fieldset className="flex flex-col gap-4" aria-describedby={wageHint}>
+            <legend className="mb-1 text-sm font-medium">{t('payrollDetails.gosiWage')}</legend>
+            <p id={wageHint} className="text-sm text-muted-foreground">
+              {t('payrollDetails.hint.wage')}
+            </p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              {text('gosi_registered_basic', { inputMode: 'decimal' })}
+              {text('gosi_registered_housing', { inputMode: 'decimal' })}
+              {text('gosi_registered_commission', { hint: t('payrollDetails.hint.commission'), inputMode: 'decimal' })}
+            </div>
+            <p className="text-sm" aria-live="polite" data-gosi-total>
+              {parts.total !== null ? t('payrollDetails.total', { total: money(parts.total) }) : null}
+            </p>
+          </fieldset>
+          {values.legacy_total !== null && !anyPart ? (
+            legacyDropped ? (
+              <div data-legacy-drop>
+                <InlineMessage tone="warning">{t('payrollDetails.legacyDrop', { total: money(values.legacy_total) })}</InlineMessage>
+              </div>
+            ) : (
+              <InlineMessage tone="info">{t('payrollDetails.legacyTotal', { total: money(values.legacy_total) })}</InlineMessage>
+            )
+          ) : null}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{text('gosi_registered_wage_on', { type: 'date' })}</div>
+        </>
+      )}
     </FormDialog>
+  );
+}
+
+/** What he is at the social insurance. The reason is asked for once something of it changes. */
+function InsuranceFacts({
+  values,
+  details,
+  saudi,
+  errors,
+  text,
+  set,
+  onClear,
+}: {
+  values: DetailsValues;
+  details: PayrollDetails;
+  saudi: boolean;
+  errors: DetailsErrors;
+  text: (field: ValueField, options?: TextOptions) => ReactNode;
+  set: (field: ValueField, value: string) => void;
+  onClear: (clear: boolean) => void;
+}) {
+  const { t } = usePeopleTranslation();
+  const onFile = details.gosi_number_masked?.slice(-4);
+  const registered = values.gosi_registered;
+  const choice = <Value extends string>(field: 'gosi_registered' | 'gosi_case' | 'gosi_prior_periods', options: ReadonlyArray<readonly [Value, string]>, hint: string) => (
+    <Field label={t(`payrollDetails.field.${field}`)} hint={hint} error={errors[field] ? t(errors[field]!) : undefined}>
+      {(control) => (
+        <Select {...control} name={field} value={values[field]} onChange={(event) => set(field, event.target.value)}>
+          {options.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </Select>
+      )}
+    </Field>
+  );
+  return (
+    <>
+      {choice('gosi_registered', REGISTERED.map((one) => [one, t(`payrollDetails.registered.${one}`)] as const), t(`payrollDetails.registeredHint.${registered}`))}
+      {registered === 'YES' ? (
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {text('gosi_number', { hint: onFile ? t('payrollDetails.hint.keepNumber', { last4: onFile }) : t('payrollDetails.hint.gosiNumber'), inputMode: 'numeric' })}
+            {text('gosi_registered_on', { type: 'date', max: todayCivilDate(), hint: t('payrollDetails.hint.registeredOn') })}
+          </div>
+          {onFile ? (
+            <label className="flex min-h-(--control-height) items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="clear_gosi_number"
+                className="size-4 accent-primary"
+                checked={values.clear_gosi_number && !values.gosi_number.trim()}
+                disabled={Boolean(values.gosi_number.trim())}
+                onChange={(event) => onClear(event.target.checked)}
+              />
+              {t('payrollDetails.clearGosi', { last4: onFile })}
+            </label>
+          ) : null}
+        </>
+      ) : details.gosi_number_masked || details.gosi_registered_on ? (
+        <p className="text-sm text-muted-foreground">{t('payrollDetails.insurance.kept')}</p>
+      ) : null}
+      {asksCase(values, details, saudi) ? choice('gosi_case', [['', t('payrollDetails.case.UNKNOWN')] as const, ...GOSI_CASES.map((one) => [one, t(`payrollDetails.case.${one}`)] as const)], t(`payrollDetails.caseHint.${values.gosi_case === 'PENSIONER' ? 'PENSIONER' : 'other'}`)) : null}
+      {saudi ? choice('gosi_prior_periods', (['DERIVE', 'YES', 'NO'] as const).map((one) => [one, t(`payrollDetails.prior.${one}`)] as const), t('payrollDetails.hint.prior')) : null}
+      {needsReason(values, details) ? (
+        <>
+          <ReasonField
+            label={t('payrollDetails.field.gosi_change_reason')}
+            hint={t('payrollDetails.hint.reason')}
+            error={errors.gosi_change_reason ? t(errors.gosi_change_reason) : undefined}
+            value={values.gosi_change_reason}
+            maxLength={500}
+            onChange={(value) => set('gosi_change_reason', value)}
+          />
+          {changesShares(values, details) ? <InlineMessage tone="info">{t('payrollDetails.insurance.effect')}</InlineMessage> : null}
+        </>
+      ) : null}
+    </>
   );
 }

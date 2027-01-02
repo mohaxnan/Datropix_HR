@@ -3840,7 +3840,18 @@
       "employer": "Company’s share",
       "total": "Total social insurance",
       "establishment": "Insurance establishment",
-      "none": "No social insurance in this run."
+      "none": "No social insurance in this run.",
+      "law": "GOSI scheme",
+      "basis": {
+        "title": "What is it based on?",
+        "RECORDED": "Calculated from what his file records.",
+        "ASSUMED": "Calculated on an assumption, because something is not recorded in his file: whether he is registered at GOSI or, for a Saudi, whether he had periods before 3 July 2024. Or because he is a pensioner who keeps the usual shares.",
+        "ASSUMED_OTHER": "Calculated on an assumption, because his file does not record whether he is registered at GOSI.",
+        "NOT_REGISTERED": "Neither he nor the company has a share, because his file says that he is not registered at GOSI.",
+        "HAZARDS_ONLY": "He has no share and the company has only the occupational hazards share: his file says that he is a pensioner, and he has reached the pension age used in the calculation.",
+        "noShare": "He has no share, because the rate set for non-Saudis takes nothing from him.",
+        "open": "GOSI details in his file"
+      }
     },
     "calculatedNet": "Calculated net:"
   },
@@ -5312,7 +5323,8 @@
       "added_other": "{{count}} employees were added to the exemption.",
       "removed_one": "One employee was removed from exemption.",
       "removed_other": "{{count}} employees were removed from exemption."
-    }
+    },
+    "insuranceAbout": "The rates taken from the employee and those the company pays, and from which date they hold."
   },
   "unread": {
     "done": "I have read this",

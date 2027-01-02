@@ -25,6 +25,7 @@ import type { UncalculatedChanges } from '../runEntries';
 import type { TableDesign } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { DrawerPerson } from './AmountDrawer';
+import { InsuranceBasis } from './InsuranceBasis';
 import { type RunMonth, panelMonth } from './runMonth';
 import { Establishment, NoValue } from './NoValue';
 import { PersonHead, SideDrawer, Steps } from './SideDrawer';
@@ -315,6 +316,7 @@ export function Insurance({ payslip, establishment }: { payslip: Payslip; establ
             ['employee', amount(insurance.employee_share)] as const,
             ['employer', amount(insurance.employer_share)] as const,
             ['total', amount(insurance.total)] as const,
+            ...(payslip.gosi_regime ? [['law', t(`gosi.${payslip.gosi_regime}`)] as const] : []),
             ...(establishment ? [['establishment', <Establishment key="establishment" establishment={establishment} mayReadNumber={mayReadNumber} />] as const] : []),
           ].map(([key, value]) => (
             <div key={key} className="min-w-0">
@@ -326,6 +328,9 @@ export function Insurance({ payslip, establishment }: { payslip: Payslip; establ
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">{t('person.insurance.none')}</p>
       )}
+      <div className="mt-3 empty:hidden">
+        <InsuranceBasis payslip={payslip} />
+      </div>
     </section>
   );
 }
