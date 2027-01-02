@@ -181,7 +181,7 @@ describe('behind the cells', () => {
     expect(payment.getByRole('link')).toHaveAttribute('href', expect.stringContaining(slip.employee_id));
     await user.keyboard('{Escape}');
     const insurance = await open(api, 0, 'insuranceTotal', 'التأمينات الاجتماعية', user);
-    expect(insurance.getByText('حصة المنشأة')).toBeInTheDocument();
+    expect(insurance.getByText('حصة المنشأة', { selector: 'dt' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
     await open(api, 0, 'workDays', 'الأيام المدفوعة', user);
     await user.keyboard('{Escape}');

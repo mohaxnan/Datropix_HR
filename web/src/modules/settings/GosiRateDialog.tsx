@@ -1,5 +1,5 @@
 import type { Schemas } from '@datropix/api-client';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, type ClientResult, useApiLoad } from '@/lib/apiResult';
@@ -12,6 +12,10 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 
 type GosiRate = Schemas['GosiRate'];
 type GosiRateInput = Schemas['GosiRateInput'];
+
+type Branch = Schemas['GosiBranch'];
+export const BRANCHES = ['ANNUITIES', 'SANED', 'HAZARDS'] as const satisfies readonly Branch[];
+const SIDES = ['employee', 'employer'] as const;
 
 const REGIMES = ['SAUDI_LEGACY', 'SAUDI_NEW', 'NON_SAUDI'] as const satisfies ReadonlyArray<GosiRate['regime']>;
 /** Hundredths of a percent, as the server keeps them (contract `GosiRateInput`). */
@@ -26,10 +30,14 @@ interface Values {
   min_wage: string;
   max_wage: string;
   note: string;
+  /** The two rates are also given by branch. */
+  split: boolean;
+  branches: Record<Branch, { employee: string; employer: string }>;
 }
 type Errors = Partial<Record<keyof Values, string>>;
 
-const EMPTY: Values = { regime: '', effective_from: '', employee_rate_bp: '', employer_rate_bp: '', min_wage: '', max_wage: '', note: '' };
+const NO_BRANCHES: Values['branches'] = { ANNUITIES: { employee: '', employer: '' }, SANED: { employee: '', employer: '' }, HAZARDS: { employee: '', employer: '' } };
+const EMPTY: Values = { split: false, branches: NO_BRANCHES, regime: '', effective_from: '', employee_rate_bp: '', employer_rate_bp: '', min_wage: '', max_wage: '', note: '' };
 
 type LockedRun = Pick<Schemas['PayrollRun'], 'month' | 'period_end'>;
 
@@ -43,6 +51,29 @@ export function lockedMonth(runs: readonly LockedRun[], rates: readonly GosiRate
 
 /** The figures of the version: the note may differ. */
 const FIGURES = ['regime', 'effective_from', 'employee_rate_bp', 'employer_rate_bp', 'min_wage', 'max_wage'] as const;
+
+/** The same split, in whatever order; none is none. */
+const sameBranches = (one: GosiRate['branches'], other: GosiRate['branches']) =>
+  BRANCHES.every((branch) => {
+    const [a, b] = [one, other].map((all) => all?.find((rate) => rate.branch === branch));
+    return (a?.employee_rate_bp ?? 0) === (b?.employee_rate_bp ?? 0) && (a?.employer_rate_bp ?? 0) === (b?.employer_rate_bp ?? 0);
+  }) && Boolean(one?.length) === Boolean(other?.length);
+const sameVersion = (rate: GosiRate, input: GosiRateInput) => FIGURES.every((key) => rate[key] === input[key]) && sameBranches(rate.branches, input.branches);
+
+const typedShare = (text: string) => {
+  const value = text.trim() ? readUnits(text, { decimals: 2, digits: 3 }) : 0;
+  return value === null || value > FULL ? null : value;
+};
+
+/** The rates by branch, or what is wrong with them: an empty field takes nothing, and both sides add up to the two rates. */
+function readBranches({ branches }: Values, rates: { employee: number; employer: number }): { branches: Schemas['GosiBranchRate'][]; error?: string } {
+  const read = BRANCHES.map((branch) => ({ branch, employee: typedShare(branches[branch].employee), employer: typedShare(branches[branch].employer) }));
+  if (read.some(({ employee, employer }) => employee === null || employer === null)) return { branches: [], error: 'branchShare' };
+  const given = read.map((one) => ({ branch: one.branch, employee_rate_bp: one.employee ?? 0, employer_rate_bp: one.employer ?? 0 })).filter((one) => one.employee_rate_bp + one.employer_rate_bp > 0);
+  const sum = (side: 'employee_rate_bp' | 'employer_rate_bp') => given.reduce((all, one) => all + one[side], 0);
+  if (given.length === 0) return { branches: [], error: 'branchEmpty' };
+  return { branches: given, ...(sum('employee_rate_bp') === rates.employee && sum('employer_rate_bp') === rates.employer ? {} : { error: 'branchSum' }) };
+}
 
 /** The typed version, or what is wrong with it (keys under `hub.gosi.add.error`). The limits are those of the server. */
 export function readGosiRate(values: Values): { input: GosiRateInput | null; errors: Errors } {
@@ -59,7 +90,7 @@ export function readGosiRate(values: Values): { input: GosiRateInput | null; err
   };
   if (!values.regime) errors.regime = 'required';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(values.effective_from)) errors.effective_from = 'required';
-  const input = {
+  const input: GosiRateInput = {
     regime: values.regime || 'SAUDI_LEGACY',
     effective_from: values.effective_from,
     employee_rate_bp: share('employee_rate_bp'),
@@ -69,6 +100,12 @@ export function readGosiRate(values: Values): { input: GosiRateInput | null; err
     note: values.note.trim() || null,
   };
   if (!errors.min_wage && !errors.max_wage && input.min_wage > input.max_wage) errors.min_wage = 'order';
+  if (values.split) {
+    const split = readBranches(values, { employee: input.employee_rate_bp, employer: input.employer_rate_bp });
+    input.branches = split.branches;
+    // Against rates that do not read there is nothing to add up.
+    if (split.error && !(split.error === 'branchSum' && (errors.employee_rate_bp || errors.employer_rate_bp))) errors.branches = split.error;
+  }
   if ([...(input.note ?? '')].length > NOTE_MAX) errors.note = 'note';
   return { input: Object.keys(errors).length > 0 ? null : input, errors };
 }
@@ -94,6 +131,7 @@ export function GosiRateDialog({
   const { t } = useAdminTranslation();
   const client = useApiClient();
   const { can } = usePermissions();
+  const id = useId();
   const monthLabel = useMonthLabel();
   // Who may read the runs is told of the locked months; for the others, and when they cannot be read, the text above says the rule.
   const mayReadRuns = can(PERMISSION.payrollRunRead);
@@ -110,7 +148,9 @@ export function GosiRateDialog({
 
   function set(change: Partial<Values>) {
     setValues((now) => ({ ...now, ...change }));
-    setErrors((now) => Object.fromEntries(Object.entries(now).filter(([key]) => !(key in change))));
+    // The branches add up to the rates: another rate is another sum.
+    const rates = 'employee_rate_bp' in change || 'employer_rate_bp' in change || 'split' in change;
+    setErrors((now) => Object.fromEntries(Object.entries(now).filter(([key]) => !(key in change) && !(rates && key === 'branches'))));
     setFailure(null);
     setNotice(null);
   }
@@ -124,6 +164,13 @@ export function GosiRateDialog({
       employer_rate_bp: now ? String(now.employer_rate_bp / 100) : '',
       min_wage: now ? sarInputValue(now.min_wage) : '',
       max_wage: now ? sarInputValue(now.max_wage) : '',
+      split: Boolean(now?.branches?.length),
+      branches: Object.fromEntries(
+        BRANCHES.map((branch) => {
+          const one = now?.branches?.find((rate) => rate.branch === branch);
+          return [branch, { employee: one ? String(one.employee_rate_bp / 100) : '', employer: one ? String(one.employer_rate_bp / 100) : '' }];
+        }),
+      ) as Values['branches'],
     });
   }
 
@@ -144,7 +191,7 @@ export function GosiRateDialog({
     const lost = ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(sent.failure.code);
     const duplicate = sent.failure.details.some(({ code }) => code === 'DUPLICATE');
     // "There is one from that date" can be the reader's own, which arrived after an answer that was lost.
-    if ((lost || duplicate) && list.ok && list.data.items.some((rate) => FIGURES.every((key) => rate[key] === input[key]))) {
+    if ((lost || duplicate) && list.ok && list.data.items.some((rate) => sameVersion(rate, input))) {
       onSaved(list.data.items, input);
       return false;
     }
@@ -164,7 +211,7 @@ export function GosiRateDialog({
 
   const locked = runs.status === 'ready' ? lockedMonth(runs.data.items, rates, values) : null;
   const error = (key: keyof Values) => (errors[key] ? t(`hub.gosi.add.error.${errors[key]}`) : undefined);
-  const text = (key: Exclude<keyof Values, 'regime'>, label: string, more: { type?: string; inputMode?: 'decimal'; required?: boolean } = {}) => (
+  const text = (key: Exclude<keyof Values, 'regime' | 'split' | 'branches'>, label: string, more: { type?: string; inputMode?: 'decimal'; required?: boolean } = {}) => (
     <Field label={label} error={error(key)} required={more.required ?? true}>
       {(control) => <Input {...control} name={key} type={more.type} inputMode={more.inputMode} value={values[key]} disabled={saving} onChange={({ target }) => set({ [key]: target.value })} />}
     </Field>
@@ -200,6 +247,44 @@ export function GosiRateDialog({
         {text('min_wage', t('hub.gosi.add.min'), { inputMode: 'decimal' })}
         {text('max_wage', t('hub.gosi.add.max'), { inputMode: 'decimal' })}
       </div>
+      <div>
+        <label className="flex min-h-(--control-height) items-center gap-2 text-sm max-md:min-h-11">
+          <input type="checkbox" name="split" className="size-4 accent-primary" aria-describedby={`${id}-split`} checked={values.split} disabled={saving} onChange={({ target }) => set({ split: target.checked })} />
+          {t('hub.gosi.add.split')}
+        </label>
+        <p id={`${id}-split`} className="text-xs text-muted-foreground">
+          {t('hub.gosi.add.splitHint')}
+        </p>
+      </div>
+      {values.split ? (
+        <fieldset className="flex flex-col gap-4" aria-describedby={errors.branches ? `${id}-branches` : undefined}>
+          <legend className="mb-2 text-sm font-medium">{t('hub.gosi.add.splitTitle')}</legend>
+          {BRANCHES.map((branch) => (
+            <div key={branch} className="grid grid-cols-2 gap-4">
+              {SIDES.map((side) => (
+                <Field key={side} label={`${t(`hub.gosi.branch.${branch}`)}: ${t(`hub.gosi.add.${side}`)}`}>
+                  {(control) => (
+                    <Input
+                      {...control}
+                      name={`${branch}_${side}`}
+                      inputMode="decimal"
+                      aria-invalid={errors.branches ? true : undefined}
+                      value={values.branches[branch][side]}
+                      disabled={saving}
+                      onChange={({ target }) => set({ branches: { ...values.branches, [branch]: { ...values.branches[branch], [side]: target.value } } })}
+                    />
+                  )}
+                </Field>
+              ))}
+            </div>
+          ))}
+          {errors.branches ? (
+            <p id={`${id}-branches`} className="text-xs font-medium text-danger-fg">
+              {error('branches')}
+            </p>
+          ) : null}
+        </fieldset>
+      ) : null}
       {text('note', t('hub.gosi.add.note'), { required: false })}
     </FormDialog>
   );

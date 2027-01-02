@@ -380,6 +380,16 @@ function insuranceOf(db: PayrollDb, { id, nationality, birth_date }: PeopleDb['e
   return ofAge ? { gosi_basis, gosi_reduction: 'HAZARDS_ONLY' } : { gosi_basis: 'ASSUMED' };
 }
 
+/** The shares of a Saudi by branch: the annuities take what the rounding of the others leaves. */
+function branchesOf(wage: number, employee: number, employer: number): Schemas['PayslipInsuranceBranch'][] {
+  const [saned, hazards] = [round((wage * 75) / 10_000), round((wage * 200) / 10_000)];
+  return [
+    { branch: 'ANNUITIES', employee_share: employee - saned, employer_share: employer - saned - hazards },
+    { branch: 'SANED', employee_share: saned, employer_share: saned },
+    { branch: 'HAZARDS', employee_share: 0, employer_share: hazards },
+  ];
+}
+
 export function calculate(db: PayrollDb, run: PayrollRun) {
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);
@@ -544,7 +554,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       deduction_amount: deductions,
       net_amount: gross - deductions,
       employer_contribution: employer,
-      ...(insured ? { social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer } } : {}),
+      ...(insured ? { social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer, ...(pays ? { branches: branchesOf(gosiWage, ownShare, employer) } : {}) } } : {}),
       ...heldAmountField(lines),
       lines,
       facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 3, carried_forward: carried, attendance: attended.facts, ...insurance, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}) },

@@ -1166,7 +1166,8 @@
         "employee": "Employee share",
         "employer": "Employer share",
         "wage": "Contribution wage",
-        "note": "Source"
+        "note": "Source",
+        "branches": "By branch"
       },
       "wage_range": "{{min}} – {{max}}",
       "verify": "Check with GOSI",
@@ -1194,9 +1195,21 @@
           "note": "Write 500 characters at most.",
           "duplicate": "This scheme has a version from that date with other figures than yours. Choose another date.",
           "refused": "The server did not accept this value.",
-          "duplicateUnread": "This scheme has a version from that date, and we could not read the list to see its figures. It may be yours, arrived late. Save again before you choose another date."
+          "duplicateUnread": "This scheme has a version from that date, and we could not read the list to see its figures. It may be yours, arrived late. Save again before you choose another date.",
+          "branchShare": "Enter a rate from 0 to 100 for each branch, with at most two decimals, or leave it empty.",
+          "branchEmpty": "Enter the rate of at least one branch, or turn off the split by branch.",
+          "branchSum": "The branches do not add up to the employee and employer shares entered above."
         },
-        "locked": "This date reaches runs that are locked, the latest that of {{month}}. They stay as they are; this version will not correct them."
+        "locked": "This date reaches runs that are locked, the latest that of {{month}}. They stay as they are; this version will not correct them.",
+        "split": "Enter the two rates by branch as well",
+        "splitHint": "So that the share of each branch is shown in the details of an employee. It cannot be added to a version after it is saved.",
+        "splitTitle": "Rates by branch"
+      },
+      "branch": {
+        "ANNUITIES": "Annuities",
+        "SANED": "SANED (unemployment)",
+        "HAZARDS": "Occupational hazards",
+        "line": "{{branch}}: employee {{employee}}, employer {{employer}}"
       }
     },
     "eos": {
