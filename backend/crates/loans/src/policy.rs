@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use crate::loans::{LoanInput, LoanKind, LoanStage, format_month};
 use crate::query_failed;
+use crate::run_payout::LoanPayoutChoice;
 use crate::schedule::{Planned, month_start};
 use crate::types::LoanTypeRef;
 
@@ -208,6 +209,10 @@ pub struct LoanPreview {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub consent_required: Option<bool>,
     pub other_active: Vec<OtherActiveLoan>,
+    /// What the sender may say about the payout (T-0279 S3). Left out for who may not: the employee for himself, and who may neither
+    /// pay out nor manage his loans.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payout: Option<LoanPayoutChoice>,
 }
 
 impl LoanPreview {
@@ -396,6 +401,7 @@ pub(crate) async fn evaluate(
         schedule: with_balances(planned),
         installment_share_bp: share,
         other_active,
+        payout: None,
     })
 }
 

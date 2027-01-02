@@ -649,6 +649,17 @@ pub struct LoanInput {
     /// only when he sends the request himself: for somebody else it is not stored (T-0228).
     #[serde(default)]
     pub consent: Option<bool>,
+    /// How it is to be paid out (T-0279 S3): one of the preview's `payout.payout_ways`. Left out: the default of the type. Only from
+    /// who may change it later (`changeLoanPayoutWay`), never for oneself.
+    #[serde(default)]
+    pub payout_way: Option<LoanPayoutWay>,
+    /// The day it is to be paid by hand, at most two years before or after today. Needed when the request states `payout_way` OUTSIDE,
+    /// not allowed when it is paid with the run. The same senders as `payout_way`. The payment itself is recorded after the approval.
+    #[serde(default)]
+    pub payout_due_on: Option<CivilDate>,
+    /// Papers of the loan, at most 10 files, sent before as `unsent` files. They become its files of owner type `loan_paper`.
+    #[serde(default)]
+    pub paper_file_ids: Vec<Uuid>,
 }
 
 /// The list filter.
@@ -720,7 +731,8 @@ pub(crate) fn format_month(date: NaiveDate) -> String {
 /// `kind` OTHER_KIND; 409 `loan_type_id` TYPE_STOPPED. The company loan policy is checked
 /// (T-0154): amount limits → 400 `principal` BELOW_MIN / ABOVE_MAX, instalments → 400
 /// `installment_count` ABOVE_MAX, any other FAIL line → 409 NOT_ELIGIBLE with one detail per line
-/// (field `eligibility`). Audited (no note text in the audit row).
+/// (field `eligibility`). The payout as [`crate::run_payout::start_of`] says, with `payout_due_on` REQUIRED when the request states
+/// OUTSIDE; its papers as [`crate::paper::take`] says. Audited (no note text in the audit row).
 pub async fn request(
     module: &Loans,
     caller: &Caller<'_>,
@@ -749,7 +761,12 @@ pub async fn request(
     lock_employee(&mut tx, employee.id).await?;
     let entity = employee.legal_entity_id;
     let loan_type = types::chosen(&mut tx, input, entity).await?;
-    let payout_way = crate::run_payout::start_way(&mut tx, loan_type, entity).await?;
+    let start =
+        crate::run_payout::start_of(module, &mut tx, caller, &employee, loan_type, input).await?;
+    if input.payout_way == Some(LoanPayoutWay::Outside) && start.due_on.is_none() {
+        return Err(invalid("payout_due_on", "REQUIRED"));
+    }
+    let payout_way = start.way.db_value();
     let preview = policy::evaluate(&mut tx, &employee, input, &planned, module.today()).await?;
     refuse_ineligible(&preview, input.monthly_amount.is_some())?;
     ensure_setup(&mut tx).await?;
@@ -776,11 +793,21 @@ pub async fn request(
     .bind(text(&input.note))
     .bind(consent_at)
     .bind(loan_type)
-    .bind(&payout_way)
+    .bind(payout_way)
     .bind(text(&input.guarantor_names))
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert loan"))?;
+    if let Some(day) = start.due_on {
+        sqlx::query("UPDATE loans SET payout_due_on = $3 WHERE tenant_id = $1 AND id = $2")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(id)
+            .bind(day.as_naive())
+            .execute(&mut *tx)
+            .await
+            .map_err(query_failed("store the due date of a payout"))?;
+    }
+    crate::paper::take(&mut tx, caller, meta, id, &input.paper_file_ids).await?;
     for planned in &planned {
         sqlx::query(
             "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) VALUES ($1, $2, $3, $4, $5)",
@@ -850,6 +877,7 @@ pub async fn request(
                 "employee_id": employee.id, "kind": input.kind, "loan_type_id": loan_type, "principal": principal,
                 "installment_count": count, "first_month": input.first_month,
                 "approval_request_id": approval.id, "consent": consent_at.is_some(), "payout_way": payout_way,
+                "payout_due_on": start.due_on, "papers": input.paper_file_ids.len(),
                 "has_guarantors": text(&input.guarantor_names).is_some(),
             })),
         },
@@ -887,8 +915,11 @@ pub async fn preview(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
-    types::chosen(&mut tx, input, employee.legal_entity_id).await?;
+    let loan_type = types::chosen(&mut tx, input, employee.legal_entity_id).await?;
+    let start =
+        crate::run_payout::start_of(module, &mut tx, caller, &employee, loan_type, input).await?;
     let mut preview = policy::evaluate(&mut tx, &employee, input, &planned, module.today()).await?;
+    preview.payout = start.choice;
     // HR asking for him sees bands without the payroll right (T-0233b).
     let sees = consent::PayView::of(&mut tx, caller)
         .await?
@@ -1006,6 +1037,9 @@ fn check_input(input: &LoanInput, today: NaiveDate) -> Result<(NaiveDate, Vec<Pl
         {
             problems.push(field_error(field, "TOO_LONG"));
         }
+    }
+    if i64::try_from(input.paper_file_ids.len()).unwrap_or(i64::MAX) > files::MAX_FILES_PER_RECORD {
+        problems.push(field_error("paper_file_ids", "TOO_MANY"));
     }
     match first {
         Some(first) if problems.is_empty() => {
@@ -1700,6 +1734,9 @@ mod tests {
             note: None,
             guarantor_names: None,
             consent: None,
+            payout_way: None,
+            payout_due_on: None,
+            paper_file_ids: Vec::new(),
         }
     }
 

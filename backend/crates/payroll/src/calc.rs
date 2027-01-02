@@ -35,7 +35,9 @@ use tenancy::settings::OvertimeDayRule;
 use uuid::Uuid;
 
 use crate::formula::Exact;
-use crate::item_base::{self, ItemBase, MISSING_PUNCH, at_its_base};
+use crate::formula::Variable;
+use crate::formula::exact::Rounding;
+use crate::item_base::{self, ItemBase, MISSING_PUNCH, OVERTIME, at_its_base, value_of};
 
 /// The longest day the default overtime rule divides by (the ministry's guide, T-0218).
 const EIGHT_HOURS: i128 = 8 * 60;
@@ -345,8 +347,8 @@ pub struct PayLine {
     /// (T-0278 S7). That line and this one together are what is paid of it. Not sent for any other line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of_code: Option<String>,
-    /// Only with an allowance that a formula works out, and with absence, unpaid leave, sick days and minutes taken off that
-    /// are not priced from the full wage (T-0280): the rule and the values of this person when the run was
+    /// Only with an allowance that a formula works out, and with overtime, absence, unpaid leave, sick days and minutes taken
+    /// off that are not priced from the full wage (T-0280): the rule and the values of this person when the run was
     /// calculated. Not sent for any other line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub formula: Option<crate::item_rules::LineFormula>,
@@ -384,7 +386,7 @@ pub struct OvertimeBasis {
     pub month_days: i64,
     /// Minutes of the day the hour was priced with: 480 for 8 hours, 576 for 9.6.
     pub day_minutes: i64,
-    /// Every fixed component of a full month.
+    /// Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280).
     pub monthly_wage: i64,
     /// The basic wage of a full month.
     pub monthly_basic: i64,
@@ -1062,10 +1064,10 @@ impl EmployeeMonth {
     }
 
     /// Minutes of the day an overtime hour is priced with, as a fraction (numerator, denominator).
-    fn overtime_day(&self) -> (i128, i128) {
+    fn overtime_day(&self, rule: OvertimeDayRule) -> (i128, i128) {
         let week = i128::from(self.weekly_hours.max(1)) * 60;
         let days = i128::from(self.work_days_per_week.max(1));
-        match self.overtime_day {
+        match rule {
             OvertimeDayRule::EightOrContract if week > EIGHT_HOURS * days => (EIGHT_HOURS, 1),
             OvertimeDayRule::EightOrContract | OvertimeDayRule::Contract => (week, days),
         }
@@ -1077,7 +1079,7 @@ impl EmployeeMonth {
         let wage = i128::from(self.monthly_wage());
         let basic = i128::from(self.basic);
         let premium = self.overtime_premium_bp.max(LEGAL_OVERTIME_PREMIUM_BP);
-        let (day, days) = self.overtime_day();
+        let (day, days) = self.overtime_day(self.overtime_day);
         // A monthly amount in basis points for `minutes`: one exact fraction, one rounding.
         let priced = |amount_bp: i128, minutes: i64| {
             mul_div(
@@ -1098,15 +1100,93 @@ impl EmployeeMonth {
             premium_bp: premium,
             hour_amount: priced(with_premium, 60),
         };
-        PayLine {
+        let line = PayLine {
             overtime: Some(basis),
             ..counted(
-                "OVERTIME",
+                OVERTIME,
                 LineKind::Earning,
                 priced(with_premium, self.overtime_minutes),
                 self.overtime_minutes,
                 LineUnit::Minutes,
             )
+        };
+        match self.bases.get(OVERTIME) {
+            Some(base) => self.overtime_at(line, base),
+            None => line,
+        }
+    }
+
+    /// The least Art. 107 gives for `minutes`: the hour of the full wage and 50 % of the hour of the basic salary, with a day of
+    /// at most 8 hours, whatever the company's day for overtime is.
+    fn least_overtime(&self, minutes: i64) -> i64 {
+        let (day, days) = self.overtime_day(OvertimeDayRule::EightOrContract);
+        let amount = i128::from(self.monthly_wage()) * WHOLE_BP
+            + i128::from(self.basic) * i128::from(LEGAL_OVERTIME_PREMIUM_BP);
+        let divisor = DAYS_PER_MONTH_BASIS * day * WHOLE_BP;
+        mul_div(amount, i128::from(minutes) * days, divisor)
+    }
+
+    /// `line` priced from the base the company or the pay group chose, never below [`Self::least_overtime`] (T-0280 S3h). The
+    /// basis says how the base prices the hour; `raised_to` of the rule says when the law gave more.
+    fn overtime_at(&self, line: PayLine, base: &ItemBase) -> PayLine {
+        let (day, days) = self.overtime_day(self.overtime_day);
+        let premium = self.overtime_premium_bp.max(LEGAL_OVERTIME_PREMIUM_BP);
+        let least = self.least_overtime(self.overtime_minutes);
+        let exact = |over: i128, under: i128| Exact::new(over, under).unwrap_or(Exact::ZERO);
+        // `amount` riyals a month for `minutes`.
+        let for_minutes = |amount: Exact, minutes: i64| {
+            let share = exact(i128::from(minutes) * days, DAYS_PER_MONTH_BASIS * day);
+            amount.times(share)
+        };
+        let on_top = Exact::from_halalas(self.basic).times(exact(i128::from(premium), WHOLE_BP));
+        let priced = |monthly: Exact, minutes: i64| {
+            for_minutes(monthly.plus(on_top?)?, minutes)?.to_halalas()
+        };
+        // A fraction too long to go on with: cut to six decimals of a riyal. Then what cannot be worked out is the least.
+        let monthly = match priced(base.monthly, self.overtime_minutes) {
+            Some(_) => Some(base.monthly),
+            None => base.monthly.rounded(6, Rounding::Down),
+        };
+        let at = |minutes: i64| monthly.and_then(|monthly| priced(monthly, minutes));
+        let amount = at(self.overtime_minutes).unwrap_or(least);
+        let mut rule = base.rule.clone();
+        let basic = Exact::from_halalas(self.basic);
+        for (variable, value) in [
+            (Variable::HoursInDay, exact(day, days * 60)),
+            (
+                Variable::Rate,
+                exact(WHOLE_BP + i128::from(premium), WHOLE_BP),
+            ),
+            (Variable::BasicSalary, basic),
+            (
+                Variable::Hours,
+                exact(i128::from(self.overtime_minutes), 60),
+            ),
+        ] {
+            let value = value_of(variable, value);
+            // The base may have named the basic salary already.
+            if rule
+                .values
+                .iter()
+                .all(|known| known.name_en != value.name_en)
+            {
+                rule.values.push(value);
+            }
+        }
+        rule.raised_to = (amount < least).then_some(least);
+        let overtime = line.overtime.map(|basis| OvertimeBasis {
+            monthly_wage: monthly.and_then(Exact::to_halalas).unwrap_or(0),
+            hourly_wage: monthly
+                .and_then(|monthly| for_minutes(monthly, 60)?.to_halalas())
+                .unwrap_or(0),
+            hour_amount: at(60).unwrap_or(0),
+            ..basis
+        });
+        PayLine {
+            amount: amount.max(least),
+            overtime,
+            formula: Some(rule),
+            ..line
         }
     }
 
@@ -1122,7 +1202,7 @@ impl EmployeeMonth {
 
 /// Calculates one employee's month.
 pub fn calculate(input: &EmployeeMonth) -> Calculated {
-    // What days and minutes taken off are priced from; overtime and added days read the full wage.
+    // What days and minutes taken off are priced from; overtime and added days read the full wage on their own.
     let wage = i128::from(input.wage_of_days());
 
     // Earnings: fixed components (pro rata), overtime, one-off additions.
@@ -1217,13 +1297,14 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
     let mut lines: Vec<PayLine> = lines
         .into_iter()
         .map(|line| match input.bases.get(&line.code) {
-            Some(base) => at_its_base(
+            // Overtime is worked out above, with a floor in place of a limit.
+            Some(base) if line.kind == LineKind::Deduction => at_its_base(
                 line,
                 base,
                 input.rules.day_divisor(input.days_in_period),
                 input.hours_in_day(),
             ),
-            None => line,
+            _ => line,
         })
         .collect();
     let mut insurable_wage = None;

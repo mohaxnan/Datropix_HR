@@ -53,7 +53,7 @@ pub async fn seed(tx: &mut TenantTx, today: NaiveDate) -> Result<usize, AppError
                 "Synthetic demo investigation: the employee acknowledged the facts.".to_owned(),
             ),
         };
-        let proposal = propose(tx, employee, code, &facts).await?;
+        let proposal = propose(tx, &crate::BasicSalary, employee, code, &facts).await?;
         let id: uuid::Uuid = sqlx::query_scalar(
             "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, \
              discovered_on, prior_count, occurrence, penalty_kind, deduction_bp, suspension_days, daily_wage, \
@@ -158,7 +158,7 @@ pub async fn seed_employee_side(tx: &mut TenantTx, today: NaiveDate) -> Result<u
             discovered_on: occurred_on.max(recorded_on.min(today)),
             notes: Some("Synthetic demo investigation (T-0142 employee-side case).".to_owned()),
         };
-        let proposal = propose(tx, employee, code, &facts).await?;
+        let proposal = propose(tx, &crate::BasicSalary, employee, code, &facts).await?;
         let id: uuid::Uuid = sqlx::query_scalar(
             "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, \
              discovered_on, prior_count, occurrence, penalty_kind, deduction_bp, suspension_days, daily_wage, \

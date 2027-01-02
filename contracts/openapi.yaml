@@ -16969,6 +16969,9 @@ paths:
         `loan_type_id` NOT_FOUND, `kind` OTHER_KIND (not the kind of the type); 409 `loan_type_id` TYPE_STOPPED. The
         company's loan policy: 400 `principal` BELOW_MIN / ABOVE_MAX, `installment_count` ABOVE_MAX; 409 `eligibility`
         with one code for each rule that is not met (an ADVANCE while `loans.advance_enabled` is off: ADVANCE_DISABLED).
+        The payout (T-0279 S3), only from who holds `loans.loan.disburse` or `loans.loan.manage` on the employee (403), never for
+        oneself (400 OWN_LOAN): 400 `payout_way` NOT_ALLOWED; `payout_due_on` REQUIRED, NOT_ALLOWED, OUT_OF_RANGE. A loan is never
+        paid by its request: the payment is recorded after the approval.
         Audited.
       requestBody:
         content:
@@ -41716,9 +41719,11 @@ components:
       additionalProperties: false
     AttendanceItem:
       type: object
-      description: A deduction that attendance or leave works out, for the company or for one pay group.
+      description: |-
+        A deduction that attendance or leave works out, a disciplinary penalty or overtime, for the company or for one pay group.
       required:
         - code
+        - kind
         - name_ar
         - name_en
         - pay_group_id
@@ -41727,6 +41732,7 @@ components:
         - enabled_inherited
         - may_switch
         - may_switch_on
+        - has_effect
         - setting_key
         - base
         - base_inherited
@@ -41735,9 +41741,13 @@ components:
         code:
           type: string
           description: |-
-            The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or
-            MISSING_PUNCH. Of a missing punch only the days that somebody settled as not worked on the attendance sheet are taken;
-            every other one costs nothing.
+            The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS,
+            MISSING_PUNCH, DISCIPLINARY_DEDUCTION or OVERTIME. Of a missing punch only the days that somebody settled as not worked
+            on the attendance sheet are taken; every other one costs nothing. DISCIPLINARY_DEDUCTION is every penalty that takes
+            money: its base is read when a violation is recorded, and a recorded one keeps its amount.
+        kind:
+          $ref: "#/components/schemas/PayItemKind"
+          description: ADDITION for OVERTIME, DEDUCTION for the others.
         name_ar:
           type: string
         name_en:
@@ -41761,35 +41771,40 @@ components:
         may_switch:
           type: boolean
           description: |-
-            `enabled` can be sent here. Never for unpaid leave and sick days. Of the minutes and of a missing punch the company's switch is a company
-            setting: `setting_key`.
+            `enabled` can be sent here. Never for unpaid leave, sick days, penalties and overtime. Of the minutes and of a missing
+            punch the company's switch is a company setting: `setting_key`.
         may_switch_on:
           type: boolean
+          description: "`enabled: true` can be sent here as well: wherever `may_switch` is true."
+        has_effect:
+          type: boolean
           description: |-
-            `enabled: true` can be sent here as well. False with `may_switch`: a pay group can only send false, or null to follow the
-            company. So it is for LATE, EARLY_LEAVE and SHORT_HOURS: the attendance sheet counts minutes by the company's switch.
+            False: nothing is taken whatever `enabled` says, because of where attendance is taken from here (the pay group's choice,
+            else the company's). From live attendance only absence and lateness are ever deducted; with no attendance neither. Of the
+            company it says so for the company's own choice: a pay group can have another.
         setting_key:
           type:
             - string
             - "null"
           description: |-
             Only for LATE, EARLY_LEAVE, SHORT_HOURS and MISSING_PUNCH: the key of the company setting that is the company's switch, changed like every
-            setting. A month whose attendance sheet is confirmed keeps the value of that time, unless the pay group states its own.
-            Early leave, short hours and a missing punch are only ever taken from a confirmed or open sheet, never from live
-            attendance.
+            setting. A month whose attendance sheet is confirmed keeps the value of that time, and so it keeps what the pay group stated
+            then: a change of either reaches that month only when its sheet is opened and confirmed again.
         base:
           type: array
           items:
             $ref: "#/components/schemas/FormulaPart"
           description: |-
-            What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in full
-            wage.
+            What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
+            the full wage, of a penalty the basic salary.
         base_inherited:
           type: boolean
           description: "Not stated here: a pay group follows the company, the company the built-in base."
         formula:
           $ref: "#/components/schemas/ItemFormula"
-          description: The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage.
+          description: |-
+            The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage, and no
+            hour of overtime pays less than the hour of the full wage and half the hour of the basic salary.
     AttendanceItemList:
       type: object
       required:
@@ -41818,7 +41833,7 @@ components:
           type:
             - boolean
             - "null"
-          description: "Null or left out: not stated here. NOT_OFFERED where `may_switch` is false, and true where `may_switch_on` is."
+          description: "Null or left out: not stated here. NOT_OFFERED where `may_switch` is false."
         base:
           type:
             - array
@@ -41826,7 +41841,7 @@ components:
           items:
             $ref: "#/components/schemas/FormulaPart"
           description: |-
-            At most 60 parts. Null or left out: not stated here, so the base of the company, or the full wage, is in force.
+            At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force.
       additionalProperties: false
     AttendanceItemCheckInput:
       type: object
@@ -42218,8 +42233,9 @@ components:
             - "null"
           format: int64
           description: |-
-            Halalas. Only with housing, when the formula gives less than the contract does for the days of this month: what the
-            contract gives, which is the amount of the line. Not sent otherwise.
+            Halalas, and the amount of the line. Only with housing, when the formula gives less than the contract does for the days of
+            this month: what the contract gives; and with overtime, when the base gives less than the law: what the law gives. Not
+            sent otherwise.
         lowered_to:
           type:
             - integer
@@ -42997,7 +43013,7 @@ components:
         monthly_wage:
           type: integer
           format: int64
-          description: Every fixed component of a full month.
+          description: Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280).
         premium_bp:
           type: integer
           format: int32
@@ -43583,7 +43599,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/LineFormula"
               description: |-
-                Only with an allowance that a formula works out, and with absence, unpaid leave, sick days and minutes taken
+                Only with an allowance that a formula works out, and with overtime, absence, unpaid leave, sick days and minutes taken
                 off that are not priced from the full wage (T-0280): the rule and the values of this person when the run was
                 calculated. Not sent for any other line.
             - type: "null"
@@ -45732,7 +45748,7 @@ components:
           type: object
           description: >-
             ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet
-            (T-0280). Not sent when it states nothing.
+            (T-0280). Of a sheet that kept what his pay group stated, that. Not sent when it states nothing.
           additionalProperties:
             type: boolean
           propertyNames:
@@ -45749,6 +45765,13 @@ components:
           description: "The base for a full month, in riyals and exact: a whole number, or a fraction such as `10000/3`."
         rule:
           $ref: "#/components/schemas/LineFormula"
+        problem:
+          oneOf:
+            - $ref: "#/components/schemas/FormulaStopReason"
+              description: |-
+                The base could not be worked out for this person: `monthly` is 0 and means nothing. A later change of such a day or hour
+                is not priced. Not sent otherwise.
+            - type: "null"
     UnpricedAttendance:
       type: string
       description: Something attendance counted that changed no pay.
@@ -49486,7 +49509,7 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/CivilDate"
-          description: "Only with OUTSIDE: the day it is to be paid by hand, from the day of the request on, at most two years ahead (T-0279 S3). Left out: stays as it is; null: none. 400 NOT_ALLOWED with IN_RUN, OUT_OF_RANGE."
+          description: "Only with OUTSIDE: the day it is to be paid by hand, at most two years before or after today, so it may be past (T-0279 S3). Left out: stays as it is; null: none. 400 NOT_ALLOWED with IN_RUN, OUT_OF_RANGE."
       additionalProperties: false
     LoanTypeRef:
       type: object
@@ -50311,6 +50334,22 @@ components:
         principal:
           $ref: "#/components/schemas/Money"
           description: Halalas, 100 … 1 000 000 000.
+        payout_way:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LoanPayoutWay"
+          description: "How it is to be paid out (T-0279 S3): one of the preview's `payout.payout_ways`. Left out: the default of the type. Only from who may change it later (`changeLoanPayoutWay`), never for oneself."
+        payout_due_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "The day it is to be paid by hand, at most two years before or after today. Needed when the request states `payout_way` OUTSIDE, not allowed when it is paid with the run. The same senders as `payout_way`. The payment itself is recorded after the approval (`disburseLoan`)."
+        paper_file_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "Papers of the loan, at most 10 files, sent before as `unsent` files (registerFile). They become its files of owner type `loan_paper`. 400 `paper_file_ids` TOO_MANY; 400 `paper_file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along. The preview does not look at them."
       additionalProperties: false
     LoanInstallment:
       type: object
@@ -50905,6 +50944,26 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PlannedInstallment"
+        payout:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LoanPayoutChoice"
+          description: "What the sender may say about the payout (T-0279 S3). Left out for who may not: the employee for himself, and who may neither pay out nor manage his loans."
+    LoanPayoutChoice:
+      type: object
+      description: What the sender of a request may say about the payout.
+      required:
+        - payout_ways
+        - default_payout
+      properties:
+        payout_ways:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanPayoutWay"
+          description: "What `payout_way` takes: the ways of the type, and OUTSIDE for an employee who is known to leave."
+        default_payout:
+          $ref: "#/components/schemas/LoanPayoutWay"
+          description: The way when the request states none.
     LoanStage:
       type: string
       description: "The one vocabulary of a loan's life (spec 13 §1): AWAITING_APPROVAL, AWAITING_PAYOUT (approved, payment not recorded), REPAYING, REPAID, REJECTED, CANCELLED."
@@ -52579,7 +52638,9 @@ components:
       properties:
         daily_wage:
           $ref: "#/components/schemas/Money"
-          description: Basic salary / 30 on `occurred_on` (0 without a contract).
+          description: |-
+            The monthly base / 30 on `occurred_on` (0 without a contract). The base is the basic salary, or for a penalty that takes
+            money the one the company or the pay group chose (T-0280).
         deduction_amount:
           $ref: "#/components/schemas/Money"
           description: The money the penalty takes (DEDUCTION / SUSPENSION), else 0.
@@ -52607,7 +52668,8 @@ components:
           items:
             type: string
           description: |-
-            NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION. (DISCOVERED_OVER_30_DAYS_AGO is
+            NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION, PENALTY_BASE_NOT_WORKED_OUT (the chosen base cannot be
+            worked out for him, so the basic salary counts). (DISCOVERED_OVER_30_DAYS_AGO is
             a 422 since T-0128; violations recorded before may still carry it.)
     ReturnInput:
       type: object
