@@ -12,6 +12,7 @@ import { refusalOf } from '@/modules/approvals/standIn';
 import { renderScreen } from '@/test/fakeApi';
 import { EosRoutePage } from '../EosRoutePage';
 import { eosApi } from '../eosApi';
+import { standsNow } from './monthsModel';
 
 vi.setConfig({ testTimeout: 20_000 });
 const P = PERMISSION;
@@ -142,6 +143,51 @@ describe('the months a leaver is still owed from before (T-0280 S7)', () => {
     expect(w.months().answered).toMatchObject([{ reason: 'Cash on the 5th of February' }]);
   });
 
+  it('the decision of a run is replaced by its id, and every other change meanwhile is told apart (q1121-9)', async () => {
+    const decided = owedMonth('2026-01', { state: 'DECIDED_NOT_PAID', amount: 500_000, decision_id: 'd1' });
+    const now = (owed: MockMonths['owed']) => ({ owed_months: owed, answered_months: [] }) as unknown as Parameters<typeof standsNow>[0];
+    expect(standsNow(now([decided]), '2026-01', null)).toEqual({ kind: 'RUN_PAYS', amount: 500_000 });
+    expect(standsNow(now([owedMonth('2026-01')]), '2026-01', 'd1')).toEqual({ kind: 'TAKEN_BACK' });
+    expect(standsNow(now([]), '2026-01', 'd1')).toEqual({ kind: 'NOT_OPEN' });
+    expect(standsNow(now([decided]), '2026-01', 'd1')).toEqual({ kind: 'UNREAD' });
+    const w = world([owedMonth('2026-01')]);
+    const { user } = w.show();
+    const dialog = await open(user, 'Say how it was settled January 2026');
+    w.months().owed = [decided];
+    await user.selectOptions(dialog.getByLabelText(/Answer/), 'PAID_OUTSIDE');
+    await user.type(dialog.getByLabelText(/Reason/), 'By bank transfer');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText(/meanwhile it was decided that a payroll run pays this month/)).toBeInTheDocument();
+    expect(dialog.getByText('The amount the run is to pay:')).toHaveTextContent('5,000.00');
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    const again = await open(user, 'Say how it was settled January 2026');
+    await user.selectOptions(again.getByLabelText(/Answer/), 'PAID_OUTSIDE');
+    await user.type(again.getByLabelText(/Reason/), 'By bank transfer');
+    await user.click(again.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The answer was saved.')).toBeInTheDocument();
+  });
+
+  it('while the months are not known, deleting an addition and cancelling say what may open again (q1121-8)', async () => {
+    const w = world([owedMonth('2026-01')]);
+    const entry = await w.addition(450_000);
+    let broken = false;
+    w.extra.push(http.get('*/v1/eos/settlements/:id', () => (broken ? HttpResponse.error() : undefined)));
+    const { user } = w.show();
+    await card();
+    await user.click(screen.getByRole('button', { name: new RegExp(`^Delete ${entry.name_en}`) }));
+    expect(await screen.findByRole('dialog')).not.toHaveTextContent(/could not be read/);
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    broken = true;
+    await user.click(screen.getByRole('button', { name: 'Recalculate' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Recalculate' }));
+    await screen.findByText(/couldn't be read again after the last change/);
+    await user.click(screen.getByRole('button', { name: new RegExp(`^Delete ${entry.name_en}`) }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('if this addition pays one of them, that month is then unpaid again');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel draft' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('if an addition here pays one of them, that month is then unpaid again');
+  });
+
   it('another change of the draft keeps the months: they are read again after it, and said to be unknown when that fails (q1121-1)', async () => {
     const w = world([owedMonth('2026-01')]);
     let broken = false;
@@ -171,13 +217,13 @@ describe('the months a leaver is still owed from before (T-0280 S7)', () => {
     w.settlement.approval_request_id = 'b1000000-0000-4000-8000-000000000001';
     const first = w.show();
     expect(await card()).toHaveTextContent('The settlement is not sent before it is known how the month was settled.');
-    expect(await screen.findByText(/was approved, but the settlement was not confirmed and is a draft again, because an earlier month/)).toBeInTheDocument();
+    expect(await screen.findByText(/was approved, but the settlement was not confirmed and is a draft again\. The employee now has an earlier month/)).toBeInTheDocument();
     first.unmount();
     // Another reason stands there too: then it is not known that the month did it.
     w.settlement.warnings = [...w.settlement.warnings, 'LOANS_CHANGED'];
     const second = w.show();
     await card();
-    await waitFor(() => expect(screen.queryByText(/is a draft again, because/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/is a draft again/)).toBeNull());
     second.unmount();
     w.settlement.status = 'PENDING_APPROVAL';
     const third = w.show();

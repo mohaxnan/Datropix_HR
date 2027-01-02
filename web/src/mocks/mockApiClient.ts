@@ -40,7 +40,7 @@ import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
 import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from './peopleData';
 import { type GroupManagerMock, asGroupManager } from './groupRoleMock';
-import { defaultGroupOf, payGroupsOf, teamOf } from './payGroupsMock';
+import { defaultGroupOf, groupOfEmployee, payGroupsOf, teamOf } from './payGroupsMock';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
 import { linkRunLoans, seedPaidPayout } from './runLoans';
 import { createPrehireDb, joinSpace, openSpace, submitSpace } from './prehireHandlers';
@@ -221,6 +221,12 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   Object.assign(confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id, loans), { notice_date: left, resignation_submitted_on: left, last_working_day: people.today });
   // T-0290 W6: a resignation that is still a draft, with a notice that is too short.
   const exitCases = createExitCasesDb({ plans: exitPlans, eos, rules: taskRules, tasks, loans });
+  exitCases.payGroupOf = (employeeId) => {
+    const entity = people.employees.find(({ id }) => id === employeeId)?.legal_entity_id ?? MOCK_LEGAL_ENTITIES[0]!.id;
+    const id = groupOfEmployee(payroll, employeeId, entity, people.today.slice(0, 7));
+    const group = payGroupsOf(payroll).groups.find((one) => one.id === id);
+    return group ? { id, name_ar: group.name_ar, name_en: group.name_en } : null;
+  };
   const told = addDays(people.today, -2);
   addMockExitCase(exitCases, { employee_id: people.employees[8]!.id, initiated_by: 'EMPLOYEE', legal_reason: 'RESIGNATION', resignation_submitted_on: told, notice_date: told, last_working_day: addDays(people.today, 12), internal_reason: 'عرض عمل آخر', rehire_eligible: true });
   // T-0290 W7: one whose last day to pay has passed, and one opened by mistake.

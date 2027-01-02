@@ -38,7 +38,7 @@ import { SentBack } from './SentBack';
 import { AttendanceCard } from './attendance/AttendanceCard';
 import { sheetRefusal } from './attendance/attendanceModel';
 import { EarlierMonthsSection } from './months/EarlierMonthsSection';
-import { monthStop, paidBy, stoppedByMonth } from './months/monthsModel';
+import { additionsOf, monthStop, paidBy, stoppedByMonth } from './months/monthsModel';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
 import { EOS_PATHS } from './paths';
 import { useEosTranslation } from './useEosTranslation';
@@ -251,6 +251,7 @@ function SettlementView({
 
   const byHand = {
     settlement: s,
+    rest,
     editable,
     onOpen: () => {
       setNotice(null);
@@ -587,6 +588,7 @@ function SettlementView({
       {dialog === 'cancel' ? (
         <CancelDialog
           settlement={s}
+          rest={rest}
           onClose={() => setDialog(null)}
           onDone={(next) => {
             onChanged(next);
@@ -664,13 +666,14 @@ function TermsDialog({ settlement, onClose, onDone }: { settlement: Settlement; 
   );
 }
 
-function CancelDialog({ settlement, onClose, onDone }: { settlement: Settlement; onClose: () => void; onDone: (s: Settlement) => void }) {
+function CancelDialog({ settlement, rest, onClose, onDone }: { settlement: Settlement; rest: 'known' | 'reading' | 'unread'; onClose: () => void; onDone: (s: Settlement) => void }) {
   const { t } = useEosTranslation();
   const client = useApiClient();
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const month = useMonthLabel();
   const months = paidBy(settlement);
+  const unknown = months.length === 0 && rest !== 'known' && additionsOf(settlement).length > 0;
 
   async function submit() {
     setSaving(true);
@@ -685,7 +688,7 @@ function CancelDialog({ settlement, onClose, onDone }: { settlement: Settlement;
   return (
     <FormDialog
       title={t('detail.cancelTitle')}
-      description={`${t('detail.cancelHint')} ${t(settlement.exit ? 'detail.cancelExit' : 'detail.cancelPerson')}${months.length > 0 ? ` ${t('months.opensAgain', { months: months.map(month).join(t('months.and')) })}` : ''}`}
+      description={`${t('detail.cancelHint')} ${t(settlement.exit ? 'detail.cancelExit' : 'detail.cancelPerson')}${months.length > 0 ? ` ${t('months.opensAgain', { months: months.map(month).join(t('months.and')) })}` : ''}${unknown ? ` ${t('months.maybeCancel')}` : ''}`}
       saving={saving}
       failure={failure}
       hasErrors={false}

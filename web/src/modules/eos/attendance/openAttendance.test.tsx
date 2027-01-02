@@ -1,0 +1,69 @@
+import { screen } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { addMockSettlement, createEosDb, createEosHandlers } from '@/mocks/eosHandlers';
+import { createLoansDb } from '@/mocks/loansHandlers';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { TIME_PATHS } from '@/modules/time/paths';
+import { renderScreen } from '@/test/fakeApi';
+import { EosRoutePage } from '../EosRoutePage';
+import { eosApi } from '../eosApi';
+import type { Settlement } from '../eosTypes';
+
+const P = PERMISSION;
+const ENTITY = 'e1000000-0000-4000-8000-000000000001';
+const sheet = { legal_entity_id: ENTITY, run_id: 'a7000000-0000-4000-8000-000000000003', month: '2026-03', pay_group_id: null, from: '2026-03-01', to: '2026-03-31' };
+
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
+/** A settlement as the server sends it when attendance still holds something about him. */
+function show(patch: Partial<Settlement>, { permissions = [P.eosRead] as string[], locale = 'en' as 'ar' | 'en' } = {}) {
+  const people = createPeopleDb({ count: 4 });
+  const loans = createLoansDb({ people });
+  loans.loans.length = 0;
+  const db = createEosDb({ loans });
+  const settlement = addMockSettlement(db, { employee_id: people.employees[0]!.id, termination_type: 'CONTRACT_END', last_working_day: '2026-03-31' });
+  Object.assign(settlement, { status: 'CONFIRMED' });
+  window.history.replaceState(null, '', `/eos/settlements/${settlement.id}`);
+  const handlers = [...createPeopleHandlers(people), ...createEosHandlers(db)];
+  const client = createMockApiClient([
+    http.get('*/v1/eos/settlements/:id/document', async () => {
+      const whole = (await eosApi.document(createMockApiClient(handlers), settlement.id)).data!;
+      return HttpResponse.json({ ...whole, settlement: { ...whole.settlement, ...patch } });
+    }),
+    ...handlers,
+  ]);
+  return renderScreen(<EosRoutePage />, { client, permissions: grantedPermissions([P.employeeRead, ...permissions]), locale });
+}
+
+describe('what attendance still holds about a leaver (#1127)', () => {
+  it('the open differences say both directions apart, the days without an amount, and that nothing pays them by itself', async () => {
+    show({ warnings: ['ATTENDANCE_DIFFERENCES_OPEN'], attendance_differences: { count: 4, to_pay: 12_345, to_take: -6_700, without_amount: 1 } });
+    expect(await screen.findByText('In favour of the employee:')).toHaveTextContent('123.45');
+    expect(screen.getByText('Against the employee:')).toHaveTextContent('67.00');
+    expect(screen.getByText('Against the employee:')).not.toHaveTextContent('-');
+    expect(screen.getByText('Days without an amount, so in neither of the two: 1.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing pays or deducts them by itself: HR settles them by hand.')).toBeInTheDocument();
+  });
+
+  it('names the sheets that are still open; only that of a legal entity has a page, for who reads attendance', async () => {
+    const patch = { warnings: ['PAID_WITHOUT_SHEET'], unconfirmed_sheets: [sheet, { ...sheet, month: '2026-02', pay_group_id: 'b1' }] };
+    const first = show(patch);
+    expect(await screen.findByText(/A payroll run with this employee was sent before/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Open the sheet/ })).toBeNull();
+    first.unmount();
+    show(patch, { permissions: [P.eosRead, P.timeAttendanceRead] });
+    expect(await screen.findByRole('link', { name: 'Open the sheet March 2026' })).toHaveAttribute('href', TIME_PATHS.sheet(ENTITY, '2026-03'));
+    expect(screen.getAllByRole('link', { name: /Open the sheet/ })).toHaveLength(1);
+    expect(screen.getByText(/sheet of a pay group/)).toBeInTheDocument();
+  });
+
+  it('stands there in Arabic too', async () => {
+    show({ warnings: ['ATTENDANCE_DIFFERENCES_OPEN'], attendance_differences: { count: 1, to_pay: 100, to_take: 0, without_amount: 0 } }, { locale: 'ar' });
+    expect(await screen.findByText('لصالح الموظف:')).toBeInTheDocument();
+    expect(screen.queryByText('على الموظف:')).toBeNull();
+  });
+});

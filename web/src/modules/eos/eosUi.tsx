@@ -13,6 +13,7 @@ import { articleOf, formatYears, fractionKey, rateBp, shownWarnings, wagePartsOf
 import type { Settlement, SettlementStatus, SettlementWagePart } from './eosTypes';
 import { entriesOf, partOf } from './adjust/adjustModel';
 import { SHEET_WARNINGS } from './attendance/attendanceModel';
+import { OpenDifferences, OpenSheets } from './attendance/OpenAttendance';
 import { MONTH_WARNINGS } from './months/monthsModel';
 import { RulesBelowLaw } from './RulesBelowLaw';
 import { useEosTranslation } from './useEosTranslation';
@@ -314,7 +315,7 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                     : warning === 'RULES_CORRECTED' && s.status === 'PENDING_APPROVAL'
                       ? t('warning.rulesCorrectedSent')
                     : warning === 'ATTENDANCE_DIFFERENCES_OPEN' && s.status === 'CONFIRMED'
-                      ? t('warning.differencesAfterConfirmed')
+                      ? t(s.attendance_differences ? 'warning.differencesNow' : 'warning.differencesAfterConfirmed')
                       : t(`warning.${warning}`, { defaultValue: warning })}
                 {/* Who may act for approvers hands the step to another person there. */}
                 {warning === 'NO_FREE_APPROVER' && s.approval_request_id ? (
@@ -325,6 +326,8 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                     </Link>
                   </>
                 ) : null}
+                {warning === 'ATTENDANCE_DIFFERENCES_OPEN' ? <OpenDifferences settlement={s} /> : null}
+                {warning === 'PAID_WITHOUT_SHEET' ? <OpenSheets settlement={s} /> : null}
                 {/* The changed days themselves are in payroll's list, for whoever may read payroll (T-0231). */}
                 {warning === 'ATTENDANCE_DIFFERENCES_OPEN' && can(PERMISSION.payrollRunRead) ? (
                   <>

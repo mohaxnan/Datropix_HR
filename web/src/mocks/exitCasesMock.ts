@@ -32,6 +32,8 @@ export interface ExitCasesDb {
   closesItself: boolean;
   /** The only owner of the company: his case cannot be confirmed. */
   onlyOwner: string | null;
+  /** The pay group that pays him in the month of his last working day. */
+  payGroupOf: (employeeId: string) => Schemas['ExitCasePlace'] | null;
 }
 
 const SETTLEMENT_TYPE: Record<ExitCase['legal_reason'], TerminationType> = {
@@ -74,6 +76,14 @@ function follow(db: ExitCasesDb, one: ExitCase): void {
   const to = closes ? 'COMPLETED' : 'IN_PROGRESS';
   addEvent(db, one, closes ? 'COMPLETED' : 'REOPENED', { status: { from: one.status, to } });
   Object.assign(one, { status: to, completed_at: closes ? new Date().toISOString() : undefined, version: one.version + 1 });
+}
+
+/** `ExitCase.overdue`, of the list only. */
+const isOverdue = (db: ExitCasesDb, one: ExitCase) => isOpen(one) && db.today > one.due_by && !isSettled(db, one) && !owes(db, one);
+function unitOf(db: ExitCasesDb, one: ExitCase): Schemas['ExitCasePlace'] | undefined {
+  const his = db.plans.people.employees.find(({ id }) => id === one.employee_id)?.business_unit_id;
+  const unit = db.plans.people.catalogues.units.find(({ id }) => id === his);
+  return unit ? { id: unit.id, name_ar: unit.name_ar, name_en: unit.name_en ?? null } : undefined;
 }
 
 /** The tasks its plan opened, as they stand. */
@@ -185,7 +195,7 @@ export function addMockExitCase(db: ExitCasesDb, input: ExitCaseInput): ExitCase
 }
 
 export function createExitCasesDb(parts: Pick<ExitCasesDb, 'plans' | 'eos' | 'rules' | 'tasks' | 'loans'>): ExitCasesDb {
-  return { ...parts, today: todayCivilDate(), me: null, onlyOwner: null, closesItself: true, resignations: [], resignationsAvailable: false };
+  return { ...parts, today: todayCivilDate(), me: null, onlyOwner: null, closesItself: true, resignations: [], resignationsAvailable: false, payGroupOf: () => null };
 }
 
 /** DRAFT → IN_PROGRESS: the settlement draft is made and the plan that fits runs. */
@@ -225,7 +235,7 @@ export function createExitCasesHandlers(db: ExitCasesDb): RequestHandler[] {
       const from = Number(query.get('cursor') ?? 0);
       const [dayFrom, dayTo] = [query.get('last_day_from'), query.get('last_day_to')];
       if (dayFrom && dayTo && dayTo < dayFrom) return error(400, 'VALIDATION_FAILED', [{ field: 'last_day_to', code: 'BEFORE_FROM' }]);
-      const who = new URLSearchParams([...query].filter(([key]) => ['q', 'legal_entity_id', 'org_unit_id', 'position_id', 'work_location_id'].includes(key)));
+      const who = new URLSearchParams([...query].filter(([key]) => ['q', 'legal_entity_id', 'org_unit_id', 'position_id', 'work_location_id', 'business_unit_id'].includes(key)));
       const people = new Set(matching(plans.people, who).map(({ id }) => id));
       const among = (key: string, value: string) => !query.get(key) || query.get(key)!.split(',').includes(value);
       const his = plans.cases
@@ -238,6 +248,8 @@ export function createExitCasesHandlers(db: ExitCasesDb): RequestHandler[] {
             among('initiated_by', one.initiated_by) &&
             among('settlement', one.settlement_status ?? 'NONE') &&
             among('source', one.resignation_request_id ? 'RESIGNATION' : 'HR') &&
+            (!query.get('pay_group_id') || db.payGroupOf(one.employee_id)?.id === query.get('pay_group_id')) &&
+            (query.get('overdue') !== 'true' || isOverdue(db, one)) &&
             (!dayFrom || one.last_working_day >= dayFrom) &&
             (!dayTo || one.last_working_day <= dayTo),
         );
@@ -247,11 +259,20 @@ export function createExitCasesHandlers(db: ExitCasesDb): RequestHandler[] {
         !query.get('group') ||
         query.get('group')!.split(',').some((group) => (group === 'LAST_DAY_THIS_WEEK' ? one.status !== 'CANCELLED' && one.last_working_day >= week.from && one.last_working_day <= week.to : GROUP_STATUS[group] === one.status));
       const sign = query.get('order') === 'ASC' ? 1 : -1;
-      const byDay = query.get('sort') === 'LAST_WORKING_DAY';
+      const sort = query.get('sort');
+      const named = (one: ExitCase) => plans.people.employees.find(({ id }) => id === one.employee_id)?.[sort === 'NAME_EN' ? 'full_name_en' : 'full_name_ar'] ?? '';
+      const part = ({ tasks }: ExitCase) => (tasks ? tasks.done / tasks.total : null);
+      const compare = (a: ExitCase, b: ExitCase): number => {
+        if (sort === 'LAST_WORKING_DAY') return sign * a.last_working_day.localeCompare(b.last_working_day);
+        if (sort?.startsWith('NAME_')) return sign * named(a).localeCompare(named(b));
+        // Cases without tasks come last either way.
+        const [x, y] = [part(a), part(b)];
+        return sort !== 'PROGRESS' || x === y ? 0 : x === null ? 1 : y === null ? -1 : sign * (x - y);
+      };
       const at = (one: ExitCase) => plans.cases.findIndex(({ id }) => id === one.id);
-      const all = his.filter((one) => among('status', one.status) && inGroup(one)).sort((a, b) => (byDay ? sign * a.last_working_day.localeCompare(b.last_working_day) : 0) || -sign * (at(a) - at(b)));
+      const all = his.filter((one) => among('status', one.status) && inGroup(one)).sort((a, b) => compare(a, b) || -sign * (at(a) - at(b)));
       // A list never carries the private reason nor the history.
-      const items = all.slice(from, from + limit).map((one) => ({ ...one, internal_reason: null, events: [] }));
+      const items = all.slice(from, from + limit).map((one) => ({ ...one, internal_reason: null, events: [], overdue: isOverdue(db, one), business_unit: unitOf(db, one), pay_group: db.payGroupOf(one.employee_id) ?? undefined }));
       const more = from + limit < all.length;
       return HttpResponse.json({ items, total: all.length, counts: countExitCases(his, db.today), page: { has_more: more, next_cursor: more ? String(from + limit) : null } } satisfies Schemas['ExitCasePage']);
     }),

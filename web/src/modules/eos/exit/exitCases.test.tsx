@@ -149,6 +149,41 @@ describe('the list of exit cases (T-0290 W7)', () => {
     expect(within(rows()[1]!).getAllByRole('link')[0]).toHaveAttribute('href', `/eos/exits/${near.id}`);
   });
 
+  it('sorts by name and progress, and asks for the unit, the pay group and the late ones (#1125)', async () => {
+    const w = world();
+    const unit = w.people.catalogues.units[0]!;
+    Object.assign(w.staff[1]!, { business_unit_id: unit.id });
+    const group = { id: '7e350000-0000-4000-8000-000000000001', name_ar: 'الفروع', name_en: 'Branches' };
+    w.db.payGroupOf = (id) => (id === w.staff[1]!.id ? group : null);
+    w.open(0);
+    const late = w.late(1);
+    const asked: URLSearchParams[] = [];
+    w.extra.push(
+      http.get('*/v1/eos/exit-cases', ({ request }) => void asked.push(new URL(request.url).searchParams)),
+      http.get('*/v1/payroll/pay-groups', () => HttpResponse.json({ items: [group] })),
+      http.get('*/v1/people/business-units', () => HttpResponse.json({ items: [unit] })),
+    );
+    const { user } = w.show('/eos/exits');
+    expect(await screen.findByText('Pay group: Branches')).toBeInTheDocument();
+    expect(screen.getAllByText(`Business unit: ${unit.name_en || unit.name_ar}`).length).toBeGreaterThan(0);
+    await press(user, 'Sort by Employee');
+    await waitFor(() => expect(Object.fromEntries(asked.at(-1)!)).toMatchObject({ sort: 'NAME_EN', order: 'ASC' }));
+    await press(user, 'Sort by Progress');
+    await waitFor(() => expect(Object.fromEntries(asked.at(-1)!)).toMatchObject({ sort: 'PROGRESS', order: 'ASC' }));
+    await press(user, 'Sort by Progress');
+    await waitFor(() => expect(asked.at(-1)!.get('order')).toBe('DESC'));
+    await press(user, 'Filters');
+    const panel = within(await screen.findByRole('dialog'));
+    await user.selectOptions(await panel.findByLabelText(/Pay group/), group.id);
+    await user.selectOptions(await panel.findByLabelText(/Business unit/), unit.id);
+    await user.click(panel.getByRole('checkbox', { name: 'Past the last day to pay, dues not settled' }));
+    await user.click(panel.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(Object.fromEntries(asked.at(-1)!)).toMatchObject({ pay_group_id: group.id, business_unit_id: unit.id, overdue: 'true' }));
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(within(rows()[0]!).getAllByRole('link')[0]).toHaveAttribute('href', `/eos/exits/${late.id}`);
+    expect(screen.getByRole('button', { name: 'Filters (3)' })).toBeInTheDocument();
+  });
+
   it('a list that cannot be read shows no row, no count, and a way to try again', async () => {
     const w = world();
     w.extra.push(http.get('*/v1/eos/exit-cases', () => HttpResponse.error()));
@@ -164,10 +199,11 @@ describe('the list of exit cases (T-0290 W7)', () => {
     Object.assign(w.settlementOf(one), { status: 'CONFIRMED', payment: null });
     const first = w.show('/eos/exits');
     expect(await screen.findByText('Late')).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: /Settlement amount/ })).toBeInTheDocument();
+    expect(await screen.findByRole('columnheader', { name: /Settlement amount/ })).toBeInTheDocument();
     first.unmount();
     const second = w.show('/eos/exits', { permissions: BASE });
-    expect(await screen.findByText('Check the payment')).toBeInTheDocument();
+    // Whether it is late is the server's word, also for who reads no settlement (#1125).
+    expect(await screen.findByText('Late')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: /Settlement amount/ })).toBeNull();
     // The bar is the plan; whether the dues are closed is said to be unknown (q1074-5).
     expect(rows()[0]).toHaveTextContent(/0%Tasks: 0 of \d+Not done yet: Close the employee's fileNot known: Close the dues/);
@@ -183,7 +219,7 @@ describe('the list of exit cases (T-0290 W7)', () => {
     w.show('/eos/exits', { permissions: BASE });
     await card('Completed 1');
     await waitFor(() => expect(rows()[0]).toHaveTextContent(/Tasks: 0 of/));
-    expect(screen.queryByText(/Not known|Close the dues|Late|Check the payment/)).toBeNull();
+    expect(screen.queryByText(/Not known|Close the dues|Late/)).toBeNull();
   });
 
   it('every task done is not everything paid: the list says so under the bar; without a plan the stages count', async () => {
@@ -403,6 +439,35 @@ describe('cancelling an exit case (T-0290 W7)', () => {
     expect(await screen.findByText('The case was cancelled.')).toBeInTheDocument();
     expect(w.settlementOf(one).status).toBe('CANCELLED');
     expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
+  });
+
+  it('right after confirming: the late reading of the first step does not undo what the page shows (q1120-8)', async () => {
+    const w = world();
+    const one = w.open(0);
+    let hold = false;
+    let release = () => {};
+    w.extra.push(
+      http.get(ONE, async () => {
+        if (!hold) return undefined;
+        hold = false;
+        const then = structuredClone((await exitApi.get(w.server, one.id)).data!);
+        await new Promise<void>((done) => (release = done));
+        return HttpResponse.json(then);
+      }),
+    );
+    const { user } = w.show(`/eos/exits/${one.id}`);
+    await user.click(await screen.findByRole('button', { name: 'Confirm the case' }));
+    hold = true;
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirm the case' }));
+    await screen.findByText('The case was confirmed.');
+    await press(user, 'Cancel the case');
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.selectOptions(dialog.getByLabelText(/Reason for cancelling/), 'DECIDED_OTHERWISE');
+    await user.click(dialog.getByRole('button', { name: 'Cancel the case' }));
+    await screen.findByText('The case was cancelled.');
+    release();
+    await new Promise((done) => setTimeout(done, 100));
+    expect(screen.queryByRole('button', { name: 'Cancel the case' })).toBeNull();
   });
 
   it('an approved resignation is cancelled only as withdrawn, with a note', async () => {

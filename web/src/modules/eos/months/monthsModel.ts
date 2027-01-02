@@ -22,6 +22,25 @@ export const paidBy = (s: Settlement, entryId?: string): string[] => answeredOf(
 export const stands = (now: Settlement, month: string, sent: EarlierMonthAnswerInput): boolean =>
   answeredOf(now).some((one) => one.month === month && !one.from_cancelled && one.answer === sent.answer && one.entry_id === (sent.entry_id ?? null) && one.reason === sent.reason);
 
+export type Moved =
+  | { kind: 'ANSWERED'; answer: AnsweredEarlierMonth }
+  /** Somebody decided that a run pays it. */
+  | { kind: 'RUN_PAYS'; amount: number | null }
+  /** Nobody's answer stands any more: it was taken back. */
+  | { kind: 'TAKEN_BACK' }
+  | { kind: 'NOT_OPEN' }
+  /** The settlement still says what it said before: it could not be read again. */
+  | { kind: 'UNREAD' };
+/** What stands for a month after an answer was refused because something else than `replaced` stands there. */
+export function standsNow(s: Settlement, month: string, replaced: string | null): Moved {
+  const answer = answeredOf(s).find((one) => one.month === month);
+  if (answer) return answer.id === replaced ? { kind: 'UNREAD' } : { kind: 'ANSWERED', answer };
+  const owed = owedOf(s).find((one) => one.month === month);
+  if (!owed) return { kind: 'NOT_OPEN' };
+  if (owed.decision_id === replaced) return { kind: 'UNREAD' };
+  return owed.state === 'UNDECIDED' ? { kind: 'TAKEN_BACK' } : { kind: 'RUN_PAYS', amount: owed.amount };
+}
+
 /** What also sends an approved settlement back to a draft: with one of them it is not known that a month did. */
 const OTHER_REASONS: readonly string[] = ['LOANS_CHANGED', 'LOAN_PAYOUT_IN_PAYROLL', 'CUSTODY_CHANGED', 'WAGE_CHANGED'];
 /** A draft whose approval did not confirm it, because a month had become open meanwhile. A run that is not locked stops only the payment. */

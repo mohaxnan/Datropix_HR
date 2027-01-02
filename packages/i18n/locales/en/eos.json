@@ -144,7 +144,9 @@
     "ENTRY_IN_OPEN_RUN": "An addition or deduction here also stands for this employee in a payroll run that is not locked yet, so it may be paid or deducted twice. Check the run and keep it in one place.",
     "NO_FREE_APPROVER": "Everybody this settlement waits for had a hand in its amounts, so none of them can approve it. Somebody who may act for approvers hands the step to another person, or the account owner decides it.",
     "GROUP_FORMULA_RAISED": "The formula of the pay group gives this employee less than the company's rules, so the calculated amount is what the rules give.",
-    "GROUP_FORMULA_STOPPED": "The formula of the pay group cannot be worked out for this employee, so the calculated amount is what the company's rules give."
+    "GROUP_FORMULA_STOPPED": "The formula of the pay group cannot be worked out for this employee, so the calculated amount is what the company's rules give.",
+    "PAID_WITHOUT_SHEET": "A payroll run with this employee was sent before the attendance sheet of its month was confirmed, and the sheet is still open. What it will show is not known yet, and this net has no amount for it:",
+    "differencesNow": "Attendance differences of this employee are in no payroll run, and not in this net amount."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -797,8 +799,7 @@
         "updated": "Last update"
       },
       "due": {
-        "late": "Late",
-        "check": "Check the payment"
+        "late": "Late"
       },
       "none": "None",
       "emptyText": "Every exit case shows here from the day it is opened.",
@@ -980,7 +981,11 @@
       },
       "clear": "Clear the filters",
       "apply": "Apply",
-      "noSettlement": "No settlement yet"
+      "noSettlement": "No settlement yet",
+      "overdue": "Past the last day to pay, dues not settled",
+      "businessUnit": "Business unit",
+      "payGroup": "Pay group",
+      "payGroupHint": "The group that pays him in the month of the last working day."
     },
     "contract": {
       "FIXED": "Fixed term",
@@ -1372,8 +1377,17 @@
     "paidHere": "Paid by an addition of this settlement",
     "reading": "The months are being read again after the change…",
     "unread": "The months couldn't be read after the change, so this page can't show what is still open.",
-    "approvedThenOpen": "The request of this settlement was approved, but the settlement was not confirmed and is a draft again, because an earlier month of the employee was not paid. Say under \"Earlier months\" how it was settled, then send it again.",
-    "nowStands": "The answer that stands now:"
+    "approvedThenOpen": "The request of this settlement was approved, but the settlement was not confirmed and is a draft again. The employee now has an earlier month that is not paid, and that stops it. Say under \"Earlier months\" how it was settled, then send it again.",
+    "nowStands": "The answer that stands now:",
+    "maybeEntry": "The earlier months are being read again, or could not be read: if this addition pays one of them, that month is then unpaid again.",
+    "maybeCancel": "The earlier months are being read again, or could not be read: if an addition here pays one of them, that month is then unpaid again.",
+    "moved": {
+      "RUN_PAYS": "Your answer was not saved: meanwhile it was decided that a payroll run pays this month. Close this window, then answer again if that is not right.",
+      "TAKEN_BACK": "Your answer was not saved: the earlier answer for this month was taken back meanwhile, so no answer stands now. Close this window, then answer again.",
+      "NOT_OPEN": "Your answer was not saved: this month no longer waits for an answer. Close this window and check the list.",
+      "UNREAD": "Your answer was not saved: what was decided for this month changed meanwhile, and it could not be read. Close this window and reload the page.",
+      "amount": "The amount the run is to pay:"
+    }
   },
   "settings": {
     "coming": "Coming soon",
@@ -1509,5 +1523,14 @@
     "byRules": "The company's rules give:",
     "raised": "The formula gave less than the company's rules, so the calculated amount is what the rules give.",
     "stopped": "The calculated amount is what the company's rules give."
+  },
+  "openAttendance": {
+    "toPay": "In favour of the employee:",
+    "toTake": "Against the employee:",
+    "noAmount": "Days without an amount, so in neither of the two: {{number}}.",
+    "byHand": "Nothing pays or deducts them by itself: HR settles them by hand.",
+    "days": "days from {{from}} to {{to}}",
+    "open": "Open the sheet",
+    "group": "sheet of a pay group"
   }
 }

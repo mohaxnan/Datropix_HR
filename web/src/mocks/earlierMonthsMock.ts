@@ -12,7 +12,7 @@ export interface MockMonths {
 }
 
 export function owedMonth(month: string, patch: Partial<OwedEarlierMonth> = {}): OwedEarlierMonth {
-  return { month, state: 'UNDECIDED', amount: null, closed_run_id: 'a7000000-0000-4000-8000-000000000001', run_id: null, ...patch };
+  return { month, state: 'UNDECIDED', amount: null, closed_run_id: 'a7000000-0000-4000-8000-000000000001', run_id: null, decision_id: null, ...patch };
 }
 
 const entriesOf = (db: EosDb, id: string) => db.byHand.get(id)?.entries ?? [];
@@ -65,7 +65,7 @@ export function answerMonth(db: EosDb, s: Settlement, month: string, input: Earl
   if (!before && !owed) return no(409, 'month', 'NOT_OWED');
   const me = loanActor(db.loans);
   if (before && !before.from_cancelled && before.answer === input.answer && before.entry_id === (entry?.id ?? null) && before.reason === reason && before.answered_by?.id === me?.id) return null;
-  if ((before?.id ?? null) !== (input.replaces ?? null)) return no(409, 'replaces', 'ANSWERED_MEANWHILE');
+  if ((before?.id ?? owed?.decision_id ?? null) !== (input.replaces ?? null)) return no(409, 'replaces', 'ANSWERED_MEANWHILE');
   const was = before?.was ?? owed;
   held.owed = held.owed.filter((one) => one !== owed);
   held.answered = [...held.answered.filter((one) => one !== before), { id: crypto.randomUUID(), month, answer: input.answer, entry_id: entry?.id ?? null, reason, answered_at: new Date().toISOString(), answered_by: me, from_cancelled: false, run_amount: was?.amount ?? before?.run_amount ?? null, was }].sort((a, b) => a.month.localeCompare(b.month));

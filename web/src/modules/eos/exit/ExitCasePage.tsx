@@ -1,5 +1,5 @@
 import { ArchiveIcon, CircleCheckIcon, CircleXIcon, FileXIcon, HistoryIcon, PencilIcon } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, DeniedState, EmptyState, LoadingState } from '@/components/states';
@@ -32,6 +32,8 @@ export function ExitCasePage({ id }: { id: string }) {
   const client = useApiClient();
   const mayRead = usePermissions().can(PERMISSION.eosExitRead);
   const load = useApiLoad(() => exitApi.get(client, id), [client, id]);
+  /** Of two quick steps only the reading after the newest counts. */
+  const turn = useRef(0);
   if (!mayRead) return <DeniedState />;
   if (load.state.status === 'loading') return <LoadingState lines={8} />;
   if (load.state.status === 'failed') {
@@ -40,8 +42,9 @@ export function ExitCasePage({ id }: { id: string }) {
   const before = load.state.data;
   // The answer of a step leaves out the tasks, which a confirmation has just opened: they are read after it.
   const change = (now: ExitCase) => {
+    const asked = ++turn.current;
     load.setData({ ...now, tasks: now.tasks ?? before.tasks });
-    void callApi(() => exitApi.get(client, id)).then((fresh) => (fresh.ok && fresh.data.version >= now.version ? load.setData(fresh.data) : undefined));
+    void callApi(() => exitApi.get(client, id)).then((fresh) => (asked === turn.current && fresh.ok && fresh.data.version >= now.version ? load.setData(fresh.data) : undefined));
   };
   return <CaseView exitCase={before} onChange={change} onReload={load.reload} />;
 }

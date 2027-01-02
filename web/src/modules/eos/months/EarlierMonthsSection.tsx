@@ -15,7 +15,7 @@ import { eosApi } from '../eosApi';
 import type { AnsweredEarlierMonth, EarlierMonthAnswerInput, Settlement } from '../eosTypes';
 import { Money } from '../eosUi';
 import { useEosTranslation } from '../useEosTranslation';
-import { MONTH_REASON_MAX, MONTH_REASON_MIN, additionsOf, answeredOf, mayAnswerAgain, owedOf, stageOf, stands } from './monthsModel';
+import { MONTH_REASON_MAX, MONTH_REASON_MIN, additionsOf, answeredOf, mayAnswerAgain, owedOf, stageOf, stands, standsNow } from './monthsModel';
 
 /**
  * Months from before that no run has paid, and how each is settled: paid outside, or by an addition of this settlement. Without
@@ -163,6 +163,8 @@ function AnswerDialog({ settlement: s, month, onRead, onDone, onClose }: DraftDi
   const label = useMonthLabel()(month);
   const pick = usePick();
   const [before] = useState(() => answeredOf(s).find((one) => one.month === month));
+  /** What the answer replaces: the one before it, or the decision that a run pays the month. */
+  const [replaces] = useState(() => before?.id ?? owedOf(s).find((one) => one.month === month)?.decision_id ?? null);
   const [how, setHow] = useState<'' | EarlierMonthAnswerInput['answer']>(before?.answer ?? '');
   const [entry, setEntry] = useState(before?.entry_id ?? '');
   const [reason, setReason] = useState(before?.reason ?? '');
@@ -185,11 +187,11 @@ function AnswerDialog({ settlement: s, month, onRead, onDone, onClose }: DraftDi
       setErrors(wrong);
       return true;
     }
-    const body: EarlierMonthAnswerInput = { answer: how, entry_id: here ? chosen : null, reason: text, replaces: before?.id ?? null };
+    const body: EarlierMonthAnswerInput = { answer: how, entry_id: here ? chosen : null, reason: text, replaces };
     return save(() => eosApi.answerMonth(client, s.id, month, body), (now) => stands(now, month, body));
   }
-  /** What somebody else answered while this dialog was open. */
-  const meanwhile = refused === 'adjust.refused.ANSWERED_MEANWHILE' ? answeredOf(s).find((one) => one.month === month && one.id !== before?.id) : undefined;
+  /** What was decided while this dialog was open, as it was read after the refusal. */
+  const moved = refused === 'adjust.refused.ANSWERED_MEANWHILE' ? standsNow(s, month, replaces) : null;
   // Under the fields of this form the server's words mean something else than under those of an amount.
   const said = (field: 'answer' | 'entry_id' | 'reason', otherwise: string) => (errors[field] ? t(errors[field] === 'form.required' ? 'form.required' : otherwise, { min: MONTH_REASON_MIN, max: MONTH_REASON_MAX }) : undefined);
 
@@ -205,11 +207,16 @@ function AnswerDialog({ settlement: s, month, onRead, onDone, onClose }: DraftDi
       submitDisabled={refused !== null}
       submitLabel={unsure ? t('adjust.again') : t('adjust.save')}
     >
-      <SaveNotes unsure={unsure} refused={refused} />
-      {meanwhile ? (
+      <SaveNotes unsure={unsure} refused={moved && moved.kind !== 'ANSWERED' ? `months.moved.${moved.kind}` : refused} />
+      {moved?.kind === 'RUN_PAYS' && moved.amount !== null ? (
+        <p className="text-sm">
+          {t('months.moved.amount')} <Money halalas={moved.amount} unit />
+        </p>
+      ) : null}
+      {moved?.kind === 'ANSWERED' ? (
         <div className="flex flex-col gap-1 rounded-input border border-border p-3 text-sm">
           <p className="font-medium">{t('months.nowStands')}</p>
-          <AnswerText settlement={s} one={meanwhile} />
+          <AnswerText settlement={s} one={moved.answer} />
         </div>
       ) : null}
       <fieldset disabled={unsure || saving} className="contents">
