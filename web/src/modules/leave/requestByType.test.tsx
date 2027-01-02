@@ -242,7 +242,7 @@ describe('a new leave on days that a final settlement counted', () => {
     HttpResponse.json({ error: { code: 'CONFLICT', message: '', details: [{ field: 'settlement', code: 'SETTLED', message: '' }] } }, { status: 409 }),
   );
   it.each([
-    [undefined, 'Your final settlement already counted this leave, in the salary or in the leave balance. Please ask HR.'],
+    [undefined, 'Your final settlement already covers these days, or the leave balance they come from. Please ask HR.'],
     [employeeId(2), /it has to be returned first\. If it is confirmed, the difference is settled by hand\.$/],
   ])('says it to the employee and to HR in their own words', async (target, words) => {
     const people = createPeopleDb({ count: 6 });

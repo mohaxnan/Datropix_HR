@@ -186,7 +186,7 @@ describe('my leave: asking for a change of an approved leave', () => {
     const { user } = openMine(api);
     await user.click(await screen.findByRole('button', { name: /^Ask to cancel the leave: / }));
     const dialog = await screen.findByRole('dialog', { name: 'Ask to cancel the leave' });
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/^Your final settlement already counted this leave, in the salary or in the leave balance\. Please ask HR\.$/);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/^Your final settlement already covers these days, or the leave balance they come from\. Please ask HR\.$/);
     expect(within(dialog).queryByRole('button', { name: 'Send for approval' })).not.toBeInTheDocument();
   });
 

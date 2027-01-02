@@ -652,8 +652,8 @@
     "payTier": "{{days}} at {{pay}}% pay"
   },
   "settled": {
-    "mine": "Your final settlement already counted this leave, in the salary or in the leave balance. Please ask HR.",
-    "hr": "The employee's final settlement already counted this leave, in the salary or in the leave balance. If it waits for approval, it has to be returned first. If it is confirmed, the difference is settled by hand."
+    "mine": "Your final settlement already covers these days, or the leave balance they come from. Please ask HR.",
+    "hr": "The employee's final settlement already covers these days, or the leave balance they come from. If it waits for approval, it has to be returned first. If it is confirmed, the difference is settled by hand."
   },
   "takeBack": {
     "action": "Cancel approved leave",
