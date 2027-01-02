@@ -13,16 +13,19 @@ export const badgeVariants = cva(
         danger: 'border-danger-border bg-chip-danger text-danger-fg',
         info: 'border-info-border bg-chip-info text-info-fg',
         muted: 'border-transparent bg-chip-neutral text-foreground',
+        /** Turned on, in a table beside the red of what is off. */
+        active: 'border-input bg-border text-foreground',
       },
     },
     defaultVariants: { tone: 'muted' },
   },
 );
 
-export type BadgeTone = NonNullable<VariantProps<typeof badgeVariants>['tone']>;
+/** The tones of a status; `active` is for the tables of settings alone. */
+export type BadgeTone = Exclude<NonNullable<VariantProps<typeof badgeVariants>['tone']>, 'active'>;
 
 /** A badge = icon SHAPE + text (never colour alone, WCAG 1.4.1). */
-export function Badge({ tone, icon: Icon, children }: { tone: BadgeTone; icon?: LucideIcon; children: ReactNode }) {
+export function Badge({ tone, icon: Icon, children }: { tone: BadgeTone | 'active'; icon?: LucideIcon; children: ReactNode }) {
   return (
     <span className={badgeVariants({ tone })}>
       {Icon ? <Icon className="size-3.5" aria-hidden="true" /> : null}

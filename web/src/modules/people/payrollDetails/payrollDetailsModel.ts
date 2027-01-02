@@ -1,5 +1,5 @@
 import type { Schemas } from '@datropix/api-client';
-import { isCivilDate } from '@datropix/date-utils';
+import { isCivilDate, todayCivilDate } from '@datropix/date-utils';
 import { toLatinDigits } from '@/lib/digits';
 import { halalasToRiyals, parseRiyals } from '../contractForm';
 import { ibanChecksumOk, normalizeIban } from '../employeeForm';
@@ -27,7 +27,12 @@ export type DetailsField =
   | 'gosi_registered_housing'
   | 'gosi_registered_commission'
   | 'gosi_registered_wage'
-  | 'gosi_registered_wage_on';
+  | 'gosi_registered_wage_on'
+  | 'gosi_registered'
+  | 'gosi_number'
+  | 'gosi_registered_on'
+  | 'gosi_case'
+  | 'gosi_change_reason';
 
 /** The account fields each destination has; the server refuses the others (NOT_FOR_DESTINATION). */
 export const DESTINATION_FIELDS: Record<SalaryDestination, readonly DetailsField[]> = {
@@ -39,6 +44,14 @@ export const DESTINATION_FIELDS: Record<SalaryDestination, readonly DetailsField
 
 /** `gosi_prior_periods` as a choice: true / false, or left to the hire date (null). */
 export type PriorPeriods = 'DERIVE' | 'YES' | 'NO';
+
+/** Is he registered: yes, no, or not recorded (null), which the payroll takes for yes (T-0291). */
+export type Registered = 'UNKNOWN' | 'YES' | 'NO';
+export const REGISTERED: readonly Registered[] = ['UNKNOWN', 'YES', 'NO'];
+export const GOSI_CASES = ['ACTIVE', 'PENSIONER'] as const satisfies readonly Schemas['GosiCase'][];
+
+/** The two parts of the details, each with its own form; the server keeps them as one record. */
+export type DetailsPart = 'destination' | 'insurance';
 
 export interface DetailsValues {
   salary_destination: SalaryDestination;
@@ -56,12 +69,21 @@ export interface DetailsValues {
   gosi_registered_wage_on: string;
   /** HR asked to remove the sealed number of the chosen destination (sent as null). */
   clear_number: boolean;
+  gosi_registered: Registered;
+  /** A new number; empty keeps the one on file. */
+  gosi_number: string;
+  clear_gosi_number: boolean;
+  gosi_registered_on: string;
+  /** '' = not recorded. */
+  gosi_case: '' | Schemas['GosiCase'];
+  gosi_change_reason: string;
 }
 export type DetailsErrors = Partial<Record<DetailsField, string>>;
 /** The fields the form types into (the whole wage is worked out from the parts, never typed). */
 export type ValueField = Exclude<DetailsField, 'gosi_registered_wage'>;
 
-const priorOf = (value: boolean | null): PriorPeriods => (value === null ? 'DERIVE' : value ? 'YES' : 'NO');
+export const registeredOf = (value: boolean | null | undefined): Registered => (value == null ? 'UNKNOWN' : value ? 'YES' : 'NO');
+export const priorOf = (value: boolean | null): PriorPeriods => (value === null ? 'DERIVE' : value ? 'YES' : 'NO');
 
 /** The two sealed numbers: the read gives them masked only; an empty field keeps the one on file (a missing key). */
 export type SealedField = 'payroll_card_number' | 'foreign_account';
@@ -72,11 +94,8 @@ const MASKED = { payroll_card_number: 'payroll_card_number_masked', foreign_acco
 /** The masked number on file (`*` for all but the last 4), or null when there is none. */
 export const maskedNumber = (details: PayrollDetails, field: SealedField): string | null => details[MASKED[field]];
 
-/** The last 4 characters of a number on file, or null when there is none. */
-export function lastFour(details: PayrollDetails, field: SealedField): string | null {
-  const value = maskedNumber(details, field);
-  return value ? value.slice(-4) : null;
-}
+/** The last 4 characters of a masked number; null when it shows none, as of one of 4 characters or fewer. */
+export const lastFour = (masked: string): string | null => (masked.endsWith('*') ? null : masked.slice(-4));
 
 /** The number the saved destination holds that a change to `next` would remove on save (u822-4). */
 export function droppedNumber(details: PayrollDetails, next: SalaryDestination): SealedField | null {
@@ -120,6 +139,12 @@ export function detailsValues(details: PayrollDetails): DetailsValues {
     legacy_total: details.gosi_registered_basic === null ? details.gosi_registered_wage : null,
     gosi_registered_wage_on: details.gosi_registered_wage_on ?? '',
     clear_number: false,
+    gosi_registered: registeredOf(details.gosi_registered),
+    gosi_number: '',
+    clear_gosi_number: false,
+    gosi_registered_on: details.gosi_registered_on ?? '',
+    gosi_case: details.gosi_case ?? '',
+    gosi_change_reason: '',
   };
 }
 
@@ -135,10 +160,59 @@ const CARD = /^[0-9]{20}$/;
 const FOREIGN_ACCOUNT = /^[0-9A-Z]{1,34}$/;
 const BIC = /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
 const BANK_NAME_MAX = 140;
+const GOSI_NUMBER = /^[0-9]{1,15}$/;
+const REASON_MAX = 500;
+
+const isSaudiCase = (details: PayrollDetails, saudi: boolean) => saudi || details.gosi_case != null;
+/** Whether he draws a pension is asked of a Saudi; one recorded for somebody else can still be taken out. */
+export const asksCase = (values: DetailsValues, details: PayrollDetails, saudi: boolean): boolean => values.gosi_registered !== 'NO' && isSaudiCase(details, saudi);
+
+/**
+ * What of his insurance facts the form changes (T-0291). A fact that is not shown, or not touched, is left out: the server
+ * keeps it, and judges only what is new. The number and the date are asked only of who is registered.
+ */
+export function insuranceChange(values: DetailsValues, details: PayrollDetails): Pick<PayrollDetailsInput, 'gosi_registered' | 'gosi_number' | 'gosi_registered_on' | 'gosi_case'> {
+  const change: ReturnType<typeof insuranceChange> = {};
+  if (values.gosi_registered !== registeredOf(details.gosi_registered)) change.gosi_registered = values.gosi_registered === 'UNKNOWN' ? null : values.gosi_registered === 'YES';
+  if (values.gosi_registered === 'YES') {
+    const number = compact(values.gosi_number);
+    if (number) change.gosi_number = number;
+    else if (values.clear_gosi_number && details.gosi_number_masked) change.gosi_number = null;
+    const on = toLatinDigits(values.gosi_registered_on.trim()) || null;
+    if (on !== (details.gosi_registered_on ?? null)) change.gosi_registered_on = on;
+  }
+  if (values.gosi_registered !== 'NO' && values.gosi_case !== (details.gosi_case ?? '')) change.gosi_case = values.gosi_case || null;
+  return change;
+}
+
+const priorChanged = (values: DetailsValues, details: PayrollDetails) => values.gosi_prior_periods !== priorOf(details.gosi_prior_periods);
+/** The server asks for the reason of these changes. */
+export const needsReason = (values: DetailsValues, details: PayrollDetails): boolean => priorChanged(values, details) || Object.keys(insuranceChange(values, details)).length > 0;
+/** The shares follow these facts; the number and the date change no amount. */
+export const changesShares = (values: DetailsValues, details: PayrollDetails): boolean => {
+  const change = insuranceChange(values, details);
+  return priorChanged(values, details) || 'gosi_registered' in change || 'gosi_case' in change;
+};
+
+function insuranceErrors(values: DetailsValues, details: PayrollDetails): DetailsErrors {
+  const errors: DetailsErrors = {};
+  const change = insuranceChange(values, details);
+  if (change.gosi_number && !GOSI_NUMBER.test(change.gosi_number)) errors.gosi_number = 'people:payrollDetails.error.gosiNumber';
+  if (change.gosi_registered_on) {
+    if (!isCivilDate(change.gosi_registered_on)) errors.gosi_registered_on = 'people:form.error.date';
+    else if (change.gosi_registered_on > todayCivilDate()) errors.gosi_registered_on = 'people:payrollDetails.error.IN_FUTURE';
+  }
+  if (needsReason(values, details)) {
+    const reason = values.gosi_change_reason.trim();
+    if (!reason) errors.gosi_change_reason = 'people:payrollDetails.error.reason';
+    else if (reason.length > REASON_MAX) errors.gosi_change_reason = 'people:payrollDetails.error.reasonLong';
+  }
+  return errors;
+}
 
 /** Field → i18n key of the problem, checked like the server does (`people::payroll_details::validate`). */
-export function validateDetails(values: DetailsValues): DetailsErrors {
-  const errors: DetailsErrors = {};
+export function validateDetails(values: DetailsValues, details: PayrollDetails): DetailsErrors {
+  const errors: DetailsErrors = insuranceErrors(values, details);
   const destination = values.salary_destination;
   if (destination === 'PAYROLL_CARD') {
     const card = compact(values.payroll_card_number);
@@ -186,7 +260,7 @@ export function validateDetails(values: DetailsValues): DetailsErrors {
  * GOSI: the parts are sent and the server works out the whole wage; without parts, a whole wage on file from before the
  * split is sent back while its date stays; with no parts and no date, everything is cleared.
  */
-export function toDetailsInput(values: DetailsValues): PayrollDetailsInput {
+export function toDetailsInput(values: DetailsValues, details: PayrollDetails): PayrollDetailsInput {
   const destination = values.salary_destination;
   const on = toLatinDigits(values.gosi_registered_wage_on.trim());
   const parts = gosiParts(values);
@@ -199,6 +273,8 @@ export function toDetailsInput(values: DetailsValues): PayrollDetailsInput {
     gosi_registered_wage: parts.total === null && on ? values.legacy_total : null,
     gosi_registered_wage_on: on || null,
   };
+  Object.assign(input, insuranceChange(values, details));
+  if (needsReason(values, details)) input.gosi_change_reason = values.gosi_change_reason.trim();
   if (parts.total !== null) delete input.gosi_registered_wage;
   for (const field of SEALED_FIELDS) {
     if (!DESTINATION_FIELDS[destination].includes(field)) continue;
@@ -215,19 +291,125 @@ export function toDetailsInput(values: DetailsValues): PayrollDetailsInput {
   return input;
 }
 
-const FIELDS: ReadonlySet<string> = new Set<DetailsField>([
-  'salary_destination',
-  'payroll_card_number',
-  'foreign_account',
-  'foreign_bank_bic',
-  'foreign_bank_name',
-  'gosi_prior_periods',
-  'gosi_registered_basic',
-  'gosi_registered_housing',
-  'gosi_registered_commission',
-  'gosi_registered_wage',
-  'gosi_registered_wage_on',
-]);
+const WAGE_FIELDS = [...PARTS, 'legacy_total', 'gosi_registered_wage_on'] as const;
+
+/** The registered wage is one fact: its parts mean nothing without each other and without the day they were confirmed. */
+const wageFact = (total: number | null, parts: ReadonlyArray<number | null> | null, on: string | null) => (parts ? JSON.stringify([parts, on]) : on ? JSON.stringify([total, on]) : null);
+
+/** As the server masks a number (`people::payroll_details::mask`): all of one of 4 characters or fewer. */
+const maskOf = (value: string) => (value.length > 4 ? '*'.repeat(value.length - 4) + value.slice(-4) : '*'.repeat(value.length));
+
+type Facts = Record<string, string | null>;
+
+/** What is on file, each fact so that two readings can be compared. */
+function factsOf(details: PayrollDetails): Facts {
+  const basic = details.gosi_registered_basic;
+  return {
+    salary_destination: details.salary_destination,
+    payroll_card_number: details.payroll_card_number_masked,
+    foreign_account: details.foreign_account_masked,
+    foreign_bank_bic: details.foreign_bank_bic,
+    foreign_bank_name: details.foreign_bank_name,
+    gosi_registered: registeredOf(details.gosi_registered),
+    gosi_prior_periods: priorOf(details.gosi_prior_periods),
+    gosi_number: details.gosi_number_masked ?? null,
+    gosi_registered_on: details.gosi_registered_on ?? null,
+    gosi_case: details.gosi_case ?? null,
+    gosi_registered_wage: wageFact(details.gosi_registered_wage, basic === null ? null : [basic, details.gosi_registered_housing, details.gosi_registered_commission], details.gosi_registered_wage_on),
+  };
+}
+
+const wageTyped = (values: DetailsValues) => {
+  const { basic, housing, commission, total } = gosiParts(values);
+  return wageFact(values.legacy_total, total === null ? null : [basic, housing, commission], toLatinDigits(values.gosi_registered_wage_on.trim()) || null);
+};
+
+/**
+ * What the form asks for, fact by fact. The fact the whole part hangs on (the destination, the registration) is always in it:
+ * everything else was typed for that one. `typed` = a new number, which its mask alone does not tell from the one before.
+ */
+function askedFor(values: DetailsValues, opened: PayrollDetails, part: DetailsPart): { asked: Facts; typed: readonly string[] } {
+  const was = factsOf(opened);
+  const asked: Facts = {};
+  const typed: string[] = [];
+  const ask = (field: string, value: string | null) => {
+    if (value !== was[field]) asked[field] = value;
+  };
+  const number = (field: SealedField | 'gosi_number', cleared: boolean) => {
+    const text = compact(values[field]);
+    if (!text) return ask(field, cleared ? null : was[field]!);
+    asked[field] = maskOf(text);
+    typed.push(field);
+  };
+  if (part === 'destination') {
+    const own = DESTINATION_FIELDS[values.salary_destination];
+    asked.salary_destination = values.salary_destination;
+    for (const field of SEALED_FIELDS) {
+      if (own.includes(field)) number(field, values.clear_number);
+      else ask(field, null);
+    }
+    const abroad = own.includes('foreign_bank_bic');
+    ask('foreign_bank_bic', (abroad && compact(values.foreign_bank_bic)) || null);
+    ask('foreign_bank_name', (abroad && values.foreign_bank_name.trim()) || null);
+  } else {
+    asked.gosi_registered = values.gosi_registered;
+    ask('gosi_prior_periods', values.gosi_prior_periods);
+    ask('gosi_registered_wage', wageTyped(values));
+    if (values.gosi_registered === 'YES') {
+      number('gosi_number', values.clear_gosi_number);
+      ask('gosi_registered_on', toLatinDigits(values.gosi_registered_on.trim()) || null);
+    }
+    if (values.gosi_registered !== 'NO') ask('gosi_case', values.gosi_case || null);
+  }
+  return { asked, typed };
+}
+
+/** Somebody else changed a fact that this form changes too, to something else than it asks for (q1075-1 to q1075-3). */
+export function isOvertaken(values: DetailsValues, opened: PayrollDetails, now: PayrollDetails, part: DetailsPart): boolean {
+  const was = factsOf(opened);
+  const is = factsOf(now);
+  return Object.entries(askedFor(values, opened, part).asked).some(([field, value]) => is[field] !== was[field] && is[field] !== value);
+}
+
+/** After a lost answer: everything that was asked for is on file. A number that looks like the one before proves nothing by itself. */
+export function isOnFile(values: DetailsValues, opened: PayrollDetails, now: PayrollDetails, part: DetailsPart): boolean {
+  const was = factsOf(opened);
+  const is = factsOf(now);
+  const { asked, typed } = askedFor(values, opened, part);
+  const reason = part === 'insurance' && needsReason(values, opened) ? values.gosi_change_reason.trim() : null;
+  if (reason !== null && now.gosi_change_reason !== reason) return false;
+  const proven = reason !== null && opened.gosi_change_reason !== reason;
+  return Object.entries(asked).every(([field, value]) => is[field] === value && (proven || !typed.includes(field) || value !== was[field]));
+}
+
+/**
+ * A save replaces the whole record: what was typed here, over what is on file now. What another person changed meanwhile,
+ * also in the other part, stays; the registered wage is taken whole from one of the two, never mixed.
+ */
+export function overFresh(values: DetailsValues, opened: PayrollDetails, now: PayrollDetails): DetailsValues {
+  const before = detailsValues(opened);
+  const ownWage = wageTyped(values) !== factsOf(opened).gosi_registered_wage;
+  const typed = Object.entries(values).filter(([field, value]) => (WAGE_FIELDS.some((one) => one === field) ? ownWage : value !== before[field as keyof DetailsValues]));
+  return { ...detailsValues(now), ...Object.fromEntries(typed) };
+}
+
+/** The fields each form shows; a refusal of another one is said above the form, not at a field nobody sees. */
+export const FIELDS_OF: Record<DetailsPart, readonly DetailsField[]> = {
+  destination: ['salary_destination', 'payroll_card_number', 'foreign_account', 'foreign_bank_bic', 'foreign_bank_name'],
+  insurance: [
+    'gosi_prior_periods',
+    'gosi_registered_basic',
+    'gosi_registered_housing',
+    'gosi_registered_commission',
+    'gosi_registered_wage',
+    'gosi_registered_wage_on',
+    'gosi_registered',
+    'gosi_number',
+    'gosi_registered_on',
+    'gosi_case',
+    'gosi_change_reason',
+  ],
+};
 
 const SERVER_CODES: Record<string, string> = {
   CASH_NOT_EXEMPT: 'people:payrollDetails.error.CASH_NOT_EXEMPT',
@@ -239,6 +421,9 @@ const SERVER_CODES: Record<string, string> = {
   OUT_OF_RANGE: 'people:contractForm.error.money',
   NEGATIVE: 'people:contractForm.error.money',
   TOO_LONG: 'people:payrollDetails.error.bankName',
+  WITHOUT_REGISTRATION: 'people:payrollDetails.error.WITHOUT_REGISTRATION',
+  IN_FUTURE: 'people:payrollDetails.error.IN_FUTURE',
+  NOT_SAUDI: 'people:payrollDetails.error.NOT_SAUDI',
 };
 
 /** The words for a format refusal of each field (the server says only INVALID_FORMAT). */
@@ -247,16 +432,19 @@ const FORMAT_KEYS: Partial<Record<DetailsField, string>> = {
   foreign_account: 'people:payrollDetails.error.foreignAccount',
   foreign_bank_bic: 'people:payrollDetails.error.bic',
   gosi_registered_wage_on: 'people:form.error.date',
+  gosi_registered_on: 'people:form.error.date',
+  gosi_number: 'people:payrollDetails.error.gosiNumber',
 };
 
 /** Server `details` (400 / 409) → field → i18n key. Unknown fields are left to the summary message. */
-export function detailsServerErrors(details: ReadonlyArray<{ field: string; code: string }>): DetailsErrors {
+export function detailsServerErrors(details: ReadonlyArray<{ field: string; code: string }>, part: DetailsPart): DetailsErrors {
   const errors: DetailsErrors = {};
   for (const { field, code } of details) {
-    if (!FIELDS.has(field)) continue;
+    if (!FIELDS_OF[part].some((one) => one === field)) continue;
     // The whole wage is worked out from the parts: its refusals belong to the basic, which the form shows.
     const name = (field === 'gosi_registered_wage' ? 'gosi_registered_basic' : field) as DetailsField;
-    const key = code === 'BOTH_OR_NONE' && PARTS.some((part) => part === name) ? 'people:payrollDetails.error.partsPair' : undefined;
+    const reason = name === 'gosi_change_reason' ? `people:payrollDetails.error.${code === 'TOO_LONG' ? 'reasonLong' : 'reason'}` : undefined;
+    const key = reason ?? (code === 'BOTH_OR_NONE' && PARTS.some((part) => part === name) ? 'people:payrollDetails.error.partsPair' : undefined);
     errors[name] = key ?? SERVER_CODES[code] ?? FORMAT_KEYS[name] ?? 'people:form.error.invalid';
   }
   return errors;
@@ -268,3 +456,6 @@ export function accountGap(details: PayrollDetails): 'noIban' | 'missingAccount'
   if (details.account_complete) return null;
   return details.salary_destination === 'BANK_ACCOUNT_KSA' ? 'noIban' : 'missingAccount';
 }
+
+/** His insurance is counted on something nobody recorded: that he is registered, or which law a Saudi is under. */
+export const isAssumed = (details: PayrollDetails, saudi: boolean): boolean => details.gosi_registered !== false && (details.gosi_registered == null || (saudi && details.gosi_prior_periods === null));
