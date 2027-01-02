@@ -137,7 +137,7 @@ pub struct PayGroupWindowInput {
 
 // --- the rule -------------------------------------------------------------------------------------------------------
 
-fn after(month: NaiveDate) -> NaiveDate {
+pub(crate) fn after(month: NaiveDate) -> NaiveDate {
     month.checked_add_months(Months::new(1)).unwrap_or(month)
 }
 
@@ -358,16 +358,29 @@ pub(crate) async fn store_trials(tx: &mut TenantTx, group: Uuid) -> Result<(), A
     Ok(())
 }
 
-/// The days `group` counts for the month starting `month`: those of its run, else as if the months between had run. A confirmed sheet of
-/// its stands for the run that will read it, so the next one begins the day after (q1096-4).
-pub(crate) async fn window_of_month(
+/// The days of the sheet of its own that a pay group has for a month.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OwnDays {
+    pub days: Span,
+    /// The group has a run of a later month and none of this one: no run will count these days any more, so they go to the end of the
+    /// month. Without this, the days after the cut-off day of the month before its first run stood on no sheet.
+    pub passed: bool,
+}
+
+/// The days of the month starting `month` on the sheet `group` has of its own; None: it counts the calendar month, and its people stand on
+/// the sheet of their legal entity. Those of its run, else as if the months between had run. A confirmed sheet of its stands for the run
+/// that will read it, so the next one begins the day after (q1096-4).
+pub(crate) async fn own_days(
     tx: &mut TenantTx,
     group: Uuid,
     month: NaiveDate,
-) -> Result<Span, AppError> {
+) -> Result<Option<OwnDays>, AppError> {
+    let whole = (month, month_end(month));
     let of_run = last_run(tx, group, Some(after(month))).await?;
     if let Some(run) = of_run.filter(|run| run.month == month) {
-        return Ok(run.days);
+        let passed = false;
+        let days = run.days;
+        return Ok((days != whole).then_some(OwnDays { days, passed }));
     }
     let of_run = of_run.map(|last| (last.month, last.to));
     let of_sheet = attendance::sheet::last_confirmed_of(tx, group, month).await?;
@@ -377,7 +390,37 @@ pub(crate) async fn window_of_month(
         (None, sheet) => sheet,
         (run, _) => run,
     };
-    Ok(ends_of(tx, group).await?.window(last, month, true))
+    let ends = ends_of(tx, group).await?;
+    let days = ends.window(last, month, true);
+    if days == whole {
+        return Ok(None);
+    }
+    let passed = last_run(tx, group, None)
+        .await?
+        .is_some_and(|latest| latest.month > month);
+    let days = if passed {
+        (ends.window(last, month, false).0, whole.1)
+    } else {
+        days
+    };
+    Ok(Some(OwnDays { days, passed }))
+}
+
+/// The sheet of the month before the one starting `month` is confirmed, `group` has no run of it, and its days end before the day before
+/// `from`: the days between stand on no sheet.
+pub(crate) async fn unpaid_gap(
+    tx: &mut TenantTx,
+    group: Uuid,
+    month: NaiveDate,
+    from: NaiveDate,
+) -> Result<bool, AppError> {
+    let previous = before(month);
+    let confirmed = attendance::sheet::last_confirmed_of(tx, group, month).await?;
+    let Some((_, end)) = confirmed.filter(|(of, _)| *of == previous) else {
+        return Ok(false);
+    };
+    let run = last_run(tx, group, Some(month)).await?;
+    Ok(next_day(end) < from && run.is_none_or(|run| run.month != previous))
 }
 
 // --- the window of a person ----------------------------------------------------------------------------------------
@@ -753,7 +796,7 @@ pub(crate) async fn has_own_sheets(
     if ends.cutoff.is_some() || ends.by_hand.keys().any(|of| *of >= month) {
         return Ok(true);
     }
-    Ok(window_of_month(tx, group, month).await? != (month, month_end(month)))
+    Ok(own_days(tx, group, month).await?.is_some())
 }
 
 /// 409 `field` [`SHEET_CONFIRMED`] when a sheet of `group`, or the one of its legal entity, is confirmed for `month` or a later month
