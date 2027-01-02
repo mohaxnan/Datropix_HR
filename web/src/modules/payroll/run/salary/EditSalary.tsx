@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { isCivilDate } from '@datropix/date-utils';
+import { addDays, isCivilDate } from '@datropix/date-utils';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
-import { useDateFormatters } from '@/lib/date';
+import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel, useMyEmployee } from '@/modules/time/timeUi';
 import { formatSar, reasonError } from '../../payrollModel';
@@ -60,7 +61,8 @@ export function EditSalary({
   onStale,
 }: {
   person: DrawerPerson;
-  run: PayrollRun;
+  /** Null = opened from his file: it starts with this month, and nothing is said of a run. */
+  run: PayrollRun | null;
   /** `unsure`: a save got no answer, so the run must be read again. */
   onClose: (unsure: boolean) => void;
   /** It is recorded; the text says so. `inRun`: his row of this run changes with it. */
@@ -75,7 +77,10 @@ export function EditSalary({
   const pick = usePick();
   const partName = usePartName();
   const me = useMyEmployee();
-  const [day, setDay] = useState(run.period_start);
+  const thisMonth = monthOf(useTodayCivilDate());
+  /** The month the form starts in. */
+  const period = run ?? { period_start: `${thisMonth}-01`, period_end: addDays(`${shiftMonth(thisMonth, 1)}-01`, -1) };
+  const [day, setDay] = useState(period.period_start);
   /** The pay the form was filled with; while another date is read, the one before. */
   const [salary, setSalary] = useState<Salary | null>(null);
   const [reading, setReading] = useState(true);
@@ -130,7 +135,7 @@ export function EditSalary({
     const mine = ++turn.current;
     setReading(true);
     setUnread(null);
-    const found = first ? await readFirst(client, person.id, run) : { day: next, outcome: await callApi(() => salaryApi.on(client, person.id, next)) };
+    const found = first ? await readFirst(client, person.id, period) : { day: next, outcome: await callApi(() => salaryApi.on(client, person.id, next)) };
     if (mine !== turn.current) return;
     setReading(false);
     setDay(found.day);
@@ -189,7 +194,7 @@ export function EditSalary({
     if (result.kind === 'saved') {
       setLost(null);
       const { change, now } = result;
-      const elsewhere = change?.runs.some(({ run_id }) => run_id !== run.id) ?? true;
+      const elsewhere = change?.runs.some(({ run_id }) => run_id !== run?.id) ?? true;
       if (change && change.moved_later.length === 0 && !elsewhere && !sent.shown) finish(change, now, sent.counts);
       else setDone({ change, now, counts: sent.counts, shown: sent.shown });
       return;
@@ -261,7 +266,7 @@ export function EditSalary({
     if (nothing || Object.keys(wrong).length > 0) return !nothing;
     if (inPast && !current) return showPast(salary, false);
     const shown = current?.preview ?? null;
-    const sent: Lost = { before: salary, sent: { ...toInput(salary, parts, reason, keep), ...(shown ? { check: shown.check } : {}) }, counts: countsInRun(salary, parts, run, terms), shown };
+    const sent: Lost = { before: salary, sent: { ...toInput(salary, parts, reason, keep), ...(shown ? { check: shown.check } : {}) }, counts: run ? countsInRun(salary, parts, run, terms) : 'no', shown };
     busy.current = true;
     setSaving(true);
     const result = await saveSalary(client, person.id, salary, sent.sent, lost !== null);
@@ -290,6 +295,7 @@ export function EditSalary({
 
   /** Closed after it was saved: the page says it, and reads the run again. */
   function finish(change: SalaryChange | null, now: Salary, counts: Reach) {
+    if (!run) return onSaved(t('editSalary.saved.text', { date: dates.civil(now.on) }), false);
     const mine = change?.runs.find(({ run_id }) => run_id === run.id);
     // Without the answer only the date says it: this run pays him from it on, or ended before.
     const inRun = change ? mine !== undefined : now.on <= run.period_end;

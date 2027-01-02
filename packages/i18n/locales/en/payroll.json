@@ -375,6 +375,7 @@
   "pay": {
     "contractTitle": "Contract components",
     "contractHint": "These amounts are edited in the Contract tab.",
+    "salaryHint": "To change these amounts from a date you choose, use \"Edit salary\".",
     "noContractTitle": "No current contract",
     "noContract": "Add a contract in the Contract tab so the employee enters payroll.",
     "recurringTitle": "Extra monthly allowances",

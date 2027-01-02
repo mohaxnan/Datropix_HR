@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ApiFailure } from '@/lib/apiResult';
 import type { PayrollRun } from '../../payrollTypes';
 import type { Salary } from './salaryApi';
-import { type Terms, type Typed, beforeTheDate, countsInRun, effectsOf, goesOn, isChanged, movedEnds, movedParts, newParts, newTotal, partsOf, paysWhatWasSent, readAmount, refusalOf, toInput } from './salaryModel';
+import { type Terms, type Typed, beforeTheDate, countsInRun, effectsOf, effectsOfMonths, goesOn, isChanged, movedEnds, movedParts, newParts, newTotal, partsOf, paysWhatWasSent, readAmount, refusalOf, toInput } from './salaryModel';
 
 const transport = { id: 'a-1', code: 'TRANSPORT', name_ar: 'بدل النقل', name_en: 'Transport allowance', amount: 50_000, effective_from: '2026-01-01', effective_to: null };
 const phone = { ...transport, id: 'a-2', code: 'PHONE', name_ar: 'بدل الاتصال', name_en: 'Phone allowance', amount: 30_000 };
@@ -202,6 +202,15 @@ describe('which months the new amounts reach', () => {
       expect(countsInRun(on('2026-12-10'), parts, fromDay, null)).toBe('maybe');
       expect(countsInRun(on('2026-12-10'), parts, { ...fromDay, month: '2026-11' }, null)).toBe('no');
     });
+  });
+
+  it('from his file, without a run: the first month, and nothing of a run', () => {
+    const of = (now: Salary, known: Terms | null = terms()) => effectsOfMonths(now, newParts(now, { basic_salary: '9000' }), known);
+    expect(of(on('2026-12-10'))).toEqual([{ key: 'after', month: '2026-12' }]);
+    expect(of(on('2026-12-31'))).toEqual([{ key: 'someDays', parts: ['basic_salary'], month: '2026-12' }]);
+    expect(of(on('2026-12-01', { later: [later('2026-12-01', amount('BASIC_SALARY', 850_000))] }))).toEqual([{ key: 'never.entered', parts: ['basic_salary'], date: '2026-12-01' }]);
+    expect(of(on('2026-12-10'), null)).toEqual([{ key: 'unsure' }]);
+    expect(effectsOfMonths(on('2026-12-10'), newParts(on('2026-12-10'), {}), terms())).toEqual([{ key: 'nothing' }]);
   });
 
   it('claims nothing without a change, or while his contracts cannot be read', () => {

@@ -306,6 +306,10 @@ export function effectsOf(salary: Salary, parts: readonly NewPart[], run: OfRun 
   return some.length > 0 ? [...lines, ...again] : [...lines, { key: 'runSame' }, ...again];
 }
 
+/** The same without a run, from his file: which month is the first paid with it, and nothing of a run. */
+export const effectsOfMonths = (salary: Salary, parts: readonly NewPart[], terms: Terms | null): EffectLine[] =>
+  effectsOf(salary, parts, { month: shiftMonth(monthOf(salary.on), -1), day_rules: undefined, status: 'DRAFT' }, terms).filter(({ key }) => key !== 'notThis');
+
 export type FieldKey = PartKey | 'effective_from' | 'reason' | 'keep_later_changes';
 
 /** A sentence of `editSalary.*` with its values; `month` and `status` are put into words where it is shown. */
