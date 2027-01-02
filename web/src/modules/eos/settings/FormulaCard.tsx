@@ -55,6 +55,8 @@ export function FormulaCard({
   const id = useId();
   const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
   const kind = base.formula;
+  // As in the approved prototype: the long ones open and close.
+  const folds = kind !== 'LEAVE_BALANCE';
   const versions = versionsOf(group, kind);
   const [from, setFrom] = useState(today);
   // What is changed is what would count on that day: also a version of a later day can be replaced or ended.
@@ -74,10 +76,12 @@ export function FormulaCard({
   const shown = way === 'FORMULA' ? parts : base.rules_formula.parts;
   const changed = way !== (stated ? 'FORMULA' : 'RULES') || (way === 'FORMULA' && !sameParts(parts, stated ?? []));
   const local = way === 'FORMULA' ? problemsOf(parts, known) : [];
-  const { answer, asking, failed } = usePreview(kind, shown, from, local.length === 0);
+  // The rules are shown as they are today, so their example is of today too.
+  const { answer, asking, failed } = usePreview(kind, shown, way === 'RULES' ? '' : from, local.length === 0);
   const problems = local.length > 0 ? local : (answer?.problems ?? []).map(({ at, code }) => ({ at, code }));
   const blocked = way === 'FORMULA' && (problems.length > 0 || asking || (answer !== null && !answer.valid));
   const until = nextAfter(versions, from);
+  const replaced = versions.some(({ effective_from }) => effective_from === from);
 
   useEffect(() => {
     onDirty(kind, changed);
@@ -124,7 +128,7 @@ export function FormulaCard({
     if (saved) onGroup(saved);
     else if (outcome.now) onNow(outcome.now);
     const tone = outcome.kind === 'saved' ? 'success' : 'warning';
-    setSaid({ tone, text: outcome.kind === 'saved' ? t(`settings.formula.saved.${way}`, { date: dates.civil(from) }) : t(outcome.now ? `settings.formula.${outcome.kind}` : 'settings.formula.unread') });
+    setSaid({ tone, text: outcome.kind === 'saved' ? t(`settings.formula.saved.${way}`, { date: dates.civil(from) }) : t(`settings.formula.${outcome.kind}${outcome.now ? '' : 'Unread'}`) });
   }
 
   const busy = disabled || saving;
@@ -164,6 +168,7 @@ export function FormulaCard({
           shown={changed && !asking && local.length === 0}
           disabled={busy}
           whole
+          foldable={folds}
           onDropped={(now) => (dropped.current = now)}
           onChange={(next) => {
             touch();
@@ -173,6 +178,7 @@ export function FormulaCard({
       ) : (
         <>
           <FormulaSentence
+            foldable={folds}
             title={way === 'RULES' ? t('settings.formula.rulesAs') : undefined}
             text={withNamesApart(way === 'RULES' ? base.rules_formula.sentence[language] : (standing?.sentence[language] ?? ''), language)}
           />
@@ -193,10 +199,21 @@ export function FormulaCard({
                 onChange={({ target }) => {
                   touch();
                   setFrom(target.value);
+                  if (changed) return;
+                  // Nothing was written yet: the card shows what stands on the new day, so the day alone saves no older formula.
+                  const then = versionOn(versions, target.value || today)?.stated?.parts ?? null;
+                  setWay(then ? 'FORMULA' : 'RULES');
+                  setParts(then ?? base.rules_formula.parts);
                 }}
               />
             )}
           </Field>
+          {changed && from && (replaced || from !== today) ? (
+            <InlineMessage tone={replaced ? 'warning' : 'info'}>
+              <p>{t(replaced ? 'settings.formula.replaces' : 'settings.formula.standsThen', { date: dates.civil(from) })}</p>
+              <p className="wrap-anywhere">{standing ? withNamesApart(standing.sentence[language], language) : t('settings.formula.ways.RULES')}</p>
+            </InlineMessage>
+          ) : null}
           {until && from && changed ? <InlineMessage tone="warning">{t('settings.formula.until', { date: dates.civil(until) })}</InlineMessage> : null}
         </>
       ) : null}

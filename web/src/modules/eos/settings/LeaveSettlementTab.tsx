@@ -151,7 +151,7 @@ function LeavePay({ group, settings, coming, disabled, onDirty }: { group: Group
           </Button>
         </>
       ) : null}
-      {group.basis === 'BASIC_PLUS' && !changed && group.below_full_wage ? <InlineMessage tone="warning">{t('settings.leavePay.below', { names: names(group.left_out.filter(({ held }) => held)) })}</InlineMessage> : null}
+      {!coming && group.basis === 'BASIC_PLUS' && !changed && group.below_full_wage ? <InlineMessage tone="warning">{t('settings.leavePay.below', { names: names(group.left_out.filter(({ held }) => held)) })}</InlineMessage> : null}
       <SaidLine said={settings.saidAt(`leave_pay:${group.pay_group_id}`)} />
     </fieldset>
   );

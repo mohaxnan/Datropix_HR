@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
@@ -63,14 +63,14 @@ describe('the switches', () => {
     const control = await screen.findByRole('switch', { name: SHEET });
     db.settings = { ...db.settings, advance_min_days: 5, version: 1 };
     await user.click(control);
-    expect(await screen.findByText(/غيّر شخص آخر هذه الإعدادات قبلك/)).toBeInTheDocument();
+    expect(await screen.findByText(/حُفظ تغيير آخر في هذه الأثناء/)).toBeInTheDocument();
     expect(control).not.toBeChecked();
     expect(db.settings.final_needs_sheet).toBe(false);
   });
 
   it('without effect are shown as coming, never as active', async () => {
     open('leave', { settings: { final_needs_sheet: false, leave_needs_sheet: true, advance_min_days: 10, version: 1 } });
-    const control = await screen.findByRole('switch', { name: 'يتطلب الموافقة على كشف الحضور لإتمام تسوية الإجازة' });
+    const control = await screen.findByRole('switch', { name: 'يتطلب الموافقة على كشف الحضور لإتمام مخالصة الإجازة' });
     expect(control).toBeDisabled();
     expect(control).not.toBeChecked();
     expect(screen.getAllByText('قريبًا')).toHaveLength(3);
@@ -79,7 +79,7 @@ describe('the switches', () => {
 
   it('of the fewest days saves nothing before the days are chosen, and null when it is turned off', async () => {
     const { db, user } = open('leave', { notInEffect: [] });
-    const name = 'حد أدنى لأيام الإجازة لطلب راتبها مقدمًا';
+    const name = 'ضع حدًا أدنى من أيام الإجازة للسماح بطلب الراتب مقدمًا';
     await user.click(await screen.findByRole('switch', { name }));
     expect(db.settings.version).toBe(0);
     await user.selectOptions(screen.getByLabelText('أقل عدد أيام'), '14');
@@ -144,12 +144,66 @@ describe('a formula', () => {
     await waitFor(() => expect(award.getByRole('button', { name: 'احفظ' })).toBeEnabled(), { timeout: 4000 });
     addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
     await user.click(award.getByRole('button', { name: 'احفظ' }));
-    expect(await award.findByText(/حفظ شخص آخر نسخة من هذه المعادلة قبلك/)).toBeInTheDocument();
+    expect(await award.findByText(/حُفظت نسخة أخرى من هذه المعادلة/)).toBeInTheDocument();
     expect(db.versions.get(A)).toHaveLength(1);
     expect(award.getByText('نسخة واحدة')).toBeInTheDocument();
     await waitFor(() => expect(award.getByRole('button', { name: 'احفظ' })).toBeEnabled(), { timeout: 4000 });
     await user.click(award.getByRole('button', { name: 'احفظ' }));
     await waitFor(() => expect(db.versions.get(A)).toHaveLength(2));
+  });
+
+  it('changing only the day shows what stands on that day and saves no older formula (q1130-2)', async () => {
+    const versions = new Map();
+    const db = createSettlementSettingsDb({ groups: () => GROUPS, versions });
+    addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2020-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
+    addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2020-06-01', parts: partsOf('AWARD_WAGE * 2') });
+    const { user } = open('eos', { versions, seq: 2 });
+    const award = await card(AWARD);
+    const day = award.getByLabelText(/تسري لمن كان آخر يوم عمل له من/);
+    const save = () => award.getByRole('button', { name: 'احفظ' });
+    fireEvent.change(day, { target: { value: '2020-06-01' } });
+    expect(award.queryByText(/تبدأ نسخة محفوظة في/)).toBeNull();
+    expect(save()).toBeDisabled();
+    fireEvent.change(day, { target: { value: '2020-02-01' } });
+    await waitFor(() => expect(save()).toBeDisabled());
+    // Changed first, then the day: what it takes the place of is said.
+    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'RULES');
+    expect(await award.findByText(/المعمول به الآن لمن كان آخر يوم عمل له/)).toBeInTheDocument();
+    fireEvent.change(day, { target: { value: '2020-06-01' } });
+    expect(award.getByText(/تبدأ نسخة محفوظة في/)).toBeInTheDocument();
+    expect(versions.get(A)).toHaveLength(2);
+  });
+
+  it('another version was saved and cannot be read: what was typed was not saved (q1130-4)', async () => {
+    let broken = false;
+    const { db, user } = open('eos', {}, { extra: () => [http.get('*/v1/eos/settlement-formulas', () => (broken ? HttpResponse.error() : undefined))] });
+    const award = await card(AWARD);
+    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
+    await waitFor(() => expect(award.getByRole('button', { name: 'احفظ' })).toBeEnabled());
+    addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
+    broken = true;
+    await user.click(award.getByRole('button', { name: 'احفظ' }));
+    expect(await award.findByText(/لم يُحفظ ما كتبته.*وتعذّرت قراءتها/)).toBeInTheDocument();
+    expect(db.versions.get(A)).toHaveLength(1);
+  });
+
+  it('the long ones open and close, and the rules are those of today whatever the day (q1130-6)', async () => {
+    const asked: Array<string | null> = [];
+    const { user } = open('eos', {}, {
+      extra: () => [http.post('*/v1/eos/settlement-formulas/preview', async ({ request }) => {
+        const body = (await request.clone().json()) as { formula: string; effective_from?: string | null };
+        if (body.formula === 'AWARD') asked.push(body.effective_from ?? null);
+        return undefined;
+      })],
+    });
+    const award = await card(AWARD);
+    const fold = award.getByRole('button', { name: /قواعد الشركة السارية اليوم مكتوبة كمعادلة/ });
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    await user.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(asked).toEqual([null]));
+    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
+    await waitFor(() => expect(asked.at(-1)).not.toBeNull());
   });
 
   it('is ended by the rules of the company, from a day on', async () => {
@@ -198,6 +252,14 @@ describe('what leave pay is counted on', () => {
   });
 });
 
+describe('a basis that is not in effect yet', () => {
+  it('says nothing about being below the full wage (q1130-3)', async () => {
+    open('leave', { leavePay: new Map([[A, { basis: 'BASIC_PLUS', codes: ['HOUSING'], version: 1 }]]) });
+    expect(await screen.findByRole('radio', { name: 'الراتب الأساسي مع بدلات تختارها' })).toBeDisabled();
+    expect(screen.queryByText(/أقل من الأجر الكامل/)).toBeNull();
+  });
+});
+
 describe('a settlement calculated with formulas', () => {
   const sentence = { ar: 'معادلة', en: 'formula' };
   const used = { version_id: A, effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE'), sentence, problem: null, problem_ar: null, problem_en: null };
@@ -215,7 +277,7 @@ describe('a settlement calculated with formulas', () => {
     renderScreen(<EosSettlementPage id={made.id} />, { client, permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.eosRead]), locale: 'en' });
   }
 
-  it('says what each gave, and that less than the rules is never paid', async () => {
+  it('says what each gave, and speaks of the calculated amount only (q1130-1)', async () => {
     await openWith((s) => ({
       lines: [...s.lines, { code: 'AWARD_BY_FORMULA', kind: 'EARNING', amount: 123_400, quantity: null, unit: null, rate: null, wage_base: null }],
       warnings: ['GROUP_FORMULA_RAISED'],
@@ -226,7 +288,7 @@ describe('a settlement calculated with formulas', () => {
     }));
     const section = await card('Formulas of the pay group in this settlement');
     expect(section.getAllByRole('listitem')).toHaveLength(2);
-    expect(section.getByText(/gave less than the company's rules, so/)).toBeInTheDocument();
+    expect(section.getByText(/gave less than the company's rules, so the calculated amount/)).toBeInTheDocument();
     expect(screen.getByText("Added by the formula of the pay group above the company's rules").parentElement).toHaveTextContent('1,234.00');
     expect(screen.getByText(/gives this employee less than the company's rules/)).toBeInTheDocument();
   });

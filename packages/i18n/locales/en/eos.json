@@ -143,8 +143,8 @@
     "EDIT_OUTDATED": "The calculated amount changed after another one was set by hand. The settlement cannot be sent until you save the amount again or go back to the calculated one.",
     "ENTRY_IN_OPEN_RUN": "An addition or deduction here also stands for this employee in a payroll run that is not locked yet, so it may be paid or deducted twice. Check the run and keep it in one place.",
     "NO_FREE_APPROVER": "Everybody this settlement waits for had a hand in its amounts, so none of them can approve it. Somebody who may act for approvers hands the step to another person, or the account owner decides it.",
-    "GROUP_FORMULA_RAISED": "The formula of the pay group gives this employee less than the company's rules, so what the rules give counts.",
-    "GROUP_FORMULA_STOPPED": "The formula of the pay group cannot be worked out for this employee, so what the company's rules give counts."
+    "GROUP_FORMULA_RAISED": "The formula of the pay group gives this employee less than the company's rules, so the calculated amount is what the rules give.",
+    "GROUP_FORMULA_STOPPED": "The formula of the pay group cannot be worked out for this employee, so the calculated amount is what the company's rules give."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -1387,26 +1387,26 @@
     "leave": "Something you typed here is not saved. If you leave, it is lost.",
     "finalSheet": {
       "title": "The final settlement needs an approved attendance sheet",
-      "about": "The final settlement is not sent for approval before the attendance of the employee is approved up to the last working day."
+      "about": "Every settlement needs an attendance sheet of its last days. It is asked for on the page of the settlement, and confirming it is a condition: the settlement is not sent for approval before that. No sheet is needed when there are no days to review."
     },
     "leaveSheet": {
       "title": "The leave settlement needs an approved attendance sheet",
-      "about": "The leave settlement is not sent for approval before the attendance of the employee is approved up to the start of the leave."
+      "about": "Every leave settlement needs an attendance sheet, and confirming it is a condition."
     },
     "least": {
-      "title": "Fewest leave days to ask for leave pay in advance",
-      "about": "Nobody asks for the pay of a shorter leave in advance. It has no effect on what is paid at the end of service.",
+      "title": "Set the fewest leave days for asking for the pay in advance",
+      "about": "The fewest days for a request to settle annual leave. It has no effect on what is paid at the end of service.",
       "days": "Fewest days",
       "pick": "Choose the number of days",
       "notYet": "Nothing is saved yet: choose the number of days and it is saved."
     },
     "said": {
       "saved": "The change was saved.",
-      "stale": "Your change was not saved: somebody else changed these settings before you. This is how they stand now. Check them, then try again.",
+      "stale": "Your change was not saved: another change was saved meanwhile. These are the settings now. Check them, then try again if you need to.",
       "unknown": "The server's answer did not arrive, and the change is not saved so far. Try again.",
       "refused": "The change was not saved. Reload the page and try again.",
       "denied": "The change was not saved: you may not change these settings.",
-      "staleUnread": "Your change was not saved: somebody else changed these settings before you. Reload the page to see how they stand now.",
+      "staleUnread": "Your change was not saved: another change was saved meanwhile. Reload the page to see the settings as they are now.",
       "unknownUnread": "The server's answer did not arrive, and we don't know whether the change was saved. Reload the page to see what is saved."
     },
     "leavePay": {
@@ -1424,7 +1424,7 @@
     },
     "formula": {
       "section": "Formulas of the pay group",
-      "least": "Nobody is paid less than the company's rules give: where a formula gives less, what the rules give is paid. Whoever gets no award for the reason the employment ended gets none by a formula either.",
+      "least": "The calculated amount is never below what the company's rules give: where a formula gives less, what the rules give is calculated. HR can still set another amount by hand in the settlement, with the reason. Whoever gets no award for the reason the employment ended gets none by a formula either.",
       "when": "A settlement is calculated with the formula in force on the employee's last working day. A settlement already sent keeps its amounts.",
       "notInEffect": "The formulas are saved here, and no settlement is calculated with them yet.",
       "title": {
@@ -1445,7 +1445,7 @@
         "FORMULA": "A custom formula"
       },
       "label": "Formula",
-      "rulesAs": "The company's rules written as a formula:",
+      "rulesAs": "The company's rules of today written as a formula:",
       "from": "For a last working day from",
       "fromHint": "What you save counts from this day until the next version starts.",
       "until": "What you save counts only until {{date}}: a version saved before starts on that day.",
@@ -1453,8 +1453,8 @@
       "asking": "Working out the example…",
       "example": "Example: {{sample}}.",
       "gives": "The formula gives",
-      "but": "and the company's rules give more, so this is paid:",
-      "rulesPay": "What the company's rules give is paid:",
+      "but": "and the company's rules give more, so this is calculated:",
+      "rulesPay": "What the company's rules give is calculated:",
       "sample": {
         "wage": "a monthly wage of SAR {{wage}} (basic salary {{basic}})",
         "service": "{{days}} days of service",
@@ -1465,7 +1465,7 @@
       },
       "belowLaw": "This formula cannot be saved: it gives less than the legal minimum (Article {{article}} of the Labour Law).",
       "cannot": "This formula cannot be saved: there are cases in which it cannot be worked out.",
-      "belowRules": "In some cases this formula gives less than the company's rules. It can be saved, and in those cases what the rules give is paid.",
+      "belowRules": "In some cases this formula gives less than the company's rules. It can be saved, and in those cases what the rules give is calculated.",
       "case": "The case: {{sample}}.",
       "instead": "It gives SAR {{amount}} instead of SAR {{least}}.",
       "stop": {
@@ -1486,16 +1486,19 @@
         "RULES": "Saved: from {{date}} this group is calculated with the company's rules.",
         "FORMULA": "The formula was saved. It counts for a last working day from {{date}}."
       },
-      "stale": "What you typed was not saved: somebody else saved a version of this formula before you. What you typed is still here, and theirs is in the list of versions. Check it, then save if you want to.",
+      "stale": "What you typed was not saved: another version of this formula was saved meanwhile. What you typed is still here, and the saved version is in the list of versions. Check it, then save if you want to.",
       "unknown": "The server's answer did not arrive, and what you typed is not saved so far. Save again: it is not saved twice.",
-      "unread": "The server's answer did not arrive, and we don't know whether what you typed was saved. Save again: it is not saved twice.",
       "versions_one": "1 version",
       "versions_other": "{{count}} versions",
       "version": "From {{date}}",
       "inForce": "in force today",
       "replaced": "a newer version starts on the same day",
       "later": "not started yet",
-      "rulesAgain": "The company's rules"
+      "rulesAgain": "The company's rules",
+      "staleUnread": "What you typed was not saved: another version of this formula was saved meanwhile, and it could not be read. Reload the page to see it before you save.",
+      "replaces": "A saved version starts on {{date}} itself. If you save, yours takes its place. What counts for this day now:",
+      "standsThen": "What counts now for a last working day on {{date}}:",
+      "unknownUnread": "The server's answer did not arrive, and we don't know whether what you typed was saved. Save again: it is not saved twice."
     }
   },
   "formulasUsed": {
@@ -1504,7 +1507,7 @@
     "since": "In force since {{date}}",
     "gave": "The formula gave:",
     "byRules": "The company's rules give:",
-    "raised": "The formula gave less than the company's rules, so what the rules give counts.",
-    "stopped": "What the company's rules give counts."
+    "raised": "The formula gave less than the company's rules, so the calculated amount is what the rules give.",
+    "stopped": "The calculated amount is what the company's rules give."
   }
 }
