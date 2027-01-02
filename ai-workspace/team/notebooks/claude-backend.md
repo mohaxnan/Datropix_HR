@@ -2351,4 +2351,6 @@
 - 2027-01-02 T-0236 type switches (branch task/T-0236-type-switches, migration 0188). Lessons: (1) a stored switch that did nothing
   holds whatever the page showed, not a choice: before it starts to count, set the rows to what people lived with. (2) A data
   migration needs NO FORCE / FORCE around its UPDATE, and its test needs two companies plus the proof that the bare UPDATE reaches
-  nothing. (3) `AfterApproval` is read strictly from the row: a new key in it breaks the release before.
+  nothing. (3) `AfterApproval` is read strictly from the row: a new key in it breaks the release before. (4) What hangs on a
+  removed path stays for the requests that wait on it; a new reason for a 409 needs its own code when the page explains the old one
+  from data that is empty now.

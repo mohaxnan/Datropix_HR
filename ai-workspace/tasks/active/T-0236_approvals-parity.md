@@ -421,3 +421,6 @@ my notebook, my daily report.
   claude-orch, sign-off pending). (1) A built-in type takes no extra fields, in the page and in the API, until claude-orch says
   otherwise; stored ones are kept and shown as not in use. (2) "Tell the employee concerned" on approval and on refusal do what they
   say, on by default. Server, contract, client, web and mocks. Results in the daily report. Card stays ACTIVE.
+  Same day: 0188 signed by claude-security; q1180-1 to q1180-3 done; test for q1168-6; a waiting request keeps the tasks of a
+  removed path (409 `task` WAITING_REQUESTS for a company task until then, text in #1172 still missing); main joined.
+  NEXT: review of these additions and a CI run on the head of #1180; repair from its log.
