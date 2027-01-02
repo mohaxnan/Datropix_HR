@@ -2342,3 +2342,7 @@
   not know of it needs `subject_told: false` in `approvals::kinds`: lists, details, notices and the overdue alert each named him. (2) One job belongs to
   one approvals module: the record of a second kind is looked up in the same handler. (3) The files of a report stay under its id when it becomes a
   violation: readers use `attachment_owner_id`, never the id of the violation. NEXT: the first CI run (nothing compiled locally), then the money review.
+  Later the same day: (a) every tenant table needs UNIQUE (tenant_id, id), also a counter nobody refers to; read `crates/db/tests/catalog.rs` before
+  a migration is signed. (b) `alerts::notify` keeps one notice per kind and record: a second event of the same kind needs `.once_per(..)`, or it is
+  dropped without an error. (c) A new fact with codes in the approvals catalogue needs its words in `crates/reports/src/request_words.rs`.
+  (d) `FOR KEY SHARE` needs an UPDATE right on a column. (e) `uuid` is built with v7 only.

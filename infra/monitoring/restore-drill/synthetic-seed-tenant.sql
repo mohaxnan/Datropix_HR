@@ -677,7 +677,7 @@ SELECT v.tenant_id, v.id, v.employee_id,
        (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = v.tenant_id ORDER BY m.id LIMIT 1),
        'Synthetic objection', DATE '2026-04-30', DATE '2026-05-15'
 FROM discipline_violations AS v WHERE v.tenant_id = :'tenant'::uuid;
--- T-0299 (migration 0189): a category with its names.
+-- T-0299 (migration 0185): a category with its names.
 INSERT INTO discipline_categories (tenant_id, code, name_ar, name_en)
 VALUES (:'tenant'::uuid, 'WORK_HOURS', 'مواعيد العمل', 'Working hours');
 -- T-0299 (migration 0182): an exemption from each violation and a report about each employee; the counters fill themselves.

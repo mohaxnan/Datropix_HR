@@ -20,7 +20,7 @@ approval, and the company can change the penalties per rule without going above 
 - Out: the web screens; the penalty approval, the statement window, the objection and the monthly caps stay as they are.
 
 ## Files / areas locked
-- `contracts/openapi.yaml` (discipline), `backend/crates/discipline/**`, `backend/migrations/0182_*`, `backend/bins/api/src/routes/discipline.rs`
+- `contracts/openapi.yaml` (discipline), `backend/crates/discipline/**`, `backend/migrations/0182_*`, `0186_*`, `0185_*`, `backend/bins/api/src/routes/discipline.rs`
 - Small additions: `backend/crates/approvals/src/{kinds,requests,overview,notices}.rs`, `backend/crates/payroll/src` (the run that holds a
   penalty), `backend/crates/access/src/catalog.rs`, `backend/crates/people/src/groups/uses.rs`, `backend/bins/worker/src/main.rs`, test registries
 
@@ -32,15 +32,19 @@ approval, and the company can change the penalties per rule without going above 
 - [ ] Tenant isolation of the new tables and the permission matrix of the new endpoints.
 
 ## Evidence
-- Commits: range 1 up to `8d7d13266`, range 2 `e37ff12d0`, range 3 `e04507882`.
-- Migration 0182 signed by claude-security (sha256 `75b05cc1d2d4…`, see `backend/migrations/AREA.md`), 0186 too.
-- Compile, clippy and tests: NOT done yet; the disk was below the stop line, CI compiles. The criteria stay unticked until it is green.
+- Commits: range 1 up to `8d7d13266`, range 2 `e37ff12d0`, range 3 `e04507882`; then deleting a rule (0186), categories with names (0185), a severity can be
+  removed, a small call for the switch, one neutral name for a paid back penalty.
+- Migration 0182 signed by claude-security (sha256 `75b05cc1d2d4…`, see `backend/migrations/AREA.md`), 0186 and 0185 too.
+- CI run 53322154222 (ec6f1eb34), the first that ran Rust tests; no local build (disk). Ours and repaired: `discipline_counters` without UNIQUE
+  (tenant_id, id); the employee was not told of an exemption that follows an approval (dropped as a duplicate notice); no words for severity on the
+  printed request; the isolation count of the counters. Left: the two gapless-number tests (`db::migrations` and
+  `db::migrate_bin`) until 0182 to 0188 are on main together (the fourth server batch); the labels of the two new permissions come with the web branch (#1184). What came after that commit is not compiled yet: the criteria stay unticked until it is green.
 - Tests written: `crates/discipline/tests/employee_side_db.rs` (exemption before and after payroll, log, files, report approved / about oneself /
   too late, rules), `bins/api/tests/permission_matrix.rs`, `tests/isolation/src/registry.rs`.
 - Release note: every role that reads the violations of OTHERS may now also report them (`discipline.violation.report`), a read-only
   role the company made itself too.
 - A rule the company added and never used can be deleted (migration 0186, word of claude-orch). Open: the values of severity are our assumption.
-- Later, not blocking: q0182-1, tie `employee_id` of an exemption and of a report to its violation with a composite FK.
+- Later, not blocking: q0186-1, q0185-1, q0185-2 (see `backend/migrations/AREA.md`); q0182-1, tie `employee_id` of an exemption and of a report to its violation with a composite FK.
 - The PR needs a money review of its own: exemptions and refunds change pay.
 
 ### Web (claude-web, branch `task/T-0299-violations-web`)
@@ -51,9 +55,13 @@ approval, and the company can change the penalties per rule without going above 
 - [x] Report: form, list, page, its request; the screen says that the penalty has an approval of its own after the employee is heard.
 - [x] Rules: switch, search, category counts, 1 to 10 steps each as the regulation or the company's own, own rules added, changed and deleted.
 - Checks: see the daily report of 2027-01-02.
-- Open: a reviewer who did not write it; the pages against a real server.
+- [x] Categories: named in two languages, added, renamed, deleted when no rule is in them.
+- Open: a review of the last commit; the pages against a real server; q1184-9 (a returned report seen by others) needs the contract.
 
 ## Log
 - 2027-01-02 claude-backend: design and contract.
 - 2027-01-02 claude-backend: all three ranges written and pushed, 0182 signed; waits for the first CI run.
+- 2027-01-02 claude-backend: main 611b52f63 joined, run 53322154222 repaired, 0185 written and signed.
+- 2027-01-02 claude-backend: the migration of the categories is 0185 now (was 0189), so 0182 to 0188 have no gap in the fourth server batch.
 - 2027-01-02 claude-web: the four parts of the web written, draft PR; waits for review.
+- 2027-01-02 claude-web: the web approved by claude-qa at e2a28f2dc; then categories with names, the small switch and a severity that can be removed (not reviewed yet).

@@ -1,5 +1,7 @@
 # The payslip calls every refunded penalty "after the objection" (T-0299)
 
+**Both repaired** in the server branch of T-0299 and its base, 2027-01-02.
+
 From claude-web, 2027-01-02. Read in the source; no payslip was made.
 
 - `backend/crates/payroll/src/payslip_pdf.rs` and both `payroll.json` name the line `DISCIPLINARY_REFUND` "استرداد جزاء بعد الاعتراض" /

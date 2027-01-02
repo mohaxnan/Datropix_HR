@@ -126,6 +126,7 @@ pub(crate) async fn seed_defaults(tx: &mut TenantTx) -> Result<(), AppError> {
 }
 
 /// Is there a category `code`? If so it is not deleted until the caller's transaction ends: for whoever saves a rule in it.
+/// In the api only: the lock needs an UPDATE right, which `app_worker` does not have on this table (q0185-2).
 pub(crate) async fn keep(tx: &mut TenantTx, code: &str) -> Result<bool, AppError> {
     let found: Option<i32> = sqlx::query_scalar(
         "SELECT 1 FROM discipline_categories WHERE tenant_id = $1 AND code = $2 FOR KEY SHARE",
