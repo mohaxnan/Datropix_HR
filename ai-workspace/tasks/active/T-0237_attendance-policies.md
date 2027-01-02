@@ -379,3 +379,13 @@ Run locally on the Mac against a throwaway PostgreSQL 17, own target folder:
 - NOT run here: clippy and all tests (no disk space on the machine); formatted with rustfmt, client generated. CI started by claude-orch.
 - Open: does "allowed lateness" mean the grace of the shift (built) or the monthly allowance; do the hour limits of a policy apply to a whole
   day (built: yes); who belongs to a policy is read as of now.
+
+### Evidence — whole-day excuse in the request form (claude-web, 2027-01-02, branch `task/T-0237-whole-day-excuse-web` on #1194)
+- The form offers "Hours of the day" or "The whole day"; the whole day sends `whole_day` without times. Before sending it says that a day without a
+  punch becomes an excused absence without a deduction and without a leave balance, and at the choice why it cannot be asked for: the policy does
+  not allow it, another request on that day, a schedule with hours per week. Lists, the request card and the cancel dialog say "A whole day".
+- Corrected texts: "A whole day is a leave", "Nothing is left of the work day", and the sentence of the policy form that the page asks for hours only.
+- Review rows of #1194: q1194-1 (keep the saved start day), q1194-2 (days in a confirmed sheet stay), q1194-3 (groups at the end of the month of
+  each day), q1194-4 (no whole day on hours per week).
+- Left: the line of a request in the inbox and the attendance sheet row still show hours, because neither answer says that it is a whole day.
+- Checks: in the PR. Mocks only; no real server, no browser.
