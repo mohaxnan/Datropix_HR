@@ -12,6 +12,10 @@
 //! - non-Saudis (`NON_SAUDI`): occupational hazards 2 % employer only;
 //! - contribution wage (basic + housing) between 1 500 SAR (400 SAR non-Saudi) and 45 000 SAR.
 //!
+//! What a rate is made of (T-0291 S-A2, [`GosiRate::branches`]): annuities, SANED and hazards. A version entered by a person keeps
+//! the split he entered, or none. A ready version is stored without one: its split is the one above ([`ready_branches`]). The split
+//! shows where the money goes; every share is calculated from the two totals as before.
+//!
 //! The regime of an employee (T-0244 S8, knowledge/payroll-exports-and-part-time.md §2.1, D13): non-Saudi
 //! nationality → `NON_SAUDI`. A Saudi is on the old law when he had contribution periods before 2024-07-03
 //! ANYWHERE (Social Insurance Law decree M/273 clause Second (1)): that is the person's recorded fact
@@ -111,7 +115,8 @@ impl GosiRegime {
 pub enum GosiBasis {
     /// He is recorded as registered or as not registered, and of a registered Saudi also which law he is under.
     Recorded,
-    /// One of them is not recorded, or he is a pensioner whose usual shares go on.
+    /// One of them is not recorded, he is a pensioner whose usual shares go on, a Saudi of pension age without a recorded case, or
+    /// a citizen of another Gulf state, who is counted as every non-Saudi.
     Assumed,
 }
 
@@ -150,23 +155,27 @@ pub(crate) fn of_person(
     }
     let usual = terms_on(rates, regime, to);
     let law_known = regime == GosiRegime::NonSaudi || person.gosi_prior_periods.is_some();
-    let basis = if person.gosi_registered.is_some() && law_known {
-        GosiBasis::Recorded
-    } else {
-        GosiBasis::Assumed
-    };
-    let pension_age = regime.pension_age();
-    let Some(age) = pension_age.filter(|_| person.gosi_case == Some(GosiCase::Pensioner)) else {
+    // Only a Saudi has a pension age here.
+    let of_age = regime
+        .pension_age()
+        .zip(person.birth_date)
+        .and_then(|(age, born)| born.checked_add_months(Months::new(age * 12)))
+        .is_some_and(|day| day <= from);
+    let case_open = of_age && person.gosi_case.is_none();
+    let basis =
+        if person.gosi_registered.is_some() && law_known && !case_open && !person.is_gcc_national()
+        {
+            GosiBasis::Recorded
+        } else {
+            GosiBasis::Assumed
+        };
+    if regime.pension_age().is_none() || person.gosi_case != Some(GosiCase::Pensioner) {
         return PersonInsurance {
             terms: usual,
             basis,
             reduction: None,
         };
-    };
-    let of_age = person
-        .birth_date
-        .and_then(|born| born.checked_add_months(Months::new(age * 12)))
-        .is_some_and(|day| day <= from);
+    }
     let hazards = terms_on(rates, GosiRegime::NonSaudi, to);
     match (usual, hazards) {
         (Some(usual), Some(hazards)) if of_age => PersonInsurance {
@@ -184,6 +193,109 @@ pub(crate) fn of_person(
             reduction: None,
         },
     }
+}
+
+/// A branch of the social insurance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GosiBranch {
+    /// Pensions.
+    Annuities,
+    /// Unemployment insurance.
+    Saned,
+    /// Occupational hazards.
+    Hazards,
+}
+
+/// What a rate takes for one branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct GosiBranchRate {
+    pub branch: GosiBranch,
+    /// 0–10000 basis points.
+    #[cfg_attr(feature = "openapi", schema(minimum = 0, maximum = 10000))]
+    pub employee_rate_bp: i32,
+    /// 0–10000 basis points.
+    #[cfg_attr(feature = "openapi", schema(minimum = 0, maximum = 10000))]
+    pub employer_rate_bp: i32,
+}
+
+/// The split of the ready version of `regime` from `from` (module docs); `None` when these are not its totals.
+fn ready_branches(
+    regime: GosiRegime,
+    from: NaiveDate,
+    (employee, employer): (i32, i32),
+) -> Option<Vec<GosiBranchRate>> {
+    const SANED: i32 = 75;
+    const HAZARDS: i32 = 200;
+    DEFAULTS.iter().find(|(of, (y, m, d), ee, er, ..)| {
+        *of == regime
+            && NaiveDate::from_ymd_opt(*y, *m, *d) == Some(from)
+            && (*ee, *er) == (employee, employer)
+    })?;
+    let of = |branch, employee_rate_bp, employer_rate_bp| GosiBranchRate {
+        branch,
+        employee_rate_bp,
+        employer_rate_bp,
+    };
+    let hazards = of(GosiBranch::Hazards, 0, HAZARDS);
+    Some(match regime {
+        GosiRegime::NonSaudi => vec![hazards],
+        GosiRegime::SaudiLegacy | GosiRegime::SaudiNew => vec![
+            of(
+                GosiBranch::Annuities,
+                employee - SANED,
+                employer - SANED - HAZARDS,
+            ),
+            of(GosiBranch::Saned, SANED, SANED),
+            hazards,
+        ],
+    })
+}
+
+/// The branches behind the shares of one person whose `insurance` was worked out for the month that ends on `to`; empty when he
+/// has no share, or the version was entered without a split.
+pub(crate) fn branches_of(
+    rates: &[GosiRate],
+    regime: GosiRegime,
+    insurance: &PersonInsurance,
+    to: NaiveDate,
+) -> Vec<GosiBranchRate> {
+    let Some(terms) = insurance.terms else {
+        return Vec::new();
+    };
+    if insurance.reduction == Some(GosiReduction::HazardsOnly) {
+        return vec![GosiBranchRate {
+            branch: GosiBranch::Hazards,
+            employee_rate_bp: terms.employee_rate_bp,
+            employer_rate_bp: terms.employer_rate_bp,
+        }];
+    }
+    version_on(rates, regime, to)
+        .and_then(|rate| rate.branches.clone())
+        .unwrap_or_default()
+}
+
+/// `share` by the `rates` it was counted with, adding up to it exactly: each part in whole halalas, rounded down, and the highest
+/// rate, the first of equal ones, takes the rest.
+pub(crate) fn split_share(share: i64, rates: &[i32]) -> Vec<i64> {
+    let total: i128 = rates.iter().map(|rate| i128::from(*rate)).sum();
+    let mut parts: Vec<i64> = rates
+        .iter()
+        .map(|rate| {
+            let part = (i128::from(share) * i128::from(*rate)).checked_div(total);
+            part.and_then(|part| i64::try_from(part).ok()).unwrap_or(0)
+        })
+        .collect();
+    let rest = share - parts.iter().sum::<i64>();
+    let highest = rates.iter().max().copied();
+    let at = rates.iter().position(|rate| Some(*rate) == highest);
+    if let Some(part) = at.and_then(|at| parts.get_mut(at)) {
+        *part += rest;
+    }
+    parts
 }
 
 /// (regime, effective from (y, m, d), employee bp, employer bp, min wage, max wage) — halalas.
@@ -295,6 +407,8 @@ pub struct GosiRate {
     /// Employee share in basis points (975 = 9.75 %).
     pub employee_rate_bp: i32,
     pub employer_rate_bp: i32,
+    /// What the two rates are made of (T-0291), adding up to them; null = this version was entered without a split.
+    pub branches: Option<Vec<GosiBranchRate>>,
     /// Lowest contribution wage per month (halalas).
     pub min_wage: Money,
     /// Highest contribution wage per month (halalas).
@@ -326,6 +440,10 @@ pub struct GosiRateInput {
     /// 0–10000 basis points.
     #[cfg_attr(feature = "openapi", schema(minimum = 0, maximum = 10000))]
     pub employer_rate_bp: i32,
+    /// What the two rates are made of (T-0291): each branch once (DUPLICATE), at least one (REQUIRED), rates of 0–10000
+    /// (OUT_OF_RANGE), both sides adding up to the two rates (SUM_MISMATCH). Left out or null: entered without a split, and a
+    /// version is never edited.
+    pub branches: Option<Vec<GosiBranchRate>>,
     /// Halalas, ≥ 0 and ≤ `max_wage`.
     pub min_wage: Money,
     /// Halalas, > 0.
@@ -345,6 +463,35 @@ pub async fn list(module: &Payroll, caller: &Caller<'_>) -> Result<GosiRateList,
     let items = load_all(&mut tx).await?;
     tx.commit().await?;
     Ok(GosiRateList { items })
+}
+
+/// What is wrong with an entered split of the rates (`employee`, `employer`).
+fn branches_problem(
+    branches: &[GosiBranchRate],
+    (employee, employer): (i32, i32),
+) -> Option<&'static str> {
+    if branches.is_empty() {
+        return Some("REQUIRED");
+    }
+    let twice = branches
+        .iter()
+        .enumerate()
+        .any(|(at, one)| branches.iter().take(at).any(|b| b.branch == one.branch));
+    if twice {
+        return Some("DUPLICATE");
+    }
+    let rate = 0..=10_000;
+    if branches
+        .iter()
+        .any(|b| !rate.contains(&b.employee_rate_bp) || !rate.contains(&b.employer_rate_bp))
+    {
+        return Some("OUT_OF_RANGE");
+    }
+    // At most three rates of at most 10 000 each from here on.
+    let sums = branches.iter().fold((0, 0), |(ee, er), b| {
+        (ee + b.employee_rate_bp, er + b.employer_rate_bp)
+    });
+    (sums != (employee, employer)).then_some("SUM_MISMATCH")
 }
 
 /// Needs `payroll.component.manage`. 409 when the regime already has a version from that date.
@@ -370,6 +517,14 @@ pub async fn create(
     if input.min_wage.halalas() < 0 || input.min_wage.halalas() > input.max_wage.halalas() {
         problems.push(field_error("min_wage", "OUT_OF_RANGE"));
     }
+    let mut branches = input.branches.clone();
+    if let Some(branches) = &mut branches {
+        let totals = (input.employee_rate_bp, input.employer_rate_bp);
+        if let Some(code) = branches_problem(branches, totals) {
+            problems.push(field_error("branches", code));
+        }
+        branches.sort_by_key(|one| one.branch);
+    }
     let note = input
         .note
         .as_deref()
@@ -389,7 +544,7 @@ pub async fn create(
     ensure_setup(&mut tx).await?;
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, \
-         min_wage, max_wage, needs_verification, note) VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8) \
+         min_wage, max_wage, needs_verification, note, branches) VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9) \
          ON CONFLICT (tenant_id, regime, effective_from) DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -400,6 +555,7 @@ pub async fn create(
     .bind(input.min_wage.halalas())
     .bind(input.max_wage.halalas())
     .bind(note)
+    .bind(branches.as_ref().map(|branches| json!(branches)))
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("insert gosi rate"))?;
@@ -422,7 +578,7 @@ pub async fn create(
             after: Some(json!({
                 "regime": input.regime, "effective_from": input.effective_from,
                 "employee_rate_bp": input.employee_rate_bp, "employer_rate_bp": input.employer_rate_bp,
-                "min_wage": input.min_wage, "max_wage": input.max_wage,
+                "min_wage": input.min_wage, "max_wage": input.max_wage, "branches": branches,
             })),
         },
     )
@@ -440,7 +596,7 @@ pub async fn create(
 pub(crate) async fn load_all(tx: &mut TenantTx) -> Result<Vec<GosiRate>, AppError> {
     let rows = sqlx::query(
         "SELECT id, regime, effective_from, employee_rate_bp, employer_rate_bp, min_wage, max_wage, \
-         needs_verification, note, created_at FROM payroll_gosi_rates WHERE tenant_id = $1 \
+         needs_verification, note, created_at, branches FROM payroll_gosi_rates WHERE tenant_id = $1 \
          ORDER BY regime, effective_from DESC",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -452,16 +608,32 @@ pub(crate) async fn load_all(tx: &mut TenantTx) -> Result<Vec<GosiRate>, AppErro
             let regime: String = row.try_get("regime")?;
             let from: NaiveDate = row.try_get("effective_from")?;
             let created: DateTime<Utc> = row.try_get("created_at")?;
+            let regime = GosiRegime::from_db(&regime)
+                .ok_or_else(|| sqlx::Error::Decode("unknown regime".into()))?;
+            let needs_verification: bool = row.try_get("needs_verification")?;
+            let (employee, employer) = (
+                row.try_get("employee_rate_bp")?,
+                row.try_get("employer_rate_bp")?,
+            );
+            let branches = match row.try_get::<Option<serde_json::Value>, _>("branches")? {
+                Some(kept) => Some(
+                    serde_json::from_value(kept)
+                        .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+                ),
+                // Only a ready version is marked so.
+                None if needs_verification => ready_branches(regime, from, (employee, employer)),
+                None => None,
+            };
             Ok(GosiRate {
                 id: row.try_get("id")?,
-                regime: GosiRegime::from_db(&regime)
-                    .ok_or_else(|| sqlx::Error::Decode("unknown regime".into()))?,
+                regime,
                 effective_from: CivilDate::from_naive(from),
-                employee_rate_bp: row.try_get("employee_rate_bp")?,
-                employer_rate_bp: row.try_get("employer_rate_bp")?,
+                employee_rate_bp: employee,
+                employer_rate_bp: employer,
+                branches,
                 min_wage: Money::from_halalas(row.try_get("min_wage")?),
                 max_wage: Money::from_halalas(row.try_get("max_wage")?),
-                needs_verification: row.try_get("needs_verification")?,
+                needs_verification,
                 note: row.try_get("note")?,
                 created_at: Timestamp::from_datetime(created),
             })
@@ -471,17 +643,21 @@ pub(crate) async fn load_all(tx: &mut TenantTx) -> Result<Vec<GosiRate>, AppErro
 }
 
 /// The version of `regime` in force on `date` (the latest `effective_from` on or before it).
-pub fn terms_on(rates: &[GosiRate], regime: GosiRegime, date: NaiveDate) -> Option<GosiTerms> {
+fn version_on(rates: &[GosiRate], regime: GosiRegime, date: NaiveDate) -> Option<&GosiRate> {
     rates
         .iter()
         .filter(|rate| rate.regime == regime && rate.effective_from.as_naive() <= date)
         .max_by_key(|rate| rate.effective_from.as_naive())
-        .map(|rate| GosiTerms {
-            employee_rate_bp: rate.employee_rate_bp,
-            employer_rate_bp: rate.employer_rate_bp,
-            min_wage: rate.min_wage.halalas(),
-            max_wage: rate.max_wage.halalas(),
-        })
+}
+
+/// What the calculation needs of the version of `regime` in force on `date`.
+pub fn terms_on(rates: &[GosiRate], regime: GosiRegime, date: NaiveDate) -> Option<GosiTerms> {
+    version_on(rates, regime, date).map(|rate| GosiTerms {
+        employee_rate_bp: rate.employee_rate_bp,
+        employer_rate_bp: rate.employer_rate_bp,
+        min_wage: rate.min_wage.halalas(),
+        max_wage: rate.max_wage.halalas(),
+    })
 }
 
 #[cfg(test)]
@@ -502,6 +678,7 @@ mod tests {
                     effective_from: CivilDate::from_naive(date(*y, *m, *d)),
                     employee_rate_bp: *employee,
                     employer_rate_bp: *employer,
+                    branches: ready_branches(*regime, date(*y, *m, *d), (*employee, *employer)),
                     min_wage: Money::from_halalas(*min),
                     max_wage: Money::from_halalas(*max),
                     needs_verification: true,
@@ -653,6 +830,10 @@ mod tests {
         let foreigner = insured(&registered(Some(true), None, "EGY"));
         assert_eq!(shares(foreigner), Some((0, 200)));
         assert_eq!(foreigner.basis, GosiBasis::Recorded);
+        // q1064-6: that a citizen of another Gulf state is counted as every non-Saudi is our own assumption.
+        let gulf = insured(&registered(Some(true), None, "KWT"));
+        assert_eq!(shares(gulf), Some((0, 200)));
+        assert_eq!(gulf.basis, GosiBasis::Assumed);
     }
 
     #[test]
@@ -683,6 +864,16 @@ mod tests {
             assert_eq!(shares(open), Some(usual));
             assert_eq!((open.basis, open.reduction), (GosiBasis::Assumed, None));
         }
+        // q1064-7: of age, and nobody recorded whether he draws a pension.
+        let silent = |born| PayrollEmployee {
+            gosi_case: None,
+            ..pensioner(true, Some(born))
+        };
+        let of_age = insured(&silent(date(1967, 1, 1)));
+        assert_eq!(shares(of_age), Some((975, 1175)));
+        assert_eq!(of_age.basis, GosiBasis::Assumed);
+        let younger = insured(&silent(date(1967, 1, 2)));
+        assert_eq!(younger.basis, GosiBasis::Recorded);
         // A contributor of any age pays like everybody.
         let active = PayrollEmployee {
             gosi_case: Some(GosiCase::Active),
@@ -696,6 +887,114 @@ mod tests {
         };
         assert_eq!(shares(insured(&foreigner)), Some((0, 200)));
         assert_eq!(insured(&foreigner).reduction, None);
+    }
+
+    fn of(branch: GosiBranch, employee_rate_bp: i32, employer_rate_bp: i32) -> GosiBranchRate {
+        GosiBranchRate {
+            branch,
+            employee_rate_bp,
+            employer_rate_bp,
+        }
+    }
+
+    /// T-0291 S-A2: each ready version has its split, both sides add up, and the annuities are the same for both.
+    #[test]
+    fn every_ready_version_is_split_and_adds_up() {
+        for rate in defaults() {
+            let branches = rate.branches.expect("a ready version has a split");
+            let totals = (rate.employee_rate_bp, rate.employer_rate_bp);
+            assert_eq!(branches_problem(&branches, totals), None, "{totals:?}");
+            match branches.as_slice() {
+                [hazards] => assert_eq!(*hazards, of(GosiBranch::Hazards, 0, 200)),
+                [annuities, saned, hazards] => {
+                    assert_eq!(annuities.branch, GosiBranch::Annuities);
+                    assert_eq!(annuities.employee_rate_bp, annuities.employer_rate_bp);
+                    assert!((900..=1_100).contains(&annuities.employee_rate_bp));
+                    assert_eq!(*saned, of(GosiBranch::Saned, 75, 75));
+                    assert_eq!(*hazards, of(GosiBranch::Hazards, 0, 200));
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        // Other totals, or another day, are no ready version: nobody guesses their split.
+        let legacy = GosiRegime::SaudiLegacy;
+        assert_eq!(ready_branches(legacy, date(2000, 1, 1), (900, 1_100)), None);
+        assert_eq!(ready_branches(legacy, date(2001, 1, 1), (975, 1_175)), None);
+    }
+
+    #[test]
+    fn a_split_that_does_not_fit_is_named() {
+        use GosiBranch::{Annuities, Hazards, Saned};
+        let totals = (975, 1_175);
+        let right = [
+            of(Annuities, 900, 900),
+            of(Saned, 75, 75),
+            of(Hazards, 0, 200),
+        ];
+        assert_eq!(branches_problem(&right, totals), None);
+        assert_eq!(branches_problem(&[], totals), Some("REQUIRED"));
+        let twice = [of(Annuities, 900, 1_100), of(Annuities, 75, 75)];
+        assert_eq!(branches_problem(&twice, totals), Some("DUPLICATE"));
+        let below = [of(Annuities, 1_050, 1_250), of(Saned, -75, -75)];
+        assert_eq!(branches_problem(&below, totals), Some("OUT_OF_RANGE"));
+        let over = [of(Annuities, i32::MAX, 0), of(Saned, i32::MAX, 0)];
+        assert_eq!(branches_problem(&over, totals), Some("OUT_OF_RANGE"));
+        // The sides are summed each for itself.
+        let moved = [of(Annuities, 1_000, 875), of(Hazards, 0, 275)];
+        assert_eq!(branches_problem(&moved, totals), Some("SUM_MISMATCH"));
+    }
+
+    #[test]
+    fn a_share_is_split_to_the_halala() {
+        // 9.75 % of 1 500.05: 146.25 = 135.00 + 11.25; the rest goes to the annuities.
+        assert_eq!(split_share(14_625, &[900, 75, 0]), [13_500, 1_125, 0]);
+        assert_eq!(split_share(100, &[900, 75, 200]), [77, 6, 17]);
+        // The highest rate takes the rest wherever it stands, the first of equal ones.
+        assert_eq!(split_share(10, &[1, 2]), [3, 7]);
+        assert_eq!(split_share(5, &[1, 1]), [3, 2]);
+        assert_eq!(split_share(12_000, &[200]), [12_000]);
+        assert_eq!(split_share(0, &[0, 0]), [0, 0]);
+        assert_eq!(split_share(7, &[]), Vec::<i64>::new());
+        for share in 0..2_000 {
+            for rates in [[900, 75, 200], [1_100, 75, 200], [1, 1, 1], [0, 0, 200]] {
+                let parts = split_share(share, &rates);
+                assert_eq!(parts.iter().sum::<i64>(), share);
+                assert!(parts.iter().all(|part| *part >= 0), "{share} {rates:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_branches_of_a_person_are_those_of_his_shares() {
+        let month_end = date(2027, 1, 31);
+        let of_one = |person: &PayrollEmployee, rates: &[GosiRate]| {
+            let prior = person.gosi_prior_periods;
+            let regime = GosiRegime::of(&person.nationality, person.hire_date, prior);
+            let insurance = of_person(rates, regime, person, (date(2027, 1, 1), month_end));
+            branches_of(rates, regime, &insurance, month_end)
+        };
+        let saudi = person();
+        assert_eq!(of_one(&saudi, &defaults()).len(), 3);
+        let free = PayrollEmployee {
+            gosi_registered: Some(false),
+            ..person()
+        };
+        assert_eq!(of_one(&free, &defaults()), []);
+        let pensioner = PayrollEmployee {
+            gosi_case: Some(GosiCase::Pensioner),
+            birth_date: Some(date(1950, 1, 1)),
+            ..person()
+        };
+        assert_eq!(
+            of_one(&pensioner, &defaults()),
+            [of(GosiBranch::Hazards, 0, 200)]
+        );
+        // A version entered without a split says nothing.
+        let mut rates = defaults();
+        for rate in &mut rates {
+            rate.branches = None;
+        }
+        assert_eq!(of_one(&saudi, &rates), []);
     }
 
     #[test]

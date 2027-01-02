@@ -68,7 +68,7 @@ macro_rules! correction_columns {
     () => {
         "c.id, c.run_id, c.employee_id, c.seq, c.wrong_lines, c.right_lines, c.by_hand, c.monthly_wage, \
          c.net_difference, c.reason, c.consent_on, c.created_by_membership_id, c.created_at, c.cancelled_at, \
-         c.cancel_reason, \
+         c.cancel_reason, c.insurance_fact_changed, \
          r.period_start \
          FROM payroll_payslip_corrections c \
          JOIN payroll_runs r ON r.tenant_id = c.tenant_id AND r.id = c.run_id "
@@ -251,6 +251,10 @@ pub struct PayslipCorrectionPreview {
     /// settle it. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub overtime_by_hand_changed: bool,
+    /// With `start_from` DATA: the social insurance shares differ, and a fact about his insurance in that month is another one than
+    /// on the payslip (registered or not, his case, his law, his nationality), not only the wage (T-0291). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub insurance_fact_changed: bool,
     pub figures: PayslipCorrectionFigures,
 }
 
@@ -308,6 +312,9 @@ pub struct PayslipCorrection {
     pub seq: i32,
     pub status: PayslipCorrectionStatus,
     pub figures: PayslipCorrectionFigures,
+    /// As in its preview when it was saved (T-0291). Always sent; false for a correction from before.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub insurance_fact_changed: bool,
     /// Not settled by a locked run yet, ≥ 0; 0 when cancelled.
     pub still_owed: Money,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -353,6 +360,7 @@ struct Stored {
     created_at: DateTime<Utc>,
     cancelled_at: Option<DateTime<Utc>>,
     cancel_reason: Option<PayslipCorrectionCancelReason>,
+    insurance_fact_changed: bool,
 }
 
 impl Stored {
@@ -392,6 +400,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
         created_by: row.try_get("created_by_membership_id")?,
         created_at: row.try_get("created_at")?,
         cancelled_at: row.try_get("cancelled_at")?,
+        insurance_fact_changed: row.try_get("insurance_fact_changed")?,
     })
 }
 
@@ -917,6 +926,15 @@ fn draft_conflict(code: &str, message: &str) -> AppError {
     conflict(message, "draft.start_from", code)
 }
 
+/// His share and the employer's share of the social insurance on one side.
+fn insurance_of(lines: &[PayLine]) -> (i64, i64) {
+    let of = |code: &str| {
+        let lines = lines.iter().filter(|line| line.code == code);
+        lines.map(|line| line.amount).sum::<i64>()
+    };
+    (of("GOSI_EMPLOYEE"), of("GOSI_EMPLOYER"))
+}
+
 fn sum(lines: &[PayLine], kind: LineKind) -> i64 {
     lines
         .iter()
@@ -1116,6 +1134,8 @@ struct Built {
     late_minutes_changed: bool,
     overtime_by_hand: Option<OutsideRunAmount>,
     overtime_by_hand_changed: bool,
+    /// See [`PayslipCorrectionPreview::insurance_fact_changed`].
+    insurance_fact_changed: bool,
     attendance: PayslipCorrectionAttendance,
     figures: PayslipCorrectionFigures,
 }
@@ -1251,6 +1271,7 @@ async fn build(
     let mut full_wage = full_wage_of(tx, run.id, payslip, standing).await?;
     let mut late_minutes_changed = false;
     let mut overtime_by_hand_changed = false;
+    let mut other_facts = false;
     let calculated = if draft.start_from.unwrap_or_default() == PayslipCorrectionStart::Data {
         let entries = entries_of(tx, run.id).await?;
         // As the payslip read it, whatever the company chose since.
@@ -1272,6 +1293,10 @@ async fn build(
             ));
         }
         late_minutes_changed = person.facts.late_minutes != payslip.facts.late_minutes;
+        other_facts = person.facts.gosi_reduction != payslip.facts.gosi_reduction
+            || payslip
+                .gosi_regime
+                .is_some_and(|then| then != person.regime);
         let mut month = person.month.ok_or_else(|| {
             draft_conflict(
                 "NO_CONTRACT",
@@ -1324,6 +1349,7 @@ async fn build(
     Ok(Built {
         seq,
         figures: figures(base, &right, &names),
+        insurance_fact_changed: other_facts && insurance_of(base) != insurance_of(&right),
         wrong: base.to_vec(),
         right,
         by_hand,
@@ -1450,6 +1476,7 @@ pub async fn preview(
         late_minutes_changed: built.late_minutes_changed,
         overtime_by_hand: built.overtime_by_hand,
         overtime_by_hand_changed: built.overtime_by_hand_changed,
+        insurance_fact_changed: built.insurance_fact_changed,
         figures: built.figures,
     })
 }
@@ -1541,6 +1568,7 @@ pub async fn create(
                 "net_difference": difference,
                 "employer_difference": built.figures.employer_difference,
                 "start_from": input.draft.start_from.unwrap_or_default(),
+                "insurance_fact_changed": built.insurance_fact_changed,
                 "consent_on": input.consent_on,
             })),
         },
@@ -1562,8 +1590,9 @@ async fn insert(
     let by_hand: Vec<String> = built.by_hand.iter().cloned().collect();
     sqlx::query_scalar(
         "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
-         by_hand, monthly_wage, net_difference, employer_difference, reason, consent_on, created_by_membership_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id",
+         by_hand, monthly_wage, net_difference, employer_difference, reason, consent_on, created_by_membership_id, \
+         insurance_fact_changed) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -1578,6 +1607,7 @@ async fn insert(
     .bind(input.reason.trim())
     .bind(input.consent_on.map(|day| day.as_naive()))
     .bind(caller.principal.membership_id)
+    .bind(built.insurance_fact_changed)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("insert payslip correction"))
@@ -1935,6 +1965,7 @@ async fn views(
                 seq: c.seq,
                 status,
                 figures: figures(&c.wrong_lines, &c.right_lines, &names),
+                insurance_fact_changed: c.insurance_fact_changed,
                 still_owed: Money::from_halalas(owed),
                 waits_for: waits.get(&c.employee_id).copied().filter(|_| owed > 0),
                 settlements,

@@ -1211,6 +1211,7 @@ mod tests {
                 insurable_wage: None,
                 gosi_basis: None,
                 gosi_reduction: None,
+                gosi_branches: Vec::new(),
                 outside_run: Vec::new(),
                 words: 1,
             },

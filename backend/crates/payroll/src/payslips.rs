@@ -20,7 +20,9 @@ use crate::attendance_month::PayslipAttendance;
 use crate::calc::{DaysX100, GosiTerms, LineKind, PayLine, mul_div};
 use crate::deduction_limit::PayslipDeductionLimit;
 use crate::entry_ways::OutsideRunAmount;
-use crate::gosi::{GosiBasis, GosiReduction, GosiRegime, terms_on};
+use crate::gosi::{
+    GosiBasis, GosiBranch, GosiBranchRate, GosiReduction, GosiRegime, split_share, terms_on,
+};
 use crate::group_rights::{GroupRight, groups_with, holds, on_run};
 use crate::one_calculation::{Attempts, stands};
 use crate::pay_group_settings::shown_to_employees;
@@ -111,6 +113,10 @@ pub struct PayslipFacts {
     /// hazards share (T-0291). Not sent when he has the usual ones, and for payslips calculated before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gosi_reduction: Option<GosiReduction>,
+    /// The rates of each insurance branch his shares were counted with (T-0291). Read `social_insurance.branches` of the payslip
+    /// for the amounts. Not sent when his rate was entered without a split, without a share, and for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gosi_branches: Vec<GosiBranchRate>,
     /// Additions recorded in the run and paid by hand outside it (T-0280), one per entry, and overtime that is: for information only. They are in no
     /// line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over. Not sent when there
     /// are none, and for payslips calculated before.
@@ -193,7 +199,7 @@ impl PayslipSource {
 }
 
 /// The social insurance of one payslip (T-0278 S10), from what its calculation kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayslipSocialInsurance {
     /// The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
@@ -207,12 +213,30 @@ pub struct PayslipSocialInsurance {
     pub employer_share: Money,
     /// Both shares together.
     pub total: Money,
+    /// Both shares by insurance branch (T-0291), adding up to them exactly: every amount is rounded down to the halala, and the
+    /// branch with the highest rate of that side (the annuities in every ready Saudi rate) takes the rest. Not sent when the rate
+    /// was entered without a split, and for payslips calculated before.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<PayslipInsuranceBranch>,
+}
+
+/// What both shares of one payslip hold for one insurance branch (T-0291).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipInsuranceBranch {
+    pub branch: GosiBranch,
+    pub employee_share: Money,
+    pub employer_share: Money,
 }
 
 impl PayslipSocialInsurance {
     /// `None` for a payslip without social insurance. What its calculation did not keep stays null here: see
     /// [`show_old_insurable_wages`].
-    fn of(lines: &[PayLine], kept_wage: Option<i64>) -> Option<Self> {
+    fn of(
+        lines: &[PayLine],
+        kept_wage: Option<i64>,
+        rates: &[GosiBranchRate],
+    ) -> Option<Self> {
         let is_share = |line: &&PayLine| {
             matches!(
                 (line.kind, line.code.as_str()),
@@ -228,11 +252,27 @@ impl PayslipSocialInsurance {
             of_kind.map(|line| line.amount).sum()
         };
         let (employee, employer) = (of(LineKind::Deduction), of(LineKind::Employer));
+        let split = |share, rate: fn(&GosiBranchRate) -> i32| {
+            let rates: Vec<i32> = rates.iter().map(rate).collect();
+            split_share(share, &rates)
+        };
+        let of_employee = split(employee, |one| one.employee_rate_bp);
+        let of_employer = split(employer, |one| one.employer_rate_bp);
+        let branches = rates
+            .iter()
+            .zip(of_employee.into_iter().zip(of_employer))
+            .map(|(one, (employee, employer))| PayslipInsuranceBranch {
+                branch: one.branch,
+                employee_share: Money::from_halalas(employee),
+                employer_share: Money::from_halalas(employer),
+            })
+            .collect();
         Some(PayslipSocialInsurance {
             insurable_wage: kept_wage.map(Money::from_halalas),
             employee_share: Money::from_halalas(employee),
             employer_share: Money::from_halalas(employer),
             total: Money::from_halalas(employee + employer),
+            branches,
         })
     }
 }
@@ -278,6 +318,7 @@ async fn show_old_insurable_wages(
     let is_old = |payslip: &Payslip| {
         payslip
             .social_insurance
+            .as_ref()
             .is_some_and(|insurance| insurance.insurable_wage.is_none())
     };
     let Some(run_id) = payslips
@@ -1089,7 +1130,7 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         .filter(|l| l.code == crate::holds::LINE_CODE && l.kind == LineKind::Deduction)
         .map(|l| l.amount)
         .sum();
-    let social_insurance = PayslipSocialInsurance::of(&lines, facts.insurable_wage);
+    let social_insurance = PayslipSocialInsurance::of(&lines, facts.insurable_wage, &facts.gosi_branches);
     let held_amount = (held > 0).then(|| Money::from_halalas(held));
     Ok(Payslip {
         id: row.try_get("id")?,
@@ -1852,6 +1893,7 @@ mod tests {
                 insurable_wage: None,
                 gosi_basis: None,
                 gosi_reduction: None,
+                gosi_branches: Vec::new(),
                 words: 1,
             },
             warnings: vec![],

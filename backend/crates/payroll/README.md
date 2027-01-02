@@ -679,7 +679,15 @@ RECALCULATED. Every file of an operation is removed `KEPT_DAYS` (7) after it was
   at the `NON_SAUDI` rate; everything else, and everybody without a recorded fact = the usual shares. The payslip says
   `facts.gosi_basis` RECORDED or ASSUMED, and `facts.gosi_reduction` when a share is left out. A changed fact calculates nothing:
   the calculated open runs are marked (`time_locks.rs`), locked ones stay. The ages and the early pension are to be confirmed
-  by counsel; until then the usual shares go on.
+  by counsel; until then the usual shares go on. Also ASSUMED: a citizen of another Gulf state, and a registered Saudi of pension
+  age without a recorded case.
+- A fact holds from its month (T-0291 S-A2, 0162): every way to pay reads a person through `people::payroll::employees_for_period`, which
+  answers with the facts of the month asked for, so a correction or a reopening of January counts with those of January. A
+  correction by the data of today says `insurance_fact_changed` when the shares differ and a fact does, not only the wage.
+- The rates by branch (annuities, SANED, hazards): `GosiRate.branches`, for the ready versions from `gosi::ready_branches`, else as
+  entered or null. The payslip keeps them (`facts.gosi_branches`) and `social_insurance.branches` splits the two shares it has:
+  whole halalas rounded down, the branch with the highest rate (the first of equal ones) takes the rest. No share is counted from them.
+- Another nationality, or another birth date of a Saudi, marks the calculated runs (`time_locks::RecordFollows`).
 
 ## Boundaries
 People data only through `people::payroll` (contracts, bank details) and `people::directory`; attendance through

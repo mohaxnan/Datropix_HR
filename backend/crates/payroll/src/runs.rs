@@ -2158,6 +2158,10 @@ pub(crate) async fn months_of(
             employee.gosi_prior_periods,
         );
         let insurance = crate::gosi::of_person(&rates, regime, &employee, (from, to));
+        let gosi_branches = match &employee.contract {
+            Some(_) => crate::gosi::branches_of(&rates, regime, &insurance, to),
+            None => Vec::new(),
+        };
         let attendance = month_read.person(employee.id);
         let mine = entries.iter().filter(|e| e.employee_id == employee.id);
         let mut additions = Vec::new();
@@ -2222,6 +2226,7 @@ pub(crate) async fn months_of(
             insurable_wage: None,
             gosi_basis: employee.contract.as_ref().map(|_| insurance.basis),
             gosi_reduction: insurance.reduction.filter(|_| employee.contract.is_some()),
+            gosi_branches,
             outside_run,
             words: crate::payslips::PRINTED_WORDS,
         };

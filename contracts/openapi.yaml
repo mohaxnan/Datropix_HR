@@ -5198,7 +5198,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "Where the employee's salary is paid and his GOSI facts (T-0244 S8). The IBAN, payroll card number and foreign account are MASKED: `*` for every character but the last 4 (T-0116 s788-1); POST …/payroll-details/reveal shows one whole. Needs people.employee.read; 404 unknown employee. Cache-Control: no-store."
+          description: "Where the employee's salary is paid and his GOSI facts (T-0244 S8). The IBAN, payroll card number, foreign account and his number at GOSI are MASKED: `*` for every character but the last 4 (T-0116 s788-1); POST …/payroll-details/reveal shows one whole. Needs people.employee.read; 404 unknown employee. Cache-Control: no-store."
           content:
             application/json:
               schema:
@@ -5228,7 +5228,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The replaced payroll details, numbers masked. Needs people.employee.write. An omitted `payroll_card_number` / `foreign_account` is kept while the destination stays its own (cleared for any other destination); null clears it. 400 NOT_FOR_DESTINATION or a wrong number; GOSI parts: BOTH_OR_NONE (basic with housing, any wage with its date), WITHOUT_BASIC (a commission without them), TOTAL_MISMATCH (`gosi_registered_wage` not their sum), NEGATIVE, OUT_OF_RANGE; 409 `salary_destination` CASH_NOT_EXEMPT. The facts at GOSI (T-0291) stay when they are left out; a change of one, or of `gosi_prior_periods`, needs `gosi_change_reason` (REQUIRED), calculates nothing and marks the calculated open runs that pay him `needs_recalculation`; 409 `month` PAYROLL_BUSY while one of his open runs is being worked on; a locked run never changes. Cache-Control: no-store."
+          description: "The replaced payroll details, numbers masked. Needs people.employee.write. An omitted `payroll_card_number` / `foreign_account` is kept while the destination stays its own (cleared for any other destination); null clears it. 400 NOT_FOR_DESTINATION or a wrong number; GOSI parts: BOTH_OR_NONE (basic with housing, any wage with its date), WITHOUT_BASIC (a commission without them), TOTAL_MISMATCH (`gosi_registered_wage` not their sum), NEGATIVE, OUT_OF_RANGE; 409 `salary_destination` CASH_NOT_EXEMPT. The facts at GOSI (T-0291) stay when they are left out; a change of one, or of `gosi_prior_periods`, needs `gosi_change_reason` (REQUIRED), calculates nothing and marks the calculated open runs that pay him for a month it reaches (`gosi_applies_from`) `needs_recalculation`; a run already sent or approved is not marked: its lock is refused (409 `run` INPUTS_CHANGED) until it is calculated again; 409 `month` PAYROLL_BUSY while one of those runs is being worked on; a locked run never changes. His number at GOSI is masked here as in the read; 400 `gosi_applies_from` NOT_MONTH_START. Cache-Control: no-store."
           content:
             application/json:
               schema:
@@ -5259,7 +5259,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "One whole account number of the employee (T-0116 s788-1): the IBAN, the payroll card number or the foreign account; `value` null when none is recorded. Needs people.payroll_details.reveal (HR admin by default) and people.employee.read, both company-wide; 404 unknown employee. Every call is audited (`people.employee.payroll_details.reveal`: who, whom, which field and whether one was recorded, never the number). Cache-Control: no-store."
+          description: "One whole account number of the employee (T-0116 s788-1): the IBAN, the payroll card number, the foreign account or his number at GOSI; `value` null when none is recorded. Needs people.payroll_details.reveal (HR admin by default) and people.employee.read, both company-wide; 404 unknown employee. Every call is audited (`people.employee.payroll_details.reveal`: who, whom, which field and whether one was recorded, never the number). Cache-Control: no-store."
           content:
             application/json:
               schema:
@@ -13998,7 +13998,7 @@ paths:
         required: true
       responses:
         "201":
-          description: The new rate version.
+          description: "The new rate version. Needs payroll.component.manage. 400 a value (OUT_OF_RANGE, TOO_LONG) or `branches` (REQUIRED, DUPLICATE, OUT_OF_RANGE, SUM_MISMATCH); 409 `effective_from` DUPLICATE."
           content:
             application/json:
               schema:
@@ -43796,6 +43796,36 @@ components:
         - READY
         - REFUSED
         - ALREADY_SAVED
+    GosiBranch:
+      type: string
+      description: "A branch of the social insurance: ANNUITIES pensions, SANED unemployment, HAZARDS occupational hazards (T-0291)."
+      enum:
+        - ANNUITIES
+        - SANED
+        - HAZARDS
+    GosiBranchRate:
+      type: object
+      description: What a rate takes for one branch.
+      required:
+        - branch
+        - employee_rate_bp
+        - employer_rate_bp
+      properties:
+        branch:
+          $ref: "#/components/schemas/GosiBranch"
+        employee_rate_bp:
+          type: integer
+          format: int32
+          description: 0–10000 basis points.
+          maximum: 10000
+          minimum: 0
+        employer_rate_bp:
+          type: integer
+          format: int32
+          description: 0–10000 basis points.
+          maximum: 10000
+          minimum: 0
+      additionalProperties: false
     GosiRate:
       type: object
       description: One rate version.
@@ -43811,6 +43841,14 @@ components:
         - note
         - created_at
       properties:
+        branches:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/GosiBranchRate"
+          description: |-
+            What the two rates are made of (T-0291), adding up to them; null = this version was entered without a split.
         created_at:
           $ref: "#/components/schemas/Timestamp"
         effective_from:
@@ -43851,6 +43889,16 @@ components:
         - min_wage
         - max_wage
       properties:
+        branches:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/GosiBranchRate"
+          description: |-
+            What the two rates are made of (T-0291): each branch once (DUPLICATE), at least one (REQUIRED), rates of 0–10000
+            (OUT_OF_RANGE), both sides adding up to the two rates (SUM_MISMATCH). Left out or null: entered without a split, and a
+            version is never edited.
         effective_from:
           $ref: "#/components/schemas/CivilDate"
         employee_rate_bp:
@@ -45898,6 +45946,9 @@ components:
             - $ref: "#/components/schemas/PayslipCorrectionCancelReason"
             - type: "null"
           description: "Null while it is not closed by hand."
+        insurance_fact_changed:
+          type: boolean
+          description: "As in its preview when it was saved (T-0291). Always sent; false for a correction from before."
     PayslipCorrectionAttendance:
       type: object
       description: "Attendance in a correction (T-0149)."
@@ -46156,6 +46207,11 @@ components:
           description: |-
             With `start_from` DATA: by the data of today the hours or the amount of `overtime_by_hand` are others. The correction
             does not settle it. Always sent.
+        insurance_fact_changed:
+          type: boolean
+          description: |-
+            With `start_from` DATA: the social insurance shares differ, and a fact about his insurance in that month is another one than on
+            the payslip (registered or not, his case, his law, his nationality), not only the wage (T-0291). Always sent.
         figures:
           $ref: "#/components/schemas/PayslipCorrectionFigures"
     PayslipCorrectionSettlement:
@@ -46445,6 +46501,25 @@ components:
         total:
           $ref: "#/components/schemas/Money"
           description: Both shares together.
+        branches:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipInsuranceBranch"
+          description: |-
+            Both shares by insurance branch (T-0291), adding up to them exactly: every amount is rounded down to the halala, and the
+            branch with the highest rate of that side (the annuities in every ready Saudi rate) takes the rest. Not sent when the
+            rate was entered without a split, and for payslips calculated before.
+    PayslipInsuranceBranch:
+      type: object
+      description: What both shares of one payslip hold for one insurance branch (T-0291).
+      required: [ branch, employee_share, employer_share ]
+      properties:
+        branch:
+          $ref: "#/components/schemas/GosiBranch"
+        employee_share:
+          $ref: "#/components/schemas/Money"
+        employer_share:
+          $ref: "#/components/schemas/Money"
     RunEstablishment:
       type: object
       description: The legal entity of a run, as recorded today.
@@ -46496,8 +46571,9 @@ components:
       type: string
       description: |-
         Do the insurance shares of a payslip rest on what HR recorded (T-0291)? RECORDED: he is recorded as registered or as not
-        registered, and of a registered Saudi also which law he is under. ASSUMED: one of them is not recorded, or he is a pensioner
-        whose usual shares go on.
+        registered, and of a registered Saudi also which law he is under. ASSUMED: one of them is not recorded, he is a pensioner whose
+        usual shares go on, a Saudi of pension age (60 under the old law, 65 under the new one: to be confirmed by counsel) without a
+        recorded case, or a citizen of another Gulf state, who is counted as every non-Saudi.
       enum:
         - RECORDED
         - ASSUMED
@@ -46549,6 +46625,13 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/GosiReduction"
+        gosi_branches:
+          type: array
+          items:
+            $ref: "#/components/schemas/GosiBranchRate"
+          description: |-
+            The rates of each insurance branch his shares were counted with (T-0291). Read `social_insurance.branches` of the payslip
+            for the amounts. Not sent when his rate was entered without a split, without a share, and for payslips calculated before.
         words:
           type: integer
           format: int32
@@ -49047,7 +49130,7 @@ components:
         - CASH
     PayrollDetails:
       type: object
-      description: "Where the salary goes and the GOSI facts of one employee. The account numbers are masked (last 4 characters)."
+      description: "Where the salary goes and the GOSI facts of one employee. The account numbers and the number at GOSI are masked (last 4 characters)."
       required:
         - employee_id
         - salary_destination
@@ -49087,11 +49170,20 @@ components:
           description: |-
             Saudis only (T-0291), cleared by a change of the nationality; null = not recorded: calculated as ACTIVE. PENSIONER: only the employer's hazards share, once he has
             reached the pension age of his law on the first day of the month; before it, or without a birth date, the usual shares.
+            The ages calculated with are 60 (old law) and 65 (new law); they are to be confirmed by counsel.
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/GosiCase"
+        gosi_applies_from:
+          description: |-
+            The first day of the month from which `gosi_registered` and `gosi_case` apply (T-0291); it may lie ahead. The months before it
+            are counted with what was recorded for them, also when they are corrected or opened again. Null = every month that is not
+            locked. Always sent.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
         gosi_change_reason:
-          description: "Why `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case` or `gosi_prior_periods` was last changed."
+          description: "Why `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case`, `gosi_applies_from` or `gosi_prior_periods` was last changed."
           type:
             - string
             - "null"
@@ -49106,8 +49198,8 @@ components:
             - "null"
         gosi_registered:
           description: |-
-            Is he registered at GOSI (T-0291)? false = no share is calculated, his or the employer's; null = not recorded: calculated as
-            registered.
+            Is he registered at GOSI (T-0291)? false = no share is calculated, his or the employer's. It describes the calculation, not
+            the duty: whether the employer must register him is not decided here. Null = not recorded: calculated as registered.
           type:
             - boolean
             - "null"
@@ -49177,10 +49269,18 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/GosiCase"
+        gosi_applies_from:
+          description: |-
+            From when `gosi_registered` and `gosi_case` apply: the first day of a month (NOT_MONTH_START), also one ahead. Sent with other
+            facts, they apply from it and the months before it keep theirs. Sent with the recorded facts, their date is corrected.
+            Omitted: the recorded date stays. Null: every month that is not locked.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
         gosi_change_reason:
           description: |-
-            1-500 characters. REQUIRED when `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case` or `gosi_prior_periods`
-            changes; not stored otherwise. It is kept in the audit log: no identity or account number in it.
+            1-500 characters. REQUIRED when `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case`,
+            `gosi_applies_from` or `gosi_prior_periods` changes; not stored otherwise. It is kept in the audit log: no identity or account number in it.
           type:
             - string
             - "null"

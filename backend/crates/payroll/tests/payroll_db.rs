@@ -5276,7 +5276,7 @@ async fn absence_and_insurance_by_hand_stay_apart_from_the_ones_of_the_system() 
     assert_eq!(amount(&slip, "ABSENCE"), Some(43_333));
     assert_eq!(amount(&slip, &absence.code), Some(5_000));
     assert_eq!(
-        slip.social_insurance.unwrap().employee_share.halalas(),
+        slip.social_insurance.clone().unwrap().employee_share.halalas(),
         121_875
     );
     let columns = payroll::columns::run_columns(&w.module, &hr, run)

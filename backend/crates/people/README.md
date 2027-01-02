@@ -56,6 +56,8 @@ contract block in `contracts/openapi.yaml`).
   and for a Saudi ACTIVE or PENSIONER. Left out on PUT = kept, null = cleared. Each change, also of `gosi_prior_periods`, needs
   a reason; values and reason are in the audit log, of the number only whether there is one. `update_marking` tells payroll
   through the port `OpenPayRuns` when a fact changes that the shares follow from; people itself knows no payroll table.
+  Registered and case hold from `gosi_applies_from` (0162, null = every open month); the facts of the months before are kept in
+  `gosi_earlier` (`src/insurance_dates.rs`). Another nationality clears the case of every month, and the written reason with it.
 - `identity_numbers` (T-0116 q818-1): the national ID, iqama and passport numbers and every identity document number are MASKED
   (last 4) on every read: employee record, create / update answers, drafts, pre-hire review, the list and its file, the person
   summary PDF, the documents. `reveal` / `reveal_document` show one whole with the same right as the account numbers

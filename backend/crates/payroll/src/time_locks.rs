@@ -7,6 +7,7 @@ use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
 use leave::cancel::{LeaveDays, LeavePayRun, LeavePayRunStatus, PayRuns, PayRunsFuture};
+use people::service_dates::{DatesFuture, ServiceDates, ServiceDaysChanged};
 use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
@@ -168,15 +169,42 @@ impl PayrollLocks for LockedMonths {
     }
 }
 
-/// T-0291. As a change of attendance, over every month that is still open: the facts have no date.
+/// T-0291. As a change of attendance, over every open month the facts apply to.
 impl people::payroll_details::OpenPayRuns for LockedMonths {
     fn insurance_changed<'a>(
         &'a self,
         tx: &'a mut TenantTx,
         employee: Uuid,
+        from: Option<NaiveDate>,
     ) -> people::payroll_details::OpenPayRunsFuture<'a> {
-        let first = NaiveDate::from_ymd_opt(1900, 1, 1).unwrap_or_default();
-        Box::pin(mark_recalculation(tx, employee, first, None))
+        let always = NaiveDate::from_ymd_opt(1900, 1, 1).unwrap_or_default();
+        Box::pin(mark_recalculation(
+            tx,
+            employee,
+            from.unwrap_or(always),
+            None,
+        ))
+    }
+}
+
+/// What follows from a changed record of an employee (T-0291, q1064-10): the sheets follow the dates of his service, the open runs
+/// his nationality and his birth date.
+#[derive(Clone)]
+pub struct RecordFollows {
+    pub dates: attendance::sheet::SheetDates,
+}
+
+impl ServiceDates for RecordFollows {
+    fn before_change<'a>(&'a self, tx: &'a mut TenantTx) -> DatesFuture<'a> {
+        self.dates.before_change(tx)
+    }
+
+    fn changed<'a>(&'a self, tx: &'a mut TenantTx, days: ServiceDaysChanged) -> DatesFuture<'a> {
+        self.dates.changed(tx, days)
+    }
+
+    fn insurance_changed<'a>(&'a self, tx: &'a mut TenantTx, employee: Uuid) -> DatesFuture<'a> {
+        people::payroll_details::OpenPayRuns::insurance_changed(&LockedMonths, tx, employee, None)
     }
 }
 

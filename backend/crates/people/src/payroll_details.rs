@@ -28,7 +28,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money};
 use serde::{Deserialize, Serialize};
@@ -38,6 +38,7 @@ use uuid::Uuid;
 
 use crate::common::{Check, compact_upper, db_text, query_failed, write_failed};
 use crate::crypto::{IBAN, SealedText};
+use crate::insurance_dates::{DatedFacts, Timeline};
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE, PAYROLL_DETAILS_REVEAL};
 
 pub const PAYROLL_DETAILS_UPDATE: Action = Action::new("people.employee.payroll_details.update");
@@ -80,12 +81,13 @@ pub type OpenPayRunsFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AppError
 /// The payroll runs that a change of these facts reaches (T-0291). People does not know payroll, so the api gives it
 /// (`payroll::time_locks::LockedMonths`).
 pub trait OpenPayRuns: Send + Sync {
-    /// Marks every calculated open run that pays `employee` as one to calculate again, in the caller's transaction. It never
-    /// waits: 409 PAYROLL_BUSY while one of his open runs is being worked on.
+    /// Marks every calculated open run that pays `employee` for the month of `from` or a later one (`None` = for any month) as one
+    /// to calculate again, in the caller's transaction. It never waits: 409 PAYROLL_BUSY while one of them is being worked on.
     fn insurance_changed<'a>(
         &'a self,
         tx: &'a mut TenantTx,
         employee: Uuid,
+        from: Option<NaiveDate>,
     ) -> OpenPayRunsFuture<'a>;
 }
 
@@ -94,7 +96,12 @@ pub trait OpenPayRuns: Send + Sync {
 pub struct NoPayRuns;
 
 impl OpenPayRuns for NoPayRuns {
-    fn insurance_changed<'a>(&'a self, _: &'a mut TenantTx, _: Uuid) -> OpenPayRunsFuture<'a> {
+    fn insurance_changed<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: Uuid,
+        _: Option<NaiveDate>,
+    ) -> OpenPayRunsFuture<'a> {
         Box::pin(async { Ok(()) })
     }
 }
@@ -183,7 +190,13 @@ pub struct PayrollDetails {
     /// Saudis only; null = not recorded: calculated as ACTIVE. PENSIONER: only the employer's hazards share, once he has
     /// reached the pension age of his law on the first day of the month; before it, or without a birth date, the usual shares.
     pub gosi_case: Option<GosiCase>,
-    /// Why `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case` or `gosi_prior_periods` was last changed.
+    /// The first day of the month from which `gosi_registered` and `gosi_case` apply; it may lie ahead. The months before it are
+    /// counted with what was recorded for them, also when they are corrected or opened again. Null = every month that is not
+    /// locked. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub gosi_applies_from: Option<CivilDate>,
+    /// Why `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case`, `gosi_applies_from`
+    /// or `gosi_prior_periods` was last changed.
     pub gosi_change_reason: Option<String>,
 }
 
@@ -245,7 +258,7 @@ pub struct PayrollDetailsInput {
     /// With a registered wage or any of its parts, and only then (BOTH_OR_NONE).
     #[serde(default)]
     pub gosi_registered_wage_on: Option<CivilDate>,
-    /// T-0291. This and the next three keep what is recorded when they are left out; null clears it.
+    /// T-0291. This and the next four keep what is recorded when they are left out; null clears it.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<bool>))]
     #[serde(default, deserialize_with = "crate::common::present")]
     pub gosi_registered: Option<Option<bool>>,
@@ -262,7 +275,13 @@ pub struct PayrollDetailsInput {
     #[cfg_attr(feature = "openapi", schema(value_type = Option<GosiCase>))]
     #[serde(default, deserialize_with = "crate::common::present")]
     pub gosi_case: Option<Option<GosiCase>>,
-    /// 1–500 characters. REQUIRED when one of the four above or `gosi_prior_periods` changes; not stored otherwise.
+    /// From when `gosi_registered` and `gosi_case` apply: the first day of a month (NOT_MONTH_START), also one ahead. Sent with other
+    /// facts, they apply from it and the months before it keep theirs. Sent with the recorded facts, their date is corrected. Left
+    /// out, the recorded date stays. Null: every month that is not locked.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<CivilDate>))]
+    #[serde(default, deserialize_with = "crate::common::present")]
+    pub gosi_applies_from: Option<Option<CivilDate>>,
+    /// 1–500 characters. REQUIRED when one of the five above or `gosi_prior_periods` changes; not stored otherwise.
     #[serde(default)]
     pub gosi_change_reason: Option<String>,
 }
@@ -471,6 +490,18 @@ struct Insurance {
     number: Option<String>,
     registered_on: Option<NaiveDate>,
     case: Option<GosiCase>,
+    /// From when `registered` and `case` apply ([`crate::insurance_dates`]).
+    applies_from: Option<NaiveDate>,
+}
+
+impl Insurance {
+    fn dated(&self) -> DatedFacts {
+        DatedFacts {
+            from: self.applies_from,
+            registered: self.registered,
+            case: self.case,
+        }
+    }
 }
 
 /// An [`Insurance`] as the input wants it.
@@ -504,7 +535,13 @@ fn insurance_change(
         number,
         registered_on: on.map_or(was.registered_on, |on| on.map(|on| on.as_naive())),
         case: input.gosi_case.unwrap_or(was.case),
+        applies_from: input
+            .gosi_applies_from
+            .map_or(was.applies_from, |on| on.map(|on| on.as_naive())),
     };
+    if after.applies_from.is_some_and(|on| on.day() != 1) {
+        check.fail("gosi_applies_from", "NOT_MONTH_START");
+    }
     let new_number = after.number.is_some() && after.number != was.number;
     let new_date = after
         .registered_on
@@ -659,6 +696,7 @@ pub(crate) async fn change_in(
         gosi_number: None,
         gosi_registered_on: None,
         gosi_case: None,
+        gosi_applies_from: None,
         gosi_change_reason: None,
     };
     // The facts of the insurance stay, so no run is reached.
@@ -684,6 +722,7 @@ pub(crate) async fn update_in(
     let valid = validate(input)?;
     let today = crate::common::today(tx).await?;
     let insurance = insurance_change(input, &before, today)?;
+    let (dated, first_month) = before.timeline().record(insurance.after.dated());
     // u822-17: a wage is registered on a day that has come. A date already on the record may be sent back as it
     // is (full-replace write), so an old row never blocks the save of another field.
     if let Some(on) = valid.wage_on.filter(|on| before.wage_on != Some(*on))
@@ -723,7 +762,8 @@ pub(crate) async fn update_in(
            gosi_registered_wage_on = $10, gosi_registered_basic = $11, gosi_registered_housing = $12, \
            gosi_registered_commission = $13, gosi_registered = $16, \
            gosi_number_enc = CASE WHEN $17 THEN gosi_number_enc ELSE $18 END, gosi_registered_on = $19, \
-           gosi_case = $20, gosi_change_reason = COALESCE($21, gosi_change_reason) \
+           gosi_case = $20, gosi_change_reason = COALESCE($21, gosi_change_reason), gosi_applies_from = $22, \
+           gosi_earlier = $23 \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -747,13 +787,18 @@ pub(crate) async fn update_in(
     .bind(insurance.after.registered_on)
     .bind(insurance.after.case.map(GosiCase::db_value))
     .bind(&insurance.reason)
+    .bind(insurance.after.applies_from)
+    .bind(dated.earlier_json())
     .execute(&mut **tx)
     .await
     .map_err(write_failed("update payroll details", &[]))?;
     let after = read(tx, ctx, employee_id, false).await?;
     let changed = changed_fields(&before, &after);
-    if moves_shares(&before, &after) {
-        runs.insurance_changed(tx, employee_id).await?;
+    // His periods before the new law have no date: they decide every month.
+    if before.prior != after.prior {
+        runs.insurance_changed(tx, employee_id, None).await?;
+    } else if before.timeline() != after.timeline() {
+        runs.insurance_changed(tx, employee_id, first_month).await?;
     }
     if !changed.is_empty() {
         let money_moves = changed.iter().any(|field| {
@@ -802,7 +847,7 @@ pub(crate) async fn update_in(
 }
 
 /// Another nationality (q1064-4): the case is a fact of a Saudi. Left behind it would say nothing now and take his shares away
-/// the day he is a Saudi again, so it is cleared, and audited as a change of the payroll details.
+/// the day he is a Saudi again, so it is cleared for every month, and audited as a change of the payroll details.
 pub(crate) async fn forget_case(
     tx: &mut TenantTx,
     ctx: &Ctx<'_>,
@@ -810,15 +855,21 @@ pub(crate) async fn forget_case(
     employee_id: Uuid,
 ) -> Result<(), AppError> {
     let before = read(tx, ctx, employee_id, true).await?;
-    if before.insurance.case.is_none() {
+    let cleared = before.timeline().without_case();
+    if cleared == before.timeline() {
         return Ok(());
     }
-    sqlx::query("UPDATE employees SET gosi_case = NULL WHERE tenant_id = $1 AND id = $2")
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(employee_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(query_failed("clear the insurance case"))?;
+    // The reason HR wrote was that of the case; the audit log explains what is left.
+    sqlx::query(
+        "UPDATE employees SET gosi_case = NULL, gosi_change_reason = NULL, gosi_earlier = $3 \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(cleared.earlier_json())
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("clear the insurance case"))?;
     let after = read(tx, ctx, employee_id, false).await?;
     let mut is = json!({
         "changed_fields": changed_fields(&before, &after),
@@ -841,12 +892,6 @@ pub(crate) async fn forget_case(
     Ok(())
 }
 
-/// Does a fact differ that the insurance shares follow from (`payroll::gosi`)?
-fn moves_shares(before: &Stored, after: &Stored) -> bool {
-    let facts = |of: &Stored| (of.prior, of.insurance.registered, of.insurance.case);
-    facts(before) != facts(after)
-}
-
 /// The insurance facts for the audit log: the number only as recorded or not.
 fn insurance_audit(stored: &Stored) -> serde_json::Value {
     let of = &stored.insurance;
@@ -856,6 +901,8 @@ fn insurance_audit(stored: &Stored) -> serde_json::Value {
         "number_recorded": of.number.is_some(),
         "registered_on": of.registered_on.map(CivilDate::from_naive),
         "case": of.case,
+        "applies_from": of.applies_from.map(CivilDate::from_naive),
+        "earlier": stored.earlier,
     })
 }
 
@@ -970,10 +1017,19 @@ struct Stored {
     wage_on: Option<NaiveDate>,
     nationality: String,
     insurance: Insurance,
+    /// The facts of the months before `insurance.applies_from`, oldest first.
+    earlier: Vec<DatedFacts>,
     change_reason: Option<String>,
 }
 
 impl Stored {
+    fn timeline(&self) -> Timeline {
+        Timeline {
+            earlier: self.earlier.clone(),
+            now: self.insurance.dated(),
+        }
+    }
+
     fn view(self, employee_id: Uuid) -> PayrollDetails {
         let money = |value: Option<i64>| value.map(Money::from_halalas);
         PayrollDetails {
@@ -1001,6 +1057,7 @@ impl Stored {
             gosi_number_masked: self.insurance.number.as_deref().map(mask),
             gosi_registered_on: self.insurance.registered_on.map(CivilDate::from_naive),
             gosi_case: self.insurance.case,
+            gosi_applies_from: self.insurance.applies_from.map(CivilDate::from_naive),
             gosi_change_reason: self.change_reason,
         }
     }
@@ -1023,6 +1080,7 @@ fn changed_fields(before: &Stored, after: &Stored) -> Vec<&'static str> {
         ("gosi_number", was.number != is.number),
         ("gosi_registered_on", was.registered_on != is.registered_on),
         ("gosi_case", was.case != is.case),
+        ("gosi_applies_from", was.applies_from != is.applies_from),
         (
             "gosi_registered_wage",
             (
@@ -1065,14 +1123,14 @@ macro_rules! read_sql {
                 e.foreign_bank_bic, e.foreign_bank_name, e.gosi_prior_periods, e.gosi_registered_basic, \
                 e.gosi_registered_housing, e.gosi_registered_commission, e.gosi_registered_wage, \
                 e.gosi_registered_wage_on, e.nationality, e.gosi_registered, e.gosi_number_enc, e.gosi_registered_on, \
-                e.gosi_case, e.gosi_change_reason \
+                e.gosi_case, e.gosi_change_reason, e.gosi_applies_from, e.gosi_earlier \
          FROM employees e WHERE e.tenant_id = $1 AND e.id = $2"
     };
 }
 const READ: &str = read_sql!();
 const READ_FOR_UPDATE: &str = concat!(read_sql!(), " FOR UPDATE");
 
-/// Nationality, registered, the sealed number, the date, the case and the reason of one row.
+/// Nationality, registered, the sealed number, the date, the case, the reason, from when, and the earlier facts of one row.
 type InsuranceRow = (
     String,
     Option<bool>,
@@ -1080,6 +1138,8 @@ type InsuranceRow = (
     Option<NaiveDate>,
     Option<GosiCase>,
     Option<String>,
+    Option<NaiveDate>,
+    Option<serde_json::Value>,
 );
 
 /// The sealed columns and the plain columns of one row.
@@ -1142,12 +1202,26 @@ async fn read(
                     .map(GosiCase::from_db)
                     .transpose()?,
                 row.try_get("gosi_change_reason")?,
+                row.try_get("gosi_applies_from")?,
+                row.try_get("gosi_earlier")?,
             ),
         ))
     })()
     .map_err(decode)?;
     let (destination, iban, card, foreign, bic, bank_name, prior, wages, wage_on, insurance) = got;
-    let (nationality, registered, number, registered_on, case, change_reason) = insurance;
+    let (
+        nationality,
+        registered,
+        number,
+        registered_on,
+        case,
+        change_reason,
+        applies_from,
+        earlier,
+    ) = insurance;
+    let earlier = Timeline::of(DatedFacts::default(), earlier)
+        .map_err(|_| AppError::internal())?
+        .earlier;
     let [basic, housing, commission, wage] = wages;
     let iban = IBAN
         .open_opt(ctx.keyring, tx, employee_id, iban.as_deref())
@@ -1180,7 +1254,9 @@ async fn read(
             number,
             registered_on,
             case,
+            applies_from,
         },
+        earlier,
         change_reason,
     })
 }
@@ -1221,6 +1297,7 @@ mod tests {
             gosi_number: None,
             gosi_registered_on: None,
             gosi_case: None,
+            gosi_applies_from: None,
             gosi_change_reason: None,
         }
     }
@@ -1241,6 +1318,7 @@ mod tests {
             wage_on: None,
             nationality: nationality.to_owned(),
             insurance,
+            earlier: Vec::new(),
             change_reason: None,
         }
     }
@@ -1393,6 +1471,14 @@ mod tests {
                 .concat()
             );
         }
+        let from =
+            |d| with(|i| i.gosi_applies_from = Some(Some(CivilDate::from_naive(day(2027, 3, d)))));
+        assert_eq!(
+            refused(&from(2), &saudi),
+            one("gosi_applies_from", "NOT_MONTH_START")
+        );
+        // A month that lies ahead is fine.
+        assert_eq!(refused(&from(1), &saudi), []);
         let pensioner = with(|i| i.gosi_case = Some(Some(GosiCase::Pensioner)));
         assert_eq!(refused(&pensioner, &saudi), []);
         let foreigner = stored("EGY", Insurance::default());

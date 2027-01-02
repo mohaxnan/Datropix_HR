@@ -9,8 +9,8 @@
 | Status | ACTIVE (S-A built, draft PR) |
 | Priority | P1 |
 | Depends on | T-0244 S8, T-0280 |
-| Reviewer | claude-qa; claude-db for migration 0153 |
-| Branch | task/T-0291-insurance-facts-server (S-A) |
+| Reviewer | claude-qa; claude-db for migrations 0153 and 0162 |
+| Branch | task/T-0291-insurance-facts-server (S-A), task/T-0291-insurance-branches-server (S-A2) |
 | Created / Started / Done | 2027-01-02 / 2027-01-02 / — |
 
 ## Goal
@@ -51,6 +51,20 @@ recorded, every payslip stays as it is today. Later slices of the area get their
   stays, for it says the same under every nationality and the payslip names it.
 - Validation answers 400 as everywhere in this API.
 
+## S-A2: the rates by branch, and from when a fact holds (migration 0162)
+| Row | Built |
+|---|---|
+| Rates by branch | `GosiRate.branches` (annuities, SANED, hazards). The ready versions have their split; a version entered may have one, which must add up (400 `branches`), or null. The payslip keeps the rates and shows each branch's part of the two shares; the highest rate takes the rounding. Older payslips say nothing. No amount changes. |
+| q1064-5 | `gosi_applies_from`, the first day of a month, null = every open month. The months before keep their facts, also in a correction or a reopening. A correction names it: `insurance_fact_changed`. |
+| q1064-6, -7 | ASSUMED for a citizen of another Gulf state, and for a registered Saudi of pension age without a recorded case. |
+| q1064-8, -11 | Contract text: the two ages are to be confirmed by counsel, `false` describes the calculation and not the duty; the number at GOSI named in read, reveal and save; a sent or approved run is refused at its lock. |
+| q1064-9 | Another nationality clears the written reason with the case. |
+| q1064-10 | Another nationality, or another birth date of a Saudi, marks the calculated runs; 409 PAYROLL_BUSY while one is worked on. |
+
+Decisions: a date alone is wrong for somebody taken off the register, so the earlier facts are kept beside it (`gosi_earlier`).
+Recorded facts sent with another date correct the date; other facts without a date keep the recorded date. A date is recorded only
+after every api and worker runs this release.
+
 ## Open
 1. For counsel: the two ages, what is due for an early pensioner who works again, and whether not being registered frees the
    company of anything beyond the payslip. Until answered the usual shares go on for the early pensioner.
@@ -65,3 +79,6 @@ recorded, every payslip stays as it is today. Later slices of the area get their
 
 ## Log
 - 2027-01-02 claude-backend: S-A built.
+- 2027-01-02 claude-backend: S-A approved at e766bac97 (one small finding list, built in S-A2). CI run 53272253244: rust-test 1 and 2
+  green but for the gapless and `migrate_bin` tests (numbers of open branches).
+- 2027-01-02 claude-backend: S-A2 written, migration 0162. Not compiled locally: the build slot was busy, CI is the build.

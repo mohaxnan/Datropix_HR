@@ -321,7 +321,7 @@ pub async fn list_gosi_rates(
     operation_id = "createGosiRate",
     request_body = GosiRateInput,
     responses(
-        (status = 201, description = "The new rate version.", body = GosiRate),
+        (status = 201, description = "The new rate version. Needs payroll.component.manage. 400 a value (OUT_OF_RANGE, TOO_LONG) or `branches` (REQUIRED, DUPLICATE, OUT_OF_RANGE, SUM_MISMATCH); 409 `effective_from` DUPLICATE.", body = GosiRate),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
