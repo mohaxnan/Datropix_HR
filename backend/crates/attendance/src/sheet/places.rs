@@ -21,7 +21,7 @@ use people::directory::EmployeeFacts;
 use people::entities::EntityHistory;
 use uuid::Uuid;
 
-use super::{Person, Stored, Version, days_in, last_day};
+use super::{Person, Stored, Version, days_in, last_day, stored_sheet};
 use crate::{PayrollLocks, query_failed};
 
 type Span = (NaiveDate, NaiveDate);
