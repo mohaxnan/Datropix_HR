@@ -1401,7 +1401,7 @@ async fn the_list_searches_filters_orders_and_counts_its_groups() {
         let part = list(&w.eos, &hr, &by_day, &page).await.unwrap();
         assert_eq!((part.total, part.counts), (3, counts));
         seen.extend(part.items.iter().map(|case| case.id));
-        cursor = part.page.next_cursor;
+        cursor = part.page.next_cursor().map(str::to_owned);
         if cursor.is_none() {
             break;
         }
