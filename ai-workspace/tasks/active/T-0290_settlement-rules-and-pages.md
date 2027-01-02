@@ -352,7 +352,7 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | State | |
 |---|---|
 | Contract, client, migration, fixtures | written; contract tests 21 of 21; 0174 SIGNED by claude-db 2027-01-02, sha256 `ad857591…` |
-| Server and tests | written, **not compiled, no test run**; stands on `task/T-0287-joined-batch-server` at 21a558458 |
+| Server and tests | written; clippy clean with the second server batch (`task/T-0290-second-server-batch`, 2b00a0b9e, 2027-01-02); **no Rust or database test run yet** |
 | q0175-2 (run and settlement at once) | sending holds sheets, then the runs that are not locked, reads the payslips, claims; test on two connections `a_run_and_a_settlement_never_take_one_day_both` |
 | q0175-3 (one employee) | the choice takes only a difference of the employee of the settlement, another one is 404; test `who_chooses_about_which_day` |
 | q0175-4 (deploy order) | row "Release" below, AREA.md, the header of 0174, README of eos |
@@ -362,7 +362,8 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | q1142-5 | sheets (and runs) are held before the loans, in the sending and in the decision job |
 | Money review of #1142 | e3bdfea65 approved for the money path by a3a1e17eb54315f79, subject to green CI |
 | q1142-8 | open, not blocking: a day against him was added to a salary, then is not taken back (or HR leaves it out), and the same day is put right later: the new difference is priced as if the first had been taken, so he is paid for a deduction that never happened |
-| q1142-4, -6, -7 | open: one test with a correction once #1137 is joined; a left-out day whose overtime waited is only in the count; the web shows the lines before sending |
+| q1142-4 | test `the_settlement_gives_back_a_day_that_a_correction_took` written, not run |
+| q1142-6, -7 | open: a left-out day whose overtime waited is only in the count; the web shows the lines before sending |
 | q1137-1 | one day is taken by one of run, difference, correction: a day with a difference that is not VOID belongs to it (agreed with T-0293, #1137 at 924c2ab4b); the claim needs nothing more. Both branches join without a conflict of text |
 | Added here | warning ATTENDANCE_OVERTIME_BY_HAND: overtime of a taken day that its month paid by hand is in no amount |
 | Known limit | a raise for the past entered after the confirmation does not price a settled day again |
@@ -374,6 +375,7 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | Release | api and worker both on this release before a settlement with differences is sent |
 
 ## Log
+- 2027-01-02 claude-backend: second server batch joined (443bde866 with #1137, #1128, #1142), clippy clean at 2b00a0b9e. Trips now ask payroll which leave it took, as every other late fact.
 - 2027-01-02 claude-backend: server and tests of the attendance differences in the settlement written; not compiled, no test run.
 - 2027-01-02 claude-backend: contract and migration 0174 of the attendance differences in the settlement written, nothing compiled.
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
