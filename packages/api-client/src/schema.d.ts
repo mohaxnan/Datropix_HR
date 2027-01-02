@@ -720,6 +720,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/my-approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMyApprovals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/my-approvals/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["countMyApprovals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/request-types": {
         parameters: {
             query?: never;
@@ -11379,6 +11411,11 @@ export interface components {
             assignee_membership_id: string | null;
             assignee_role_code: string | null;
             /**
+             * Format: int64
+             * @description How many files are attached to the request itself.
+             */
+            attachment_count?: number;
+            /**
              * @description It waits for you and is decided on its own page only, never with others (`decideRequests`): why. Only in the list of what
              *     waits for you. Left out otherwise.
              */
@@ -20752,6 +20789,25 @@ export interface components {
          * @enum {string}
          */
         MudadLevel: "ERROR" | "VIOLATION" | "ALERT" | "UNCHECKED";
+        /** @description A request that waits for you or on which you decided. */
+        MyApproval: {
+            request: components["schemas"]["ApprovalRequest"];
+            /** @description It waits for your decision now. Only then `request` has `bulk_refusal` and `approve_refusal`. */
+            waiting: boolean;
+        };
+        /** @description For the chips above `listMyApprovals`. */
+        MyApprovalCounts: {
+            states: components["schemas"]["RequestStatusCounts"];
+            /**
+             * Format: int64
+             * @description Wait for your decision now.
+             */
+            waiting: number;
+        };
+        MyApprovalPage: {
+            items: components["schemas"]["MyApproval"][];
+            page: components["schemas"]["PageInfo"];
+        };
         /** @description A day of this month that changed after the confirmation and was added to a later salary. */
         MyAttendanceDifference: {
             /** @description `YYYY-MM`. */
@@ -26235,8 +26291,8 @@ export interface components {
              */
             can_decide?: boolean;
             /**
-             * @description You may remind him now (`remindRequestApprover`): `approvals.request.read` covers the subject, the
-             *     request waits for somebody else and no reminder went out today.
+             * @description You may remind him now (`remindRequestApprover`): you sent the request or `approvals.request.read` covers the
+             *     subject, the request waits for somebody else and no reminder went out today.
              */
             can_remind?: boolean;
             /** @description It came back to you: you may change it and send it again (`resubmitRequest`) (T-0236). */
@@ -26262,7 +26318,31 @@ export interface components {
             /** @description When the approver was last reminded; null = never (T-0206). */
             last_reminded_at?: null | components["schemas"]["Timestamp"];
             request: components["schemas"]["ApprovalRequest"];
+            /**
+             * @description Where the one who sent it works today. Null when he has no employee record, and for the person the request is
+             *     about when somebody else sent it.
+             */
+            requester_work?: components["schemas"]["RequesterWork"] | null;
             steps: components["schemas"]["StepSpec"][];
+        };
+        /**
+         * @description Full time or part time, as the newest contract says.
+         * @enum {string}
+         */
+        RequesterEmploymentKind: "FULL_TIME" | "PART_TIME";
+        /** @description A department or a work location, by its names. */
+        RequesterUnit: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description Where the sender of a request works today. */
+        RequesterWork: {
+            department: components["schemas"]["RequesterUnit"] | null;
+            /** @description Null without a contract. */
+            employment_kind: components["schemas"]["RequesterEmploymentKind"] | null;
+            work_location: components["schemas"]["RequesterUnit"] | null;
         };
         RequestForm: {
             fields: components["schemas"]["FormField"][];
@@ -34657,6 +34737,78 @@ export interface operations {
             };
         };
     };
+    listMyApprovals: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG). */
+                q?: string;
+                /** @description Only requests in this state. */
+                status?: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+                /** @description true: only what waits for your decision now. false: only what does not. With `status`, both must hold. */
+                waiting?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requests that wait for your decision (`listApprovalInbox`) and those on which a step was decided by you or in your name, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyApprovalPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    countMyApprovals: {
+        parameters: {
+            query?: {
+                /** @description Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG). */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many requests of `listMyApprovals` that fit `q` wait for you, and how many are in each state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyApprovalCounts"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listRequestTypes: {
         parameters: {
             query?: never;
@@ -35219,6 +35371,8 @@ export interface operations {
                 cursor?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG). */
+                q?: string;
                 /** @description OPEN: waiting for a decision or sent back to you. CLOSED: approved, rejected or cancelled. With `status`, both must hold. */
                 state?: "OPEN" | "CLOSED";
                 /** @description Only requests in this state. */
@@ -35499,7 +35653,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Whoever the request waits for was told again (APPROVAL_REMINDER). Needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited. */
+            /** @description Whoever the request waits for was told again (APPROVAL_REMINDER). For a request you sent yourself no permission is needed; any other needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35556,14 +35710,17 @@ export interface operations {
     };
     countMyRequests: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG). */
+                q?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description How many of your own requests are in each state (`listMyRequests`). */
+            /** @description How many of your own requests that fit `q` are in each state (`listMyRequests`). */
             200: {
                 headers: {
                     [name: string]: unknown;
