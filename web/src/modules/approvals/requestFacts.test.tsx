@@ -140,6 +140,19 @@ const BUILT_IN: Array<{ code: string; facts: Record<string, unknown>; shown: Arr
     ],
     line: 'إضافات الأشهر السابقة أقل من المبلغ الذي تقرر صرفه بمقدار 300.00 ر.س · صافي المستحقات 45,000.00 ر.س',
   },
+  // Changed attendance days of closed months (T-0290): what he does not get comes first.
+  {
+    code: 'eos_settlement',
+    facts: { net_amount: 4_500_000, attendance_to_pay: 12_300, attendance_to_take: 4_500, attendance_days_left_out: 2, attendance_left_out_to_pay: 1_000, attendance_left_out_to_take: 2_000 },
+    shown: [
+      ['فروقات حضور لصالح الموظف تُركت خارج المخالصة', '10.00 ر.س'],
+      ['فروقات حضور من أشهر مقفلة تُصرف في المخالصة', '123.00 ر.س'],
+      ['فروقات حضور من أشهر مقفلة تُخصم في المخالصة', '45.00 ر.س'],
+      ['عدد أيام فروقات الحضور التي تُركت خارج المخالصة بسبب مكتوب', '2'],
+      ['فروقات حضور على الموظف تُركت خارج المخالصة', '20.00 ر.س'],
+    ],
+    line: 'فروقات حضور لصالح الموظف تُركت خارج المخالصة 10.00 ر.س · صافي المستحقات 45,000.00 ر.س',
+  },
   // Formulas of the pay group (T-0290 S-B).
   {
     code: 'eos_settlement',

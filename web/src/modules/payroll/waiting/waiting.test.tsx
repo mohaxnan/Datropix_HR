@@ -78,7 +78,7 @@ describe('the rules', () => {
     expect(stepOf(one)).toMatchObject({ label: 'run', needs: [PERMISSION.payrollRunRead] });
     expect(stepOf({ ...one, state: 'NO_RUN', run_id: null })).toMatchObject({ label: 'newRun', needs: [PERMISSION.payrollRunManage] });
     expect(stepOf({ ...one, state: 'UNDECIDED' })?.href).toContain('/time/sheet?');
-    expect(stepOf({ ...one, state: 'FINAL_SETTLEMENT' })?.href).toBe(`/eos/new?employee=${one.employee.id}`);
+    expect(stepOf({ ...one, state: 'FINAL_SETTLEMENT' })).toMatchObject({ href: '/eos/settlements', needs: [PERMISSION.eosRead] });
     expect(stepOf({ ...one, state: 'NOT_PRICED' })).toBeNull();
   });
 });

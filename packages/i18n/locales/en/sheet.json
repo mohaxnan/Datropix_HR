@@ -498,6 +498,7 @@
     "refused": {
       "NOT_CONFIRMED": "The sheet is already open. Someone else reopened it.",
       "PAYROLL_SENT": "The pay run of this month was sent for approval, so the sheet cannot be reopened. It can be if the run is returned or refused; otherwise decide the changes as differences for a later salary.",
+      "IN_SETTLEMENT": "A final settlement that was sent has a difference of this sheet, so it is not reopened. Have the settlement returned to draft first.",
       "DIFFERENCE_SETTLED": "A difference of this sheet was already settled, so reopening it would count the effect twice. Any new change appears as a difference that you decide for a later salary.",
       "PAYROLL_BUSY": "The pay run of this month is being processed. Wait a moment, then try again.",
       "OUT_OF_REACH": "To reopen it, your access must cover every employee on the sheet."
@@ -582,6 +583,7 @@
     "changedWhileOpen": "This day changed after you opened it. It is now: {{value}}. Check your choice, then save.",
     "gone": "This difference no longer waits for a decision. The list is updated.",
     "refusal": {
+      "IN_SETTLEMENT": "This difference is in a final settlement that was sent. Have the settlement returned to draft first.",
       "ALREADY_DECIDED": "This difference was decided a moment ago. The list is updated.",
       "OWN_RECORD": "This is your own day. You cannot decide it; a colleague with access or the account owner does.",
       "NO_OPEN_SHEET": "No later month has an open sheet whose pay run was not sent. Wait for the sheet of the next month, or choose \"Do not count\" or \"Settled outside payroll\".",

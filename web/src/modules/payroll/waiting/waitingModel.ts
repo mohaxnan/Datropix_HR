@@ -43,6 +43,7 @@ export const MOVE_REFUSALS = [
   'NOT_ADDED',
   'IN_RUN',
   'ALREADY_PAID',
+  'IN_SETTLEMENT',
   'PAYROLL_BUSY',
   'MONTH_NOT_OPEN',
   'RECOVERY_OFF',
@@ -90,14 +91,12 @@ export function stepOf(item: OpenDifference): Step | null {
     case 'IN_RUN':
       return item.run_id ? { href: PAYROLL_PATHS.run(item.run_id), label: 'run', needs: [PERMISSION.payrollRunRead] } : null;
     case 'FINAL_SETTLEMENT':
-      return { href: EOS_NEW(item.employee.id), label: 'settlement', needs: [PERMISSION.eosManage] };
+      // It takes the day by itself, also one that exists already: nothing is entered by hand.
+      return { href: EOS_PATHS.list, label: 'settlement', needs: [PERMISSION.eosRead] };
     default:
       return null;
   }
 }
-
-/** The settlement calculator with the person chosen. */
-const EOS_NEW = (employee: string) => `${EOS_PATHS.calculator}?${new URLSearchParams({ employee }).toString()}`;
 
 const ID = /^[0-9a-f-]{36}$/i;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;

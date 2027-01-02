@@ -49,6 +49,18 @@ describe('what attendance still holds about a leaver (#1127)', () => {
     expect(screen.getByText('What no later payroll run of this employee takes is not paid or deducted by itself: HR settles it by hand.')).toBeInTheDocument();
   });
 
+  it('the state of now is said of a paid and of a cancelled settlement too, with the overtime that waits in hours', async () => {
+    const patch = { warnings: ['ATTENDANCE_DIFFERENCES_OPEN', 'PAID_WITHOUT_SHEET'], unconfirmed_sheets: [sheet], attendance_differences: { count: 1, to_pay: 12_345, to_take: 0, without_amount: 0, overtime_waiting_minutes: 90 } };
+    const first = show({ ...patch, status: 'CANCELLED' });
+    expect(await screen.findByText(/Overtime of these days that waits for a decision, in none of the amounts here: 1.*30/)).toBeInTheDocument();
+    expect(screen.queryByText(/If overtime of these days waits/)).toBeNull();
+    expect(screen.getByText(/the sheet is still open/)).toBeInTheDocument();
+    first.unmount();
+    show({ ...patch, attendance_differences: { ...patch.attendance_differences, overtime_waiting_minutes: 0 } });
+    expect(await screen.findByText('In favour of the employee:')).toBeInTheDocument();
+    expect(screen.queryByText(/vertime of these days/)).toBeNull();
+  });
+
   it('overtime paid by hand is said although the two sums are 0 (q1127-4)', async () => {
     show({ warnings: ['ATTENDANCE_DIFFERENCES_OPEN'], attendance_differences: { count: 2, to_pay: 0, to_take: 0, by_hand_to_pay: 25_000, by_hand_to_take: -4_000, without_amount: 0 } });
     expect(await screen.findByText('Overtime paid by hand, in favour of the employee:')).toHaveTextContent('250.00');
