@@ -839,7 +839,7 @@ Branch `task/T-0280-s3n-overtime-editor-web` on #1036, on the contract of #1039 
 | 8 | The payment way of overtime | not here: s3n-1, next slice |
 | q1036-10 | Today board: refreshed while "mark as read" is being saved, the alerts are read again, so the row does not stay unread | built, with a test that fails without it |
 | q1036-11 | Turning an attendance item on or off for a pay group: the message names the group | built |
-| q1046-1 | Half a word in the formula when "save" is pressed: nothing is saved, the field says what was dropped, and the next press saves what stands there | built, with tests that fail without it |
+| q1046-1 | Half a word in the formula when "save" is pressed: nothing is saved, the field says what was dropped, and the next press saves what stands there | built, with a test of these steps that fails without it |
 | q1046-2 | While the company's list cannot be read, the form of a group says nothing of the company's formula | built |
 | q1046-3 | A sure refusal (NOT_OFFERED) stays sure when the read after it fails | built |
 | q1046-4 | What may be written comes from the fresh read after somebody else's change | built |
