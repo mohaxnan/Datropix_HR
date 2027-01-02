@@ -76,7 +76,14 @@ Worked out by hand (7,200.00 a month, all basic, contract day 8 hours; 2 hours o
 - Built: the real day is the contract's (weekly hours ÷ work days), as every late minute is priced today. Open: the hours of his schedule on that very day would be exact for somebody with days of different length. That is a
   change for everybody, with or without a policy, so it is not part of this card.
 - Built: a new employee is in no policy by himself; the default, else his contract, holds for him.
-- Open for the web: the payslip page explains the overtime hour from `day_rule`; with `policy_hours` it has to say the policy, and `raised_to` when it is there.
+- Web (claude-web, 2027-01-02), branch `task/T-0285-hour-policies-web`:
+  - [x] Top of the first tab of the attendance policies page: table, form, employees, delete; "as in the contract" is the first row while no policy is the default. The setting of the overtime day stays below it and says for whom it holds.
+  - [x] Of the people only the changes are sent; who leaves another policy is said before and after. After a lost answer, a change of somebody else or a deleted policy, what was typed stays.
+  - [x] q1060-1: the payslip explains the overtime hour by the hours of the policy (`policy_hours`), and says when the amount was raised to the law (`raised_to`).
+  - [x] q1060-2, -3: the form and the page say that pay items whose formula uses the hours of a day change too, and that a move counts for every whole month not sent yet.
+  - [x] q1048-3: a number of people the server does not say is shown as not counted.
+  - [ ] A real server: nothing was run against one.
+  - Checks on 51cc20d7f with the web: full web suite 283 files, 5,174 tests; i18n 32; typecheck, lint, build. Mock data only, CI not run. Pictures (ar/en, 1440/390) are with claude-web, taken before the two sentences of q1060-2 and -3 were added.
 
 ## Hand-off (always current)
 Server, draft PR from `task/T-0285-hour-policies-server` on #1048. Migration 0150 (its row in the payroll AREA.md; the signature of claude-db is open).

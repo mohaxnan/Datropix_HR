@@ -325,3 +325,54 @@ async fn a_run_with_overtime_by_hand_goes_through_the_queue() {
     done(RunAction::Lock, RunStatus::Locked).await;
     w.db.drop_database().await;
 }
+
+/// q1042-10: the company's words and the way of overtime stand on one row; each is changed alone and the other stays.
+#[tokio::test]
+async fn overtime_keeps_its_words_and_its_way_apart() {
+    let w = world().await;
+    let run = w.open(w.default_group().await, MONTH).await;
+    add(&w, run, 180, None).await.unwrap();
+    w.calculate(run).await;
+    let set = async |way: Option<Option<PaymentWay>>, words: Option<&str>| {
+        let input = AttendanceItemInput {
+            expected_version: item(&w, None).await.version,
+            payment_way: way,
+            description: words.map(str::to_owned),
+            ..Default::default()
+        };
+        let by = caller(&w.hr);
+        let now = attendance_items::set(&w.module, &by, &meta(), OVERTIME, None, &input)
+            .await
+            .unwrap();
+        assert_eq!(item(&w, None).await, now);
+        (now.payment_way, now.description)
+    };
+    let (by_hand, both) = (PaymentWay::OutsideRun, PaymentWay::Both);
+    let said = |text: &str| Some(text.to_owned());
+    assert_eq!(
+        set(Some(Some(by_hand)), Some("synthetic words")).await,
+        (by_hand, said("synthetic words"))
+    );
+    w.calculate(run).await;
+
+    // The words alone: the way stays, and no run is asked to calculate again.
+    assert_eq!(
+        set(None, Some("other words")).await,
+        (by_hand, said("other words"))
+    );
+    assert!(!w.run(run).await.needs_recalculation);
+    // The way alone: the words stay, and the run is asked.
+    assert_eq!(
+        set(Some(Some(both)), None).await,
+        (both, said("other words"))
+    );
+    assert!(w.run(run).await.needs_recalculation);
+    // One of them goes, the other stays.
+    assert_eq!(set(None, Some("")).await, (both, None));
+    set(None, Some("words again")).await;
+    assert_eq!(
+        set(Some(None), None).await,
+        (PaymentWay::InRun, said("words again"))
+    );
+    w.db.drop_database().await;
+}

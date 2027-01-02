@@ -40,6 +40,7 @@ pub mod payroll_limits;
 pub mod payroll_month;
 pub mod payroll_month_order;
 pub mod payroll_open;
+pub mod payroll_outside_payments;
 pub mod payroll_pay_groups;
 pub mod payroll_pay_items;
 pub mod payroll_payments;
@@ -629,6 +630,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_employee_pay_history))
         .routes(routes!(payroll_salary::get_employee_salary))
         .routes(routes!(payroll_salary::change_employee_salary))
+        .routes(routes!(payroll_salary::preview_employee_salary_change))
         .routes(routes!(payroll::delete_pay_component))
         .routes(routes!(payroll::suggest_payroll_entry_names))
         .routes(routes!(payroll::list_company_entry_names))
@@ -809,6 +811,11 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_payments::undo_carried_run_salaries))
         .routes(routes!(payroll_payments::list_carried_salaries))
         .routes(routes!(payroll_payments::get_payslip_payment_history))
+        .routes(routes!(payroll_outside_payments::list_outside_payments))
+        .routes(routes!(payroll_outside_payments::record_outside_payments))
+        .routes(routes!(
+            payroll_outside_payments::take_back_outside_payments
+        ))
         .routes(routes!(payroll_open::list_open_attendance_differences))
         .routes(routes!(payroll_open::list_open_salaries))
         .routes(routes!(payroll_holds::list_payroll_run_exclusions))

@@ -14,6 +14,9 @@ import { trialRefusalOf } from './trial/trialModel';
 
 // Adding to a run from its table (T-0197): the buttons of a row, what is not calculated yet, the bar.
 
+/** What can be paid by hand outside the run (T-0280 S3f, S3o). */
+export const OUTSIDE_KINDS: readonly EntryKind[] = ['ADDITION', 'OVERTIME'];
+
 /** "+ Deduction" in an employee's row. `compact` = the sign alone, inside a full table: the words are its name and its tooltip. */
 export function AddEntryButton({ kind, name, onAdd, compact = false, item }: { kind: EntryKind; name: string; onAdd: (kind: EntryKind) => void; compact?: boolean; /** The one item it adds to, when it stands in its column. */ item?: string }) {
   const { t } = usePayrollTranslation();
@@ -192,7 +195,9 @@ export function PhoneEntries({
       {ENTRY_KINDS.map((kind) => (
         <EntryMarks key={kind} changes={changes} employeeId={employeeId} name={name} kind={kind} onShow={onShow} editable={onAdd !== null} named />
       ))}
-      <EntryMarks changes={outside} employeeId={employeeId} name={name} kind="ADDITION" onShow={onShow} editable={onAdd !== null} named outside />
+      {OUTSIDE_KINDS.map((kind) => (
+        <EntryMarks key={kind} changes={outside} employeeId={employeeId} name={name} kind={kind} onShow={onShow} editable={onAdd !== null} named outside />
+      ))}
       {onAdd ? (
         <div className="flex flex-wrap gap-2">
           {ENTRY_KINDS.map((kind) => (

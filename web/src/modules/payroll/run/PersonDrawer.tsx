@@ -6,6 +6,7 @@ import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
+import { PersonByHand } from '../outsidePayments/outsidePaymentsUi';
 import { OutsideRunSection } from '../OutsideRun';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
@@ -105,6 +106,7 @@ export function PersonDrawer({
   const split: Sums = { pay: sums?.fixed_pay, additions: sums?.additions };
   const code = <bdi dir="ltr">{person.code}</bdi>;
   const steps = <Steps onPrevious={before === null ? null : () => onPerson(before)} onNext={after === null ? null : () => onPerson(after)} />;
+  const byHand = run.status === 'LOCKED' ? <PersonByHand run={run} employeeId={person.id} /> : null;
   const data = (
     <>
       <EmployeeData key={person.id} runId={run.id} employeeId={person.id} facts={facts} code={person.code} table={tableNumbers} seen={!old || openedFor === person.id} />
@@ -137,13 +139,13 @@ export function PersonDrawer({
           <Figures payslip={payslip} split={split} paid={leftOut === null} />
           {leftOut !== null && payslip.net_amount < 0 ? <CalculatedNet halalas={payslip.net_amount} /> : null}
           <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} onItem={onItem} />
-          <OutsideRunSection facts={payslip.facts} />
+          <OutsideRunSection facts={payslip.facts}>{byHand}</OutsideRunSection>
         </>
       ) : (
         <>
           <Total payslip={payslip} split={split} paid={leftOut === null} />
           {listItems ? <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} onItem={onItem} /> : null}
-          <OutsideRunSection facts={payslip.facts} />
+          <OutsideRunSection facts={payslip.facts}>{byHand}</OutsideRunSection>
           {data}
           <FileButton employeeId={person.id} />
         </>

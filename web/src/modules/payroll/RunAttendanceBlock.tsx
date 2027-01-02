@@ -13,6 +13,7 @@ import { AttendanceSourceHelp } from './AttendanceSourceHelp';
 import { isOpenRun } from './entryMonth';
 import { formatHours } from './payrollModel';
 import type { PayrollRun, RunAttendance } from './payrollTypes';
+import { ByHandPart } from './OutsideRun';
 import { Sar, useLegalEntities } from './payrollUi';
 import type { LoadedRunAttendance } from './runAttendance';
 import { ConsentDate, WaitingDifferences } from './sending/WaitingDifferences';
@@ -120,7 +121,7 @@ export function RunAttendanceDetails({ run, attendance, ...given }: { run: Payro
         <Fold title={t('runAttendance.differences', { count: differences.length })}>
           <ul className="flex flex-col divide-y divide-border">
             {differences.map((difference) => {
-              const { employee, month, amount } = difference;
+              const { employee, month, amount, by_hand } = difference;
               return (
               <li key={`${employee.id}|${month}`} className="flex flex-wrap justify-between gap-x-4 py-1.5">
                 <span>
@@ -128,6 +129,7 @@ export function RunAttendanceDetails({ run, attendance, ...given }: { run: Payro
                   <span className="text-muted-foreground">{t('runAttendance.difference', { month: monthLabel(month) })}</span>
                 </span>
                 <Sar halalas={amount} signed unit />
+                <ByHandPart amount={by_hand} />
                 <ConsentDate run={run} difference={difference} {...consent} />
               </li>
               );

@@ -2,6 +2,7 @@ import type { ApiClient } from '@datropix/api-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type LoadState, callApi } from '@/lib/apiResult';
+import { outsideOvertime } from './overtimeHours';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun, Payslip, RunAttendance } from './payrollTypes';
 
@@ -31,9 +32,9 @@ export function reminderRefusalOf(failure: ApiFailure): string | null {
 export interface PaidBeside {
   code: string;
   employeeId: string;
-  overtime: { sheet: number; entered: number; amount: number } | null;
+  overtime: { sheet: number; entered: number; amount: number; /** What of these hours is paid by hand outside the run, in no amount here. */ byHand: number } | null;
   days: { count: number; amount: number } | null;
-  differences: readonly { month: string; amount: number }[];
+  differences: readonly { month: string; amount: number; by_hand?: number }[];
 }
 
 export function paidBeside(payslips: readonly Payslip[]): PaidBeside[] {
@@ -47,10 +48,10 @@ export function paidBeside(payslips: readonly Payslip[]): PaidBeside[] {
         code,
         employeeId,
         overtime: warnings.includes('OVERTIME_TWICE')
-          ? { sheet: facts.attendance?.overtime_minutes ?? 0, entered: facts.overtime_minutes, amount: total(sum('OVERTIME')) }
+          ? { sheet: facts.attendance?.overtime_minutes ?? 0, entered: facts.overtime_minutes, amount: total(sum('OVERTIME')), byHand: outsideOvertime(facts)?.amount ?? 0 }
           : null,
         days: warnings.includes('ADDED_DAYS_MAY_REPEAT') ? { count: added.reduce((all, line) => all + (line.quantity ?? 0), 0), amount: total(added) } : null,
-        differences: (facts.attendance?.differences ?? []).filter(({ amount }) => amount !== 0),
+        differences: (facts.attendance?.differences ?? []).filter(({ amount, by_hand }) => amount !== 0 || !!by_hand),
       };
     });
 }

@@ -3,7 +3,7 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { isAllowance } from '@/modules/payroll/groupedTable';
-import { ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode } from '@/modules/payroll/payrollModel';
+import { comparedCode, ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode } from '@/modules/payroll/payrollModel';
 import type {
   CarriedLine,
   ComparisonItem,
@@ -39,6 +39,7 @@ import { type AttendanceMock, attendanceOf, attendanceRefusal, createAttendanceM
 import { type MockEntryName, companyNameHandlers, legalWarnings } from './companyNameHandlers';
 import { type StoredCorrection, correctionLines, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
 import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
+import { type OutsideMock, createOutsideMock, outsidePaymentHandlers } from './outsidePaymentsMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
 import { createCalcSettingsHandlers, dayRulesOf } from './calcSettingsMock';
@@ -48,13 +49,14 @@ import { createTrialHandlers } from './payrollTrialHandlers';
 import { type EntryHistoryMock, createEntryHistoryMock, entryHistoryHandlers, noteEntry, reasonProblem } from './payrollEntryHistoryMock';
 import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExportMock';
 import { overtimeFormula } from './attendanceItemsMock';
-import { overtimeByFormula, paidAllowances, waysOfItem } from './formulaMock';
+import { overtimeByFormula, overtimeWays, paidAllowances, waysOfItem } from './formulaMock';
 import { createSalaryChangeHandlers, payOn } from './salaryChangeMock';
 import { createSkipHandlers } from './payrollSkipHandlers';
 import type { RunLoans } from './runLoans';
 import { mask, storedDetails } from './payrollDetailsMock';
 import { type PayItemsMock, allowanceNamed, allowanceStopped, createPayItemsMock, hasAllowanceCode, hasOwnInstead, itemsNobodyHas, payItemHandlers, readyStopped } from './payItemHandlers';
 import { type TicketsMock, createTicketsMock, ticketPolicyHandlers } from './ticketPolicyHandlers';
+import { type HoursMock, createHoursMock, hourPolicyHandlers } from './hourPolicyHandlers';
 import { type TripsMock, createTripsMock, tripPeople, tripPolicyHandlers } from './tripPolicyHandlers';
 import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
@@ -82,6 +84,8 @@ export type HeldByRun = Partial<Record<'loan_installments' | 'loan_payouts' | 'p
 export interface PayrollDb {
   /** Who was moved into the group of his run this month, and from which (T-0280 S5). */
   movedFrom?: Map<string, NonNullable<PayslipEmployee['moved_from_group']>>;
+  /** Who is on annual leave in the month, in hundredths of a day (T-0280 S7). Shown apart only when the run's rules say so. */
+  annualLeave?: Map<string, number>;
   /** The uploaded files (`filesHandlers`), when the screen shows the files of the entries. */
   files: FilesDb | null;
   people: PeopleDb;
@@ -98,6 +102,7 @@ export interface PayrollDb {
   payItems: PayItemsMock;
   tickets: TicketsMock;
   trips: TripsMock;
+  hours: HoursMock;
   /** false: nobody has a punch in any month, so every payslip carries NO_ATTENDANCE_RECORDED (T-0182). */
   attendanceRecorded: boolean;
   /** Where the runs take attendance from, and what the sheet pays (T-0149). */
@@ -110,6 +115,8 @@ export interface PayrollDb {
   /** Locked runs whose payments are followed, and the payment of each payslip (T-0150, `paymentsMock`). */
   tracked: Set<string>;
   places: Map<string, MockPlace>;
+  /** What was paid by hand outside locked runs (T-0280 S3m-3, `outsidePaymentsMock`). */
+  outside: OutsideMock;
   /** What was sent with each `idempotency_key` of a payment. */
   paymentKeys: Map<string, string>;
   /** The exemption from paying through a bank is recorded in the settings (T-0229). */
@@ -204,7 +211,7 @@ export function createPayrollDb({
   withRuns = true,
   files = null,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
-  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], payItems: createPayItemsMock(), tickets: createTicketsMock(), trips: createTripsMock(), attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock() };
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], payItems: createPayItemsMock(), tickets: createTicketsMock(), trips: createTripsMock(), hours: createHoursMock(), attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock(), outside: createOutsideMock(), annualLeave: new Map(people.employees.slice(2, 3).map(({ id }) => [id, 350])) };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -344,6 +351,20 @@ function payHistory(db: PayrollDb, employeeId: string, wanted: number | null): P
   };
 }
 
+/** The days of annual leave out of each fixed item, on lines of their own after them (`leave_lines` in calc.rs). What a formula gives stays one line. */
+function showLeave(lines: PayLine[], run: PayrollRun, x100: number) {
+  if (run.day_rules?.paid_leave_difference !== 'OWN_LINES' || x100 === 0) return;
+  const days = { quantity: Math.floor(x100 / 100), unit: 'DAYS' as const, ...(x100 % 100 === 0 ? {} : { quantity_x100: x100 }) };
+  const apart = lines.flatMap((line): PayLine[] => {
+    if (line.formula) return [];
+    const amount = Math.min(line.amount, Math.round((line.amount * x100) / 3000));
+    const { code } = line;
+    line.amount -= amount;
+    return [{ code: code === 'BASIC' ? 'PAID_LEAVE_BASIC' : 'PAID_LEAVE_ALLOWANCE', kind: 'EARNING', of_code: code, amount, rate_bp: null, ...days }];
+  });
+  lines.push(...apart);
+}
+
 export function calculate(db: PayrollDb, run: PayrollRun) {
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);
@@ -368,8 +389,11 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     for (const one of paid) if (one.code === 'HOUSING') pay(one);
     earn('OTHER', contract.other_allowances);
     for (const one of paid) if (one.code !== 'HOUSING') pay(one);
+    showLeave(lines, run, db.annualLeave?.get(employee.id) ?? 0);
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
+    /** Of these, entered to be paid by hand. */
+    let enteredByHand = 0;
     const monthly =
       contract.basic_salary +
       contract.housing_allowance +
@@ -380,6 +404,11 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     for (const entry of entries) {
       const name = freeName(entry);
       // Paid by hand: in no line and no total (T-0280 S3f).
+      if (entry.payment_way === 'OUTSIDE_RUN' && entry.kind === 'OVERTIME') {
+        overtimeMinutes += entry.overtime_minutes ?? 0;
+        enteredByHand += entry.overtime_minutes ?? 0;
+        continue;
+      }
       if (entry.payment_way === 'OUTSIDE_RUN') {
         const own = printedName(entry.code);
         outside.push({ code: entry.code, name_ar: entry.name_ar ?? own.name_ar, name_en: entry.name_en ?? (entry.name_ar || (own.name_en ?? own.name_ar)), amount: entry.amount ?? 0 });
@@ -397,19 +426,23 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       else lines.push({ code: entry.code, kind: 'DEDUCTION', ...name, amount: entry.amount ?? 0, quantity: null, unit: null, rate_bp: null });
     }
     const attended = attendanceOf(db, run, employee.id, { overtime: overtimeMinutes, daysAdded: byHand.ADDITION.days });
-    const paidMinutes = overtimeMinutes + attended.minutes;
-    if (paidMinutes > 0) {
+    // The hours of the sheet take the default way of overtime (T-0280 S3o).
+    const sheetByHand = overtimeWays(db.payItems, groupIdOfRun(db, run) ?? '').default === 'OUTSIDE_RUN';
+    const handMinutes = enteredByHand + (sheetByHand ? attended.minutes : 0);
+    const paidMinutes = overtimeMinutes + attended.minutes - handMinutes;
+    /** What so many minutes of overtime of this month come to, as a line. */
+    const overtimeLine = (minutes: number): PayLine => {
       // Art. 107: hourly total wage + 50 % of the hourly basic, on 30 days × 8 hours.
       const halves = monthly * 2 + contract.basic_salary;
-      const least = round((halves * paidMinutes) / (2 * 240 * 60));
+      const least = round((halves * minutes) / (2 * 240 * 60));
       const written = overtimeFormula(db.payItems, groupIdOfRun(db, run) ?? '');
-      const by = written && overtimeByFormula(db, written, { wage: monthly, basic: contract.basic_salary, minutes: paidMinutes, least, nameOf, amountOf: (code) => paid.find((one) => one.code === code)?.halalas ?? 0 });
-      lines.push({
+      const by = written && overtimeByFormula(db, written, { wage: monthly, basic: contract.basic_salary, minutes, least, nameOf, amountOf: (code) => paid.find((one) => one.code === code)?.halalas ?? 0 });
+      return {
         code: 'OVERTIME',
         kind: 'EARNING',
         amount: by?.amount ?? least,
         ...(by ? { formula: by.formula } : {}),
-        quantity: paidMinutes,
+        quantity: minutes,
         unit: 'MINUTES',
         rate_bp: null,
         overtime: {
@@ -421,11 +454,22 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
           hourly_wage: round(monthly / 240),
           hourly_basic: round(contract.basic_salary / 240),
           premium_bp: 5000,
-          hour_amount: by ? round((by.amount * 60) / paidMinutes) : round(halves / 480),
+          hour_amount: by ? round((by.amount * 60) / minutes) : round(halves / 480),
           ...(by ? { whole_formula: true } : {}),
         },
-      });
+      };
+    };
+    const inRun = paidMinutes > 0 ? overtimeLine(paidMinutes) : null;
+    if (inRun) lines.push(inRun);
+    if (handMinutes > 0) {
+      // What all hours come to, less those in the run (`EmployeeMonth::overtime_by_hand`).
+      const all = overtimeLine(paidMinutes + handMinutes);
+      outside.push({ code: 'OVERTIME', ...printedOvertime, amount: Math.max(0, all.amount - (inRun?.amount ?? 0)), minutes: handMinutes, overtime: all.overtime, ...(all.formula ? { formula: all.formula } : {}) });
     }
+    for (const { month, by_hand } of attended.facts.differences) {
+      if (by_hand) outside.push({ code: `ATTENDANCE_DIFFERENCE_${month.replace('-', '_')}`, name_ar: `فرق حضور ${month}`, name_en: `Attendance difference, ${month}`, amount: by_hand });
+    }
+    if (sheetByHand && attended.minutes > 0) attended.facts.rates = { monthly_basic: contract.basic_salary, monthly_wage: monthly, overtime_by_hand: true, overtime_day: 'EIGHT_OR_CONTRACT', weekly_hours: 48, work_days_per_week: 6 };
     lines.push(...attended.lines, ...correctionLines(db, run, employee.id));
     // The amounts of other modules, each with its record (T-0278 S3).
     const sources = [...(db.history.sources.get(employee.id) ?? []), ...(db.loans?.take(run, employee.id) ?? [])];
@@ -644,7 +688,7 @@ function runColumns(db: PayrollDb, slips: readonly Payslip[]): RunColumn[] {
 function groupOf(db: PayrollDb, { code, kind }: Pick<RunColumn, 'code' | 'kind'>): RunColumnGroup {
   if (kind === 'DEDUCTION') return 'DEDUCTION';
   if (kind === 'EMPLOYER') return 'EMPLOYER';
-  return ['BASIC', 'HOUSING', 'OTHER'].includes(code) || db.components.some((component) => component.code === code) ? 'FIXED_PAY' : 'ADDITION';
+  return ['BASIC', 'HOUSING', 'OTHER', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE'].includes(code) || db.components.some((component) => component.code === code) ? 'FIXED_PAY' : 'ADDITION';
 }
 
 /** The sums of the groups of one payslip, from its stored totals and its lines, as the server adds them. */
@@ -671,6 +715,7 @@ function groupTotals(db: PayrollDb, slip: Payslip): Required<RunGroupTotals> {
   };
 }
 
+const printedOvertime = { name_ar: 'العمل الإضافي', name_en: 'Overtime' };
 const outsideOf = (slip: Payslip) => (slip.facts.outside_run ?? []).reduce((sum, { amount }) => sum + amount, 0);
 
 /** `GET …/columns` as a whole: the columns, the run's sums by group and each payslip's, by employee code. */
@@ -828,7 +873,7 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput, keptCode
   const problems: Array<{ field: string; code: string }> = [];
   const unclear = reasonProblem(input.reason);
   if (unclear.length > 0) return { problems: unclear };
-  if (input.payment_way === 'OUTSIDE_RUN' && (input.kind !== 'ADDITION' || input.days != null)) return { problems: [{ field: 'payment_way', code: 'NOT_ALLOWED' }] };
+  if (input.payment_way === 'OUTSIDE_RUN' && (input.kind === 'DEDUCTION' || input.days != null)) return { problems: [{ field: 'payment_way', code: 'NOT_ALLOWED' }] };
   if (input.days != null) return addDays(db, run, input, input.days);
   const given = input.code?.trim() || null;
   const clean = (name: string | null | undefined) => name?.replace(/\s+/g, ' ').trim();
@@ -866,7 +911,7 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput, keptCode
     if (free.stopped_at && code !== keptCode) return { problems: [{ field: 'code', code: 'NAME_STOPPED' }] };
   }
   // The ways of the item in the pay group of the run; an entry that keeps its item keeps its way (`entry_ways::way_of`).
-  const ways = input.kind === 'ADDITION' ? waysOfItem(db, free?.code ?? code, groupIdOfRun(db, run)) : START_WAYS;
+  const ways = input.kind !== 'DEDUCTION' ? waysOfItem(db, free?.code ?? code, groupIdOfRun(db, run)) : START_WAYS;
   const payment_way = input.payment_way ?? keptWay ?? ways.default;
   if (payment_way !== keptWay && !ways.ways.includes(payment_way)) return { problems: [{ field: 'payment_way', code: 'PAYMENT_WAY_NOT_ALLOWED' }], status: 409 };
   const entry: RunEntry = {
@@ -1293,6 +1338,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...payItemHandlers(db),
     ...ticketPolicyHandlers(db.tickets, () => db.people.employees),
     ...tripPolicyHandlers(db.trips, () => tripPeople(db.people)),
+    ...hourPolicyHandlers(db.hours, () => tripPeople(db.people)),
     http.get('*/v1/payroll/entry-names', ({ request }) => {
       const query = new URL(request.url).searchParams;
       const kind = query.get('kind');
@@ -1422,7 +1468,12 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const items: ComparisonItem[] = [...ids].map((id) => {
         const a = before.find((slip) => slip.employee_id === id);
         const b = now.find((slip) => slip.employee_id === id);
-        const codes = (slip?: Payslip) => new Map(slip?.lines.map((line) => [line.code, line.amount]) ?? []);
+        // As `changed_codes` in payslips.rs.
+        const codes = (slip?: Payslip) => {
+          const sums = new Map<string, number>();
+          for (const line of slip?.lines ?? []) sums.set(comparedCode(line), (sums.get(comparedCode(line)) ?? 0) + line.amount);
+          return sums;
+        };
         const [ca, cb] = [codes(a), codes(b)];
         const changed = [...new Set([...ca.keys(), ...cb.keys()])].filter((code) => ca.get(code) !== cb.get(code)).sort();
         return {
@@ -1450,6 +1501,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       });
     }),
     ...paymentHandlers(db, rowFacts),
+    ...outsidePaymentHandlers(db, rowFacts),
     // The bank file (WPS) and the Mudad pre-check (T-0244 S9a): `payrollExportMock`.
     ...createPayrollExportHandlers(db, {
       findRun,

@@ -1,15 +1,18 @@
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
 import { HandCoinsIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { isOutside } from './EntryWayField';
-import { formatSar } from './payrollModel';
+import { LineFormula } from './formula/LineFormula';
+import { OvertimeSteps } from './OvertimeExplanation';
+import { type OutsideItem, overtimeMinutes } from './overtimeHours';
+import { formatHours, formatSar } from './payrollModel';
 import type { Payslip, RunColumns, RunEntry } from './payrollTypes';
 import { Sar } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
-// Additions recorded in the run and paid by hand outside it (T-0280 S3f): always beside the pay, never part of it, and
-// never called paid, because nothing records the handing over.
+// Additions and overtime (S3o) recorded in the run and paid by hand outside it (T-0280 S3f): always beside the pay, never part of it, and
+// never called paid here: what was paid is recorded once the run is locked (`outsidePayments`, S3m-4).
 
 /** Beside an entry of a list; nothing for one the run pays. */
 export function OutsideMark({ entry }: { entry: Pick<RunEntry, 'payment_way'> }) {
@@ -22,8 +25,34 @@ export function OutsideMark({ entry }: { entry: Pick<RunEntry, 'payment_way'> })
   );
 }
 
+/** How overtime paid by hand was calculated, as under a line of the payslip. */
+export function OutsideOvertimeSteps({ item, facts }: { item: OutsideItem; facts: Payslip['facts'] }) {
+  const { t } = usePayrollTranslation();
+  if (item.code !== 'OVERTIME') return null;
+  const { sheet, entered } = overtimeMinutes(facts);
+  return (
+    <div className="flex flex-col gap-2 empty:hidden">
+      {item.overtime ? <OvertimeSteps basis={item.overtime} line={{ amount: item.amount, quantity: item.minutes ?? null, formula: item.formula }} /> : null}
+      {item.formula ? <LineFormula basis={item.formula} code={item.code} /> : null}
+      {/* The rule is of all his hours, and the amount here only of those paid by hand. */}
+      {item.formula && sheet + entered > 0 ? <p className="text-xs text-muted-foreground">{t('outsideRun.allHours')}</p> : null}
+    </div>
+  );
+}
+
+/** The part of an attendance difference that is paid by hand (T-0280 S3o); below zero he got more by hand than is right now. */
+export function ByHandPart({ amount }: { amount: number | null | undefined }) {
+  const { t } = usePayrollTranslation();
+  if (!amount) return null;
+  return (
+    <span data-by-hand="" className="block w-full text-xs text-muted-foreground">
+      {t(amount > 0 ? 'outsideRun.part' : 'outsideRun.partOver')} <Sar halalas={Math.abs(amount)} unit />
+    </span>
+  );
+}
+
 /** What one person is paid by hand, under his net. Nothing when there is none. */
-export function OutsideRunSection({ facts, heading: Heading = 'h3', className }: { facts: Payslip['facts']; heading?: 'h2' | 'h3'; className?: string }) {
+export function OutsideRunSection({ facts, heading: Heading = 'h3', className, children }: { /** Once the run is locked: what of it is recorded as paid (`PersonByHand`). */ children?: ReactNode; facts: Payslip['facts']; heading?: 'h2' | 'h3'; className?: string }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const id = useId();
@@ -36,12 +65,21 @@ export function OutsideRunSection({ facts, heading: Heading = 'h3', className }:
       </Heading>
       <p className="mt-1 text-muted-foreground">{t('outsideRun.note')}</p>
       <dl className="mt-2 flex flex-col divide-y divide-border">
-        {items.map(({ code, name_ar, name_en, amount }, index) => (
-          <div key={`${code}-${index}`} className="flex items-baseline justify-between gap-4 py-2">
-            <dt className="min-w-0 wrap-anywhere">{pick(name_ar, name_en)}</dt>
+        {items.map((item, index) => (
+          <div key={`${item.code}-${index}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-2">
+            <dt className="min-w-0 flex-1 wrap-anywhere">
+              {pick(item.name_ar, item.name_en)}
+              {item.minutes ? <span className="block text-xs text-muted-foreground">{t('payslip.hours', { h: formatHours(item.minutes) })}</span> : null}
+              {item.amount < 0 ? <span className="block text-xs text-muted-foreground">{t('outsideRun.over')}</span> : null}
+            </dt>
             <dd className="shrink-0">
-              <Sar halalas={amount} unit />
+              <Sar halalas={item.amount} unit />
             </dd>
+            {item.overtime || item.formula ? (
+              <dd className="basis-full">
+                <OutsideOvertimeSteps item={item} facts={facts} />
+              </dd>
+            ) : null}
           </div>
         ))}
         {items.length > 1 ? (
@@ -53,6 +91,7 @@ export function OutsideRunSection({ facts, heading: Heading = 'h3', className }:
           </div>
         ) : null}
       </dl>
+      {children}
     </section>
   );
 }
@@ -63,7 +102,9 @@ export function OutsideApart({
   items = [],
   leftOut,
   className,
+  children,
 }: {
+  children?: ReactNode;
   total: number | null | undefined;
   items?: RunColumns['outside_run'];
   /** What of it belongs to people the run does not pay: leaving somebody out does not hold this back. */
@@ -72,13 +113,14 @@ export function OutsideApart({
 }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
-  if (!total) return null;
+  // More and less can come to nothing together: what they are is still said.
+  if (!total && !items.some(({ amount }) => amount !== 0)) return null;
   return (
     <p data-outside-apart="" className={cn('flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground', className)}>
       <span>{t('runPage.figures.outside')}</span>
       {items.length === 1 ? null : (
         <span className="font-medium text-foreground">
-          <Sar halalas={total} unit />
+          <Sar halalas={total ?? 0} unit />
         </span>
       )}
       {items.map(({ code, name_ar, name_en, amount }) => (
@@ -86,6 +128,7 @@ export function OutsideApart({
           {pick(name_ar, name_en)} <Sar halalas={amount} unit />
         </span>
       ))}
+      {children}
       {leftOut ? <span data-outside-left-out="" className="basis-full">{t('runPage.figures.outsideLeftOut', { amount: `${formatSar(leftOut)} ${t('common.sar')}` })}</span> : null}
     </p>
   );

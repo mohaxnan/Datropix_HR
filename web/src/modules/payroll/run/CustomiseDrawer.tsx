@@ -70,12 +70,17 @@ export function CustomiseDrawer({
   const [failure, setFailure] = useState<Extract<ChangeOutcome, { ok: false }> | null>(null);
   const viewChanged = marked(draft) !== marked(draftOf(view));
   /** Its part stands in the full table's choices only: a choice that is not on screen any more is not saved. */
-  const splitPending = split.changed && draft.layout === 'grouped';
-  const save = (next: Draft, dropped = split.changed) => {
-    if (dropped) onSaid(t('tools.customise.splitDropped'));
+  const splitPending = (split.changed || split.lost) && draft.layout === 'grouped';
+  /** Every way out after a save without an answer says that it is not known what the group has. */
+  const leave = (lost = split.lost) => {
+    if (lost) onSaid(t('tools.customise.splitNotKnown'));
+    onClose();
+  };
+  const save = (next: Draft, dropped = split.changed, lost = split.lost) => {
+    if (dropped && !lost) onSaid(t('tools.customise.splitDropped'));
     const { extra, ...rest } = next;
     onView(withoutLostSort({ ...view, ...rest, ...(view.design === 'old' ? { extraOld: extra } : { extra }) }));
-    onClose();
+    leave(lost);
   };
   /** The setting of the group first: without it the drawer stays, with everything chosen in it. */
   async function saveAll() {
@@ -90,8 +95,10 @@ export function CustomiseDrawer({
       }
       onSaid(t('tools.customise.splitSaved'));
     }
-    if (viewChanged) save(draft, split.changed && !splitPending);
-    else onClose();
+    // The save above was answered.
+    const lost = split.lost && !splitPending;
+    if (viewChanged) save(draft, split.changed && !splitPending, lost);
+    else leave(lost);
   }
   const facing = facts.filter((id) => matches(query.facts, labelOf(id)));
   /** A group whose name is searched for stands there whole. */
@@ -110,7 +117,7 @@ export function CustomiseDrawer({
     <SideDrawer
       title={t('tools.customise.title')}
       description={t('tools.customise.lead')}
-      onClose={onClose}
+      onClose={() => leave()}
       locked={saving}
       footer={
         <>
@@ -118,7 +125,7 @@ export function CustomiseDrawer({
             <RotateCcwIcon aria-hidden="true" />
             {t('tools.customise.reset')}
           </Button>
-          <Button type="button" variant="outline" className="max-md:h-11" disabled={saving} onClick={onClose}>
+          <Button type="button" variant="outline" className="max-md:h-11" disabled={saving} onClick={() => leave()}>
             {t('tools.cancel')}
           </Button>
           <Button type="button" className="max-md:h-11" disabled={saving || (!viewChanged && !splitPending)} aria-busy={saving || undefined} onClick={() => void saveAll()}>

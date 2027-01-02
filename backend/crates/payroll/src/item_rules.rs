@@ -843,6 +843,8 @@ mod tests {
             days_in_period: days,
             employed_days: employed,
             days_before_joining: before,
+            paid_leave_x100: 0,
+            earlier_pay: Vec::new(),
             basic: 733_337,
             housing: 183_334,
             other: 20_001,
@@ -1193,6 +1195,8 @@ mod tests {
         let full = EmployeeMonth {
             employed_days: 30,
             days_before_joining: 0,
+            paid_leave_x100: 0,
+            earlier_pay: Vec::new(),
             absent_days: 5,
             ..joined_on_the_21st()
         };
@@ -1229,6 +1233,8 @@ mod tests {
                 let month = EmployeeMonth {
                     employed_days: employed,
                     days_before_joining: 30 - employed,
+                    paid_leave_x100: 0,
+                    earlier_pay: Vec::new(),
                     absent_days: employed,
                     ..joined_on_the_21st()
                 };

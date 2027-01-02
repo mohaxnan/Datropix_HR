@@ -125,6 +125,8 @@ async fn full_months(
             days_in_period: days,
             employed_days: days,
             days_before_joining: 0,
+            paid_leave_x100: 0,
+            earlier_pay: Vec::new(),
             basic: contract.basic_salary,
             housing: contract.housing_allowance,
             other: contract.other_allowances,

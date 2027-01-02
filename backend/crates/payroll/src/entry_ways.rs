@@ -10,7 +10,7 @@
 //!
 //! **Outside the run.** The entry is recorded and shown ([`OutsideRunAmount`]), and that is all: the calculation leaves it out, so
 //! it is in no line of the payslip, not in gross, net, the bank file, the cost, the reports, or the wage that a limit, the social
-//! insurance or the end of service is counted on. Whether it was handed over is not recorded here, so nothing says it was paid.
+//! insurance or the end of service is counted on. That it was handed over is recorded apart ([`crate::outside_payments`]).
 
 use std::collections::HashMap;
 
@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::calc::{OvertimeBasis, PayLine};
+use crate::entry_names::ready_type;
 use crate::item_base::OVERTIME;
 use crate::item_rules::LineFormula;
 use crate::item_settings::PaymentWay;
@@ -78,11 +79,19 @@ pub(crate) struct ItemWays {
 }
 
 impl ItemWays {
-    /// What every item has until somebody states something.
+    /// In the run: what an item has that is not ready.
     pub(crate) const BUILT_IN: ItemWays = ItemWays {
         way: PaymentWay::InRun,
         default: EntryPaymentWay::InRun,
     };
+
+    /// What an item has until somebody states something: a ready addition can start outside the run.
+    pub(crate) fn built_in(kind: EntryKind, code: &str) -> Self {
+        let ready = ready_type(code).filter(|_| kind == EntryKind::Addition);
+        ready.map_or(ItemWays::BUILT_IN, |ready| {
+            ItemWays::stored(ready.way, None)
+        })
+    }
 
     /// 400 `default_payment_way` NOT_ALLOWED when it is not one of the ways.
     pub(crate) fn of(way: PaymentWay, default: Option<EntryPaymentWay>) -> Result<Self, AppError> {
@@ -142,7 +151,7 @@ impl Ways {
             .get(code)
             .filter(|_| kind != EntryKind::Deduction)
             .copied()
-            .unwrap_or(ItemWays::BUILT_IN)
+            .unwrap_or_else(|| ItemWays::built_in(kind, code))
     }
 
     /// The way an entry of this item takes. 409 [`WAY_NOT_ALLOWED`].

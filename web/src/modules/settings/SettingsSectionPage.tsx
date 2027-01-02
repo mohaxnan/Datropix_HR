@@ -45,6 +45,8 @@ export interface SectionFrame {
   head: (actions?: ReactNode) => ReactNode;
   /** Headings with their keys, in order. A key that none of them names still comes, last and without a heading. */
   parts: ReadonlyArray<{ title: string; about?: string; keys: readonly string[] }>;
+  /** In the place of the denied state, for a page that shows something of its own in the head. */
+  denied?: ReactNode;
   /** In the place of the links to the managed lists. */
   end: ReactNode;
 }
@@ -147,7 +149,7 @@ export function SettingsSectionPage({ def, frame }: { def: SectionDef; frame?: S
     return (
       <>
         {head()}
-        <DeniedState />
+        {frame?.denied === undefined ? <DeniedState /> : frame.denied}
       </>
     );
   }

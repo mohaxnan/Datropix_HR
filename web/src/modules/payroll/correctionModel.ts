@@ -2,7 +2,7 @@ import type { ApiFailure } from '@/lib/apiResult';
 import { toLatinDigits } from '@/lib/digits';
 import { PERMISSION, type Permissions } from '@/lib/permissions';
 import { ENTRY_TYPES, formatHours, parseDays, parseOvertime, parseSar, sarInputValue } from './payrollModel';
-import type { PayslipCorrection, PayslipCorrectionDraft, PayslipCorrectionLine, PayslipCorrectionStart } from './payrollTypes';
+import type { PayslipCorrection, PayslipCorrectionDraft, PayslipCorrectionLine, PayslipCorrectionPreview, PayslipCorrectionStart } from './payrollTypes';
 
 /** The rules of a correction that the screen must know (backend `corrections.rs`, T-0203), without React. */
 
@@ -25,14 +25,20 @@ const LISTED: readonly string[] = [...ENTRY_TYPES.ADDITION, ...ENTRY_TYPES.DEDUC
 interface Around {
   start: PayslipCorrectionStart;
   fromSheet: boolean;
+  /** All his overtime of the month is paid by hand (T-0280 S3o): an hour typed here would be paid once more, with the salary. */
+  overtimeByHand?: boolean;
 }
 
+/** What the preview says about it. Hours already paid with the salary can be corrected beside those paid by hand. */
+export const allByHand = ({ overtime_by_hand, figures }: PayslipCorrectionPreview): boolean =>
+  overtime_by_hand != null && !figures.lines.some((line) => line.code === 'OVERTIME' && (line.wrong_amount !== 0 || !!line.wrong_quantity));
+
 /** What HR types for a line, or null when the line is repaired elsewhere (contract, leave, loan, penalty, rate, sheet). */
-export function unitOf(code: string, { start, fromSheet }: Around): ValueUnit | null {
+export function unitOf(code: string, { start, fromSheet, overtimeByHand }: Around): ValueUnit | null {
   if (fromSheet && SHEET_CODES.includes(code)) return null;
   if (DAYS.includes(code)) return 'DAYS';
   // What an hour is worth only the month's own data say.
-  if (code === 'OVERTIME') return start === 'DATA' ? 'MINUTES' : null;
+  if (code === 'OVERTIME') return start === 'DATA' && !overtimeByHand ? 'MINUTES' : null;
   return code === 'LATE' || LISTED.includes(code) || OWN_NAME.test(code) ? 'AMOUNT' : null;
 }
 
@@ -110,7 +116,7 @@ const has = (failure: ApiFailure, ...codes: string[]) => failure.details.some(({
 /** Why nothing can be shown or saved, as a key of `fix.refused`; null: another failure. */
 export function refusalOf(failure: ApiFailure | null): string | null {
   if (!failure) return null;
-  const known = ['OWN_PAYSLIP', 'NOT_LOCKED', 'NOT_IN_RUN', 'NO_CONTRACT', 'FORMULA_STOPPED', 'WAGE_UNKNOWN', 'USE_SHEET', 'NO_DIFFERENCE', 'TOO_MANY', 'IN_SENT_RUN', 'LATER_CORRECTION', 'NOT_LEFT', 'NOTHING_OWED'];
+  const known = ['OWN_PAYSLIP', 'NOT_LOCKED', 'NOT_IN_RUN', 'NO_CONTRACT', 'FORMULA_STOPPED', 'WAGE_UNKNOWN', 'USE_SHEET', 'NO_DIFFERENCE', 'TOO_MANY', 'IN_SENT_RUN', 'LATER_CORRECTION', 'NOT_LEFT', 'NOTHING_OWED', 'PAYMENT_WAY_NOT_ALLOWED'];
   return known.find((code) => has(failure, code)) ?? (has(failure, 'CANCELLED') ? 'CLOSED' : null);
 }
 

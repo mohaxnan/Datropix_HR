@@ -42,6 +42,7 @@ import { defaultGroupOf, payGroupsOf, teamOf } from './payGroupsMock';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
 import { linkRunLoans, seedPaidPayout } from './runLoans';
 import { createPrehireDb, joinSpace, openSpace, submitSpace } from './prehireHandlers';
+import { recordByColleague } from './outsidePaymentsMock';
 import { employeeAnswers, paidByColleague, trackRun } from './paymentsMock';
 import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
 import { createReviewDb, seedContractReviews } from './contractReviewHandlers';
@@ -129,6 +130,17 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     // One of them says that nothing arrived, one confirmed.
     if (slips[1]) employeeAnswers(payroll, run, slips[1], 'NOT_RECEIVED', 'راجعت البنك اليوم ولم يصل شيء.');
     if (slips[2]) employeeAnswers(payroll, run, slips[2], 'RECEIVED');
+  }
+  // Two of them have a business trip paid by hand outside that run, and one an expense claim: the first trip is paid (S3m-4).
+  for (const run of payroll.runs.filter((one) => one.status === 'LOCKED')) {
+    const slips = payroll.payslips.get(run.id) ?? [];
+    const trip = { code: 'ADD_READY_BUSINESS_TRIP', name_ar: 'رحلة عمل', name_en: 'Business trip' };
+    const claim = { code: 'ADD_READY_EXPENSE_CLAIM', name_ar: 'مطالبة مالية', name_en: 'Expense claim' };
+    if (slips[1]) slips[1].facts.outside_run = [{ ...trip, amount: 1_200_00 }];
+    if (slips[2]) slips[2].facts.outside_run = [{ ...trip, amount: 850_00 }, { ...claim, amount: 320_00 }];
+    // Somebody got more overtime by hand than is right now: nothing to pay (q1047-7).
+    if (slips[3]) slips[3].facts.outside_run = [{ code: 'ATTENDANCE_DIFFERENCE_2026_11', name_ar: 'فرق العمل الإضافي نوفمبر 2026', name_en: 'Overtime difference, November 2026', amount: -90_00 }];
+    if (slips[1]) recordByColleague(payroll, run, slips[1].employee_id, trip.code, 1_200_00, run.period_end);
   }
   paidWith?.();
   seedFile(files, 'loan_paper', runLoans.long.id, { name: 'loan-agreement-signed.pdf' });

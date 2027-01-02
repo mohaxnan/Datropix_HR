@@ -91,6 +91,7 @@ export const PERMISSION = {
   payrollRunManage: 'payroll.run.manage',
   /** Write the run's one-off entries: from the table, the list, a file or for many (T-0244 S3). */
   payrollRunEditAmounts: 'payroll.run.edit_amounts',
+  payrollRunPayOutside: 'payroll.run.pay_outside',
   payrollRunLock: 'payroll.run.lock',
   payrollRunExport: 'payroll.run.export',
   /** Reopen a LOCKED run (T-0244 S2): no default role holds it. */

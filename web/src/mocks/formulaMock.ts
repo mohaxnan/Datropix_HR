@@ -87,8 +87,12 @@ function effective(db: PayrollDb, code: string, group: string): ReturnType<typeo
   const formula = settingOf(db, code, group)?.calculation || settingOf(db, code, '')?.calculation ? null : builtIn(code);
   return formula ? { calculation: 'FORMULA', formula } : inForce(db, code, group);
 }
+/** How the overtime of this group is paid: what it states, else the company (T-0280 S3o). */
+export const overtimeWays = ({ attendance }: PayrollDb['payItems'], group: string): AdditionWays => attendance.get('OVERTIME')?.get(group)?.ways ?? attendance.get('OVERTIME')?.get('')?.ways ?? START_WAYS;
+/** The ready additions that are paid by hand until the company says otherwise (`entry_names::READY_ADDITIONS`, S3m-3). */
+const STARTS_OUTSIDE: ReadonlySet<string> = new Set(['ADD_READY_BUSINESS_TRIP', 'ADD_READY_EXPENSE_CLAIM']);
 /** How an addition is paid in this pay group: what the group states, else what the company states (`entry_ways::Ways`). */
-export const waysOfItem = (db: PayrollDb, code: string, group = '') => settingOf(db, code, group)?.ways ?? settingOf(db, code, '')?.ways ?? START_WAYS;
+export const waysOfItem = (db: PayrollDb, code: string, group = '') => code === 'OVERTIME' ? overtimeWays(db.payItems, group) : settingOf(db, code, group)?.ways ?? settingOf(db, code, '')?.ways ?? (STARTS_OUTSIDE.has(code) ? { ways: ['OUTSIDE_RUN'], default: 'OUTSIDE_RUN' } : START_WAYS);
 export const calculationOf = (db: PayrollDb, code: string) => effective(db, code, '').calculation;
 
 /** As the server: every allowance of the list can have a formula, and of the contract only housing. */

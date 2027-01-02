@@ -120,7 +120,7 @@ describe('overtime by a whole formula of the company (T-0280 S3n)', () => {
     const { line, block } = await overtime('1');
     expect(line.formula?.raised_to).toBe(line.amount);
     expect(line.amount).toBeGreaterThan(200);
-    expect(block.querySelector('[data-limited]')).toHaveTextContent(/^أعطت المعادلة أقل من الحد الأدنى النظامي عن هذه الساعات، فصُرف هذا الحد/);
+    expect(block.querySelector('[data-limited]')).toHaveTextContent(/^أعطت المعادلة أقل من الحد الأدنى النظامي عن هذه الساعات، فاحتُسب هذا الحد/);
   });
 });
 

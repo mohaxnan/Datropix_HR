@@ -155,7 +155,7 @@ async fn a_new_company_finds_the_contract_and_the_ready_items() {
             ("PAY_READY_COST_OF_LIVING".to_owned(), ready, remaining, 0),
         ]
     );
-    for (kind, count) in [(Addition, 13), (Deduction, 8)] {
+    for (kind, count) in [(Addition, 15), (Deduction, 8)] {
         let found = items(&w, kind).await;
         assert_eq!(found.len(), count);
         assert!(
@@ -247,6 +247,7 @@ async fn the_first_use_of_a_ready_allowance_keeps_its_names() {
         reason: "synthetic".into(),
         expected_version: pay.version,
         keep_later_changes: false,
+        check: None,
     };
     payroll::salary::change(&w.module, &by, &meta(), who, &food)
         .await
@@ -610,6 +611,7 @@ async fn an_item_with_an_amount_in_an_open_run_is_not_switched_off() {
         reason: "synthetic".into(),
         expected_version: pay.version,
         keep_later_changes: false,
+        check: None,
     };
     let answer = payroll::salary::change(&w.module, &by, &meta(), w.people[1], &raise).await;
     refused(answer, bad, "allowances[0].name_ar", "NAME_STOPPED");
@@ -800,6 +802,7 @@ async fn the_older_name_of_a_renamed_allowance_makes_a_new_one() {
         reason: "synthetic".into(),
         expected_version: pay.version,
         keep_later_changes: false,
+        check: None,
     };
     payroll::salary::change(&w.module, &by, &meta(), w.people[1], &raise)
         .await
