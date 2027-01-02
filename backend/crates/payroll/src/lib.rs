@@ -150,6 +150,7 @@ pub mod trial;
 pub mod trip_amount;
 mod trip_pay;
 pub mod trip_policies;
+pub mod trip_switch;
 pub mod trips;
 pub mod windows;
 pub mod work_days;

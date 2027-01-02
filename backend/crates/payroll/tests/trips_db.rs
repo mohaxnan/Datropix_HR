@@ -19,7 +19,7 @@ use kernel::{AppError, CivilDate, ErrorCode, Money, PageRequest};
 use payroll::entry_ways::EntryPaymentWay::{InRun, OutsideRun};
 use payroll::item_settings::{self, PayItemSettingInput, PaymentWay};
 use payroll::month_order::PayrollRunSkipInput;
-use payroll::pay_groups::PayGroupRunInput;
+use payroll::pay_groups::{PayGroupMemberInput, PayGroupRunInput};
 use payroll::pay_items::PayItemKind;
 use payroll::payslips::Payslip;
 use payroll::trip_amount::{TripAllowance, TripAllowances, TripProblem};
@@ -651,6 +651,102 @@ async fn a_closed_month_leaves_the_trip_to_the_next_open_run_and_a_run_that_goes
     assert_eq!(both, [5_000, 30_000]);
     assert_eq!(carrier(&w, trip).await, Some(last));
     assert_eq!(carrier(&w, march).await, Some(last));
+    w.db.drop_database().await;
+}
+
+/// On or off for the company, or for one pay group (None: as the company).
+async fn switch(w: &World, group: Option<Uuid>, on: Option<bool>) -> Result<(), AppError> {
+    let (by, kind) = (caller(&w.hr), PayItemKind::Addition);
+    let now = item_settings::get(&w.module, &by, kind, TRIP, group)
+        .await
+        .unwrap();
+    let input = PayItemSettingInput {
+        expected_version: now.version,
+        enabled: Some(on),
+        ..Default::default()
+    };
+    item_settings::set(&w.module, &by, &meta(), (kind, TRIP), group, &input)
+        .await
+        .map(|_| ())
+}
+
+#[tokio::test]
+async fn the_item_stays_on_while_trips_need_it_and_off_nobody_asks_for_one() {
+    let w = world().await;
+    let (hr, conflict) = (caller(&w.hr), ErrorCode::Conflict);
+    let (_, city) = policy(&w, &w.people, [50_000, 20_000, 10_000]).await;
+    let a = group_world::group(&w, "مجموعة أ").await;
+    let placed = PayGroupMemberInput {
+        employee_id: w.people[1],
+        from_month: "2027-01".into(),
+        expected_pay_group_id: None,
+    };
+    payroll::pay_groups::place(&w.module, &hr, &meta(), a, &placed)
+        .await
+        .unwrap();
+    let of_first = form(Some(w.people[0]), city, day(3, 2), day(3, 2));
+    let of_second = form(Some(w.people[1]), city, day(3, 2), day(3, 2));
+    let asks = async |input: &TripInput| ask(&w, &w.hr, input).await;
+    let cancels = async |trip: Trip| {
+        let engine = &w.module.attendance.approvals;
+        let (id, input) = (
+            trip.approval_request_id.unwrap(),
+            CancelInput { comment: None },
+        );
+        approvals::requests::cancel(engine, &hr, &meta(), id, &input)
+            .await
+            .unwrap();
+        drain(&w).await;
+    };
+
+    // One that waits keeps the item on for the company and for his group, not for the other group.
+    let waits = asks(&of_first).await.unwrap();
+    for group in [None, Some(w.default_group().await)] {
+        let answer = switch(&w, group, Some(false)).await;
+        refused(answer, conflict, "stopped", "IN_OPEN_TRIPS");
+    }
+    switch(&w, Some(a), Some(false)).await.unwrap();
+    refused(
+        asks(&of_second).await,
+        conflict,
+        "employee_id",
+        "TRIPS_STOPPED",
+    );
+    let stopped = async |person: usize| {
+        let him = Some(w.people[person]);
+        trips::form(&w.module, &hr, him).await.unwrap().stopped
+    };
+    assert!(!stopped(0).await && stopped(1).await);
+
+    // Off for the company; the group that says on goes on, and its trips do not keep the company's switch.
+    cancels(waits).await;
+    switch(&w, Some(a), Some(true)).await.unwrap();
+    let his = asks(&of_second).await.unwrap();
+    switch(&w, None, Some(false)).await.unwrap();
+    refused(
+        asks(&of_first).await,
+        conflict,
+        "employee_id",
+        "TRIPS_STOPPED",
+    );
+    // As the company again would be off for him.
+    let answer = switch(&w, Some(a), None).await;
+    refused(answer, conflict, "stopped", "IN_OPEN_TRIPS");
+    cancels(his).await;
+    switch(&w, None, Some(true)).await.unwrap();
+
+    // Approved: open until a run pays it, and an open run that carries it is named.
+    let trip = approved(&w, 0, city, (day(1, 10), day(1, 10)), 30_000).await;
+    let answer = switch(&w, None, Some(false)).await;
+    refused(answer, conflict, "stopped", "IN_OPEN_TRIPS");
+    let run = w.open(w.default_group().await, "2027-01").await;
+    w.calculate(run).await;
+    assert_eq!(carrier(&w, trip).await, Some(run));
+    let answer = switch(&w, None, Some(false)).await;
+    refused(answer, conflict, "stopped", "IN_OPEN_RUN");
+    locked(&w, run).await;
+    switch(&w, None, Some(false)).await.unwrap();
+    assert_eq!(carrier(&w, trip).await, Some(run));
     w.db.drop_database().await;
 }
 

@@ -43,6 +43,7 @@ use crate::trip_amount::{
 use crate::trip_policies::{
     TripCity, TripDestination, TripPolicyRef, TripPolicySummary, TripStayBasis, of_employees,
 };
+use crate::trip_switch;
 use crate::{
     MODULE, Payroll, RUN_READ, TRIP_MANAGE, TRIP_READ, TRIP_REQUEST, TRIP_REQUEST_ON_BEHALF,
     conflict, ensure_setup, field_error, invalid, query_failed,
@@ -227,6 +228,9 @@ pub struct TripChoice {
 #[cfg_attr(feature = "openapi", schema(as = PayrollTripForm))]
 pub struct TripForm {
     pub employee: EmployeeRef,
+    /// Business trips are switched off in the pay items, for the company or his pay group of this month: no trip can be asked for
+    /// (409 TRIPS_STOPPED).
+    pub stopped: bool,
     /// Null: no trip policy has him, so no trip can be asked for (409 NO_TRIP_POLICY).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub policy: Option<TripPolicyRef>,
@@ -623,6 +627,8 @@ pub async fn form(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, employee_id).await?;
+    let today = module.today();
+    let stopped = trip_switch::is_off(&mut tx, &employee, today, today).await?;
     let policy = of_employees(&mut tx, &[employee.id])
         .await?
         .remove(&employee.id);
@@ -636,6 +642,7 @@ pub async fn form(
     tx.commit().await?;
     Ok(TripForm {
         employee,
+        stopped,
         open_allowances: policy.as_ref().map(open_allowances).unwrap_or_default(),
         stay_basis: policy.as_ref().map(|policy| policy.stay_basis),
         policy: policy.as_ref().map(|policy| TripPolicyRef {
@@ -677,7 +684,7 @@ fn format_errors(input: &TripInput, today: NaiveDate) -> Vec<kernel::FieldError>
 
 /// Asks for a trip: for oneself with `payroll.trip.request`, for another employee with `payroll.trip.request_on_behalf` on him. The
 /// approvals permissions apply as well. 400 `employee_id` NOT_LINKED, `first_day` OUT_OF_RANGE, `last_day` BEFORE_FIRST_DAY / TOO_LONG,
-/// `purpose` INVALID_LENGTH; 409 `employee_id` NO_TRIP_POLICY, `city_id` CITY_NOT_IN_POLICY, `first_day` TRIP_OVERLAPS / NOT_EMPLOYED.
+/// `purpose` INVALID_LENGTH; 409 `employee_id` TRIPS_STOPPED (the item is off for him) / NO_TRIP_POLICY, `city_id` CITY_NOT_IN_POLICY, `first_day` TRIP_OVERLAPS / NOT_EMPLOYED.
 /// An amount rule that is open refuses nothing here. Audited.
 pub async fn submit(
     module: &Payroll,
@@ -695,6 +702,10 @@ pub async fn submit(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
+    trip_switch::hold_on(&mut tx).await?;
+    if trip_switch::is_off(&mut tx, &employee, first, module.today()).await? {
+        return Err(trip_switch::stopped());
+    }
     ensure_setup(&mut tx).await?;
     // Two requests about one employee are checked one after the other.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('payroll.trip:' || $1::text, 0))")

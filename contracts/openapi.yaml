@@ -13707,7 +13707,8 @@ paths:
         For yourself: `payroll.trip.request`; for another employee: `payroll.trip.request_on_behalf` covering him. Built-in request type
         `business_trip`; who decides is the approval chain of the company.
         400 `employee_id` NOT_LINKED; `last_day` BEFORE_FIRST_DAY / TOO_LONG (more than 366 days); `first_day` OUT_OF_RANGE (more than 366
-        days from today); `purpose` INVALID_LENGTH. 409 `employee_id` NO_TRIP_POLICY (no trip policy has him); `city_id`
+        days from today); `purpose` INVALID_LENGTH. 409 `employee_id` TRIPS_STOPPED (business trips are switched off in the pay items for
+        the company or his pay group) / NO_TRIP_POLICY (no trip policy has him); `city_id`
         CITY_NOT_IN_POLICY; `first_day` TRIP_OVERLAPS (another trip of his that waits or is approved has one of the days) /
         NOT_EMPLOYED (he is not employed on every day).
       requestBody:
@@ -13998,6 +13999,11 @@ paths:
         more detail for each (field `formula_of:<code of that item>`, code = COMPANY or the id of the pay group). 409 `stopped`
         SWITCH_LOCKED for an item nothing fills yet (`switch_lock`).
 
+        Business trips (ADDITION, ADD_READY_BUSINESS_TRIP): off, no new trip can be asked for. Also refused while a trip the switch
+        reaches waits for its decision, or is approved with an amount no run carries yet: 409 `stopped` IN_OPEN_TRIPS (deletePayItem:
+        `code` IN_OPEN_TRIPS), with one more detail (field `trip_count`, code = how many). A run that carries a trip is named as
+        IN_OPEN_RUN.
+
         HOUSING stands in the contracts: it is switched off only while nobody has it there, today or from a later day on. Else 409
         `stopped` IN_CONTRACTS with one more detail, field `employee_count`, code = the number of people. While it is off, a
         contract or a salary change with a housing amount above 0 is 409 `housing_allowance` ITEM_OFF.
@@ -14149,7 +14155,8 @@ paths:
         `calculation` NOT_OFFERED; `formula` REQUIRED or NOT_ALLOWED. 400 `formula` or `formula.<place of the part, from 0>`
         with a code of FormulaProblemCode; for CIRCLE also `circle:<code>` for each item of it, and `pay_group:<id>` when it
         would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM (BASIC and OTHER) or NAME_JOINED,
-        `expected_version` STALE_VERSION, `stopped` IN_OPEN_RUN, IN_FORMULA, IN_CONTRACTS or SWITCH_LOCKED (see updatePayItem).
+        `expected_version` STALE_VERSION, `stopped` IN_OPEN_RUN, IN_OPEN_TRIPS, IN_FORMULA, IN_CONTRACTS or SWITCH_LOCKED (see
+        updatePayItem).
         Audited.
       parameters:
         - name: kind
@@ -43311,10 +43318,15 @@ components:
     PayrollTripForm:
       type: object
       description: What a new trip of one employee can be.
-      required: [employee, policy, stay_basis, destinations, open_allowances]
+      required: [employee, stopped, policy, stay_basis, destinations, open_allowances]
       properties:
         employee:
           $ref: "#/components/schemas/EmployeeRef"
+        stopped:
+          type: boolean
+          description: |-
+            Business trips are switched off in the pay items, for the company or his pay group of this month: no trip can be asked for
+            (409 TRIPS_STOPPED).
         policy:
           oneOf:
             - $ref: "#/components/schemas/TripPolicyRef"
