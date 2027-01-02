@@ -33,6 +33,7 @@ use crate::month_plan::{
 use crate::policy::{
     CheckOutcome, EligibilityCheck, EligibilityCode, PlannedInstallment, share_bp, with_balances,
 };
+use crate::repeat;
 use crate::schedule::{Planned, add_months, month_start, months_between, plan, plan_by_amount};
 use crate::types::LoanPayoutWay;
 use crate::{
@@ -181,6 +182,11 @@ pub struct SettleInput {
     pub schedule_version: i32,
     /// The approved SETTLE request this payment answers.
     pub change_request_id: Option<Uuid>,
+    /// A UUID made once per opened form and sent again with every retry: the payment is stored once, and a repeat by the same person
+    /// answers with its `payment_id` and amount and the loan as it is now, also when `schedule_version` is another one. With other
+    /// content or for another loan: 409 `idempotency_key` KEY_REUSED. Without it every call is a new payment.
+    #[serde(default)]
+    pub idempotency_key: Option<Uuid>,
 }
 
 /// Cancel an approved loan that was not paid out.
@@ -1697,7 +1703,8 @@ async fn settle_moved(tx: &mut TenantTx, installment_id: Uuid) -> Result<(), App
 /// installments are settled as they are, otherwise the free balance is re-planned with the same
 /// monthly amount) or lowers the remaining ones (SMALLER_INSTALLMENTS, same count). COMPLETED
 /// (EARLY_SETTLEMENT) when nothing is left. While an approved SETTLE request of the loan waits for
-/// its payment, only a payment naming it is taken (409 APPROVED_REQUEST_OPEN). Audited.
+/// its payment, only a payment naming it is taken (409 APPROVED_REQUEST_OPEN). With an `idempotency_key` a repeat answers with
+/// the stored payment ([`repeat`]). Audited.
 pub async fn settle(
     module: &Loans,
     caller: &Caller<'_>,
@@ -1712,6 +1719,19 @@ pub async fn settle(
     caller.grants(&mut tx, crate::LOAN_MANAGE).await?;
     let loan = lock_with_schedule(&mut tx, id).await?;
     require_manage(&mut tx, caller, &loan).await?;
+    if let Some(keyed) = input.and_then(|input| repeat::of_payment(input, id)) {
+        let by = caller.principal.membership_id;
+        if let Some((payment, amount)) = repeat::earlier_payment(&mut tx, &keyed, by).await? {
+            let now = answer(module, &mut tx, caller, id).await?;
+            tx.commit().await?;
+            return Ok(EarlySettlement {
+                settled_amount: Money::from_halalas(amount),
+                left_in_payroll: now.in_payroll,
+                loan: now,
+                payment_id: Some(payment),
+            });
+        }
+    }
     if loan.status != LoanStatus::Active {
         return Err(conflict(
             "Only an active loan can be settled.",
@@ -1919,9 +1939,11 @@ async fn settle_with_payment(
     if let Some(request) = input.change_request_id {
         crate::changes::mark_settle_applied(tx, loan.id, request).await?;
     }
+    let keyed = repeat::of_payment(input, loan.id);
     let payment: Uuid = sqlx::query_scalar(
         "INSERT INTO loan_payments (tenant_id, loan_id, amount, paid_on, method, reference, effect, note, \
-         change_request_id, recorded_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+         change_request_id, recorded_by_membership_id, idempotency_key, request_hash) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, sha256(convert_to($12, 'UTF8'))) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(loan.id)
@@ -1933,9 +1955,11 @@ async fn settle_with_payment(
     .bind(note.as_deref())
     .bind(input.change_request_id)
     .bind(caller.principal.membership_id)
+    .bind(keyed.as_ref().map(|keyed| keyed.key))
+    .bind(keyed.as_ref().map(|keyed| keyed.content.as_str()))
     .fetch_one(&mut **tx)
     .await
-    .map_err(query_failed("record loan payment"))?;
+    .map_err(repeat::insert_failed("record loan payment"))?;
     let Some((replaced, spread)) = part else {
         let settled = settle_free_installments(tx, &[loan.id], None, Some(payment)).await?;
         bump_version(tx, loan.id).await?;

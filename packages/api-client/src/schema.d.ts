@@ -17956,6 +17956,11 @@ export interface components {
             /** @description The names of the guarantors, separated by commas, up to 500 characters (T-0279 S3). Plain text, not linked to employees. Never changed after the request is sent: `addToLoan`. */
             guarantor_names?: string | null;
             /**
+             * Format: uuid
+             * @description A UUID made once per opened form and sent again with every retry: the request is stored once, and a repeat by the same person answers with the loan as it is now. With other content: 409 `idempotency_key` KEY_REUSED. Without it every request is a new one. The preview ignores it.
+             */
+            idempotency_key?: string | null;
+            /**
              * Format: int32
              * @description 1–120 monthly installments. Exactly one of this and `monthly_amount`.
              */
@@ -25226,6 +25231,11 @@ export interface components {
              */
             change_request_id?: string | null;
             effect?: components["schemas"]["SettleEffect"] | null;
+            /**
+             * Format: uuid
+             * @description A UUID made once per opened form and sent again with every retry: the payment is stored once, and a repeat by the same person answers with its `payment_id` and amount and the loan as it is now, also when `schedule_version` is another one. With other content or for another loan: 409 `idempotency_key` KEY_REUSED. Without it every call is a new payment.
+             */
+            idempotency_key?: string | null;
             method: components["schemas"]["PayoutMethod"];
             note?: string | null;
             paid_on: components["schemas"]["CivilDate"];

@@ -205,6 +205,13 @@ tests of the guarantors read and wrote as the table owner without a company, cor
 catalog and migrations 104; unit tests of approvals 61, people 130, payroll 287, reports 48; api: files 4, consent 4, catalog 3, permission matrix 10,
 routes 5; clippy of the workspace; contract check. The first build found no fault in the code of the slice, only in three tests.
 
+**Sent twice, stored once, server (claude-backend, 2027-01-02, branch `task/T-0279-s3-repeat-guard`, on #1030).** Migration 0144. Not compiled yet.
+- A loan request and an early payment take an optional `idempotency_key` (one UUID per opened form), the pattern of punches and payments. Unique per
+  company and action. Same key, content and sender: the stored one as it is now. Otherwise 409 `idempotency_key` KEY_REUSED. Rights are checked first.
+- `schedule_version` is not content, so a form that was closed, opened again and read the new plan still gives the same payment.
+- An early payment without a body (the old call, no payment record) takes no key.
+- [ ] Build, `loan_repeat` (3 tests), the loan suites, db, contract check. [ ] claude-db sign-off of 0144. [ ] Web sends the keys.
+
 Different from the reference on purpose (claude-orch 2027-01-02, for the Owner in one line each):
 - **No payment date in the request.** There the form of a new loan takes the day it was paid, when it is paid outside the run. Here the payment is
   recorded after the approval, with the payout: no money goes out before somebody approved it.
