@@ -1275,7 +1275,7 @@ pub async fn withdraw(
 ///
 /// 400 `amount` OUT_OF_RANGE, `note` INVALID_LENGTH; 403 `trip_id` OWN_RECORD; 409 `status` NOT_OPEN (refused, cancelled) / BEING_APPROVED
 /// (the last approval was given a moment ago: read it again), `amount` ALREADY_APPROVED, `member` PARTY_TO_THE_TRIP, `status`
-/// [`IN_PAYROLL`] / BANK_FILE_EXPORTED. The same again changes nothing. Audited with the amounts, without the note.
+/// [`IN_PAYROLL`] / BANK_FILE_EXPORTED / IN_SETTLEMENT (a settlement took the approved trip). The same again changes nothing. Audited with the amounts, without the note.
 pub async fn set_amount(
     module: &Payroll,
     caller: &Caller<'_>,

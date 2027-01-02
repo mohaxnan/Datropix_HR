@@ -18,7 +18,9 @@
 //! problem OTHER_AMOUNTS. What a run paid after the last working day is only said.
 //!
 //! **Approved business trips and flight tickets** are never in a month (q1138-9): the settlement names them and HR takes each into it
-//! ([`crate::trip_pay::take`]). The sending frees what the open runs of its months still carry ([`claim`]). One of these items typed by hand into
+//! ([`crate::trip_pay::take`]). The sending frees what the open runs of its months still carry ([`claim`]). A
+//! run that was locked before keeps its own, for it may have paid them: then the month has OTHER_AMOUNTS, and left out it is paid by that run
+//! together with them (q1181-1). One of these items typed by hand into
 //! the open run is an entry like any other and paid with the month; [`KeptSalaryMonth::typed_requests`] lets the settlement warn.
 
 use std::collections::HashSet;
@@ -526,6 +528,8 @@ async fn calculate_each(
     loans::payroll::release_of(tx, employee, &runs).await?;
     for one in open {
         let run = opened(tx, one).await?;
+        // Before the calculation, which takes them off the run.
+        let keeps_request = crate::trip_pay::keeps_one(tx, run, employee).await?;
         let basis = Basis {
             leaver: Some(one.leaver),
             ..Basis::default()
@@ -542,6 +546,9 @@ async fn calculate_each(
                 kept.month.problem = Some(SettlementSalaryProblem::NotCalculated);
             }
             Err(error) => return Err(error),
+        }
+        if keeps_request && kept.month.problem.is_none() {
+            kept.month.problem = Some(SettlementSalaryProblem::OtherAmounts);
         }
         kept.month.counts = kept.month.is_paid_here();
         if kept.month.counts {

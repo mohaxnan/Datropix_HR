@@ -367,7 +367,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The DRAFT recalculated, with an addition for each of these approved trips and ticket requests of his (`unpaid_trips`, `unpaid_tickets`): its amount, the payout way of its item, and `request`. All or none; one that it has already changes nothing. From now on no payroll run takes them and nobody cancels them, until the addition is deleted or the settlement cancelled. Needs eos.settlement.manage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `requests` REQUIRED / TOO_MANY (50), `entries` TOO_MANY (50), `requests.<request_id>` NOT_FOUND (unknown, or not his); 404 unknown; 409 `status` NOT_DRAFT, `requests.<request_id>` NOT_APPROVED, NO_AMOUNT, AFTER_LAST_DAY (it began after the last working day), IN_PAYROLL (its run is locked, or was: it may be paid), IN_SETTLEMENT (another settlement has it), CHANGED (a run took it at this moment: try again)."
+          description: "The DRAFT recalculated, with an addition for each of these approved trips and ticket requests of his (`unpaid_trips`, `unpaid_tickets`): its amount, the payout way of its item, and `request`. All or none; one that it has already changes nothing. From now on no payroll run takes them and nobody cancels them, until the addition is deleted or the settlement cancelled. Needs eos.settlement.manage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `requests` REQUIRED / TOO_MANY (50), `entries` TOO_MANY (50), `requests.<request_id>` NOT_FOUND (unknown, or not his); 404 unknown; 409 `status` NOT_DRAFT, `requests.<request_id>` NOT_APPROVED, PAID_OUTSIDE (HR marked the trip as paid outside payroll), NO_AMOUNT, AFTER_LAST_DAY (it began after the last working day), IN_PAYROLL (its run is locked, or was: it may be paid), IN_SETTLEMENT (another settlement has it), CHANGED (a run took it at this moment: try again)."
           content:
             application/json:
               schema:
@@ -14356,7 +14356,7 @@ paths:
         who neither asked for the trip nor decided it, or the account owner. Any approved trip: paid outside payroll, or not after all; it
         comes off an open run, which then asks for a new calculation. The same again changes nothing. Audited.
         400 `amount` OUT_OF_RANGE; `note` INVALID_LENGTH. 403 `trip_id` OWN_RECORD. 409 `status` NOT_OPEN (refused or cancelled) /
-        BEING_APPROVED (decided a moment ago: read it again) / IN_PAYROLL / BANK_FILE_EXPORTED (as when it is cancelled); `amount`
+        BEING_APPROVED (decided a moment ago: read it again) / IN_PAYROLL / BANK_FILE_EXPORTED / IN_SETTLEMENT (as when it is cancelled); `amount`
         ALREADY_APPROVED; `member` PARTY_TO_THE_TRIP.
       parameters:
         - name: trip_id
@@ -59782,7 +59782,8 @@ components:
             used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
             amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
             BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more and this settlement does not
-            either; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition typed by hand is the item of business trips
+            either; it stops nothing; not in the list), BUSINESS_TRIPS_NO_AMOUNT (an approved trip has no amount, so nobody pays it until HR
+            types it on the trip; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition typed by hand is the item of business trips
             while a run that is not locked, or was locked after it was added, carries a trip of his, or those additions are more than his
             unpaid trips; or that item was typed into the run of one of `salary_months` that counts, while a trip is unpaid: see that he is
             not paid twice. A run that was
@@ -60102,7 +60103,7 @@ components:
         - PAID_TOO_LONG
     SettlementSalaryProblem:
       type: string
-      description: "NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month was sent or locked without him. OVER_LIMIT: the deductions entered for him are above what may be taken of a month, or need his consent; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month or a given-back penalty waits for him in the month, which only a run can pay. NOT_CALCULATED: the payroll calculation refuses the month; a run of it would be refused as well."
+      description: "NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month was sent or locked without him. OVER_LIMIT: the deductions entered for him are above what may be taken of a month, or need his consent; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month or a given-back penalty waits for him in the month, which only a run can pay; or its run was locked before, is open again and carries a business trip or flight tickets of his: leave the month out, and that run pays both. NOT_CALCULATED: the payroll calculation refuses the month; a run of it would be refused as well."
       enum:
         - NO_CONTRACT
         - FORMULA_STOPPED

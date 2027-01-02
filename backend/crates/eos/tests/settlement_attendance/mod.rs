@@ -6,7 +6,7 @@ use approvals::stand_in::{DecideForInput, decide_for};
 use attendance::compute::DayStatus;
 use attendance::sheet::SheetDayValue;
 use eos::open_attendance::{
-    DIFFERENCES_OPEN, TICKET_BY_HAND, TICKETS_UNPAID, TRIP_BY_HAND, TRIPS_UNPAID,
+    DIFFERENCES_OPEN, TICKET_BY_HAND, TICKETS_UNPAID, TRIP_BY_HAND, TRIPS_NO_AMOUNT, TRIPS_UNPAID,
 };
 use eos::settlement_amounts::{self as amounts, SettlementEntryInput, SettlementEntryUpdate};
 use eos::settlement_differences::{self as differences, CHOICE_OUTDATED, DIFFERENCES_CHANGED};
@@ -1582,4 +1582,62 @@ async fn a_settlement_takes_only_what_nobody_else_may_pay() {
     let error = takes(&w, draft.id, &[(TICKET, later)]).await.unwrap_err();
     let field = format!("requests.{later}");
     refused(&error, ErrorCode::Conflict, &field, "AFTER_LAST_DAY");
+}
+
+/// A trip that HR marked as paid outside payroll is not for a settlement: it is neither named nor taken (q1181-5). One that was approved
+/// without an amount is not named either, but the settlement says that there is one (q1156-4).
+#[tokio::test]
+async fn a_trip_paid_outside_payroll_is_not_for_the_settlement() {
+    let w = world().await;
+    let [who] = leavers(&w, ["S977"]).await;
+    for amount in [5_000, 30_000] {
+        trip(&w, &who, Some(amount), None).await;
+    }
+    let trips = ids_of(&w, "payroll_trips", &who).await;
+    let draft = draft_of(&w, &who).await;
+    let all = (Some((2, 35_000)), true, false);
+    assert_eq!(trips_of(&w, draft.id).await, all);
+
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE payroll_trips SET paid_outside_run = true, amount_note = 'synthetic', amount_set_at = now(), \
+           amount_set_by_membership_id = $2 WHERE tenant_id = $1 AND id = $3",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.hr.membership_id)
+    .bind(trips[1])
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let left = (Some((1, 5_000)), true, false);
+    assert_eq!(trips_of(&w, draft.id).await, left);
+    let error = takes(&w, draft.id, &[(TRIP, trips[0]), (TRIP, trips[1])])
+        .await
+        .unwrap_err();
+    let field = format!("requests.{}", trips[1]);
+    refused(&error, ErrorCode::Conflict, &field, "PAID_OUTSIDE");
+    takes(&w, draft.id, &[(TRIP, trips[0])]).await.unwrap();
+    assert!(!warned(&read(&w, draft.id).await, TRIPS_NO_AMOUNT));
+
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, transport, food, \
+           requested_by_membership_id, status, decided_at, amount_problem) \
+         SELECT tenant_id, employee_id, city_id, DATE '2026-11-09', DATE '2026-11-09', 'synthetic', true, true, true, \
+           requested_by_membership_id, 'APPROVED', now(), 'NO_TRIP_POLICY' FROM payroll_trips WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(trips[0])
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let now = read(&w, draft.id).await;
+    assert!(now.unpaid_trips.is_none() && warned(&now, TRIPS_NO_AMOUNT));
 }

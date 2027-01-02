@@ -477,7 +477,7 @@ pub struct Settlement {
     /// to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
     /// used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
     /// amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
-    /// BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more and this settlement does not either; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition typed by hand is the item of business trips while a run
+    /// BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more and this settlement does not either; it stops nothing; not in the list), BUSINESS_TRIPS_NO_AMOUNT (an approved trip has no amount, so nobody pays it until HR types it on the trip; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition typed by hand is the item of business trips while a run
     /// that is not locked, or was locked after it was added, carries a trip of his, or those additions are more than his unpaid trips; or
     /// that item was typed into the run of one of `salary_months` that counts, while a trip is unpaid: see that he is not paid twice. A run that was never locked can be
     /// neither sent nor locked with it, 409 `run` INPUTS_CHANGED with SETTLED_BY_HAND, and lets it go when it is calculated again; one that

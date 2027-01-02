@@ -1170,6 +1170,11 @@ async fn a_trip_named_by_a_settlement_is_paid_there_only() {
     w.calculate(run).await;
     assert_eq!(carrier(&w, trip).await, None);
     assert_eq!(carrier(&w, other).await, Some(run));
+    // Its amount stays, and nobody says that he got it elsewhere (q1181-5).
+    for (amount, outside) in [(Some(8_000), false), (None, true)] {
+        let answer = sets(&w, &w.owner, trip, amount, outside).await;
+        refused(answer, conflict, "status", "IN_SETTLEMENT");
+    }
     assert!(read(&w, trip).await.in_settlement);
     refused(
         withdraw(&w, &w.hr, trip).await,

@@ -41,6 +41,9 @@ pub const PAID_WITHOUT_SHEET: &str = "PAID_WITHOUT_SHEET";
 /// Warning: approved business trips of his that neither a payroll run nor this settlement pays.
 pub const TRIPS_UNPAID: &str = "BUSINESS_TRIPS_UNPAID";
 
+/// Warning: approved business trips of his that have no amount: nobody pays them until somebody types it (q1156-4).
+pub const TRIPS_NO_AMOUNT: &str = "BUSINESS_TRIPS_NO_AMOUNT";
+
 /// Warning: an addition typed by hand is the item of business trips, and a payroll run carries a trip of his too, or it is more than his unpaid trips; or that
 /// item was typed into the run of a month this settlement pays, and a trip is unpaid.
 pub const TRIP_BY_HAND: &str = "BUSINESS_TRIP_BY_HAND";
@@ -135,10 +138,10 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
         not_taken: &not_taken,
     });
     s.attendance_differences = open_differences::sum_beside(tx, s.employee_id, answered).await?;
-    let (trip_by_hand, ticket_by_hand) = if cancelled {
+    let ((trip_by_hand, no_amount), ticket_by_hand) = if cancelled {
         s.unpaid_trips = None;
         s.unpaid_tickets = None;
-        (false, false)
+        ((false, false), false)
     } else {
         (say_trips(tx, s).await?, say_tickets(tx, s).await?)
     };
@@ -159,6 +162,7 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
         DIFFERENCES_OPEN,
         PAID_WITHOUT_SHEET,
         TRIPS_UNPAID,
+        TRIPS_NO_AMOUNT,
         TRIP_BY_HAND,
         TICKETS_UNPAID,
         TICKET_BY_HAND,
@@ -175,6 +179,9 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
         .is_some_and(|trips| trips.by_hand != trips.amount)
     {
         s.warnings.push(TRIPS_UNPAID.to_owned());
+    }
+    if no_amount {
+        s.warnings.push(TRIPS_NO_AMOUNT.to_owned());
     }
     if trip_by_hand {
         s.warnings.push(TRIP_BY_HAND.to_owned());
@@ -199,6 +206,8 @@ struct Found {
     by_hand: Money,
     /// What the item of this settlement pays may be paid by a run too.
     beside: bool,
+    /// Some are approved without an amount.
+    no_amount: bool,
 }
 
 impl Found {
@@ -263,11 +272,12 @@ async fn unpaid(tx: &mut TenantTx, s: &Settlement, code: &str) -> Result<Found, 
         sum: Money::from_halalas(sum),
         by_hand: Money::from_halalas(by_hand),
         beside: (since.is_some() && (found.carried || by_hand > sum)) || (in_a_month && count > 0),
+        no_amount: found.no_amount > 0,
     })
 }
 
-/// Fills `unpaid_trips`. Returns whether what the trip item of this settlement pays may be paid by a run too.
-async fn say_trips(tx: &mut TenantTx, s: &mut Settlement) -> Result<bool, AppError> {
+/// Fills `unpaid_trips`. Returns whether what the trip item of this settlement pays may be paid by a run too, and whether a trip has no amount.
+async fn say_trips(tx: &mut TenantTx, s: &mut Settlement) -> Result<(bool, bool), AppError> {
     let found = unpaid(tx, s, trip_pay::BUSINESS_TRIP).await?;
     s.unpaid_trips = (!found.free.is_empty()).then(|| SettlementUnpaidTrips {
         count: found.count(),
@@ -284,7 +294,7 @@ async fn say_trips(tx: &mut TenantTx, s: &mut Settlement) -> Result<bool, AppErr
             })
             .collect(),
     });
-    Ok(found.beside)
+    Ok((found.beside, found.no_amount))
 }
 
 /// The same for `unpaid_tickets`.
