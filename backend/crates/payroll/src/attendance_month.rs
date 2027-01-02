@@ -238,6 +238,11 @@ impl RaisedRates {
 }
 
 impl AttendanceRates {
+    /// The days without pay of this month have a limit or a lower pay together, so what one of them costs depends on the others.
+    pub(crate) fn days_count_together(&self) -> bool {
+        self.fixed_pay.is_some() || !self.stretches.is_empty()
+    }
+
     /// The same month at the pay of `raise`.
     pub(crate) fn at(self, raise: &RaisedRates) -> Self {
         AttendanceRates {
