@@ -6,6 +6,8 @@
 //!
 //! Idempotent: a run that is no longer REVIEWED with that request is left alone (the row is locked
 //! while the job decides). Events of other modules are ignored.
+//!
+//! A business trip (T-0270) is decided by the same job: [`crate::trips`]. RETURNED leaves it waiting.
 
 use jobs::{BoxFuture, JobContext, JobFailure, JobHandler, JobKind};
 use kernel::AppError;
@@ -15,6 +17,7 @@ use uuid::Uuid;
 use crate::MODULE;
 use crate::calculation_settings::{one_change_at_a_time, reach_returned_run};
 use crate::runs::RunStatus;
+use crate::trips::{self, TripStatus};
 
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("payroll.run.decided");
@@ -36,6 +39,7 @@ struct Event {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Applied {
     Moved(RunStatus),
+    TripDecided(TripStatus),
     /// Not a payroll event, unknown run, or already decided.
     Ignored,
 }
@@ -79,7 +83,8 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     .await
     .map_err(failed)?;
     let Some((status, needs_recalculation)) = current else {
-        return Ok(Applied::Ignored);
+        let trip = (run_id, payload.event.request_id);
+        return trip_decided(tx, trip, &payload.event_type).await;
     };
     if status != RunStatus::Reviewed.db_value() {
         return Ok(Applied::Ignored);
@@ -108,6 +113,32 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     tx.commit().await?;
     tracing::info!(run_id = %run_id, status = next.db_value(), "payroll run decided");
     Ok(Applied::Moved(next))
+}
+
+/// The decision is about a business trip, or nothing known here.
+async fn trip_decided(
+    mut tx: db::TenantTx,
+    ids: (Uuid, Uuid),
+    event_type: &str,
+) -> Result<Applied, JobFailure> {
+    let status = match event_type {
+        "request.approved" => TripStatus::Approved,
+        "request.rejected" => TripStatus::Rejected,
+        "request.cancelled" => TripStatus::Cancelled,
+        _ => return Ok(Applied::Ignored),
+    };
+    let decided = trips::decide(&leave::calendar::LeaveCalendar, &mut tx, ids, status)
+        .await
+        .map_err(|error| {
+            tracing::error!(code = ?error.code, "a business trip was not decided");
+            JobFailure::retry("a business trip was not decided")
+        })?;
+    if !decided {
+        return Ok(Applied::Ignored);
+    }
+    tx.commit().await?;
+    tracing::info!(trip_id = %ids.0, status = status.db_value(), "business trip decided");
+    Ok(Applied::TripDecided(status))
 }
 
 fn failed(error: sqlx::Error) -> JobFailure {

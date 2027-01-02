@@ -2326,3 +2326,12 @@
 - 2027-01-02 T-0286 B, T-0287, months slice of T-0280. Lessons: (1) a setting that reaches only open runs must also reach a sent run when it comes back (`calculation_settings::reach_returned_run`). (2) The lock for a change of settings comes
   before the row of the run. (3) The Rust build lock has a written order: `~/dev/take-build-lock.sh <id>`; a script that waits for quiet minutes is passed by everybody. (4) A trigger condition that compares two
   rows (`(a, b) IS DISTINCT FROM (c, d)`) fails the restore drill: write it as comparisons with OR. (5) A month stays locked once a later one was ever sent, also when that one came back. NEXT: the CI run of `task/T-0287-joined-batch-server`.
+- 2027-01-02 T-0270 S1 business trips, server (branch `task/T-0270-s1-trip-request-server`, migration 0173). Lessons: (1) a decide guard is also asked when a request is opened, so it must only read: what is frozen at an
+  approval is written in the decision job. (2) Anything that changes attendance days marks the calculated runs (`time_locks::mark_recalculation`), also when it pays nothing. (3) Before taking the build lock ask who is next: the lock
+  has no name on it. (4) A probe that selects its row from another tenant table inserts nothing without a tenant: offer a row with LEFT JOIN and ask for the code (42501), not for any error. (5) Kinds of one approvals module share the
+  decision job; the task record is read by kind. (6) A trial run needs a month of its own and must be deleted before the first lock. (7) Who asks as the only HR admin has his request with the owner: make the second one first.
+  NEXT: CI of #1128, the rule per allowance (`trip_amount::part`, one line each), 2b tickets (design accepted, no code yet), T-0177.
+- 2027-01-02 T-0290 attendance differences in the settlement (#1142, migration 0174) and the second server batch. Lessons: (1) a price of several changed days has a cut-off: never price a decided and an undecided difference together,
+  price the decided ones first. (2) A rule for one day ("not taken back") must be asked again for its share of the month: two days can cost something only together. (3) An answer that is stored about a day must be checked against the day
+  of today when it is written. (4) Join first, then one `cargo clippy --keep-going`: it lists every error of all branches in one round. (5) Without `--locked --workspace` from `backend` nothing is said about `tests/isolation`: it is a workspace of its own.
+  NEXT: the CI run of `task/T-0290-second-server-batch`, then q1142-8 and q1128-3.

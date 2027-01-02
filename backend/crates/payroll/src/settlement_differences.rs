@@ -5,7 +5,9 @@
 //!   next run takes them.
 //! - **How much**: the arithmetic of a run ([`attendance_difference::priced`]). The days of one month are priced one after another, so they
 //!   add up to the one line of a run: first those HR had added to a salary, then those nobody decided, for these are measured against all that
-//!   was settled (a run never has both). What its month paid as overtime by hand is said beside it and is in no sum.
+//!   was settled (a run never has both). Settled is what was taken: a day that HR had added to a salary and that this settlement leaves out or
+//!   does not take back counts as nothing, here and for whatever becomes known later (q1142-8). What its month paid as overtime by hand is said
+//!   beside it and is in no sum.
 //! - **Both directions.** Against him without a consent and without the limit of half a wage, as the loans and the custody of the same
 //!   settlement. Not when the company does not take back differences: HR cannot override that.
 //! - **Once**: `payroll_settlement_differences` keeps what HR chose, and from the sending on the claim. Claimed means: no run takes it, nobody
@@ -25,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use tenancy::settings::SheetDifferenceRecovery;
 use uuid::Uuid;
 
+use crate::attendance_difference::Asked;
 use crate::corrections::{self, PayslipCorrectionWaitsFor};
 use crate::open_differences::month_text;
 use crate::{attendance_difference, conflict, invalid, query_failed, time_locks};
@@ -120,7 +123,8 @@ pub struct SettlementDifferenceLine {
     pub cause: SheetDifferenceCause,
     pub state: SettlementDifferenceState,
     /// What it is worth, as a payroll run would pay it; below zero = taken from him. The days of one month are priced one after another, so
-    /// they add up to the one line of a run. Null while it cannot be priced or its overtime is not answered.
+    /// they add up to the one line of a run; one that is not taken says what it would add, and a later change of its day is measured as if it
+    /// had not been. Null while it cannot be priced or its overtime is not answered.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
     /// The part for overtime when its month paid overtime by hand: in neither `amount` nor the net, for HR to settle by hand. Null when there
@@ -281,6 +285,19 @@ pub(crate) async fn claimed_of(
     Ok(claimed.into_iter().collect())
 }
 
+/// The differences of `employee` that a sent or confirmed settlement left out: nobody paid or took them.
+pub(crate) async fn left_out_of(tx: &mut TenantTx, employee: Uuid) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT difference_id FROM payroll_settlement_differences \
+         WHERE tenant_id = $1 AND employee_id = $2 AND claimed_at IS NOT NULL AND choice = 'LEAVE_OUT'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which differences a settlement left out"))
+}
+
 /// Fills `choice` of the lines of each of `settlements` (id, lines).
 pub async fn fill_choices(
     tx: &mut TenantTx,
@@ -385,7 +402,7 @@ impl Day {
         })
     }
 
-    /// With its price alone (amount, by hand), or None: it cannot be priced.
+    /// With what it adds to those before it (amount, by hand), or None: it cannot be priced.
     fn state(&self, worth: Option<(i64, i64)>, take_back: bool) -> SettlementDifferenceState {
         if !take_back && worth.is_some_and(against) {
             SettlementDifferenceState::NotTakenBack
@@ -499,68 +516,59 @@ async fn price(
         .difference_recovery;
     let take_back = recovery != SheetDifferenceRecovery::Off;
     let mut lines = Vec::with_capacity(days.len());
-    for day in days {
+    let mut months: BTreeMap<(NaiveDate, Uuid, bool), Vec<usize>> = BTreeMap::new();
+    for (place, day) in days.iter().enumerate() {
         let open = &day.open;
-        let (state, worth) = match day.state_without_price() {
-            Some(state) => (state, None),
-            None => {
-                let month = (open.month, open.version);
-                let worth = pricing.of(tx, month, &[open.id]).await?;
-                (day.state(worth, take_back), worth)
-            }
-        };
-        let mut line = SettlementDifferenceLine {
+        let state = day.state_without_price();
+        if state.is_none() {
+            let undecided = open.added_at.is_none();
+            let month = (open.month, open.version, undecided);
+            months.entry(month).or_default().push(place);
+        }
+        lines.push(SettlementDifferenceLine {
             difference_id: open.id,
             month: month_text(open.month),
             work_date: CivilDate::from_naive(open.date),
             cause: open.cause,
-            state,
+            state: state.unwrap_or(SettlementDifferenceState::NotPriced),
             amount: None,
             by_hand: None,
             overtime_waiting_minutes: day.waiting(),
             overtime_offered_minutes: day.offered(),
             facts_key: open.after.key_without_leave(),
             choice: None,
-        };
-        line.set(worth);
-        lines.push(line);
+        });
     }
-    // Those that are taken, by month and in the order a run reads them: what each adds to the ones before it. Never an added one together with
-    // one nobody decided: what was settled between the two would be in neither price (q1142-1).
-    let mut months: BTreeMap<(NaiveDate, Uuid, bool), Vec<usize>> = BTreeMap::new();
-    for (place, day) in days.iter().enumerate() {
-        if lines[place].state == SettlementDifferenceState::Taken {
-            let undecided = day.open.added_at.is_none();
-            let month = (day.open.month, day.open.version, undecided);
-            months.entry(month).or_default().push(place);
-        }
-    }
+    // Added to a salary and not taken here, at least not yet: nothing is measured against them (q1142-8).
+    let added = days.iter().filter(|day| day.open.added_at.is_some());
+    let mut aside: BTreeSet<Uuid> = added.map(|day| day.open.id).collect();
+    // By month and in the order a run reads them: what each adds to those before it that are taken. Never an added one together with one
+    // nobody decided: what was settled between the two would be in neither price (q1142-1). The added ones first, for the others are
+    // measured against those of them that are taken.
     for ((month, version, _), mut places) in months {
         let month = (month, version);
         places.sort_by_key(|place| {
             let open = &days[*place].open;
             (open.added_at, open.created_at, open.id)
         });
-        let mut ids = Vec::with_capacity(places.len());
+        let mut taken = Vec::with_capacity(places.len());
         let mut before = (0, 0);
         for place in places {
-            ids.push(days[place].open.id);
-            let Some(now) = pricing.of(tx, month, &ids).await? else {
-                // Alone it has a price and beside the others none: a formula does not work for all of them together.
-                ids.pop();
-                lines[place].state = SettlementDifferenceState::NotPriced;
-                lines[place].set(None);
-                continue;
-            };
-            let adds = (now.0 - before.0, now.1 - before.1);
-            lines[place].set(Some(adds));
-            if !take_back && against(adds) {
-                // Beside the others it goes over what the month allows; alone it does not (q1142-3).
-                ids.pop();
-                lines[place].state = SettlementDifferenceState::NotTakenBack;
-                continue;
+            let day = &days[place];
+            taken.push(day.open.id);
+            let now = pricing.of(tx, month, &taken, &aside).await?;
+            let adds = now.map(|now| (now.0 - before.0, now.1 - before.1));
+            lines[place].state = day.state(adds, take_back);
+            lines[place].set(adds);
+            match now {
+                Some(now) if lines[place].state == SettlementDifferenceState::Taken => {
+                    aside.remove(&day.open.id);
+                    before = now;
+                }
+                _ => {
+                    taken.pop();
+                }
             }
-            before = now;
         }
     }
     Ok(lines)
@@ -574,14 +582,20 @@ struct Pricing {
 }
 
 impl Pricing {
-    /// (amount, by hand) of `differences` of one month and version together.
+    /// (amount, by hand) of `differences` of one month and version together. `aside` as in [`Asked`].
     async fn of(
         &self,
         tx: &mut TenantTx,
         (month, version): (NaiveDate, Uuid),
         differences: &[Uuid],
+        aside: &BTreeSet<Uuid>,
     ) -> Result<Option<(i64, i64)>, AppError> {
-        let asked = (differences, &self.accepted);
+        let aside: Vec<Uuid> = aside.iter().copied().collect();
+        let asked = Asked {
+            differences,
+            accepted: &self.accepted,
+            aside: &aside,
+        };
         let (employee, unpaid) = (self.employee, &self.unpaid_types);
         let priced =
             attendance_difference::priced(tx, employee, month, version, asked, unpaid).await?;

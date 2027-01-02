@@ -74,6 +74,7 @@ pub mod self_punch;
 pub mod sheet;
 pub mod shifts;
 pub mod short_absence;
+pub mod trips;
 pub(crate) mod zones;
 
 use std::collections::BTreeSet;

@@ -290,6 +290,25 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
             on_returned: true,
         },
     },
+    // A business trip (T-0270): approved, it is paid by his trip policy. No amount is in the request, so none is named in its pay facts: the
+    // trip says it to who may see it. It is about no task record: a trip is no payroll run.
+    RequestKindDescriptor {
+        code: "business_trip",
+        module: "payroll",
+        money: true,
+        needs_person: false,
+        person_rejects: false,
+        reader_right: None,
+        pay_facts: pay("payroll.run.read", true, &[]),
+        share_fact: None,
+        condition_facts: &["city", "first_day", "last_day", "days", "allowances"],
+        record_type: None,
+        task_event: None,
+        decision: DecisionJob {
+            job: "payroll.run.decided",
+            on_returned: true,
+        },
+    },
     // Employee loan / advance.
     RequestKindDescriptor {
         code: "loan",
@@ -618,8 +637,11 @@ mod tests {
             // (the readers match by module).
             for other in of_module(kind.module) {
                 assert_eq!(other.money, kind.money, "{code} / {}", other.code);
-                assert_eq!(
-                    other.record_type, kind.record_type,
+                // Two records of one module differ only where one kind has none: the tasks crate reads it by the kind.
+                assert!(
+                    other.record_type == kind.record_type
+                        || other.record_type.is_none()
+                        || kind.record_type.is_none(),
                     "{code} / {}",
                     other.code
                 );

@@ -317,6 +317,8 @@ pub async fn skip(
     let installments = loans::payroll::release_run(&mut tx, run.id).await?;
     // A loan that run was to pay out waits for the next one (T-0279 S5).
     let payouts = loans::run_payout::release(&mut tx, run.id).await?;
+    // So does a business trip (T-0270).
+    let trips = crate::trip_pay::release(&mut tx, run.id).await?;
     let penalties = discipline::payroll::release_run(&mut tx, run.id).await?;
     let charges = custody::payroll::release_run(&mut tx, run.id).await?;
     let payslips = sqlx::query("DELETE FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2")
@@ -358,6 +360,7 @@ pub async fn skip(
             after: Some(json!({
                 "status": RunStatus::Skipped, "reason": reason, "payslips_removed": payslips, "notes_removed": notes,
                 "loan_installments_released": installments.len(), "loan_payouts_released": payouts.len(),
+                "business_trips_released": trips.len(),
                 "disciplinary_penalties_released": penalties.penalties.len(),
                 "refunds_released": penalties.refunds.len(), "custody_charges_released": charges.len(),
                 "loans_moved": moved.loans, "loan_installments_moved": moved.installments,

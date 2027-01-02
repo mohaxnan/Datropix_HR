@@ -105,7 +105,7 @@ pub async fn create_pay_item(
     params(PayItemPath),
     request_body = PayItemPatch,
     responses(
-        (status = 200, description = "The item after the change. 409 `stopped` SWITCH_LOCKED while nothing fills the item (`switch_lock`); for housing IN_CONTRACTS while somebody has it in his contract, with the detail `employee_count` (the number as code).", body = PayItem),
+        (status = 200, description = "The item after the change. 409 `stopped` SWITCH_LOCKED while nothing fills the item (`switch_lock`); for housing IN_CONTRACTS while somebody has it in his contract, with the detail `employee_count` (the number as code); for business trips IN_OPEN_TRIPS while trips wait for a decision or a run, with `trip_count`.", body = PayItem),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -130,7 +130,7 @@ pub async fn update_pay_item(
     operation_id = "deletePayItem",
     params(PayItemPath, DeletePayItemQuery),
     responses(
-        (status = 204, description = "Deleted; a ready item is off the list and in `removed_items`. 409 `code` ITEM_USED when it was ever used, with the details `employee_count` and `run_count` (the number as code; not sent when it is 0) and `instead` SWITCH_OFF while it can be switched off; READY_ITEM, CONTRACT_ITEM, SWITCH_LOCKED, NAME_JOINED, IN_FORMULA; `expected_version` STALE_VERSION."),
+        (status = 204, description = "Deleted; a ready item is off the list and in `removed_items`. 409 `code` ITEM_USED when it was ever used, with the details `employee_count` and `run_count` (the number as code; not sent when it is 0) and `instead` SWITCH_OFF while it can be switched off; READY_ITEM, CONTRACT_ITEM, SWITCH_LOCKED, NAME_JOINED, IN_OPEN_TRIPS, IN_FORMULA; `expected_version` STALE_VERSION."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
