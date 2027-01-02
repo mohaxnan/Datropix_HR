@@ -452,9 +452,19 @@ describe('deleting', () => {
     const question = await dialog();
     expect(question.getByRole('alert')).toHaveTextContent(/هذا البند مستخدم، فلا يُحذف\. .*مرات الاستخدام: 1/);
     expect(question.queryByRole('button', { name: 'حذف' })).toBeNull();
+    // What turning it off leaves as it is, before it is pressed (q1102-4).
+    expect(question.getByText('البنود المسجلة به من قبل (عددها 1) تبقى بمبالغها.')).toBeInTheDocument();
     await user.click(question.getByRole('button', { name: 'إيقافه بدلًا من حذفه' }));
     expect(await screen.findByText('أُوقف «عجز الصندوق».')).toBeInTheDocument();
     expect(api.writes().at(-1)?.body).toEqual({ stopped: true, expected_version: 1 });
+  });
+
+  it('an allowance somebody has: turning it off in place of it says that he keeps it (q1102-4)', async () => {
+    const { user } = await open('allowances', setup());
+    await user.click(row('PHONE').getByRole('button', { name: /^حذف/ }));
+    const question = await dialog();
+    expect(question.getByText(/^من عنده البدل الآن أو من تاريخ قادم \(عددهم [1-9]\d*\) يبقى له ويُصرف له/)).toBeInTheDocument();
+    expect(question.getByRole('button', { name: 'إيقافه بدلًا من حذفه' })).toBeInTheDocument();
   });
 
   it('used meanwhile: the server says by how many people and runs', async () => {
@@ -473,6 +483,8 @@ describe('deleting', () => {
     const api = setup();
     const { user } = await open('deductions', api);
     await user.click(row('TRAFFIC_FINE').getByRole('button', { name: /^حذف/ }));
+    // The server alone knows whether it was used (q1102-3).
+    expect((await dialog()).getByText(/^إن لم يستخدمه أحد من قبل، يختفي من القائمة.*وإن كان مستخدمًا فلن يُحذف\.$/)).toBeInTheDocument();
     await user.click((await dialog()).getByRole('button', { name: 'حذف' }));
     await screen.findByText(/^حُذف «مخالفة مرورية» من القائمة\. لإعادته افتح نموذج الإضافة/);
     expect(document.querySelector('[data-item="TRAFFIC_FINE"]')).toBeNull();

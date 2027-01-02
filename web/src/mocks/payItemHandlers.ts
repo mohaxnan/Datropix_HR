@@ -4,7 +4,7 @@ import { ENTRY_TYPES } from '@/modules/payroll/payrollModel';
 import type { PayItem, PayItemInput, PayItemKind, PayItemPatch, RemovedPayItem, RunColumn } from '@/modules/payroll/payrollTypes';
 import { type AttendanceItemsMock, attendanceItemHandlers } from './attendanceItemsMock';
 import type { MockEntryName } from './companyNameHandlers';
-import { type ItemSettingsMock, bumpSetting, calculationOf, formulaHandlers, usersOf } from './formulaMock';
+import { type ItemSettingsMock, bumpSetting, calculationOf, formulaHandlers, lockOf, usersOf } from './formulaMock';
 import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
 import { groupIdOfRun, payGroupsOf } from './payGroupsMock';
 import type { PayrollDb } from './payrollHandlers';
@@ -122,8 +122,6 @@ export function allowanceNamed(db: PayrollDb, name: string): MockAllowance | und
 
 const blank = { calculation: 'FIXED_AMOUNT', use_count: 0, employee_count: null, last_month: null, open_runs: [], joined_into: null, legal_basis: null, legal_basis_note: null } as const;
 
-/** Ready items that no page fills yet: their switch is locked while it is on (`pay_items::NOT_FILLED`). */
-const NOT_FILLED = ['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP'];
 /** Ready items that stay on the list. */
 const KEPT_READY = ['TRANSPORT', 'COMMISSION_ALLOWANCE'];
 const takenOff = (db: PayrollDb, kind: PayItemKind, code: string) => db.payItems.removed.has(`${kind} ${code}`);
@@ -233,7 +231,7 @@ export function itemsNobodyHas(db: PayrollDb, columns: ReadonlyArray<Pick<RunCol
   );
 }
 
-const listOf = (db: PayrollDb, kind: PayItemKind): PayItem[] => (kind === 'ALLOWANCE' ? allowances(db) : variable(db, kind)).map((item) => ({ ...item, switch_lock: NOT_FILLED.includes(item.code) && !item.stopped_at ? 'NOT_FILLED' : null }));
+const listOf = (db: PayrollDb, kind: PayItemKind): PayItem[] => (kind === 'ALLOWANCE' ? allowances(db) : variable(db, kind)).map((item) => ({ ...item, switch_lock: lockOf(item.code, !item.stopped_at) }));
 const itemsOf = (db: PayrollDb, kind: PayItemKind) => listOf(db, kind).filter(({ code }) => !takenOff(db, kind, code));
 const removedOf = (db: PayrollDb, kind: PayItemKind): RemovedPayItem[] =>
   listOf(db, kind)

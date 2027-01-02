@@ -114,6 +114,20 @@ describe('the payment card of an addition', () => {
     expect((await api.client.GET('/v1/payroll/pay-items/{kind}/{code}/setting', path)).data).toMatchObject({ enabled: false, enabled_inherited: false, payment_way: 'BOTH' });
   });
 
+  it.each(['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP'])('the switch of %s is locked: a pay group can still choose how it is paid (q1102-1)', async (code) => {
+    const api = setup();
+    const group = (await api.client.POST('/v1/payroll/pay-groups', { body: { legal_entity_id: api.db.runs[0]!.legal_entity_id, name_ar: 'مجموعة الفروع' } })).data!.id;
+    const { user } = open(api, code);
+    const pay = await card();
+    await user.selectOptions(await pay.findByRole('combobox', { name: 'يسري على' }), group);
+    await user.selectOptions(await pay.findByRole('combobox', { name: 'طريقة الدفع لهذه المجموعة' }), 'OWN');
+    await user.click(pay.getByRole('button', { name: new RegExp(IN) }));
+    await save(user);
+    await screen.findByText(/^حُفظ «/);
+    // It follows the company's switch, and says so: left out the server refuses it.
+    expect(api.puts.at(-1)).toMatchObject({ group, body: { enabled: null, default_payment_way: 'IN_RUN' } });
+  });
+
   it('a new addition: its name is saved first, then how it is paid; a failure of the second is said as it is', async () => {
     let down = true;
     const api = setup([http.put(SETTING, () => (down ? refusal(503, 'SERVICE_UNAVAILABLE') : undefined))]);

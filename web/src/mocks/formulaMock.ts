@@ -9,6 +9,9 @@ import type { PayrollDb } from './payrollHandlers';
  * simplified: the four signs and brackets only, in floating point. Synthetic data only.
  */
 
+/** Ready items that no page fills yet: their switch is locked while it is on (`pay_items::SwitchLock`). */
+export const lockOf = (code: string, on: boolean) => (on && ['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP'].includes(code) ? ('NOT_FILLED' as const) : null);
+
 interface MockSetting {
   version: number;
   calculation: PayItemSetting['calculation'] | null;
@@ -336,19 +339,22 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
     const { calculation, formula } = effective(db, item.code, group);
     const contract = item.source === 'CONTRACT';
     const ways = item.kind === 'ADDITION' ? waysOfItem(db, item.code, group) : START_WAYS;
+    const enabled = own?.enabled ?? !item.stopped_at;
+    const switch_lock = lockOf(item.code, enabled);
     return {
       kind: item.kind,
       code: item.code,
       pay_group_id: group || null,
       version: own?.version ?? 0,
-      enabled: own?.enabled ?? !item.stopped_at,
+      enabled,
       enabled_inherited: group !== '' && own?.enabled == null,
       ...(waysInput(ways) as Required<ReturnType<typeof waysInput>> & { payment_way: PayItemSetting['payment_way']; default_payment_way: 'IN_RUN' | 'OUTSIDE_RUN' }),
       payment_way_inherited: !own?.ways,
       calculation,
       calculation_inherited: !own?.calculation,
       formula: calculation === 'FORMULA' && formula ? { parts: formula, sentence: sentence(db, item.code, formula, nameOf) } : null,
-      may_switch: group ? item.kind !== 'ALLOWANCE' : !contract,
+      may_switch: (group ? item.kind !== 'ALLOWANCE' : !contract) && !switch_lock,
+      switch_lock,
       offered_payment_ways: item.kind === 'ADDITION' ? ['IN_RUN', 'OUTSIDE_RUN', 'BOTH'] : ['IN_RUN'],
       offered_calculations: takesFormula(item) ? ['FIXED_AMOUNT', 'FORMULA'] : builtIn(item.code) ? ['FORMULA'] : ['FIXED_AMOUNT'],
     };
@@ -365,13 +371,15 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       if (!item) return refused(404);
       const group = groupOf(request);
       const input = (await request.json()) as PayItemSettingInput;
-      if (item.source === 'CONTRACT' && (!takesFormula(item) || input.enabled === false)) return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
+      if (item.source === 'CONTRACT' && !takesFormula(item)) return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
+      if (item.joined_into) return refused(409, { field: 'code', code: 'NAME_JOINED' });
       // Where the switch can be turned it is always stated; null of a pay group: as the company.
       if (group && item.kind === 'ALLOWANCE' ? input.enabled != null : group ? input.enabled === undefined : input.enabled == null)
         return refused(400, { field: 'enabled', code: group && item.kind === 'ALLOWANCE' ? 'NOT_OFFERED' : 'REQUIRED' });
       if (input.payment_way && input.payment_way !== 'IN_RUN' && item.kind !== 'ADDITION') return refused(400, { field: 'payment_way', code: 'NOT_OFFERED' });
       if (input.default_payment_way && !(input.payment_way && waysOf(input.payment_way).includes(input.default_payment_way))) return refused(400, { field: 'default_payment_way', code: 'NOT_ALLOWED' });
       const ways = input.payment_way ? { ways: waysOf(input.payment_way), default: input.default_payment_way ?? waysOf(input.payment_way)[0]! } : null;
+      if (input.calculation && !view(item, group).offered_calculations.includes(input.calculation)) return refused(400, { field: 'calculation', code: 'NOT_OFFERED' });
       if (input.calculation === 'FORMULA' ? !input.formula : input.formula) return refused(400, { field: 'formula', code: input.formula ? 'NOT_ALLOWED' : 'REQUIRED' });
       if (input.formula) {
         const found = problems(item, input.formula, group);
@@ -379,6 +387,7 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       }
       const before = settingOf(db, item.code, group);
       if ((before?.version ?? 0) !== input.expected_version) return refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
+      if (view(item, group).switch_lock && !(input.enabled ?? !item.stopped_at)) return refused(409, { field: 'stopped', code: 'SWITCH_LOCKED' });
       // Turned off for a group: no run of it that was not sent may have an amount of the item (`item_settings::set`).
       if (group && view(item, group).enabled && !(input.enabled ?? !item.stopped_at)) {
         const held = item.open_runs.filter(({ run_id }) => db.runs.find(({ id }) => id === run_id)?.pay_group_id === group);

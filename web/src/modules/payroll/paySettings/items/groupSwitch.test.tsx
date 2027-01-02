@@ -84,6 +84,22 @@ describe('the switch of an entered item for a pay group', () => {
     expect(await api.state('DEDUCTION', 'TRAFFIC_FINE')).toMatchObject({ enabled: true, enabled_inherited: false });
   });
 
+  it('an addition no page fills yet is locked by how it stands in the group, not in the company (q1102-2)', async () => {
+    const api = setup();
+    const [on, off] = ['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP'] as const;
+    // Off for the company and on for the group alone; the other one is off in the group alone.
+    api.db.payItems.ready.set(on, { description: null, stopped_at: '2026-12-01T00:00:00Z', version: 1 });
+    await payrollApi.setPayItemSetting(api.client, 'ADDITION', on, api.shops.id, { expected_version: 0, enabled: true });
+    api.puts.length = 0;
+    open(api);
+    await shown(on);
+    expect(row(on).getByRole('switch')).toBeChecked();
+    expect(row(on).getByRole('switch')).toBeDisabled();
+    // Following the company would turn it off.
+    expect(row(on).queryByRole('button', { name: new RegExp(FOLLOW) })).toBeNull();
+    expect(row(off).getByRole('switch')).toBeDisabled();
+  });
+
   it('names the runs that stand in the way, and tries again when asked', async () => {
     let held = true;
     const api = setup([http.put(SETTING, () => (held ? refusal(409, 'CONFLICT', [{ field: 'stopped', code: 'IN_OPEN_RUN' }, { field: 'open_run:run-1', code: '2026-12' }]) : undefined))]);

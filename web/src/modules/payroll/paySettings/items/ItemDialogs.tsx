@@ -154,6 +154,8 @@ export function ItemDeleteDialog({ item: opened, items, read, onClose, onSaved, 
   /** The list knows how often an addition or a deduction was entered; the server how many people and runs that is. */
   const entries = refusal || item.kind === 'ALLOWANCE' ? 0 : item.use_count;
   const counts = [people > 0 && t('paySettings.items.delete.people', { n: people }), runs > 0 && t('paySettings.items.delete.runs', { n: runs }), entries > 0 && t('paySettings.items.delete.entries', { n: entries })].filter(Boolean);
+  /** What turning it off leaves as it is: the same words as beside the switch. */
+  const kept = item.kind !== 'ALLOWANCE' ? item.use_count > 0 && t('paySettings.items.switch.keepsName', { n: item.use_count }) : (item.employee_count ?? 0) > 0 && t('paySettings.items.switch.keepsAllowance', { n: item.employee_count });
   const instead = used && !locked && (refusal ? refusal.details.some(({ field, code }) => field === 'instead' && code === 'SWITCH_OFF') : item.stopped_at === null);
 
   async function submit() {
@@ -203,6 +205,7 @@ export function ItemDeleteDialog({ item: opened, items, read, onClose, onSaved, 
       ) : (
         <p className="text-sm">{t(item.source === 'READY' ? 'paySettings.items.delete.aboutReady' : item.kind === 'ALLOWANCE' ? 'paySettings.items.delete.aboutAllowance' : 'paySettings.items.delete.aboutName')}</p>
       )}
+      {instead && kept ? <p className="text-sm">{kept}</p> : null}
       {trouble.message}
     </FormDialog>
   );

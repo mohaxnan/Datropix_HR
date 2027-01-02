@@ -4822,7 +4822,7 @@
         "runs": "Payroll runs: {{n}}",
         "entries": "Times used: {{n}}",
         "instead": "Turn it off instead",
-        "aboutReady": "Nobody has used it. It leaves the list, and can be put back later from the form that adds an item.",
+        "aboutReady": "If nobody has used it so far, it leaves the list, and can be put back later from the form that adds an item. If it was used, it is not deleted.",
         "used": "This item is in use, so it is not deleted. Turn it off instead.",
         "usedOff": "This item is in use, so it is not deleted. It is off now."
       },

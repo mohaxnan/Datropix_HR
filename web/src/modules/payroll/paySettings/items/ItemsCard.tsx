@@ -14,7 +14,7 @@ import type { PayItem, PayItemKind } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
 import { GroupSwitchDialog } from './GroupSwitchDialog';
-import { type GroupState, type GroupSwitch } from './groupSwitch';
+import { type GroupState, type GroupSwitch, groupLockOf } from './groupSwitch';
 import { ItemDeleteDialog, ItemSwitchDialog } from './ItemDialogs';
 import { type ItemRow, ItemsTable, RowSwitch } from './itemsUi';
 import { usePayItems } from './itemChanges';
@@ -249,14 +249,16 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
     const line = use(item);
     /** The calculation may take it by itself too: said beside every description. */
     const double = itemKind === 'DEDUCTION' && !item.joined_into ? takenLine(item.also_taken_by_system) : null;
-    /** Why it cannot be turned off. */
-    const locked = item.switch_lock ? t(`paySettings.items.lock.${item.switch_lock}`) : null;
     const setting = group ? (item.pay_group_setting ?? undefined) : undefined;
+    const lock = setting ? groupLockOf(item, setting) : item.switch_lock;
+    /** Why it cannot be turned off. */
+    const locked = lock ? t(`paySettings.items.lock.${lock}`) : null;
     const own = setting !== undefined && !setting.enabled_inherited;
     /** In a pay group what stands for every group is not changed from here: names are joined and deleted for the company. */
     const groupActions = !setting || !mayChange ? null : (
       <>
-        {own ? (
+        {/* Following a company that has it off would turn it off as well. */}
+        {own && !(locked && item.stopped_at) ? (
           <Button type="button" variant="ghost" size="icon" className="max-md:size-11" title={t('paySettings.items.groupSwitch.follow')} onClick={() => turnForGroup(item, setting, null)}>
             <Undo2Icon aria-hidden="true" />
             <span className="sr-only">
@@ -265,7 +267,7 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
           </Button>
         ) : null}
         {edit}
-        <RowSwitch on={setting.enabled} why={locked && setting.enabled ? locked : undefined} busy={asked?.item.code === code} label={t('paySettings.items.use', { name })} onPress={locked && setting.enabled ? undefined : () => turnForGroup(item, setting, !setting.enabled)} />
+        <RowSwitch on={setting.enabled} why={locked ?? undefined} busy={asked?.item.code === code} label={t('paySettings.items.use', { name })} onPress={locked ? undefined : () => turnForGroup(item, setting, !setting.enabled)} />
       </>
     );
     const turn = (
