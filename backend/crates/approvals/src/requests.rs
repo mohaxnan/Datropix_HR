@@ -864,6 +864,23 @@ pub async fn follow_up_facts(
     }))
 }
 
+/// The requests about one of `refs` (a person's employee and membership ids) of the kinds he must not know of
+/// (`subject_told`), in the caller's transaction: for a module that leaves them out of what it shows him.
+pub async fn untold_about(tx: &mut TenantTx, refs: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT r.id FROM approval_requests r JOIN approval_request_types t \
+           ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
+         WHERE r.tenant_id = $1 AND r.subject_ref = ANY($2) AND r.requester_membership_id <> ALL($2) \
+           AND t.code = ANY($3)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(refs)
+    .bind(crate::kinds::untold_codes())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find the requests a person is not told of"))
+}
+
 /// The membership that submitted request `id` (in the caller's transaction, no permission check):
 /// for module rules such as "the person who recorded a violation never decides its objection"
 /// (discipline, T-0142). `None` for an unknown request.
@@ -1915,7 +1932,7 @@ pub(crate) async fn untold_subject(
     request: &RequestRow,
     me: Uuid,
 ) -> Result<bool, AppError> {
-    if crate::kinds::kind(&request.type_code).is_none_or(|kind| kind.subject_told) {
+    if crate::kinds::subject_told(&request.type_code) {
         return Ok(false);
     }
     Ok(request.subject_membership == Some(me)

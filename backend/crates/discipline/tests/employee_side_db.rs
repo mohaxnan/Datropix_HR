@@ -2424,6 +2424,94 @@ async fn nobody_learns_of_or_decides_a_report_about_himself() {
     w.db.drop_database().await;
 }
 
+/// T-0299: an action of the path and the settings of the type tell the members of a role and named people of an approved
+/// report, never the person it is about, although he holds the role, is named and is meant as the subject.
+#[tokio::test]
+async fn neither_a_path_action_nor_a_role_tells_the_person_a_report_is_about() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let accused: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'SAU13', 'موظف', 'تجريبي', 'Synthetic', 'Officer', 'SAU', 'MALE', '2020-01-01', $2) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    people::directory::seed_user_link(&mut tx, accused, w.hr2.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let boss = manager(&w).await;
+    let report = reports::create(
+        &w.discipline,
+        &caller(&boss),
+        &meta(),
+        &report_of(accused, None),
+    )
+    .await
+    .unwrap();
+    let request = report.approval_request_id.unwrap();
+
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let after = serde_json::json!({
+        "notify_subject_on_approve": true, "notify_role_codes": ["hr_admin"],
+        "notify_membership_ids": [w.hr2.membership_id],
+    });
+    let actions = serde_json::json!([{
+        "kind": "EMAIL", "text_en": "Synthetic text",
+        "to": {"subject": true, "role_codes": ["hr_admin"], "membership_ids": [w.hr2.membership_id]},
+    }]);
+    for (statement, value) in [
+        (
+            "UPDATE approval_request_types t SET after_approval = $3 FROM approval_requests r \
+             WHERE r.tenant_id = $1 AND r.id = $2 AND t.tenant_id = $1 AND t.id = r.request_type_id",
+            after,
+        ),
+        (
+            "UPDATE approval_chains c SET after_actions = $3 FROM approval_requests r \
+             WHERE r.tenant_id = $1 AND r.id = $2 AND c.tenant_id = $1 AND c.id = r.chain_id",
+            actions,
+        ),
+    ] {
+        let done = sqlx::query(statement)
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(request)
+            .bind(value)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(done.rows_affected(), 1);
+    }
+    tx.commit().await.unwrap();
+
+    assert!(
+        decide_all(&w.generic, &w, request, Decision::Approve)
+            .await
+            .is_none()
+    );
+    // Before the report becomes a violation: from then on he is charged and told of that.
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let written = approvals::after_actions::run(&w.generic, &mut tx, request)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(written, 1);
+    // The other HR admin has the notice of the type and that of the path.
+    let approved = kinds_for(&w, w.hr.membership_id)
+        .await
+        .into_iter()
+        .filter(|kind| kind == "REQUEST_APPROVED")
+        .count();
+    assert_eq!(approved, 2);
+    assert!(kinds_for(&w, w.hr2.membership_id).await.is_empty());
+    w.db.drop_database().await;
+}
+
 /// T-0299: 30 days after the report it is too late for a charge (Art. 69): approving is refused, rejecting stays possible.
 #[tokio::test]
 async fn a_report_is_not_approved_after_thirty_days() {

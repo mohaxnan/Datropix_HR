@@ -22,7 +22,10 @@ use kernel::{AppError, ErrorCode, FakeClock, PageRequest, TenantContext};
 use serde_json::{Value, json};
 use tasks::chain_tasks::{ChainTasks, ChainTasksInput};
 use tasks::company_tasks::{CompanyTask, CompanyTaskActiveInput, CompanyTaskInput};
-use tasks::model::{TaskClosure, TaskListItem, TaskRuleRun, TaskRuleStepNote, TaskState, TaskView};
+use tasks::model::{
+    TaskClosure, TaskListItem, TaskRuleRun, TaskRuleStepNote, TaskRuleStepOutcome, TaskState,
+    TaskView,
+};
 use tasks::runs::RunFilter;
 use tasks::tasks::TaskFilter;
 use tasks::upcoming::{UpcomingTaskOrigin, UpcomingTasks};
@@ -1003,6 +1006,87 @@ async fn a_role_is_kept_by_the_task_it_does_and_freed_when_the_task_is_removed()
         .await
         .unwrap();
     delete().await.unwrap();
+    w.db.drop_database().await;
+}
+
+/// T-0299: of a violation report nobody is given a task who is the person it is about, by name or by a role he holds. The log
+/// says so, to everybody but him.
+#[tokio::test]
+async fn no_task_about_a_request_goes_to_who_must_not_know_of_it() {
+    let w = world().await;
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    // The only HR admin is the person it is about.
+    sqlx::query("UPDATE employees SET membership_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(w.staff_employee)
+        .bind(w.admin.membership_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE approval_request_types SET code = 'violation_report' WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.request_type)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let role: Uuid =
+        sqlx::query_scalar("SELECT id FROM roles WHERE tenant_id = $1 AND code = 'hr_admin'")
+            .bind(w.tenant.tenant_id.as_uuid())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.commit().await.unwrap();
+    let himself = add(&w, "مهمة له", &person(&w.admin)).await;
+    let other = add(&w, "مهمة لغيره", &person(&w.second)).await;
+    let pool = add(&w, "مهمة دوره", &json!({"kind": "ROLE", "role_id": role})).await;
+    set(&w, w.path_a, &[himself.id, other.id, pool.id], 0)
+        .await
+        .unwrap();
+
+    let waiting = waiting_on(&w, w.path_a).await;
+    let coming: Vec<String> = forecast(&w, waiting)
+        .await
+        .items
+        .into_iter()
+        .map(|one| one.title_ar)
+        .collect();
+    assert_eq!(coming, ["مهمة لغيره"]);
+
+    let request = approved(&w, w.path_a).await;
+    assert!(mine(&w, &w.admin).await.is_empty());
+    assert_eq!(titles(&w, &w.second).await, ["مهمة لغيره"]);
+    let runs = log(&w, request).await;
+    assert_eq!(runs.len(), 1);
+    let outcomes: Vec<_> = runs[0].steps.iter().map(|step| step.outcome).collect();
+    assert_eq!(
+        outcomes,
+        [
+            TaskRuleStepOutcome::SubjectNotTold,
+            TaskRuleStepOutcome::Opened,
+            TaskRuleStepOutcome::SubjectNotTold,
+        ]
+    );
+    // He manages the rules, and his log does not show that there is such a request.
+    let page = PageRequest::new(None, None).unwrap();
+    let his = tasks::runs::list(&w.module, &caller(&w.admin), RunFilter::default(), &page)
+        .await
+        .unwrap();
+    assert!(his.items.is_empty());
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let told: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND recipient_membership_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.admin.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(told, 0);
     w.db.drop_database().await;
 }
 

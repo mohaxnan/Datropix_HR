@@ -52,3 +52,6 @@ approval, and the company can change the penalties per rule without going above 
 - 2027-01-02 claude-backend: all three ranges written and pushed, 0182 signed; waits for the first CI run.
 - 2027-01-02 claude-backend: main 611b52f63 joined, run 53322154222 repaired, 0185 written and signed.
 - 2027-01-02 claude-backend: the migration of the categories is 0185 now (was 0189), so 0182 to 0188 have no gap in the fourth server batch.
+- 2027-01-02 claude-backend: `task/T-0299-subject-not-told`, on the fourth server batch: a task rule gives no task about a report to the person it is about, by
+  name or by a role he holds; the log says SUBJECT_NOT_TOLD (migration 0189, sign-off pending), to everybody but him. Nothing compiled, two tests written.
+  Open: who may read all tasks still finds there a task about himself that somebody else got.

@@ -422,6 +422,8 @@ pub(crate) struct Context {
     subject: Option<access::Subject>,
     pub(crate) subject_name: Option<String>,
     legal_entity_id: Option<Uuid>,
+    /// The person the request is about when he must not know of it (`approvals::kinds`, T-0299).
+    untold: Option<Uuid>,
     requester: Option<Uuid>,
     last_approver: Option<Uuid>,
     request_type_code: String,
@@ -465,6 +467,13 @@ impl Context {
         Ok(Context {
             subject_employee_id: employee.as_ref().map(|e| e.id),
             legal_entity_id: employee.as_ref().map(|e| e.legal_entity_id),
+            untold: subject
+                .as_ref()
+                .and_then(|subject| subject.membership_id)
+                .filter(|member| {
+                    *member != facts.requester_membership_id
+                        && !approvals::kinds::subject_told(&facts.request_type_code)
+                }),
             subject,
             subject_name,
             requester: Some(facts.requester_membership_id),
@@ -488,6 +497,7 @@ impl Context {
             subject: None,
             subject_name: None,
             legal_entity_id: event.legal_entity_id,
+            untold: None,
             requester: None,
             last_approver: None,
             request_type_code: String::new(),
@@ -667,6 +677,9 @@ async fn open_line(
     let Some(target) = resolve_assignee(tx, &line.assignee, context).await? else {
         return Ok((TaskRuleStepOutcome::NoAssignee, None, None));
     };
+    if tells_untold(tx, context, &target).await? {
+        return Ok((TaskRuleStepOutcome::SubjectNotTold, None, None));
+    }
     let pattern = line.title.as_deref().unwrap_or(def.code);
     // Days count from the day the line opens.
     let due = match line.due.kind {
@@ -777,6 +790,40 @@ async fn resolve_assignee(
     }))
 }
 
+/// Would `target` tell the person the request is about of it, who must not know? So does a pool he is in: its
+/// members see the task and are told.
+async fn tells_untold(
+    tx: &mut TenantTx,
+    context: &Context,
+    target: &Target,
+) -> Result<bool, AppError> {
+    let Some(untold) = context.untold else {
+        return Ok(false);
+    };
+    if target.person == Some(untold) {
+        return Ok(true);
+    }
+    match target.pool {
+        Some(role) => Ok(access::pools::members(tx, role).await?.contains(&untold)),
+        None => Ok(false),
+    }
+}
+
+/// Whether `line` will open nothing for that reason ([`crate::upcoming`]). Who approves last is not known before.
+pub(crate) async fn kept_from_subject(
+    tx: &mut TenantTx,
+    context: &Context,
+    line: &TaskRuleLine,
+) -> Result<bool, AppError> {
+    if context.untold.is_none() || line.assignee.kind == TaskAssigneeKind::LastApprover {
+        return Ok(false);
+    }
+    match resolve_assignee(tx, &line.assignee, context).await? {
+        Some(target) => tells_untold(tx, context, &target).await,
+        None => Ok(false),
+    }
+}
+
 /// A rule's task closed as done: tell the receivers of its result, then decide the lines after it.
 /// Idempotent; a task reopened or cancelled in the meantime opens nothing.
 async fn on_task_closed(
@@ -860,6 +907,7 @@ async fn tell_receivers(
             receivers.push(person);
         }
     }
+    receivers.retain(|member| Some(*member) != context.untold);
     receivers.sort_unstable();
     receivers.dedup();
     if receivers.len() > RECEIVERS_MAX {
