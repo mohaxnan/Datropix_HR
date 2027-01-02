@@ -180,7 +180,7 @@ pub struct RecordedSalaryDifference {
     /// `YYYY-MM`.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
     pub month: String,
-    /// 0 when what rose and what fell are the same.
+    /// 0 when what rose and what fell are the same, or only hours paid by hand move.
     pub difference: Money,
     /// His overtime of that month that was paid by hand, as the preview showed it. The correction does not pay it and no run
     /// does: HR pays it by hand. Not sent otherwise.
@@ -351,7 +351,9 @@ impl SalaryMonths<'_> {
             ));
         }
         let mut differences = Vec::with_capacity(worked.months.len());
-        for month in worked.months.iter().filter(|m| !m.shown.items.is_empty()) {
+        // Also a month where only hours that were paid by hand move: its correction owes nothing, and the answer names them.
+        let moves = |m: &&RaisedMonth| !m.shown.items.is_empty() || m.shown.outside_run.is_some();
+        for month in worked.months.iter().filter(moves) {
             let parts = parts_of(&month.shown.items);
             let raised = RaisedPayslip {
                 run: &month.closed.run,

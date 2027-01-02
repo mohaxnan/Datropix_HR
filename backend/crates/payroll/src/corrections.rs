@@ -984,7 +984,7 @@ fn right_lines(
                 wages.line(code, kind, days).ok_or_else(|| {
                     draft_conflict(
                         "WAGE_UNKNOWN",
-                        "The full wage of this month is not recorded: calculate the month again instead of starting from what was paid.",
+                        "What a day of this month is worth is not recorded: calculate the month again instead of starting from what was paid.",
                     )
                 })?
             }
@@ -1310,6 +1310,15 @@ async fn full_wage_of(
     Ok(wage.filter(|wage| *wage > 0))
 }
 
+/// What a day is added with in a month whose pay changed inside it: the highest wage of its stretches. They are known from the
+/// payslip alone; a correction keeps only the wage of the days taken off, so after one it is not known.
+fn highest_wage_of(payslip: &Payslip, standing: Option<&Stored>) -> Option<i64> {
+    let used = payslip.facts.attendance.as_ref();
+    let rates = used.and_then(|used| used.rates.as_ref());
+    let stretches = rates.filter(|_| standing.is_none())?.stretches.iter();
+    stretches.map(|one| one.monthly_wage).max()
+}
+
 /// What a day of each item is priced from, as the payslip used it. Another correction may have read other amounts since: then it
 /// is known only when nothing of the month is priced so, or when the wage is still the one of the payslip.
 fn item_bases_of(
@@ -1392,7 +1401,14 @@ async fn build(
             .map(Employment::wage_of_days),
     }
     .filter(|wage| *wage > 0);
-    let mut full_wage = full_wage_of(tx, run.id, payslip, standing).await?;
+    // Days of a month whose pay changed inside it have no one price, whether its payslip or a correction paid the change: only
+    // the month calculated again knows what a day taken off costs (T-0280 S7).
+    let one_wage = !base.iter().any(|line| calc::is_salary_change(&line.code));
+    let mut full_wage = if one_wage {
+        full_wage_of(tx, run.id, payslip, standing).await?
+    } else {
+        highest_wage_of(payslip, standing)
+    };
     let mut late_minutes_changed = false;
     let mut overtime_by_hand_changed = false;
     let calculated = if draft.start_from.unwrap_or_default() == PayslipCorrectionStart::Data {
@@ -1443,18 +1459,13 @@ async fn build(
             ));
         }
         monthly_wage = Some(month.wage_of_days());
-        full_wage = Some(month.monthly_wage());
+        full_wage = Some(month.wage_of_added_days());
         let mut lines = calculate(&month).lines;
         name_lines(&mut lines, &free_names_of(&entries));
         Some(lines)
     } else {
         None
     };
-    // Days of a month whose pay changed inside it have no one price: only the month calculated again knows it (T-0280 S7).
-    let one_wage = !payslip
-        .lines
-        .iter()
-        .any(|line| calc::is_salary_change(&line.code));
     let wages = DayWages {
         taken_off: monthly_wage.filter(|_| one_wage),
         added: full_wage,
