@@ -41,7 +41,7 @@ use crate::leavers;
 use crate::open_attendance::{
     self, SettlementUnpaidTickets, SettlementUnpaidTrips, UnconfirmedSheet,
 };
-use crate::open_leaves::{self, SettlementOpenLeave, SettlementSubmitInput};
+use crate::open_leaves::{self, SettlementOpenLeave};
 use crate::rule_versions::{self, EosRulesUse, rules_on};
 use crate::rules::{
     EosInput, EosLine, EosLineKind, EosRuleBelowLaw, EosRules, QuantityUnit, TerminationType,
@@ -433,9 +433,9 @@ pub struct Settlement {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub unpaid_tickets: Option<SettlementUnpaidTickets>,
     /// Leave requests and changes of approved leaves of his that are not final yet and that this settlement counts (warning LEAVE_WAITING), by
-    /// their first day: those with a day up to the last working day, and every one with an earned balance. Once the settlement is sent they
-    /// can only be refused. Filled by the settlement and its document until it is cancelled, and in the answer of creating,
-    /// recalculating and sending it; elsewhere, as in the list, empty. Always sent.
+    /// their first day: those with a day up to the last working day, and every one with an earned balance. It is not sent while there is one: 409
+    /// `open_leaves`. Filled by the settlement and its document until it is cancelled, and in the answer of creating, recalculating and sending
+    /// it; elsewhere, as in the list, empty. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub open_leaves: Vec<SettlementOpenLeave>,
     /// The salary up to the last working day (T-0290), oldest month first: each month no sent or locked payroll run has paid, calculated as a run
@@ -541,10 +541,10 @@ pub struct Settlement {
     /// SALARY_RUN_CLOSED (the payroll run of one of `salary_months` that counts was sent or locked after this settlement was sent, so the month was
     /// not calculated again: check whether his salary, leave or attendance of that month changed since; it stops nothing. Said by the settlement
     /// and its document while it waits for approval, kept once it is confirmed; in the list only then).
-    /// LEAVE_WAITING (`open_leaves`: a leave is not final yet; `moves_x100` says what its answer does to the paid balance. Decide it first, or
-    /// with `moves_x100` 0 send the settlement with its `id` in `seen_open_leaves`; not in the list), LEAVE_BALANCE_CHANGED (not confirmed yet, and his annual leave
-    /// balance on the last working day is not the one it was calculated with, for example because it was corrected by hand:
-    /// recalculate. Its approval sends it back to DRAFT then; in the list only after that).
+    /// LEAVE_WAITING (`open_leaves`: a leave is not final yet. Decide or withdraw it first: it blocks sending. The approval of a settlement
+    /// sends it back to DRAFT then; in the list only after that, until the next calculation), LEAVE_BALANCE_CHANGED (not confirmed yet, and his annual leave balance
+    /// on the last working day is not the one it was calculated with, for example because it was corrected by hand: recalculate. Its
+    /// approval sends it back to DRAFT then; in the list only after that).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -1820,24 +1820,12 @@ pub(crate) async fn cancel_draft_in(tx: &mut TenantTx, id: Uuid) -> Result<(), A
 /// Needs `eos.settlement.manage` (and the approvals submit-on-behalf permission). 409 NOT_DRAFT.
 /// Recalculates, then moves the settlement to PENDING_APPROVAL and submits the approvals request
 /// (`eos_settlement`, subject = the employee, entity = the settlement) in ONE transaction. Audited.
-/// 409 `open_leaves`, as of a sender who saw none: see [`submit_with`].
+/// 409 `open_leaves` while a leave it counts is open: [`open_leaves::NOT_APPLIED`], [`open_leaves::WAITING`].
 pub async fn submit(
     module: &Eos,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     id: Uuid,
-) -> Result<Settlement, AppError> {
-    submit_with(module, caller, meta, id, &SettlementSubmitInput::default()).await
-}
-
-/// [`submit`] by somebody who goes on with the open leaves he names; the audit keeps them. 409 `open_leaves`
-/// [`open_leaves::NOT_APPLIED`], [`open_leaves::HOLDS_BALANCE`], [`open_leaves::UNSEEN`].
-pub async fn submit_with(
-    module: &Eos,
-    caller: &Caller<'_>,
-    meta: &RequestMeta,
-    id: Uuid,
-    input: &SettlementSubmitInput,
 ) -> Result<Settlement, AppError> {
     let mut tx = module
         .database
@@ -1848,8 +1836,7 @@ pub async fn submit_with(
     refuse_own(&mut tx, caller, before.employee_id, "settlement_id").await?;
     // No leave of his is sent, approved or changed until this is committed (T-0153 q1190-3). First of all: it never waits.
     leavers::hold_against_leave(&mut tx, before.employee_id).await?;
-    let gone_on_with =
-        open_leaves::refuse_unseen(&mut tx, &before, &input.seen_open_leaves).await?;
+    open_leaves::refuse_open(&mut tx, &before).await?;
     // From here on no run and no sheet settles one of his attendance differences (T-0290). Before any loan is locked, as whoever locks a run
     // does (q1142-5).
     payroll::settlement_differences::hold(&mut tx, before.employee_id, true).await?;
@@ -2009,9 +1996,6 @@ pub async fn submit_with(
             before: Some(json!({ "status": before.status })),
             after: Some(json!({
                 "status": after.status, "approval_request_id": approval.id, "net_amount": after.net_amount,
-                "open_leaves": gone_on_with.iter().map(|one| json!({
-                    "id": one.id, "leave_request_id": one.leave_request_id, "held_x100": one.held_x100,
-                })).collect::<Vec<_>>(),
             })),
         },
     )
