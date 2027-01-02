@@ -321,6 +321,23 @@ describe('editing', () => {
     expect(sent[1]![1]).toMatchObject({ add_employee_ids: ['p-3'], remove_employee_ids: [], expected_version: 2 });
   });
 
+  // Mine is not in it: another value is, and nothing of mine is left to save. A default alone has no third value, so it comes with the hours.
+  it.each([
+    ['ساعات اليوم', { hours: 7 }],
+    ['الاسم بالعربية', { name_ar: 'اسم غيري' }],
+    ['ساعات اليوم، اجعلها السياسة الافتراضية', { hours: 7, is_default: true }],
+  ])('another value of somebody else is named, and never said to be as I wanted: %s', async (names, theirs) => {
+    const { user, db } = open({ prepare: two });
+    await user.click(await edit());
+    if ('hours' in theirs) await user.selectOptions(hoursField(), '5');
+    else await user.type(nameField(), ' جديد');
+    Object.assign(db.policies[0]!, theirs, { version: 2 });
+    await user.click(save());
+    expect(await screen.findByText(`غيّر شخص آخر هذه السياسة قبلك: ${names}. ما غيّره ظاهر الآن. إن أردت غيره فغيّره ثم احفظ.`)).toBeInTheDocument();
+    expect(screen.queryByText(/السياسة الآن كما أردتها/)).toBeNull();
+    expect(save()).toBeDisabled();
+  });
+
   it('a newer version with all of it in place: says that nothing is left to save', async () => {
     const { user, db } = open({ prepare: two });
     await user.click(await edit());

@@ -92,9 +92,11 @@ export function HourPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
         const left = { ...next, ...outcome.people };
         setDraft(left);
         setFrom(outcome.policy);
-        // An earlier save without an answer went through, or somebody else did the same.
-        if (!isChanged(left, outcome.policy)) setNotice(t('paySettings.hours.nothingLeft'));
-        else setNotice(taken.length > 0 ? t('paySettings.hours.stale', { names: taken.map((field) => t(`paySettings.hours.${field}`)).join(t('paySettings.people.separator')) }) : t('paySettings.hours.stalePeople'));
+        const names = taken.map((field) => t(`paySettings.hours.${field}`)).join(t('paySettings.people.separator'));
+        // Compared as typed: `left` has the values of the other person in it already.
+        if (!isChanged({ ...draft, ...outcome.people }, outcome.policy)) setNotice(t('paySettings.hours.nothingLeft'));
+        else if (taken.length === 0) setNotice(t('paySettings.hours.stalePeople'));
+        else setNotice(t(isChanged(left, outcome.policy) ? 'paySettings.hours.stale' : 'paySettings.hours.staleTaken', { names }));
         break;
       }
       case 'again':
