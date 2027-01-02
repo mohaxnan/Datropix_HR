@@ -200,7 +200,7 @@
       "paidOn": "Payment date",
       "plannedOn": "Planned day",
       "group": "Pay group",
-      "entity": "Entity",
+      "entity": "Legal entity",
       "reference": "Transaction number",
       "reason": "Reason",
       "cancelReason": "Reason of the cancellation"

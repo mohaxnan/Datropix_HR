@@ -75,7 +75,7 @@ export function BlockCard({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3 max-sm:w-full">
-          <p className="me-2">
+          <p className="me-2 max-sm:me-0 max-sm:w-full">
             <span className="block text-muted-foreground">{t('transfers.total')}</span>
             <span className="block text-lg font-bold">
               <Sar halalas={block.to_pay.amount} unit />
