@@ -28,6 +28,7 @@ import {
 } from './approvalsUi';
 import { DelegationsPanel } from './DelegationsPanel';
 import { useNarrow } from './designer/designerUi';
+import { ApproveRefused } from './ApproveRefused';
 import { APPROVALS_PATHS } from './paths';
 import { SentForLine, useSentForName } from './forWhom';
 import { DecisionDialog } from './RequestDialogs';
@@ -154,7 +155,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
     };
     return (
       <div className="flex flex-wrap gap-2">
-        {DECISIONS.map(({ decision, key }) => (
+        {DECISIONS.filter(({ decision }) => decision !== 'APPROVE' || !request.approve_refusal).map(({ decision, key }) => (
           <Button
             key={decision}
             type="button"
@@ -167,6 +168,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
             {t(`decide.${key}`)}
           </Button>
         ))}
+        {request.approve_refusal ? <ApproveRefused of={request.approve_refusal} mayReturn compact /> : null}
       </div>
     );
   };

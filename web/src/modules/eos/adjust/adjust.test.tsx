@@ -78,7 +78,7 @@ describe('the award and the leave balance, set by hand (T-0290 S-G)', () => {
     await user.click(within(dialog).getByRole('checkbox'));
     await press(user, 'Save amount');
     expect(await screen.findByText('The amount was saved and the net recalculated.')).toBeInTheDocument();
-    expect(sent).toEqual([{ part: 'AWARD', amount: before - 10_000, reason: 'paid in advance', seen_calculated: before, accept_below_calculated: true }]);
+    expect(sent).toEqual([{ part: 'AWARD', amount: before - 10_000, reason: 'paid in advance', seen_calculated: before, expected_edit_id: null, accept_below_calculated: true }]);
     expect(s.net_amount).toBe(net - 10_000);
     expect(row('Calculated award')).toHaveTextContent(formatSar(before));
     expect(row('Difference set by hand')).toHaveTextContent('-100.00');
@@ -97,7 +97,7 @@ describe('the award and the leave balance, set by hand (T-0290 S-G)', () => {
 
   it('back to the calculated amount, in Arabic', async () => {
     const { open, settlement: s, server } = await draft({ locale: 'ar' });
-    await eosApi.setAmount(server, s.id, { part: 'LEAVE', amount: s.leave_encashment + 5_000, reason: 'أيام لم تُسجّل', seen_calculated: s.leave_encashment, accept_below_calculated: false });
+    await eosApi.setAmount(server, s.id, { part: 'LEAVE', amount: s.leave_encashment + 5_000, reason: 'أيام لم تُسجّل', seen_calculated: s.leave_encashment, expected_edit_id: null, accept_below_calculated: false });
     const { user } = open();
     await user.click(await screen.findByRole('button', { name: 'عدّل المبلغ بدل رصيد الإجازة' }));
     await user.click(await screen.findByRole('radio', { name: 'المبلغ المحسوب' }));
@@ -132,7 +132,7 @@ describe('the award and the leave balance, set by hand (T-0290 S-G)', () => {
 
   it('the calculated amount moved: nothing is saved, and sending is refused until it is looked at again', async () => {
     const { open, settlement: s, server, db, employee } = await draft();
-    await eosApi.setAmount(server, s.id, { part: 'LEAVE', amount: s.leave_encashment + 5_000, reason: 'days not recorded', seen_calculated: s.leave_encashment, accept_below_calculated: false });
+    await eosApi.setAmount(server, s.id, { part: 'LEAVE', amount: s.leave_encashment + 5_000, reason: 'days not recorded', seen_calculated: s.leave_encashment, expected_edit_id: null, accept_below_calculated: false });
     const { user } = open();
     await screen.findByText('days not recorded');
     db.pay.set(employee.id, [{ code: 'PHONE', name_ar: 'هاتف', name_en: 'Phone', amount: 30_000, entered: 30_000 }]);
@@ -164,6 +164,7 @@ describe('the award and the leave balance, set by hand (T-0290 S-G)', () => {
     await press(user, 'Save amount');
     await user.click(await within(dialog).findByRole('button', { name: 'Recalculate' }));
     expect(await within(dialog).findByText(/Check what you typed against the amount calculated now/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Amount to pay/)).toHaveFocus();
     expect(s.leave_edit ?? null).toBeNull();
     expect(s.leave_calculated).toBeGreaterThan(was);
     expect(dialog).toHaveTextContent(formatSar(s.leave_calculated!));
@@ -177,6 +178,28 @@ describe('the award and the leave balance, set by hand (T-0290 S-G)', () => {
     expect(s.leave_encashment).toBe(was - 5_000);
   });
 
+  it('somebody else set an amount meanwhile: his is shown, and only then replaced (q1092-6)', async () => {
+    const { open, settlement: s, server } = await draft();
+    const { user } = open();
+    await user.click(await screen.findByRole('button', { name: 'Edit amount End-of-service award' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Amount to pay/), '999,999');
+    await user.type(within(dialog).getByLabelText(/^Reason/), 'agreed in writing');
+    await eosApi.setAmount(server, s.id, { part: 'AWARD', amount: s.award_amount + 700, reason: 'the other one', seen_calculated: s.award_calculated!, expected_edit_id: null, accept_below_calculated: false });
+    await press(user, 'Save amount');
+    const warning = (await within(dialog).findByText(/somebody else changed this amount after you opened/)).closest('[role=alert]')!;
+    expect(warning).toHaveTextContent(formatSar(s.award_amount));
+    expect(warning).toHaveTextContent('the other one');
+    expect(s.award_edit!.reason).toBe('the other one');
+    expect(within(dialog).getByRole('button', { name: 'Save amount' })).toBeDisabled();
+    await press(user, 'Go on editing');
+    await waitFor(() => expect(within(dialog).getByLabelText(/Amount to pay/)).toHaveFocus());
+    expect(within(dialog).getByLabelText(/Amount to pay/)).toHaveValue('999,999');
+    await press(user, 'Save amount');
+    expect(await screen.findByText('The amount was saved and the net recalculated.')).toBeInTheDocument();
+    expect(s.award_edit).toMatchObject({ amount: 99_999_900, reason: 'agreed in writing' });
+  });
+
   it.each([
     ['en', /^Dues calculated under the Saudi Labour Law/, /^The calculated amounts follow the Saudi Labour Law .*set by hand.*were set by the company/],
     ['ar', /^حُسبت المستحقات وفق نظام العمل/, /^المبالغ المحسوبة وفق نظام العمل السعودي .*بتعديل يدوي.*حددتها الشركة/],
@@ -186,7 +209,7 @@ describe('the award and the leave balance, set by hand (T-0290 S-G)', () => {
     expect(await screen.findByText(byLaw)).toBeInTheDocument();
     expect(screen.queryByText(byHand)).toBeNull();
     first.unmount();
-    await eosApi.setAmount(server, s.id, { part: 'AWARD', amount: 10_001, reason: 'agreed in writing', seen_calculated: s.award_amount, accept_below_calculated: true });
+    await eosApi.setAmount(server, s.id, { part: 'AWARD', amount: 10_001, reason: 'agreed in writing', seen_calculated: s.award_amount, expected_edit_id: null, accept_below_calculated: true });
     open();
     expect(await screen.findByText(byHand)).toBeInTheDocument();
     expect(screen.queryByText(byLaw)).toBeNull();
@@ -195,8 +218,8 @@ describe('the award and the leave balance, set by hand (T-0290 S-G)', () => {
   it('sent without an edit in force: whoever reads it still opens the history (q1092-4)', async () => {
     const { open, settlement: s, server } = await draft({ permissions: READ });
     const calculated = s.award_amount;
-    await eosApi.setAmount(server, s.id, { part: 'AWARD', amount: calculated + 100, reason: 'typed by mistake', seen_calculated: calculated, accept_below_calculated: false });
-    await eosApi.setAmount(server, s.id, { part: 'AWARD', amount: null, reason: 'back as it was', seen_calculated: calculated, accept_below_calculated: false });
+    await eosApi.setAmount(server, s.id, { part: 'AWARD', amount: calculated + 100, reason: 'typed by mistake', seen_calculated: calculated, expected_edit_id: null, accept_below_calculated: false });
+    await eosApi.setAmount(server, s.id, { part: 'AWARD', amount: null, reason: 'back as it was', seen_calculated: calculated, expected_edit_id: s.award_edit!.id, accept_below_calculated: false });
     s.status = 'PENDING_APPROVAL';
     const { user } = open();
     await user.click(await screen.findByRole('button', { name: 'Edit history' }));

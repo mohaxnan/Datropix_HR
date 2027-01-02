@@ -139,6 +139,8 @@ export interface ApprovalsDb {
   files?: FilesDb;
   /** What stands in the way of the last approval of a request (the modules' guards); unset = nothing. */
   lastApproval?: (request: MockRequest) => { field: string; code: string } | null;
+  /** Requests the reader may not approve although they wait for him, by id (q1092-3). */
+  refused?: Record<string, NonNullable<ApprovalRequest['approve_refusal']>>;
   /** The employee groups of the company (T-0172, the people mock knows them). Unset = any id is taken. */
   groupIds?: () => readonly string[];
   /** Runs after a request is approved, rejected, returned or cancelled: the module moves its own record (like the server's events). */
@@ -601,8 +603,8 @@ function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: stri
 function decide(db: ApprovalsDb, request: ApprovalsDb['requests'][number], actor: string, input: DecisionInput, at: string, place: Partial<HistoryEntry> = {}) {
   if (request.requester_membership_id === actor) throw new MockError(403, 'FORBIDDEN');
   if (request.status !== 'IN_APPROVAL' || input.activation !== request.activation) throw new MockError(409, 'CONFLICT');
-  const problem = input.decision === 'APPROVE' && request.current_step === request.steps.length ? db.lastApproval?.(request) : null;
-  if (problem) throw new MockError(409, 'CONFLICT', [problem]);
+  const problem = input.decision === 'APPROVE' ? refusalFor(db, request) : null;
+  if (problem) throw new MockError(409, 'CONFLICT', [{ field: problem.field, code: problem.code }]);
   addHistory(db, request, input.decision, actor, at, { comment: input.comment ?? null, ...place });
   if (input.decision === 'APPROVE' && request.current_step! < request.steps.length) {
     activate(db, request, request.current_step! + 1, at);
@@ -631,6 +633,14 @@ function page<T>(items: T[], url: URL) {
   const offset = Number(url.searchParams.get('cursor') ?? 0) || 0;
   const has_more = offset + limit < items.length;
   return { items: items.slice(offset, offset + limit), page: { has_more, next_cursor: has_more ? String(offset + limit) : null } };
+}
+
+/** Why the one it waits for may not approve it (`stand_in::approve_refusal`); a list asks the rules about people only. */
+function refusalFor(db: ApprovalsDb, request: MockRequest, listed = false): ApprovalRequest['approve_refusal'] {
+  const person = db.refused?.[request.id];
+  if (person || listed) return person ?? null;
+  const problem = request.status === 'IN_APPROVAL' && request.current_step === request.steps.length ? db.lastApproval?.(request) : null;
+  return problem ? { ...problem, message: 'mock', next: 'REASON_FIRST' } : null;
 }
 
 function summary(request: ApprovalsDb['requests'][number]): ApprovalRequest {
@@ -1368,7 +1378,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
       guard(() => {
         const request = find(params.id);
         return HttpResponse.json({
-          request: summary(request),
+          request: { ...summary(request), approve_refusal: canDecide(db, request) ? refusalFor(db, request) : null },
           steps: request.steps,
           history: db.history.filter((entry) => entry.request_id === request.id),
           form_version: request.form_version,
@@ -1376,6 +1386,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           form_fields: request.form_fields ?? [],
           facts_withheld: false,
           can_decide: canDecide(db, request),
+          can_approve: canDecide(db, request) && !refusalFor(db, request),
           can_return: canDecide(db, request),
           can_cancel: canCancel(db, request),
           can_resubmit: canResubmit(db, request),
@@ -1448,7 +1459,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
       const waiting = db.requests
         .filter((candidate) => candidate.status === 'IN_APPROVAL' && candidate.requester_membership_id !== db.me)
         .sort((a, b) => a.submitted_at.localeCompare(b.submitted_at))
-        .map(summary);
+        .map((candidate) => ({ ...summary(candidate), approve_refusal: refusalFor(db, candidate, true) }));
       return HttpResponse.json(page(waiting, new URL(request.url)));
     }),
     http.get('*/v1/approvals/history', ({ request }) => {
