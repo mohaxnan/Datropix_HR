@@ -9,7 +9,8 @@
 //! - **Attendance** is the confirmed monthly sheet. While that one is open, the confirmed sheet of the settlement. Else nothing of it counts,
 //!   and that is said. Changed days of earlier months are not here: [`crate::settlement_differences`].
 //! - **Closed meanwhile.** A run that is sent or locked without him while a sent settlement has the month ends nothing: that month stands
-//!   in the settlement as it was sent, for no calculation opens a closed month again.
+//!   in the settlement as it was sent, for no calculation opens a closed month again ([`closed_since`] says so). Only while its penalties and
+//!   custody charges are still open for what it takes of them: otherwise it is RUN_CLOSED, and the settlement goes back to DRAFT (q1138-12).
 //! - **One day, one payment.** From the sending on, the days stand in `payroll_settled_days`: no run has him in their months
 //!   ([`crate::pay_groups::crew`]), and the database refuses to lock one that has. Sending holds the open runs first, then reads the payslips,
 //!   then claims. A run that was sent with him keeps him, and the settlement does not pay that month.
@@ -25,7 +26,7 @@
 //! together with them (q1181-1). One of these items typed by hand into
 //! the open run is an entry like any other and paid with the month; [`KeptSalaryMonth::typed_requests`] lets the settlement warn.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
@@ -423,7 +424,7 @@ pub async fn months(
         }
     }
     let mut open = Vec::new();
-    let mut stands = Vec::new();
+    let mut standing = Vec::new();
     let home = payer(tx, &person, last, last_day).await?;
     let first = first_month(tx, &person, &paid, last_day).await?;
     let months = std::iter::successors(first, |month| Some(after(*month)));
@@ -438,12 +439,8 @@ pub async fn months(
         let run_id = run.as_ref().filter(|run| !run.is_trial).map(|run| run.id);
         let status = run.as_ref().and_then(|run| RunStatus::from_db(&run.status));
         // Sent or locked without him while this settlement has the month: nothing of it can be calculated any more, and what was sent stands.
-        let closed = matches!(
-            status,
-            Some(RunStatus::Locked | RunStatus::Approved | RunStatus::Reviewed)
-        );
-        if let Some(kept) = of_sent(asked, month).filter(|_| closed) {
-            stands.push(kept.clone());
+        if let Some(kept) = of_sent(asked, month).filter(|_| status.is_some_and(is_closed)) {
+            standing.push((found.len(), days, run_id));
             found.push(kept.clone());
             continue;
         }
@@ -456,7 +453,7 @@ pub async fn months(
         let state = match status {
             // Nobody knew him when it was locked: the settlement asks for that month in `owed_months`.
             Some(RunStatus::Locked) if paid.is_empty() => continue,
-            Some(RunStatus::Locked | RunStatus::Approved | RunStatus::Reviewed) => {
+            Some(closed) if is_closed(closed) => {
                 let problem = Some(SettlementSalaryProblem::RunClosed);
                 found.push(without_amount(days, run_id, unpaid, problem));
                 continue;
@@ -479,6 +476,7 @@ pub async fn months(
         });
         found.push(without_amount(days, run_id, state, None));
     }
+    let stands = still_standing(tx, person.id, &standing, &mut found).await?;
     for one in &mut found {
         let month = &mut one.month;
         let before = asked.before.iter().map(|kept| &kept.month);
@@ -496,6 +494,80 @@ pub async fn months(
     }
     found.sort_by(|a, b| a.month.month.cmp(&b.month.month));
     Ok(found)
+}
+
+/// A run in `status` has its month for good: it was sent, and what it pays is calculated no more.
+fn is_closed(status: RunStatus) -> bool {
+    matches!(
+        status,
+        RunStatus::Locked | RunStatus::Approved | RunStatus::Reviewed
+    )
+}
+
+/// A month that stands as it was sent: where it is in the answer, its days and its run.
+type Standing = (usize, (NaiveDate, NaiveDate, NaiveDate), Option<Uuid>);
+
+/// Those of the `standing` months whose penalties and custody charges are all still open for what the standing months together take of them. The
+/// others become RUN_CLOSED in `found`: the confirmation could not deduct them (q1138-12).
+async fn still_standing(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    standing: &[Standing],
+    found: &mut [KeptSalaryMonth],
+) -> Result<Vec<KeptSalaryMonth>, AppError> {
+    let mut taken: HashMap<Uuid, i64> = HashMap::new();
+    for source in standing
+        .iter()
+        .filter_map(|(at, ..)| found.get(*at))
+        .flat_map(|one| &one.taken)
+    {
+        *taken.entry(source.record_id).or_default() += source.amount.unwrap_or(0);
+    }
+    if !taken.is_empty() {
+        let ids: Vec<Uuid> = taken.keys().copied().collect();
+        let mut open = discipline::payroll::open_amounts(tx, employee, &ids).await?;
+        open.extend(custody::payroll::open_amounts(tx, employee, &ids).await?);
+        taken.retain(|id, amount| open.get(id).is_none_or(|open| open < amount));
+    }
+    let mut stands = Vec::new();
+    for (at, days, run) in standing {
+        let Some(one) = found.get_mut(*at) else {
+            return Err(AppError::internal());
+        };
+        if one
+            .taken
+            .iter()
+            .any(|source| taken.contains_key(&source.record_id))
+        {
+            let state = one.month.state;
+            let problem = Some(SettlementSalaryProblem::RunClosed);
+            *one = without_amount(*days, *run, state, problem);
+        } else {
+            stands.push(one.clone());
+        }
+    }
+    Ok(stands)
+}
+
+/// Is the run of one of the `months` that count sent or locked by now? It was open when their settlement was sent, so such a month was not
+/// calculated again since (q1138-13).
+pub async fn closed_since(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    months: &[KeptSalaryMonth],
+) -> Result<bool, AppError> {
+    let runs = his_runs(tx, employee, months).await?;
+    if runs.is_empty() {
+        return Ok(false);
+    }
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payroll_runs WHERE tenant_id = $1 AND id = ANY($2) AND status IN ('REVIEWED', 'APPROVED', 'LOCKED'))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(runs)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("see whether the run of a settled month is closed"))
 }
 
 /// `month` as it was sent, when the sent settlement of `asked` pays it.
@@ -576,7 +648,8 @@ async fn calculate_each(
     custody::payroll::release_of(tx, employee, &runs).await?;
     loans::payroll::release_of(tx, employee, &runs).await?;
     if let Some((settlement, months)) = taken {
-        settle(tx, (settlement, employee), months).await?;
+        // `still_standing` asked whether they are open. One given up just now is found at the confirmation, which takes them for good.
+        let _all_open = settle(tx, (settlement, employee), months).await?;
     }
     for one in open {
         let run = opened(tx, one).await?;

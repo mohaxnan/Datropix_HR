@@ -2,7 +2,8 @@
 //! takes HR's decision about one of them and says what stops the sending.
 //!
 //! The warnings are those of the last calculation, as for the wage and the differences. SALARY_CHANGED is found only when the settlement is sent
-//! or approved: reading it calculates no payroll month.
+//! or approved: reading it calculates no payroll month. SALARY_RUN_CLOSED is said of now while the settlement waits for its approval, and kept
+//! when it is confirmed.
 
 use access::Caller;
 use audit::{Action, RequestMeta};
@@ -40,6 +41,20 @@ pub const DEDUCTIONS_LEFT: &str = "SALARY_DEDUCTIONS_LEFT";
 pub const BANK_FILE_EXPORTED: &str = "SALARY_BANK_FILE_EXPORTED";
 /// Warning and 409 `salary_months`: a month is not worth what it was calculated with. Recalculate and read it again.
 pub const CHANGED: &str = "SALARY_CHANGED";
+
+/// Warning: the run of a month that counts was sent or locked after the settlement was sent, so the month stands as it was sent and was not
+/// calculated again: see whether his pay, leave or attendance of that month changed since. It stops nothing (q1138-13).
+pub const RUN_CLOSED: &str = "SALARY_RUN_CLOSED";
+
+/// Says [`RUN_CLOSED`] on a settlement that waits for its approval, so that whoever decides reads it before.
+pub(crate) async fn say_run_closed(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
+    if s.status == SettlementStatus::PendingApproval
+        && last_salary::closed_since(tx, s.employee_id, &s.salary_kept).await?
+    {
+        s.warnings.push(RUN_CLOSED.to_owned());
+    }
+    Ok(())
+}
 
 /// The months of `employee` until `last_day`. `current`: the settlement they are for, when it is stored, with the decisions it has.
 pub(crate) async fn months_of(

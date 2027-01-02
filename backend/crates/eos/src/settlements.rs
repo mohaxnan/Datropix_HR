@@ -527,6 +527,9 @@ pub struct Settlement {
     /// recalculate; the same code refuses the sending), SALARY_PART_BY_HAND (`outside_amount` of a month this settlement pays: HR pays it by
     /// hand, for no run lists it any more), SALARY_DEDUCTIONS_LEFT (`kept_back` of such a month: penalties or custody charges stay open, and no
     /// later run takes them), SALARY_BANK_FILE_EXPORTED (`bank_file_exported`). All of them as of the last calculation or decision.
+    /// SALARY_RUN_CLOSED (the payroll run of one of `salary_months` that counts was sent or locked after this settlement was sent, so the month was
+    /// not calculated again: check whether his salary, leave or attendance of that month changed since; it stops nothing. Said by the settlement
+    /// and its document while it waits for approval, kept once it is confirmed; in the list only then).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -2283,6 +2286,7 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<Settleme
     let mut found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     say_wage_changed(&mut tx, &mut found).await?;
     say_open_run(&mut tx, &mut found).await?;
+    last_salary::say_run_closed(&mut tx, &mut found).await?;
     say_no_free_approver(module, &mut tx, &mut found).await?;
     say_rules(&mut tx, &mut found).await?;
     settlement_sheets::say(module, &mut tx, &mut found).await?;
@@ -2307,6 +2311,7 @@ pub async fn document(
     let mut settlement = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     say_wage_changed(&mut tx, &mut settlement).await?;
     say_open_run(&mut tx, &mut settlement).await?;
+    last_salary::say_run_closed(&mut tx, &mut settlement).await?;
     say_no_free_approver(module, &mut tx, &mut settlement).await?;
     say_rules(&mut tx, &mut settlement).await?;
     settlement_sheets::say(module, &mut tx, &mut settlement).await?;

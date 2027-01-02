@@ -61674,6 +61674,9 @@ components:
             DRAFT: read the months and send it again), SALARY_PART_BY_HAND (`outside_amount` of a month this settlement pays: HR pays it by hand, for
             no run lists it any more), SALARY_DEDUCTIONS_LEFT (`kept_back` of such a month: penalties or custody charges stay open, and no later
             run takes them), SALARY_BANK_FILE_EXPORTED (`bank_file_exported`). The last three stop nothing.
+            SALARY_RUN_CLOSED (the payroll run of one of `salary_months` that counts was sent or locked after this settlement was sent, so
+            the month was not calculated again: check whether his salary, leave or attendance of that month changed since; it stops nothing.
+            Said by the settlement and its document while it waits for approval, kept once it is confirmed; in the list only then).
     SettlementDifferenceLine:
       type: object
       description: A changed attendance day of a closed month in a settlement.

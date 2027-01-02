@@ -26,7 +26,8 @@
 //! runs and sheets may have them again.
 //!
 //! And for the last salary (T-0290 S-F1): its months are worked out again, and another amount sends it back to DRAFT with
-//! [`last_salary::CHANGED`]. At the confirmation the penalties and custody charges in them count as deducted; back to DRAFT the runs have him again.
+//! [`last_salary::CHANGED`]. At the confirmation the penalties and custody charges in them count as deducted; back to DRAFT the runs have him again. A month
+//! whose run closed since the sending stands as it was sent, and the confirmed settlement keeps [`last_salary::RUN_CLOSED`] (q1138-13).
 //!
 //! Idempotent: a settlement that is no longer PENDING_APPROVAL with that request is left alone (the
 //! row is locked while the job decides). Events of other modules are ignored.
@@ -230,6 +231,13 @@ pub async fn apply(module: &Eos, job: &JobContext) -> Result<Applied, JobFailure
     {
         next = SettlementStatus::Draft;
         warning = Some(last_salary::CHANGED);
+    }
+    if next == SettlementStatus::Confirmed
+        && payroll::last_salary::closed_since(&mut tx, employee_id, &of_salary.salary_kept)
+            .await
+            .map_err(|_| JobFailure::retry("read the runs of the last salary failed"))?
+    {
+        warning = Some(last_salary::RUN_CLOSED);
     }
     sqlx::query(
         "UPDATE eos_settlements SET status = $3, \

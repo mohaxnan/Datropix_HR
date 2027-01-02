@@ -419,6 +419,29 @@ pub struct OutsideState {
     pub objection_open: bool,
 }
 
+/// What is still to be taken of each of the penalties `ids` of `employee` that [`deduct_in_settlement`] would take now: open, and without an
+/// objection that waits. Read without a lock.
+pub async fn open_amounts(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, i64>, AppError> {
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(concat!(
+        "SELECT v.id, ",
+        effective_amount!(),
+        " - v.deducted_total FROM discipline_violations v WHERE v.tenant_id = $1 AND v.employee_id = $2 AND v.id = ANY($3) \
+         AND v.status = 'APPROVED' AND v.deducted_at IS NULL AND v.waived_at IS NULL AND NOT ",
+        objection_open!()
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read what is open of the penalties of a last salary"))?;
+    Ok(rows.into_iter().collect())
+}
+
 /// The run that holds penalty `id` now, read without a lock (the caller locks that run first). None: unknown or
 /// held by none.
 pub async fn holder_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, AppError> {

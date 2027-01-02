@@ -260,6 +260,27 @@ pub struct OutsideState {
     pub objection_open: bool,
 }
 
+/// What is still to be taken of each of the charges `ids` of `employee` that [`deduct_in_settlement`] would take now: open, and without an
+/// objection that waits. Read without a lock.
+pub async fn open_amounts(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, i64>, AppError> {
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT id, coalesce(due_amount, 0) - deducted_total - coalesce(paid_amount, 0) FROM custody_damage_cases \
+         WHERE tenant_id = $1 AND employee_id = $2 AND id = ANY($3) AND status = 'CHARGED' AND recovery = 'PAYROLL' \
+           AND objection_status IS DISTINCT FROM 'SUBMITTED'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read what is open of the custody charges of a last salary"))?;
+    Ok(rows.into_iter().collect())
+}
+
 /// The run that holds charge `id` now, read without a lock (the caller locks that run first). None: unknown or
 /// held by none.
 pub async fn holder_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, AppError> {

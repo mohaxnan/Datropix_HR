@@ -13,7 +13,7 @@ use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
 use eos::Eos;
 use eos::last_salary::{
-    CHANGED, IN_SENT_RUN, NOT_CALCULATED, PAID_TOO_LONG, SENT_RUN_TOO_LONG, decide,
+    CHANGED, IN_SENT_RUN, NOT_CALCULATED, PAID_TOO_LONG, RUN_CLOSED, SENT_RUN_TOO_LONG, decide,
 };
 use eos::open_attendance::{TICKETS_UNPAID, TRIP_BY_HAND, TRIPS_UNPAID};
 use eos::rules::TerminationType;
@@ -334,6 +334,22 @@ async fn penalty(w: &World, employee: Uuid, amount: i64) -> Uuid {
     .unwrap();
     tx.commit().await.unwrap();
     id
+}
+
+/// He objects to penalty `fine`, and nobody answered yet.
+async fn objection(w: &World, fine: Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, objection_deadline, \
+         answer_due_on) SELECT tenant_id, id, employee_id, $2, 'Synthetic', DATE '2027-12-31', DATE '2028-01-15' \
+         FROM discipline_violations WHERE id = $1",
+    )
+    .bind(fine)
+    .bind(w.hr.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
 }
 
 /// A charge of `amount` for a damaged item he gave back. He was told of it in December.
@@ -815,9 +831,15 @@ async fn a_month_locked_while_the_settlement_waits_stands() {
     let s = draft(&w, one, day(3, 10)).await;
     assert!(month(&s, "2027-02").counts && month(&s, "2027-03").counts);
     let sent = submit(&w, s.id).await.unwrap();
+    assert!(!says(&read(&w, s.id).await, RUN_CLOSED));
     locked(&w, february).await;
+    assert!(
+        says(&read(&w, s.id).await, RUN_CLOSED),
+        "the approver reads it before he decides"
+    );
     answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
     let done = read(&w, s.id).await;
+    assert!(says(&done, RUN_CLOSED), "it stays: {:?}", done.warnings);
     let found = (done.status, paid(&done));
     assert_eq!(
         found,
@@ -827,6 +849,36 @@ async fn a_month_locked_while_the_settlement_waits_stands() {
     );
     const FINE: &str = "SELECT deducted_total FROM discipline_violations WHERE id = $1 AND deducted_at IS NOT NULL";
     assert_eq!(number(&w, FINE, fine).await, 10_000);
+    w.db.drop_database().await;
+}
+
+/// q1138-12: as above, but he objects to the penalty after the run was locked. The settlement cannot deduct it, so it goes back to DRAFT and does
+/// not hang: with March to be worked out as well, and with February alone.
+#[tokio::test]
+async fn an_objection_after_the_run_closed_sends_it_back() {
+    let w = world().await;
+    let february = open(&w, "2027-02").await;
+    let mut waiting = Vec::new();
+    for (one, last) in [(w.people[0], day(3, 10)), (w.people[1], day(2, 20))] {
+        let fine = penalty(&w, one, 10_000).await;
+        let s = draft(&w, one, last).await;
+        assert!(month(&s, "2027-02").counts);
+        waiting.push((fine, submit(&w, s.id).await.unwrap()));
+    }
+    locked(&w, february).await;
+    for (fine, sent) in waiting {
+        objection(&w, fine).await;
+        answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+        let back = read(&w, sent.id).await;
+        assert_eq!(back.status, SettlementStatus::Draft, "{:?}", back.warnings);
+        assert!(says(&back, CHANGED), "{:?}", back.warnings);
+        assert_eq!(held_days(&w, sent.id).await, 0);
+        const TAKEN: &str = "SELECT deducted_total FROM discipline_violations WHERE id = $1 AND deducted_at IS NULL";
+        assert_eq!(number(&w, TAKEN, fine).await, 0);
+        let again = again(&w, sent.id).await;
+        let february = month(&again, "2027-02");
+        assert_eq!(february.problem, Some(Problem::RunClosed));
+    }
     w.db.drop_database().await;
 }
 
