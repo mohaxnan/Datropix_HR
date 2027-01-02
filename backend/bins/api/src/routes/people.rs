@@ -681,7 +681,7 @@ pub async fn update_contract(
     operation_id = "getEmployeePayrollDetails",
     params(EmployeePath),
     responses(
-        (status = 200, description = "Where the employee's salary is paid (bank account in the Kingdom = the IBAN of the employee record, payroll card, account at a bank outside the Kingdom, or cash) with the account numbers MASKED (last 4 characters; POST …/payroll-details/reveal shows one whole), and his GOSI facts (contribution periods before 2024-07-03, the wage registered at GOSI per part and in total). Needs people.employee.read; 404 unknown employee. Never cached (Cache-Control: no-store).", body = PayrollDetails),
+        (status = 200, description = "Where the employee's salary is paid (bank account in the Kingdom = the IBAN of the employee record, payroll card, account at a bank outside the Kingdom, or cash) with the account numbers MASKED (last 4 characters; POST …/payroll-details/reveal shows one whole), and his GOSI facts (contribution periods before 2024-07-03, the wage registered at GOSI per part and in total, and since T-0291 whether he is registered, his number there masked, since when, and his case). Needs people.employee.read; 404 unknown employee. Never cached (Cache-Control: no-store).", body = PayrollDetails),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -704,7 +704,7 @@ pub async fn get_employee_payroll_details(
     params(EmployeePath),
     request_body = PayrollDetailsInput,
     responses(
-        (status = 200, description = "The replaced payroll details (numbers masked). Needs people.employee.write. An omitted card number or foreign account is kept while the destination stays its own; null clears it. 400 for a field of another destination (NOT_FOR_DESTINATION), a wrong number, GOSI parts without their pair (BOTH_OR_NONE), a commission without them (WITHOUT_BASIC) or a total that is not their sum (TOTAL_MISMATCH); 409 `salary_destination` CASH_NOT_EXEMPT while the company has not recorded its exemption from paying through a bank. Audited with the changed field names only; a change of where the money goes tells the employee and HR (BANK_ACCOUNT_CHANGED).", body = PayrollDetails),
+        (status = 200, description = "The replaced payroll details (numbers masked). Needs people.employee.write. An omitted card number or foreign account is kept while the destination stays its own; null clears it. 400 for a field of another destination (NOT_FOR_DESTINATION), a wrong number, GOSI parts without their pair (BOTH_OR_NONE), a commission without them (WITHOUT_BASIC) or a total that is not their sum (TOTAL_MISMATCH); 409 `salary_destination` CASH_NOT_EXEMPT while the company has not recorded its exemption from paying through a bank. The facts at GOSI (T-0291) stay when they are left out; a change of one, or of `gosi_prior_periods`, needs `gosi_change_reason` (REQUIRED), calculates nothing and marks the calculated open runs that pay him `needs_recalculation`; 409 `month` PAYROLL_BUSY while one of his open runs is being worked on; a locked run never changes. Audited with the changed field names, and for the facts at GOSI their values and the reason, never the number; a change of where the money goes tells the employee and HR (BANK_ACCOUNT_CHANGED).", body = PayrollDetails),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -717,8 +717,14 @@ pub async fn update_employee_payroll_details(
 ) -> Result<Response, ApiError> {
     let caller = caller(&state, principal);
     Ok(no_store(ApiJson(
-        people::payroll_details::update(&ctx(&state, &caller), &meta, path.employee_id, &input)
-            .await?,
+        people::payroll_details::update_marking(
+            &ctx(&state, &caller),
+            &meta,
+            path.employee_id,
+            &input,
+            &payroll::time_locks::LockedMonths,
+        )
+        .await?,
     )))
 }
 

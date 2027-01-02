@@ -674,6 +674,12 @@ RECALCULATED. Every file of an operation is removed `KEPT_DAYS` (7) after it was
 - GOSI: contribution wage basic + housing within the regime's bounds, pro rata; regime derived from nationality and
   hire date (`SAUDI_LEGACY` / `SAUDI_NEW` from 2024-07-03 / `NON_SAUDI`). Seeded rates are the commonly published
   figures and are flagged `needs_verification` — verify against GOSI before production.
+- GOSI of one person (T-0291, `gosi::of_person`): recorded as not registered = no share of either side; a Saudi pensioner who
+  has reached the pension age of his law on the first day of the month (60 old law, 65 new) = only the employer's hazards share,
+  at the `NON_SAUDI` rate; everything else, and everybody without a recorded fact = the usual shares. The payslip says
+  `facts.gosi_basis` RECORDED or ASSUMED, and `facts.gosi_reduction` when a share is left out. A changed fact calculates nothing:
+  the calculated open runs are marked (`time_locks.rs`), locked ones stay. The ages and the early pension are to be confirmed
+  by counsel; until then the usual shares go on.
 
 ## Boundaries
 People data only through `people::payroll` (contracts, bank details) and `people::directory`; attendance through

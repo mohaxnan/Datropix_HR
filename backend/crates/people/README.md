@@ -52,6 +52,10 @@ contract block in `contracts/openapi.yaml`).
   commission) with their total; a row with only the total leaves the Mudad +20 % band unchecked. The bank file reads the
   whole numbers server side (`payroll::bank_details`). The employee record, its drafts and the pre-hire review show the IBAN
   masked too (s818-1); the masked value sent back unchanged keeps the stored IBAN (echo keep). The new hire's own form shows his own.
+  The facts at GOSI (T-0291, 0155): registered or not, his number there (sealed, masked, revealed like the others), since when,
+  and for a Saudi ACTIVE or PENSIONER. Left out on PUT = kept, null = cleared. Each change, also of `gosi_prior_periods`, needs
+  a reason; values and reason are in the audit log, of the number only whether there is one. `update_marking` tells payroll
+  through the port `OpenPayRuns` when a fact changes that the shares follow from; people itself knows no payroll table.
 - `identity_numbers` (T-0116 q818-1): the national ID, iqama and passport numbers and every identity document number are MASKED
   (last 4) on every read: employee record, create / update answers, drafts, pre-hire review, the list and its file, the person
   summary PDF, the documents. `reveal` / `reveal_document` show one whole with the same right as the account numbers

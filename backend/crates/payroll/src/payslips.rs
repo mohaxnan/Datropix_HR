@@ -20,7 +20,7 @@ use crate::attendance_month::PayslipAttendance;
 use crate::calc::{DaysX100, GosiTerms, LineKind, PayLine, mul_div};
 use crate::deduction_limit::PayslipDeductionLimit;
 use crate::entry_ways::OutsideRunAmount;
-use crate::gosi::{GosiRegime, terms_on};
+use crate::gosi::{GosiBasis, GosiReduction, GosiRegime, terms_on};
 use crate::group_rights::{GroupRight, groups_with, holds, on_run};
 use crate::one_calculation::{Attempts, stands};
 use crate::pay_group_settings::shown_to_employees;
@@ -103,6 +103,14 @@ pub struct PayslipFacts {
     /// instead. Not sent for payslips calculated before, and without GOSI terms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insurable_wage: Option<i64>,
+    /// Whether the social insurance shares rest on what HR recorded about him (T-0291). Not sent without a contract, and for
+    /// payslips calculated before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gosi_basis: Option<GosiBasis>,
+    /// What of the usual shares he does not have: NOT_REGISTERED = none at all, HAZARDS_ONLY = a pensioner, only the employer's
+    /// hazards share (T-0291). Not sent when he has the usual ones, and for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gosi_reduction: Option<GosiReduction>,
     /// Additions recorded in the run and paid by hand outside it (T-0280), one per entry, and overtime that is: for information only. They are in no
     /// line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over. Not sent when there
     /// are none, and for payslips calculated before.
@@ -1842,6 +1850,8 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                gosi_basis: None,
+                gosi_reduction: None,
                 words: 1,
             },
             warnings: vec![],

@@ -5178,7 +5178,10 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "PUT",
             "/v1/people/employees/{employee_id}/payroll-details",
             format!("/v1/people/employees/{employee}/payroll-details"),
-            Some(json!({"salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true})),
+            Some(json!({
+                "salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true,
+                "gosi_change_reason": "As GOSI shows it"
+            })),
         ),
         // T-0116 s788-1: a whole account number has its own right, held by HR admin by default.
         Case {

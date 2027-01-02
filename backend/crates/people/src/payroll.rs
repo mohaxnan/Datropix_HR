@@ -28,7 +28,7 @@ use crate::employees::LIST_COLUMNS_READ;
 use crate::insights::{name_columns, to_ref};
 use crate::pay_changes::{join_pay_on, pay_columns};
 use crate::payroll_details::{
-    FOREIGN_ACCOUNT, PAYROLL_CARD_NUMBER, SalaryDestination, account_complete_sql,
+    FOREIGN_ACCOUNT, GosiCase, PAYROLL_CARD_NUMBER, SalaryDestination, account_complete_sql,
 };
 
 /// The pay of one contract, money in halalas.
@@ -57,6 +57,11 @@ pub struct PayrollEmployee {
     pub contract: Option<ContractPay>,
     /// GOSI contribution periods before 2024-07-03 anywhere (T-0244 S8); `None` = unknown.
     pub gosi_prior_periods: Option<bool>,
+    /// Registered at GOSI (T-0291); `None` = not recorded.
+    pub gosi_registered: Option<bool>,
+    /// `None` = not recorded.
+    pub gosi_case: Option<GosiCase>,
+    pub birth_date: Option<NaiveDate>,
 }
 
 /// SQL condition: the employee `e` is one payroll counts as employed at some point in `$3..=$4`. The one rule of
@@ -103,7 +108,7 @@ pub async fn employees_for_period(
 ) -> Result<Vec<PayrollEmployee>, AppError> {
     let rows = sqlx::query(concat!(
         "SELECT e.id, e.employee_code, e.nationality, e.hire_date, e.end_date, e.legal_entity_id, \
-                e.gosi_prior_periods, c.id AS contract_id, c.end_date AS contract_end, c.weekly_hours, ",
+                e.gosi_prior_periods, e.gosi_registered, e.gosi_case, e.birth_date, c.id AS contract_id, c.end_date AS contract_end, c.weekly_hours, ",
         pay_columns!("c", "pay"),
         " \
          FROM employees e \
@@ -156,6 +161,13 @@ pub async fn employees_for_period(
                 contract_end: row.try_get("contract_end")?,
                 contract,
                 gosi_prior_periods: row.try_get("gosi_prior_periods")?,
+                gosi_registered: row.try_get("gosi_registered")?,
+                gosi_case: row
+                    .try_get::<Option<String>, _>("gosi_case")?
+                    .as_deref()
+                    .map(GosiCase::from_db)
+                    .transpose()?,
+                birth_date: row.try_get("birth_date")?,
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()

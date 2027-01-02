@@ -37,7 +37,7 @@ use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
 use crate::entry_names::{self, EntryItem, KnownName};
 use crate::entry_switches::EntrySwitches;
 use crate::entry_ways::{EntryPaymentWay, OutsideRunAmount, Ways, sheet_overtime_way};
-use crate::gosi::{GosiRegime, terms_on};
+use crate::gosi::GosiRegime;
 use crate::group_rights::{GroupRight, groups_with, on_run};
 use crate::payslips::{
     CarriedLine, CarryReason, PayslipFacts, PayslipLoanType, PayslipSource, PayslipSourceKind,
@@ -2157,6 +2157,7 @@ pub(crate) async fn months_of(
             employee.hire_date,
             employee.gosi_prior_periods,
         );
+        let insurance = crate::gosi::of_person(&rates, regime, &employee, (from, to));
         let attendance = month_read.person(employee.id);
         let mine = entries.iter().filter(|e| e.employee_id == employee.id);
         let mut additions = Vec::new();
@@ -2219,6 +2220,8 @@ pub(crate) async fn months_of(
             component_names: Vec::new(),
             formula_stops: Vec::new(),
             insurable_wage: None,
+            gosi_basis: employee.contract.as_ref().map(|_| insurance.basis),
+            gosi_reduction: insurance.reduction.filter(|_| employee.contract.is_some()),
             outside_run,
             words: crate::payslips::PRINTED_WORDS,
         };
@@ -2270,7 +2273,7 @@ pub(crate) async fn months_of(
             days_deducted,
             additions,
             deductions: minus,
-            gosi: terms_on(&rates, regime, to),
+            gosi: insurance.terms,
             late_rule: attendance.late_rule,
             overtime_day: settings.overtime_day,
             overtime_premium_bp: premiums

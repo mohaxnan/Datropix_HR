@@ -12,14 +12,20 @@
 //!   the day HR confirmed it (T-0116 q788-1, knowledge/payroll-exports-and-part-time.md §11.3). The Mudad pre-check
 //!   compares the WPS basic with the GOSI basic and with the total. A row from before the split may hold only the
 //!   total: the pre-check then cannot check the +20 % band.
+//! - T-0291: is he registered at GOSI, his number there (sealed), since when, and is he a pensioner. A fact that is not
+//!   recorded changes nothing in the calculation (`payroll::gosi`). A change of one of these, or of `gosi_prior_periods`,
+//!   needs a reason, and marks his calculated open runs ([`OpenPayRuns`]); it calculates nothing by itself.
 //!
-//! Read with `people.employee.read`, replaced with `people.employee.write`. The read shows the three account numbers
-//! (IBAN, payroll card, foreign account) MASKED: last 4 characters only (T-0116 s788-1, ADR-0013). The whole number is
+//! Read with `people.employee.read`, replaced with `people.employee.write`. The read shows the account numbers
+//! (IBAN, payroll card, foreign account) and the number at GOSI MASKED: last 4 characters only (T-0116 s788-1, ADR-0013). The whole number is
 //! shown by [`reveal`], one field at a time, with its own right `people.payroll_details.reveal`; every reveal is
 //! audited with who, whom and which field, never the value. The bank file reads the numbers on the server side
 //! (`crate::payroll::bank_details`). The card number and the foreign account are sealed per row and never logged or
 //! audited: the audit row of a change names only which fields changed. A change of where the money goes tells the
 //! employee and HR as an IBAN change does (BANK_ACCOUNT_CHANGED, T-0130 D6).
+
+use std::future::Future;
+use std::pin::Pin;
 
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::NaiveDate;
@@ -46,6 +52,52 @@ pub(crate) const FOREIGN_ACCOUNT: SealedText = SealedText {
     table: "employees",
     column: "foreign_account_enc",
 };
+
+pub(crate) const GOSI_NUMBER: SealedText = SealedText {
+    table: "employees",
+    column: "gosi_number_enc",
+};
+
+/// What a Saudi is at GOSI (T-0291).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GosiCase {
+    /// A contributor like everybody.
+    Active,
+    /// He draws a pension and works again.
+    Pensioner,
+}
+
+db_text!(GosiCase {
+    Active => "ACTIVE",
+    Pensioner => "PENSIONER",
+});
+
+/// The future an [`OpenPayRuns`] returns.
+pub type OpenPayRunsFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>>;
+
+/// The payroll runs that a change of these facts reaches (T-0291). People does not know payroll, so the api gives it
+/// (`payroll::time_locks::LockedMonths`).
+pub trait OpenPayRuns: Send + Sync {
+    /// Marks every calculated open run that pays `employee` as one to calculate again, in the caller's transaction. It never
+    /// waits: 409 PAYROLL_BUSY while one of his open runs is being worked on.
+    fn insurance_changed<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: Uuid,
+    ) -> OpenPayRunsFuture<'a>;
+}
+
+/// No payroll beside it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoPayRuns;
+
+impl OpenPayRuns for NoPayRuns {
+    fn insurance_changed<'a>(&'a self, _: &'a mut TenantTx, _: Uuid) -> OpenPayRunsFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
+}
 
 /// Where the salary of an employee is paid (D8).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -121,6 +173,18 @@ pub struct PayrollDetails {
     /// When HR last confirmed the registered wage.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub gosi_registered_wage_on: Option<CivilDate>,
+    /// Is he registered at GOSI (T-0291)? false = no share is calculated, his or the employer's; null = not recorded:
+    /// calculated as registered.
+    pub gosi_registered: Option<bool>,
+    /// His number at GOSI, masked as `iban_masked`. [`reveal`] shows it whole.
+    pub gosi_number_masked: Option<String>,
+    /// The day he was registered. For the record: no amount follows from it.
+    pub gosi_registered_on: Option<CivilDate>,
+    /// Saudis only; null = not recorded: calculated as ACTIVE. PENSIONER: only the employer's hazards share, once he has
+    /// reached the pension age of his law on the first day of the month; before it, or without a birth date, the usual shares.
+    pub gosi_case: Option<GosiCase>,
+    /// Why `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case` or `gosi_prior_periods` was last changed.
+    pub gosi_change_reason: Option<String>,
 }
 
 impl std::fmt::Debug for PayrollDetails {
@@ -181,6 +245,26 @@ pub struct PayrollDetailsInput {
     /// With a registered wage or any of its parts, and only then (BOTH_OR_NONE).
     #[serde(default)]
     pub gosi_registered_wage_on: Option<CivilDate>,
+    /// T-0291. This and the next three keep what is recorded when they are left out; null clears it.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<bool>))]
+    #[serde(default, deserialize_with = "crate::common::present")]
+    pub gosi_registered: Option<Option<bool>>,
+    /// 1–15 digits, spaces allowed on input (INVALID_FORMAT); a new one only with `gosi_registered` true
+    /// (WITHOUT_REGISTRATION). The masked number of a read sent back unchanged is read as omitted.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+    #[serde(default, deserialize_with = "crate::common::present")]
+    pub gosi_number: Option<Option<String>>,
+    /// Not after today (IN_FUTURE); a new one only with `gosi_registered` true (WITHOUT_REGISTRATION).
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<CivilDate>))]
+    #[serde(default, deserialize_with = "crate::common::present")]
+    pub gosi_registered_on: Option<Option<CivilDate>>,
+    /// Saudis only (NOT_SAUDI).
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<GosiCase>))]
+    #[serde(default, deserialize_with = "crate::common::present")]
+    pub gosi_case: Option<Option<GosiCase>>,
+    /// 1–500 characters. REQUIRED when one of the four above or `gosi_prior_periods` changes; not stored otherwise.
+    #[serde(default)]
+    pub gosi_change_reason: Option<String>,
 }
 
 impl std::fmt::Debug for PayrollDetailsInput {
@@ -380,6 +464,79 @@ fn validate(input: &PayrollDetailsInput) -> Result<Valid, AppError> {
     })
 }
 
+/// What is recorded about a person at GOSI (T-0291).
+#[derive(Clone, Default, PartialEq, Eq)]
+struct Insurance {
+    registered: Option<bool>,
+    number: Option<String>,
+    registered_on: Option<NaiveDate>,
+    case: Option<GosiCase>,
+}
+
+/// An [`Insurance`] as the input wants it.
+struct InsuranceChange {
+    after: Insurance,
+    /// The reason, when one of these facts or `gosi_prior_periods` changes.
+    reason: Option<String>,
+}
+
+fn is_gosi_number(value: &str) -> bool {
+    (1..=15).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The facts after the write. What the input leaves out, or sends back as it is recorded, is never judged, so an old
+/// record never blocks the save of another field.
+fn insurance_change(
+    input: &PayrollDetailsInput,
+    before: &Stored,
+    today: NaiveDate,
+) -> Result<InsuranceChange, AppError> {
+    let mut check = Check::default();
+    let was = &before.insurance;
+    let given = kept_if_echoed(&input.gosi_number, was.number.as_deref());
+    let number = match &given {
+        None => was.number.clone(),
+        Some(number) => check.opt_format("gosi_number", number, compact_upper, is_gosi_number),
+    };
+    let on = input.gosi_registered_on;
+    let after = Insurance {
+        registered: input.gosi_registered.unwrap_or(was.registered),
+        number,
+        registered_on: on.map_or(was.registered_on, |on| on.map(|on| on.as_naive())),
+        case: input.gosi_case.unwrap_or(was.case),
+    };
+    let new_number = after.number.is_some() && after.number != was.number;
+    let new_date = after
+        .registered_on
+        .filter(|on| was.registered_on != Some(*on));
+    if after.registered != Some(true) {
+        for (field, new) in [
+            ("gosi_number", new_number),
+            ("gosi_registered_on", new_date.is_some()),
+        ] {
+            if new {
+                check.fail(field, "WITHOUT_REGISTRATION");
+            }
+        }
+    }
+    if new_date.is_some_and(|on| on > today) {
+        check.fail("gosi_registered_on", "IN_FUTURE");
+    }
+    if after.case.is_some() && after.case != was.case && before.nationality != "SAU" {
+        check.fail("gosi_case", "NOT_SAUDI");
+    }
+    let mut reason = None;
+    if after != *was || input.gosi_prior_periods != before.prior {
+        let given = input.gosi_change_reason.as_deref().map(str::trim);
+        match given.filter(|text| !text.is_empty()) {
+            None => check.fail("gosi_change_reason", "REQUIRED"),
+            Some(text) => reason = Some(check.text("gosi_change_reason", text, 500)),
+        }
+    }
+    check.finish()?;
+    Ok(InsuranceChange { after, reason })
+}
+
 /// The registered GOSI wage of the input: (basic, housing, commission, total). The total is the sum of the parts when
 /// they are given, else the total alone (a row from before the split).
 fn gosi_wage(
@@ -432,16 +589,28 @@ pub async fn get(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<PayrollDetails, App
     Ok(details.view(employee_id))
 }
 
-/// Replaces the payroll details. Needs `people.employee.write`. 404 unknown employee; 409 CASH_NOT_EXEMPT (see
-/// [`PayrollDetailsInput::salary_destination`]). Audited with the names of the changed fields only.
+/// [`update_marking`] where no payroll stands beside it.
 pub async fn update(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
     employee_id: Uuid,
     input: &PayrollDetailsInput,
 ) -> Result<PayrollDetails, AppError> {
+    update_marking(ctx, meta, employee_id, input, &NoPayRuns).await
+}
+
+/// Replaces the payroll details. Needs `people.employee.write`. 404 unknown employee; 409 CASH_NOT_EXEMPT (see
+/// [`PayrollDetailsInput::salary_destination`]); 409 PAYROLL_BUSY of `runs`, asked only when a fact the insurance shares follow
+/// from changes. Audited with the names of the changed fields; of the insurance facts also their values, never the number.
+pub async fn update_marking(
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+    input: &PayrollDetailsInput,
+    runs: &dyn OpenPayRuns,
+) -> Result<PayrollDetails, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
-    let after = update_in(&mut tx, ctx, meta, employee_id, input).await?;
+    let after = update_in(&mut tx, ctx, meta, employee_id, input, runs).await?;
     tx.commit().await?;
     Ok(after)
 }
@@ -486,8 +655,14 @@ pub(crate) async fn change_in(
         gosi_registered_commission: money(stored.commission),
         gosi_registered_wage: money(stored.wage),
         gosi_registered_wage_on: stored.wage_on.map(CivilDate::from_naive),
+        gosi_registered: None,
+        gosi_number: None,
+        gosi_registered_on: None,
+        gosi_case: None,
+        gosi_change_reason: None,
     };
-    update_in(tx, ctx, meta, employee_id, &input).await
+    // The facts of the insurance stay, so no run is reached.
+    update_in(tx, ctx, meta, employee_id, &input, &NoPayRuns).await
 }
 
 /// [`update`] in the caller's transaction, after his check of `people.employee.write`.
@@ -497,6 +672,7 @@ pub(crate) async fn update_in(
     meta: &RequestMeta,
     employee_id: Uuid,
     input: &PayrollDetailsInput,
+    runs: &dyn OpenPayRuns,
 ) -> Result<PayrollDetails, AppError> {
     let before = read(tx, ctx, employee_id, true).await?;
     // The masked number of a read sent back unchanged keeps the stored one, as if the key were left out.
@@ -506,10 +682,12 @@ pub(crate) async fn update_in(
         ..input.clone()
     };
     let valid = validate(input)?;
+    let today = crate::common::today(tx).await?;
+    let insurance = insurance_change(input, &before, today)?;
     // u822-17: a wage is registered on a day that has come. A date already on the record may be sent back as it
     // is (full-replace write), so an old row never blocks the save of another field.
     if let Some(on) = valid.wage_on.filter(|on| before.wage_on != Some(*on))
-        && on > crate::common::today(tx).await?
+        && on > today
     {
         return Err(AppError::validation(vec![crate::common::field_error(
             "gosi_registered_wage_on",
@@ -532,13 +710,20 @@ pub(crate) async fn update_in(
     let foreign = FOREIGN_ACCOUNT
         .seal_opt(ctx.keyring, tx, employee_id, valid.foreign_account.value())
         .await?;
+    let keeps_number = insurance.after.number == before.insurance.number;
+    let new_number = insurance.after.number.as_deref().filter(|_| !keeps_number);
+    let number = GOSI_NUMBER
+        .seal_opt(ctx.keyring, tx, employee_id, new_number)
+        .await?;
     sqlx::query(
         "UPDATE employees SET salary_destination = $3, \
            payroll_card_number_enc = CASE WHEN $14 THEN payroll_card_number_enc ELSE $4 END, \
            foreign_account_enc = CASE WHEN $15 THEN foreign_account_enc ELSE $5 END, \
            foreign_bank_bic = $6, foreign_bank_name = $7, gosi_prior_periods = $8, gosi_registered_wage = $9, \
            gosi_registered_wage_on = $10, gosi_registered_basic = $11, gosi_registered_housing = $12, \
-           gosi_registered_commission = $13 \
+           gosi_registered_commission = $13, gosi_registered = $16, \
+           gosi_number_enc = CASE WHEN $17 THEN gosi_number_enc ELSE $18 END, gosi_registered_on = $19, \
+           gosi_case = $20, gosi_change_reason = COALESCE($21, gosi_change_reason) \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -556,11 +741,20 @@ pub(crate) async fn update_in(
     .bind(valid.commission)
     .bind(valid.card.keeps())
     .bind(valid.foreign_account.keeps())
+    .bind(insurance.after.registered)
+    .bind(keeps_number)
+    .bind(number)
+    .bind(insurance.after.registered_on)
+    .bind(insurance.after.case.map(GosiCase::db_value))
+    .bind(&insurance.reason)
     .execute(&mut **tx)
     .await
     .map_err(write_failed("update payroll details", &[]))?;
     let after = read(tx, ctx, employee_id, false).await?;
     let changed = changed_fields(&before, &after);
+    if moves_shares(&before, &after) {
+        runs.insurance_changed(tx, employee_id).await?;
+    }
     if !changed.is_empty() {
         let money_moves = changed.iter().any(|field| {
             matches!(
@@ -580,6 +774,16 @@ pub(crate) async fn update_in(
             )
             .await?;
         }
+        let mut was = json!({ "salary_destination": before.destination });
+        let mut is = json!({
+            "salary_destination": after.destination,
+            "changed_fields": changed,
+        });
+        if let Some(reason) = &insurance.reason {
+            was["insurance"] = insurance_audit(&before);
+            is["insurance"] = insurance_audit(&after);
+            is["insurance"]["reason"] = json!(reason);
+        }
         audit::record(
             tx,
             &Actor::from_principal(&ctx.caller.principal),
@@ -588,11 +792,8 @@ pub(crate) async fn update_in(
                 action: PAYROLL_DETAILS_UPDATE,
                 entity_type: "employee",
                 entity_id: Some(employee_id),
-                before: Some(json!({ "salary_destination": before.destination })),
-                after: Some(json!({
-                    "salary_destination": after.destination,
-                    "changed_fields": changed,
-                })),
+                before: Some(was),
+                after: Some(is),
             },
         )
         .await?;
@@ -600,7 +801,25 @@ pub(crate) async fn update_in(
     Ok(after.view(employee_id))
 }
 
-/// An account number [`reveal`] shows whole.
+/// Does a fact differ that the insurance shares follow from (`payroll::gosi`)?
+fn moves_shares(before: &Stored, after: &Stored) -> bool {
+    let facts = |of: &Stored| (of.prior, of.insurance.registered, of.insurance.case);
+    facts(before) != facts(after)
+}
+
+/// The insurance facts for the audit log: the number only as recorded or not.
+fn insurance_audit(stored: &Stored) -> serde_json::Value {
+    let of = &stored.insurance;
+    json!({
+        "prior_periods": stored.prior,
+        "registered": of.registered,
+        "number_recorded": of.number.is_some(),
+        "registered_on": of.registered_on.map(CivilDate::from_naive),
+        "case": of.case,
+    })
+}
+
+/// A number [`reveal`] shows whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -609,6 +828,8 @@ pub enum PayrollNumberField {
     Iban,
     PayrollCardNumber,
     ForeignAccount,
+    /// The number of the employee at GOSI (T-0291).
+    GosiNumber,
 }
 
 impl PayrollNumberField {
@@ -617,6 +838,7 @@ impl PayrollNumberField {
             PayrollNumberField::Iban => "IBAN",
             PayrollNumberField::PayrollCardNumber => "PAYROLL_CARD_NUMBER",
             PayrollNumberField::ForeignAccount => "FOREIGN_ACCOUNT",
+            PayrollNumberField::GosiNumber => "GOSI_NUMBER",
         }
     }
 }
@@ -665,6 +887,7 @@ pub async fn reveal(
         PayrollNumberField::Iban => stored.iban,
         PayrollNumberField::PayrollCardNumber => stored.card,
         PayrollNumberField::ForeignAccount => stored.foreign,
+        PayrollNumberField::GosiNumber => stored.insurance.number,
     };
     audit::record(
         &mut tx,
@@ -705,6 +928,9 @@ struct Stored {
     commission: Option<i64>,
     wage: Option<i64>,
     wage_on: Option<NaiveDate>,
+    nationality: String,
+    insurance: Insurance,
+    change_reason: Option<String>,
 }
 
 impl Stored {
@@ -731,12 +957,18 @@ impl Stored {
             gosi_registered_commission: money(self.commission),
             gosi_registered_wage: money(self.wage),
             gosi_registered_wage_on: self.wage_on.map(CivilDate::from_naive),
+            gosi_registered: self.insurance.registered,
+            gosi_number_masked: self.insurance.number.as_deref().map(mask),
+            gosi_registered_on: self.insurance.registered_on.map(CivilDate::from_naive),
+            gosi_case: self.insurance.case,
+            gosi_change_reason: self.change_reason,
         }
     }
 }
 
 /// The names of the fields that differ (never a value: card number and account are personal data).
 fn changed_fields(before: &Stored, after: &Stored) -> Vec<&'static str> {
+    let (was, is) = (&before.insurance, &after.insurance);
     [
         (
             "salary_destination",
@@ -747,6 +979,10 @@ fn changed_fields(before: &Stored, after: &Stored) -> Vec<&'static str> {
         ("foreign_bank_bic", before.bic != after.bic),
         ("foreign_bank_name", before.bank_name != after.bank_name),
         ("gosi_prior_periods", before.prior != after.prior),
+        ("gosi_registered", was.registered != is.registered),
+        ("gosi_number", was.number != is.number),
+        ("gosi_registered_on", was.registered_on != is.registered_on),
+        ("gosi_case", was.case != is.case),
         (
             "gosi_registered_wage",
             (
@@ -788,12 +1024,23 @@ macro_rules! read_sql {
         "SELECT e.salary_destination, e.iban_enc, e.payroll_card_number_enc, e.foreign_account_enc, \
                 e.foreign_bank_bic, e.foreign_bank_name, e.gosi_prior_periods, e.gosi_registered_basic, \
                 e.gosi_registered_housing, e.gosi_registered_commission, e.gosi_registered_wage, \
-                e.gosi_registered_wage_on \
+                e.gosi_registered_wage_on, e.nationality, e.gosi_registered, e.gosi_number_enc, e.gosi_registered_on, \
+                e.gosi_case, e.gosi_change_reason \
          FROM employees e WHERE e.tenant_id = $1 AND e.id = $2"
     };
 }
 const READ: &str = read_sql!();
 const READ_FOR_UPDATE: &str = concat!(read_sql!(), " FOR UPDATE");
+
+/// Nationality, registered, the sealed number, the date, the case and the reason of one row.
+type InsuranceRow = (
+    String,
+    Option<bool>,
+    Option<Vec<u8>>,
+    Option<NaiveDate>,
+    Option<GosiCase>,
+    Option<String>,
+);
 
 /// The sealed columns and the plain columns of one row.
 type StoredRow = (
@@ -806,6 +1053,7 @@ type StoredRow = (
     Option<bool>,
     [Option<i64>; 4],
     Option<NaiveDate>,
+    InsuranceRow,
 );
 
 async fn read(
@@ -844,10 +1092,22 @@ async fn read(
                 money("gosi_registered_wage")?,
             ],
             row.try_get("gosi_registered_wage_on")?,
+            (
+                row.try_get("nationality")?,
+                row.try_get("gosi_registered")?,
+                row.try_get("gosi_number_enc")?,
+                row.try_get("gosi_registered_on")?,
+                row.try_get::<Option<String>, _>("gosi_case")?
+                    .as_deref()
+                    .map(GosiCase::from_db)
+                    .transpose()?,
+                row.try_get("gosi_change_reason")?,
+            ),
         ))
     })()
     .map_err(decode)?;
-    let (destination, iban, card, foreign, bic, bank_name, prior, wages, wage_on) = got;
+    let (destination, iban, card, foreign, bic, bank_name, prior, wages, wage_on, insurance) = got;
+    let (nationality, registered, number, registered_on, case, change_reason) = insurance;
     let [basic, housing, commission, wage] = wages;
     let iban = IBAN
         .open_opt(ctx.keyring, tx, employee_id, iban.as_deref())
@@ -857,6 +1117,9 @@ async fn read(
         .await?;
     let foreign = FOREIGN_ACCOUNT
         .open_opt(ctx.keyring, tx, employee_id, foreign.as_deref())
+        .await?;
+    let number = GOSI_NUMBER
+        .open_opt(ctx.keyring, tx, employee_id, number.as_deref())
         .await?;
     Ok(Stored {
         destination: SalaryDestination::parse(&destination),
@@ -871,6 +1134,14 @@ async fn read(
         commission,
         wage,
         wage_on,
+        nationality,
+        insurance: Insurance {
+            registered,
+            number,
+            registered_on,
+            case,
+        },
+        change_reason,
     })
 }
 
@@ -906,7 +1177,189 @@ mod tests {
             gosi_registered_commission: None,
             gosi_registered_wage: None,
             gosi_registered_wage_on: None,
+            gosi_registered: None,
+            gosi_number: None,
+            gosi_registered_on: None,
+            gosi_case: None,
+            gosi_change_reason: None,
         }
+    }
+
+    fn stored(nationality: &str, insurance: Insurance) -> Stored {
+        Stored {
+            destination: SalaryDestination::BankAccountKsa,
+            iban: None,
+            card: None,
+            foreign: None,
+            bic: None,
+            bank_name: None,
+            prior: None,
+            basic: None,
+            housing: None,
+            commission: None,
+            wage: None,
+            wage_on: None,
+            nationality: nationality.to_owned(),
+            insurance,
+            change_reason: None,
+        }
+    }
+
+    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    /// (field, code) of what is refused when `input` meets `before` on 2 January 2027; empty = accepted.
+    fn refused(input: &PayrollDetailsInput, before: &Stored) -> Vec<(String, String)> {
+        insurance_change(input, before, day(2027, 1, 2))
+            .err()
+            .map(codes)
+            .unwrap_or_default()
+    }
+
+    fn one(field: &str, code: &str) -> Vec<(String, String)> {
+        vec![(field.to_owned(), code.to_owned())]
+    }
+
+    /// T-0291: each change of a fact needs a reason; nothing changed needs none and stores none.
+    #[test]
+    fn a_change_of_an_insurance_fact_needs_a_reason() {
+        let bank = || input(SalaryDestination::BankAccountKsa);
+        let nobody = stored("SAU", Insurance::default());
+        let changes = [
+            PayrollDetailsInput {
+                gosi_registered: Some(Some(false)),
+                ..bank()
+            },
+            PayrollDetailsInput {
+                gosi_case: Some(Some(GosiCase::Pensioner)),
+                ..bank()
+            },
+            PayrollDetailsInput {
+                gosi_prior_periods: Some(true),
+                ..bank()
+            },
+            PayrollDetailsInput {
+                gosi_registered: Some(Some(true)),
+                gosi_number: Some(Some("123 456 789".into())),
+                gosi_registered_on: Some(Some(CivilDate::from_ymd(2027, 1, 2).unwrap())),
+                ..bank()
+            },
+        ];
+        for change in changes {
+            for blank in [None, Some("  ".to_owned())] {
+                let without = PayrollDetailsInput {
+                    gosi_change_reason: blank,
+                    ..change.clone()
+                };
+                let expected = one("gosi_change_reason", "REQUIRED");
+                assert_eq!(refused(&without, &nobody), expected);
+            }
+            let with = PayrollDetailsInput {
+                gosi_change_reason: Some(" As GOSI shows it ".into()),
+                ..change
+            };
+            let change = insurance_change(&with, &nobody, day(2027, 1, 2)).ok();
+            let reason = change.and_then(|change| change.reason);
+            assert_eq!(reason.as_deref(), Some("As GOSI shows it"));
+        }
+        let long = PayrollDetailsInput {
+            gosi_registered: Some(Some(true)),
+            gosi_change_reason: Some("x".repeat(501)),
+            ..bank()
+        };
+        assert_eq!(refused(&long, &nobody)[0].0, "gosi_change_reason");
+        let same = PayrollDetailsInput {
+            gosi_change_reason: Some("Nothing changed".into()),
+            ..bank()
+        };
+        let change = insurance_change(&same, &nobody, day(2027, 1, 2)).ok();
+        assert!(change.is_some_and(|change| change.reason.is_none()));
+    }
+
+    /// A client that does not know the facts leaves them out: they stay. Null clears. What is recorded is not judged again.
+    #[test]
+    fn insurance_facts_left_out_or_sent_back_stay() {
+        let recorded = Insurance {
+            registered: Some(false),
+            number: Some("123456789".into()),
+            registered_on: Some(day(2027, 2, 1)),
+            case: Some(GosiCase::Pensioner),
+        };
+        // Not a Saudi any more, no longer registered, and the date lies ahead: all of it from before.
+        let before = stored("EGY", recorded.clone());
+        let bank = || input(SalaryDestination::BankAccountKsa);
+        let echoed = PayrollDetailsInput {
+            gosi_registered: Some(Some(false)),
+            gosi_number: Some(Some(mask("123456789"))),
+            gosi_registered_on: Some(Some(CivilDate::from_ymd(2027, 2, 1).unwrap())),
+            gosi_case: Some(Some(GosiCase::Pensioner)),
+            ..bank()
+        };
+        for input in [bank(), echoed] {
+            let change = insurance_change(&input, &before, day(2027, 1, 2)).ok();
+            let change = change.expect("nothing to refuse");
+            assert!(change.after == recorded && change.reason.is_none());
+        }
+        let cleared = PayrollDetailsInput {
+            gosi_registered: Some(None),
+            gosi_number: Some(None),
+            gosi_registered_on: Some(None),
+            gosi_case: Some(None),
+            gosi_change_reason: Some("Entered for the wrong person".into()),
+            ..bank()
+        };
+        let change = insurance_change(&cleared, &before, day(2027, 1, 2)).ok();
+        assert!(change.is_some_and(|change| change.after == Insurance::default()));
+    }
+
+    #[test]
+    fn insurance_facts_that_cannot_be_are_refused() {
+        let with = |change: fn(&mut PayrollDetailsInput)| {
+            let mut input = PayrollDetailsInput {
+                gosi_registered: Some(Some(true)),
+                gosi_change_reason: Some("As GOSI shows it".into()),
+                ..input(SalaryDestination::BankAccountKsa)
+            };
+            change(&mut input);
+            input
+        };
+        let saudi = stored("SAU", Insurance::default());
+        for wrong in ["", "12A4", "1234567890123456"] {
+            let mut input = with(|_| {});
+            input.gosi_number = Some(Some(wrong.to_owned()));
+            let expected = one("gosi_number", "INVALID_FORMAT");
+            assert_eq!(refused(&input, &saudi), expected, "{wrong}");
+        }
+        let tomorrow = with(|i| {
+            i.gosi_registered_on = Some(CivilDate::from_ymd(2027, 1, 3).ok());
+        });
+        assert_eq!(
+            refused(&tomorrow, &saudi),
+            one("gosi_registered_on", "IN_FUTURE")
+        );
+        for registered in [Some(None), Some(Some(false)), None] {
+            let mut input = with(|i| {
+                i.gosi_number = Some(Some("123456789".into()));
+                i.gosi_registered_on = Some(CivilDate::from_ymd(2026, 1, 1).ok());
+            });
+            input.gosi_registered = registered;
+            assert_eq!(
+                refused(&input, &saudi),
+                [
+                    one("gosi_number", "WITHOUT_REGISTRATION"),
+                    one("gosi_registered_on", "WITHOUT_REGISTRATION")
+                ]
+                .concat()
+            );
+        }
+        let pensioner = with(|i| i.gosi_case = Some(Some(GosiCase::Pensioner)));
+        assert_eq!(refused(&pensioner, &saudi), []);
+        let foreigner = stored("EGY", Insurance::default());
+        assert_eq!(
+            refused(&pensioner, &foreigner),
+            one("gosi_case", "NOT_SAUDI")
+        );
     }
 
     fn codes(error: AppError) -> Vec<(String, String)> {
