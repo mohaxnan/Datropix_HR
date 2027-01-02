@@ -1,6 +1,7 @@
 //! T-0326: what the two ways out of the attendance sheet of a settlement do to the last salary. E2 works 08:00 to 17:00 from Sunday 21 March
 //! 2027 on and leaves on the 25th: the 22nd he was absent, the 23rd he came an hour late, the 24th he stayed two hours longer. February is
-//! locked, so March alone is in the settlement and its days are the sheet.
+//! locked, so March alone is in the settlement and its days are the sheet. Before the 21st he has the work days of the company and no punch:
+//! 14 absences.
 
 use attendance::compute::local_instant;
 use attendance::sheet::{
@@ -41,10 +42,23 @@ async fn punch(w: &World, employee: Uuid, (on, hour): (NaiveDate, u32), directio
     tx.commit().await.unwrap();
 }
 
+/// [`locked`], but after the days of February by the clock of the test: the days a run counts end before the day it was locked.
+async fn locked_in_march(w: &World, run: Uuid) {
+    let sent = send(w, run).await;
+    answer(w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+    sql(
+        w,
+        "UPDATE payroll_runs SET status = 'LOCKED', locked_at = TIMESTAMPTZ '2027-03-02T10:00:00+03' WHERE tenant_id = $1 AND id = $2",
+        run,
+    )
+    .await
+    .unwrap();
+}
+
 /// The draft before he has a schedule, and then his five days.
 async fn leaver(w: &World) -> (Uuid, Settlement) {
     let february = open(w, "2027-02").await;
-    locked(w, february).await;
+    locked_in_march(w, february).await;
     let plain = draft(w, w.people[1], day(3, 25)).await;
     (works_from(w, day(3, 21)).await, plain)
 }
@@ -185,7 +199,7 @@ async fn a_dismissed_sheet_counts_nothing_of_the_records() {
 
     let asked = ask(&w, id).await;
     assert_eq!(asked.attendance_source, SheetAttendanceSource::Live);
-    assert_eq!(asked.totals.absent_days, 1);
+    assert_eq!(asked.totals.absent_days, 15);
     assert!(asked.totals.late_minutes > 0 && asked.totals.planned_minutes > 0);
     assert!(asked.totals.worked_minutes > 0);
     assert_eq!(
@@ -200,7 +214,7 @@ async fn a_dismissed_sheet_counts_nothing_of_the_records() {
     );
     let done = dismiss(&w, id, true).await.unwrap();
     let left = done.left_out.unwrap();
-    assert_eq!((left.absent_days, left.reason.as_str()), (1, REASON));
+    assert_eq!((left.absent_days, left.reason.as_str()), (15, REASON));
 
     let without = again(&w, id).await;
     assert_eq!(
@@ -418,6 +432,17 @@ async fn a_monthly_sheet_confirmed_later_moves_nothing_of_a_dismissed_one() {
 /// both ways, and a later change of one is open again.
 #[tokio::test]
 async fn asked_again_the_days_count_as_the_monthly_sheet_has_them() {
+    // What they are worth on the sheet of the settlement itself, which ends with his last day.
+    let own = {
+        let w = world().await;
+        let (worker, made) = leaver(&w).await;
+        counts_confirmed_sheets(&w, worker).await;
+        ask(&w, made.id).await;
+        confirm(&w, made.id).await;
+        let (_, amount, _) = march(&again(&w, made.id).await);
+        w.db.drop_database().await;
+        amount
+    };
     let w = world().await;
     let (worker, made) = leaver(&w).await;
     counts_confirmed_sheets(&w, worker).await;
@@ -433,6 +458,7 @@ async fn asked_again_the_days_count_as_the_monthly_sheet_has_them() {
     let (source, amount, unpaid) = march(&counted);
     assert_eq!((source, unpaid), (Source::MonthlySheet, 0));
     assert_ne!(amount, without);
+    assert_eq!(amount, own, "no day after his last one counts");
     let codes: Vec<&str> = month(&counted, "2027-03")
         .lines
         .iter()
@@ -469,7 +495,7 @@ async fn overtime_that_a_run_paid_since_is_not_said_as_left_out() {
 
     monthly_confirmed(&w, "2027-02", february).await;
     let run = open(&w, "2027-02").await;
-    locked(&w, run).await;
+    locked_in_march(&w, run).await;
     let (_, lines) = payslip(&w, run, worker).await.unwrap();
     assert!(lines.to_string().contains("OVERTIME"), "{lines}");
     let after = again(&w, id).await;

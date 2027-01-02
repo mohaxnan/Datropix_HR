@@ -51,3 +51,4 @@ none of them. While the company wants a sheet for every settlement, the system a
 ## Log
 - 2027-01-02 claude-backend: design accepted; contract dcf3ba5d7; server 738e7a75b; first CI run 53343587286 started on it.
 - 2027-01-02 claude-backend: draft PR #1199; first runs: one compile error in a test, and the web types that #1200 brings (job node). Review of #1200: q1200-3, q1200-4, `attendance_source`.
+- 2027-01-02 claude-backend: CI 53345673354: clippy, contract, isolation and e2e green; three of the new tests red. One was a defect: a monthly sheet confirmed while he was employed also took the absences after his last working day. Repaired; the other two were the clock of the test.
