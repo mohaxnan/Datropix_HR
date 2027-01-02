@@ -64,7 +64,7 @@ const load = (client: ReturnType<typeof useApiClient>, employeeId: string) =>
 const save = (client: ReturnType<typeof useApiClient>, employeeId: string, body: PayrollDetailsInput) =>
   client.PUT('/v1/people/employees/{employee_id}/payroll-details', { params: { path: { employee_id: employeeId } }, body });
 
-/** What a save did; `locked` = the closed months that now read otherwise and stay as they were paid. */
+/** What a save did; `locked` = the closed months from the first one that reads otherwise on. */
 interface SavedNotice {
   part: DetailsPart;
   text: string;
@@ -166,7 +166,7 @@ function Part({ part, employeeId, onEdit, notice, children }: { part: DetailsPar
   );
 }
 
-/** The closed months the saved facts read otherwise: each stays as it was paid until its payslip is corrected. */
+/** The closed months from the first one the saved facts change: each stays as it was paid. Whether its shares differ, its correction says. */
 function LockedMonths({ months, employeeId }: { months: SavedNotice['locked']; employeeId: string }) {
   const { t } = usePeopleTranslation();
   const monthLabel = useMonthLabel();

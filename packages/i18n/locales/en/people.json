@@ -2714,7 +2714,7 @@
       "assumedLaw": "Whether he had periods before 3 July 2024 is not recorded, so his GOSI scheme is chosen by his hire date.",
       "timeline": "Registration and status by month",
       "today": "applies today",
-      "locked": "These months are locked and his details in them have changed. Their payslips stay as they were paid. If what was deducted in them is wrong, correct the payslip.",
+      "locked": "The change may reach these locked months. Their payslips stay as they were paid. Check them, and correct those where the deduction is wrong.",
       "correctMonth": "Correct the payslip of {{month}}"
     },
     "refused": {

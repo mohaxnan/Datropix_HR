@@ -2412,3 +2412,4 @@
 - Amounts by hand: `byHandSums` (`overtimeHours.ts`) gives what is to be paid and the excess; never add them with their signs.
 - A choice in a list is kept with the state it was made for (`stateOfItem`), or a list read again turns it into another action.
 - Tests that fail only when the machine is loaded (load above 60) pass with `--maxWorkers=3`; run them again alone before looking for a fault.
+- Insurance facts: `gosi_registered` of the details is the latest recorded, maybe ahead. Ask `heldToday()` for what holds today (`payrollDetailsModel.ts`).

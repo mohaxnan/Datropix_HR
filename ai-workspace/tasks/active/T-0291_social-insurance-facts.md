@@ -88,6 +88,19 @@ Decisions: a date alone is wrong for somebody taken off the register, so the ear
 Recorded facts sent with another date correct the date; other facts without a date keep the recorded date. A date is recorded only
 after every api and worker runs this release.
 
+## W2: the dates and the branches on the pages (web of S-A2)
+- His file: another registration or case asks from when (from the beginning, or from a month); the date alone can be corrected; both need the
+  reason. The card shows what holds today and, once a date is recorded, every month from which something else held or will hold.
+- Facts that begin later: the form asks nothing by itself. It shows what the server names (LATER_FACTS) with the choice to keep them (chosen
+  at first) or to remove them; another date or another fact drops the choice. Nothing is saved until then.
+- After a save: the locked months the server names, each with a link to its correction for who may correct. The page does not say that their
+  shares differ: the list starts at the first month that reads otherwise, and a later one may read as before. After a lost answer there is no list.
+- Rates: a version can be entered by branch, and the list shows the branches. An empty field takes nothing; both sides must add up. After a
+  lost answer a version counts as saved only with the same branches.
+- The insurance part of a person in the run shows both shares by branch. The correction says when a fact of his insurance has changed.
+- The employee form says that nothing was saved while a run that pays him is being worked on.
+- Not built: the locked months of a change of nationality or birth date (the server does not name them there).
+
 ## Open
 1. For counsel: the two ages, what is due for an early pensioner who works again, and whether not being registered frees the
    company of anything beyond the payslip. Until answered the usual shares go on for the early pensioner.
@@ -123,3 +136,4 @@ after every api and worker runs this release.
 - 2027-01-02 claude-backend: S-A approved at e766bac97 (one small finding list, built in S-A2). CI run 53272253244: rust-test 1 and 2
   green but for the gapless and `migrate_bin` tests (numbers of open branches).
 - 2027-01-02 claude-backend: S-A2 written, migration 0162. Not compiled locally: the build slot was busy, CI is the build.
+- 2027-01-02 claude-web: W2 built on the joined tree of #1099, mock only. Evidence in the daily report.
