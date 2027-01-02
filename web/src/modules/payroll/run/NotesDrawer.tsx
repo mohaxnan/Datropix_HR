@@ -9,6 +9,7 @@ import { useDateFormatters } from '@/lib/date';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { textareaClasses } from '@/modules/time/scheduleUi';
+import { isUnsure } from '../correctionModel';
 import { callDelete, payrollApi } from '../payrollApi';
 import type { PayrollRun, RunNote } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -20,8 +21,6 @@ const MAX_NOTE = 2_000;
 /** The server counts characters, not the two halves some of them have. */
 const lengthOf = (text: string) => [...text].length;
 
-/** No answer, or one without a reason: it may be saved all the same. */
-const isLost = ({ code }: ApiFailure) => code === 'NETWORK' || code === 'INTERNAL';
 const has = ({ details }: ApiFailure, code: string) => details.some((one) => one.code === code);
 
 interface Props {
@@ -190,7 +189,7 @@ function NoteForm({ run, person, note, known, onClose, onRefused, onSaved }: { r
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   /** What was sent when the connection broke: it may be saved. */
   const [unanswered, setUnanswered] = useState<{ text: string; before: ReadonlySet<string> } | null>(null);
-  const why = failure && unanswered && isLost(failure) ? t('notes.err.unknown') : refusalOf(failure);
+  const why = failure && unanswered && isUnsure(failure) ? t('notes.err.unknown') : refusalOf(failure);
 
   /** The note as it is on the server when an answer was lost; `failed` = still not known. */
   async function findSent(sent: NonNullable<typeof unanswered>): Promise<{ failed: ApiFailure } | { note: RunNote | null }> {
@@ -236,7 +235,7 @@ function NoteForm({ run, person, note, known, onClose, onRefused, onSaved }: { r
       return true;
     }
     // The ids from before the first try: a second lost answer must still tell the saved note from the older ones.
-    if (isLost(outcome.failure)) setUnanswered((prev) => ({ text: written, before: prev?.before ?? new Set(known.map(({ id }) => id)) }));
+    if (isUnsure(outcome.failure)) setUnanswered((prev) => ({ text: written, before: prev?.before ?? new Set(known.map(({ id }) => id)) }));
     setFailure(outcome.failure);
     onRefused(outcome.failure);
     return false;

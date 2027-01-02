@@ -2371,3 +2371,4 @@
 
 - 2027-01-02, stop for the weekly balance: #1037 answered and pushed; part 4 of the run table is a work-in-progress branch (`task/T-0280-s5-run-table-web-4`), the order of what is left stands in the handoff at the end of card T-0280.
 - 2027-01-02: run table part 4 is built (`task/T-0280-s5-run-table-web-4`). A dialog hides the table from `getByRole`: read its cells with `hidden: true`. A new standard column needs a new `SINCE` in `tableView.ts` and its own step in `loadView`.
+- 2027-01-02: run page part 5 (`task/T-0280-s5-run-page-rest-web`). Something that opens the next dialog from a drawer waits until the drawer has given the focus back (an effect with a timeout after closing), or the focus is lost later. `HttpResponse.error()` in the mock client is INTERNAL, not NETWORK: a lost answer is `isUnsure` of `correctionModel`, never one code. An upload in the mock keeps its refused rows per set of handlers, the counts on the run.
