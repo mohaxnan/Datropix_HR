@@ -155,7 +155,7 @@ function OutsideTable({ query, state, directory }: { query: Filters; state: Stat
             <tbody>
               {list.items.map((punch) => (
                 <tr key={punch.punch_id} className="border-t border-border">
-                  <th scope="row" className={timeThClasses}>
+                  <th scope="row" className={`${timeThClasses} align-top`}>
                     <Link
                       href={TIME_PATHS.employeeMonth(punch.employee_id, monthOf(punch.work_date))}
                       className="text-primary underline-offset-4 hover:underline"
