@@ -28,6 +28,7 @@
 //! - GOSI: contribution wage = basic + housing of the contract (also when a formula pays more housing), bounded by the regime's minimum / maximum, pro rata
 //!   for a part month; employee share deducted, employer share reported (not paid to the employee).
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -40,7 +41,8 @@ use crate::formula::{
     Exact, Formula, Limits, LineProblem, Part, Value, Values, Variable, work_out_line,
 };
 use crate::item_base::{
-    self, ItemBase, MISSING_PUNCH, OVERTIME, OwnFormula, at_its_base, value_of,
+    self, ABSENCE, ItemBase, MISSING_PUNCH, OVERTIME, OwnFormula, UNPAID_LEAVE, at_its_base,
+    value_of,
 };
 
 /// The longest day the default overtime rule divides by (the ministry's guide, T-0218).
@@ -471,7 +473,8 @@ pub struct OvertimeBasis {
     pub month_days: i64,
     /// Minutes of the day the hour was priced with: 480 for 8 hours, 576 for 9.6.
     pub day_minutes: i64,
-    /// Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280).
+    /// Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280). In a month
+    /// whose pay changed inside it, this and the basic wage are those of the days that give the most for an hour.
     pub monthly_wage: i64,
     /// The basic wage of a full month.
     pub monthly_basic: i64,
@@ -572,8 +575,48 @@ pub struct EarlierPay {
     pub days: i64,
     /// The full monthly wage then ([`EmployeeMonth::monthly_wage`]).
     pub monthly_wage: i64,
+    /// What a day taken off then is priced from ([`EmployeeMonth::wage_of_days`]).
+    pub days_wage: i64,
+    /// The basic wage then: overtime of those days is priced from it.
+    pub basic: i64,
+    /// [`EmployeeMonth::bases`] then.
+    pub bases: BTreeMap<String, ItemBase>,
     /// BASIC, HOUSING, OTHER and the code of each recurring component of those days.
     pub components: BTreeMap<String, EarlierAmount>,
+}
+
+/// Days of a month in their order with the pay that was in force on them (T-0280 S7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct WageStretch {
+    pub days: i64,
+    /// Halalas: the full monthly wage then.
+    pub monthly_wage: i64,
+    /// Halalas: the monthly wage a day or a minute taken off then is priced from.
+    pub days_wage: i64,
+    /// Halalas.
+    pub monthly_basic: i64,
+}
+
+impl WageStretch {
+    /// The same days for [`EmployeeMonth::earlier_pay`], the wage in two parts.
+    pub(crate) fn as_earlier_pay(self, bases: &BTreeMap<String, ItemBase>) -> EarlierPay {
+        let other = self.monthly_wage - self.monthly_basic;
+        EarlierPay {
+            days: self.days,
+            monthly_wage: self.monthly_wage,
+            days_wage: self.days_wage,
+            basic: self.monthly_basic,
+            bases: bases.clone(),
+            components: BTreeMap::from([
+                (
+                    "BASIC".to_owned(),
+                    EarlierAmount::Monthly(self.monthly_basic),
+                ),
+                ("OTHER".to_owned(), EarlierAmount::Monthly(other)),
+            ]),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -602,6 +645,9 @@ impl EarlierPay {
         EarlierPay {
             days,
             monthly_wage: month.monthly_wage(),
+            days_wage: month.wage_of_days(),
+            basic: month.basic,
+            bases: month.bases.clone(),
             components,
         }
     }
@@ -1065,20 +1111,56 @@ impl EmployeeMonth {
         fixed.into_iter().chain(recurring)
     }
 
-    /// Puts in what the days before the last change of his pay paid. A day taken off is then priced from the average of the
-    /// month when that is less than the new wage: no day costs more than the days are paid on average (T-0280 S7).
+    /// Puts in what the days before the last change of his pay paid. An item with a base of its own is then priced from the
+    /// lowest of them: nobody says on which day it fell (T-0280 S7).
     pub fn set_earlier_pay(&mut self, earlier: Vec<EarlierPay>) {
-        let wage = i128::from(self.monthly_wage());
-        let days = i128::from(self.employed_days.max(1));
-        let less: i128 = earlier
-            .iter()
-            .map(|then| (i128::from(then.monthly_wage) - wage) * i128::from(then.days))
-            .sum();
-        if less < 0 {
-            let average = i64::try_from(wage).unwrap_or(i64::MAX) + mul_div(less, 1, days);
-            self.days_wage = Some(self.wage_of_days().min(average.max(0)));
+        for then in &earlier {
+            for (code, base) in &then.bases {
+                // Overtime has a floor instead, and a penalty is no day of the month.
+                if [OVERTIME, item_base::PENALTY].contains(&code.as_str()) {
+                    continue;
+                }
+                if let Some(now) = self.bases.get_mut(code)
+                    && now.problem.is_none()
+                    && base.problem.is_none()
+                    && base.monthly.compared(now.monthly) == Some(Ordering::Less)
+                {
+                    *now = base.clone();
+                }
+            }
         }
         self.earlier_pay = earlier;
+    }
+
+    /// (wage a day taken off is priced from, days) of each stretch of his employment in the month, the lowest wage first; the
+    /// days in hundredths.
+    fn stretches(&self) -> Vec<(i64, i64)> {
+        let before: i64 = self.earlier_pay.iter().map(|then| then.days).sum();
+        let last = self.days_wage.unwrap_or_else(|| self.monthly_wage());
+        let mut stretches: Vec<(i64, i64)> = self
+            .earlier_pay
+            .iter()
+            .map(|then| (then.days_wage, then.days))
+            .chain([(last, self.employed_days - before)])
+            .filter(|(_, days)| *days > 0)
+            .map(|(wage, days)| (wage, days * DAY_X100))
+            .collect();
+        stretches.sort_unstable();
+        stretches
+    }
+
+    /// Days of the month that pay nothing, in hundredths: absence, unpaid leave, a missing punch, sick days without pay and days
+    /// taken off by hand.
+    fn unpaid_x100(&self) -> i64 {
+        let sick: i64 = self
+            .sick_reduced
+            .iter()
+            .filter(|sick| sick.deducted_bp == WHOLE_DAY_BP)
+            .map(|sick| sick.days)
+            .sum();
+        self.absent_x100()
+            + self.unpaid_leave_x100()
+            + (sick + self.not_worked_days + self.days_deducted) * DAY_X100
     }
 
     /// What the days before the change move: for each component the pay of those days less what the new pay counts for them, by
@@ -1163,9 +1245,84 @@ impl EmployeeMonth {
         }
     }
 
-    /// The monthly wage that days and minutes taken off are priced from: `days_wage`, else the full one.
+    /// The monthly wage that whole days taken off are priced from: `days_wage`, else the full one. After a change of pay inside
+    /// the month nobody says here on which days they fell, so all of them together are laid on the days of the lowest wage
+    /// first, and each costs the average of that: together never more than those days were paid (T-0280 S7).
     pub(crate) fn wage_of_days(&self) -> i64 {
-        self.days_wage.unwrap_or_else(|| self.monthly_wage())
+        let last = self.days_wage.unwrap_or_else(|| self.monthly_wage());
+        if self.earlier_pay.is_empty() {
+            return last;
+        }
+        let stretches = self.stretches();
+        let (Some((lowest, _)), Some((highest, _))) = (stretches.first(), stretches.last()) else {
+            return last;
+        };
+        let all = self.unpaid_x100();
+        if all <= 0 {
+            return *lowest;
+        }
+        let (mut left, mut worth) = (all, 0);
+        for (wage, days) in &stretches {
+            let of_these = left.min(*days);
+            worth += i128::from(*wage) * i128::from(of_these);
+            left -= of_these;
+        }
+        // More days than he was employed: a warning of its own says so.
+        worth += i128::from(*highest) * i128::from(left);
+        mul_div(worth, 1, i128::from(all))
+    }
+
+    /// The monthly wage that minutes, and sick days paid in part, are priced from: the lowest of the month.
+    fn wage_of_minutes(&self) -> i64 {
+        let stretches = self.stretches();
+        match stretches.first() {
+            Some((lowest, _)) if !self.earlier_pay.is_empty() => *lowest,
+            _ => self.wage_of_days(),
+        }
+    }
+
+    /// [`Self::wage_of_days`] when it is not the full wage: what a payslip keeps.
+    pub(crate) fn kept_days_wage(&self) -> Option<i64> {
+        Some(self.wage_of_days()).filter(|wage| *wage != self.monthly_wage())
+    }
+
+    /// The stretches of a month whose pay changed inside it, in their order, for a payslip to keep: a day that changes later is
+    /// priced as this month priced it. Empty without a change.
+    pub(crate) fn wage_stretches(&self) -> Vec<WageStretch> {
+        if self.earlier_pay.is_empty() {
+            return Vec::new();
+        }
+        let before: i64 = self.earlier_pay.iter().map(|then| then.days).sum();
+        let last = WageStretch {
+            days: (self.employed_days - before).max(0),
+            monthly_wage: self.monthly_wage(),
+            days_wage: self.days_wage.unwrap_or_else(|| self.monthly_wage()),
+            monthly_basic: self.basic,
+        };
+        self.earlier_pay
+            .iter()
+            .map(|then| WageStretch {
+                days: then.days,
+                monthly_wage: then.monthly_wage,
+                days_wage: then.days_wage,
+                monthly_basic: then.basic,
+            })
+            .chain([last])
+            .collect()
+    }
+
+    /// The (full, basic) wage overtime with `premium_bp` is priced from: of the days of the month that give the most for an hour,
+    /// because nobody says here on which day it was worked. So no hour is paid below the law of its day (T-0280 S7).
+    fn overtime_wages(&self, premium_bp: i32) -> (i64, i64) {
+        let now = (self.monthly_wage(), self.basic);
+        self.earlier_pay
+            .iter()
+            .map(|then| (then.monthly_wage, then.basic))
+            .chain([now])
+            .max_by_key(|(wage, basic)| {
+                i128::from(*wage) * WHOLE_BP + i128::from(*basic) * i128::from(premium_bp)
+            })
+            .unwrap_or(now)
     }
 
     /// Days the wage of a day divides the monthly wage by: 30, or the days of the month when the run says so.
@@ -1384,9 +1541,14 @@ impl EmployeeMonth {
     /// The OVERTIME line. Art. 107: the hourly wage + at least 50 % of the hourly basic wage; the policy may
     /// give more (T-0237).
     fn overtime_line(&self) -> PayLine {
-        let wage = i128::from(self.monthly_wage());
-        let basic = i128::from(self.basic);
         let premium = self.overtime_premium_bp.max(LEGAL_OVERTIME_PREMIUM_BP);
+        // The company's own formula reads the pay of his last day, with the law of every day of the month as its floor.
+        let (monthly_wage, monthly_basic) = if self.bases.contains_key(OVERTIME) {
+            (self.monthly_wage(), self.basic)
+        } else {
+            self.overtime_wages(premium)
+        };
+        let (wage, basic) = (i128::from(monthly_wage), i128::from(monthly_basic));
         let (day, days) = self.overtime_day(self.overtime_day);
         // A monthly amount in basis points for `minutes`: one exact fraction, one rounding.
         let priced = |amount_bp: i128, minutes: i64| {
@@ -1401,8 +1563,8 @@ impl EmployeeMonth {
             day_rule: self.overtime_day,
             month_days: i64::try_from(DAYS_PER_MONTH_BASIS).unwrap_or(30),
             day_minutes: mul_div(day, 1, days),
-            monthly_wage: self.monthly_wage(),
-            monthly_basic: self.basic,
+            monthly_wage,
+            monthly_basic,
             hourly_wage: priced(wage * WHOLE_BP, 60),
             hourly_basic: priced(basic * WHOLE_BP, 60),
             premium_bp: premium,
@@ -1544,11 +1706,12 @@ impl EmployeeMonth {
     }
 
     /// The least Art. 107 gives for `minutes`: the hour of the full wage and 50 % of the hour of the basic salary, with a day of
-    /// at most 8 hours, whatever the company's day for overtime is.
+    /// at most 8 hours, whatever the company's day for overtime is. After a change of pay in the month, of the better days.
     fn least_overtime(&self, minutes: i64) -> i64 {
         let (day, days) = self.overtime_day(OvertimeDayRule::EightOrContract);
-        let amount = i128::from(self.monthly_wage()) * WHOLE_BP
-            + i128::from(self.basic) * i128::from(LEGAL_OVERTIME_PREMIUM_BP);
+        let (wage, basic) = self.overtime_wages(LEGAL_OVERTIME_PREMIUM_BP);
+        let amount =
+            i128::from(wage) * WHOLE_BP + i128::from(basic) * i128::from(LEGAL_OVERTIME_PREMIUM_BP);
         let divisor = DAYS_PER_MONTH_BASIS * day * WHOLE_BP;
         mul_div(amount, i128::from(minutes) * days, divisor)
     }
@@ -1615,13 +1778,34 @@ impl EmployeeMonth {
     }
 }
 
+/// The unpaid days of a month never take more together than `fixed`, what its fixed components pay (ADR-0018: 31 days at a
+/// thirtieth). What is above comes off the largest line that is no deduction by hand. Less stays less: a month of 28 days keeps
+/// the same rest as one without a change of pay.
+fn at_most_all_of(fixed: i64, lines: &mut [PayLine]) {
+    let of_days = |line: &PayLine| {
+        let code = line.code.as_str();
+        line.kind == LineKind::Deduction
+            && ([ABSENCE, MISSING_PUNCH, UNPAID_LEAVE, WORK_DAYS_DEDUCTED].contains(&code)
+                || (code == SICK_LEAVE_REDUCED && line.rate_bp == Some(WHOLE_DAY_BP)))
+    };
+    let taken: i64 = lines.iter().filter(|l| of_days(l)).map(|l| l.amount).sum();
+    let largest = lines
+        .iter_mut()
+        .filter(|line| of_days(line))
+        .max_by_key(|line| (line.code != WORK_DAYS_DEDUCTED, line.amount));
+    if let Some(line) = largest {
+        line.amount = (line.amount - (taken - fixed).max(0)).max(0);
+    }
+}
+
 /// Calculates one employee's month.
 pub fn calculate(input: &EmployeeMonth) -> Calculated {
-    // What days and minutes taken off are priced from; overtime and added days read the full wage on their own.
-    let wage = i128::from(input.wage_of_days());
+    // What minutes, and sick days paid in part, are priced from. Whole days, overtime and added days read theirs on their own.
+    let wage = i128::from(input.wage_of_minutes());
 
     // Earnings: fixed components (pro rata), overtime, one-off additions.
     let mut lines = input.fixed_lines();
+    let fixed: i64 = lines.iter().map(|line| line.amount).sum();
     if input.overtime_minutes > 0 {
         lines.push(input.overtime_line());
     }
@@ -1655,6 +1839,11 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
         if sick.days <= 0 || sick.deducted_bp <= 0 {
             continue;
         }
+        let wage = if sick.deducted_bp == WHOLE_DAY_BP {
+            i128::from(input.wage_of_days())
+        } else {
+            wage
+        };
         let amount = mul_div(
             wage,
             i128::from(sick.days) * i128::from(sick.deducted_bp),
@@ -1722,6 +1911,9 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
             _ => line,
         })
         .collect();
+    if !input.earlier_pay.is_empty() {
+        at_most_all_of(fixed, &mut lines);
+    }
     let mut insurable_wage = None;
     if let Some(gosi) = input.gosi {
         let base =
@@ -3280,9 +3472,9 @@ mod tests {
             );
             assert_eq!(result.gross, whole.gross + difference);
             assert_eq!(result.employer, whole.employer);
-            // A day taken off: never above the average of the month, never above the new wage.
+            // A day taken off costs what a day of the lower pay is paid.
             let wage = input.monthly_wage();
-            assert_eq!(input.wage_of_days(), wage + difference.min(0));
+            assert_eq!(input.wage_of_days(), wage.min(wage - 1_000_000 + before));
         }
 
         // He joined on the 11th, and his pay changed on the 21st: ten of thirty-one days at the old pay.
@@ -3294,6 +3486,181 @@ mod tests {
         let result = calculate(&input);
         assert_eq!(amount_of(&result, "BASIC"), paid);
         assert_eq!(amount_of(&result, SALARY_CHANGE_BASIC), -100_000);
+    }
+
+    /// A month of `days` days whose pay, (basic, other), changed after the `first` ones.
+    fn changed_month(
+        days: i64,
+        before: (i64, i64),
+        after: (i64, i64),
+        first: i64,
+    ) -> EmployeeMonth {
+        let mut month = EmployeeMonth {
+            basic: after.0,
+            housing: 0,
+            other: after.1,
+            ..month_of(days, days, DayRules::default())
+        };
+        let then = EmployeeMonth {
+            basic: before.0,
+            other: before.1,
+            ..month.clone()
+        };
+        month.set_earlier_pay(vec![EarlierPay::of(&then, first)]);
+        month
+    }
+
+    /// 6 000.00 a month and 9 000.00 from the 16th, or the other way round: a day of absence costs 200.00, not the 250.00 of
+    /// the average. The dearer days come last.
+    #[test]
+    fn days_taken_off_are_taken_from_the_lower_pay_first() {
+        let raise = changed_month(30, (600_000, 0), (900_000, 0), 15);
+        let cut = changed_month(30, (900_000, 0), (600_000, 0), 15);
+        for month in [&raise, &cut] {
+            let absent = |days: i64| {
+                let mut input = month.clone();
+                input.absent_days = days;
+                amount_of(&calculate(&input), "ABSENCE")
+            };
+            assert_eq!(absent(1), 20_000);
+            assert_eq!(absent(15), 300_000);
+            assert_eq!(absent(16), 330_000);
+            assert_eq!(absent(30), 750_000);
+
+            // Absence and unpaid leave share the days: ten and ten are fifteen of the lower pay and five of the higher.
+            let mut input = month.clone();
+            (input.absent_days, input.unpaid_leave_days) = (10, 10);
+            let result = calculate(&input);
+            let taken = amount_of(&result, "ABSENCE") + amount_of(&result, "UNPAID_LEAVE");
+            assert_eq!(taken, 15 * 20_000 + 5 * 30_000);
+
+            let mut input = month.clone();
+            input.minutes.early_leave = 60;
+            input.sick_reduced = vec![SickReduction {
+                days: 2,
+                deducted_bp: 2_500,
+            }];
+            let result = calculate(&input);
+            // 6 000.00 / 30 / 8, and a quarter of two days at 200.00.
+            assert_eq!(amount_of(&result, EARLY_LEAVE), 2_500);
+            assert_eq!(amount_of(&result, SICK_LEAVE_REDUCED), 10_000);
+        }
+    }
+
+    /// Nobody worked a day. A thirtieth of the wage a day is the most the law allows, so 28 days leave the rest that they leave
+    /// without a change; 30 and 31 days leave nothing, and never less than nothing.
+    #[test]
+    fn a_month_without_a_paid_day_takes_all_but_never_more() {
+        for (days, before, after, left) in [
+            (28, 600_000, 900_000, 50_000),
+            (30, 600_000, 900_000, 0),
+            (31, 620_000, 930_000, 0),
+            (31, 930_000, 620_000, 0),
+        ] {
+            let first = if days == 31 { 15 } else { days / 2 };
+            let mut input = changed_month(days, (before, 0), (after, 0), first);
+            input.absent_days = 9;
+            input.unpaid_leave_days = 7;
+            input.not_worked_days = 2;
+            input.sick_reduced = vec![SickReduction {
+                days: days - 18,
+                deducted_bp: WHOLE_DAY_BP,
+            }];
+            let result = calculate(&input);
+            assert_eq!(result.net, left, "{days} days, {before} then {after}");
+            assert!(result.warnings.is_empty());
+        }
+    }
+
+    /// 10 000.00 with an allowance of 3 000.00 that ends on the 15th, ten hours of overtime: they can be from the days with the
+    /// allowance, and then 75.00 an hour is the least. By hand the same, and the steps show the wages that were used.
+    #[test]
+    fn overtime_is_never_below_the_law_of_an_earlier_day() {
+        let month = changed_month(30, (1_000_000, 300_000), (1_000_000, 0), 15);
+        let mut input = month.clone();
+        input.overtime_minutes = 600;
+        let result = calculate(&input);
+        let line = line_of(&result, OVERTIME);
+        assert_eq!(line.amount, 75_000);
+        let basis = line.overtime.as_ref().unwrap();
+        assert_eq!((basis.monthly_wage, basis.hour_amount), (1_300_000, 7_500));
+        assert_eq!(month.overtime_by_hand(600).unwrap().amount, 75_000);
+        // A cut of the basic wage; after a raise the new wage gives the most.
+        for (before, after) in [(1_200_000, 600_000), (600_000, 1_200_000)] {
+            let mut input = changed_month(31, (before, 0), (after, 0), 15);
+            input.overtime_minutes = 60;
+            assert_eq!(amount_of(&calculate(&input), OVERTIME), 7_500);
+        }
+        // By the amount of the hour, not by the wage: the higher basic wage wins over a full wage that is a little lower.
+        let mut input = changed_month(30, (1_000_000, 0), (500_000, 510_000), 15);
+        input.overtime_minutes = 60;
+        let result = calculate(&input);
+        let basis = line_of(&result, OVERTIME).overtime.as_ref().unwrap();
+        assert_eq!(
+            (basis.monthly_wage, basis.monthly_basic),
+            (1_000_000, 1_000_000)
+        );
+    }
+
+    /// The pay changes on the last day: thirty days stay at the old pay, one is at the new.
+    #[test]
+    fn a_change_on_the_last_day_moves_one_day() {
+        let mut input = changed_month(31, (620_000, 0), (930_000, 0), 30);
+        assert_eq!(calculate(&input).gross, 620_000 + 10_000);
+        input.absent_days = 1;
+        assert_eq!(amount_of(&calculate(&input), "ABSENCE"), 20_667);
+    }
+
+    /// An allowance by formula and an absence priced from a base: each stretch has its own, and the day takes the lower one.
+    #[test]
+    fn a_formula_follows_the_pay_of_each_stretch() {
+        use crate::formula::Sentence;
+        use crate::item_rules::LineFormula;
+        let rule = || LineFormula {
+            sentence: Sentence {
+                ar: String::new(),
+                en: String::new(),
+            },
+            values: Vec::new(),
+            raised_to: None,
+            lowered_to: None,
+        };
+        // Transport is a tenth of the basic wage; absence is priced from the basic wage alone.
+        let at = |basic: i64| {
+            let mut month = EmployeeMonth {
+                basic,
+                housing: 0,
+                other: 0,
+                recurring: vec![("TRANSPORT".to_owned(), basic / 10)],
+                ..month_of(30, 30, DayRules::default())
+            };
+            month.by_formula.insert(
+                "TRANSPORT".to_owned(),
+                ByFormula::Pays {
+                    now: basic / 10,
+                    full: basic / 10,
+                    rule: rule(),
+                },
+            );
+            month.bases.insert(
+                ABSENCE.to_owned(),
+                ItemBase {
+                    monthly: Exact::from_halalas(basic),
+                    rule: rule(),
+                    problem: None,
+                    own: None,
+                },
+            );
+            month
+        };
+        let mut input = at(900_000);
+        input.set_earlier_pay(vec![EarlierPay::of(&at(600_000), 10)]);
+        input.absent_days = 1;
+        let result = calculate(&input);
+        let line = line_of(&result, SALARY_CHANGE_ALLOWANCE);
+        assert_eq!((line.amount, line.component()), (-10_000, "TRANSPORT"));
+        assert_eq!(amount_of(&result, SALARY_CHANGE_BASIC), -100_000);
+        assert_eq!(amount_of(&result, ABSENCE), 20_000);
     }
 
     /// An allowance that ended has only the line of its days; two changes are one line.
