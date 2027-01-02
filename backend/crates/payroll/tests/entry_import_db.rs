@@ -588,6 +588,49 @@ async fn the_own_name_in_a_file_comes_before_the_ready_type() {
     w.db.drop_database().await;
 }
 
+/// T-0280 S3l: absence in a file is an item of the company with a warning, and the company's own penalty is found with either word
+/// for a deduction, before the ready one.
+#[tokio::test]
+async fn a_file_with_absence_and_an_own_penalty() {
+    const OWN: &str = "حسم جزائي";
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let own: String = sqlx::query_scalar(
+        "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key) VALUES ($1, 'DEDUCTION', $2, $3) \
+         RETURNING code",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(OWN)
+    .bind(payroll::entry_names::match_key(OWN))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let upload = file(&[
+        ["E001", "خصم", "الغياب", "150", "", NOTE],
+        ["E002", "خصم", "خصم جزائي", "20", "", NOTE],
+    ]);
+    let shown = check(&w, &upload).await;
+    assert_eq!(statuses(&shown), [Ready, Ready]);
+    let (absence, penalty) = (&shown.rows[0], &shown.rows[1]);
+    assert!(absence.new_name && !penalty.new_name);
+    assert_eq!(absence.also_taken_by_system.as_deref(), Some("ABSENCE"));
+    assert_eq!(penalty.name_ar, OWN);
+    save(&w, &upload, &shown.check.unwrap()).await.unwrap();
+    let stored = entries(&w).await;
+    assert_eq!(stored.len(), 2);
+    assert!(stored[0].code.starts_with("NAME_") && stored[0].code != own);
+    assert_eq!(stored[0].also_taken_by_system.as_deref(), Some("ABSENCE"));
+    assert_eq!(stored[1].code, own);
+    // The same file again adds nothing.
+    assert_eq!(
+        statuses(&check(&w, &upload).await),
+        [AlreadySaved, AlreadySaved]
+    );
+    w.db.drop_database().await;
+}
+
 /// T-0280 S3f: the file has no column for the way, so each addition takes the default of its item, and the check shows it. A
 /// default that changed since is a change of what was shown.
 #[tokio::test]

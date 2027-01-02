@@ -615,7 +615,7 @@ async fn a_repeat_finds_its_entry_and_many_people_get_one_way() {
 }
 
 async fn additions(w: &World) -> Vec<PayItem> {
-    pay_items::list(&w.module, &caller(&w.hr), Some(Addition))
+    pay_items::list(&w.module, &caller(&w.hr), Some(Addition), None)
         .await
         .unwrap()
         .items

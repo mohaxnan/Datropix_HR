@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2027-01-02 (T-0280 S6: group settings)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2027-01-02 (T-0279 S3: loans in the file)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -11,6 +11,10 @@
 ## 2. Current state of my area (true today)
 - 2027-01-02, T-0280 S3m, second part: the list of pay items takes the pay group (`usePayItems(kind, group)`); the answer to a PATCH has no `pay_group_setting`, so `put` keeps the one that was known. `PUT …/setting` still replaces everything: read it right before. Words for `also_taken_by_system` are `names.twice.<code of the line>`; an unknown code is not shown. A new ready type in `entry_names.rs` needs `ENTRY_TYPES`, `line.*` and `allItems.ts` at the same time, because `payrollModel.test.ts` compares them.
 - 2027-01-02, T-0280 S3m: `usePageTitle` (`app/pageTitle.ts`) names the browser tab; the youngest mounted head wins, because a list can stay mounted behind its form. Other areas can call it from their own head. The insurance rates are at `/admin/settings/social-insurance` and are a part of the section PAY_COMPONENTS (`PART_OF` in `SettingsRoutePage`).
+- 2027-01-02, T-0279 S3, second review: what must outlive a dialog, a page and a reload goes through `useKeptInTab` (`lib/thisTab.ts`): write it BEFORE sending, drop it when the server answered. Look up in this order: the record with its version first,
+  then its rows, and retry with that version. A warning above a long form is out of sight for who presses at the bottom: `InSight`. Mock mode has no service worker: to lose an answer in Playwright, route `mockApiClient.ts`.
+- 2027-01-02, T-0279 S3, PR #1029: loans in the employee's file (`loans/file/`), the drawer of the run opened without a run (`run: null`, `inFile`). Lessons: a file of a settlement is uploaded after the
+  payment is recorded, so a failed upload is said as its own problem and the payment is never sent twice; two controls with one name break the tests and the screen reader; guarantors stay out of lists, titles and file names.
 - 2027-01-02, T-0280 S6 and review of #1016: create page with three steps (`payroll/landing/firstChoices.ts`), exempt employees (`payroll/paySettings/exempt/`, `runEach` = one call per person with an
   answer each, a lost answer is asked for). Lessons: a new group has no settings to read before it exists, so the company's attendance source is read from another group; "remove" of a dated rule ends it
   yesterday, a delete would judge past days again; a page with an unsaved guard is left by a link, never by `navigate`.
@@ -2350,6 +2354,12 @@
 - Two siblings with the same `key` leave the old one on the page, with only a console warning: give each its own prefix.
 - `SettingsHistory` takes a `source` for a log that is kept under another entity type.
 - The loans mock has one legal entity; `seedLoanEntities` adds the second.
+
+## 2027-01-02 — T-0279 S3 web: review of #1029
+- After NETWORK / INTERNAL / SERVICE_UNAVAILABLE (`isUnsure`) never offer "try again" for money: `loans/lostAnswer.ts` looks it up, `useLoanSave(..., look)` locks the button. Test it with `losingAnswers` (`test/lostAnswers.ts`): the mock does the work, the answer is lost.
+- Give the look the state of before the dialog opened, or an equal earlier payment passes for the new one.
+- The payout is left out of the key of the preview: it only comes with the preview, and would ask for a second one.
+- `getResponse` mocks know no rights: `LoansDb.decidesPayout = false` plays who may not say how a loan is paid out.
 
 ## 2027-01-02 — T-0280 S5 run table, part 2 (branch `task/T-0280-s5-run-table-web-2`)
 - What a person leaves in the browser and must not outlive his session goes through `lib/untilSignOut.ts` (per person and company, cleared in `logout`).
