@@ -276,7 +276,7 @@ pub struct PayslipCorrectionPreview {
 }
 
 /// Attendance in a correction (T-0149).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayslipCorrectionAttendance {
     /// The payslip used a confirmed sheet: a day that changed later is settled as a difference of that sheet and
@@ -286,6 +286,10 @@ pub struct PayslipCorrectionAttendance {
     pub differences_waiting: i64,
     /// Changed days HR added to a salary already.
     pub differences_added: i64,
+    /// The days of this month whose change HR settled outside payroll, when a correction from the data of today moves the pay of
+    /// the month. It does not price them again: what they are worth more or less is settled outside payroll too. Else empty. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub days_settled_outside: Vec<CivilDate>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -1063,9 +1067,78 @@ fn right_lines(
     Ok(lines)
 }
 
+/// 409 detail code (`draft.start_from`, with `sent_month:<YYYY-MM>`): see [`refuse_day_in_sent_run`].
+pub const DAY_IN_SENT_RUN: &str = "DAY_IN_SENT_RUN";
+
 /// 409 about where the right values start from.
 fn draft_conflict(code: &str, message: &str) -> AppError {
     conflict(message, "draft.start_from", code)
+}
+
+/// What `lines` pay of each fixed component: the contract's own and every allowance of the company.
+fn fixed_pay(
+    lines: &[PayLine],
+    allowances: &HashMap<String, PayComponentName>,
+) -> BTreeMap<String, i64> {
+    let mut pay = BTreeMap::new();
+    for line in lines {
+        let code = line.component();
+        let fixed = ["BASIC", "HOUSING", "OTHER"].contains(&code) || allowances.contains_key(code);
+        if fixed && line.kind == LineKind::Earning && line.correction.is_none() {
+            *pay.entry(code.to_owned()).or_default() += line.amount;
+        }
+    }
+    pay.retain(|_, amount| *amount != 0);
+    pay
+}
+
+/// `right` pays every fixed component as `pay`, the month worked out today, and none that he no longer has (q1077-9).
+fn at_pay_of_today(
+    pay: &[(String, i64)],
+    right: &[PayLine],
+    allowances: &HashMap<String, PayComponentName>,
+) -> bool {
+    pay.iter()
+        .all(|(code, amount)| paid_as(right, code) == *amount)
+        && fixed_pay(right, allowances)
+            .keys()
+            .all(|code| pay.iter().any(|(known, _)| known == code))
+}
+
+/// A run that is sent or approved and has a changed day of `month` priced it at the pay before this correction. Its lock would work
+/// the day out again and refuse (q1077-8).
+async fn refuse_day_in_sent_run(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: &str,
+) -> Result<(), AppError> {
+    let sent: Option<(NaiveDate, String)> = sqlx::query_as(
+        "SELECT r.period_start, r.status FROM payroll_payslips p \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.status IN ('REVIEWED', 'APPROVED') \
+           AND (p.facts->'attendance'->'differences' @> $3 OR p.facts->'attendance'->'waiting' @> $4) \
+         ORDER BY r.period_start LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(json!([{ "month": month }]))
+    .bind(json!([{ "difference": { "month": month } }]))
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("look for a changed day in a sent run"))?;
+    let Some((start, status)) = sent else {
+        return Ok(());
+    };
+    let sent = month_text(start);
+    let mut error = draft_conflict(
+        DAY_IN_SENT_RUN,
+        &format!(
+            "The payroll run of {sent} is sent or approved and settles a changed day of this month at the pay before this correction. Lock that run first, or send it back, and then correct this month."
+        ),
+    );
+    let details = field_error(format!("sent_month:{sent}"), &status);
+    error.details.push(details);
+    Err(error)
 }
 
 /// What `lines` pay of the fixed component `code`, with its parts.
@@ -1341,7 +1414,8 @@ impl Built {
 
     /// One text for what is shown: the place in the row of corrections and every line of both sides.
     fn check(&self) -> Result<String, AppError> {
-        let shown = serde_json::to_vec(&(self.seq, &self.wrong, &self.right))
+        let outside = &self.attendance.days_settled_outside;
+        let shown = serde_json::to_vec(&(self.seq, &self.wrong, &self.right, outside))
             .map_err(|_| AppError::internal())?;
         let digest = ring::digest::digest(&ring::digest::SHA256, &shown);
         Ok(digest
@@ -1548,14 +1622,18 @@ async fn build(
     let employee = payslip.employee_id;
     // Where a part of the pay stays as it was paid or was typed, the month is not at the pay of today: what its days were priced
     // from before this correction holds.
+    let allowances = crate::components::current_names(tx).await?;
     let mut rates = today
-        .filter(|(_, pay)| {
-            pay.iter()
-                .all(|(code, amount)| paid_as(&right, code) == *amount)
-        })
+        .filter(|(_, pay)| at_pay_of_today(pay, &right, &allowances))
         .map(|(rates, _)| rates);
+    let mut days_settled_outside = Vec::new();
     if let Some(rates) = &mut rates {
         let of_month = run.period_start.as_naive();
+        if fixed_pay(base, &allowances) != fixed_pay(&right, &allowances) {
+            refuse_day_in_sent_run(tx, employee, &run.month).await?;
+            let outside = attendance::sheet::settled_outside(tx, employee, of_month).await?;
+            days_settled_outside = outside.into_iter().map(CivilDate::from_naive).collect();
+        }
         // What later salaries settled for changed days of the month, at the pay of today: the correction pays the difference, as a
         // salary change does.
         let settled = at_new_pay(tx, employee, of_month, rates)
@@ -1600,6 +1678,7 @@ async fn build(
             from_sheet,
             differences_waiting: changed_days.waiting,
             differences_added: changed_days.added,
+            days_settled_outside,
         },
     })
 }
@@ -2461,6 +2540,33 @@ mod tests {
 
     fn net(lines: &[PayLine]) -> i64 {
         sum(lines, LineKind::Earning) - sum(lines, LineKind::Deduction)
+    }
+
+    /// q1077-9: an allowance typed before that he no longer has stays in the month, so the month is not at the pay of today.
+    #[test]
+    fn a_month_with_an_allowance_he_no_longer_has_is_not_at_the_pay_of_today() {
+        let name = |code: &str| PayComponentName {
+            code: code.to_owned(),
+            name_ar: code.to_owned(),
+            name_en: code.to_owned(),
+        };
+        let allowances = HashMap::from(["PHONE", "FOOD"].map(|code| (code.to_owned(), name(code))));
+        let paid = |code: &str, amount| calc::line(code, LineKind::Earning, amount);
+        let pay = [("BASIC".to_owned(), 500_000), ("PHONE".to_owned(), 20_000)];
+        let today = vec![
+            paid("BASIC", 500_000),
+            paid("PHONE", 20_000),
+            paid("BONUS", 10_000),
+        ];
+        assert!(at_pay_of_today(&pay, &today, &allowances));
+        let more = [today.clone(), vec![paid("FOOD", 30_000)]].concat();
+        assert!(!at_pay_of_today(&pay, &more, &allowances));
+        let other = [vec![paid("BASIC", 480_000)], today[1..].to_vec()].concat();
+        assert!(!at_pay_of_today(&pay, &other, &allowances));
+        assert_ne!(
+            fixed_pay(&today, &allowances),
+            fixed_pay(&other, &allowances)
+        );
     }
 
     #[test]
