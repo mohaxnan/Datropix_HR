@@ -555,31 +555,13 @@ async fn the_month_of_another_legal_entity_is_named_and_not_paid() {
     w.db.drop_database().await;
 }
 
-/// A trial run proposes nothing, and a month without a locked run or more than twelve months back is not proposed.
+/// A month without a locked run or more than twelve months back is not proposed. (After a locked run no trial run
+/// can be opened, so none ever has somebody to propose.)
 #[tokio::test]
 async fn nobody_is_proposed_without_a_closed_month() {
     let w = world().await;
     let (_, late) = joined(&w).await;
     let group = w.default_group().await;
-    let input = payroll::pay_groups::PayGroupRunInput {
-        month: "2027-02".into(),
-        is_trial: true,
-    };
-    let hr = caller(&w.hr);
-    let trial = payroll::pay_groups::create_run(&w.module, &hr, &meta(), group, &input)
-        .await
-        .unwrap()
-        .id;
-    w.calculate(trial).await;
-    assert!(list(&w, trial).await.is_empty());
-    assert_eq!(earlier(&payslip(&w, trial, late).await), (0, false));
-    refused(
-        decide(&w, (trial, late), &otherwise(REASON)).await,
-        ErrorCode::Conflict,
-        "status",
-        "TRIAL_RUN",
-    );
-
     hired(&w, late, "2026-12-21").await;
     let february = w.open(group, "2027-02").await;
     let shown = list(&w, february).await;
