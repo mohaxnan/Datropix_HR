@@ -4,7 +4,7 @@ import { ColumnPanel } from '@/components/common/ColumnPanel';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, Input } from '@/components/ui/field';
-import type { ApiFailure } from '@/lib/apiResult';
+import type { ChangeOutcome } from '../calcSettings/calcSettingsApi';
 import { isUnsure } from '../correctionModel';
 import { type Band, type BandColumns, EXTRA_BAND, inBandOf, isPayInfo } from '../groupedTable';
 import { type ColumnId, DEFAULT_VIEW, type ExtraColumn, type ItemColumn, type TableLayout, type TableView, extraOf, isFactColumn, isItemColumn, withoutLostSort } from '../tableView';
@@ -67,16 +67,19 @@ export function CustomiseDrawer({
   const counted = (on: number, ids: readonly ExtraColumn[], of = on) => `${on + ids.filter((id) => draft.extra.includes(id)).length}/${of + ids.length}`;
   const split = useSplitChoice(splitOf);
   const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const [failure, setFailure] = useState<Extract<ChangeOutcome, { ok: false }> | null>(null);
   const viewChanged = marked(draft) !== marked(draftOf(view));
-  const save = (next: Draft) => {
+  /** Its part stands in the full table's choices only: a choice that is not on screen any more is not saved. */
+  const splitPending = split.changed && draft.layout === 'grouped';
+  const save = (next: Draft, dropped = split.changed) => {
+    if (dropped) onSaid(t('tools.customise.splitDropped'));
     const { extra, ...rest } = next;
     onView(withoutLostSort({ ...view, ...rest, ...(view.design === 'old' ? { extraOld: extra } : { extra }) }));
     onClose();
   };
   /** The setting of the group first: without it the drawer stays, with everything chosen in it. */
   async function saveAll() {
-    if (split.changed) {
+    if (splitPending) {
       setSaving(true);
       setFailure(null);
       const refused = await split.save();
@@ -87,7 +90,7 @@ export function CustomiseDrawer({
       }
       onSaid(t('tools.customise.splitSaved'));
     }
-    if (viewChanged) save(draft);
+    if (viewChanged) save(draft, split.changed && !splitPending);
     else onClose();
   }
   const facing = facts.filter((id) => matches(query.facts, labelOf(id)));
@@ -118,19 +121,23 @@ export function CustomiseDrawer({
           <Button type="button" variant="outline" className="max-md:h-11" disabled={saving} onClick={onClose}>
             {t('tools.cancel')}
           </Button>
-          <Button type="button" className="max-md:h-11" disabled={saving || (!viewChanged && !split.changed)} aria-busy={saving || undefined} onClick={() => void saveAll()}>
+          <Button type="button" className="max-md:h-11" disabled={saving || (!viewChanged && !splitPending)} aria-busy={saving || undefined} onClick={() => void saveAll()}>
             {t('tools.customise.save')}
           </Button>
         </>
       }
     >
       {failure ? (
-        isUnsure(failure) ? (
+        failure.unread ? (
+          <InlineMessage tone="danger" role="alert">
+            {t('calc.unread')}
+          </InlineMessage>
+        ) : isUnsure(failure.failure) ? (
           <InlineMessage tone="warning" role="alert">
             {t('tools.customise.splitUnsure')}
           </InlineMessage>
         ) : (
-          <SaveFailureMessage failure={failure} denied={t('calc.denied')} />
+          <SaveFailureMessage failure={failure.failure} denied={t('calc.denied')} />
         )
       ) : null}
       <DrawerSection title={t('tools.customise.rows')} hint={t('tools.customise.rowsHint')}>

@@ -3143,7 +3143,7 @@
       },
       "valueAbout": {
         "IN_PAY": "The basic salary and each allowance show the amount paid.",
-        "OWN_LINES": "The basic salary and each allowance show the full month, and what isn't paid for the days before joining stands below zero in a column beside them."
+        "OWN_LINES": "The basic salary and each allowance show the full month, and what isn't paid for the days before joining stands below zero in a column beside them. An allowance worked out by a formula shows only what is paid."
       }
     },
     "run": {
@@ -3152,7 +3152,8 @@
       "whyOpen": "The run keeps the values it was created with. To calculate it with the current setting, delete it and create it again.",
       "whyKept": "The run keeps the values it was created with; a change of the setting applies only to the runs created after it.",
       "open": "Payroll calculation settings"
-    }
+    },
+    "unread": "Nothing was saved: the settings in force now couldn't be read before saving. Press save again."
   },
   "runPage": {
     "period": "From {{from}} to {{to}}",
@@ -3903,10 +3904,11 @@
       "changes_other": "{{count}} changes",
       "split": "How differences are shown",
       "splitHint": "For everybody who opens this group's runs; the net doesn't change",
-      "splitNext": "Holds from the next run. This run stays as it was created.",
+      "splitNext": "Holds for the runs created from now on. This run stays as it was created.",
       "splitInherited": "The group follows the company's setting now. Choosing another one gives it its own.",
-      "splitSaved": "How differences are shown was saved for the group. It holds from the next run.",
-      "splitUnsure": "There was no answer, so we don't know whether the way differences are shown was saved. Press save again: repeating it does no harm."
+      "splitSaved": "How differences are shown was saved for the group. It holds for the runs created from now on.",
+      "splitUnsure": "There was no answer, so we don't know whether the way differences are shown was saved. Press save again: repeating it does no harm.",
+      "splitDropped": "The way to show differences that you chose wasn't saved; the group's stays as it was."
     },
     "filter": {
       "title": "Filter the run",

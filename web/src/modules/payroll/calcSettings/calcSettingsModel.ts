@@ -57,14 +57,25 @@ export const statedOf = (settings: CalculationSettings): Stated => {
   return { day_basis: own('day_basis'), proration: own('proration'), joiner_difference: own('joiner_difference') };
 };
 
-export const sameStated = (a: Stated, b: Stated): boolean => SETTINGS.every((setting) => a[setting] === b[setting]);
+/** What was touched: the settings that no longer say what was read. */
+export const changeOf = (read: CalculationSettings, draft: Stated): Partial<Stated> => {
+  const before = statedOf(read);
+  return Object.fromEntries(SETTINGS.filter((setting) => draft[setting] !== before[setting]).map((setting) => [setting, draft[setting]]));
+};
 
-/** The body of a save: it replaces everything the scope stated, so all of them are always sent, also one that was not touched. */
-export const inputOf = (stated: Stated): CalculationSettingsInput => ({
-  day_basis: stated.day_basis as CalculationSettingsInput['day_basis'],
-  proration: stated.proration as CalculationSettingsInput['proration'],
-  joiner_difference: stated.joiner_difference as CalculationSettingsInput['joiner_difference'],
-});
+const INHERITED = '_inherited';
+
+/**
+ * The body of a save. It replaces everything the scope stated, so whatever the answer marks as the scope's own goes
+ * back as it was read, also a setting this screen does not know (a newer server); only what was touched changes.
+ */
+export function inputOf(now: CalculationSettings, change: Partial<Stated>): CalculationSettingsInput {
+  const read = now as unknown as Record<string, unknown>;
+  const own = Object.keys(read)
+    .filter((key) => key.endsWith(INHERITED) && read[key] === false)
+    .map((key) => key.slice(0, -INHERITED.length));
+  return { ...Object.fromEntries(own.map((name) => [name, read[name]])), ...statedOf(now), ...change } as CalculationSettingsInput;
+}
 
 /** 400 NOT_OFFERED on the name of a setting: the settings the server refused the value of. */
 export function notOffered(failure: ApiFailure | null | undefined): Setting[] {
