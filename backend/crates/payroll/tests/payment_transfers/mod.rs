@@ -702,6 +702,64 @@ async fn a_file_made_again_leaves_nobody_out_who_was_in_the_first() {
     w.db.drop_database().await;
 }
 
+/// The same file again has the same day and reference. Another day or kind is another file for the bank, which would pay both.
+#[tokio::test]
+async fn a_file_made_again_keeps_its_day_unless_somebody_knows() {
+    let mut w = banked().await;
+    with_keys(&mut w).await;
+    let run = locked(&w, "2026-10").await;
+    let rows = page(&w, &w.hr, run).await;
+    let ask = form(SalaryPaymentWay::WageFile, targets(&rows, &[E1]), None);
+    let id = create(&w, &w.hr, run, &ask).await.unwrap().transfer.id;
+    let (first_day, other_day) = (day(2030, 1, 10), day(2030, 1, 11));
+    let of = |value_date, wage_type, acknowledge_bank_file| WpsFileInput {
+        transfer_id: Some(id),
+        value_date,
+        wage_type,
+        acknowledge_bank_file,
+        ..WpsFileInput::default()
+    };
+    let file = async |input: WpsFileInput| {
+        payroll::wps::export(&w.module, &caller(&w.hr), &meta(), run, &input).await
+    };
+    let shown = async || {
+        let found = transfers::get(&w.module, &caller(&w.hr), id).await.unwrap();
+        (found.transfer.file_value_date, found.transfer.version)
+    };
+    assert_eq!(shown().await, (None, 1));
+    let first = file(of(Some(first_day), None, false)).await.unwrap();
+    let again = file(of(None, None, false)).await.unwrap();
+    assert_eq!(
+        (again.value_date, &again.file_reference),
+        (first_day, &first.file_reference)
+    );
+    let exported = || conflict("acknowledge_bank_file BANK_FILE_EXPORTED");
+    let settlements = Some(payroll::wps::WageType::Settlements);
+    assert_eq!(
+        refused(file(of(Some(other_day), None, false)).await),
+        exported()
+    );
+    assert_eq!(
+        refused(file(of(None, settlements, false)).await),
+        exported()
+    );
+    assert_eq!(shown().await, (Some(first_day), 1));
+    let other = file(of(Some(other_day), None, true)).await.unwrap();
+    assert_ne!(other.file_reference, first.file_reference);
+    // From now on that one is the file of the transfer.
+    let again = file(of(None, None, false)).await.unwrap();
+    assert_eq!(
+        (again.value_date, again.file_reference),
+        (other_day, other.file_reference)
+    );
+    assert_eq!(shown().await, (Some(other_day), 1));
+    assert_eq!(
+        refused(file(of(Some(first_day), None, false)).await),
+        exported()
+    );
+    w.db.drop_database().await;
+}
+
 /// The number, the name of the pay group and the reference; together with the other filters, and the page after.
 #[tokio::test]
 async fn the_log_is_searched() {

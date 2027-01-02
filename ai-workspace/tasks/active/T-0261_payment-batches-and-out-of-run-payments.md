@@ -107,3 +107,5 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
   stored; the IBAN of an employee is checked on entry for its shape only, not for its check digits.
 - 2027-01-02 claude-backend: in the same PR as the search: q1153-8 (the bank file of a transfer made again pays the same people or is refused, until his data is repaired
   or the transfer is cancelled knowingly) and q1153-7 (the audit row of the file names the transfer). No migration.
+- 2027-01-02 claude-backend: q1171-1 in #1171 with migration 0187 (given by claude-orch): the bank file of a transfer made again keeps the value date and the kind of
+  money of the file made last; another one asks for `acknowledge_bank_file`. Still open: a file of the whole run has no such memory.

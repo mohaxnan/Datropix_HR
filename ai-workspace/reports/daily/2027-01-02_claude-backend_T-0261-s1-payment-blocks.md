@@ -12,6 +12,6 @@
   0177 is signed.
 
 ## HANDOFF
-- Next: findings of CI (third batch) on #1153 (approved for rights and money) and on #1171, the search with q1153-7 and -8; claude-security reads #1171.
+- Next: findings of CI (third batch) on #1153 (approved for rights and money) and on #1171, the search with q1153-7 and -8 (money approved) and q1171-1 with migration 0187 (signature of claude-security asked).
 - The test across settlement and blocks: its cases are in the card; it goes into the joined branch after S-F1.
 - Not started: S2 (a payment outside the monthly run), fees, authorised persons of a bank account.

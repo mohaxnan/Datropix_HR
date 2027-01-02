@@ -320,7 +320,8 @@ with the roles of the pay group. It still only records; nothing is sent to a ban
 - The bank file takes `transfer_id`. Whom it leaves out (`skipped`) leaves the transfer (NOT_IN_FILE) and is open again, since paying it pays everybody in it. They are
   stored as CANCELLED and told apart by their time: `closed_at` not after `file_exported_at`. Cancelling a prepared one after its file was made
   asks for `acknowledge_bank_file`. Made again, the file pays the same people or is refused (409 `transfer_id` BANK_FILE_EXPORTED): who was in the first one and
-  is taken out by the second would be paid twice. Every run that has somebody in it is marked as exported; without it, people of a prepared transfer are left out (IN_TRANSFER).
+  is taken out by the second would be paid twice. It also keeps its value date and kind of money (0187), because another one has another reference and the bank
+  would pay both: 409 `acknowledge_bank_file` until somebody says he knows; then that file is the one that is made again. Every run that has somebody in it is marked as exported; without it, people of a prepared transfer are left out (IN_TRANSFER).
 - `GET …/payment-blocks/export?way=` is one block as a workbook (rows `src/payment_block_file.rs`, sheet `reports::payment_block`): account and identity number masked,
   only for a reader of every employee file. Needs the right of the bank file.
 - Payments recorded before 0177 have no transfer: they are in the block of how they were paid.
