@@ -39,6 +39,7 @@ const CODES = {
     'DEFER_PROMOTION',
   ],
   occurrence: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'],
+  severity: ['LOW', 'MEDIUM', 'HIGH'],
   terminationType: [
     'CONTRACT_END',
     'EMPLOYER_TERMINATION',
@@ -158,6 +159,7 @@ export const FACT_LABELS = [
   'intended_on',
   'violation_code',
   'occurrence',
+  'severity',
   'penalty_kind',
   'deduction_amount',
   'earlier_months_paid_less',
@@ -331,6 +333,11 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'occurrence', label: 'occurrence', read: names('occurrence') },
     { key: 'penalty_kind', label: 'penalty_kind', read: names('penaltyKind'), line: true },
     { key: 'deduction_amount', label: 'deduction_amount', read: money, line: true },
+  ],
+  // No words of the report and no day: whoever decides reads them from the report itself (T-0299).
+  violation_report: [
+    { key: 'violation_code', label: 'violation_code', read: violation },
+    { key: 'severity', label: 'severity', read: names('severity'), line: true, lineLabel: true },
   ],
   eos_settlement: [
     // Less than the calculated amount by hand: before anything else, in the line too (T-0290).

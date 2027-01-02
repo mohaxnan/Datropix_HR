@@ -67,6 +67,8 @@ export interface DisciplineDb {
   mayExempt: boolean;
   /** Opens the approval request of a report; null = none in this mock. */
   openRequest?: (report: ViolationReport) => string;
+  /** That request waits with who sent it, so he may change the report. */
+  isReturned?: (report: ViolationReport) => boolean;
 }
 
 interface LogFacts {
@@ -439,7 +441,13 @@ export function closeReportMock(db: DisciplineDb, report: ViolationReport, statu
   Object.assign(report, { violation_id: violation.id, violation_number: db.log.get(violation.id)!.number });
 }
 
-const reportView = (db: DisciplineDb, report: ViolationReport): ViolationReport => ({ ...report, attachment_count: fileCounts(db.files, 'discipline_violation', report.id).file_count });
+const canEdit = (db: DisciplineDb, report: ViolationReport) => report.status === 'PENDING' && report.reported_by?.id === db.reporter && (db.isReturned?.(report) ?? report.can_edit);
+
+const reportView = (db: DisciplineDb, report: ViolationReport): ViolationReport => ({
+  ...report,
+  can_edit: canEdit(db, report),
+  attachment_count: fileCounts(db.files, 'discipline_violation', report.id).file_count,
+});
 
 /** Who may open, add and remove the files of a violation or a report, as the server answers. */
 export function linkDisciplineFiles(db: DisciplineDb, files: FilesDb): void {
@@ -450,7 +458,7 @@ export function linkDisciplineFiles(db: DisciplineDb, files: FilesDb): void {
     if (!violation && !report) return { status: 404 };
     if (action === 'open') return null;
     const closed = { status: 409, field: 'owner_id', code: 'VIOLATION_CLOSED' } as const;
-    if (!violation) return report!.can_edit ? null : closed;
+    if (!violation) return canEdit(db, report!) ? null : closed;
     if (violation.employee_id === db.me) return { status: 403 };
     const open = violation.status === 'PENDING_APPROVAL' || (action !== 'remove' && violation.status === 'APPROVED' && !db.exemptions.has(violation.id));
     return open ? null : closed;
@@ -698,7 +706,7 @@ export function createDisciplineHandlers(db: DisciplineDb): RequestHandler[] {
     http.put('*/v1/discipline/reports/:id', async ({ params, request }) => {
       const report = db.reports.find((candidate) => candidate.id === String(params.id));
       if (!report) return error(404, 'NOT_FOUND');
-      if (!report.can_edit) return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_RETURNED' }]);
+      if (!canEdit(db, report)) return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_RETURNED' }]);
       const input = (await request.json()) as ViolationReportUpdate;
       Object.assign(report, { occurred_on: input.occurred_on, occurred_time: input.occurred_time ?? null, description: input.description });
       return HttpResponse.json(reportView(db, report));

@@ -40,6 +40,7 @@
     "loan": "The loan request",
     "letter": "The letter request",
     "attendance_correction": "The attendance correction",
+    "violation_report": "The violation report",
     "discipline_penalty": "The penalty decision",
     "payroll_run": "The payroll run",
     "eos_settlement": "The end-of-service settlement",

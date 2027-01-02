@@ -100,6 +100,11 @@ export function ViolationsPage() {
                 <Link href={DISCIPLINE_PATHS.objections}>{t('obj.queue')}</Link>
               </Button>
             ) : null}
+            {can(PERMISSION.disciplineReport) ? (
+              <Button asChild variant="outline">
+                <Link href={DISCIPLINE_PATHS.newReport}>{t('report.action')}</Link>
+              </Button>
+            ) : null}
             {mayRecord ? (
               <Button type="button" onClick={() => setRecording(true)}>
                 <PlusIcon aria-hidden="true" />

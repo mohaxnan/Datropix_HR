@@ -26,6 +26,7 @@ const BUILT_IN = [
   ['payroll_run', 'payroll'],
   ['eos_settlement', 'eos'],
   ['discipline_penalty', 'discipline'],
+  ['violation_report', 'discipline'],
 ] as const;
 
 /** Every built-in type next to the company-defined ones of the mock. */
@@ -65,7 +66,7 @@ describe('built-in requests start from their module (T-0188)', () => {
     expect(screen.getByRole('link', { name: /^Type letter/ })).toHaveAttribute('href', '/letters/mine');
     expect(screen.getByRole('link', { name: /^Type loan$/ })).toHaveAttribute('href', '/loans/mine');
     expect(screen.getByRole('link', { name: /^Type custody_request/ })).toHaveAttribute('href', '/custody/mine');
-    for (const code of ['payroll_run', 'eos_settlement', 'discipline_penalty', 'loan_change']) {
+    for (const code of ['payroll_run', 'eos_settlement', 'discipline_penalty', 'violation_report', 'loan_change']) {
       expect(screen.queryByText(`Type ${code}`)).not.toBeInTheDocument();
     }
     const forms = screen.getAllByRole('link').map((link) => link.getAttribute('href')!).filter((href) => href.startsWith('/requests/new/'));
@@ -92,6 +93,7 @@ describe('built-in requests start from their module (T-0188)', () => {
     ['payroll_run', /sent for approval from its own page, after it is calculated/, '/payroll/runs'],
     ['eos_settlement', /settlement is sent for approval from its own page/, '/eos/settlements'],
     ['discipline_penalty', /when the violation is recorded/, '/discipline/violations'],
+    ['violation_report', /sent from the page of violation reports/, '/discipline/reports?new=1'],
     ['loan_change', /starts on the page of the loan itself/, '/loans/mine'],
   ])('a direct link to %s says where it starts', async (code, text, href) => {
     open(setup(), `/requests/new/${code}`);

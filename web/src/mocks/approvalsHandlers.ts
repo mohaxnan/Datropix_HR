@@ -481,6 +481,11 @@ function addMockType(db: ApprovalsDb, n: number, code: string, module: RequestTy
   db.chains.push({ ...db.chains.find((chain) => chain.condition === null)!, id: uuid('2d000000', n), request_type_id: type.id });
 }
 
+/** The request type of a reported violation (T-0299). */
+export function addReportType(db: ApprovalsDb): void {
+  addMockType(db, 4, 'violation_report', 'discipline', 'بلاغ مخالفة', 'Violation report');
+}
+
 /** A settlement I sent and the manager rejected (T-0290 W4); the settlement keeps the id of the request. */
 export function seedRejectedSettlement(db: ApprovalsDb, settlementId: string, comment: string): string {
   addMockType(db, 3, 'eos_settlement', 'eos', 'تسوية نهاية خدمة', 'End-of-service settlement');

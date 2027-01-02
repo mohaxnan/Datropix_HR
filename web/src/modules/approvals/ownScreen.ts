@@ -79,6 +79,7 @@ const STAFF_STARTS = {
   payroll_run: '/payroll/runs',
   eos_settlement: '/eos/settlements',
   discipline_penalty: '/discipline/violations',
+  violation_report: '/discipline/reports?new=1',
   loan_change: LOANS_PATHS.mine,
 } as const;
 

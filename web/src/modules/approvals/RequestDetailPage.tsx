@@ -13,6 +13,7 @@ import { CorrectionApprovalDetails, isCorrectionApproval } from '@/modules/time/
 import { OvertimeRequestApprovalDetails, isOvertimeRequestApproval } from '@/modules/time/OvertimeRequestApprovalDetails';
 import { ShortAbsenceApprovalDetails, isShortAbsenceApproval } from '@/modules/time/ShortAbsenceApprovalDetails';
 import { RequestTasks } from '@/modules/tasks/RequestTasks';
+import { ReportApprovalDetails } from '@/modules/discipline/ReportApprovalDetails';
 import { PayrollApprovalDetails, isPayrollApproval } from '@/modules/payroll/PayrollApprovalDetails';
 import { listOfOpened } from './allRequests';
 import { AwayApprover } from './AwayApprover';
@@ -147,6 +148,7 @@ export function RequestDetailPage({ id }: { id: string }) {
         <OvertimeRequestApprovalDetails request={request} employeeName={request.subject ? person(request.subject) : t('fact.noName')} />
       ) : null}
       {isPayrollApproval(request) ? <PayrollApprovalDetails request={request} /> : null}
+      {request.request_type_code === 'violation_report' && request.entity_ref ? <ReportApprovalDetails request={request} /> : null}
       <AnswersSection
         fields={state.data.form_fields}
         answers={state.data.answers as Record<string, unknown> | null}
@@ -158,12 +160,13 @@ export function RequestDetailPage({ id }: { id: string }) {
           request={request}
           typeName={typeName}
           withheld={state.data.facts_withheld === true}
-          // A form's answers are shown above and its facts are copies of them; the payroll run, the short absence and the
-          // overtime request have their own cards.
+          // A form's answers are shown above and its facts are copies of them; the payroll run, the short absence, the
+          // overtime request and the reported violation have their own cards.
           showFacts={
             !isPayrollApproval(request) &&
             !isShortAbsenceApproval(request) &&
             !isOvertimeRequestApproval(request) &&
+            request.request_type_code !== 'violation_report' &&
             (isBuiltInType(request.request_type_code) || state.data.form_fields.length === 0)
           }
         />

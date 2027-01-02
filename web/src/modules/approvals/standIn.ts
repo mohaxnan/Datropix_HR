@@ -38,7 +38,7 @@ export function refusalOf(failure: ApiFailure, who: 'you' | 'them'): Refusal | n
     // T-0254 S4 (q736-1): the last approval of a leave whose days the balance no longer covers (the balance changed, or
     // a holiday edit counted the request again since it was sent).
     if (field === 'request_id' && code === 'INSUFFICIENT_BALANCE') return { key: 'approvals:decide.insufficientBalance', at: 'form' };
-    if (field === 'request_id' && (code === 'STATEMENT_WINDOW_OPEN' || code === 'DECISION_TOO_LATE')) return { key: `approvals:cannotApprove.why.${code}`, at: 'form' };
+    if (field === 'request_id' && ['STATEMENT_WINDOW_OPEN', 'DECISION_TOO_LATE', 'REPORTED_OVER_30_DAYS_AGO', 'REPORT_RULE_INACTIVE', 'REPORT_EMPLOYEE_INACTIVE'].includes(code)) return { key: `approvals:cannotApprove.why.${code}`, at: 'form' };
     // A month from before is still owed to the leaver (T-0280 S7): the settlement is not confirmed.
     if (field.startsWith('owed_months.')) return { key: `approvals:cannotApprove.why.${code === 'EARLIER_MONTH_NOT_PAID' ? code : 'EARLIER_MONTH_UNDECIDED'}`, at: 'form' };
     if (field === 'reason') return { key: 'approvals:away.refused.LENGTH', at: 'reason' };
