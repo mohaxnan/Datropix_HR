@@ -736,8 +736,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
 
 /// A calculated run asks for a new calculation when it priced its overtime with another rule than the
 /// company has now (T-0218), when it was sent while one of its names was joined into another and is open
-/// again (T-0170), when its attendance sheet or the source of attendance changed (T-0149), or when the release
-/// before T-0229 calculated it. Runs already
+/// again (T-0170), when its attendance sheet or the source of attendance changed (T-0149), or when the release before T-0229 calculated it. Runs already
 /// sent or approved are checked at the lock ([`crate::inputs`]); locked runs keep their figures.
 async fn flag_outdated(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
     let calculated: Vec<Uuid> = runs
@@ -2148,6 +2147,7 @@ pub(crate) async fn months_of(
     let settings = tenancy::current_settings(tx).await?;
     // For an employee without any work pattern.
     let company_work_days = (7 - i64::try_from(settings.weekend_days.len()).unwrap_or(2)).max(1);
+    crate::gosi::hold_rates(tx).await?;
     let rates = crate::gosi::load_all(tx).await?;
 
     let facts: Vec<_> = people::directory::employees_employed_between(tx, from, to)
@@ -2267,27 +2267,23 @@ pub(crate) async fn months_of(
     for employee in employees {
         let first = employee.hire_date.max(from);
         let last = employee.end_date.map_or(to, |end| end.min(to));
-        let employed_days = if last >= first {
-            (last - first).num_days() + 1
-        } else {
-            0
-        };
+        let employed_days = crate::gosi::employed_days(&employee, (from, to));
         // `first` is his hire date when he joined inside the month, else the first day of the month.
         let days_before_joining = if employed_days > 0 {
             (first - from).num_days()
         } else {
             0
         };
-        let regime = GosiRegime::of(
-            &employee.nationality,
-            employee.hire_date,
-            employee.gosi_prior_periods,
+        let crate::gosi::InsuredMonth {
+            regime,
+            insurance,
+            branches: gosi_branches,
+        } = crate::gosi::in_month(
+            &rates,
+            &employee,
+            (from, to),
+            crate::gosi::commission_in(recurring.get(&employee.id)),
         );
-        let insurance = crate::gosi::of_person(&rates, regime, &employee, (from, to));
-        let gosi_branches = match &employee.contract {
-            Some(_) => crate::gosi::branches_of(&rates, regime, &insurance, to),
-            None => Vec::new(),
-        };
         let attendance = month_read.person(employee.id);
         let mine = entries.iter().filter(|e| e.employee_id == employee.id);
         let mut additions = Vec::new();
@@ -2350,6 +2346,7 @@ pub(crate) async fn months_of(
             component_names: Vec::new(),
             formula_stops: Vec::new(),
             insurable_wage: None,
+            insurable_commission: None,
             gosi_basis: employee.contract.as_ref().map(|_| insurance.basis),
             gosi_reduction: insurance.reduction.filter(|_| employee.contract.is_some()),
             gosi_branches,
@@ -2803,6 +2800,10 @@ pub(crate) async fn calculate_up_to(
                 month.additions.extend(month_read.given(employee.id));
                 let mut result = calculate(&month);
                 facts.insurable_wage = result.insurable_wage;
+                facts.insurable_commission = month
+                    .gosi
+                    .map(|terms| terms.commission)
+                    .filter(|commission| *commission > 0);
                 if let Some(window) = facts.attendance.as_mut().and_then(|a| a.window.as_mut()) {
                     window.not_taken = Money::from_halalas(result.not_taken);
                 }

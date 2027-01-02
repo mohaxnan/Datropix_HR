@@ -4786,6 +4786,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/insurance/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listInsurancePeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/insurance/people/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportInsurancePeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/months/check": {
         parameters: {
             query?: never;
@@ -16647,6 +16679,11 @@ export interface components {
         GosiRate: {
             /** @description What the two rates are made of (T-0291), adding up to them; null = this version was entered without a split. */
             branches?: components["schemas"]["GosiBranchRate"][] | null;
+            /**
+             * @description The fixed monthly commission (the allowance COMMISSION_ALLOWANCE) counts in the contribution wage beside basic and housing
+             *     (T-0291). A commission typed into the run of a month never counts. A ready version goes on as the version before it.
+             */
+            counts_commission: boolean;
             created_at: components["schemas"]["Timestamp"];
             effective_from: components["schemas"]["CivilDate"];
             /**
@@ -16664,6 +16701,8 @@ export interface components {
             min_wage: components["schemas"]["Money"];
             /** @description True for the seeded defaults: check them against GOSI before production use. */
             needs_verification: boolean;
+            /** @description From this day another version of the regime holds that was entered here, with its own word on the commission (`counts_commission`), also one entered before the company could say it; null = none after this one. */
+            next_entered_from: components["schemas"]["CivilDate"] | null;
             note: string | null;
             regime: components["schemas"]["GosiRegime"];
         };
@@ -16675,6 +16714,11 @@ export interface components {
              *     version is never edited.
              */
             branches?: components["schemas"]["GosiBranchRate"][] | null;
+            /**
+             * @description Whether the fixed monthly commission counts in the contribution wage. Left out or null: as the version of this regime that
+             *     holds on `effective_from` until now. A version that changes it reaches no locked month: 409 `effective_from` LOCKED_MONTH.
+             */
+            counts_commission?: boolean | null;
             effective_from: components["schemas"]["CivilDate"];
             /**
              * Format: int32
@@ -17481,6 +17525,89 @@ export interface components {
         InstallmentState: "SCHEDULED" | "IN_RUN" | "DEDUCTED" | "CARRIED" | "POSTPONED" | "SETTLED_EARLY" | "SETTLED_EOS" | "FORGIVEN" | "CANCELLED" | "RESCHEDULED";
         /** @enum {string} */
         InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "FORGIVEN" | "CANCELLED";
+        /**
+         * @description What somebody should look at. Why `basis` is ASSUMED: REGISTRATION_ASSUMED nobody recorded whether he is registered;
+         *     REGIME_ASSUMED the law of a Saudi follows his hire date; PENSION_AGE a Saudi of pension age without a recorded case;
+         *     PENSIONER_USUAL_SHARES a recorded pensioner whose usual shares go on; GCC_UNVERIFIED a citizen of another Gulf state,
+         *     counted as every non-Saudi. Beside it: NO_BIRTH_DATE a Saudi whose age nobody knows; WAGE_DIFFERS the wage HR recorded from
+         *     the authority is not the contract's for a full month; NO_CONTRACT none in the month; NO_RATE no rate version for it.
+         * @enum {string}
+         */
+        InsuranceIssue: "REGISTRATION_ASSUMED" | "REGIME_ASSUMED" | "PENSION_AGE" | "PENSIONER_USUAL_SHARES" | "GCC_UNVERIFIED" | "NO_BIRTH_DATE" | "WAGE_DIFFERS" | "NO_CONTRACT" | "NO_RATE";
+        /** @description One employee and his social insurance in the month his pay group runs next. Who changes group can have two rows: one in the next run of each. */
+        InsurancePerson: {
+            /**
+             * Format: int32
+             * @description Whole years on the last day of `month`; null without a birth date, and for a reader without people.employee.read for the whole company.
+             */
+            age: number | null;
+            basis: components["schemas"]["GosiBasis"];
+            /** @description What the rates are made of; empty when nothing is taken, or the version was entered without a split. */
+            branches: components["schemas"]["GosiBranchRate"][];
+            /** @description As recorded for `month`; null = not recorded. */
+            case: components["schemas"]["GosiCase"] | null;
+            employee: components["schemas"]["EmployeeRef"];
+            /**
+             * Format: int32
+             * @description Basis points; 0 = no share. The three rates are null when nothing can be said: no contract in `month`, or no rate version.
+             */
+            employee_rate_bp: number | null;
+            /** @description What the run will take from him (halalas); null as `insurable_wage`. */
+            employee_share: components["schemas"]["Money"] | null;
+            /**
+             * Format: int32
+             * @description Basis points, as `employee_rate_bp`.
+             */
+            employer_rate_bp: number | null;
+            /** @description What the run will count for the employer (halalas); null as `insurable_wage`. */
+            employer_share: components["schemas"]["Money"] | null;
+            /** @description The run of `month` was sent or approved: the law, the basis, the rates, the wage and the shares are those of its payslip, whatever was recorded since. `registered`, `case` and `issues` are always of today's record. */
+            from_payslip: boolean;
+            /**
+             * Format: uuid
+             * @description The rate version the shares come from; null when nothing is taken, and with `from_payslip`, which does not name it.
+             */
+            gosi_rate_id: string | null;
+            /** @description National ID, else iqama, masked to its last 4. Null when none is recorded, when it cannot be read, and for a reader without people.employee.read for the whole company. */
+            id_number: string | null;
+            /** @description The fixed monthly commission in that wage, as entered for a full month (halalas); null when none counts. */
+            insurable_commission: components["schemas"]["Money"] | null;
+            /** @description The wage both shares are counted from, for his days of `month` (halalas); null when nothing is taken. */
+            insurable_wage: components["schemas"]["Money"] | null;
+            issues: components["schemas"]["InsuranceIssue"][];
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`: the month the row is about, the next run of that group; for who is in no next run the first month that group still owes him. */
+            month: string;
+            /** @description ISO 3166-1 alpha-3. */
+            nationality: string;
+            nationality_group: components["schemas"]["NationalityGroup"];
+            /**
+             * Format: uuid
+             * @description The group that pays him in `month`.
+             */
+            pay_group_id: string;
+            /** @description What of the usual shares is left out; null = nothing. */
+            reduction: components["schemas"]["GosiReduction"] | null;
+            regime: components["schemas"]["GosiRegime"];
+            /** @description As recorded for `month`; null = not recorded, he counts as registered. */
+            registered: boolean | null;
+            /**
+             * Format: int32
+             * @description Both rates together.
+             */
+            total_rate_bp: number | null;
+        };
+        InsurancePersonPage: {
+            /** @description By employee number. */
+            items: components["schemas"]["InsurancePerson"][];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many rows match, on all pages.
+             */
+            total: number;
+        };
         /** @description The rows a bulk action names. */
         InvitationBulkInput: {
             /** @description 1–100 row ids of the tracker (employee or draft ids); a repeated id counts once. */
@@ -20509,6 +20636,11 @@ export interface components {
             /** @description 1–200 characters. */
             street?: string | null;
         };
+        /**
+         * @description Whose citizen an employee is, as social insurance tells people apart. GCC: another state of the Gulf Cooperation Council.
+         * @enum {string}
+         */
+        NationalityGroup: "SAUDI" | "GCC" | "OTHER";
         /** @description The nearest place the policy allows, by name and distance; never coordinates. */
         NearestPunchPlace: {
             /** Format: int32 */
@@ -23972,6 +24104,12 @@ export interface components {
             gosi_reduction?: null | components["schemas"]["GosiReduction"];
             /**
              * Format: int64
+             * @description The fixed monthly commission in that wage, in halalas, as entered for a full month: before the lowest and the highest wage and
+             *     the days employed (T-0291). Not sent when none counted, and for payslips calculated before.
+             */
+            insurable_commission?: number | null;
+            /**
+             * Format: int64
              * @description The wage the social insurance shares were counted on, in halalas (T-0278 S10). Read `social_insurance` of the payslip
              *     instead. Not sent for payslips calculated before, and without GOSI terms.
              */
@@ -24229,7 +24367,7 @@ export interface components {
             /** @description The line GOSI_EMPLOYER; 0 without one. */
             employer_share: components["schemas"]["Money"];
             /**
-             * @description The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
+             * @description The wage both shares are counted on: basic + housing, and the fixed monthly commission when the rate version counts it, within the bounds, for the days employed. Null when a payslip
              *     calculated before T-0278 S10 does not show it (a part month, a wage outside the bounds, or one whose rate is no
              *     longer on file).
              */
@@ -43248,7 +43386,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new rate version. Needs payroll.component.manage. 400 a value (OUT_OF_RANGE, TOO_LONG) or `branches` (REQUIRED, DUPLICATE, OUT_OF_RANGE, SUM_MISMATCH); 409 `effective_from` DUPLICATE. */
+            /** @description The new rate version. Needs payroll.component.manage. 400 a value (OUT_OF_RANGE, TOO_LONG) or `branches` (REQUIRED, DUPLICATE, OUT_OF_RANGE, SUM_MISMATCH); 409 `effective_from` DUPLICATE, or LOCKED_MONTH when it changes whether the commission counts (`counts_commission`) in a month that is locked; 409 `month` PAYROLL_BUSY while a run is being calculated, checked or locked (try again). Calculated runs it reaches ask for a new calculation. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -43422,6 +43560,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HourPolicyEmployeePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listInsurancePeople: {
+        parameters: {
+            query?: {
+                basis?: "RECORDED" | "ASSUMED";
+                /** @description As recorded for the month of the row. */
+                case?: "ACTIVE" | "PENSIONER" | "NOT_RECORDED";
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Only employees with this remark. */
+                issue?: "REGISTRATION_ASSUMED" | "REGIME_ASSUMED" | "PENSION_AGE" | "PENSIONER_USUAL_SHARES" | "GCC_UNVERIFIED" | "NO_BIRTH_DATE" | "WAGE_DIFFERS" | "NO_CONTRACT" | "NO_RATE";
+                /** @description 404 when the company has no such legal entity. */
+                legal_entity_id?: string;
+                /** @description Items per page (1-200, default 50). */
+                limit?: number;
+                nationality_group?: "SAUDI" | "GCC" | "OTHER";
+                /** @description Part of the name or the employee number, at most 100 characters. */
+                q?: string;
+                regime?: "SAUDI_LEGACY" | "SAUDI_NEW" | "NON_SAUDI";
+                /** @description As recorded for the month of the row. */
+                registered?: "YES" | "NO" | "NOT_RECORDED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employees and what social insurance takes of each in the month his pay group runs next, by the rule of that run. Needs payroll.run.read, or a role in a pay group for the employees it pays. Who is in no next run stands with the first month his group still owes him, only for readers with payroll.run.manage or people.employee.read for the whole company; to others he is not shown. 404 unknown `legal_entity_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Audited when identity numbers are shown. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsurancePersonPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportInsurancePeople: {
+        parameters: {
+            query?: {
+                basis?: "RECORDED" | "ASSUMED";
+                /** @description As recorded for the month of the row. */
+                case?: "ACTIVE" | "PENSIONER" | "NOT_RECORDED";
+                /** @description Only employees with this remark. */
+                issue?: "REGISTRATION_ASSUMED" | "REGIME_ASSUMED" | "PENSION_AGE" | "PENSIONER_USUAL_SHARES" | "GCC_UNVERIFIED" | "NO_BIRTH_DATE" | "WAGE_DIFFERS" | "NO_CONTRACT" | "NO_RATE";
+                /** @description 404 when the company has no such legal entity. */
+                legal_entity_id?: string;
+                nationality_group?: "SAUDI" | "GCC" | "OTHER";
+                /** @description Part of the name or the employee number, at most 100 characters. */
+                q?: string;
+                regime?: "SAUDI_LEGACY" | "SAUDI_NEW" | "NON_SAUDI";
+                /** @description As recorded for the month of the row. */
+                registered?: "YES" | "NO" | "NOT_RECORDED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The same employees in the same order as an Excel workbook (attachment, not cached). Needs payroll.run.export beside the right to read the list, or a role in a pay group that exports. 404 unknown `legal_entity_id`; 400 `q` TOO_LONG, `legal_entity_id` TOO_MANY_ROWS above 20000 employees. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */
