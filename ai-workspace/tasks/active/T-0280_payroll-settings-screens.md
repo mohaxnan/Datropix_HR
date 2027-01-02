@@ -1660,6 +1660,8 @@ Branch `task/T-0280-group-settings-whole-web`, on `task/T-0285-second-web-batch`
 - Creating a group, second step: a list of who was added, each with his month and a button that takes him out. He then goes back, from the same month on, to the group that paid him before. Who is refused stays in the list with the reason.
 - Tests: pay groups and landing whole, payroll settings, rights per group, pay items, settings home: 461 passed. tsc and eslint clean. Pictures of the changed parts in Arabic at 1440 and 390 on mock data, not in the repo. Not run: full suite, build, CI, a real server.
 
+- From the review: the tabs of the settlement settings and of the pay components keep the group of the address (q1152-1). A group of the address that is not there is said, with a list to choose from, and no other is shown in its place (q1152-2). With several legal entities that list names them (q1152-3). Open: with a filter that leaves nobody and nobody chosen, "move" is not shown (q1152-4).
+
 **Open, server:** (1) the currency in an answer payroll reads: today who may not read the company's settings does not see it, S. (2) a filter of the people to add by their present group, S. (3) the first month of a group before it is made, S. (4) filter by outsourcing company, after its decision, S.
 
 **From the review of #1145, server, not blocking (q1145-7):** after a pay cut the employee's PDF calls the difference line "salary increase adjustment", whatever its sign; the screen says "salary change adjustment".

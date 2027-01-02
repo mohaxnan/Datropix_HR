@@ -1523,7 +1523,9 @@
       "replaces": "A saved version starts on {{date}} itself. If you save, yours takes its place. What counts for this day now:",
       "standsThen": "What counts now for a last working day on {{date}}:",
       "unknownUnread": "The server's answer did not arrive, and we don't know whether what you typed was saved. Save again: it is not saved twice."
-    }
+    },
+    "pickGroup": "Choose the group",
+    "groupGone": "The pay group in the link is not there. Choose a group to see its settings."
   },
   "formulasUsed": {
     "title": "Formulas of the pay group in this settlement",
