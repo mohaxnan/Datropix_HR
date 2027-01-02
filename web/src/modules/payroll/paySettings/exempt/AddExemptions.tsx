@@ -10,17 +10,19 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import type { DirectoryEmployee } from '@/modules/people/employeeDirectory';
 import { peopleApi } from '@/modules/people/peopleApi';
+import { Choice } from '@/modules/loans/ChangeFields';
 import { EMPLOYEE_RULE_REASONS, type EmployeeRuleReason } from '@/modules/time/scheduleTypes';
 import { useScheduleTranslation } from '@/modules/time/useScheduleTranslation';
 import { PersonCell, cellClasses, headClasses } from '../../payGroups/peopleUi';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
-import { type Outcome, exempt, isExempted, runEach } from './exemptModel';
+import { EXEMPTION_KINDS, type ExemptionKind, type Outcome, exemptAll } from './exemptModel';
+import { KIND_NAME } from './kindName';
 import { Outcomes } from './Outcomes';
 
 const PAGE = 50;
 const SEARCH_DELAY_MS = 300;
 
-/** Several employees at once into the exemption, with one period and one reason. Who is in it already is not offered. */
+/** Several employees at once into an exemption of one kind, with one period and one reason. Who is in it already is not offered. */
 export function AddExemptions({ exempted, onClose, onDone }: { exempted: ReadonlySet<string>; onClose: () => void; /** Somebody was added: how many, and whether everybody was. */ onDone: (count: number, complete: boolean) => void }) {
   const { t } = usePayrollTranslation();
   const schedule = useScheduleTranslation();
@@ -30,6 +32,7 @@ export function AddExemptions({ exempted, onClose, onDone }: { exempted: Readonl
   const [opener] = useState(() => document.activeElement);
   const list = useEmployeePages();
   const [chosen, setChosen] = useState<ReadonlyMap<string, string>>(new Map());
+  const [kind, setKind] = useState<ExemptionKind>(EXEMPTION_KINDS[0]);
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState('');
   const [reason, setReason] = useState<EmployeeRuleReason>('SENIOR');
@@ -73,15 +76,17 @@ export function AddExemptions({ exempted, onClose, onDone }: { exempted: Readonl
     if ((reason === 'OTHER' && !note) || [...note].length > 200) next.text = 'err.reasonText';
     setErrors(next);
     if (Object.keys(next).length > 0) return;
-    const details = { punch_exempt: true, ramadan_reduced: false, effective_from: from, effective_to: to || null, reason_code: reason, reason_text: note || null };
-    const tried = new Set(outcomes.map(({ id }) => id));
+    const rule = {
+      punch_exempt: kind === 'PUNCH_EXEMPT',
+      deduction_exempt: kind === 'DEDUCTION_EXEMPT',
+      ramadan_reduced: false,
+      effective_from: from,
+      effective_to: to || null,
+      reason_code: reason,
+      reason_text: note || null,
+    };
     setAt(0);
-    const after = await runEach(
-      [...chosen].map(([id, label]) => ({ id, label })),
-      ({ id }) => exempt(client, id, details, tried.has(id)),
-      ({ id }) => isExempted(client, id, details),
-      setAt,
-    );
+    const after = await exemptAll(client, kind, [...chosen].map(([id, label]) => ({ id, label })), rule, outcomes.length > 0, setAt);
     setAt(null);
     for (const { id, result } of after) if (result === 'done') added.current.add(id);
     if (after.every(({ result }) => result === 'done')) {
@@ -108,12 +113,21 @@ export function AddExemptions({ exempted, onClose, onDone }: { exempted: Readonl
           <div>
             <DialogTitle className="text-xl">{t('paySettings.exempt.addTitle')}</DialogTitle>
             <DialogDescription className="mt-2">
-              {t('paySettings.exempt.about')} {t('paySettings.exempt.addAbout')}
+              {t('paySettings.exempt.addAbout')}
             </DialogDescription>
           </div>
           <div ref={topRef} tabIndex={-1} className="flex flex-col gap-3 outline-none empty:hidden">
             <Outcomes of={outcomes} />
           </div>
+          <fieldset disabled={saving} className="min-w-0">
+            <Choice
+              label={t('paySettings.exempt.kind')}
+              name="exemption-kind"
+              value={kind}
+              onChange={setKind}
+              options={EXEMPTION_KINDS.map((key) => ({ key, label: schedule.t(KIND_NAME[key]), about: t(`paySettings.exempt.kindAbout.${key}`) }))}
+            />
+          </fieldset>
           <div className="grid gap-3.5 sm:grid-cols-2">
             <Field label={t('paySettings.exempt.from')} required error={error(errors.from)}>
               {(control) => <Input {...control} type="date" value={from} disabled={saving} onChange={(event) => setFrom(event.target.value)} />}

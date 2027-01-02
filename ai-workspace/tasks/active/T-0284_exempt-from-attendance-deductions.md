@@ -92,3 +92,8 @@ Decided while writing the contract:
 - A sent run that takes attendance live (no sheet) is stopped at the lock with `INPUTS_CHANGED`, as after every other change of attendance. Only a confirmed
   sheet keeps its month.
 - The settlement of a leaver reads no attendance today; his last month is paid by the run.
+
+## Web part (claude-web), branch `task/T-0284-exempt-deductions-web`
+- 2027-01-02: claimed, on 5e129d94e. Files: `payroll/paySettings/exempt/**`, the sheet, board and payslip screens, `mocks/scheduleHandlers.ts`. `SpecialCasesPage.tsx` stays with the server branch.
+  - Written, not run: the tab with both kinds (column, filter, what each does, choice when adding), the batch calls, the list by kind with its cursor.
+  - Next: place names in the mock rows, tests of the tab, what the sheet, the board and the payslip say on exempt days, pictures. Paused for the review of #1029.

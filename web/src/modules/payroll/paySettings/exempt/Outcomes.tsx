@@ -4,18 +4,15 @@ import type { Outcome } from './exemptModel';
 
 const TONE = { unknown: 'warning', some: 'warning', untried: 'warning', done: 'success' } as const;
 
-/** The server checks the whole exemption and not only the days that change (T-0289). */
-const ENDING: readonly string[] = ['PAYROLL_LOCKED', 'PAST_DATE'];
-
-/** What became of each person, when not everybody was done: who, under each reason. `ending`: of taking out, which is refused for its own reasons. */
-export function Outcomes({ of: all, ending = false }: { of: readonly Outcome[]; ending?: boolean }) {
+/** What became of each person, when not everybody was done: who, under each reason. */
+export function Outcomes({ of: all }: { of: readonly Outcome[] }) {
   const { t } = usePayrollTranslation();
   const reasons = [...new Set(all.flatMap(({ why }) => why ?? []))];
   return (
     <>
       {reasons.map((why) => (
         <InlineMessage key={why} tone="danger" role="alert">
-          <p className="font-semibold">{t(`paySettings.exempt.${ending && ENDING.includes(why) ? 'endErr' : 'err'}.${why}`)}</p>
+          <p className="font-semibold">{t(`paySettings.exempt.err.${why}`)}</p>
           {([false, true] as const).map((some) => {
             const them = all.filter((one) => one.why === why && Boolean(one.some) === some);
             return them.length > 0 ? (

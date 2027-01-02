@@ -171,6 +171,22 @@ function errorBody(status: number, code: string, details: Array<{ field: string;
   return HttpResponse.json({ error: { code, message: code, request_id: '0b8e6f5c-1d2a-4c3b-9e8f-7a6b5c4d3e2f', details } }, { status });
 }
 
+/** A rule in the list: with where the employee works. */
+function ruleRow(db: ScheduleDb, rule: Rule): Schemas['EmployeeRuleRow'] {
+  const person = db.employees.find((one) => one.id === rule.employee_id);
+  const named = (ar?: string | null, en?: string | null) => (ar || en ? { name_ar: ar ?? en!, name_en: en ?? ar! } : null);
+  return {
+    ...rule,
+    org_unit: named(person?.org_unit_name_ar, person?.org_unit_name_en),
+    job_title: named(person?.position_title_ar, person?.position_title_en),
+    work_location: named(person?.work_location_name_ar, person?.work_location_name_en),
+  };
+}
+
+function batchResult(results: Schemas['EmployeeRuleBatchRow'][]): Schemas['EmployeeRuleBatchResult'] {
+  return { done: results.filter(({ code }) => code === null).length, refused: results.filter(({ code }) => code !== null).length, results };
+}
+
 function isoWeekday(date: string): number {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
   return day === 0 ? 7 : day;
@@ -608,14 +624,64 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
     }),
 
     http.get('*/v1/time/employee-rules', ({ request }) => {
-      const employee = new URL(request.url).searchParams.get('employee_id');
-      return HttpResponse.json({ items: db.rules.filter((rule) => !employee || rule.employee_id === employee) });
+      const query = new URL(request.url).searchParams;
+      const [employee, kind, on] = [query.get('employee_id'), query.get('kind'), query.get('effective_on')];
+      const wanted = db.rules
+        .filter((rule) => !employee || rule.employee_id === employee)
+        .filter((rule) => !kind || (kind === 'PUNCH_EXEMPT' ? rule.punch_exempt : kind === 'DEDUCTION_EXEMPT' ? rule.deduction_exempt : rule.ramadan_reduced))
+        .filter((rule) => !on || (rule.effective_from <= on && (!rule.effective_to || on <= rule.effective_to)))
+        .sort((a, b) => b.effective_from.localeCompare(a.effective_from));
+      const start = Number(query.get('cursor') ?? 0);
+      const limit = Number(query.get('limit') ?? 1000);
+      const more = wanted.length > start + limit;
+      return HttpResponse.json({ items: wanted.slice(start, start + limit).map((rule) => ruleRow(db, rule)), page: { has_more: more, next_cursor: more ? String(start + limit) : null } });
     }),
     http.post('*/v1/time/employee-rules', async ({ request }) => {
       const body = (await request.json()) as Schemas['EmployeeRuleInput'];
       const rule: Rule = { id: uuid(), ...body, effective_to: body.effective_to ?? null, reason_text: body.reason_text ?? null };
       db.rules.unshift(rule);
       return HttpResponse.json(rule, { status: 201 });
+    }),
+    http.post('*/v1/time/employee-rules/batch', async ({ request }) => {
+      const { employee_ids: ids, rule: details } = (await request.json()) as Schemas['EmployeeRuleBatchInput'];
+      if (ids.length < 1 || ids.length > 200) return errorBody(400, 'VALIDATION_FAILED', [{ field: 'employee_ids', code: 'OUT_OF_RANGE' }]);
+      return HttpResponse.json(
+        batchResult(
+          ids.map((id, index) => {
+            if (!db.employees.some((one) => one.id === id)) return { id, rule: null, code: 'NOT_FOUND' };
+            if (ids.indexOf(id) < index) return { id, rule: null, code: 'DUPLICATE' };
+            const exempts = details.punch_exempt || Boolean(details.deduction_exempt);
+            if (exempts && id === db.me) return { id, rule: null, code: 'OWN_RECORD' };
+            const other = db.rules.some(
+              (one) =>
+                one.employee_id === id &&
+                (details.punch_exempt ? one.deduction_exempt : details.deduction_exempt && one.punch_exempt) &&
+                (!details.effective_to || one.effective_from <= details.effective_to) &&
+                (!one.effective_to || one.effective_to >= details.effective_from),
+            );
+            if (other) return { id, rule: null, code: 'EXEMPTION_TWICE' };
+            const rule: Rule = { id: uuid(), employee_id: id, ...details, deduction_exempt: details.deduction_exempt ?? false, effective_to: details.effective_to ?? null, reason_text: details.reason_text ?? null };
+            db.rules.unshift(rule);
+            return { id, rule, code: null };
+          }),
+        ),
+      );
+    }),
+    http.post('*/v1/time/employee-rules/end', async ({ request }) => {
+      const { rule_ids: ids, effective_to: last } = (await request.json()) as Schemas['EmployeeRuleEndInput'];
+      return HttpResponse.json(
+        batchResult(
+          ids.map((id) => {
+            const rule = db.rules.find((one) => one.id === id);
+            if (!rule) return { id, rule: null, code: 'NOT_FOUND' };
+            if ((rule.punch_exempt || rule.deduction_exempt) && rule.employee_id === db.me) return { id, rule: null, code: 'OWN_RECORD' };
+            if (rule.effective_from > last) return { id, rule: null, code: 'ENDS_BEFORE_IT_BEGINS' };
+            if (rule.effective_to && rule.effective_to <= last) return { id, rule: null, code: 'ALREADY_ENDED' };
+            rule.effective_to = last;
+            return { id, rule, code: null };
+          }),
+        ),
+      );
     }),
     http.put('*/v1/time/employee-rules/:id', async ({ params, request }) => {
       const rule = db.rules.find((item) => item.id === params.id);

@@ -33,6 +33,12 @@ export type MySchedule = Schemas['MySchedule'];
 export type EmployeeRule = Schemas['EmployeeRule'];
 export type EmployeeRuleInput = Schemas['EmployeeRuleInput'];
 export type EmployeeRuleDetails = Schemas['EmployeeRuleDetails'];
+export type EmployeeRuleKind = Schemas['EmployeeRuleKind'];
+/** A special case in the list, with where the employee works today. */
+export type EmployeeRuleRow = Schemas['EmployeeRuleRow'];
+export type EmployeeRuleBatchInput = Schemas['EmployeeRuleBatchInput'];
+export type EmployeeRuleEndInput = Schemas['EmployeeRuleEndInput'];
+export type EmployeeRuleBatchResult = Schemas['EmployeeRuleBatchResult'];
 export type EmployeeRuleReason = Schemas['EmployeeRuleReason'];
 
 export const EMPLOYEE_RULE_REASONS: readonly EmployeeRuleReason[] = ['SENIOR', 'FIELD', 'ARRANGEMENT', 'OTHER'];
