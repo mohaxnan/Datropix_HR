@@ -2485,6 +2485,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/entries-excel/refused",
+            format!("/v1/payroll/runs/{draft}/entries-excel/refused"),
+            None,
+            ADMINS,
+        ),
+        case(
             "PATCH",
             "/v1/payroll/runs/{run_id}/entries/{entry_id}",
             format!("/v1/payroll/runs/{draft}/entries/{entry}?source=TABLE_CELL"),
