@@ -22477,7 +22477,7 @@ export interface components {
             /** @description At the new pay. */
             insurable_wage_now: components["schemas"]["Money"] | null;
             /** @description His overtime of that month that was paid by hand. The run that pays the correction names the difference among the amounts outside it (`outside_run` of the payslip), and HR pays it by hand. In no amount of the correction. Not sent when nothing of it moved. */
-            outside_run?: components["schemas"]["OutsideRunDifference"];
+            outside_run?: components["schemas"]["OutsideRunDifference"] | null;
         };
         /** @description What one run pays or takes of a correction. */
         PayslipCorrectionSettlement: {
@@ -23738,7 +23738,7 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
             /** @description His overtime of that month that was paid by hand, as the preview showed it. No run pays it; the run that pays the correction names it among the amounts outside it, and HR pays it by hand. Not sent otherwise. */
-            outside_run?: components["schemas"]["OutsideRunDifference"];
+            outside_run?: components["schemas"]["OutsideRunDifference"] | null;
             /**
              * Format: uuid
              * @description The closed run.
@@ -25747,7 +25747,7 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
             /** @description His overtime of that month that was paid by hand, when the new pay moves it. It is not in `difference` and in no total. Not sent otherwise. */
-            outside_run?: components["schemas"]["OutsideRunDifference"];
+            outside_run?: components["schemas"]["OutsideRunDifference"] | null;
             /** @description True when the month was paid with other amounts than the pay that is recorded today gives. The raise does not settle that gap, a correction of the payslip does. Always sent. */
             paid_differs?: boolean;
             /** Format: uuid */
