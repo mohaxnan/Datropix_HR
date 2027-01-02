@@ -34,6 +34,9 @@ export interface HourDraft {
   removed: People;
 }
 
+/** Who is still to be placed and to be taken out. */
+export type Moves = Pick<HourDraft, 'added' | 'removed'>;
+
 const NOBODY: People = new Map();
 /** What the form starts with; null = a new policy. */
 export const draftOf = (policy: HourPolicy | null): HourDraft => ({
@@ -78,9 +81,9 @@ export type HourOutcome =
   /** `moved` is null when the answer was lost: who left another policy is not known then. */
   | { kind: 'saved'; policy: HourPolicy; moved: HourPolicySaved['moved'] | null }
   /** Somebody else changed it first. Nothing was saved. */
-  | { kind: 'stale'; policy: HourPolicy }
-  /** No answer came, and the policy is another one now: this change may be in it. Sent again over it, it does no harm. */
-  | { kind: 'again'; policy: HourPolicy }
+  | { kind: 'stale'; policy: HourPolicy; people: Moves }
+  /** No answer came, and the policy is another one now: a part of this change may be in it. `people` = what is left to do. */
+  | { kind: 'again'; policy: HourPolicy; people: Moves }
   | { kind: 'gone' }
   | { kind: 'notSaved' }
   | { kind: 'unknown' }
@@ -88,6 +91,27 @@ export type HourOutcome =
   /** These are no active employees any more. */
   | { kind: 'departed'; people: readonly HourPerson[] }
   | { kind: 'refused'; failure: ApiFailure };
+
+const PAGE = 200;
+/** What is left of the changes of people, by who is in the policy now: nobody is counted or moved twice. Null when it cannot be read. */
+async function movesLeft(client: ApiClient, policyId: string, { added, removed }: Moves): Promise<Moves | null> {
+  if (added.size + removed.size === 0) return { added, removed };
+  const inIt = new Set<string>();
+  for (let cursor: string | undefined, more = true; more; ) {
+    const outcome = await callApi(() => payrollApi.hourPolicyEmployees(client, { policy_id: policyId, limit: PAGE, cursor }));
+    if (!outcome.ok) return null;
+    const { items, page } = outcome.data;
+    for (const { employee } of items) inIt.add(employee.id);
+    cursor = page.next_cursor ?? undefined;
+    more = page.has_more && cursor !== undefined;
+  }
+  return { added: new Map([...added].filter(([id]) => !inIt.has(id))), removed: new Map([...removed].filter(([id]) => inIt.has(id))) };
+}
+/** After a lost answer: all of it is in the policy of now, or a part is left. */
+function afterLost(draft: HourDraft, policy: HourPolicy, people: Moves): HourOutcome {
+  const left = { ...draft, ...people };
+  return samePolicy(draftOf(policy), left) && !movesPeople(left) ? { kind: 'saved', policy, moved: null } : { kind: 'again', policy, people };
+}
 
 /** Reads the policies again and shows them; null when they cannot be read. */
 export type ReadHours = () => Promise<readonly HourPolicy[] | null>;
@@ -123,7 +147,10 @@ export async function addPolicy(client: ApiClient, draft: HourDraft, known: Read
   const policies = await read();
   if (!policies) return unsure ? { kind: 'unknown' } : refusal(failure, draft);
   const found = policies.find(({ id, name_ar: name }) => !known.has(id) && nameKey(name) === nameKey(draft.nameAr));
-  if (found) return { kind: 'again', policy: found };
+  if (found) {
+    const people = await movesLeft(client, found.id, draft);
+    return people ? afterLost(draft, found, people) : { kind: 'unknown' };
+  }
   return unsure ? { kind: 'notSaved' } : refusal(failure, draft);
 }
 
@@ -144,8 +171,9 @@ export async function replacePolicy(client: ApiClient, from: HourPolicy, draft: 
   const now = policies.find(({ id }) => id === from.id);
   if (!now) return { kind: 'gone' };
   if (now.version === from.version) return { kind: 'notSaved' };
-  if (!unsure) return { kind: 'stale', policy: now };
-  return samePolicy(draftOf(now), draft) && !movesPeople(draft) ? { kind: 'saved', policy: now, moved: null } : { kind: 'again', policy: now };
+  const left = await movesLeft(client, now.id, draft);
+  if (!left) return unsure ? { kind: 'unknown' } : { kind: 'refused', failure };
+  return unsure ? afterLost(draft, now, left) : { kind: 'stale', policy: now, people: left };
 }
 
 export type DeleteOutcome = { kind: 'deleted' } | { kind: 'stale'; policy: HourPolicy } | { kind: 'isDefault' } | { kind: 'notSaved' } | { kind: 'unknown' } | { kind: 'refused'; failure: ApiFailure };

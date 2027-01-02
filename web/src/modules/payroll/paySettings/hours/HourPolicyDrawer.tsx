@@ -89,13 +89,14 @@ export function HourPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
         return wrong(outcome.errors);
       case 'stale': {
         const { draft: next, taken } = rebased(draft, from!, outcome.policy);
-        setDraft(next);
+        setDraft({ ...next, ...outcome.people });
         setFrom(outcome.policy);
         setNotice(taken.length > 0 ? t('paySettings.hours.stale', { names: taken.map((field) => t(`paySettings.hours.${field}`)).join(t('paySettings.people.separator')) }) : t('paySettings.hours.stalePeople'));
         break;
       }
       case 'again':
         setFrom(outcome.policy);
+        setDraft((before) => ({ ...before, ...outcome.people }));
         setNotice(t('paySettings.hours.again'));
         break;
       case 'gone':

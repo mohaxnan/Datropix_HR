@@ -282,6 +282,65 @@ describe('editing', () => {
     expect(await screen.findByText('حُفظت السياسة «ست ساعات».')).toBeInTheDocument();
   });
 
+  // `mine`: no answer came to this save, which is in the policy. Otherwise somebody else placed them first.
+  it.each([
+    ['a lost answer', true],
+    ['a newer version', false],
+  ])('%s counts nobody twice: only the people who are left are still to be moved', async (_, mine) => {
+    let first = true;
+    const { user, db, sent } = open({
+      prepare: two,
+      extra: [
+        http.put(`${PATH}/:id`, () => {
+          if (!first) return undefined;
+          first = false;
+          // Worker Two is in and Worker One is out; the hours are still to be saved.
+          db.placed.set('p-2', 'h-6').delete('p-1');
+          db.policies[0]!.version = 2;
+          return mine ? HttpResponse.error() : error(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
+        }),
+      ],
+    });
+    await user.click(await edit());
+    await user.selectOptions(hoursField(), '5');
+    await user.click(button('اختيار الموظفين'));
+    for (const name of ['موظف أول · E-1', 'موظف ثان · E-2', 'موظف ثالث · E-3']) await user.click(await screen.findByRole('checkbox', { name }));
+    await user.click(button('اعتماد الاختيار'));
+    expect(screen.getByText('الموظفون فيها: 2')).toBeInTheDocument();
+    expect(screen.getByText(/^موظفون يخرجون من سياسة أخرى/)).toBeInTheDocument();
+    await user.click(save());
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    // One is in it now, and one is to come.
+    expect(screen.getByText('الموظفون فيها: 2')).toBeInTheDocument();
+    expect(screen.queryByText(/^موظفون يخرجون من سياسة أخرى/)).toBeNull();
+    await user.click(button('اختيار الموظفين'));
+    expect(await screen.findByText('عدد المختارين: 2')).toBeInTheDocument();
+    await user.click(button('اعتماد الاختيار'));
+    await user.click(save());
+    await closed();
+    expect(sent[1]![1]).toMatchObject({ add_employee_ids: ['p-3'], remove_employee_ids: [], expected_version: 2 });
+  });
+
+  it('a lost answer: with all the people in place there is nothing left to save', async () => {
+    const { user, db, sent } = open({
+      prepare: two,
+      extra: [
+        http.put(`${PATH}/:id`, () => {
+          db.placed.set('p-3', 'h-6');
+          db.policies[0]!.version = 2;
+          return HttpResponse.error();
+        }),
+      ],
+    });
+    await user.click(await edit());
+    await user.click(button('اختيار الموظفين'));
+    await user.click(await screen.findByRole('checkbox', { name: 'موظف ثالث · E-3' }));
+    await user.click(button('اعتماد الاختيار'));
+    await user.click(save());
+    await closed();
+    expect(sent).toHaveLength(1);
+  });
+
   it('names who is no active employee any more and takes him out', async () => {
     const people = [...PEOPLE];
     const { user, sent } = open({ people, prepare: two });
