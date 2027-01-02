@@ -44,8 +44,8 @@ export function groupedItems(
   };
 }
 
-/** The basic pay, and what a joiner is not paid of it: every other fixed item is an allowance. */
-const SALARY: ReadonlySet<string> = new Set(['BASIC', 'JOINER_DIFFERENCE_BASIC']);
+/** The basic pay, its days of annual leave, and what a joiner is not paid of it: every other fixed item is an allowance. */
+const SALARY: ReadonlySet<string> = new Set(['BASIC', 'PAID_LEAVE_BASIC', 'JOINER_DIFFERENCE_BASIC']);
 export const isAllowance = ({ code }: Pick<RunItem, 'code'>): boolean => !SALARY.has(code);
 const LOANS: ReadonlySet<string> = new Set(['LOAN_INSTALLMENT', 'SALARY_ADVANCE', 'ADVANCE_RECOVERY']);
 const INSURANCE = 'GOSI_EMPLOYEE';

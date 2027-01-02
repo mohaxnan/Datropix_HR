@@ -9,7 +9,7 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { DrawerSection } from './drawerParts';
 
 /** What of the pay stands in columns of its own, or in the basic wage and the allowances: settings of the pay group that change no total. */
-const SPLITS = ['joiner_difference'] as const satisfies readonly Setting[];
+const SPLITS = ['joiner_difference', 'paid_leave_difference'] as const satisfies readonly Setting[];
 type Split = (typeof SPLITS)[number];
 
 /** The choices of one pay group, until they are saved with the rest of the drawer. `groupId` null = not this reader's to change. */

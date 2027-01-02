@@ -9,12 +9,12 @@ import { EntryFilesButton, EntryFilesDialog } from '../EntryFiles';
 import { isWithheld } from '../groupedTable';
 import { isOutside } from '../EntryWayField';
 import type { UncalculatedChanges } from '../runEntries';
-import { entriesOfLine, lineSource } from '../lineSource';
+import { entriesOfLine, isPartOfComponent, lineSource } from '../lineSource';
 import { OvertimeSteps } from '../OvertimeExplanation';
 import { LineFormula, StoppedNote } from '../formula/LineFormula';
-import { PRIOR_OVERPAYMENT, carriedOf, formatHours, formatSar, itemKey } from '../payrollModel';
+import { PRIOR_OVERPAYMENT, carriedOf, formatSar, itemKey } from '../payrollModel';
 import type { PayLine, Payslip, RunEntry } from '../payrollTypes';
-import { CorrectedNote, Sar, entryText } from '../payrollUi';
+import { CorrectedNote, Sar, entryText, quantityText } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { useDateFormatters } from '@/lib/date';
 import { EntryTrail } from './EntryTrail';
@@ -112,18 +112,20 @@ export function AmountDrawer({
   const mayTrail = usePermissions().can(PERMISSION.payrollRunRead);
   // An amount newly entered outside changes nothing here, unless the line is what was moved out of the run.
   const outdated = byHand && (entries.some(isNew) || (lines.length > 0 && outside.some(isNew)) || gone || (entries.length === 0 && !unread && !sourceless && run.needs_recalculation));
-  const quantity = lines.length === 1 ? lines[0]! : null;
+  // All the allowances of his are for the same days.
+  const sameDays = isPartOfComponent(line.code) && new Set(lines.map((one) => one.quantity_x100 ?? (one.quantity ?? 0) * 100)).size === 1;
+  const quantity = lines.length === 1 || sameDays ? lines[0]! : null;
   // The column stands for every type of loan; his own has its name.
   const title = quantity?.code === 'LOAN_PAYOUT' ? lineLabel(quantity) : label;
   const facts: Fact[] = [
     { label: t('drawer.amount'), value: withheld ? <NoValue why={t('drawer.notKnown')} /> : <Sar halalas={amount} unit /> },
-    // Several loans paid out in one run: each with the name of its type.
-    ...(lines.length > 1 && line.code === 'LOAN_PAYOUT' ? lines.map((one) => ({ label: lineLabel(one), value: <Sar halalas={one.amount} unit /> })) : []),
+    // Several loans paid out in one run: each with the name of its type. The days of several allowances: each by itself.
+    ...(lines.length > 1 && (line.code === 'LOAN_PAYOUT' || isPartOfComponent(line.code)) ? lines.map((one) => ({ label: lineLabel(one), value: <Sar halalas={one.amount} unit /> })) : []),
     ...(quantity?.quantity != null && quantity.unit
       ? [
           {
             label: t(quantity.unit === 'DAYS' ? 'drawer.days' : 'drawer.hours'),
-            value: quantity.unit === 'DAYS' ? t('payslip.days', { count: quantity.quantity }) : t('payslip.hours', { h: formatHours(quantity.quantity) }),
+            value: quantityText(quantity, t),
           },
         ]
       : []),

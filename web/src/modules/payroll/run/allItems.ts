@@ -53,7 +53,7 @@ function complete(found: readonly RunItem[], kind: RunItem['kind'], order: reado
   });
 }
 
-/** The company's own allowances first in the new look, last in the old one, always before what a joiner is not paid. */
+/** The company's own allowances first in the new look, last in the old one, always before the days of annual leave and what a joiner is not paid. */
 const PAY_PLACES: Readonly<Record<TableDesign, Readonly<Record<string, number>>>> = {
   new: { BASIC: 0, OWN: 1, HOUSING: 2, PHONE: 3, OTHER: 4, TRANSPORT: 5 },
   old: { BASIC: 0, HOUSING: 1, TRANSPORT: 2, PHONE: 3, OTHER: 4, OWN: 5 },
@@ -71,7 +71,9 @@ function fixedPay(found: readonly RunItem[], printed: readonly RunColumn[], nobo
   // Not when the run has the code already, in whatever group.
   const usual = FIXED_PAY.filter((code) => !taken.has(code) && !columns.has(`EARNING:${code}`)).map((code) => ({ item: { code, kind: 'EARNING' as const }, place: code }));
   const at = ({ item, place }: { item: RunItem; place: string }) => {
+    if (item.code === 'PAID_LEAVE_BASIC') return 0.3;
     if (item.code === 'JOINER_DIFFERENCE_BASIC') return 0.5;
+    if (item.code === 'PAID_LEAVE_ALLOWANCE') return 8;
     return item.code.startsWith('JOINER_DIFFERENCE') ? 9 : PAY_PLACES[design][place]!;
   };
   return [...placed, ...usual].sort((a, b) => at(a) - at(b)).map(({ item }) => item);

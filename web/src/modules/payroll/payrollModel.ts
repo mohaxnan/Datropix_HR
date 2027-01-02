@@ -217,13 +217,15 @@ export const ENTRY_TYPES = {
 export const OTHER_ENTRY_CODE = { ADDITION: 'OTHER_ADDITION', DEDUCTION: 'OTHER_DEDUCTION' } as const;
 
 /**
- * Lines the loans, discipline and custody modules and the corrections of earlier payslips add, what the days before joining take off,
+ * Lines the loans, discipline and custody modules and the corrections of earlier payslips add, what the days before joining take off, the days of annual leave,
  * plus TRANSPORT (named on the PDF too).
  * Not reserved for company components (unchanged rule; see T-0116 t167-2).
  */
 const MODULE_LINE_CODES = [
   'JOINER_DIFFERENCE_BASIC',
   'JOINER_DIFFERENCE_ALLOWANCE',
+  'PAID_LEAVE_BASIC',
+  'PAID_LEAVE_ALLOWANCE',
   'LOAN_INSTALLMENT',
   'SALARY_ADVANCE',
   'ADVANCE_RECOVERY',

@@ -72,7 +72,7 @@ export function CustomiseDrawer({
   /** Its part stands in the full table's choices only: a choice that is not on screen any more is not saved. */
   const splitPending = split.changed && draft.layout === 'grouped';
   const save = (next: Draft, dropped = split.changed) => {
-    if (dropped) onSaid(t('tools.customise.splitDropped'));
+    if (dropped) onSaid(t(failure && !failure.unread && isUnsure(failure.failure) ? 'tools.customise.splitNotKnown' : 'tools.customise.splitDropped'));
     const { extra, ...rest } = next;
     onView(withoutLostSort({ ...view, ...rest, ...(view.design === 'old' ? { extraOld: extra } : { extra }) }));
     onClose();

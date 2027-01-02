@@ -25,7 +25,7 @@ import { entryRefusalOf } from './entryMonth';
 import { useGroupRights } from './groupRights';
 import { payrollApi } from './payrollApi';
 import { formatHours, formatSar, isKnownLineCode, readableCode } from './payrollModel';
-import type { PayrollRun, Payslip, RunEntry, RunStatus } from './payrollTypes';
+import type { PayLine, PayrollRun, Payslip, RunEntry, RunStatus } from './payrollTypes';
 import { isCorrected } from './runEntries';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -77,7 +77,7 @@ export interface NamedLine {
   code: string;
   name_ar?: string | null;
   name_en?: string | null;
-  /** Of the days before joining: of which allowance. */
+  /** Of the days before joining and of annual leave: of which allowance. */
   of_code?: string | null;
 }
 
@@ -97,6 +97,7 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
     if (name_ar) return pick(name_ar, name_en ?? '');
     // With the name that allowance has on this payslip, as its PDF.
     if (code === 'JOINER_DIFFERENCE_ALLOWANCE' && of_code) return t('beforeJoining', { name: labelOf(of_code) });
+    if (code === 'PAID_LEAVE_ALLOWANCE' && of_code) return t('onLeave', { name: labelOf(of_code) });
     const frozen = facts?.component_names?.find((name) => name.code === code);
     if (frozen) return pick(frozen.name_ar, frozen.name_en);
     if (facts && (facts.words ?? 0) < 2 && isRenamedLine(code)) return t(`oldLine.${code}`);
@@ -112,6 +113,12 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
 const isRenamedLine = (code: string): code is 'BASIC' | 'HOUSING' | 'TRANSPORT' => ['BASIC', 'HOUSING', 'TRANSPORT'].includes(code);
 
 type Translate = ReturnType<typeof usePayrollTranslation>['t'];
+
+/** How many days or hours a line is for; null = it is not counted. Half a day is half a day. */
+export function quantityText({ quantity, quantity_x100: exact, unit }: Pick<PayLine, 'quantity' | 'quantity_x100' | 'unit'>, t: Translate): string | null {
+  if (quantity === null || unit === null) return null;
+  return unit === 'DAYS' ? t('payslip.days', { count: exact == null ? quantity : exact / 100 }) : t('payslip.hours', { h: formatHours(quantity) });
+}
 
 /** What an entry is worth as text: hours, work days, or riyals. */
 export function entryText(entry: Pick<RunEntry, 'kind' | 'amount' | 'overtime_minutes' | 'days'>, t: Translate): string {
