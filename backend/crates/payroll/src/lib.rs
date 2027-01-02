@@ -306,7 +306,7 @@ pub fn approval_type() -> BuiltinType {
     BuiltinType {
         code: APPROVAL_TYPE_CODE,
         module: MODULE,
-        name_ar: "اعتماد مسير رواتب",
+        name_ar: "الموافقة على مسير رواتب",
         name_en: "Payroll run approval",
         default_steps: vec![StepSpec {
             actor: StepActor::Role,
