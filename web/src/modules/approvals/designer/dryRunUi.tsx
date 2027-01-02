@@ -1,8 +1,8 @@
-import type { DryRunStep, RoleView } from '../approvalsTypes';
+import { type DryRunStep, type NamedHeadActor, type RoleView, namedHead } from '../approvalsTypes';
 import { usePersonLabel, useRoleName, useStepActorLabel } from '../approvalsUi';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
 
-const FALLBACKS = ['no_department_head', 'self_actor', 'skipped', 'auto_approved', 'auto_rejected', 'auto_held'] as const;
+const FALLBACKS = ['no_department_head', 'chosen_person_left', 'self_actor', 'skipped', 'auto_approved', 'auto_rejected', 'auto_held'] as const;
 
 export type FallbackKey =
   | (typeof FALLBACKS)[number]
@@ -10,17 +10,16 @@ export type FallbackKey =
   | 'skipped_manager'
   | 'no_actor'
   | 'no_manager'
-  | 'no_main_department_head'
-  | 'skipped_main_department_head'
-  | 'no_branch_manager'
-  | 'skipped_branch_manager';
+  | `no_${Lowercase<NamedHeadActor>}`
+  | `skipped_${Lowercase<NamedHeadActor>}`;
 
 /** The sentence for a step without its own approver; a step that is passed over also says whom it looked for. */
 export function fallbackKey(step: DryRunStep): FallbackKey {
   if (step.fallback_reason === 'skipped' && step.actor === 'DEPARTMENT_HEAD') return 'skipped_department_head';
-  // T-0236: the server says `no_actor` for both; the sentence names the one it looked for.
-  if (step.actor === 'MAIN_DEPARTMENT_HEAD' || step.actor === 'BRANCH_MANAGER') {
-    const who = step.actor === 'MAIN_DEPARTMENT_HEAD' ? 'main_department_head' : 'branch_manager';
+  // T-0236: the server says `no_actor` for all of them; the sentence names the one it looked for.
+  const head = namedHead(step.actor);
+  if (head) {
+    const who = head.toLowerCase() as Lowercase<NamedHeadActor>;
     if (step.fallback_reason === 'skipped') return `skipped_${who}`;
     if (step.fallback_reason === 'no_actor') return `no_${who}`;
   }

@@ -6,8 +6,6 @@ import { usePick } from '../approvalsUi';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
 import { formatUnits, numberProblem, parseDecimal } from './formModel';
 
-const OTHER = '__other';
-
 /** The operators that make sense for a form field (spec 10 §3.4); every operator for a typed field name. */
 export function allowedOps(field: FormField | null): readonly ConditionOp[] {
   if (!field) return CONDITION_OPS;
@@ -19,61 +17,6 @@ export function allowedOps(field: FormField | null): readonly ConditionOp[] {
     default:
       return ['gt', 'gte', 'lt', 'lte', 'eq'];
   }
-}
-
-/** «النموذج › {label}» for the form's condition fields, or «حقل آخر» to type `request.x` / `employee.x`. */
-export function ConditionFieldPicker({
-  n,
-  value,
-  formFields,
-  error,
-  onChange,
-}: {
-  n: number;
-  value: string;
-  formFields: readonly FormField[];
-  error?: string;
-  onChange: (field: string) => void;
-}) {
-  const { t } = useApprovalsTranslation();
-  const pick = usePick();
-  const known = formFields.some((field) => `request.${field.key}` === value);
-  const [manual, setManual] = useState(!known && value !== '' && value !== 'request.');
-  return (
-    <div className="flex flex-col gap-2">
-      <Field label={t('chains.conditionField')} error={manual ? undefined : error}>
-        {(control) => (
-          <Select
-            {...control}
-            name={`condition-pick-${n}`}
-            value={manual ? OTHER : known ? value : ''}
-            onChange={(event) => {
-              if (event.target.value === OTHER) {
-                setManual(true);
-                onChange('request.');
-              } else {
-                setManual(false);
-                onChange(event.target.value);
-              }
-            }}
-          >
-            <option value="">{t('rd.paths.pick_field')}</option>
-            {formFields.map((field) => (
-              <option key={field.key!} value={`request.${field.key}`}>
-                {t('rd.paths.form_field', { label: pick(field.label_ar, field.label_en) })}
-              </option>
-            ))}
-            <option value={OTHER}>{t('rd.paths.other_field')}</option>
-          </Select>
-        )}
-      </Field>
-      {manual ? (
-        <Field label={t('rd.paths.field_name')} hint={t('chains.conditionFieldHint')} error={error}>
-          {(control) => <Input {...control} name={`condition-field-${n}`} dir="ltr" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} />}
-        </Field>
-      ) : null}
-    </div>
-  );
 }
 
 /**

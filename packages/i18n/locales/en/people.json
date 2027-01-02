@@ -1733,7 +1733,10 @@
       "title": "This group is used in:",
       "appliesNow": "A change you save applies there at once.",
       "kind": {
-        "REQUEST_TYPE_AUDIENCE": "Who can submit the request"
+        "REQUEST_TYPE_AUDIENCE": "Who can submit the request",
+        "APPROVAL_PATH_CONDITION": "A condition of an approval path",
+        "LEAVE_TYPE_AUDIENCE": "Who can ask for the leave",
+        "TIME_POLICY_TARGET": "Whom an attendance policy covers"
       }
     },
     "delete": {

@@ -3,12 +3,25 @@ import { type ReactNode, useState } from 'react';
 import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
+import { TIME_PATHS } from '@/modules/time/paths';
 import { Ltr, useBilingual } from '../peopleUi';
 import { usePeopleSearch } from '../usePeopleSearch';
 import { usePeopleTranslation } from '../usePeopleTranslation';
 import type { GroupUse } from './groupsApi';
 
-/** Where a group is named; each request type opens its audience tab. */
+/** Where the setting that names the group is changed. */
+function hrefOfUse({ kind, id, code }: GroupUse): string {
+  switch (kind) {
+    case 'LEAVE_TYPE_AUDIENCE':
+      return '/admin/leave';
+    case 'TIME_POLICY_TARGET':
+      return code === 'PUNCH_LOCATION' ? TIME_PATHS.punchPlaces('policies') : `${TIME_PATHS.policies}?kind=${encodeURIComponent(code ?? 'OVERTIME')}`;
+    default:
+      return `/admin/request-types/${encodeURIComponent(id)}?tab=${kind === 'APPROVAL_PATH_CONDITION' ? 'paths' : 'audience'}`;
+  }
+}
+
+/** Where a group is named; a request type opens on the tab that names it. */
 export function GroupUsesList({ uses }: { uses: readonly GroupUse[] }) {
   const { t } = usePeopleTranslation();
   const { pick } = useBilingual();
@@ -17,7 +30,7 @@ export function GroupUsesList({ uses }: { uses: readonly GroupUse[] }) {
       {uses.map((use) => (
         <li key={`${use.kind}-${use.id}`}>
           {t(`groups.uses.kind.${use.kind}`)}:{' '}
-          <Link href={`/admin/request-types/${encodeURIComponent(use.id)}?tab=audience`} className="font-medium underline underline-offset-4">
+          <Link href={hrefOfUse(use)} className="font-medium underline underline-offset-4">
             {pick(use.name_ar, use.name_en)}
           </Link>
           {use.code ? (

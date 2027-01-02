@@ -1,6 +1,5 @@
 import type {
   Audience,
-  Chain,
   FormChange,
   FormField,
   PublishCheck,
@@ -9,6 +8,7 @@ import type {
   RequestType,
   StepSpec,
 } from '@/modules/approvals/approvalsTypes';
+import type { StoredChain } from './approvalsHandlers';
 
 /**
  * The request-designer part of the approvals mock (T-0147 contract): form versions, keys that are never
@@ -88,7 +88,7 @@ function collect(node: unknown, into: Set<string>) {
 }
 
 /** The `request.*` keys a chain condition reads. */
-export function conditionKeys(chain: Chain): string[] {
+export function conditionKeys(chain: StoredChain): string[] {
   const fields = new Set<string>();
   collect(chain.condition, fields);
   return [...fields].filter((field) => field.startsWith('request.')).map((field) => field.slice('request.'.length));
@@ -182,12 +182,12 @@ export function factsFromAnswers(fields: readonly FormField[], answers: Record<s
   return facts;
 }
 
-export function isFallback(chain: Chain): boolean {
+export function isFallback(chain: StoredChain): boolean {
   return chain.active && !chain.condition;
 }
 
 /** The publish check of a type: errors, warnings and field changes since the published version. */
-export function publishCheck(type: RequestType, forms: TypeForms, chains: readonly Chain[], audienceCount: number): PublishCheck {
+export function publishCheck(type: RequestType, forms: TypeForms, chains: readonly StoredChain[], audienceCount: number): PublishCheck {
   const errors: PublishIssue[] = [];
   const warnings: PublishIssue[] = [];
   const published = latestPublished(forms);

@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, BotIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { ArrowDownIcon, ArrowUpIcon, BotIcon, GripVerticalIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
@@ -8,35 +8,41 @@ import { isStaleVersion } from '@/modules/people/job/jobForm';
 import {
   type ChainErrors,
   type ChainValues,
-  type ConditionOp,
-  type ConditionRow,
   MAX_STEPS,
   NAME_MAX,
   type StepValues,
   chainHasErrors,
   chainValues,
+  conditionErrorPath,
   moveItem,
   newStep,
-  opTakesValue,
+  placeItem,
   serverFieldErrors,
   stepErrorPath,
+  actorRefused,
   validateChain,
 } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
 import {
   type Chain,
-  type FormField,
+  FREE_STEPS,
   MANAGER_LEVELS,
   type OnTimeout,
   type StepActor,
+  type StepRules,
   actorChoices,
   approvesWithoutPerson,
   isAutomaticActor,
+  namedHead,
+  noPersonAfter,
+  silenceRefused,
   timeoutChoices,
+  timeoutInForce,
 } from './approvalsTypes';
-import { ConditionFieldPicker, ConditionValueInput, allowedOps } from './designer/conditionInputs';
+import { ConditionsEditor } from './designer/ConditionsEditor';
+import type { ConditionCatalogue } from './designer/conditionNames';
 import { DepartmentHeadNotice } from './designer/DepartmentHeadNotice';
-import { FormDialog, useChainName } from './approvalsUi';
+import { FormDialog, StepRulesNote, useChainName, usePersonLabel } from './approvalsUi';
 import { MemberField, RoleField, useDirectory } from './pickers';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -47,8 +53,8 @@ export function ChainDialog({
   typeId,
   chain,
   existing,
-  formFields = [],
-  money = false,
+  catalogue,
+  rules = FREE_STEPS,
   binding = false,
   onClose,
   onSaved,
@@ -57,10 +63,10 @@ export function ChainDialog({
   typeId: string;
   chain: Chain | null;
   existing: readonly Chain[];
-  /** Saved form fields usable in conditions (the designer): picked by name instead of typing `request.f2`. */
-  formFields?: readonly FormField[];
-  /** Payroll, loans, end of service (T-0160): no step choice that lets the clock approve. */
-  money?: boolean;
+  /** What the conditions may ask about, by name. */
+  catalogue: ConditionCatalogue;
+  /** What the steps of the type may not say (money, an amount in the form, a decision of a person). */
+  rules?: StepRules;
   /** The new-phone request (T-0242 S3-10): warn while the path lets the system approve it. */
   binding?: boolean;
   onClose: () => void;
@@ -77,6 +83,7 @@ export function ChainDialog({
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [moved, setMoved] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+  const [dragged, setDragged] = useState<number | null>(null);
 
   const update = (patch: Partial<ChainValues>) => setValues((prev) => ({ ...prev, ...patch }));
   const setStep = (index: number, patch: Partial<StepValues>) =>
@@ -85,7 +92,7 @@ export function ChainDialog({
   async function submit(): Promise<boolean> {
     setFailure(null);
     setStale(false);
-    const { errors: found, input } = validateChain(values, { money });
+    const { errors: found, input } = validateChain(values, { rules, saved: chain });
     setErrors(found);
     if (!input) return true;
     setSaving(true);
@@ -116,29 +123,36 @@ export function ChainDialog({
       // A refused step kind (or any error of a step the system decides) is said on the kind itself: its other fields are hidden.
       const onKind = isAutomaticActor(step.actor) || (at.field === 'actor' && detail.code === 'NOT_ALLOWED_FOR_MONEY');
       const field = onKind ? 'actor' : at.field === 'actor' || at.field === 'membership_id' ? 'membership_id' : at.field;
-      const key = (['actor', 'membership_id', 'role_code', 'manager_level', 'sla_days', 'on_timeout', 'if_no_actor'] as const).find((f) => f === field);
+      const key =
+        field === 'reassign_to_membership_id'
+          ? 'reassign_to'
+          : (['actor', 'membership_id', 'role_code', 'manager_level', 'sla_days', 'on_timeout', 'if_no_actor'] as const).find((f) => f === field);
       const target = key ?? (step.actor === 'ROLE' ? 'role_code' : step.actor === 'DIRECT_MANAGER' ? 'manager_level' : 'membership_id');
       stepErrors[at.index]![target] =
         detail.code === 'NOT_FOUND'
-          ? 'approvals:form.notFound'
+          ? target === 'membership_id' || target === 'reassign_to'
+            ? 'approvals:chains.left.unnamed'
+            : 'approvals:form.notFound'
           : detail.code === 'FIELDS_DO_NOT_MATCH_ACTOR'
             ? 'approvals:chains.actorMismatch'
             : detail.code === 'NOT_ALLOWED_FOR_MONEY'
               ? target === 'actor'
-                ? 'approvals:chains.moneyNoAutoApprove'
-                : 'approvals:chains.moneyNotAllowed'
-              : 'approvals:form.invalid';
+                ? actorRefused(rules)
+                : target === 'on_timeout'
+                  ? 'approvals:chains.silence.refusedAny'
+                  : 'approvals:chains.moneyNotAllowed'
+              : detail.code === 'NOT_ON_LAST_STEP'
+                ? 'approvals:chains.silence.refusedLast'
+                : 'approvals:form.invalid';
     }
     // A conflict on priority comes back as 409 with the field.
-    const next: ChainErrors = { ...top, conditionRows: [], stepErrors };
+    const next: ChainErrors = { ...top, conditionRows: conditionRowErrors(values, outcome.failure.details), stepErrors };
     setErrors(next);
     setFailure(outcome.failure);
     return chainHasErrors(next);
   }
 
   const chainName = useChainName();
-  const condition = values.condition;
-  const setRows = (rows: ConditionRow[]) => update({ condition: { kind: 'simple', join: condition.kind === 'simple' ? condition.join : 'all', rows } });
 
   return (
     <FormDialog
@@ -177,62 +191,12 @@ export function ChainDialog({
 
       <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4">
         <legend className="px-1 text-sm font-semibold">{t('chains.condition')}</legend>
-        {condition.kind === 'complex' ? (
-          <>
-            <InlineMessage tone="info">{t('chains.complexCondition')}</InlineMessage>
-            <pre dir="ltr" className="overflow-x-auto rounded-input bg-muted p-3 text-xs">
-              {JSON.stringify(condition.raw, null, 2)}
-            </pre>
-            <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => update({ condition: { kind: 'simple', join: 'all', rows: [] } })}>
-              {t('chains.clearCondition')}
-            </Button>
-          </>
-        ) : (
-          <>
-            {condition.rows.length === 0 ? <p className="text-sm text-muted-foreground">{t('chains.noCondition')}</p> : null}
-            {condition.rows.length > 1 ? (
-              <Field label={t('chains.join')}>
-                {(control) => (
-                  <Select
-                    {...control}
-                    name="join"
-                    value={condition.join}
-                    onChange={(e) => update({ condition: { ...condition, join: e.target.value as 'all' | 'any' } })}
-                  >
-                    <option value="all">{t('chains.joinAll')}</option>
-                    <option value="any">{t('chains.joinAny')}</option>
-                  </Select>
-                )}
-              </Field>
-            ) : null}
-            {condition.rows.map((row, index) => (
-              <ConditionRowEditor
-                key={index}
-                n={index + 1}
-                row={row}
-                formFields={formFields}
-                errors={errors.conditionRows[index]}
-                onChange={(patch) => setRows(condition.rows.map((r, i) => (i === index ? { ...r, ...patch } : r)))}
-                onRemove={() => setRows(condition.rows.filter((_, i) => i !== index))}
-              />
-            ))}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="self-start"
-              onClick={() => setRows([...condition.rows, { field: 'request.', op: 'eq', value: '' }])}
-            >
-              <PlusIcon aria-hidden="true" />
-              {t('chains.addCondition')}
-            </Button>
-          </>
-        )}
+        <ConditionsEditor catalogue={catalogue} condition={values.condition} errors={errors.conditionRows} onChange={(condition) => update({ condition })} />
       </fieldset>
 
       <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4">
         <legend className="px-1 text-sm font-semibold">{t('chains.steps')}</legend>
-        {money ? <InlineMessage tone="info">{t('chains.moneyNote')}</InlineMessage> : null}
+        <StepRulesNote rules={rules} />
         {binding && approvesWithoutPerson(values.steps) ? <InlineMessage tone="warning">{t('chains.bindingAuto')}</InlineMessage> : null}
         {errors.steps ? (
           <p className="text-xs font-medium text-danger-fg" role="alert">
@@ -245,12 +209,30 @@ export function ChainDialog({
         </div>
         <ol className="flex flex-col gap-3">
           {values.steps.map((step, index) => (
-            <li key={index}>
+            <li
+              key={index}
+              className={dragged === index ? 'opacity-60' : undefined}
+              onDragOver={(event) => {
+                if (dragged !== null) event.preventDefault();
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragged(null);
+                if (dragged === null || dragged === index) return;
+                update({ steps: placeItem(values.steps, dragged, index) });
+                setErrors((prev) => ({ ...prev, stepErrors: placeItem(prev.stepErrors, dragged, index) }));
+                setMoved(t('chains.moved', { n: index + 1 }));
+              }}
+            >
               <StepEditor
+                onDragStart={() => setDragged(index)}
+                onDragEnd={() => setDragged(null)}
                 n={index + 1}
                 step={step}
                 total={values.steps.length}
-                money={money}
+                rules={rules}
+                silent={noPersonAfter(values.steps, index)}
+                people={chain?.people ?? []}
                 errors={errors.stepErrors[index]}
                 members={members}
                 roles={roles}
@@ -279,6 +261,22 @@ export function ChainDialog({
   );
 }
 
+/** What the server refused in the conditions, at the row and the field it names. */
+function conditionRowErrors(values: ChainValues, details: ApiFailure['details']): ChainErrors['conditionRows'] {
+  if (values.condition.kind !== 'simple') return [];
+  const rows = values.condition.rows.map(() => ({}) as ChainErrors['conditionRows'][number]);
+  for (const { field, code } of details) {
+    if (field === 'condition' && code === 'GROUP_NOT_FOUND') {
+      values.condition.rows.forEach((row, index) => {
+        if (row.field === 'employee.group_ids') rows[index]!.value = 'approvals:rd.cond.refused.group';
+      });
+    }
+    const at = conditionErrorPath(field);
+    if (at && rows[at.row]) rows[at.row]![at.part] = `approvals:rd.cond.refused.${at.part}`;
+  }
+  return rows;
+}
+
 /** Draft (saved, never used for a request) or published (new requests take it) — G11. */
 function ChainStateChoice({ active, onChange }: { active: boolean; onChange: (active: boolean) => void }) {
   const { t } = useApprovalsTranslation();
@@ -298,111 +296,78 @@ function ChainStateChoice({ active, onChange }: { active: boolean; onChange: (ac
   );
 }
 
-function ConditionRowEditor({
-  n,
-  row,
-  formFields,
-  errors,
-  onChange,
-  onRemove,
-}: {
-  n: number;
-  row: ConditionRow;
-  formFields: readonly FormField[];
-  errors?: { field?: string; value?: string };
-  onChange: (patch: Partial<ConditionRow>) => void;
-  onRemove: () => void;
-}) {
-  const { t } = useApprovalsTranslation();
-  const known = formFields.find((field) => `request.${field.key}` === row.field) ?? null;
-  const ops = allowedOps(known);
-  return (
-    <fieldset className="flex flex-col gap-2 rounded-input border border-border p-3">
-      <legend className="px-1 text-xs font-medium text-muted-foreground">{t('chains.conditionRow', { n })}</legend>
-      <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-3">
-      {formFields.length > 0 ? (
-        <ConditionFieldPicker
-          n={n}
-          value={row.field}
-          formFields={formFields}
-          error={errors?.field ? t(errors.field) : undefined}
-          onChange={(field) => {
-            const next = formFields.find((candidate) => `request.${candidate.key}` === field) ?? null;
-            const nextOps = allowedOps(next);
-            onChange({ field, value: '', op: nextOps.includes(row.op) ? row.op : nextOps[0]! });
-          }}
-        />
-      ) : (
-        <Field label={t('chains.conditionField')} hint={n === 1 ? t('chains.conditionFieldHint') : undefined} error={errors?.field ? t(errors.field) : undefined}>
-          {(control) => <Input {...control} name={`condition-field-${n}`} dir="ltr" autoComplete="off" value={row.field} onChange={(e) => onChange({ field: e.target.value })} />}
-        </Field>
-      )}
-      <Field label={t('chains.conditionOp')}>
-        {(control) => (
-          <Select {...control} name={`condition-op-${n}`} value={row.op} onChange={(e) => onChange({ op: e.target.value as ConditionOp })}>
-            {(ops.includes(row.op) ? ops : [row.op, ...ops]).map((op) => (
-              <option key={op} value={op}>
-                {t(`chains.op.${op}`)}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      {opTakesValue(row.op) ? (
-        known ? (
-          <ConditionValueInput n={n} field={known} op={row.op} value={row.value} error={errors?.value ? t(errors.value) : undefined} onChange={(value) => onChange({ value })} />
-        ) : (
-          <Field label={t('chains.conditionValue')} hint={n === 1 ? t('chains.conditionValueHint') : undefined} error={errors?.value ? t(errors.value) : undefined}>
-            {(control) => <Input {...control} name={`condition-value-${n}`} autoComplete="off" value={row.value} onChange={(e) => onChange({ value: e.target.value })} />}
-          </Field>
-        )
-      ) : null}
-      </div>
-      <Button type="button" variant="ghost" size="sm" className="self-end" aria-label={t('chains.removeCondition', { n })} onClick={onRemove}>
-        <Trash2Icon aria-hidden="true" />
-      </Button>
-    </fieldset>
-  );
-}
-
 function StepEditor({
   n,
   step,
   total,
-  money,
+  rules,
+  silent,
+  people,
   errors,
   members,
   roles,
   onChange,
   onMove,
   onRemove,
+  onDragStart,
+  onDragEnd,
 }: {
   n: number;
   step: StepValues;
   total: number;
-  money: boolean;
+  rules: StepRules;
+  /** No person decides after this step. */
+  silent: boolean;
+  /** Whom the stored path names. */
+  people: Chain['people'];
   errors?: ChainErrors['stepErrors'][number];
   members: Parameters<typeof MemberField>[0]['members'];
   roles: Parameters<typeof RoleField>[0]['roles'];
   onChange: (patch: Partial<StepValues>) => void;
   onMove: (delta: -1 | 1) => void;
   onRemove: () => void;
+  onDragStart: () => void;
+  onDragEnd: () => void;
 }) {
   const { t } = useApprovalsTranslation();
   const error = (field: keyof NonNullable<typeof errors>) => (errors?.[field] ? t(errors[field]!) : undefined);
   const last = n === total;
   const automatic = isAutomaticActor(step.actor);
-  // A stored choice that is no longer offered stays visible (the server then names it), never silently changed.
-  const allowed = timeoutChoices(money, last);
-  const timeouts = allowed.includes(step.on_timeout) ? allowed : [...allowed, step.on_timeout];
-  const offered = actorChoices(money);
+  // A time limit that does nothing on this step is shown as what happens instead, and says so; the choice itself is kept,
+  // so a step that is moved back has it again.
+  const refused = silenceRefused(step.on_timeout, silent, rules);
+  const timeout = timeoutInForce(step.on_timeout, silent, rules);
+  // A stored step kind that is no longer offered stays visible (the server then names it), never silently changed.
+  const offered = actorChoices(rules);
   const actors = offered.includes(step.actor) ? offered : [...offered, step.actor];
-  // T-0236: the two new head kinds explain whom they mean and what happens when there is nobody.
-  const headKind = step.actor === 'MAIN_DEPARTMENT_HEAD' || step.actor === 'BRANCH_MANAGER' ? step.actor : null;
+  // T-0236: each head kind explains whom it means and what happens when there is nobody.
+  const headKind = namedHead(step.actor);
+  const person = usePersonLabel();
+  /** He can take no step any more: another one has to be chosen before the path is saved. */
+  const left = (membershipId: string) => {
+    const known = people.find((one) => one.membership_id === membershipId);
+    if (!known || known.active) return undefined;
+    return known.person ? t('chains.left.named', { name: person(known.person) }) : t('chains.left.unnamed');
+  };
   return (
     <fieldset className="flex flex-col gap-3 rounded-input border border-border p-3">
       <legend className="px-1 text-sm font-medium">{t('chains.step', { n })}</legend>
-      <div className="flex flex-wrap justify-end gap-1">
+      <div className="flex flex-wrap items-center justify-end gap-1">
+        {/* For the mouse only; the arrows do the same with the keyboard. The handle alone is dragged, so text in the fields can be marked. */}
+        <span
+          aria-hidden="true"
+          data-drag-step={n}
+          draggable={total > 1}
+          onDragStart={(event) => {
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', String(n));
+            onDragStart();
+          }}
+          onDragEnd={onDragEnd}
+          className={total > 1 ? 'me-auto hidden cursor-grab p-1 text-muted-foreground sm:block' : 'hidden'}
+        >
+          <GripVerticalIcon className="size-4" />
+        </span>
         {/* Vertical arrows: earlier / later step — not mirrored in RTL (ux/05 §2). */}
         <Button type="button" variant="ghost" size="icon" aria-label={t('chains.moveUp', { n })} disabled={n === 1} onClick={() => onMove(-1)}>
           <ArrowUpIcon aria-hidden="true" />
@@ -417,7 +382,7 @@ function StepEditor({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field
           label={t('chains.stepActor')}
-          hint={headKind ? t(`chains.actorHint.${headKind}`) : money ? t('chains.moneyNoAutoApproveHint') : undefined}
+          hint={headKind ? t(`chains.actorHint.${headKind}`) : rules.silence === 'money' ? t('chains.moneyNoAutoApproveHint') : rules.person ? t(rules.rejects ? 'chains.personDecidesHint' : 'chains.personApprovesHint') : undefined}
           error={error('actor')}
         >
           {(control) => (
@@ -452,7 +417,7 @@ function StepEditor({
             onChange={(membership_id) => onChange({ membership_id })}
             members={members}
             required
-            error={error('membership_id')}
+            error={error('membership_id') ?? left(step.membership_id)}
           />
         ) : (
           <div />
@@ -470,17 +435,34 @@ function StepEditor({
                 <Input {...control} name={`step-sla-${n}`} inputMode="numeric" dir="ltr" value={step.sla_days} onChange={(e) => onChange({ sla_days: e.target.value })} />
               )}
             </Field>
-            <Field label={t('chains.onTimeout')} error={error('on_timeout')}>
+            <Field label={t('chains.onTimeout')} hint={silent && !rules.silence ? t('chains.silence.lastHint') : undefined} error={error('on_timeout')}>
               {(control) => (
-                <Select {...control} name={`step-timeout-${n}`} value={step.on_timeout} onChange={(e) => onChange({ on_timeout: e.target.value as OnTimeout })}>
-                  {timeouts.map((timeout) => (
-                    <option key={timeout} value={timeout}>
-                      {t(`timeout.${timeout}`)}
+                <Select {...control} name={`step-timeout-${n}`} value={timeout} onChange={(e) => onChange({ on_timeout: e.target.value as OnTimeout })}>
+                  {timeoutChoices(rules, silent).map((choice) => (
+                    <option key={choice} value={choice}>
+                      {t(`timeout.${choice}`)}
                     </option>
                   ))}
                 </Select>
               )}
             </Field>
+            {refused ? (
+              <InlineMessage tone="warning" className="sm:col-span-2">
+                {t('chains.silence.was', { choice: t(`timeout.${step.on_timeout}`), why: t(`chains.silence.why.${refused}`) })}
+              </InlineMessage>
+            ) : null}
+            {step.on_timeout === 'REASSIGN' ? (
+              <MemberField
+                name={`step-reassign-${n}`}
+                label={t('chains.reassignTo')}
+                hint={t('chains.reassignHint')}
+                value={step.reassign_to}
+                onChange={(reassign_to) => onChange({ reassign_to })}
+                members={members}
+                required
+                error={error('reassign_to') ?? left(step.reassign_to)}
+              />
+            ) : null}
             {/* The last step is never skipped (the server escalates it), so the choice is offered on the others only. */}
             {!last || step.if_no_actor === 'SKIP' ? (
               <Field

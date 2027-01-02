@@ -49,13 +49,17 @@
     "DIRECT_MANAGER_4": "Fourth-level manager",
     "DIRECT_MANAGER_5": "Fifth-level manager",
     "AUTO_APPROVE": "The system approves it",
-    "AUTO_REJECT": "The system rejects it"
+    "AUTO_REJECT": "The system rejects it",
+    "AREA_MANAGER": "Area manager",
+    "BUSINESS_UNIT_MANAGER": "Business unit manager",
+    "GROUP_MANAGER": "Employee group manager"
   },
   "timeout": {
     "ESCALATE": "Escalate",
     "AUTO_SKIP": "Skip automatically",
     "DELEGATE": "Send to the delegate",
-    "AUTO_APPROVE": "Approve automatically"
+    "AUTO_APPROVE": "Approve automatically",
+    "REASSIGN": "Reassign to an employee"
   },
   "submitMode": {
     "SELF": "The employee",
@@ -329,12 +333,14 @@
       "SKIP": {
         "no_actor": "Step skipped: nobody can approve it",
         "no_department_head": "Step skipped: there is no department head who can approve it",
-        "self_actor": "Step skipped: its approver is the person the request is for"
+        "self_actor": "Step skipped: its approver is the person the request is for",
+        "chosen_person_left": "Step skipped: the chosen person is not an active user of the company"
       },
       "ESCALATE": {
         "no_actor": "Step handed on: nobody can approve it",
         "no_department_head": "Step handed on: there is no department head who can approve it",
-        "self_actor": "Step handed on: its approver is the person the request is for"
+        "self_actor": "Step handed on: its approver is the person the request is for",
+        "chosen_person_left": "Step handed on: the chosen person is not an active user of the company"
       }
     },
     "why": "Reason: {{reason}}",
@@ -594,7 +600,9 @@
       "in": "is one of",
       "not_in": "is not one of",
       "is_set": "is filled in",
-      "is_not_set": "is empty"
+      "is_not_set": "is empty",
+      "has_any": "is any of",
+      "has_none": "is none of"
     },
     "sentenceAll": "Applies when all of: {{conditions}}",
     "sentenceAny": "Applies when any of: {{conditions}}",
@@ -627,8 +635,8 @@
       "ESCALATE": "Send to the HR admin",
       "SKIP": "Skip this step"
     },
-    "moneyNote": "This is a money request (payroll, loans or end of service): a person always approves it. So \"The system approves it\", \"Approve automatically\" on overdue, and \"skip\" on the last step are not offered.",
-    "bindingAuto": "On this path a new-phone request is approved without anyone looking at it: approved by the system, approved when overdue, or the last step skipped. Any phone someone signs in on then gets linked, so binding protects nothing. A person needs to approve it.",
+    "moneyNote": "This is a money request: approving it leads to a payment, so a person always approves it. \"The system approves it\" is not offered, nor \"Approve automatically\" or \"Skip automatically\" when a step is overdue.",
+    "bindingAuto": "On this path the system approves a new-phone request without anyone looking at it. Any phone someone signs in on then gets linked, so binding protects nothing. A person needs to approve it.",
     "bindingAutoPaths": "At least one published path approves a new-phone request without anyone looking at it, so any phone someone signs in on gets linked and binding protects nothing. A person needs to approve it on that path.",
     "moneyNotAllowed": "Not allowed on a money request: money is never approved automatically.",
     "heads": {
@@ -668,15 +676,24 @@
     "ifNoActorManagerLast": "If the employee's reporting line doesn't reach this level, the step goes to the HR admin.",
     "actorHint": {
       "MAIN_DEPARTMENT_HEAD": "The head of the top department above the employee's department (the one that belongs to no other). No other head is looked for.",
-      "BRANCH_MANAGER": "The manager of the employee's work location, as set on the work locations page. No other manager is looked for."
+      "BRANCH_MANAGER": "The manager of the employee's work location, as set on the work locations page. No other manager is looked for.",
+      "AREA_MANAGER": "The manager of the area the employee's work location is in, as set on the areas page. No other manager is looked for.",
+      "BUSINESS_UNIT_MANAGER": "The manager of the employee's business unit, as set on the business units page. No other manager is looked for.",
+      "GROUP_MANAGER": "The main manager of an employee group the employee is in that day. If the employee is in several, the oldest group whose manager can approve counts."
     },
     "ifNoActorHead": {
       "MAIN_DEPARTMENT_HEAD": "This includes a main department without a head, or a head who is the requester or the person the request is about.",
-      "BRANCH_MANAGER": "This includes an employee without a work location, a location without a manager, or a manager who is the requester or the person the request is about."
+      "BRANCH_MANAGER": "This includes an employee without a work location, a location without a manager, or a manager who is the requester or the person the request is about.",
+      "AREA_MANAGER": "This includes an employee without a work location, a location without an area, an area without a manager, or a manager who is the requester or the person the request is about.",
+      "BUSINESS_UNIT_MANAGER": "This includes an employee without a business unit, a unit without a manager, or a manager who is the requester or the person the request is about.",
+      "GROUP_MANAGER": "This includes an employee in no group, groups without a manager, or a manager who is the requester or the person the request is about."
     },
     "ifNoActorHeadLast": {
       "MAIN_DEPARTMENT_HEAD": "If no main department head can approve, the step goes to the HR admin.",
-      "BRANCH_MANAGER": "If no manager of the employee's work location can approve, the step goes to the HR admin."
+      "BRANCH_MANAGER": "If no manager of the employee's work location can approve, the step goes to the HR admin.",
+      "AREA_MANAGER": "If no manager of the employee's area can approve, the step goes to the HR admin.",
+      "BUSINESS_UNIT_MANAGER": "If no manager of the employee's business unit can approve, the step goes to the HR admin.",
+      "GROUP_MANAGER": "If no manager of the employee's groups can approve, the step goes to the HR admin."
     },
     "automatic": {
       "approve": "The system approves this step the moment the request reaches it, and the request moves on. If it is the last step, the request is approved. This step has no time limit and no approver.",
@@ -684,7 +701,34 @@
       "short": "The system decides it as soon as the request reaches it"
     },
     "moneyNoAutoApprove": "The system never approves a step of a money request. Choose who approves it.",
-    "moneyNoAutoApproveHint": "Money requests don't offer \"The system approves it\"; automatic rejection is available."
+    "moneyNoAutoApproveHint": "Money requests don't offer \"The system approves it\"; automatic rejection is available.",
+    "reassignTo": "Reassign to",
+    "reassignNamed": "reassign to {{name}}",
+    "reassignHint": "Takes the step when its days pass without action. If he filed the request, it is about him, or he has left, the step is escalated instead.",
+    "reassignNeedsDays": "Set after how many days it is reassigned: 1 to 90.",
+    "personApprovesNote": "A person always approves this request. \"The system approves it\" is not offered, nor \"Approve automatically\" or \"Skip automatically\" when a step is overdue.",
+    "personDecidesNote": "A person always decides this request. \"The system approves it\" and \"The system rejects it\" are not offered, nor \"Approve automatically\" or \"Skip automatically\" when a step is overdue.",
+    "amountNote": "The form of this request asks for an amount, so an overdue step is neither approved nor skipped automatically.",
+    "personDecides": "The system may not decide this step that way. Choose who decides it.",
+    "personApprovesHint": "\"The system approves it\" is not offered for this request: a person approves it.",
+    "personDecidesHint": "The system decides no step of this request: a person does.",
+    "silence": {
+      "was": "This step was set to “{{choice}}” when overdue, which no longer applies: {{why}}. It escalates instead, and it is saved that way. Nothing else in the path changes.",
+      "list": "Set to “{{choice}}”, which no longer applies: {{why}}.",
+      "lastHint": "This is the last step a person decides, so it is never approved or skipped because it is late.",
+      "refusedLast": "The last step a person decides cannot be approved or skipped because it is late. Choose something else.",
+      "refusedAny": "No step of this request can be approved or skipped because it is late. Choose something else.",
+      "why": {
+        "last": "lateness never approves a request, and no person decides after this step",
+        "money": "a person always decides a money request",
+        "person": "a person always decides this request",
+        "amount": "the form of the request asks for an amount"
+      }
+    },
+    "left": {
+      "named": "{{name}} is not an active user of the company. Choose someone else.",
+      "unnamed": "The chosen person is not an active user of the company. Choose someone else."
+    }
   },
   "rd": {
     "new_type": "New request type",
@@ -1086,7 +1130,14 @@
         "skipped_branch_manager": "No manager of the employee's work location can approve; the step will be skipped.",
         "auto_approved": "The system approves this step automatically.",
         "auto_rejected": "The system rejects the request at this step; no steps follow.",
-        "auto_held": "The system can't approve this step (a money request, or a rule of the module concerned); it goes to the HR admin."
+        "auto_held": "The system can't approve this step (a money request, or a rule of the module concerned); it goes to the HR admin.",
+        "chosen_person_left": "The chosen person is not an active user of the company; the step goes to the HR admin.",
+        "no_area_manager": "No manager of the employee's area can approve; the step goes to the HR admin.",
+        "skipped_area_manager": "No manager of the employee's area can approve; the step will be skipped.",
+        "no_business_unit_manager": "No manager of the employee's business unit can approve; the step goes to the HR admin.",
+        "skipped_business_unit_manager": "No manager of the employee's business unit can approve; the step will be skipped.",
+        "no_group_manager": "No manager of the employee's groups can approve; the step goes to the HR admin.",
+        "skipped_group_manager": "No manager of the employee's groups can approve; the step will be skipped."
       },
       "answer_errors_one": "{{count}} answer a real submit would refuse",
       "answer_errors_other": "{{count}} answers a real submit would refuse",
@@ -1119,7 +1170,9 @@
         "audience": "The type matches no employee.",
         "no_fallback": "There is no path without a condition to take the remaining requests.",
         "nothing": "There are no changes to publish.",
-        "other": "Something stops publishing. Check the sections and try again."
+        "other": "Something stops publishing. Check the sections and try again.",
+        "silence_last": "In path “{{path}}”, the last step a person decides is approved or skipped when it is late. Open the path and save it: it then escalates.",
+        "step_rules": "Path “{{path}}” lets the system or a time limit pass a step, and this request needs a person. Open the path and correct it."
       },
       "warn": {
         "fallback_only": "No specific path; every request will take the general path.",
@@ -1157,6 +1210,95 @@
       "not_allowed_for": "You don't have permission to submit this request on behalf of an employee. Employees can submit it themselves from their own account.",
       "loan_change_for": "Only the employee can send a change request for their own loan, from the loan's page. HR staff who manage loans can postpone, reschedule and record an early payment on the same page.",
       "custody_request_for": "Only the employee can send a custody request, from the My custody page. A custody officer can hand him an item directly from the Custody tab of his record."
+    },
+    "cond": {
+      "group": {
+        "employee": "Employee",
+        "request": "Request",
+        "form": "Form fields"
+      },
+      "employee": {
+        "org_unit_id": "Department",
+        "org_unit_ids": "Department, with those below it",
+        "work_location_id": "Work location",
+        "position_id": "Job title",
+        "group_ids": "Employee group",
+        "manager_id": "Direct manager",
+        "manager_ids_above": "A manager above him, at any level",
+        "legal_entity_id": "Legal entity",
+        "contract_type": "Contract type",
+        "service_months": "Length of service in months",
+        "in_probation": "In probation"
+      },
+      "contract": {
+        "FIXED": "Fixed term",
+        "INDEFINITE": "Indefinite"
+      },
+      "platform": {
+        "IOS": "iPhone",
+        "ANDROID": "Android"
+      },
+      "on_behalf": "Filed by someone else for the employee",
+      "request": {
+        "leave": {
+          "leave_type_code": "Leave type"
+        },
+        "short_absence": {
+          "from_time": "Start time",
+          "to_time": "End time",
+          "minutes": "Short absence in minutes",
+          "month_minutes": "The month's short absences in minutes",
+          "limit_minutes": "Monthly limit in minutes"
+        },
+        "overtime_request": {
+          "minutes": "Overtime asked for, in minutes",
+          "worked_minutes": "Overtime counted when asked, in minutes"
+        },
+        "time_device_binding": {
+          "platform": "Kind of phone",
+          "label": "Name of the phone"
+        },
+        "loan_change": {
+          "loan_id": "Loan"
+        },
+        "payroll_run": {
+          "attendance_unconfirmed_overtime_minutes": "Overtime not paid because its sheet is not confirmed, in minutes"
+        },
+        "resignation": {
+          "last_working_day": "Last working day",
+          "notice_required_days": "Notice days required",
+          "notice_given_days": "Notice days given",
+          "notice_shortfall_days": "Notice days missing"
+        }
+      },
+      "other_fact": "Another detail of the request",
+      "name_hidden": "A name that can't be shown here",
+      "gone": "An item that no longer exists, or that you may not see",
+      "or_value": " or ",
+      "separator": "; ",
+      "join": {
+        "all": " and ",
+        "any": " or "
+      },
+      "and_or": {
+        "all": "and",
+        "any": "or"
+      },
+      "nested": "Applies when: {{conditions}}",
+      "unreadable": "a condition that can't be shown here",
+      "new_row": "New condition: choose the field, the operator, then the value",
+      "edit_row": "Edit condition {{n}}",
+      "close_row": "Close editing of condition {{n}}",
+      "list_failed": "The list of fields couldn’t be loaded. Saved conditions stay as they are.",
+      "missing_note": "An employee without this information on record does not match. To include him, add an “is empty” condition and join the two with “or”.",
+      "percent": "A percentage, such as 33.33.",
+      "refused": {
+        "field": "This field isn’t available for this request type. Choose one from the list.",
+        "op": "This operator doesn’t fit the field. Choose another one.",
+        "value": "This value doesn’t fit the field. Choose it again.",
+        "group": "One of the chosen groups no longer exists. Remove it, then save."
+      },
+      "halalas": "In halalas: 100 is one riyal."
     }
   },
   "fact": {

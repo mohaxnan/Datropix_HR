@@ -9,6 +9,7 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0236 conditions by name: `conditionModel(cond, {lists: true})` and `toCondition(model, {saved})` are for the path editor; the tasks module calls both without options. Pass `saved`, or a stored condition is rewritten and the server judges it again. `mocks/conditionFactsMock.ts` mirrors the Rust catalogue by hand: a new fact there needs a name in `rd.cond.*`, else it is not offered.
 - 2027-01-02, T-0290, attendance differences in a settlement: `eos/differences/` (rules in `differencesModel.ts`), mock `settlementDifferencesMock.ts` (a test fills `db.differences`, then `recalculateMockSettlement`). The same choice sent twice changes nothing, so there is no key; `stands` recognises a choice whose answer was lost. `IN_SETTLEMENT` is the refusal of the attendance sheet and of the open differences for a day that a sent settlement holds.
 - 2027-01-02, T-0290: all webs of the settlements are in `task/T-0290-settlement-web-joined`. What a settlement knows only at reading (open months, differences, open sheets, the attendance review) is missing in the answer of a change: `useSettlementNow.ts` reads it again, and `rest` says whether it is known. The page reads `/document`, so a test that changes a settlement answer must change that one. The mock's `asAnswered` does as the contract says. `FormulaSentence` has `foldable`. The word is «المخالصة»; only the settings page and its first tab keep «تسوية».
 - 2027-01-02, T-0293: `days_left_alone` of a run opened again stands in the attendance panel of the run page (`RunAttendanceBlock.tsx`); the mock gives it by `db.attendance.daysLeftAlone`. Run `npm run build` before a push: its CSS check refuses `float-*`, lint and tests do not.
@@ -2485,3 +2486,5 @@
 - Every answer of a change of a settlement has `unpaid_trips` and `unpaid_tickets` as null. `useSettlementNow` reads again; never read null there as "nothing left".
 - An addition with `payment_way` OUTSIDE_RUN is in no total: `isOutside` in `adjustModel.ts`. The printed settlement lists it apart, and the receipt names it as not covered.
 - Stop a process by its id. Heavy checks only through `~/dev/web-check.sh`.
+- 2027-01-02: stage options (`task/T-0236-stage-options-web`). What a step may say comes from `stepRules(type, fields)` and `silenceRefused(choice, noPersonAfter(steps, i), rules)` in `approvalsTypes.ts`; screen and mock both use them. The mock stores paths without `people` (`StoredChain`) and adds them in `chainView`.
+- Heavy checks go through `~/dev/web-check.sh <command>`; vitest with `--maxWorkers=2`.

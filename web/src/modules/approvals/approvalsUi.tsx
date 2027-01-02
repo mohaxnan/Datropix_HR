@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils';
 import { useOptionalSession } from '@/modules/auth/session';
 import { approvalsApi } from './approvalsApi';
 import { shortRef } from './approvalsForms';
-import { type EmployeeRef, MAX_MANAGER_LEVEL, type RequestStatus, type RoleView, type StepSpec } from './approvalsTypes';
+import { type Chain, type EmployeeRef, MAX_MANAGER_LEVEL, type RequestStatus, type RoleView, type StepRules, type StepSpec } from './approvalsTypes';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 export const thClasses = 'px-4 py-3 text-start font-medium';
@@ -165,10 +165,11 @@ export function useStepActorLabel(roles?: readonly RoleView[] | null) {
   const { t } = useApprovalsTranslation();
   const member = useMemberLabel();
   const roleName = useRoleName(roles);
-  return (step: StepSpec): string => {
+  /** `people`: whom the path names, as the server knows them. */
+  return (step: StepSpec, people: Chain['people'] = []): string => {
     switch (step.actor) {
       case 'PERSON':
-        return member(step.membership_id);
+        return member(step.membership_id, people.find((one) => one.membership_id === step.membership_id)?.person);
       case 'ROLE':
         return t('actor.roleNamed', { role: roleName(step.role_code) });
       case 'DIRECT_MANAGER': {
@@ -179,11 +180,22 @@ export function useStepActorLabel(roles?: readonly RoleView[] | null) {
       case 'AUTO_REJECT':
       case 'MAIN_DEPARTMENT_HEAD':
       case 'BRANCH_MANAGER':
+      case 'AREA_MANAGER':
+      case 'BUSINESS_UNIT_MANAGER':
+      case 'GROUP_MANAGER':
         return t(`actor.${step.actor}`);
       default:
         return t('actor.DEPARTMENT_HEAD');
     }
   };
+}
+
+/** What the steps of this type may not say, and why; nothing for a type without such a rule. */
+export function StepRulesNote({ rules }: { rules: StepRules }) {
+  const { t } = useApprovalsTranslation();
+  if (!rules.silence) return null;
+  const key = rules.silence === 'money' ? 'chains.moneyNote' : rules.silence === 'amount' ? 'chains.amountNote' : rules.rejects ? 'chains.personDecidesNote' : 'chains.personApprovesNote';
+  return <InlineMessage tone="info">{t(key)}</InlineMessage>;
 }
 
 /** The name the server gives to the path every request type starts with. */

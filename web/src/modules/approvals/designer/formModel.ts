@@ -588,6 +588,8 @@ const ISSUE_KEYS: Record<string, string> = {
   NO_FALLBACK: 'rd.publish.err.no_fallback',
   CONDITION_FIELD_MISSING: 'rd.publish.err.condition',
   AUDIENCE_EMPTY: 'rd.publish.err.audience',
+  NOT_ON_LAST_STEP: 'rd.publish.err.silence_last',
+  NOT_ALLOWED_FOR_MONEY: 'rd.publish.err.step_rules',
   NOTHING_TO_PUBLISH: 'rd.publish.err.nothing',
   OPTIONS: 'rd.publish.err.options',
   TOO_FEW_OPTIONS: 'rd.publish.err.options',
