@@ -239,12 +239,12 @@ pub(crate) async fn by_id(
     id: Uuid,
     lock: bool,
 ) -> Result<Option<Report>, AppError> {
-    let sql = if lock {
-        concat!(report_select!(), " AND p.id = $2 FOR UPDATE OF p")
+    let query = if lock {
+        sqlx::query(concat!(report_select!(), " AND p.id = $2 FOR UPDATE OF p"))
     } else {
-        concat!(report_select!(), " AND p.id = $2")
+        sqlx::query(concat!(report_select!(), " AND p.id = $2"))
     };
-    sqlx::query(sql)
+    query
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
         .fetch_optional(&mut **tx)
