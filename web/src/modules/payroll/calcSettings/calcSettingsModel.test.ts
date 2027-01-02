@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiFailure } from '@/lib/apiResult';
 import { PAYROLL_PATHS, readGroupQuery } from '../paths';
-import { type CalculationSettings, changeOf, differsFrom, hasChoice, hasWords, holdsWith, inputOf, notOffered, offeredOf, pairRefused, reachedBy, statedOf, takesParts } from './calcSettingsModel';
+import { type CalculationSettings, changeOf, differsFrom, hasChoice, hasWords, holdsWith, inputOf, notOffered, offeredOf, pairRefused, reachedBy, type Setting, SETTINGS, statedOf, takesParts } from './calcSettingsModel';
 
 const GROUP = '9d100000-0000-4000-8000-000000000001';
 
@@ -83,6 +83,20 @@ describe('payroll calculation settings, as the server rules them (T-0251 S1)', (
     const run = { run_id: 'r', follows_day_basis: true, follows_proration: true } as NonNullable<CalculationSettings['open_runs']>[number];
     expect(differsFrom({ day_basis: 'DAYS_30', proration: 'BY_PARTS', worked_days: calendar }, parts)).toEqual(['proration']);
     expect(reachedBy({ ...parts, open_runs: [run] }, { proration: 'BY_PARTS' }, null).settings).toEqual(['proration']);
+  });
+
+  it.each(SETTINGS)('a change of %s alone leaves every other setting as it was read (T-0287)', (setting) => {
+    // Every setting stated by the scope, and another value for each.
+    const other: Record<Setting, string> = { day_basis: 'CALENDAR_DAYS', proration: 'DAY_BASIS', joiner_difference: 'IN_PAY', paid_leave_difference: 'IN_PAY', salary_change_in_month: 'WHOLE_MONTH' };
+    const stated = { day_basis: 'DAYS_30', proration: 'BY_PARTS', joiner_difference: 'OWN_LINES', paid_leave_difference: 'OWN_LINES', salary_change_in_month: 'FROM_ITS_DAY' } as const;
+    const worked = { by: 'FIXED', days: 26 } as const;
+    const read = settings({ ...stated, ...Object.fromEntries(SETTINGS.map((one) => [`${one}_inherited`, false])), worked_days: worked, version: 7 });
+    for (const value of [other[setting], null]) {
+      const { worked_days: days, ...sent } = inputOf(read, { [setting]: value });
+      expect(sent).toEqual({ ...stated, [setting]: value, expected_version: 7 });
+      // The count of the worked days goes along with BY_PARTS, and only with it.
+      expect(days).toEqual(setting === 'proration' ? undefined : worked);
+    }
   });
 
   it('by parts does not go with a day of 24 or 26 days, wherever each of them is stated (T-0287)', () => {

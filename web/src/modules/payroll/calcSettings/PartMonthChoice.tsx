@@ -26,6 +26,8 @@ export function PartMonthChoice({ settings, picked, basis, apart, lead, onPick }
   const [lastWay, setLastWay] = useState(() => (isParts ? picked : (ways[0] ?? '')));
   const way = isParts ? picked : lastWay;
   const refused = basis !== null && !takesParts(basis);
+  // 24 and 26 are only a limit; 30 is a count of its own.
+  const wayText = (days: number | null) => (days === null ? t('calc.proration.byCalendar') : t(days < 30 ? 'calc.proration.atMost' : 'calc.proration.fixed', { n: days }));
   return (
     <>
       {lead}
@@ -49,7 +51,7 @@ export function PartMonthChoice({ settings, picked, basis, apart, lead, onPick }
             >
               {ways.map((one) => (
                 <option key={one} value={one}>
-                  {workedDaysIn(one) === null ? t('calc.proration.byCalendar') : t('calc.proration.fixed', { n: workedDaysIn(one)! })}
+                  {wayText(workedDaysIn(one))}
                 </option>
               ))}
             </Select>
@@ -57,6 +59,7 @@ export function PartMonthChoice({ settings, picked, basis, apart, lead, onPick }
           {isParts ? (
             <ul className="mt-2.5 flex list-disc flex-col gap-1 ps-5 text-muted-foreground">
               <li>{t('calc.proration.limits')}</li>
+              <li>{t('calc.proration.noneWorked')}</li>
               <li>{t('calc.proration.leave')}</li>
             </ul>
           ) : null}

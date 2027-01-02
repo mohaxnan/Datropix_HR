@@ -409,7 +409,7 @@ describe('the four ways to divide the salary (T-0286)', () => {
 
 describe('a part month by the wage of a day and the days of service (T-0287)', () => {
   const PARTS = 'أجر اليوم × أيام الخدمة حسب التقويم';
-  const PARTS_26 = 'أجر اليوم × أيام الخدمة على 26 يومًا بشكل ثابت';
+  const PARTS_26 = 'أجر اليوم × أيام الخدمة، بحد أقصى 26 يومًا';
   const example = () => screen.findByRole('group', { name: /ولم يكمل الشهر$/ });
   const rows = async () => within(await example()).getAllByRole('row').slice(1).map((row) => row.textContent);
 
@@ -421,7 +421,7 @@ describe('a part month by the wage of a day and the days of service (T-0287)', (
     // 6,000 by 30: 16 days of a month of 31 are 16 x 200.
     await waitFor(async () => expect(await rows()).toContainEqual(expect.stringMatching(/^باشر يوم 16\s*16\s*3,200\.00$/)));
     const days = part.getByRole('combobox', { name: 'أيام الخدمة' });
-    expect(within(days).getAllByRole('option').map((option) => option.textContent)).toEqual(['حسب التقويم', '24 يومًا بشكل ثابت', '26 يومًا بشكل ثابت', '30 يومًا بشكل ثابت']);
+    expect(within(days).getAllByRole('option').map((option) => option.textContent)).toEqual(['حسب التقويم', '24 يومًا بحد أقصى', '26 يومًا بحد أقصى', '30 يومًا بشكل ثابت']);
     await user.selectOptions(days, 'BY_PARTS_26');
     // 26 x 200 is less than 30 of the 31 days: the page says what is paid instead, and why.
     await waitFor(async () => expect(await rows()).toContainEqual(expect.stringMatching(/^باشر يوم 2\s*30\s*5,806\.45رُفع إلى نصيب أيامه من الشهر$/)));

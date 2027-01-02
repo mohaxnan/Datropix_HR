@@ -3228,9 +3228,9 @@
         "CALENDAR_DAYS": "By the share of the days of the month",
         "DAY_BASIS": "By the wage of a day",
         "BY_PARTS": "Wage of a day × days of service by the calendar",
-        "BY_PARTS_24": "Wage of a day × days of service, always 24 days",
-        "BY_PARTS_26": "Wage of a day × days of service, always 26 days",
-        "BY_PARTS_30": "Wage of a day × days of service, always 30 days"
+        "BY_PARTS_24": "Wage of a day × days of service, at most 24 days",
+        "BY_PARTS_26": "Wage of a day × days of service, at most 26 days",
+        "BY_PARTS_30": "Wage of a day × days of service out of 30 days"
       },
       "valueAbout": {
         "CALENDAR_DAYS": "The salary is paid in the proportion of the days employed in the month to the days of the month. Example: 16 days in a month of 31 days = 16 parts of 31 of the salary.",
@@ -3238,12 +3238,14 @@
         "BY_PARTS": "Each day of service in the month is paid the wage of a day by the salary calculation method.",
         "BY_PARTS_24": "Each day of service in the month is paid the wage of a day by the salary calculation method, for at most 24 days.",
         "BY_PARTS_26": "Each day of service in the month is paid the wage of a day by the salary calculation method, for at most 26 days.",
-        "BY_PARTS_30": "The wage of a day by the salary calculation method is paid. For somebody who starts during the month: for 30 days less the days before the start date, at least one day. For somebody who leaves during it: for the days of service, at most 30."
+        "BY_PARTS_30": "The wage of a day by the salary calculation method is paid. For somebody who starts during the month: for 30 days less the days before the start date, at least one day. For somebody who leaves during it: for the days of service, at most 30. Where both happen in the same month, the smaller number counts."
       },
       "days": "Days of service",
       "byCalendar": "By the calendar",
       "fixed": "Always {{n}} days",
+      "atMost": "At most {{n}} days",
       "limits": "Never more than the full salary is paid, and never less than the share of the days of service in the days of the month.",
+      "noneWorked": "Somebody whose days of service in the part month were all absence or unpaid leave has everything that is paid for that month taken off, even where it is more than the wage of those days.",
       "leave": "This choice does not yet cover what is paid for days of leave."
     },
     "joiner_difference": {
