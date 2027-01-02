@@ -188,6 +188,7 @@ export type AttendanceItemInput = Schemas['AttendanceItemInput'];
 export type EntryPaymentWay = Schemas['EntryPaymentWay'];
 export type PayItemSetting = Schemas['PayItemSetting'];
 export type PayItemSettingInput = Schemas['PayItemSettingInput'];
+export type FormulaCheck = Schemas['FormulaCheck'];
 export type FormulaCheckInput = Schemas['FormulaCheckInput'];
 
 /** The items of a run with their printed names, one per code and kind (T-0180). */

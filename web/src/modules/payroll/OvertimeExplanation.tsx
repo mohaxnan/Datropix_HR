@@ -12,10 +12,11 @@ const hoursOf = (minutes: number) => Number((minutes / 60).toFixed(2));
 
 /**
  * How an OVERTIME line was calculated (T-0218), as a row under it. Every amount comes from the server; none is
- * calculated here. Nothing for another line, or for a payslip from before the server sent them.
+ * calculated here. Nothing for another line, or for a payslip from before the server sent them; nor where the company wrote the
+ * whole formula (T-0280 S3n): then the formula of the line says it all, and these steps would not be true.
  */
 export function OvertimeRow({ line, columns }: { line: PayLine; columns: number }) {
-  if (!line.overtime) return null;
+  if (!line.overtime || line.overtime.whole_formula) return null;
   return (
     <tr className="border-b border-border">
       <td colSpan={columns} className="pb-2">
@@ -27,6 +28,7 @@ export function OvertimeRow({ line, columns }: { line: PayLine; columns: number 
 
 export function OvertimeSteps({ basis, line }: { basis: Schemas['OvertimeBasis']; line: PayLine }) {
   const { t } = usePayrollTranslation();
+  if (basis.whole_formula) return null;
   const days = t('payslip.days', { count: basis.month_days });
   const hours = hoursOf(basis.day_minutes);
   const day = t('overtime.dayHours', { count: hours, h: ltr(String(hours)) });

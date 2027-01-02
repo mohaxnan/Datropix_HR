@@ -311,7 +311,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createTasksHandlers(tasks),
     ...createReportsHandlers(createReportsDb({ people, payroll })),
     ...createFilesHandlers(files),
-    ...createSettingsHandlers({ loans }),
+    ...createSettingsHandlers({ loans, payItems: payroll.payItems }),
   ];
   return createMockApiClient(handlers, { baseUrl });
 }

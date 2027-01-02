@@ -289,6 +289,7 @@ function Frame({
                       {edit('OVERTIME', can(PERMISSION.timeAttendanceRead) ? <EditLink href={TIME_PATHS.policies} name={t('line.OVERTIME')} label={t('paySettings.items.openPolicy')} /> : null)}
                       <LockedSwitch name={t('line.OVERTIME')} />
                     </>,
+                    [itemOf('OVERTIME')?.whole_formula === true && !itemOf('OVERTIME')?.may_write_formula && t('paySettings.items.amount.whole.keptShort')],
                   ),
                 ]
               : [

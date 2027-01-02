@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { FormulaPicker, type PickerChoice } from './FormulaPicker';
-import { type Draft, type Frame, type FormulaPart, type FormulaProblem, OFFERED_SIGNS, type Vocabulary, commit, insert, isolated, moveTo, offeredVariables, remove, signText, step, type } from './formulaModel';
+import { type Draft, type Frame, type FormulaPart, type FormulaProblem, FUNCTIONS, OFFERED_MORE_SIGNS, OFFERED_SIGNS, type Vocabulary, commit, insert, insertFunction, isLoose, isolated, moveTo, offeredVariables, remove, signText, step, type } from './formulaModel';
 import { useFormulaNames } from './useFormulaNames';
 
 /** From this many characters on the sentence starts folded. */
@@ -16,8 +16,9 @@ const UNFINISHED: ReadonlySet<string> = new Set(['EMPTY', 'ENDS_WITH_OPERATOR', 
 /**
  * The formula of a pay item (T-0280 S3), the same field on every tab: the parts stand in a row with a cursor between them.
  * Digits and signs are typed, names come from the lists. The field decides nothing: `problems` comes from who holds the value.
+ * `whole`: functions, conditions and comparisons too, from a third list or typed by their English names (T-0280 S3n).
  */
-export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, frame, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; /** Fixed parts around what is written here: the sentence says the whole. */ frame?: Frame | null; onChange: (parts: readonly FormulaPart[]) => void }) {
+export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, frame, sentence: ofServer, whole = false, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; /** Fixed parts around what is written here: the sentence says the whole. */ frame?: Frame | null; /** The whole formula in words as the server says it, where the fixed part is not known here; null: not known yet. */ sentence?: string | null; whole?: boolean; onChange: (parts: readonly FormulaPart[]) => void }) {
   const { t } = usePayrollTranslation();
   const forwardKey = Direction.useDirection() === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
   const names = useFormulaNames(known);
@@ -29,6 +30,8 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
   const [inside, setInside] = useState(false);
   const [said, setSaid] = useState('');
   const [refused, setRefused] = useState(false);
+  /** Letters that were no name when the cursor left them. */
+  const [dropped, setDropped] = useState('');
   const draft: Draft = { parts: value, at: Math.min(place, value.length), typed };
 
   function apply(next: Draft, say?: string) {
@@ -44,6 +47,10 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
     return at === parts.length ? t('formula.at.end', { name: names.spoken(parts[at - 1]!) }) : t('formula.at.between', { before: names.spoken(parts[at - 1]!), after: names.spoken(parts[at]!) });
   };
   const move = (next: Draft) => apply(next, where(next));
+  /** The cursor leaves what is being typed. Letters that are no name are not kept, and that is said. */
+  function leaving() {
+    setDropped(isLoose(draft) ? typed : '');
+  }
 
   function take(side: 'before' | 'after') {
     const { draft: next, part } = remove(draft, side);
@@ -59,7 +66,8 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
     if (key === 'Enter') {
       // Turns the number into a part; the form is sent with its own button.
       event.preventDefault();
-      if (typed) move(commit(draft));
+      if (isLoose(draft)) setRefused(true);
+      else if (typed) move(commit(draft));
     } else if (key === 'Backspace' && atStart) {
       event.preventDefault();
       take('before');
@@ -69,6 +77,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
     } else if ((key === 'ArrowLeft' && atStart) || (key === 'ArrowRight' && atEnd)) {
       // The digits run from left to right on every page: the left side of them is ahead in Arabic.
       event.preventDefault();
+      leaving();
       move(step(draft, key === forwardKey));
     } else if ((key === 'Home' || key === 'End') && !typed) {
       event.preventDefault();
@@ -77,7 +86,8 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
   }
 
   function onText(text: string) {
-    const next = type(draft, text);
+    const next = type(draft, text, whole);
+    setDropped('');
     if (!next) {
       setRefused(true);
       return;
@@ -91,6 +101,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
     // The number that is being typed would become a part first, and every place would be another one.
     event.preventDefault();
     input.current?.focus();
+    leaving();
     const chip = (event.target as HTMLElement).closest<HTMLElement>('[data-part]');
     if (!chip) {
       move(moveTo(draft, value.length));
@@ -102,7 +113,10 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
   }
 
   function onBlur(event: FocusEvent<HTMLDivElement>) {
-    if (typed) apply(commit(draft));
+    if (typed) {
+      leaving();
+      apply(commit(draft));
+    }
     if (event.currentTarget.contains(event.relatedTarget)) return;
     setInside(false);
     setWasIn(true);
@@ -128,7 +142,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
       </span>
     );
   };
-  const sentence = value.length > 0 ? names.sentence([...(frame?.before ?? []), ...value, ...(frame?.after ?? [])]) : '';
+  const sentence = value.length === 0 ? '' : ofServer !== undefined ? (ofServer ?? '') : names.sentence([...(frame?.before ?? []), ...value, ...(frame?.after ?? [])]);
   function circleText({ code, items = [], group }: FormulaProblem): string | null {
     const circle = items.flatMap((one) => known.items.get(one) ?? []).map((item) => `«${isolated(names.pick(item))}»`);
     if (code !== 'CIRCLE' || circle.length === 0) return null;
@@ -143,9 +157,17 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
     ...offeredVariables(known.words).map((one) => ({ key: `v-${one.key}`, part: { type: 'VARIABLE', key: one.key } as const, name: names.pick(one), about: names.aboutOf(one), also: `${one.name_ar} ${one.name_en}` })),
     ...known.words.items.map((one) => ({ key: `i-${one.code}`, part: { type: 'ITEM', code: one.code } as const, name: names.pick(one), also: `${one.name_ar} ${one.name_en}` })),
   ];
-  const signs: PickerChoice[] = OFFERED_SIGNS.map(({ key, part }) => ({ key, part, name: names.spoken(part), sign: signText(part)!, also: key }));
-  const choose = ({ part }: PickerChoice) => apply(insert(draft, part), t('formula.added', { name: names.spoken(part) }));
+  const functions: PickerChoice[] = [
+    ...FUNCTIONS.map((name) => ({ key: name, part: { type: 'FUNCTION', name } as const, name: names.spoken({ type: 'FUNCTION', name }), about: t(`formula.functionAbout.${name}`), also: name })),
+    ...([true, false] as const).map((value) => ({ key: String(value), part: { type: 'BOOLEAN', value } as const, name: names.spoken({ type: 'BOOLEAN', value }), also: String(value) })),
+  ];
+  const signs: PickerChoice[] = [...OFFERED_SIGNS, ...(whole ? OFFERED_MORE_SIGNS : [])].map(({ key, part }) => ({ key, part, name: names.spoken(part), sign: signText(part) ?? t('formula.comma'), also: key }));
+  function choose({ part }: PickerChoice) {
+    setDropped('');
+    apply(part.type === 'FUNCTION' ? insertFunction(draft, part) : insert(draft, part), t('formula.added', { name: names.spoken(part) }));
+  }
   const focus = () => input.current?.focus();
+  const warning = refused ? t(whole ? 'formula.onlyWhole' : 'formula.onlySigns') : dropped ? t('formula.dropped', { word: isolated(dropped) }) : null;
   const blank = value.length === 0 && !typed;
   const full = value.length >= known.words.max_parts;
 
@@ -161,6 +183,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
         <div className="flex flex-wrap gap-2">
           <FormulaPicker label={t('formula.addVariable')} search={t('formula.searchVariable')} empty={t('formula.noVariable')} choices={variables} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onClosed={focus} />
           <FormulaPicker label={t('formula.addSign')} search={t('formula.searchSign')} empty={t('formula.noSign')} choices={signs} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onClosed={focus} />
+          {whole ? <FormulaPicker label={t('formula.addFunction')} search={t('formula.searchFunction')} empty={t('formula.noFunction')} choices={functions} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onClosed={focus} /> : null}
           <Button
             type="button"
             variant="ghost"
@@ -168,6 +191,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
             className="max-md:h-11"
             disabled={disabled || (value.length === 0 && !typed)}
             onClick={() => {
+              setDropped('');
               apply({ parts: [], at: 0, typed: '' }, t('formula.cleared'));
               focus();
             }}
@@ -191,7 +215,9 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
           id={id}
           type="text"
           dir={blank ? undefined : 'ltr'}
-          inputMode="decimal"
+          inputMode={whole ? 'text' : 'decimal'}
+          autoCapitalize={whole ? 'characters' : undefined}
+          spellCheck={false}
           autoComplete="off"
           disabled={disabled}
           value={typed}
@@ -206,11 +232,11 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
         />
         {value.slice(draft.at).map((part, index) => chip(part, draft.at + index))}
       </div>
-      <p id={`${id}-hint`} className={cn('text-xs', refused ? 'text-warning-fg' : 'text-muted-foreground')}>
-        {t(refused ? 'formula.onlySigns' : 'formula.hint')}
+      <p id={`${id}-hint`} className={cn('text-xs', warning ? 'text-warning-fg' : 'text-muted-foreground')}>
+        {warning ?? t(whole ? 'formula.hintWhole' : 'formula.hint')}
       </p>
       <p role="status" aria-live="polite" className="sr-only">
-        {refused ? t('formula.onlySigns') : said}
+        {warning ?? said}
       </p>
       {errors.length > 0 ? (
         <ul id={`${id}-error`} role="alert" className="flex flex-col gap-0.5 text-xs font-medium text-danger-fg">

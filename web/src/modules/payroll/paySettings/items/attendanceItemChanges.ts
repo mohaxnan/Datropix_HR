@@ -12,13 +12,25 @@ import { isUnsure, says } from './itemChanges';
 /** What is stated about an item here; null: nothing, so the company's (or the built-in value) is in force. */
 export interface Stated {
   base: readonly FormulaPart[] | null;
+  /** The whole formula in place of a base: overtime alone. */
+  formula?: readonly FormulaPart[] | null;
   enabled: boolean | null;
   /** The words of the company, empty: none. Left out they stay as they are; a pay group has none of its own. */
   description?: string;
 }
-export const statedOf = (item: AttendanceItem): Stated => ({ base: item.base_inherited ? null : item.base, enabled: item.enabled_inherited ? null : item.enabled });
+export const statedOf = (item: AttendanceItem): Stated => ({
+  base: item.base_inherited || item.whole_formula ? null : item.base,
+  formula: !item.base_inherited && item.whole_formula ? item.formula.parts : null,
+  enabled: item.enabled_inherited ? null : item.enabled,
+});
 
-const sameStated = (now: AttendanceItem, b: Stated, a = statedOf(now)) => (b.description === undefined || b.description === (now.description ?? '')) && a.enabled === b.enabled && (a.base === null || b.base === null ? a.base === b.base : sameParts(a.base, b.base));
+/** What is priced is the same: a whole formula that only is the frame around a base is kept as that base. */
+function samePrice(now: AttendanceItem, { base, formula }: Stated): boolean {
+  if (formula) return !now.base_inherited && sameParts(now.formula.parts, formula);
+  if (base) return !now.base_inherited && !now.whole_formula && sameParts(now.base, base);
+  return now.base_inherited;
+}
+const sameStated = (now: AttendanceItem, wanted: Stated) => (wanted.description === undefined || wanted.description === (now.description ?? '')) && statedOf(now).enabled === wanted.enabled && samePrice(now, wanted);
 
 export type AttendanceOutcome =
   | { kind: 'saved'; item: AttendanceItem }
@@ -29,14 +41,16 @@ export type AttendanceOutcome =
   | { kind: 'unknown' }
   /** The problems of the base, each at its place. */
   | { kind: 'problems'; problems: FormulaProblem[] }
+  /** Whole formulas cannot be written any more: the company switched it off meanwhile. Nothing was saved; `item` is how it stands now. */
+  | { kind: 'closed'; item: AttendanceItem }
   /** The pay group is not there any more. */
   | { kind: 'gone' }
   | { kind: 'refused'; failure: ApiFailure };
 
-/** The refusal of a base as its problems; empty when it is about something else. */
+/** The refusal of a base or a whole formula as its problems; empty when it is about something else. */
 const problemsIn = ({ details }: ApiFailure): FormulaProblem[] =>
   details.flatMap(({ field, code }) => {
-    const place = /^base(?:\.(\d+))?$/.exec(field);
+    const place = /^(?:base|formula)(?:\.(\d+))?$/.exec(field);
     return place ? [{ code: code as FormulaProblemCode, at: place[1] === undefined ? null : Number(place[1]) }] : [];
   });
 
@@ -59,12 +73,17 @@ export async function changeAttendanceItem(client: ApiClient, item: AttendanceIt
     payrollApi.setAttendanceItem(client, item.code, group, {
       expected_version: item.version,
       base: wanted.base && [...wanted.base],
+      ...(wanted.formula ? { formula: [...wanted.formula] } : {}),
       ...(item.may_switch ? { enabled: wanted.enabled } : {}),
       ...(wanted.description === undefined ? {} : { description: wanted.description }),
     }),
   );
   if (sent.ok) return { kind: 'saved', item: sent.data };
   const { failure } = sent;
+  if (failure.details.some(({ field, code }) => field === 'formula' && code === 'NOT_OFFERED')) {
+    const seen = await look();
+    return seen.kind === 'notSaved' ? { kind: 'closed', item: { ...item, may_write_formula: false } } : seen.kind === 'stale' ? { kind: 'closed', item: seen.item } : seen;
+  }
   const problems = problemsIn(failure);
   if (problems.length > 0) return { kind: 'problems', problems };
   if (failure.code === 'NOT_FOUND') return { kind: 'gone' };
