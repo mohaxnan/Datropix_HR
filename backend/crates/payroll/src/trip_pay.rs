@@ -23,13 +23,21 @@ use crate::corrections::{self, PayslipCorrectionWaitsFor};
 use crate::entry_ways::{EntryPaymentWay, Ways};
 use crate::runs::{EntryKind, PayrollRun, RunEntry, RunStatus};
 use crate::trips::IN_PAYROLL;
-use crate::{conflict, query_failed};
+use crate::{Leavers, conflict, query_failed};
 
 /// The ready addition a trip is paid as.
 pub const BUSINESS_TRIP: &str = "ADD_READY_BUSINESS_TRIP";
 
-/// (trip, employee, amount, when it was decided, the run that carries it, its way there).
-type Row = (Uuid, Uuid, i64, DateTime<Utc>, Option<Uuid>, Option<String>);
+/// (trip, employee, amount, when it was decided, the run that carries it, its way there, its first day).
+type Row = (
+    Uuid,
+    Uuid,
+    i64,
+    DateTime<Utc>,
+    Option<Uuid>,
+    Option<String>,
+    NaiveDate,
+);
 
 fn entry(run_id: Uuid, row: &Row, way: EntryPaymentWay) -> RunEntry {
     RunEntry {
@@ -57,7 +65,7 @@ fn entry(run_id: Uuid, row: &Row, way: EntryPaymentWay) -> RunEntry {
 /// $2 the run, $3 it was sent, $4 its last day.
 macro_rules! trips_to_pay {
     () => {
-        "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way FROM payroll_trips \
+        "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way, first_day FROM payroll_trips \
          WHERE tenant_id = $1 AND status = 'APPROVED' AND amount > 0 \
            AND (pay_run_id = $2 OR (pay_run_id IS NULL AND NOT $3 AND first_day <= $4)) \
          ORDER BY decided_at, id"
@@ -69,8 +77,12 @@ const HOLD_TRIPS: &str = concat!(trips_to_pay!(), " FOR UPDATE");
 /// The trips `run` may carry, as entries of it (their id is the id of the trip), oldest decision first. `sent`: it was sent, so only
 /// those it carries. `kept`: it was sent or was ever locked, so those it carries keep their way. They stay locked until the
 /// transaction ends; a trial run only reads them, and those another run carries are not its own.
+///
+/// What a settlement pays by hand is in no run, also not in one that is returned or reopened (`Leavers::settled_by_hand`, q1150-1). Only a
+/// run with `kept` holds on to what it carries: it may have paid it, and the settlement warns.
 pub(crate) async fn for_run(
     tx: &mut TenantTx,
+    leavers: Option<&dyn Leavers>,
     run: &PayrollRun,
     sent: bool,
     kept: bool,
@@ -80,7 +92,7 @@ pub(crate) async fn for_run(
     } else {
         sqlx::query_as::<_, Row>(HOLD_TRIPS)
     };
-    let rows: Vec<Row> = read
+    let mut rows: Vec<Row> = read
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(run.id)
         .bind(sent)
@@ -88,6 +100,13 @@ pub(crate) async fn for_run(
         .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("read business trips to pay"))?;
+    if let Some(leavers) = leavers.filter(|_| !rows.is_empty()) {
+        let people: Vec<Uuid> = rows.iter().map(|row| row.1).collect();
+        let settled = leavers.settled_by_hand(tx, &people, BUSINESS_TRIP).await?;
+        rows.retain(|row| {
+            (kept && row.4.is_some()) || settled.get(&row.1).is_none_or(|to| row.6 > *to)
+        });
+    }
     if rows.is_empty() {
         return Ok(Vec::new());
     }
@@ -145,38 +164,71 @@ pub(crate) async fn warn_by_hand(
     Ok(())
 }
 
-/// The approved trips of one employee that are not paid, as his final settlement names them (q1128-3).
+/// An approved trip no run has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UnpaidTrips {
-    /// No run has them and none will: he is in no later one. How many.
-    pub count: i64,
+pub struct FreeTrip {
+    pub id: Uuid,
+    pub first_day: CivilDate,
+    pub last_day: CivilDate,
     pub amount: Money,
-    /// Any trip that is not paid, also one that a run which is not locked carries.
-    pub any: bool,
 }
 
-/// The [`UnpaidTrips`] of `employee_id`. No permission check: the caller checks its own.
-pub async fn unpaid_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<UnpaidTrips, AppError> {
-    let (count, amount, carried): (i64, i64, i64) = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE t.pay_run_id IS NULL), \
-                COALESCE(sum(t.amount) FILTER (WHERE t.pay_run_id IS NULL), 0)::bigint, \
-                count(*) FILTER (WHERE r.status <> 'LOCKED') \
-         FROM payroll_trips t LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
-         WHERE t.tenant_id = $1 AND t.employee_id = $2 AND t.status = 'APPROVED' AND t.amount > 0",
+/// The approved trips of one employee, as his final settlement names them (q1128-3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnpaidTrips {
+    /// No run has them, by their first day.
+    pub free: Vec<FreeTrip>,
+    /// He is in no later run, so none will take them.
+    pub no_run: bool,
+    /// A run carries a trip of his and may still pay it, or was locked after the `since` of the caller.
+    pub carried: bool,
+}
+
+/// The [`UnpaidTrips`] of `employee_id`. `since`: when somebody first typed the item by hand. No permission check: the caller checks its
+/// own.
+pub async fn unpaid_of(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    since: Option<DateTime<Utc>>,
+) -> Result<UnpaidTrips, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let free: Vec<(Uuid, NaiveDate, NaiveDate, i64)> = sqlx::query_as(
+        "SELECT id, first_day, last_day, amount FROM payroll_trips \
+         WHERE tenant_id = $1 AND employee_id = $2 AND status = 'APPROVED' AND amount > 0 AND pay_run_id IS NULL \
+         ORDER BY first_day, id",
     )
-    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(tenant)
     .bind(employee_id)
-    .fetch_one(&mut **tx)
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the unpaid trips of a leaver"))?;
-    let any = count + carried > 0;
-    let waits = corrections::waits_for(tx, &[employee_id]).await?;
-    let no_run = waits.get(&employee_id) == Some(&PayslipCorrectionWaitsFor::FinalSettlement);
-    let (count, amount) = if no_run { (count, amount) } else { (0, 0) };
+    let carried: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payroll_trips t JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
+         WHERE t.tenant_id = $1 AND t.employee_id = $2 AND t.status = 'APPROVED' AND t.amount > 0 \
+           AND (r.status <> 'LOCKED' OR r.locked_at > $3))",
+    )
+    .bind(tenant)
+    .bind(employee_id)
+    .bind(since)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find the runs with trips of a leaver"))?;
+    let no_run = !free.is_empty() && {
+        let waits = corrections::waits_for(tx, &[employee_id]).await?;
+        waits.get(&employee_id) == Some(&PayslipCorrectionWaitsFor::FinalSettlement)
+    };
     Ok(UnpaidTrips {
-        count,
-        amount: Money::from_halalas(amount),
-        any,
+        free: free
+            .into_iter()
+            .map(|(id, first, last, amount)| FreeTrip {
+                id,
+                first_day: CivilDate::from_naive(first),
+                last_day: CivilDate::from_naive(last),
+                amount: Money::from_halalas(amount),
+            })
+            .collect(),
+        no_run,
+        carried,
     })
 }
 
@@ -187,7 +239,7 @@ pub(crate) async fn carried_by(
     employee_id: Uuid,
 ) -> Result<Vec<RunEntry>, AppError> {
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way FROM payroll_trips \
+        "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way, first_day FROM payroll_trips \
          WHERE tenant_id = $1 AND pay_run_id = $2 AND employee_id = $3 ORDER BY decided_at, id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -346,7 +398,15 @@ mod tests {
         let run = Uuid::nil();
         let row = |person: u128| -> Row {
             let id = Uuid::from_u128(person);
-            (id, id, 30_000, DateTime::UNIX_EPOCH, None, None)
+            (
+                id,
+                id,
+                30_000,
+                DateTime::UNIX_EPOCH,
+                None,
+                None,
+                NaiveDate::MIN,
+            )
         };
         let offered = [
             entry(run, &row(1), EntryPaymentWay::InRun),

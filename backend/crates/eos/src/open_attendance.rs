@@ -6,11 +6,13 @@
 //! - **Differences**: changed days that neither a run nor the settlement has ([`DIFFERENCES_OPEN`], `attendance_differences`): those the
 //!   settlement cannot price or that wait for an answer, and those that became known later. HR settles them; the overtime that waits is said
 //!   in minutes, for it is in no amount.
-//! - **Trips** that are approved and that no run pays any more, with their sum ([`TRIPS_UNPAID`], `unpaid_trips`, q1128-3). The settlement does
-//!   not pay them by itself yet. Somebody who adds the trip item to it while a trip of his is not paid is warned ([`TRIP_BY_HAND`]).
+//! - **Trips** that are approved and that no run pays any more, each with its days, and their sum (`unpaid_trips`, q1128-3). The settlement does
+//!   not pay them by itself yet: somebody adds the trip item to it, and from then on no run takes them (q1150-1). [`TRIPS_UNPAID`] as long as
+//!   that item is less than they are; [`TRIP_BY_HAND`] when a run carries a trip too and may still pay it, or was locked after the item was typed.
 //! - All are worked out anew at each reading, in every state of the settlement: a sheet can be confirmed, and a day can change, after he was
 //!   paid (q1139-1). They stop nothing and change no amount.
 
+use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money};
 use payroll::open_differences::{self, InSettlement};
@@ -20,6 +22,7 @@ use payroll::{trip_pay, unconfirmed};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::query_failed;
 use crate::settlement_differences;
 use crate::settlements::{Settlement, SettlementStatus};
 
@@ -29,19 +32,33 @@ pub const DIFFERENCES_OPEN: &str = "ATTENDANCE_DIFFERENCES_OPEN";
 /// Warning: a monthly sheet of his is open although his run was sent without it.
 pub const PAID_WITHOUT_SHEET: &str = "PAID_WITHOUT_SHEET";
 
-/// Warning: approved business trips of his that no payroll run pays any more.
+/// Warning: approved business trips of his that no payroll run pays any more, and the trip item of the settlement is less than they are.
 pub const TRIPS_UNPAID: &str = "BUSINESS_TRIPS_UNPAID";
 
-/// Warning: an addition of the settlement is the item of business trips, and an approved trip of his is not paid yet.
+/// Warning: an addition of the settlement is the item of business trips, and a payroll run carries a trip of his too.
 pub const TRIP_BY_HAND: &str = "BUSINESS_TRIP_BY_HAND";
 
 /// Approved business trips that no payroll run pays any more.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SettlementUnpaidTrips {
     /// 1 or more.
     pub count: i64,
     /// Their sum.
+    pub amount: Money,
+    /// Sum of the additions of this settlement that are the item of business trips. Less than `amount`: BUSINESS_TRIPS_UNPAID. 0 = none.
+    pub by_hand: Money,
+    /// Each of them, by its first day. Nothing says which ones `by_hand` is for.
+    pub trips: Vec<SettlementUnpaidTrip>,
+}
+
+/// One approved business trip that no payroll run pays any more.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SettlementUnpaidTrip {
+    pub trip_id: Uuid,
+    pub first_day: CivilDate,
+    pub last_day: CivilDate,
     pub amount: Money,
 }
 
@@ -78,16 +95,12 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
         not_taken: &not_taken,
     });
     s.attendance_differences = open_differences::sum_beside(tx, s.employee_id, answered).await?;
-    let trips = trip_pay::unpaid_of(tx, s.employee_id).await?;
-    s.unpaid_trips = (!cancelled && trips.count > 0).then_some(SettlementUnpaidTrips {
-        count: trips.count,
-        amount: trips.amount,
-    });
-    let trip_by_hand = !cancelled
-        && trips.any
-        && s.entries.iter().any(|entry| {
-            entry.kind == EntryKind::Addition && entry.code == trip_pay::BUSINESS_TRIP
-        });
+    let trip_by_hand = if cancelled {
+        s.unpaid_trips = None;
+        false
+    } else {
+        say_trips(tx, s).await?
+    };
     s.unconfirmed_sheets = unconfirmed::paid_without_sheet(tx, s.employee_id, last_day)
         .await?
         .into_iter()
@@ -114,11 +127,67 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
     if !s.unconfirmed_sheets.is_empty() {
         s.warnings.push(PAID_WITHOUT_SHEET.to_owned());
     }
-    if s.unpaid_trips.is_some() {
+    if s.unpaid_trips
+        .as_ref()
+        .is_some_and(|trips| trips.by_hand.halalas() < trips.amount.halalas())
+    {
         s.warnings.push(TRIPS_UNPAID.to_owned());
     }
     if trip_by_hand {
         s.warnings.push(TRIP_BY_HAND.to_owned());
     }
     Ok(())
+}
+
+/// Fills `unpaid_trips`. Returns whether a run carries a trip of his beside the trip item of this settlement.
+async fn say_trips(tx: &mut TenantTx, s: &mut Settlement) -> Result<bool, AppError> {
+    let typed: Vec<_> = s
+        .entries
+        .iter()
+        .filter(|entry| entry.kind == EntryKind::Addition && entry.code == trip_pay::BUSINESS_TRIP)
+        .collect();
+    let since = typed
+        .iter()
+        .map(|entry| entry.created_at.as_datetime())
+        .min();
+    let by_hand: i64 = typed.iter().map(|entry| entry.amount.halalas()).sum();
+    let found = trip_pay::unpaid_of(tx, s.employee_id, since).await?;
+    let mut trips = found.free;
+    if !trips.is_empty() {
+        // Those up to the last day of an earlier settlement with the item are in that one.
+        let last_day = s.last_working_day.as_naive();
+        let before: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT MAX(o.last_working_day) FROM eos_settlements o \
+             JOIN eos_settlement_entries e ON e.tenant_id = o.tenant_id AND e.settlement_id = o.id \
+             WHERE o.tenant_id = $1 AND o.employee_id = $2 AND o.status <> 'CANCELLED' AND o.last_working_day < $3 \
+               AND e.kind = 'ADDITION' AND e.code = $4",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(s.employee_id)
+        .bind(last_day)
+        .bind(trip_pay::BUSINESS_TRIP)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("read the trips of an earlier settlement"))?;
+        let settled = since.is_some();
+        trips.retain(|trip| {
+            let first = trip.first_day.as_naive();
+            before.is_none_or(|to| first > to) && (found.no_run || (settled && first <= last_day))
+        });
+    }
+    s.unpaid_trips = (!trips.is_empty()).then(|| SettlementUnpaidTrips {
+        count: i64::try_from(trips.len()).unwrap_or(i64::MAX),
+        amount: Money::from_halalas(trips.iter().map(|trip| trip.amount.halalas()).sum()),
+        by_hand: Money::from_halalas(by_hand),
+        trips: trips
+            .iter()
+            .map(|trip| SettlementUnpaidTrip {
+                trip_id: trip.id,
+                first_day: trip.first_day,
+                last_day: trip.last_day,
+                amount: trip.amount,
+            })
+            .collect(),
+    });
+    Ok(since.is_some() && found.carried)
 }
