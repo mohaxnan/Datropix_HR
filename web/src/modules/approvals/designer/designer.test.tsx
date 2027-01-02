@@ -123,6 +123,8 @@ describe('Request type designer (spec 10 §3)', () => {
     const type = db.types.find((candidate) => candidate.module === 'leave')!;
     const field = { key: 'f1', field_type: 'SHORT_TEXT' as const, label_ar: 'رقم الرحلة', label_en: 'Trip number' };
     db.forms[type.id] = { ...emptyForms(), draft: [field] };
+    const conditional = db.chains.find((chain) => chain.request_type_id === type.id && chain.condition)!;
+    Object.assign(conditional, { condition: { field: 'request.f1', op: 'eq', value: 'A1' } });
     window.history.replaceState(null, '', `/admin/request-types/${type.id}?tab=form`);
     const { user } = renderScreen(<RequestTypeDesigner id={type.id} />, { client, locale: 'en' });
     const unused = await screen.findByRole('region', { name: 'Stored fields, not in use' });
@@ -132,6 +134,10 @@ describe('Request type designer (spec 10 §3)', () => {
     }
     await user.click(screen.getByRole('tab', { name: 'Test' }));
     expect(screen.queryByLabelText(/Trip number/)).toBeNull();
+    // A path saved on such a field keeps its words and says that nobody fills it in.
+    await user.click(screen.getByRole('tab', { name: 'Approval paths' }));
+    expect(await screen.findByText(/Form › Trip number/)).toBeInTheDocument();
+    expect(screen.getAllByText('The condition of this path depends on a field that is not in use.')).toHaveLength(1);
   });
 
   it('the employee concerned is told unless it is switched off (T-0236)', async () => {

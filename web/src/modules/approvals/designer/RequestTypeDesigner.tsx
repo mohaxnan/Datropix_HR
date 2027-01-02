@@ -95,7 +95,7 @@ export function RequestTypeDesigner({ id }: { id: string }) {
   const storedForm = form.state.status === 'ready' ? form.state.data : null;
   const status = typeStatus(type);
   const builtIn = isBuiltIn(type);
-  const draftForm = builtIn ? null : storedForm;
+  const draftForm = type.takes_fields ? storedForm : null;
   const tab = parseDesignerTab(search) ?? (builtIn ? 'paths' : 'general');
   const shownTabs = new Set([...visited, tab]);
   const name = pick(type.name_ar, type.name_en);
@@ -105,7 +105,7 @@ export function RequestTypeDesigner({ id }: { id: string }) {
   const context: DesignerContext = {
     type,
     form: draftForm,
-    unusedFields: builtIn ? (storedForm?.fields ?? []) : [],
+    unusedFields: type.takes_fields ? [] : (storedForm?.fields ?? []),
     chains: chains.state.data.items,
     reloadType: types.reload,
     setForm: (next) => form.setData(next),
@@ -150,7 +150,7 @@ export function RequestTypeDesigner({ id }: { id: string }) {
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             <TypeStatusBadge status={status} />
-            {type.published_form_version && !builtIn ? <span>{t('rd.version', { n: type.published_form_version })}</span> : null}
+            {type.published_form_version && type.takes_fields ? <span>{t('rd.version', { n: type.published_form_version })}</span> : null}
             {builtIn ? <span>{t('rd.source.builtin', { module: t(`rd.module.${type.module}`, { defaultValue: type.module ?? '' }) })}</span> : null}
           </span>
         }

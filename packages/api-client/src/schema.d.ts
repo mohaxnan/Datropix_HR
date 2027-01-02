@@ -26772,6 +26772,8 @@ export interface components {
             requester_can_cancel: boolean;
             submit_limit: components["schemas"]["SubmitLimit"];
             submit_mode: components["schemas"]["SubmitMode"];
+            /** @description false for a built-in type, by its module or its code: it takes no form fields. */
+            takes_fields: boolean;
             updated_at: components["schemas"]["Timestamp"];
         };
         /**

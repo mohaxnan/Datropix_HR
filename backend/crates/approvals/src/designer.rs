@@ -278,7 +278,7 @@ pub(crate) async fn fields_of(
 /// Does this type take form fields? A built-in one does not: its module asks what it needs. What a
 /// company stored on one before (T-0147) is kept and readable, and nothing uses it (T-0236).
 fn takes_fields(request_type: &RequestType) -> bool {
-    !facts_come_from_record(&request_type.code, request_type.module.as_deref())
+    request_type.takes_fields
 }
 
 /// Does the published form of this type, or its draft, ask for an amount?
@@ -768,7 +768,7 @@ async fn check(
     if request_type.lifecycle == TypeLifecycle::Published && draft_row.is_none() {
         errors.push(issue("NOTHING_TO_PUBLISH", "form".to_owned()));
     }
-    let custom = request_type.module.is_none();
+    let custom = takes_fields(request_type);
     if custom
         && fields.is_empty()
         && request_type.description_ar.is_none()

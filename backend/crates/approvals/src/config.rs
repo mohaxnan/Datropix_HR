@@ -292,6 +292,8 @@ pub struct RequestType {
     pub published_form_version: Option<i32>,
     /// An unpublished form draft exists (the designer's "unpublished changes" bar). Always false for a built-in type.
     pub has_draft_form: bool,
+    /// false for a built-in type, by its module or its code: it takes no form fields.
+    pub takes_fields: bool,
     pub audience: Audience,
     pub submit_limit: SubmitLimit,
     pub requester_can_cancel: bool,
@@ -2125,6 +2127,7 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<RequestType, sqlx::
             TypeLifecycle::Published
         },
         published_form_version: row.try_get("published_form_version")?,
+        takes_fields,
         has_draft_form: takes_fields && row.try_get("has_draft_form")?,
         audience: audience
             .map(serde_json::from_value)

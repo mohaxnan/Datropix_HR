@@ -806,8 +806,9 @@
     "field": {
       "title": "Fields",
       "from_module": "The {{module}} module’s fields come from the module itself and aren’t edited here.",
+      "from_system": "This is a built-in type. Its fields come from the system and aren’t edited here.",
       "unused": "Stored fields, not in use",
-      "unused_hint": "These fields were saved here earlier. They stay stored, and employees do not see them.",
+      "unused_hint": "These fields were saved here earlier. They stay stored, and new requests do not ask for them.",
       "empty": "No fields yet. Add the first one.",
       "add": "Add field",
       "add_this": "Add field",
@@ -1003,6 +1004,7 @@
       "not_eligible": "This request isn’t available to you."
     },
     "paths": {
+      "unused_field": "The condition of this path depends on a field that is not in use.",
       "form_field": "Form › {{label}}",
       "employee_fact": "Employee › {{label}}",
       "pick_field": "Choose a field",

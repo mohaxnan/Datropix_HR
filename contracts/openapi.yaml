@@ -38595,6 +38595,7 @@ components:
         - "lifecycle"
         - "published_form_version"
         - "has_draft_form"
+        - "takes_fields"
         - "audience"
         - "submit_limit"
         - "requester_can_cancel"
@@ -38650,6 +38651,9 @@ components:
         has_draft_form:
           type: "boolean"
           description: "An unpublished form draft exists (the designer's \"unpublished changes\" bar). Always false for a built-in type."
+        takes_fields:
+          type: "boolean"
+          description: "false for a built-in type, by its module or its code: it takes no form fields."
         audience:
           $ref: "#/components/schemas/Audience"
         submit_limit:

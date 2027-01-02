@@ -1223,7 +1223,7 @@ async fn a_published_type_without_a_draft_is_checked_with_its_published_form() {
     let listed = approvals::designer::get_type(&engine, &hr, kind.id)
         .await
         .unwrap();
-    assert!(!listed.has_draft_form && listed.publishable);
+    assert!(listed.takes_fields && !listed.has_draft_form && listed.publishable);
 
     // Its fields are enough without a description.
     let bare = RequestTypeUpdate {
@@ -1389,7 +1389,7 @@ async fn a_builtin_type_takes_no_extra_field_and_keeps_what_was_stored() {
     let seen = approvals::designer::get_type(&engine, &hr, leave.id)
         .await
         .unwrap();
-    assert!(!seen.has_draft_form && seen.publishable);
+    assert!(!seen.takes_fields && !seen.has_draft_form && seen.publishable);
     assert_eq!(seen.fields_count, 0);
     let facts = approvals::designer::condition_facts(&engine, &hr, leave.id)
         .await

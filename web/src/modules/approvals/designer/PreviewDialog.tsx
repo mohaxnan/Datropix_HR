@@ -9,7 +9,7 @@ import { approvalsApi } from '../approvalsApi';
 import type { FormField, RequestType } from '../approvalsTypes';
 import { usePick } from '../approvalsUi';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
-import { isBuiltIn, useNarrow } from './designerUi';
+import { useNarrow } from './designerUi';
 import { type FormValues, initialValues } from './formModel';
 import { RequestFormFields } from './RequestFormFields';
 
@@ -69,7 +69,7 @@ export function PreviewDialog({
   const { t } = useApprovalsTranslation();
   const narrow = useNarrow();
   // A built-in type asks nothing of its own: fields stored on it before are not in use (T-0236).
-  const fields = given ?? (isBuiltIn(type) ? [] : undefined);
+  const fields = given ?? (type.takes_fields ? undefined : []);
   const Content = narrow ? DrawerContent : DialogContent;
   return (
     <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>

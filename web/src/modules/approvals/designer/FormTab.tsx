@@ -12,7 +12,7 @@ import { approvalsApi } from '../approvalsApi';
 import { FIELD_TYPES, type FieldType, type FormField } from '../approvalsTypes';
 import { Badge, FormDialog, usePick } from '../approvalsUi';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
-import { isBuiltIn, useNarrow } from './designerUi';
+import { useNarrow } from './designerUi';
 import { FieldEditor } from './FieldEditor';
 import { CONDITION_TYPES, MAX_FIELDS, chainsUsingField, copyField, fieldErrorPath, previewFields } from './formModel';
 import { FormPreview, PreviewDialog } from './PreviewDialog';
@@ -26,7 +26,7 @@ type Editing = { index: number | null; type: FieldType } | null;
  * until «حفظ المسودة»; publishing makes them a new version. Company types only: a built-in one takes no fields.
  */
 export function FormTab({ context }: { context: DesignerContext }) {
-  return isBuiltIn(context.type) ? <ModuleForm context={context} /> : <CompanyForm context={context} />;
+  return context.type.takes_fields ? <CompanyForm context={context} /> : <ModuleForm context={context} />;
 }
 
 /** A built-in type: its module asks what it needs. Fields a company stored here before are shown, not used. */
@@ -35,7 +35,9 @@ function ModuleForm({ context: { type, unusedFields } }: { context: DesignerCont
   const pick = usePick();
   return (
     <div className="flex max-w-3xl flex-col gap-4">
-      <InlineMessage tone="info">{t('rd.field.from_module', { module: t(`rd.module.${type.module}`, { defaultValue: type.module ?? '' }) })}</InlineMessage>
+      <InlineMessage tone="info">
+        {type.module ? t('rd.field.from_module', { module: t(`rd.module.${type.module}`, { defaultValue: type.module }) }) : t('rd.field.from_system')}
+      </InlineMessage>
       {unusedFields.length > 0 ? (
         <section aria-labelledby="rd-unused-heading" className="flex flex-col gap-3">
           <h2 id="rd-unused-heading" className="text-base font-semibold">

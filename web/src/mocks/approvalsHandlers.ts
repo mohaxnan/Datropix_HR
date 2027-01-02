@@ -69,6 +69,7 @@ export const MOCK_TYPE_DEFAULTS: Pick<
   | 'lifecycle'
   | 'published_form_version'
   | 'has_draft_form'
+  | 'takes_fields'
   | 'audience'
   | 'submit_limit'
   | 'requester_can_cancel'
@@ -84,6 +85,7 @@ export const MOCK_TYPE_DEFAULTS: Pick<
   lifecycle: 'PUBLISHED',
   published_form_version: null,
   has_draft_form: false,
+  takes_fields: true,
   audience: {},
   submit_limit: { kind: 'NONE', days: null },
   requester_can_cancel: true,
@@ -816,6 +818,7 @@ function withCounts(db: ApprovalsDb, type: RequestType): RequestType {
     ...type,
     published_form_version: published?.version ?? null,
     // Fields stored on a built-in type are not in use (T-0236).
+    takes_fields: !type.module,
     has_draft_form: !type.module && !!forms?.draft,
     fields_count: type.module ? 0 : (published?.fields.length ?? 0),
     chains_count: db.chains.filter((chain) => chain.request_type_id === type.id && chain.active).length,

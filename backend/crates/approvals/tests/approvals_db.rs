@@ -636,6 +636,21 @@ async fn a_reader_of_a_request_is_told_no_more_than_its_page_tells_him() {
     assert_eq!(told.status, RequestStatus::InApproval);
     assert!(!told.sees_answers);
     assert!(reader(w.hr, about_him).await.unwrap().sees_answers);
+
+    // q1168-6: an amount is withheld from whoever reads requests without the right to loans, and from
+    // nobody who is part of this one.
+    let steps = vec![manager_step(1, 0, OnTimeout::Escalate)];
+    w.request_type_of(Some("loans"), "loan", vec![(0, None, steps)])
+        .await;
+    let loan = json!({"principal": 500_000});
+    let loan = w.submit(w.employee, "loan", loan).await.unwrap().id;
+    for (who, hidden) in [(w.hr, true), (w.manager, false), (w.employee, false)] {
+        assert_eq!(reader(who, loan).await.unwrap().facts_hidden, hidden);
+        let page = approvals::requests::get(&w.engine(), &w.caller(who), loan)
+            .await
+            .unwrap();
+        assert_eq!(page.facts_withheld, hidden);
+    }
 }
 
 #[tokio::test]
