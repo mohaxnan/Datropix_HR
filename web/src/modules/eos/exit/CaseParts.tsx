@@ -4,27 +4,28 @@ import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { useEosTranslation } from '../useEosTranslation';
-import { type ExitCase, type Stage, percentOf } from './exitModel';
+import { type ExitCase, type Stage, percentOf, unknownOf } from './exitModel';
 import { ProgressBar } from './exitUi';
 
 /** How far the exit has come, in per cent and stage by stage. */
 export function CaseProgress({ stages }: { stages: readonly Stage[] }) {
   const { t } = useEosTranslation();
   const done = stages.filter((stage) => stage.done).length;
+  const unknown = unknownOf(stages).length;
   return (
     <section aria-labelledby="exit-progress" className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
       <h2 id="exit-progress" className="text-base font-semibold">
         {t('exit.path.title')}
       </h2>
-      <ProgressBar percent={percentOf(stages)} label={`${percentOf(stages)}% · ${t('exit.path.done', { done, all: stages.length })}`} />
+      <ProgressBar percent={percentOf(stages)} label={`${percentOf(stages)}% · ${t('exit.path.done', { done, all: stages.length })}${unknown > 0 ? ` · ${t('exit.path.unknownCount', { number: unknown })}` : ''}`} />
       <ol aria-label={t('exit.path.label')} className="flex flex-wrap gap-x-6 gap-y-3">
         {stages.map((stage, index) => (
           <li key={stage.key} className="flex items-center gap-2 text-sm">
             <span aria-hidden="true" className={cn('inline-flex size-6.5 shrink-0 items-center justify-center rounded-badge text-xs', stage.done ? 'bg-primary text-primary-foreground' : 'bg-muted')}>
-              {stage.done ? <CheckIcon className="size-3.5" /> : index + 1}
+              {stage.done ? <CheckIcon className="size-3.5" /> : stage.done === undefined ? '–' : index + 1}
             </span>
             <span className={stage.done ? 'font-medium' : 'text-muted-foreground'}>{t(`exit.path.${stage.key}`)}</span>
-            <span className="sr-only">({t(stage.done ? 'exit.step.done' : 'exit.path.open')})</span>
+            {stage.done === undefined ? <span className="text-xs text-muted-foreground">({t('exit.path.unknown')})</span> : <span className="sr-only">({t(stage.done ? 'exit.step.done' : 'exit.path.open')})</span>}
           </li>
         ))}
       </ol>

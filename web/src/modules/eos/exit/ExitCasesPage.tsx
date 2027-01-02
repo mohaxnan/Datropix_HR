@@ -1,5 +1,6 @@
 import { AlarmClockIcon, AlertTriangleIcon, CheckIcon, EyeIcon, FilterIcon, LoaderIcon, type LucideIcon, PlusIcon, SearchIcon, UserRoundMinusIcon, XIcon } from 'lucide-react';
 import { useState } from 'react';
+import type { Schemas } from '@datropix/api-client';
 import { daysBetween } from '@datropix/date-utils';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -11,7 +12,8 @@ import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
-import { Badge, LoadMore, TableRegion } from '@/modules/approvals/approvalsUi';
+import { Badge, LoadMore, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
+import { approvalsApi } from '@/modules/approvals/approvalsApi';
 import { EXIT_PLANS_PATH } from '@/modules/tasks/exitPlans/planModel';
 import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { Money, SettlementStatusBadge, moneyClasses, tdClasses, thClasses } from '../eosUi';
@@ -21,10 +23,11 @@ import { useEosTranslation } from '../useEosTranslation';
 import { type CaseFilters, NO_FILTERS, type Settlements, fits, paidOf, panelCount, settlementOf, withoutPanel } from './caseFilters';
 import { CaseFiltersPanel } from './CaseFiltersPanel';
 import { loadCases, loadSettlements } from './exitLists';
-import { type ExitCase, type ExitCaseStatus, dueState, isOpen, leavesThisWeek, percentOf, stagesOf } from './exitModel';
+import { type ExitCase, type ExitCaseStatus, dueState, isOpen, leavesThisWeek, percentOf, stagesOf, unknownOf } from './exitModel';
 import { ExitStatusBadge, ProgressBar } from './exitUi';
 import { ResignationRequests } from './ResignationRequests';
 
+type LegalEntity = Schemas['LegalEntity'];
 const NONE: ClientResult<null> = { data: null, response: new Response() };
 /** So many rows are drawn at once. */
 const STEP = 50;
@@ -91,12 +94,15 @@ function Cases() {
   const load = useApiLoad(() => loadCases(client), [client]);
   // Amounts and payments stand in the settlements alone.
   const money = useApiLoad(() => (maySettlements ? loadSettlements(client) : Promise.resolve(NONE)), [client, maySettlements]);
+  // Which company he belongs to is said only where there is more than one. Without the names there is no such column.
+  const companies = useApiLoad(() => approvalsApi.listLegalEntities(client), [client]);
+  const entities = companies.state.status === 'ready' ? companies.state.data.items : [];
   const [filters, setFilters] = useState<CaseFilters>(NO_FILTERS);
   const [panel, setPanel] = useState(false);
   const [count, setCount] = useState(STEP);
   const people = directory.people.state.status;
   // No number is shown that changes a moment later: the progress needs all three.
-  if (load.state.status === 'loading' || money.state.status === 'loading' || people === 'loading') return <LoadingState lines={8} />;
+  if (load.state.status === 'loading' || money.state.status === 'loading' || people === 'loading' || companies.state.status === 'loading') return <LoadingState lines={8} />;
   if (load.state.status === 'failed') return <ApiFailureState failure={load.state.failure} onRetry={load.reload} />;
   const { items, truncated } = load.state.data;
   const settlements = money.state.status === 'ready' ? money.state.data : null;
@@ -143,9 +149,12 @@ function Cases() {
           </Button>
         ) : null}
       </div>
+      <p role="status" className="mb-2 text-sm text-muted-foreground">
+        {items.length > 0 ? t('exit.list.shown', { shown: shown.length, all: items.length }) : ''}
+      </p>
       {shown.length > 0 ? (
         <>
-          <CasesTable items={shown.slice(0, count)} settlements={settlements} directory={directory} today={today} amounts={settlements !== null} />
+          <CasesTable items={shown.slice(0, count)} settlements={settlements} directory={directory} entities={entities} today={today} amounts={settlements !== null} />
           <LoadMore hasMore={shown.length > count} loading={false} failure={null} onClick={() => setCount((now) => now + STEP)} />
         </>
       ) : items.length === 0 ? (
@@ -211,11 +220,11 @@ function Cards({ items, today, filters, onChange }: { items: readonly ExitCase[]
 }
 
 /** `directory`: the one the page waited for. Its own would still be loading at first, and the progress wrong. */
-function CasesTable({ items, settlements, directory, today, amounts }: { items: readonly ExitCase[]; settlements: Settlements; directory: ReturnType<typeof useEmployeeDirectory>; today: string; amounts: boolean }) {
+function CasesTable({ items, settlements, directory, entities, today, amounts }: { items: readonly ExitCase[]; settlements: Settlements; directory: ReturnType<typeof useEmployeeDirectory>; entities: readonly LegalEntity[]; today: string; amounts: boolean }) {
   const { t } = useEosTranslation();
-  const dates = useDateFormatters();
+  const pick = usePick();
   const caption = t('exit.list.caption');
-  const columns = ['employee', 'status', 'reason', 'lastDay', 'dueBy', 'progress', 'settlement', ...(amounts ? (['amount'] as const) : []), 'details'] as const;
+  const columns = ['employee', ...(entities.length > 1 ? (['entity'] as const) : []), 'status', 'reason', 'lastDay', 'dueBy', 'progress', 'settlement', ...(amounts ? (['amount'] as const) : []), 'details'] as const;
   return (
     <TableRegion label={caption}>
       <table className="w-full text-sm">
@@ -223,7 +232,7 @@ function CasesTable({ items, settlements, directory, today, amounts }: { items: 
         <thead className="bg-muted text-muted-foreground">
           <tr>
             {columns.map((key) => (
-              <th key={key} scope="col" className={cn(key === 'amount' ? cn(moneyClasses, 'font-medium') : thClasses, 'whitespace-nowrap')}>
+              <th key={key} scope="col" className={cn('align-bottom', key === 'amount' ? cn(moneyClasses, 'align-bottom font-medium whitespace-normal') : thClasses)}>
                 {key === 'details' ? <span className="sr-only">{t('exit.list.col.details')}</span> : t(`exit.list.col.${key}`)}
               </th>
             ))}
@@ -236,7 +245,10 @@ function CasesTable({ items, settlements, directory, today, amounts }: { items: 
             const settlement = settlementOf(c, settlements);
             const paid = paidOf(c, settlements);
             const due = dueState(c, paid);
-            const percent = percentOf(stagesOf(c, paid, employee ? employee.status === 'ACTIVE' : undefined));
+            const stages = stagesOf(c, paid, employee ? employee.status === 'ACTIVE' : undefined);
+            const percent = percentOf(stages);
+            const unknown = unknownOf(stages);
+            const entity = entities.find(({ id }) => id === employee?.legal_entity_id);
             return (
               <tr key={c.id} className="border-t border-border">
                 <th scope="row" className={cn(thClasses, 'align-top whitespace-nowrap')}>
@@ -249,16 +261,17 @@ function CasesTable({ items, settlements, directory, today, amounts }: { items: 
                     </span>
                   ) : null}
                 </th>
+                {entities.length > 1 ? <td className={cn(tdClasses, 'min-w-24')}>{entity ? pick(entity.name_ar, entity.name_en) : <NoneYet />}</td> : null}
                 <td className={tdClasses}>
                   <ExitStatusBadge status={c.status} />
                 </td>
-                <td className={cn(tdClasses, 'min-w-28')}>{t(`exit.reason.${c.legal_reason}`)}</td>
+                <td className={cn(tdClasses, 'min-w-24')}>{t(`exit.reason.${c.legal_reason}`)}</td>
                 <td className={cn(tdClasses, 'whitespace-nowrap')}>
-                  {dates.civil(c.last_working_day)}
+                  <TwoDates day={c.last_working_day} />
                   <Nearness exitCase={c} today={today} />
                 </td>
                 <td className={cn(tdClasses, 'whitespace-nowrap')}>
-                  {c.status === 'CANCELLED' ? <NoneYet /> : dates.civil(c.due_by)}
+                  {c.status === 'CANCELLED' ? <NoneYet /> : <TwoDates day={c.due_by} />}
                   {due ? (
                     <span className="mt-1 block">
                       <Badge tone={due === 'late' ? 'danger' : 'warning'} icon={AlertTriangleIcon}>
@@ -267,11 +280,18 @@ function CasesTable({ items, settlements, directory, today, amounts }: { items: 
                     </span>
                   ) : null}
                 </td>
-                <td className={tdClasses}>{c.status === 'CANCELLED' ? <NoneYet /> : <ProgressBar percent={percent} label={`${percent}%`} />}</td>
+                <td className={tdClasses}>
+                  {c.status === 'CANCELLED' ? <NoneYet /> : (
+                    <>
+                      <ProgressBar percent={percent} label={`${percent}%`} />
+                      {unknown.length > 0 ? <span className="mt-1 block text-xs text-muted-foreground">{t('exit.list.notKnown', { stages: unknown.map(({ key }) => t(`exit.path.${key}`)).join(' · ') })}</span> : null}
+                    </>
+                  )}
+                </td>
                 <td className={tdClasses}>{settlement?.payment ? <PaymentBadge settlement={settlement} /> : c.settlement_status ? <SettlementStatusBadge status={c.settlement_status} /> : <NoneYet />}</td>
                 {amounts ? <td className={moneyClasses}>{settlement ? <Money halalas={settlement.net_amount} /> : <NoneYet />}</td> : null}
                 <td className={cn(tdClasses, 'whitespace-nowrap')}>
-                  <Link href={EOS_PATHS.exitCase(c.id)} aria-label={t('exit.list.detailsOf', { name })} title={t('exit.list.col.details')} className="inline-flex size-6 items-center justify-center text-primary">
+                  <Link href={EOS_PATHS.exitCase(c.id)} aria-label={t('exit.list.detailsOf', { name })} title={t('exit.list.col.details')} className="inline-flex size-6 items-center max-md:size-11 justify-center text-primary">
                     <EyeIcon className="size-4" aria-hidden="true" />
                   </Link>
                 </td>
@@ -294,6 +314,16 @@ function Nearness({ exitCase: c, today }: { exitCase: ExitCase; today: string })
       {left === 0 ? t('exit.list.near.today') : t(left < 0 ? 'exit.list.near.past' : 'exit.list.near.left', { days: t('exit.days', { count: Math.abs(left) }) })}
     </span>
   );
+}
+
+/** Both calendars, one under the other: a table of this many columns has no room for them in one line. */
+function TwoDates({ day }: { day: string }) {
+  const text = useDateFormatters().civil(day);
+  return text.split(' · ').map((part) => (
+    <span key={part} className="block">
+      {part}{' '}
+    </span>
+  ));
 }
 
 function NoneYet() {

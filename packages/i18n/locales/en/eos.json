@@ -727,7 +727,8 @@
         "settlement": "Settlement status",
         "progress": "Progress",
         "amount": "Settlement amount (SAR)",
-        "details": "View details"
+        "details": "View details",
+        "entity": "Legal entity"
       },
       "due": {
         "late": "Late",
@@ -745,7 +746,7 @@
       "cards": {
         "week": "Last working day this week",
         "DRAFT": "Waiting to be confirmed",
-        "IN_PROGRESS": "Under way",
+        "IN_PROGRESS": "In progress",
         "COMPLETED": "Completed",
         "CANCELLED": "Cancelled"
       },
@@ -758,7 +759,9 @@
         "left": "Left: {{days}}",
         "past": "Passed: {{days}}"
       },
-      "empty": "No cases yet"
+      "empty": "No cases yet",
+      "notKnown": "Not known: {{stages}}",
+      "shown": "Cases shown: {{shown}} of {{all}}"
     },
     "requests": {
       "title": "Resignation requests from employees",
@@ -803,7 +806,9 @@
       "payment": "Record the payment",
       "fileClosed": "Close the employee's file",
       "title": "Progress",
-      "done": "{{done}} of {{all}} done"
+      "done": "{{done}} of {{all}} done",
+      "unknown": "not known",
+      "unknownCount": "Not known: {{number}}"
     },
     "history": {
       "title": "History",

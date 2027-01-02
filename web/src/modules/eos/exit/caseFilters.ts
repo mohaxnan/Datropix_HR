@@ -1,5 +1,5 @@
 import type { Settlement } from '../eosTypes';
-import { type ExitCase, type ExitCaseStatus, type ExitInitiator, type ExitReason, dueState, leavesThisWeek } from './exitModel';
+import { type ExitCase, type ExitCaseStatus, type ExitInitiator, type ExitReason, dueState, leavesThisWeek, paymentOf } from './exitModel';
 
 export type SettlementState = NonNullable<ExitCase['settlement_status']> | 'PAID';
 
@@ -27,11 +27,7 @@ export const withoutPanel = (f: CaseFilters): CaseFilters => ({ ...NO_FILTERS, q
 export type Settlements = ReadonlyMap<string, Settlement> | null;
 export const settlementOf = (c: ExitCase, all: Settlements) => (c.settlement_id ? all?.get(c.settlement_id) : undefined);
 /** Whether the payment is recorded; undefined = not known. */
-export function paidOf(c: ExitCase, all: Settlements): boolean | undefined {
-  if (!all) return undefined;
-  const found = settlementOf(c, all);
-  return found ? !!found.payment : c.settlement_id ? undefined : false;
-}
+export const paidOf = (c: ExitCase, all: Settlements) => paymentOf(c, settlementOf(c, all));
 
 /** `names`: what the search looks in. */
 export function fits(c: ExitCase, f: CaseFilters, today: string, all: Settlements, names: string): boolean {
