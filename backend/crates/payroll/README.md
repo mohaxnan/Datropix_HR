@@ -615,7 +615,8 @@ cost per nationality (`payroll_ticket_costs`).
 - **What stops a payment** is one `TicketProblem`. By contract, without a policy or with too many family members the request is refused. Without a cost it is accepted and only the last approval is refused
   (409 `ticket` NO_TICKET_COST): somebody with `payroll.component.manage` enters the cost first.
 - **Frozen in the decision job, paid once, cancelled, switched** as a business trip: `trip_pay::KINDS` and `trip_switch` serve both. Codes `TICKETS_STOPPED`, `IN_OPEN_TICKETS`. The first open run that ends in its year or later.
-- The facts for conditions hold no amount. Not covered: the final settlement does not know an unpaid ticket (as for trips).
+- The facts for conditions hold no amount. Somebody who leaves: his final settlement names the ticket and its ticket item pays it, as for a
+  trip; what he asks for after the last working day of that settlement is paid by a run again (`trip_pay::TICKETS`).
 
 ## The hour rate policies (src/hour_policies.rs, T-0285, migration 0150)
 `/v1/payroll/hour-policies` (read `payroll.run.read`, change `payroll.component.manage`): how many hours (3 to 12, whole) the day of a group of employees has when an hour is priced.
@@ -648,7 +649,8 @@ cost per nationality (`payroll_ticket_costs`).
 - **Its item** (src/trip_switch.rs) is switched like the others, for the company or a pay group. Off: no new trip (`TRIPS_STOPPED`). It stays
   on while trips it reaches wait for a decision or a run (`IN_OPEN_TRIPS`) or an open run carries one (`IN_OPEN_RUN`). An approved trip is always paid, also in a group where the item is off.
 - **Its days** are `time_trip_days` of attendance: no punch is asked for from the approval on; a confirmed sheet gets a difference (`BUSINESS_TRIP`).
-- Not covered: somebody who leaves and is in no later run keeps an unpaid trip, the final settlement does not know it. The answer of a run deletion does not count released trips.
+- Somebody who leaves and is in no later run: his final settlement names the trip, and its trip item pays it. No run takes it then (`Leavers::settled_by_hand`, q1150-1).
+- Not covered: the answer of a run deletion does not count released trips.
 
 ## The company's names, put in order (src/company_names.rs, T-0170, migration 0044)
 `GET /v1/payroll/company-entry-names` and `PATCH …/{code}` (`payroll.run.manage`): rename, stop, use again; never delete.

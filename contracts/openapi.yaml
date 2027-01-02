@@ -59420,14 +59420,14 @@ components:
             $ref: "#/components/schemas/UnconfirmedSheet"
         unpaid_tickets:
           oneOf:
-            - $ref: "#/components/schemas/SettlementUnpaidRequests"
+            - $ref: "#/components/schemas/SettlementUnpaidTickets"
             - type: "null"
-          description: "The same for his approved flight tickets (warning FLIGHT_TICKETS_UNPAID). Always sent."
+          description: "The same for his approved flight tickets and their item (ADD_READY_FLIGHT_TICKET, warning FLIGHT_TICKETS_UNPAID): with that addition no run takes the tickets he asked for up to the last working day. Always sent."
         unpaid_trips:
           oneOf:
-            - $ref: "#/components/schemas/SettlementUnpaidRequests"
+            - $ref: "#/components/schemas/SettlementUnpaidTrips"
             - type: "null"
-          description: "Approved business trips of his that no payroll run has or will have, how many and their sum (warning BUSINESS_TRIPS_UNPAID). They are in no amount of this settlement: pay them with an addition or outside it. Null when there is none. Filled where `attendance_differences` is. Always sent."
+          description: "Approved business trips of his that no payroll run has or will have, each with its days, and their sum. They are in no amount of this settlement by themselves: add the item of business trips (ADD_READY_BUSINESS_TRIP) to it. From then on no run takes a trip that began up to the last working day, until the addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while the additions with that item are less than the trips. Null when there is none. Filled where `attendance_differences` is. Always sent."
         award_amount:
           $ref: "#/components/schemas/Money"
           description: "The award that is paid: `award_calculated`, or the amount of `award_edit`."
@@ -59682,10 +59682,11 @@ components:
             to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
             used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
             amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
-            BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more; not in `net_amount`, it stops nothing; not in
-            the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips while an approved trip of his is
-            not paid, by nobody yet or by a run that is not locked: see that he is not paid twice; it stops nothing; not in the list),
-            FLIGHT_TICKETS_UNPAID (`unpaid_tickets`) and FLIGHT_TICKET_BY_HAND: the same two for approved flight tickets,
+            BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more, and more than the additions with that item; it
+            stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips while a run
+            that is not locked, or was locked after it was added, carries a trip of his: see that he is not paid twice; an open run that was
+            never locked lets it go at its next calculation; it stops nothing; not in the list),
+            FLIGHT_TICKETS_UNPAID (`unpaid_tickets`) and FLIGHT_TICKET_BY_HAND: the same two for approved flight tickets and their item,
             CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
             ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they
             are not in `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
@@ -59822,10 +59823,10 @@ components:
           type: string
           description: "The `facts_key` of the line. The day is another one by now: 409 `facts_key` DAY_CHANGED."
       additionalProperties: false
-    SettlementUnpaidRequests:
+    SettlementUnpaidTrips:
       type: object
-      description: Approved business trips, or approved ticket requests, that no payroll run pays any more.
-      required: [ count, amount ]
+      description: Approved business trips that no payroll run pays any more.
+      required: [ count, amount, by_hand, trips ]
       properties:
         count:
           type: integer
@@ -59834,6 +59835,62 @@ components:
         amount:
           $ref: "#/components/schemas/Money"
           description: Their sum.
+        by_hand:
+          $ref: "#/components/schemas/Money"
+          description: "Sum of the additions of this settlement that are the item of business trips. Less than `amount`: BUSINESS_TRIPS_UNPAID. 0 = none."
+        trips:
+          type: array
+          description: "Each of them, by its first day. Nothing says which ones `by_hand` is for."
+          items:
+            $ref: "#/components/schemas/SettlementUnpaidTrip"
+    SettlementUnpaidTrip:
+      type: object
+      description: One approved business trip that no payroll run pays any more.
+      required: [ trip_id, first_day, last_day, amount ]
+      properties:
+        trip_id:
+          type: string
+          format: uuid
+        first_day:
+          $ref: "#/components/schemas/CivilDate"
+        last_day:
+          $ref: "#/components/schemas/CivilDate"
+        amount:
+          $ref: "#/components/schemas/Money"
+    SettlementUnpaidTickets:
+      type: object
+      description: Approved ticket requests that no payroll run pays any more.
+      required: [ count, amount, by_hand, tickets ]
+      properties:
+        count:
+          type: integer
+          format: int64
+          description: 1 or more.
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Their sum.
+        by_hand:
+          $ref: "#/components/schemas/Money"
+          description: "Sum of the additions of this settlement that are the item of flight tickets. Less than `amount`: FLIGHT_TICKETS_UNPAID. 0 = none."
+        tickets:
+          type: array
+          description: "Each of them, by its year. Nothing says which ones `by_hand` is for."
+          items:
+            $ref: "#/components/schemas/SettlementUnpaidTicket"
+    SettlementUnpaidTicket:
+      type: object
+      description: One approved ticket request that no payroll run pays any more.
+      required: [ ticket_request_id, year, amount ]
+      properties:
+        ticket_request_id:
+          type: string
+          format: uuid
+        year:
+          type: integer
+          format: int32
+          description: The year the tickets are for.
+        amount:
+          $ref: "#/components/schemas/Money"
     UnconfirmedSheet:
       type: object
       description: A monthly sheet that is not confirmed, of days a sent run paid without it.

@@ -105,10 +105,12 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   PAID_WITHOUT_SHEET with `unconfirmed_sheets`, without an amount, for nobody knows yet what it says. Changed days that neither
   a run nor the settlement has: ATTENDANCE_DIFFERENCES_OPEN with what they are worth and the overtime that waits (`attendance_differences`).
 
-- Business trips (q1128-3): approved ones that no run has or will have are BUSINESS_TRIPS_UNPAID with `unpaid_trips` (count, sum), in no amount. An
-  addition with the trip item while an approved trip of his is not paid: BUSINESS_TRIP_BY_HAND. Nothing links such an addition to a trip, so
-  the first warning stays after it. A line of its own waits for the rule of the amount (T-0270, step 2).
-- Flight tickets (q1151-3) the same way: FLIGHT_TICKETS_UNPAID with `unpaid_tickets`, FLIGHT_TICKET_BY_HAND.
+- Business trips (q1128-3): `unpaid_trips` names the approved ones that no run has or will have, with their days. Somebody adds the trip item to
+  the settlement; from then on no run takes a trip that began up to the last working day, also not one that is returned or reopened
+  (`leavers::settled_by_hand`, q1150-1), until the item is deleted or the settlement cancelled. Nothing links the item to a trip:
+  BUSINESS_TRIPS_UNPAID stays while it is less than the trips. A run that carries a trip beside the item: BUSINESS_TRIP_BY_HAND. A line of its own waits for the rule of the amount (T-0270, step 2).
+- Flight tickets (q1151-3) the same way: `unpaid_tickets` with their year, FLIGHT_TICKETS_UNPAID, FLIGHT_TICKET_BY_HAND. They count from 1 January of
+  their year, or from the day he asked when that is later: a settlement he had before he came back does not pay what he asked for since.
 
 ## The settlement takes the attendance differences (T-0290, `settlement_differences`; payroll's migration 0174)
 

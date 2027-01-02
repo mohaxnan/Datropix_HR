@@ -6,12 +6,15 @@
 
 mod group_world;
 
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use access::testing::{member_with_role, tenant_with_roles};
 use access::{DefaultRole, Principal};
 use approvals::chain::{OnTimeout, StepActor, StepSpec};
 use approvals::requests::{CancelInput, Decision, DecisionInput};
+use chrono::NaiveDate;
+use db::TenantTx;
 use group_world::{
     REGISTRY, World, caller, drain, forbidden, locked, member, meta, refused, world,
 };
@@ -655,6 +658,93 @@ async fn a_closed_month_leaves_the_trip_to_the_next_open_run_and_a_run_that_goes
     assert_eq!(both, [5_000, 30_000]);
     assert_eq!(carrier(&w, trip).await, Some(last));
     assert_eq!(carrier(&w, march).await, Some(last));
+    w.db.drop_database().await;
+}
+
+/// The settlements with the trip item, as eos would tell them: whose, and up to which last working day.
+#[derive(Default)]
+struct Settlements(Mutex<HashMap<Uuid, NaiveDate>>);
+
+impl payroll::Leavers for Settlements {
+    fn among<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: &'a [Uuid],
+    ) -> loans::MonthsFuture<'a, HashSet<Uuid>> {
+        Box::pin(async { Ok(HashSet::new()) })
+    }
+
+    fn settled_to<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: &'a [Uuid],
+    ) -> loans::MonthsFuture<'a, HashMap<Uuid, NaiveDate>> {
+        Box::pin(async { Ok(HashMap::new()) })
+    }
+
+    fn settled_by_hand<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: &'a [Uuid],
+        code: &'a str,
+    ) -> loans::MonthsFuture<'a, HashMap<Uuid, NaiveDate>> {
+        Box::pin(async move {
+            assert_eq!(code, TRIP);
+            Ok(self.0.lock().unwrap().clone())
+        })
+    }
+}
+
+/// q1150-1: a trip that a settlement pays by hand is in no run, also not in one that is reopened afterwards. One that began after the last
+/// working day is, and so is each of them once the settlement no longer has the item.
+#[tokio::test]
+async fn a_trip_settled_by_hand_is_in_no_run() {
+    let mut w = world().await;
+    let settlements = Arc::new(Settlements::default());
+    w.module = w.module.clone().with_leavers(settlements.clone());
+    let says = |settled: &[(Uuid, CivilDate)]| {
+        *settlements.0.lock().unwrap() = settled
+            .iter()
+            .map(|(who, to)| (*who, to.as_naive()))
+            .collect();
+    };
+    let (_, city) = policy(&w, &w.people, [50_000, 20_000, 10_000]).await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    let both = [(w.people[0], day(1, 15)), (w.people[1], day(1, 31))];
+
+    // A run that was never locked lets it go, and takes it back.
+    let open = approved(&w, 1, city, (day(1, 5), day(1, 6)), 9_000).await;
+    for (settled, carried) in [(&both[..0], Some(run)), (&both, None), (&[], Some(run))] {
+        says(settled);
+        w.calculate(run).await;
+        assert_eq!(carrier(&w, open).await, carried);
+    }
+    says(&both);
+    w.calculate(run).await;
+    locked(&w, run).await;
+
+    let first = approved(&w, 0, city, (day(1, 10), day(1, 12)), 30_000).await;
+    let later = approved(&w, 0, city, (day(1, 20), day(1, 21)), 5_000).await;
+    let input = payroll::reopen::PayrollRunReopenInput {
+        reason: "Synthetic reason".into(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: false,
+    };
+    payroll::reopen::reopen(&w.module, &caller(&w.owner), &meta(), run, &input)
+        .await
+        .unwrap();
+    w.calculate(run).await;
+    for (trip, carried) in [(open, None), (first, None), (later, Some(run))] {
+        assert_eq!(carrier(&w, trip).await, carried);
+    }
+    // What a run that was locked before carries stays on it: it may have been paid.
+    for settled in [&both[..0], &both] {
+        says(settled);
+        w.calculate(run).await;
+        for trip in [open, first, later] {
+            assert_eq!(carrier(&w, trip).await, Some(run));
+        }
+    }
     w.db.drop_database().await;
 }
 

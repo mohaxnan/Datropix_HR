@@ -4,12 +4,15 @@
 
 mod group_world;
 
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use access::testing::{member_with_role, tenant_with_roles};
 use access::{DefaultRole, Principal};
 use approvals::chain::{OnTimeout, StepActor, StepSpec};
 use approvals::requests::{CancelInput, Decision, DecisionInput};
+use chrono::NaiveDate;
+use db::TenantTx;
 use group_world::{
     REGISTRY, World, caller, drain, forbidden, locked, member, meta, refused, world,
 };
@@ -576,6 +579,75 @@ async fn a_ticket_of_last_year_paid_this_year_is_not_this_years() {
     .unwrap();
     let facts = serde_json::to_value(&request.request.facts).unwrap();
     assert_eq!(facts["ticket_paid_this_year"], serde_json::json!(false));
+    w.db.drop_database().await;
+}
+
+/// The settlements with the ticket item, as eos would tell them: whose, and up to which last working day.
+#[derive(Default)]
+struct Settlements(Mutex<HashMap<Uuid, NaiveDate>>);
+
+impl payroll::Leavers for Settlements {
+    fn among<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: &'a [Uuid],
+    ) -> loans::MonthsFuture<'a, HashSet<Uuid>> {
+        Box::pin(async { Ok(HashSet::new()) })
+    }
+
+    fn settled_to<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: &'a [Uuid],
+    ) -> loans::MonthsFuture<'a, HashMap<Uuid, NaiveDate>> {
+        Box::pin(async { Ok(HashMap::new()) })
+    }
+
+    fn settled_by_hand<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: &'a [Uuid],
+        code: &'a str,
+    ) -> loans::MonthsFuture<'a, HashMap<Uuid, NaiveDate>> {
+        Box::pin(async move {
+            assert_eq!(code, TICKET);
+            Ok(self.0.lock().unwrap().clone())
+        })
+    }
+}
+
+/// q1150-1 for tickets: what a settlement pays by hand is in no run. One he asked for after the last working day of that settlement is, also
+/// when it is of the same year.
+#[tokio::test]
+async fn a_ticket_settled_by_hand_is_in_no_run() {
+    let mut w = world().await;
+    let settlements = Arc::new(Settlements::default());
+    w.module = w.module.clone().with_leavers(settlements.clone());
+    let other = member(&w, DefaultRole::HrAdmin).await;
+    policy(&w, TicketPayment::Yearly, None).await;
+    cost(&w, 90_000).await;
+    let ticket = approved(&w, &other, 0).await;
+    let asked_on: NaiveDate = {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        sqlx::query_scalar(
+            "SELECT GREATEST(DATE '2027-01-01', (created_at AT TIME ZONE 'Asia/Riyadh')::date) \
+             FROM payroll_ticket_requests WHERE id = $1",
+        )
+        .bind(ticket)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+    };
+    let run = w.open(w.default_group().await, "2027-01").await;
+    for (settled, carried) in [
+        (None, Some(run)),
+        (Some(asked_on), None),
+        (asked_on.pred_opt(), Some(run)),
+    ] {
+        *settlements.0.lock().unwrap() = settled.map(|to| (w.people[0], to)).into_iter().collect();
+        w.calculate(run).await;
+        assert_eq!(carrier(&w, ticket).await, carried, "{settled:?}");
+    }
     w.db.drop_database().await;
 }
 
