@@ -133,7 +133,10 @@ export const inputOf = (draft: TaskDraft, task: CompanyTask | null): CompanyTask
 /** The task as it is, done by somebody else. */
 export const withDoer = (task: CompanyTask, doer: DoerDraft): CompanyTaskInput => inputOf({ ...draftOf(task, task.module), doer }, task);
 
-export const isInUse = (failure: ApiFailure): boolean => failure.details.some(({ field, code }) => field === 'task' && code === 'IN_USE');
+const refusedFor = (reason: string) => (failure: ApiFailure): boolean => failure.details.some(({ field, code }) => field === 'task' && code === reason);
+export const isInUse = refusedFor('IN_USE');
+/** Requests still wait on a removed path that opens the task: no path names it any more, but it cannot be deleted yet. */
+export const isAwaited = refusedFor('WAITING_REQUESTS');
 
 /** A task that was picked is not on the company's list any more. */
 export const isGone = (failure: ApiFailure): boolean => failure.details.some(({ field, code }) => field.startsWith('task_ids[') && code === 'NOT_FOUND');

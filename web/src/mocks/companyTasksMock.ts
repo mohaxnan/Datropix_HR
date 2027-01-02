@@ -28,6 +28,8 @@ export interface CompanyTasksDb {
   manages: boolean;
   /** Requests whose list is not whole for the reader, with the company tasks left out. */
   withheld: Map<string, readonly string[]>;
+  /** Tasks of a removed path that requests still wait on. */
+  awaited: Set<string>;
 }
 
 const HR_ADMIN: Role = { id: '6a000000-0000-4000-8000-000000000009', code: 'hr_admin', name_ar: 'مدير الموارد البشرية', name_en: 'HR administrator' };
@@ -80,6 +82,7 @@ export function createCompanyTasksDb(approvals: ApprovalsDb, tasks?: StoredCompa
     gone: new Set(tasks ? [] : [MOCK_MANAGER]),
     manages: true,
     withheld: new Map(),
+    awaited: new Set(),
   };
 }
 
@@ -214,6 +217,7 @@ export function createCompanyTasksHandlers(db: CompanyTasksDb): RequestHandler[]
         const task = find(params.id);
         if (!task) return problem(404, 'NOT_FOUND');
         if (usesOf(db, task.id).length > 0) return problem(409, 'CONFLICT', [{ field: 'task', code: 'IN_USE' }]);
+        if (db.awaited.has(task.id)) return problem(409, 'CONFLICT', [{ field: 'task', code: 'WAITING_REQUESTS' }]);
         if (Number(new URL(request.url).searchParams.get('version')) !== task.version) return stale();
         db.tasks = db.tasks.filter((one) => one !== task);
         return new HttpResponse(null, { status: 204 });

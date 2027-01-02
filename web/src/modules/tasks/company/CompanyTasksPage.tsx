@@ -97,6 +97,9 @@ function Tasks() {
     await changed(t(outcome.data.active ? 'turned_on' : 'turned_off', { name: words.name(task) }), outcome.data);
   }
 
+  /** As the list has it now: a refused delete reads the list again. */
+  const latest = (task: CompanyTask) => tasks.find((one) => one.id === task.id) ?? task;
+
   const actions: Actions = {
     busy,
     onEdit: (task) => {
@@ -197,10 +200,10 @@ function Tasks() {
       ) : null}
       {deleting ? (
         <DeleteTask
-          task={tasks.find((task) => task.id === deleting.id) ?? deleting}
+          task={latest(deleting)}
           busy={busy === deleting.id}
           onClose={() => setDeleting(null)}
-          onTurnOff={() => void toggle(deleting)}
+          onTurnOff={() => void toggle(latest(deleting))}
           onDeleted={() => void changed(t('deleted', { name: words.name(deleting) }))}
           onRefused={async (refusal) => {
             if (isStale(refusal)) {

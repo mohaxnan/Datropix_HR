@@ -91,6 +91,8 @@
     "used_title": "\"{{name}}\" cannot be deleted now",
     "used_text": "These approval paths open it. Take it off them first, or turn the task off.",
     "in_use": "This task is now used in an approval path. The list was updated.",
+    "waiting_text": "Requests still waiting for approval are on a deleted path that opens this task. Delete it after they are decided, or turn it off now and it won't open when they are approved.",
+    "waiting_off_text": "Requests still waiting for approval are on a deleted path that has this task. It is off, so it won't open when they are approved, and you can delete it after they are decided.",
     "turn_off": "Turn the task off"
   },
   "form": {

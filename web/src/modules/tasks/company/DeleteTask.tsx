@@ -4,10 +4,13 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { UsedIn } from './UsedIn';
-import { type CompanyTask, companyTasksApi, isInUse } from './companyTasks';
+import { type CompanyTask, companyTasksApi, isAwaited, isInUse } from './companyTasks';
 import { useCompanyTasksWords } from './useCompanyTasksWords';
 
-/** Asks before a task is deleted. One that an approval path opens cannot be: its paths are named, and turning it off is offered. */
+/**
+ * Asks before a task is deleted. One that an approval path opens cannot be, nor one that waiting requests still need: the reason is
+ * said, and turning it off is offered.
+ */
 export function DeleteTask({
   task,
   busy,
@@ -32,6 +35,7 @@ export function DeleteTask({
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const name = words.name(task);
   const used = task.used_by.length > 0;
+  const awaited = failure !== null && isAwaited(failure);
   const taken = failure !== null && isInUse(failure);
 
   async function remove(): Promise<boolean> {
@@ -48,11 +52,11 @@ export function DeleteTask({
     return false;
   }
 
-  if (used) {
+  if (used || awaited) {
     return (
       <FormDialog
         title={t('del.used_title', { name })}
-        description={t('del.used_text')}
+        description={t(used ? 'del.used_text' : task.active ? 'del.waiting_text' : 'del.waiting_off_text')}
         saving={busy}
         failure={null}
         hasErrors={false}
@@ -66,9 +70,11 @@ export function DeleteTask({
         }}
       >
         {taken ? <InlineMessage tone="warning">{t('del.in_use')}</InlineMessage> : null}
-        <div className="text-sm">
-          <UsedIn uses={task.used_by} all />
-        </div>
+        {used ? (
+          <div className="text-sm">
+            <UsedIn uses={task.used_by} all />
+          </div>
+        ) : null}
       </FormDialog>
     );
   }
