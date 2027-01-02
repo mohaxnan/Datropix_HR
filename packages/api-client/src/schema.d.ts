@@ -22950,6 +22950,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             last_day: components["schemas"]["CivilDate"];
+            /** @description With `problem` TRIP_AMOUNT_RULE_OPEN the allowances that stop the approval; otherwise empty. */
+            open_allowances: components["schemas"]["PayrollTripAllowance"][];
             /** @description Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first month or a later one. */
             payment: components["schemas"]["PayrollTripPayment"] | null;
             /** @description PENDING only: why it cannot be approved now. Null: nothing stops it. */
@@ -22963,6 +22965,11 @@ export interface components {
             /** @description WITHDRAWN only. */
             withdrawal: components["schemas"]["PayrollTripWithdrawal"] | null;
         };
+        /**
+         * @description One allowance of a trip policy.
+         * @enum {string}
+         */
+        PayrollTripAllowance: "ACCOMMODATION" | "TRANSPORT" | "FOOD";
         /** @description Which allowances of the policy the trip has. */
         PayrollTripAllowances: {
             accommodation: boolean;
@@ -22977,11 +22984,11 @@ export interface components {
         };
         /** @description What a new trip of one employee can be. */
         PayrollTripForm: {
-            /** @description true: a trip with an allowance can be asked for but not approved yet (TRIP_AMOUNT_RULE_OPEN). */
-            amount_rule_open: boolean;
             /** @description The cities of his policy, in the order of the policy. */
             destinations: components["schemas"]["PayrollTripChoice"][];
             employee: components["schemas"]["EmployeeRef"];
+            /** @description The allowances whose amount for several days is not settled yet: a trip that has one of them, where the policy pays more than 0 for it, can be asked for but not approved (TRIP_AMOUNT_RULE_OPEN). */
+            open_allowances: components["schemas"]["PayrollTripAllowance"][];
             /** @description Null: no trip policy has him, so no trip can be asked for (409 NO_TRIP_POLICY). */
             policy: components["schemas"]["TripPolicyRef"] | null;
             /** @description Of the policy. */
@@ -23027,8 +23034,8 @@ export interface components {
         /**
          * @description Why the last approval of a waiting trip is refused now (409 on the decision, field `trip`, with this code).
          *     NO_TRIP_POLICY: no trip policy has him any more. CITY_NOT_IN_POLICY: his policy no longer has the city.
-         *     TRIP_AMOUNT_RULE_OPEN: an allowance is chosen, and how its amount follows from the days of the trip is not settled yet, so
-         *     nobody is paid a guessed amount. Without an allowance the amount is 0 and the trip can be approved.
+         *     TRIP_AMOUNT_RULE_OPEN: how the amount of a chosen allowance follows from the days of the trip is not settled yet
+         *     (`open_allowances` says of which), so nobody is paid a guessed amount. An allowance for which the policy pays 0 stops nothing.
          * @enum {string}
          */
         PayrollTripProblem: "NO_TRIP_POLICY" | "CITY_NOT_IN_POLICY" | "TRIP_AMOUNT_RULE_OPEN";
