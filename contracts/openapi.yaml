@@ -12132,7 +12132,8 @@ paths:
       tags: [time]
       operationId: createEmployeeRule
       description: Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance
-        sheet of a changed day is confirmed (T-0149). Audited.
+        sheet of a changed day is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the
+        account owner may; T-0284). Audited.
       requestBody:
         content:
           application/json:
@@ -12210,7 +12211,8 @@ paths:
       tags: [time]
       operationId: updateEmployeeRule
       description: Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance
-        sheet of a changed day is confirmed (T-0149). Audited.
+        sheet of a changed day is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the
+        account owner may; T-0284). Audited.
       parameters:
         - name: rule_id
           in: path
@@ -12241,7 +12243,8 @@ paths:
       tags: [time]
       operationId: deleteEmployeeRule
       description: Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance
-        sheet of a changed day is confirmed (T-0149). Audited.
+        sheet of a changed day is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the
+        account owner may; T-0284). Audited.
       parameters:
         - name: rule_id
           in: path
@@ -39943,7 +39946,6 @@ components:
           type: boolean
         deduction_exempt:
           type: boolean
-          default: false
           description: >-
             T-0284: his days are judged and his overtime counts, and nothing is deducted for them. 400 EXEMPTION_TWICE together with `punch_exempt`, also when another rule
             of his has that on one of these days.
@@ -39969,11 +39971,10 @@ components:
         punch_exempt:
           type: boolean
         deduction_exempt:
-          type: boolean
-          default: false
+          type: [boolean, "null"]
           description: >-
             T-0284: his days are judged and his overtime counts, and nothing is deducted for them. 400 EXEMPTION_TWICE together with `punch_exempt`, also when another rule
-            of his has that on one of these days.
+            of his has that on one of these days. Left out: a stored rule keeps what it has, a new one has it not.
         ramadan_reduced:
           type: boolean
         effective_from:
@@ -40036,13 +40037,14 @@ components:
     EmployeeRuleRefusalCode:
       type: string
       description: |-
-        NOT_FOUND: no such employee or rule. OUT_OF_REACH: outside what you may manage, or unknown to you. DUPLICATE: twice in one
+        NOT_FOUND: no such employee or rule. OUT_OF_REACH: outside what you may manage, or unknown to you. OWN_RECORD: nobody
+        exempts himself or changes his exemption; the account owner may. DUPLICATE: twice in one
         call. PAST_NOT_ALLOWED: a day before today changes and you lack `time.roster.change_past` for him. PAYROLL_LOCKED: a changed
         day is in a locked payroll month. PAYROLL_BUSY: a pay run of his is being calculated right now; try again.
         SHEET_CONFIRMED: the attendance sheet of a changed day is confirmed. EXEMPTION_TWICE: another rule of his has the other
         exemption on one of these days. ENDS_BEFORE_IT_BEGINS: the rule begins after the day asked for. ALREADY_ENDED: it
         ends earlier, or on that day.
-      enum: [NOT_FOUND, OUT_OF_REACH, DUPLICATE, PAST_NOT_ALLOWED, PAYROLL_LOCKED, PAYROLL_BUSY, SHEET_CONFIRMED, EXEMPTION_TWICE, ENDS_BEFORE_IT_BEGINS,
+      enum: [NOT_FOUND, OUT_OF_REACH, OWN_RECORD, DUPLICATE, PAST_NOT_ALLOWED, PAYROLL_LOCKED, PAYROLL_BUSY, SHEET_CONFIRMED, EXEMPTION_TWICE, ENDS_BEFORE_IT_BEGINS,
         ALREADY_ENDED]
     EmployeeRuleBatchRow:
       type: object

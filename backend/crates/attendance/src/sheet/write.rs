@@ -88,7 +88,7 @@ async fn person_of(
     Ok(person)
 }
 
-pub(super) fn own_record(field: &str) -> AppError {
+pub(crate) fn own_record(field: &str) -> AppError {
     refusal(
         ErrorCode::Forbidden,
         field,

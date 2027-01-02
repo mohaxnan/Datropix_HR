@@ -99,6 +99,7 @@ pub use switches::{SheetSwitches, SwitchesOf};
 pub use waiting::{
     SheetForPay, SheetReminder, SheetsWaitFor, for_pay, may_confirm, remind, waits_for,
 };
+pub(crate) use write::own_record;
 pub use write::{decide, exclude, include, opinion, team_review, undo};
 
 use crate::report::parse_month;
@@ -958,7 +959,7 @@ async fn names_of(
 }
 
 /// The account owner may decide his own record (spec ux/15 §2).
-async fn is_owner(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<bool, AppError> {
+pub(crate) async fn is_owner(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<bool, AppError> {
     let Some(owner) = access::roles::find_role(tx, DefaultRole::Owner.code()).await? else {
         return Ok(false);
     };

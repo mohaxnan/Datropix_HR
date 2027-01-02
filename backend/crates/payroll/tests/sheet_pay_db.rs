@@ -16,7 +16,10 @@ use attendance::Attendance;
 use attendance::compute::{OpenMode, OvertimeMode, PatternKind, PunchDirection, local_instant};
 use attendance::patterns::WorkPatternInput;
 use attendance::punches::PunchInput;
-use attendance::rules::{EmployeeRule, EmployeeRuleDetails, EmployeeRuleInput, RuleReason};
+use attendance::rules::{
+    EmployeeRule, EmployeeRuleBatchInput, EmployeeRuleDetails, EmployeeRuleInput, RuleFilter,
+    RuleReason, RuleRefusalCode,
+};
 use attendance::sheet::{
     self, DifferenceFilter, FactDays, ItemFilter, SheetConfirmInput, SheetDecisionCode,
     SheetDecisionInput, SheetDecisionsInput, SheetDifference, SheetDifferenceAction,
@@ -762,14 +765,8 @@ async fn minutes_his_group_does_not_take_open_no_difference() {
 
 /// The upgrade: a month confirmed before 0140 does not know the group. A calculated run and a locked one keep their pay, minutes
 /// the group switches on are not taken, and those it switches off are not taken, as before.
-#[tokio::test]
-async fn a_month_confirmed_before_the_sheet_knew_groups_is_paid_as_before() {
-    let w = world().await;
-    company_takes_early_leave(&w, "NONE").await;
-    let run = run_of(&w, MONTH).await;
-    confirm(&w).await;
-    calculate(&w, run).await;
-    let before = payslip(&w, run, w.late).await;
+/// The one confirmed sheet as the release before 0140 left it: it does not say what the pay groups stated.
+async fn forget_switches(w: &World) {
     let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
         .await
         .unwrap();
@@ -788,6 +785,17 @@ async fn a_month_confirmed_before_the_sheet_knew_groups_is_paid_as_before() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_month_confirmed_before_the_sheet_knew_groups_is_paid_as_before() {
+    let w = world().await;
+    company_takes_early_leave(&w, "NONE").await;
+    let run = run_of(&w, MONTH).await;
+    confirm(&w).await;
+    calculate(&w, run).await;
+    let before = payslip(&w, run, w.late).await;
+    forget_switches(&w).await;
 
     calculate(&w, run).await;
     let now = payslip(&w, run, w.late).await;
@@ -806,6 +814,31 @@ async fn a_month_confirmed_before_the_sheet_knew_groups_is_paid_as_before() {
     group_states(&w, run, "LATE", Some(true)).await;
     assert_eq!(payslip(&w, run, w.late).await, locked);
     assert_eq!(he_left_at_five(&w).await, 0, "nobody took the hour");
+    w.db.drop_database().await;
+}
+
+/// The release before 0140 sent a run that took a missing punch because the pay group states so; its sheet does not say it. Nobody
+/// is paid another number than was approved: the lock refuses the run and it is calculated again (#1021).
+#[tokio::test]
+async fn a_sent_run_of_a_sheet_without_groups_is_refused_at_the_lock_when_its_pay_moved() {
+    let w = world().await;
+    let run = run_of(&w, MONTH).await;
+    group_states(&w, run, "MISSING_PUNCH", Some(true)).await;
+    not_worked(&w, w.absent).await;
+    confirm(&w).await;
+    calculate(&w, run).await;
+    let sent = payslip(&w, run, w.absent).await;
+    assert_eq!(line(&sent, "MISSING_PUNCH"), Some((Some(1), 20_000)));
+    send(&w, run).await.unwrap();
+    forget_switches(&w).await;
+    let error = approve_and_lock(&w, run).await.unwrap_err();
+    assert_eq!(refusal(&error)[0], ("run", "INPUTS_CHANGED"));
+    assert_eq!(refusal(&error)[1].0, "employee:E1");
+    let back = payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap();
+    assert_eq!(back.status, RunStatus::Calculated);
+    assert!(back.needs_recalculation);
     w.db.drop_database().await;
 }
 
@@ -1518,12 +1551,9 @@ async fn who_moved_in_the_month_is_paid_from_both_sheets() {
     w.db.drop_database().await;
 }
 
-/// Short hours of an hours-per-week pattern cost money only in a week that was his to work in full: not with a
-/// leave in it, and not in the week he joined.
-#[tokio::test]
-async fn a_week_with_leave_or_before_he_joined_is_never_short() {
-    let w = world().await;
-    let weekly = attendance::patterns::create(
+/// An hours-per-week pattern of 40 hours, Sunday to Thursday.
+async fn weekly_hours(w: &World) -> Uuid {
+    attendance::patterns::create(
         &w.time,
         &caller(&w.owner),
         &meta(),
@@ -1559,7 +1589,28 @@ async fn a_week_with_leave_or_before_he_joined_is_never_short() {
     )
     .await
     .unwrap()
-    .id;
+    .id
+}
+
+async fn works_by(tx: &mut db::TenantTx, employee: Uuid, pattern: Uuid) {
+    sqlx::query(
+        "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
+         VALUES ($1, $2, $3, DATE '2026-01-01')",
+    )
+    .bind(*tx.tenant().tenant_id.as_uuid())
+    .bind(pattern)
+    .bind(employee)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+}
+
+/// Short hours of an hours-per-week pattern cost money only in a week that was his to work in full: not with a
+/// leave in it, and not in the week he joined.
+#[tokio::test]
+async fn a_week_with_leave_or_before_he_joined_is_never_short() {
+    let w = world().await;
+    let weekly = weekly_hours(&w).await;
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     set(&mut tx, "payroll.short_hours_deduction", "MINUTE_RATE").await;
     // 9 hours a day: without one day a week has 36 of its 40 hours.
@@ -1568,16 +1619,7 @@ async fn a_week_with_leave_or_before_he_joined_is_never_short() {
     let joined = employee(&mut tx, w.entity, "E7", &[]).await;
     let exempt_in_part = employee(&mut tx, w.entity, "E8", &odd).await;
     for id in [on_leave, joined, exempt_in_part] {
-        sqlx::query(
-            "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
-             VALUES ($1, $2, $3, DATE '2026-01-01')",
-        )
-        .bind(w.tenant.tenant_id.as_uuid())
-        .bind(weekly)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        works_by(&mut tx, id, weekly).await;
     }
     // A Wednesday: two days of that week were his.
     sqlx::query("UPDATE employees SET hire_date = DATE '2026-11-18' WHERE id = $1")
@@ -1651,16 +1693,11 @@ fn moved(slip: &Payslip) -> Vec<(&str, i64)> {
     lines
 }
 
-#[tokio::test]
-async fn an_exempt_day_keeps_its_result_and_costs_nothing() {
-    let w = world().await;
+/// The one missing punch of `employee` is settled: he did not work that day.
+async fn not_worked(w: &World, employee: Uuid) {
     let owner = caller(&w.owner);
-    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    set(&mut tx, "payroll.missing_punch_deduction", "DAY_RATE").await;
-    let he = employee(&mut tx, w.entity, "E6", &EVERYTHING).await;
-    tx.commit().await.unwrap();
     let filter = ItemFilter {
-        employee_id: Some(he),
+        employee_id: Some(employee),
         item_type: Some(SheetItemType::MissingPunch),
         ..ItemFilter::default()
     };
@@ -1669,9 +1706,10 @@ async fn an_exempt_day_keeps_its_result_and_costs_nothing() {
         .await
         .unwrap()
         .items;
+    assert_eq!(items.len(), 1);
     let input = SheetDecisionsInput {
         decisions: vec![SheetDecisionInput {
-            employee_id: he,
+            employee_id: employee,
             work_date: items[0].work_date,
             decision: SheetDecisionCode::NotWorked,
             accepted_minutes: None,
@@ -1682,6 +1720,17 @@ async fn an_exempt_day_keeps_its_result_and_costs_nothing() {
     sheet::decide(&w.time, &owner, &meta(), w.entity, MONTH, &input)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn an_exempt_day_keeps_its_result_and_costs_nothing() {
+    let w = world().await;
+    let owner = caller(&w.owner);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    set(&mut tx, "payroll.missing_punch_deduction", "DAY_RATE").await;
+    let he = employee(&mut tx, w.entity, "E6", &EVERYTHING).await;
+    tx.commit().await.unwrap();
+    not_worked(&w, he).await;
     confirm(&w).await;
     let run = run_of(&w, MONTH).await;
     let read = async || payroll::runs::get(&w.module, &owner, run).await.unwrap();
@@ -1726,6 +1775,7 @@ async fn an_exempt_day_keeps_its_result_and_costs_nothing() {
     assert!(read().await.needs_recalculation, "it was calculated before");
 
     // The sheet asks nobody about the absence and says why.
+    let page = PageRequest::new(None, None).unwrap();
     let absence = ItemFilter {
         employee_id: Some(he),
         item_type: Some(SheetItemType::Absence),
@@ -1810,7 +1860,7 @@ async fn live_attendance_of_an_exempt_employee_costs_nothing() {
     // Ending it marks the run again; the days before the end stay exempt.
     let until = EmployeeRuleDetails {
         punch_exempt: false,
-        deduction_exempt: true,
+        deduction_exempt: Some(true),
         ramadan_reduced: false,
         effective_from: rule.effective_from,
         effective_to: Some(CivilDate::from_naive(nov(5))),
@@ -1825,6 +1875,162 @@ async fn live_attendance_of_an_exempt_employee_costs_nothing() {
     let slip = payslip(&w, run, he).await;
     assert_eq!(moved(&slip), [("ABSENCE", 20_000)]);
     assert_eq!(line(&slip, "UNPAID_LEAVE"), Some((Some(1), 20_000)));
+    w.db.drop_database().await;
+}
+
+/// The pay group takes the minutes and the missing punch where the company does not: not from an exempt employee (q1032-5).
+#[tokio::test]
+async fn what_the_pay_group_takes_is_not_taken_from_an_exempt_employee() {
+    let w = world().await;
+    company_takes_early_leave(&w, "NONE").await;
+    let run = run_of(&w, MONTH).await;
+    group_states(&w, run, "EARLY_LEAVE", Some(true)).await;
+    group_states(&w, run, "MISSING_PUNCH", Some(true)).await;
+    not_worked(&w, w.absent).await;
+    calculate(&w, run).await;
+    let taken = [("ABSENCE", 20_000), ("MISSING_PUNCH", 20_000)];
+    assert_eq!(moved(&payslip(&w, run, w.absent).await), taken);
+    let late = payslip(&w, run, w.late).await;
+    assert_eq!(moved(&late), [("EARLY_LEAVE", 2_500), ("LATE", 1_667)]);
+    for employee in [w.absent, w.late] {
+        exempt(&w, employee, false, (1, 30)).await.unwrap();
+    }
+    // The open sheet, then the confirmed one.
+    for confirmed in [false, true] {
+        if confirmed {
+            confirm(&w).await;
+        }
+        calculate(&w, run).await;
+        for employee in [w.absent, w.late] {
+            assert_eq!(moved(&payslip(&w, run, employee).await), [], "{confirmed}");
+        }
+    }
+    w.db.drop_database().await;
+}
+
+/// A punch that arrives after the confirmation changes the day and not what it costs: nothing waits for HR (q1032-5).
+#[tokio::test]
+async fn a_late_punch_on_a_confirmed_exempt_day_is_no_difference() {
+    let w = world().await;
+    exempt(&w, w.late, false, (1, 30)).await.unwrap();
+    confirm(&w).await;
+    assert_eq!(he_left_at_five(&w).await, 0);
+    w.db.drop_database().await;
+}
+
+/// q1032-5: a refusal of one employee leaves the rules of the others, before and after him, in the same call.
+#[tokio::test]
+async fn a_batch_goes_on_behind_a_confirmed_sheet_and_a_busy_run() {
+    let w = world().await;
+    confirm(&w).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let mut people = Vec::new();
+    for code in ["B1", "B2", "B3"] {
+        let entity: Uuid = sqlx::query_scalar(
+            "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', $2) RETURNING id",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(code)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        people.push((entity, employee(&mut tx, entity, code, &[]).await));
+    }
+    tx.commit().await.unwrap();
+    let busy = run_for(&w, people[1].0, MONTH).await;
+    let marked = run_for(&w, people[2].0, MONTH).await;
+    let mut processing = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("SELECT id FROM payroll_runs WHERE id = $1 FOR UPDATE")
+        .bind(busy)
+        .execute(&mut *processing)
+        .await
+        .unwrap();
+    let employee_ids = vec![people[0].1, w.late, people[1].1, people[2].1];
+    let input = EmployeeRuleBatchInput {
+        employee_ids: employee_ids.clone(),
+        rule: EmployeeRuleDetails {
+            punch_exempt: false,
+            deduction_exempt: Some(true),
+            ramadan_reduced: false,
+            effective_from: CivilDate::from_naive(nov(1)),
+            effective_to: Some(CivilDate::from_naive(nov(28))),
+            reason_code: RuleReason::Field,
+            reason_text: None,
+        },
+    };
+    let owner = caller(&w.owner);
+    let answer = attendance::rules::create_many(&w.time, &owner, &meta(), &input)
+        .await
+        .unwrap();
+    processing.rollback().await.unwrap();
+    let codes: Vec<_> = answer.results.iter().map(|row| row.code).collect();
+    let (confirmed, in_work) = (
+        RuleRefusalCode::SheetConfirmed,
+        RuleRefusalCode::PayrollBusy,
+    );
+    assert_eq!(codes, [None, Some(confirmed), Some(in_work), None]);
+    let filter = RuleFilter::default();
+    let stored = attendance::rules::list(&w.time, &owner, &filter, None)
+        .await
+        .unwrap();
+    let mut of: Vec<Uuid> = stored.items.iter().map(|row| row.employee_id).collect();
+    let mut good = vec![employee_ids[0], employee_ids[3]];
+    of.sort();
+    good.sort();
+    assert_eq!(of, good);
+    for (run, old) in [(busy, false), (marked, true)] {
+        let run = payroll::runs::get(&w.module, &owner, run).await.unwrap();
+        assert_eq!(run.needs_recalculation, old);
+    }
+    w.db.drop_database().await;
+}
+
+/// A sent run that reads attendance live is not paid with another number than was approved: the lock refuses it (q1032-5).
+#[tokio::test]
+async fn an_exemption_behind_a_sent_live_run_stops_it_at_the_lock() {
+    let w = world().await;
+    source(&w, "LIVE").await;
+    let run = run_of(&w, MONTH).await;
+    send(&w, run).await.unwrap();
+    exempt(&w, w.late, false, (1, 30)).await.unwrap();
+    let sent = payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap();
+    assert_eq!(sent.status, RunStatus::Reviewed);
+    let error = approve_and_lock(&w, run).await.unwrap_err();
+    assert_eq!(
+        refusal(&error),
+        [
+            ("run", "INPUTS_CHANGED"),
+            ("employee:E5", "ATTENDANCE_CHANGED")
+        ]
+    );
+    let back = payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap();
+    assert_eq!(back.status, RunStatus::Calculated);
+    assert!(back.needs_recalculation);
+    w.db.drop_database().await;
+}
+
+/// q1032-3: the minutes of a week stand on its last day, so a rule that ends on Mon 30 November changes December too. With
+/// fixed hours it does not.
+#[tokio::test]
+async fn a_rule_over_hours_per_week_changes_the_whole_last_week() {
+    let w = world().await;
+    let weekly = weekly_hours(&w).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let by_week = employee(&mut tx, w.entity, "E6", &[]).await;
+    works_by(&mut tx, by_week, weekly).await;
+    tx.commit().await.unwrap();
+    let december = run_of(&w, "2026-12").await;
+    for (employee, changed) in [(w.late, false), (by_week, true)] {
+        exempt(&w, employee, false, (16, 30)).await.unwrap();
+        let run = payroll::runs::get(&w.module, &caller(&w.hr), december)
+            .await
+            .unwrap();
+        assert_eq!(run.needs_recalculation, changed);
+    }
     w.db.drop_database().await;
 }
 
