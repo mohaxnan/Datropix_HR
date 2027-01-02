@@ -393,6 +393,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::TimePunch => tenant.time_punch.to_string(),
         FkTarget::PunchLocationGroup => tenant.punch_location_group.to_string(),
         FkTarget::ExitCase => tenant.exit_case.to_string(),
+        FkTarget::EosRules => tenant.eos_rules.to_string(),
         FkTarget::EosSettlement => tenant.eos_settlement.to_string(),
         FkTarget::EosSettlementPayment => tenant.eos_settlement_payment.to_string(),
         FkTarget::EosSettlementPaymentReversal => {

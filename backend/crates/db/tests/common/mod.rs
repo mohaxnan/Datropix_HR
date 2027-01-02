@@ -904,6 +904,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         insert: "INSERT INTO eos_rules (tenant_id, effective_from, rules) \
                  VALUES ($1, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), '{}')",
     },
+    // T-0290 (0166): a correction of a version, its version in the same statement.
+    TenantTable {
+        name: "eos_rule_corrections",
+        insert: "WITH v AS (INSERT INTO eos_rules (tenant_id, effective_from, rules) \
+                 VALUES ($1, DATE '2040-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), '{}') \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO eos_rule_corrections (tenant_id, rules_id, seq, rules, reason, created_by_membership_id) \
+                 SELECT v.tenant_id, v.id, 1, '{}', 'Synthetic reason', m.id FROM v, user_memberships m LIMIT 1",
+    },
     TenantTable {
         name: "eos_settlements",
         insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
@@ -1838,6 +1847,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          corrected_by_membership_id) SELECT $1, id, 1, DATE '2026-03-14', 'CASH', 'Synthetic reason', $3 \
          FROM loans WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO eos_rules (tenant_id, effective_from, rules) VALUES ($1, DATE '2005-01-01', '{\"days_per_year\": 365}')",
+        // T-0290 (0166): a correction of that version.
+        "INSERT INTO eos_rule_corrections (tenant_id, rules_id, seq, rules, reason, created_by_membership_id) \
+         SELECT $1, id, 1, '{\"days_per_year\": 365}', 'Synthetic reason', $3 FROM eos_rules WHERE tenant_id = $1",
         "INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base, \
          award_amount, leave_encashment, loan_deduction, net_amount, calculation, created_by_membership_id) \
          SELECT $1, id, 'CONTRACT_END', DATE '2026-12-31', 365, 100000, 50000, 0, 0, 50000, '{}', $3 \

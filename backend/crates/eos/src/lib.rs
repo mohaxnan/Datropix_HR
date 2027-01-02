@@ -35,6 +35,7 @@ pub mod leavers;
 pub mod reporting;
 pub mod resignation_decision;
 pub mod resignations;
+pub mod rule_versions;
 pub mod rules;
 pub mod settlement_payments;
 pub mod settlements;

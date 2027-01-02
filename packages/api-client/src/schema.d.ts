@@ -2043,6 +2043,14 @@ export interface paths {
          *     part of the contract; on resignation nothing / 1/3 / 2/3 / all from 0 / 2 / over 5 / 10 years at least (Art. 85); no
          *     other reason is reduced, and only ART_80_DISMISSAL and PROBATION may have no award; the leave balance at the full wage,
          *     a day = a month / 30 at most (Art. 111).
+         *
+         *     One version starts on a day (409 `effective_from` DUPLICATE). With `replaces_id` and `correction_reason` a version is
+         *     corrected for its own day, whatever is wrong with it: send the whole rules and the same `effective_from`. The correction
+         *     is in force at once; what it replaces stays readable. A settlement that is a draft takes it at its next calculation;
+         *     one that waits for a decision, is confirmed or is paid keeps its version and its amounts (`used_by` counts them, to say
+         *     so before saving). 400 `correction_reason` REQUIRED / LENGTH / NOT_ALLOWED (without `replaces_id`), `replaces_id`
+         *     NOT_FOUND, `effective_from` DAY_MISMATCH; 409 `replaces_id` REPLACED: it was corrected already, read the rules again.
+         *     Needs `eos.rule.manage`. Audited, without the reason.
          */
         post: operations["createEosRulesVersion"];
         delete?: never;
@@ -14732,29 +14740,76 @@ export interface components {
              */
             wage_components: components["schemas"]["WageComponent"][];
         };
-        /** @description A new rules version. */
+        /** @description A new rules version, or with `replaces_id` a correction of one. */
         EosRulesInput: {
+            /** @description 10 to 500 characters; required with `replaces_id` and only then. */
+            correction_reason?: string | null;
+            /** @description For a correction the day of the version it corrects. */
             effective_from: components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description The version or correction this one replaces, the newest of its day.
+             */
+            replaces_id?: string | null;
+            /** @description The whole rules, for a correction too. */
             rules: components["schemas"]["EosRules"];
         };
         EosRulesList: {
-            /** @description Oldest first. */
+            /** @description By day, oldest first; corrections follow the version of their day in the order they were written. */
             items: components["schemas"]["EosRulesVersion"][];
         };
-        /** @description One rules version. */
+        /** @description The settlements calculated with one version, by what a correction does to them. Cancelled ones are not counted. */
+        EosRulesUse: {
+            /**
+             * Format: int64
+             * @description Confirmed and not paid: they keep their amounts.
+             */
+            confirmed: number;
+            /**
+             * Format: int64
+             * @description Take the newest correction at their next calculation, the one at the sending included.
+             */
+            drafts: number;
+            /**
+             * Format: int64
+             * @description Paid: they keep their amounts.
+             */
+            paid: number;
+            /**
+             * Format: int64
+             * @description Wait for a decision: they keep their amounts and say RULES_CORRECTED.
+             */
+            sent: number;
+        };
+        /** @description One rules version, or a correction of one. */
         EosRulesVersion: {
             /**
              * @description What in `rules` gives the employee less than the Labour Law; empty = nothing. Only a version saved before these
-             *     limits were checked has any: it stays as it was saved and in force, and a new version puts it right.
+             *     limits were checked has any: it stays as it was saved and in force until a correction or a later version.
              */
             below_law: components["schemas"]["EosRuleBelowLaw"][];
+            correction_reason?: string;
             created_at: components["schemas"]["Timestamp"];
+            /** @description Who wrote the correction. Not sent for a version, nor for a user without an employee record. */
+            created_by?: components["schemas"]["EmployeeRef"];
             effective_from: components["schemas"]["CivilDate"];
             /** Format: uuid */
             id: string;
             /** @description Seeded values: verify with counsel before production use. */
             needs_verification: boolean;
+            /**
+             * Format: uuid
+             * @description The correction that replaced this one. Not sent for what is in force from its day, and only that can be corrected.
+             */
+            replaced_by_id?: string;
+            /**
+             * Format: uuid
+             * @description A correction: what it replaced, a version or an earlier correction of the same day.
+             */
+            replaces_id?: string;
             rules: components["schemas"]["EosRules"];
+            /** @description The settlements calculated with it, to show before it is corrected. Always sent. */
+            used_by?: components["schemas"]["EosRulesUse"];
         };
         ErrorBody: {
             /** @description Stable machine code; the UI translates it (ADR-0005 rule 8). */
@@ -25786,6 +25841,12 @@ export interface components {
             rules_below_law?: components["schemas"]["EosRuleBelowLaw"][];
             /** @description The rules version used. */
             rules_effective_from: components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description That version in `GET /v1/eos/rules`, or the correction of it that was used. Not sent when it was calculated before versions
+             *     could be corrected: the version of that day was used.
+             */
+            rules_version_id?: string;
             service: components["schemas"]["ServicePeriod"];
             /**
              * Format: int32
@@ -25808,7 +25869,9 @@ export interface components {
             /**
              * @description LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
              *     NO_CONTRACT (blocks sending), RULES_BELOW_LAW (`rules_below_law`: blocks sending until a lawful rules version applies
-             *     to the last working day, then recalculate; none can when the one used starts on that very day), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+             *     to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
+             *     used was corrected after the calculation: a draft takes the correction at its next calculation, one already sent keeps its
+             *     amounts; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
              *     they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
