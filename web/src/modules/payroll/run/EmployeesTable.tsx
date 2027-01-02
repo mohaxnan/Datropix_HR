@@ -1,4 +1,4 @@
-import { ChevronDownIcon, DoorOpenIcon, PlusIcon, SearchIcon, UserXIcon, UsersIcon } from 'lucide-react';
+import { ChevronDownIcon, DoorOpenIcon, EyeIcon, PlusIcon, SearchIcon, UserPlusIcon, UserXIcon, UsersIcon } from 'lucide-react';
 import { Fragment, type ReactNode, Suspense, lazy, useId, useMemo, useState } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
@@ -83,10 +83,12 @@ import { PersonDrawer } from './PersonDrawer';
 import { ownWarnings, signWarnings } from './payNotes';
 import { type Person, PersonButton, PickAll, PickBar, PickOne, type Picking } from './picking';
 import { RowNote, RowNoteProvider, type RowNotes } from './RowNote';
+import { PayslipDrawer } from './PayslipDrawer';
 import type { RunData } from './runData';
 import { LineButton, RunLine } from './RunLine';
 import type { AddFor, RunMonth, ShowFor } from './runMonth';
 import { ALL_ROWS, WindowedRows } from './WindowedRows';
+import { onRowKeys } from './rowKeys';
 import { useTablePeople } from './tableAddress';
 import { DEFAULT_PAGE_SIZE, type PageSize, type PeopleTab, inTab, pageCount, pageOfRow, pageRows } from './runPageModel';
 import { useRunDirectory } from './runDirectory';
@@ -199,12 +201,13 @@ export function EmployeesTable({
   /** Whose payslip was open last: his page of the old view opens. */
   const [returnTo] = useState(() => leftRowOf(run.id));
   const searchId = useId();
+  const keysId = useId();
   /** The amount whose parts are open; `person` null = the total of those shown. */
   const [parts, setParts] = useState<{ person: Person | null; column: string; label: string } | null>(null);
   /** The item of one person whose drawer is open, over the table or over his own drawer. */
   const [amount, setAmount] = useState<{ id: string; item: string; label: string } | null>(null);
   /** What is open of one person that is no amount of an item: his payment, insurance, days or cost. */
-  const [subject, setSubject] = useState<{ id: string; kind: CellSubject } | null>(null);
+  const [subject, setSubject] = useState<{ id: string; kind: CellSubject | 'payslip' } | null>(null);
   /** Whose loans are open. */
   const [loans, setLoans] = useState<string | null>(null);
   const records = useRecordRights();
@@ -465,6 +468,7 @@ export function EmployeesTable({
     else setAmount({ id, item, label });
   };
   const stoppedItems = new Set(all.flatMap((one) => (one.facts.formula_stops ?? []).map(({ code }) => `${one.employee_id} ${itemKey({ kind: 'EARNING', code })}`)));
+  const opensZero = (person: Person | null) => grouped && !old && person !== null;
   const amountOf = (person: Person | null, column: string, label: string, halalas: number, signed = false, zero = false) => (
     <AmountButton
       quiet={grouped}
@@ -472,7 +476,9 @@ export function EmployeesTable({
       info={grouped && !zero && person !== null && isItem(column) && ['additions', 'deductions', 'loans', 'insurance'].includes(bandOf.get(column as ColumnId) ?? '')}
       halalas={halalas}
       signed={signed}
-      zero={zero}
+      // In the new table a 0.00 of somebody opens too: who wonders why there is nothing finds the item and its history.
+      zero={zero || opensZero(person)}
+      byArrows={halalas === 0 && !zero && opensZero(person)}
       about={[label, person ? person.name : t(partial ? 'amount.ofShown' : 'runPage.foot.run')].join(t('common.comma'))}
       onOpen={() => (person && isItem(column) ? openItem(person.id, column, label) : setParts({ person, column, label }))}
     />
@@ -670,6 +676,11 @@ export function EmployeesTable({
         <span className="flex items-center gap-1.5">
           <PersonButton id={rowNameId(id)} name={name} onOpen={() => setPanel({ id, name })} />
           <RowNote name={name} notes={notesOf(payslip)} />
+          {!old && joinedNow(payslip) ? (
+            <Badge tone="info" icon={UserPlusIcon}>
+              {t('diff.NEW')}
+            </Badge>
+          ) : null}
           {lastDay ? (
             <Badge tone="muted" icon={DoorOpenIcon}>
               {t(lastDay < today ? 'runPage.table.ended' : 'runPage.table.ending')}
@@ -708,7 +719,7 @@ export function EmployeesTable({
 
   const noAmount = (payslip: Payslip, person: Person, item: string, label: string) =>
     // Its formula could not be worked out: the 0.00 opens the reason.
-    (stoppedItems.has(`${person.id} ${item}`) && !isWithheld(payslip)) || (readsLoans && isLoanItem(item) && payslip.lines.length > 0) ? amountOf(person, item, label, 0, false, true) : nothing(payslip);
+    (stoppedItems.has(`${person.id} ${item}`) && !isWithheld(payslip)) || (readsLoans && isLoanItem(item) && payslip.lines.length > 0) ? amountOf(person, item, label, 0, false, true) : opensZero(person) && !isWithheld(payslip) ? amountOf(person, item, label, 0) : nothing(payslip);
 
   /** What he is paid by hand, with what is not calculated yet; it opens what was entered for him. */
   const outsideCell = (payslip: Payslip, { id, name }: Person, only?: 'changes') => {
@@ -849,9 +860,14 @@ export function EmployeesTable({
         />
       ) : (
         <RowNoteProvider>
+          {grouped && !old ? (
+            <p id={keysId} className="sr-only">
+              {t('runPage.table.keys')}
+            </p>
+          ) : null}
           <RunTableRegion label={caption} bounded={grouped} summary={summary.length}>
             {grouped ? (
-              <table ref={tableRef} aria-rowcount={onPage.length > ALL_ROWS ? onPage.length + 3 : undefined} data-own-rows="" data-design={view.design} className="w-full border-separate border-spacing-0 text-sm">
+              <table ref={tableRef} aria-rowcount={onPage.length > ALL_ROWS ? onPage.length + 3 : undefined} data-own-rows="" data-design={view.design} aria-describedby={old ? undefined : keysId} onKeyDown={old ? undefined : onRowKeys} className="w-full border-separate border-spacing-0 text-sm">
                 <caption className="sr-only">{caption}</caption>
                 <colgroup>
                   <col />
@@ -926,6 +942,16 @@ export function EmployeesTable({
                       if (notPaid && (id === 'workDays' || id === 'diff')) return <NoPay />;
                       if (isFactColumn(id)) return old ? factCell(payslip, id) : <CellButton about={[labelOf(id), name].join(t('common.comma'))} onOpen={() => openFact(person, id)}>{factCell(payslip, id)}</CellButton>;
                       if (id === 'payslip') {
+                        if (!old) {
+                          return (
+                            <CellButton about={[labelOf(id), name].join(t('common.comma'))} onOpen={() => setSubject({ id: person.id, kind: 'payslip' })}>
+                              <span className="inline-flex items-center gap-1.5 font-semibold text-primary">
+                                <EyeIcon className="size-4 shrink-0" aria-hidden="true" />
+                                {t('runPage.payslipOpen')}
+                              </span>
+                            </CellButton>
+                          );
+                        }
                         return (
                           <Link href={PAYROLL_PATHS.payslip(run.id, payslip.employee_id)} className={cn('rounded-input font-semibold text-primary underline underline-offset-4', focusRingClasses)}>
                             {t('runPage.payslipOpen')} <span className="sr-only">({name})</span>
@@ -1204,7 +1230,22 @@ export function EmployeesTable({
           onClose={() => setPanel(null)}
         />
       ) : null}
-      {subject && inSubject ? (
+      {subject?.kind === 'payslip' && inSubject ? (
+        <PayslipDrawer
+          run={run}
+          person={drawerPerson(subject.id)}
+          payslip={inSubject}
+          facts={people.get(subject.id)}
+          tableNumbers={tableNumbers}
+          leftOut={isLeftOut(subject.id) ? leftOutReason(subject.id) : null}
+          lineLabel={lineLabel}
+          before={neighbour(subject.id, -1)}
+          after={neighbour(subject.id, 1)}
+          onPerson={(id) => setSubject({ ...subject, id })}
+          onClose={() => setSubject(null)}
+        />
+      ) : null}
+      {subject && subject.kind !== 'payslip' && inSubject ? (
         <CellDrawer
           subject={subject.kind}
           runId={run.id}
@@ -1230,8 +1271,8 @@ export function EmployeesTable({
           changes={changes}
           label={amount.label}
           lineLabel={lineLabel}
-          before={withItem[place - 1] ?? null}
-          after={place < 0 ? null : (withItem[place + 1] ?? null)}
+          before={old ? (withItem[place - 1] ?? null) : neighbour(amount.id, -1)}
+          after={old ? (place < 0 ? null : (withItem[place + 1] ?? null)) : neighbour(amount.id, 1)}
           onPerson={(id) => {
             setAmount({ ...amount, id });
             // Opened from his drawer: going back then leads to the person on screen.
