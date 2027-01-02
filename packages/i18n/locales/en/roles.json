@@ -84,6 +84,7 @@
     "loans_loan_forgive": "Forgive what is left of salary advances (never one's own)",
     "eos_settlement_read": "View end-of-service amounts and rules",
     "eos_settlement_manage": "Calculate end-of-service amounts and send them for approval",
+    "eos_settlement_export": "Download the list of end-of-service settlements as an Excel file",
     "eos_exit_read": "View exit cases",
     "eos_exit_manage": "Start, change, confirm and cancel exit cases",
     "eos_rule_manage": "Manage end-of-service rules",

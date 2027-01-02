@@ -102,6 +102,8 @@ export const PERMISSION = {
   // End of service + loans (T-0122 DRAFT contract, card T-0122w).
   eosRead: 'eos.settlement.read',
   eosManage: 'eos.settlement.manage',
+  /** The list of settlements as an Excel file (T-0290). */
+  eosExport: 'eos.settlement.export',
   /** Add a version of the end-of-service rules (T-0290). */
   eosRuleManage: 'eos.rule.manage',
   /** Read exit cases; without it nothing of an exit is shown, not even the name of its plan (T-0258). */

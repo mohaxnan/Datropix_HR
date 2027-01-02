@@ -137,10 +137,14 @@ pub struct RunSummary {
     /// not in this figure although the company pays it to the insurance. Null when `breakdown_withheld`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub net_plus_employer: Option<Money>,
-    /// Additions recorded in the run and paid by hand outside it (T-0280): in no other figure of this answer. Null when
-    /// `breakdown_withheld`. Always sent.
+    /// What was recorded in the run and is to be paid by hand outside it (T-0280), the amounts above zero: in no other figure of
+    /// this answer. Null when `breakdown_withheld`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub outside_run: Option<Money>,
+    /// What was recorded too much by hand, never below zero: as `outside_run_excess` of the run's columns. Null when
+    /// `breakdown_withheld`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub outside_run_excess: Option<Money>,
     /// The items of `outside_run`, by code. Empty when there is none and when `breakdown_withheld`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub outside_run_items: Vec<RunOutsideItem>,
@@ -323,6 +327,7 @@ pub(crate) async fn build(
         in_run,
         net_plus_employer: in_run.map(|paid| paid.net_plus_employer()),
         outside_run: (!breakdown_withheld).then_some(columns.outside_run_total),
+        outside_run_excess: (!breakdown_withheld).then_some(columns.outside_run_excess),
         outside_run_items: if breakdown_withheld {
             Vec::new()
         } else {

@@ -108,11 +108,12 @@
   },
   "send": {
     "busy": "Data that affects the pay of this run is being changed right now, so it was not sent for approval and nothing in it changed. Wait a moment, then press “Yes, send for approval” again.",
-    "title": "Send this run for approval?",
+    "title": "Send run for approval",
     "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected, returned for changes or cancelled.",
     "confirm": "Yes, send for approval",
     "refusedTitle": "The run was not sent for approval.",
-    "refused": "Something that affects pay changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again."
+    "refused": "Something that affects pay changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again.",
+    "saving": "Sending…"
   },
   "late": {
     "refusedUnnamed": "Something that affects pay changed after the last calculation, so the numbers of this run are out of date.",
@@ -174,7 +175,9 @@
     "earlierPeople": "Also paid: employees with an unpaid earlier salary",
     "earlierTotal": "Their total, not part of the net",
     "outsidePeople": "Employees with amounts to pay by hand outside the run",
-    "outsideTotal": "Total outside the run, not part of the net"
+    "outsideTotal": "Total outside the run, not part of the net",
+    "excessPeople": "Employees with more recorded by hand than is due",
+    "excessTotal": "Total recorded by hand above what is due, not taken back by this run"
   },
   "totals": {
     "label": "Run totals",
@@ -328,12 +331,12 @@
     "OTHER": "Other allowances",
     "OVERTIME": "Overtime",
     "ABSENCE": "Absence",
-    "UNPAID_LEAVE": "Unpaid leave",
-    "SICK_LEAVE_REDUCED": "Sick leave deduction",
-    "LATE": "Late arrival",
-    "EARLY_LEAVE": "Early leave",
+    "UNPAID_LEAVE": "Unpaid Leave",
+    "SICK_LEAVE_REDUCED": "Sick leave deductions",
+    "LATE": "Late Arrival",
+    "EARLY_LEAVE": "Early Departure",
     "SHORT_HOURS": "Short hours",
-    "MISSING_PUNCH": "Missing punch",
+    "MISSING_PUNCH": "Missing Punch",
     "GOSI_EMPLOYEE": "GOSI (employee share)",
     "GOSI_EMPLOYER": "GOSI (employer share)",
     "ADDITION": "Addition",
@@ -351,14 +354,14 @@
     "COMMISSION": "Commission",
     "ALLOWANCE_DIFFERENCE": "Allowance difference",
     "PRIOR_UNDERPAYMENT": "Underpaid in an earlier month",
-    "OTHER_ADDITION": "Other addition",
-    "DAMAGE_OR_LOSS": "Damage or loss of company property",
+    "OTHER_ADDITION": "Other additions",
+    "DAMAGE_OR_LOSS": "Asset Damage",
     "TRAFFIC_FINE": "Traffic fine",
     "PHONE_BILL": "Phone bill",
     "PRIOR_OVERPAYMENT": "Overpaid in an earlier month",
     "DED_READY_PENALTY": "Penalty deduction",
     "DED_READY_ADJUSTMENT": "Manual adjustment",
-    "OTHER_DEDUCTION": "Other deduction",
+    "OTHER_DEDUCTION": "Other",
     "ADD_READY_SPECIAL_ALLOWANCE": "Special allowance",
     "ADD_READY_SALES_INCENTIVE": "Sales incentive",
     "ADD_READY_PERFORMANCE": "Performance bonus",
@@ -3372,10 +3375,12 @@
       "payslip": "Payslips",
       "phone": "Phone allowance",
       "loan": "Loan",
-      "notes": "Notes"
+      "notes": "Notes",
+      "additionHolds": "with loans paid out"
     },
     "payslipOpen": "View",
     "foot": {
+      "all": "Total",
       "people_one": "1 employee",
       "people_other": "{{count}} employees",
       "total": "Total amount",
@@ -3449,6 +3454,26 @@
       "text": "This run has changed since you opened the page. What you see is out of date.",
       "reload": "Refresh the page",
       "later": "Not now"
+    },
+    "paid": {
+      "people": "Employees paid",
+      "leftOut": "Left out",
+      "checking": "Checking who is paid and who is left out…",
+      "failed": "Who is left out of the run could not be checked. The run is not sent before that is checked.",
+      "netHidden": "Your rights do not show the net of the employees paid.",
+      "whole": "The employees and the net are of the whole run, which may hold people who are left out and not paid. Your rights do not show how many.",
+      "failedApprove": "We could not check who is left out of the run. It cannot be approved before that.",
+      "failedOther": "We could not check who is left out of the run."
+    },
+    "approve": "Approve the run",
+    "reject": "Reject the run",
+    "return": "Send back for changes",
+    "decided": {
+      "APPROVE": "Your decision was recorded: approved.",
+      "REJECT": "Your decision was recorded: rejected.",
+      "RETURN": "Your decision was recorded: returned for changes.",
+      "late": "Your decision is saved, and the run has not changed its state yet. It will in a moment; no other decision is needed.",
+      "again": "Refresh"
     }
   },
   "landing": {
@@ -3550,7 +3575,15 @@
       "failed": "Could not be checked: {{names}}.",
       "denied": "You may not check: {{names}}.",
       "busy": "Being calculated now, check again in a moment: {{names}}.",
-      "mainOnly": "The check covers only the default group, not the other groups, of: {{names}}."
+      "mainOnly": "The check covers only the default group, not the other groups, of: {{names}}.",
+      "noShare": "The share of sound salaries is not known yet",
+      "share": "Salaries with nothing stopping them: {{percent}}%",
+      "level": {
+        "good": "Good",
+        "fair": "Fair",
+        "poor": "Needs review"
+      },
+      "ofPart": "{{text}} (only what was checked)"
     },
     "group": {
       "title": "Payroll of {{group}}",
@@ -3565,7 +3598,8 @@
         "all": "All",
         "finished": "Confirmed",
         "open": "Not confirmed"
-      }
+      },
+      "others": "Other pay groups"
     },
     "create": {
       "title": "Create payroll group",
@@ -3631,6 +3665,13 @@
     "entities": {
       "failed": "The legal entities could not be read, so their names and the payroll status are not shown. No run can be started, no month skipped and no group created until they are.",
       "denied": "You may not see the legal entities, so their names and the payroll status are not shown. Without them no run can be started, no month skipped and no group created."
+    },
+    "payDay": {
+      "today": "Pay day is today",
+      "left_one": "{{count}} day to pay day",
+      "left_other": "{{count}} days to pay day",
+      "late_one": "{{count}} day late",
+      "late_other": "{{count}} days late"
     }
   },
   "reason": {
@@ -3771,7 +3812,8 @@
       "same": "The new salary was saved, from {{date}}. The amounts of this run do not change, but it has to be calculated again.",
       "sameDraft": "The new salary was saved, from {{date}}. The amounts of this run do not change.",
       "notHere": "The new salary was saved, from {{date}}. This run does not change."
-    }
+    },
+    "housingOff": "Housing is turned off in the pay components, so no amount is saved for it. Enter 0, or turn it on in the payroll settings."
   },
   "drawer": {
     "close": "Close",
@@ -4644,7 +4686,8 @@
         "confirmedSheet": "A month whose sheet is confirmed keeps what it was confirmed with. To change it, open the sheet again and confirm it anew, as long as the run was not sent.",
         "asCompanyOn": "The pay group “{{group}}” follows the setting of the company, which is on now, and changes with it.",
         "asCompanyOff": "The pay group “{{group}}” follows the setting of the company, which is off now, and changes with it.",
-        "asCompanyUnknown": "The pay group “{{group}}” follows the setting of the company and changes with it. That setting cannot be read right now, so it may be on or off."
+        "asCompanyUnknown": "The pay group “{{group}}” follows the setting of the company and changes with it. That setting cannot be read right now, so it may be on or off.",
+        "checkAfter": "This takes from wages, so check its legal basis."
       },
       "save": {
         "stale": "Nothing was saved. Someone else changed these before you: {{names}}. Their new values are shown now, and what you typed in the others is kept. Check them, then save.",
@@ -4781,7 +4824,10 @@
         "contract": "This item is part of the employee's contract and is changed there, not here.",
         "stale": "Nothing was saved, because someone else changed this item before you. Check it, then try again if you still want the change.",
         "inFormula": "This is not possible now, because the formulas of these items use it: {{names}}. Take it out of them first.",
-        "inSomeFormula": "This is not possible now, because the formula of another item uses it. Take it out of it first."
+        "inSomeFormula": "This is not possible now, because the formula of another item uses it. Take it out of it first.",
+        "locked": "Nothing was changed: it cannot be turned off or deleted yet, because the page that fills it is not there yet.",
+        "inContracts": "Housing stays on while it is in the contracts of employees. Employees: {{n}}.",
+        "usedOff": "This item is not deleted, because it was used in a run, a salary or a payslip, or another name was joined into it. It is off now."
       },
       "lost": {
         "notSaved": "No answer came from the server, and the change is not saved so far. Try again.",
@@ -4792,7 +4838,14 @@
         "title": "Delete “{{name}}”?",
         "action": "Delete",
         "aboutAllowance": "This allowance leaves the list and cannot be brought back. No employee has it, so nobody's pay changes. If it is on an earlier payslip, it is not deleted.",
-        "aboutName": "This name leaves the list and cannot be brought back. No run has an entry with it, so nobody's pay changes. If another name was joined into it, it is not deleted."
+        "aboutName": "This name leaves the list and cannot be brought back. No run has an entry with it, so nobody's pay changes. If another name was joined into it, it is not deleted.",
+        "people": "Employees: {{n}}",
+        "runs": "Payroll runs: {{n}}",
+        "entries": "Times used: {{n}}",
+        "instead": "Turn it off instead",
+        "aboutReady": "If nobody has used it so far, it leaves the list, and can be put back later from the form that adds an item. If it was used, it is not deleted.",
+        "used": "This item is in use, so it is not deleted. Turn it off instead.",
+        "usedOff": "This item is in use, so it is not deleted. It is off now."
       },
       "done": {
         "added": "“{{name}}” was added.",
@@ -4893,7 +4946,7 @@
         },
         "rules": {
           "TAKEN": "Attendance",
-          "OVERTIME": "Attendance",
+          "OVERTIME": "Attendance policy",
           "PENALTY": "Violations and penalties"
         },
         "rulesAbout": {
@@ -4979,6 +5032,40 @@
         "offDone": "“{{name}}” is off for the pay group “{{group}}”.",
         "followDoneOn": "“{{name}}” follows the company now in the pay group “{{group}}”, and is on.",
         "followDoneOff": "“{{name}}” follows the company now in the pay group “{{group}}”, and is off."
+      },
+      "more": {
+        "info": "About “{{name}}”",
+        "warning": "A note on “{{name}}”"
+      },
+      "lock": {
+        "NOT_FILLED": "It cannot be turned off or deleted yet, because the page that fills it is not there yet."
+      },
+      "removed": {
+        "title": "Ready items taken off the list",
+        "about": "Put back what you need in place of adding a new item.",
+        "restore": "Put back",
+        "restoreNamed": "Put “{{name}}” back",
+        "done": "“{{name}}” is back on the list and turned on.",
+        "gone": "“{{name}}” is off the list. To put it back, open the form that adds an item.",
+        "taken": "This is the name of a ready item that was taken off the list. Put it back in place of adding a new one."
+      },
+      "example": {
+        "title": "Example",
+        "DAYS": "Number of days",
+        "HOURS": "Number of hours",
+        "amount": "Enter an amount with at most 2 decimals.",
+        "waits": "Working out the example…",
+        "none": "The example cannot be worked out with these numbers.",
+        "result": {
+          "ADDITION": "Added to the salary: {{amount}}",
+          "DEDUCTION": "Deducted from the salary: {{amount}}"
+        },
+        "limited": {
+          "ADDITION": "The amount was raised to the legal minimum.",
+          "DEDUCTION": "The amount was lowered so that it is not more than the full wage."
+        },
+        "about": "Made-up numbers that are not saved, for a month of 30 days and 48 hours in 6 days a week.",
+        "aboutSick": "Made-up numbers that are not saved, for a month of 30 days. The sick days are of the part paid at 75%."
       }
     },
     "loans": {
@@ -5025,7 +5112,9 @@
         "refused": {
           "used": "This type is not deleted, because at least one loan has it. Turn it off instead.",
           "ready": "Every company has this type, so it is not deleted. Turn it off instead.",
-          "stale": "Nothing was saved, because someone else changed this type before you. Check it, then try again if you still want the change."
+          "stale": "Nothing was saved, because someone else changed this type before you. Check it, then try again if you still want the change.",
+          "usedOff": "This type is not deleted, because at least one loan has it. It is off now.",
+          "readyOff": "Every company has this type, so it is not deleted. It is off now."
         },
         "deleteAbout": "This type leaves the list and cannot be brought back. No loan was ever asked for with it.",
         "lastOne": "This is the last type on offer. Once it is off, nobody can ask for a loan.",
@@ -5091,6 +5180,7 @@
         "leave": "If you choose another legal entity now, what you changed in the loan policy and did not save is lost.",
         "leaveGo": "Switch without saving",
         "types": {
+          "deleteEverywhere": "It leaves every legal entity, not only this one.",
           "about": "On, off and the way of payout are set here for “{{name}}” alone. The names and descriptions of the types are the same in the whole company.",
           "added": "“{{name}}” is added for every legal entity of the company.",
           "act": {
@@ -5739,6 +5829,35 @@
     "HOUSING": "Housing allowance",
     "TRANSPORT": "Transport allowance"
   },
+  "oldestLine": {
+    "OTHER_DEDUCTION": "Other deduction",
+    "WORK_DAYS_DEDUCTED": "Work days deducted",
+    "ABSENCE": "Absence",
+    "SICK_LEAVE_REDUCED": "Sick leave deduction",
+    "LATE": "Late arrival",
+    "EARLY_LEAVE": "Early leave",
+    "SHORT_HOURS": "Short hours",
+    "CUSTODY_DAMAGE": "Charge for a damaged or lost custody item"
+  },
+  "oldItemLine": {
+    "OVERTIME": "Overtime",
+    "UNPAID_LEAVE": "Unpaid leave",
+    "SICK_LEAVE_REDUCED": "Sick leave deduction",
+    "MISSING_PUNCH": "Missing punch",
+    "LATE": "Late arrival",
+    "EARLY_LEAVE": "Early leave",
+    "ABSENCE": "Absence",
+    "ADD_READY_PERFORMANCE": "Performance bonus",
+    "ADD_READY_SALES_INCENTIVE": "Sales incentive",
+    "ADD_READY_RAMADAN": "Ramadan bonus",
+    "ADD_READY_EID": "Eid bonus",
+    "ADD_READY_RETENTION": "Retention bonus",
+    "ADD_READY_TRIP_EXPENSES": "Business trip expenses",
+    "OTHER_ADDITION": "Other addition",
+    "DED_READY_ADJUSTMENT": "Manual adjustment",
+    "DAMAGE_OR_LOSS": "Damage or loss of company property",
+    "OTHER_DEDUCTION": "Other deduction"
+  },
   "outsideRun": {
     "title": "To pay by hand outside the run",
     "note": "Not part of the net pay. Its payment is recorded after the run is locked.",
@@ -5748,7 +5867,9 @@
     "part": "And by hand, outside the run:",
     "partOver": "And more is recorded by hand than is due, by:",
     "alsoOvertime": "There is also overtime ({{hours}}) of {{amount}} SAR to be paid by hand outside the run. It is not in the amount above. This is how it was worked out:",
-    "allHours": "The formula and its values are for all hours of the month. The amount here is what comes on top of the hours the run pays."
+    "allHours": "The formula and its values are for all hours of the month. The amount here is what comes on top of the hours the run pays.",
+    "excess": "And recorded by hand beyond what is due:",
+    "excessShort": "More than due:"
   },
   "lastFile": {
     "title": "Last uploaded file",
@@ -5819,7 +5940,8 @@
       "title": "Record what was paid by hand: {{month}}",
       "save": "Record {{amount}} as paid",
       "rest": "Record the rest: {{amount}}",
-      "done": "Payment recorded. Amounts: {{n}}. Still not recorded: {{still}}."
+      "done": "Payment recorded. Amounts: {{n}}. Still not recorded: {{still}}.",
+      "partly": "Not recorded as paid now: {{missing}} of {{n}} amounts. Their record was taken back after it was saved. Check the list."
     },
     "back": {
       "open": "Take the record back",
@@ -5849,6 +5971,11 @@
     "dueEmptyText": "They are under \"Paid\".",
     "noMatchText": "Change the search, the item or the status.",
     "noneDue": "No amount is waiting to be paid",
-    "noneDueText": "The others are under \"All\"."
+    "noneDueText": "The others are under \"All\".",
+    "unreadAfter": {
+      "ALREADY_PAID": "{{what}}: already recorded as paid.",
+      "STALE": "{{what}}: it changed after you opened the page.",
+      "list": "Nothing was saved, and the list could not be read again. Reload the page before you record anything else."
+    }
   }
 }

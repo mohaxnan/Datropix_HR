@@ -25,8 +25,8 @@ use jobs::{BoxFuture, JobContext, JobFailure, JobHandler, JobKind};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::MODULE;
 use crate::settlements::{self, SettlementStatus};
+use crate::{MODULE, exit_close};
 
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("eos.settlement.decided");
@@ -97,6 +97,9 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     };
     let mut tx = job.begin().await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
+    exit_close::lock_case_of(&mut tx, id)
+        .await
+        .map_err(|_| JobFailure::retry("lock the exit case failed"))?;
     let current: Option<(String, Uuid, i64, serde_json::Value)> = sqlx::query_as(
         "SELECT status, employee_id, loan_deduction, calculation FROM eos_settlements WHERE tenant_id = $1 \
          AND id = $2 AND approval_request_id = $3 FOR UPDATE",
@@ -199,6 +202,17 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
             // Returned or handed over between the two reads: the retry compares again.
             return Err(JobFailure::retry("custody moved during confirmation"));
         }
+    }
+    if next == SettlementStatus::Confirmed {
+        // Nothing to pay (net 0): the case of this settlement has nothing left to wait for (T-0290 S-H).
+        let confirmed = settlements::load(&mut tx, id)
+            .await
+            .map_err(|_| JobFailure::retry("read settlement failed"))?
+            .ok_or_else(|| JobFailure::retry("read settlement failed"))?;
+        let by = (&audit::Actor::System, &audit::RequestMeta::default());
+        exit_close::settled(&mut tx, by, &confirmed)
+            .await
+            .map_err(|_| JobFailure::retry("complete exit case failed"))?;
     }
     audit::record_decision(
         &mut tx,

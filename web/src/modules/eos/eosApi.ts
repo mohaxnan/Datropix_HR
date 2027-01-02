@@ -1,5 +1,6 @@
 import type { ApiClient } from '@datropix/api-client';
-import type { RecalculateInput, SettlementCustodyInput, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementStatus } from './eosTypes';
+import type { ListQuery } from './list/settlementFilters';
+import type { EntryKind, RecalculateInput, SettlementAmountInput, SettlementCustodyInput, SettlementEntryInput, SettlementEntryUpdate, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementRemarkInput, SettlementRemarkUpdate } from './eosTypes';
 
 const one = (id: string) => ({ path: { settlement_id: id } });
 
@@ -11,8 +12,10 @@ function compact<T extends object>(query: T): T {
 
 /** Every end-of-service call (PROTOCOL §4: the generated client only). */
 export const eosApi = {
-  list: (client: ApiClient, query: { status?: SettlementStatus; employee_id?: string; cursor?: string; limit?: number } = {}) =>
+  list: (client: ApiClient, query: ListQuery = {}) =>
     client.GET('/v1/eos/settlements', { params: { query: compact({ limit: EOS_PAGE_SIZE, ...query }) } }),
+  /** The same settlements in the same order as an Excel file; more than 5000: 400 TOO_MANY_ROWS. */
+  download: (client: ApiClient, query: ListQuery) => client.GET('/v1/eos/settlements/xlsx', { params: { query: compact(query) }, parseAs: 'blob' }),
   /** Calculates and saves a DRAFT (the calculator's "Calculate"). 409 OPEN_SETTLEMENT: one open per employee. */
   create: (client: ApiClient, body: SettlementInput) => client.POST('/v1/eos/settlements', { body }),
   get: (client: ApiClient, id: string) => client.GET('/v1/eos/settlements/{settlement_id}', { params: one(id) }),
@@ -44,6 +47,24 @@ export const eosApi = {
   /** Takes back a payment record that was wrong; no money moves. */
   reversePayment: (client: ApiClient, id: string, body: SettlementPaymentReversalInput) =>
     client.POST('/v1/eos/settlements/{settlement_id}/payment/reversal', { params: one(id), body }),
+  /** The names an addition or a deduction of this settlement may have; `q` finds one of the company's own names. */
+  items: (client: ApiClient, id: string, kind: EntryKind, q?: string) =>
+    client.GET('/v1/eos/settlements/{settlement_id}/items', { params: { ...one(id), query: compact({ kind, q }) } }),
+  /** An addition or a deduction of a DRAFT. The same key with the same content is stored once. Every change recalculates. */
+  addEntry: (client: ApiClient, id: string, body: SettlementEntryInput) => client.POST('/v1/eos/settlements/{settlement_id}/entries', { params: one(id), body }),
+  changeEntry: (client: ApiClient, id: string, entryId: string, body: SettlementEntryUpdate) =>
+    client.PUT('/v1/eos/settlements/{settlement_id}/entries/{entry_id}', { params: { path: { settlement_id: id, entry_id: entryId } }, body }),
+  deleteEntry: (client: ApiClient, id: string, entryId: string, version: number) =>
+    client.DELETE('/v1/eos/settlements/{settlement_id}/entries/{entry_id}', { params: { path: { settlement_id: id, entry_id: entryId }, query: { expected_version: version } } }),
+  addRemark: (client: ApiClient, id: string, body: SettlementRemarkInput) => client.POST('/v1/eos/settlements/{settlement_id}/remarks', { params: one(id), body }),
+  changeRemark: (client: ApiClient, id: string, remarkId: string, body: SettlementRemarkUpdate) =>
+    client.PUT('/v1/eos/settlements/{settlement_id}/remarks/{remark_id}', { params: { path: { settlement_id: id, remark_id: remarkId } }, body }),
+  deleteRemark: (client: ApiClient, id: string, remarkId: string, version: number) =>
+    client.DELETE('/v1/eos/settlements/{settlement_id}/remarks/{remark_id}', { params: { path: { settlement_id: id, remark_id: remarkId }, query: { expected_version: version } } }),
+  /** Another award or leave amount than the calculated one, or (null) back to it. The same again changes nothing. */
+  setAmount: (client: ApiClient, id: string, body: SettlementAmountInput) => client.PUT('/v1/eos/settlements/{settlement_id}/amounts', { params: one(id), body }),
+  /** Who set which amount and why, the calculated one first. */
+  amountHistory: (client: ApiClient, id: string) => client.GET('/v1/eos/settlements/{settlement_id}/amounts', { params: one(id) }),
   /** The data of the printable settlement (employee, employer, draft flag). */
   document: (client: ApiClient, id: string) =>
     client.GET('/v1/eos/settlements/{settlement_id}/document', { params: one(id) }),

@@ -967,7 +967,7 @@ async fn the_run_tells_of_its_last_file_and_keeps_why_rows_were_refused() {
         found
     };
     assert_eq!(held("9999").await, 1);
-    for text in ["777", "nothing", "Somebody", NOTE, "مكافأة"] {
+    for text in ["777.77", "77777", "nothing", "Somebody", NOTE, "مكافأة"] {
         assert_eq!(held(text).await, 0, "{text}");
     }
 

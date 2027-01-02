@@ -278,7 +278,7 @@ describe('sending right after a new calculation (q955-6)', () => {
     });
     return { api, next };
   }
-  const CONFIRM = { name: 'نعم، أرسل للاعتماد' };
+  const CONFIRM = { name: 'نعم، أرسل للموافقة' };
 
   it('waits for the warnings of that calculation before it can be confirmed', async () => {
     const { api, next } = slowly();
@@ -415,21 +415,26 @@ describe('the rows (T-0278 S2)', () => {
     for (const box of screen.getAllByRole('checkbox')) expect(box).not.toBeChecked();
   });
 
+  // Ten on a page and a few more: each look for a box or a button reads every cell of the table (30 on a page took 40 s under load).
   it('with pages, the chosen people on another page are not on screen (q955-1)', async () => {
-    const api = setup({ count: 120 });
+    const api = setup({ count: 18 });
     const { user } = api.show();
     await table();
     await user.click(screen.getByRole('switch', SWITCH));
+    await user.click(screen.getByRole('button', { name: /^عدد الموظفين في الصفحة/ }));
+    await user.click(await screen.findByRole('menuitemradio', { name: '10' }));
+    expect(shownPeople()).toHaveLength(10);
     await pickPeople(user);
-    const boxes = screen.getAllByRole('checkbox');
+    const boxes = [...document.querySelectorAll<HTMLElement>('tr[data-employee] input[type="checkbox"]')];
+    await user.click(boxes[0]!);
     await user.click(boxes[1]!);
-    await user.click(boxes[2]!);
-    const bar = () => screen.getByRole('region', { name: 'الموظفون المحددون' });
-    expect(bar()).not.toHaveTextContent(/الجدول الظاهر/);
-    await user.click(screen.getByRole('button', { name: 'الصفحة التالية' }));
-    expect(bar()).toHaveTextContent('منهم اثنان ليسا في الجدول الظاهر أمامك، ويشملهما ما تفعله هنا.');
-    await user.click(screen.getByRole('button', { name: 'الصفحة السابقة' }));
-    expect(bar()).not.toHaveTextContent(/الجدول الظاهر/);
+    const bar = screen.getByRole('region', { name: 'الموظفون المحددون' });
+    const pages = within(screen.getByRole('navigation', { name: 'صفحات الجدول' }));
+    expect(bar).not.toHaveTextContent(/الجدول الظاهر/);
+    await user.click(pages.getByRole('button', { name: 'الصفحة التالية' }));
+    expect(bar).toHaveTextContent('منهم اثنان ليسا في الجدول الظاهر أمامك، ويشملهما ما تفعله هنا.');
+    await user.click(pages.getByRole('button', { name: 'الصفحة السابقة' }));
+    expect(bar).not.toHaveTextContent(/الجدول الظاهر/);
   });
 });
 

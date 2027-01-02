@@ -5,7 +5,7 @@ import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { isOutside } from './EntryWayField';
 import { LineFormula } from './formula/LineFormula';
 import { OvertimeSteps } from './OvertimeExplanation';
-import { type OutsideItem, overtimeMinutes } from './overtimeHours';
+import { type OutsideItem, byHandSums, overtimeMinutes } from './overtimeHours';
 import { formatHours, formatSar } from './payrollModel';
 import type { Payslip, RunColumns, RunEntry } from './payrollTypes';
 import { Sar } from './payrollUi';
@@ -51,6 +51,17 @@ export function ByHandPart({ amount }: { amount: number | null | undefined }) {
   );
 }
 
+/** What was recorded by hand beyond what is due: beside the total, never in it. */
+export function ByHandExcess({ halalas, short = false }: { halalas: number | null | undefined; /** In a cell of the table. */ short?: boolean }) {
+  const { t } = usePayrollTranslation();
+  if (!halalas) return null;
+  return (
+    <span data-by-hand-excess="" className={short ? 'text-xs font-normal text-muted-foreground' : undefined}>
+      {t(short ? 'outsideRun.excessShort' : 'outsideRun.excess')} <Sar halalas={halalas} unit={!short} />
+    </span>
+  );
+}
+
 /** What one person is paid by hand, under his net. Nothing when there is none. */
 export function OutsideRunSection({ facts, heading: Heading = 'h3', className, children }: { /** Once the run is locked: what of it is recorded as paid (`PersonByHand`). */ children?: ReactNode; facts: Payslip['facts']; heading?: 'h2' | 'h3'; className?: string }) {
   const { t } = usePayrollTranslation();
@@ -58,6 +69,7 @@ export function OutsideRunSection({ facts, heading: Heading = 'h3', className, c
   const id = useId();
   const items = facts.outside_run ?? [];
   if (items.length === 0) return null;
+  const { toPay, excess } = byHandSums(items);
   return (
     <section aria-labelledby={id} data-outside-run="" className={cn('rounded-card border border-dashed border-border px-4 py-3.5 text-sm', className)}>
       <Heading id={id} className="font-semibold">
@@ -86,11 +98,16 @@ export function OutsideRunSection({ facts, heading: Heading = 'h3', className, c
           <div className="flex items-baseline justify-between gap-4 py-2 font-semibold">
             <dt>{t('outsideRun.total')}</dt>
             <dd className="shrink-0">
-              <Sar halalas={items.reduce((sum, { amount }) => sum + amount, 0)} unit />
+              <Sar halalas={toPay} unit />
             </dd>
           </div>
         ) : null}
       </dl>
+      {items.length > 1 && excess > 0 ? (
+        <p className="text-muted-foreground">
+          <ByHandExcess halalas={excess} />
+        </p>
+      ) : null}
       {children}
     </section>
   );
@@ -99,13 +116,17 @@ export function OutsideRunSection({ facts, heading: Heading = 'h3', className, c
 /** The same of the whole run, as one line beside its figures. `items` left out: only the sum is known. */
 export function OutsideApart({
   total,
+  excess,
   items = [],
   leftOut,
   className,
   children,
 }: {
   children?: ReactNode;
+  /** The amounts to pay alone. */
   total: number | null | undefined;
+  /** What was recorded beyond what is due; the server says it beside the total. */
+  excess: number | null | undefined;
   items?: RunColumns['outside_run'];
   /** What of it belongs to people the run does not pay: leaving somebody out does not hold this back. */
   leftOut: number | null | undefined;
@@ -113,21 +134,23 @@ export function OutsideApart({
 }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
-  // More and less can come to nothing together: what they are is still said.
-  if (!total && !items.some(({ amount }) => amount !== 0)) return null;
+  if (!total && !excess) return null;
+  // An item of which somebody only got too much has nothing to pay.
+  const toPay = items.filter(({ amount }) => amount > 0);
   return (
     <p data-outside-apart="" className={cn('flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground', className)}>
       <span>{t('runPage.figures.outside')}</span>
-      {items.length === 1 ? null : (
+      {toPay.length === 1 ? null : (
         <span className="font-medium text-foreground">
           <Sar halalas={total ?? 0} unit />
         </span>
       )}
-      {items.map(({ code, name_ar, name_en, amount }) => (
+      {toPay.map(({ code, name_ar, name_en, amount }) => (
         <span key={code}>
           {pick(name_ar, name_en)} <Sar halalas={amount} unit />
         </span>
       ))}
+      <ByHandExcess halalas={excess} />
       {children}
       {leftOut ? <span data-outside-left-out="" className="basis-full">{t('runPage.figures.outsideLeftOut', { amount: `${formatSar(leftOut)} ${t('common.sar')}` })}</span> : null}
     </p>

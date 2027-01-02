@@ -425,7 +425,7 @@ describe('the server refuses', () => {
     await raise(user, form);
     sendRun(api.db, api.run);
     await save(user, form);
-    expect(await form.findByText(/^مسير .+ أُرسل للاعتماد، فلا يتغير\. اختر تاريخًا بعد ذلك الشهر\.$/)).toBeInTheDocument();
+    expect(await form.findByText(/^مسير .+ أُرسل للموافقة، فلا يتغير\. اختر تاريخًا بعد ذلك الشهر\.$/)).toBeInTheDocument();
     expect(form.getByLabelText(/^الراتب الأساسي/)).toHaveValue('9000');
     expect(await form.findByText(/^أقرب تاريخ ممكن/)).toBeInTheDocument();
   });

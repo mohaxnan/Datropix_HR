@@ -251,6 +251,7 @@ export function FormDialog({
   hideSubmit = false,
   submitDisabled = false,
   denied,
+  beforeActions,
   children,
 }: {
   title: string;
@@ -278,6 +279,8 @@ export function FormDialog({
   hideSubmit?: boolean;
   /** The action is refused as things stand; the form says why in one line. */
   submitDisabled?: boolean;
+  /** Stands with the buttons: what has to be seen before saving, also from the top of a long form. */
+  beforeActions?: ReactNode;
   children?: ReactNode;
 }) {
   const { t } = useApprovalsTranslation();
@@ -330,6 +333,7 @@ export function FormDialog({
           ) : null}
           {children}
           <div className={stickyActions ? 'sticky -bottom-6 -mx-6 -mb-6 mt-auto border-t border-border bg-card px-6 py-3' : undefined}>
+            {beforeActions}
             <DialogFooter>
               {hideCancel ? null : (
                 <Button type="button" variant="outline" onClick={onClose} disabled={saving}>

@@ -80,7 +80,7 @@ export async function addItem(client: ApiClient, input: PayItemInput, known: Rea
   return unsure ? { kind: 'notSaved' } : { kind: 'refused', failure };
 }
 
-/** Deletes an item nobody used. */
+/** Deletes an item nobody used; a ready one can be put back. */
 export async function removeItem(client: ApiClient, item: PayItem, read: ReadItems): Promise<ItemOutcome> {
   const outcome = await callDelete(() => payrollApi.deletePayItem(client, item.kind, item.code, item.version));
   if (outcome.ok || outcome.failure.code === 'NOT_FOUND') return { kind: 'saved', item };
@@ -92,6 +92,19 @@ export async function removeItem(client: ApiClient, item: PayItem, read: ReadIte
   const now = items.find(({ code }) => code === item.code);
   if (!now) return { kind: 'saved', item };
   return now.version === item.version ? { kind: 'notSaved' } : { kind: 'stale', item: now };
+}
+
+/** Puts a ready item back that was taken off the list. */
+export async function restoreItem(client: ApiClient, { kind, code }: Pick<PayItem, 'kind' | 'code'>, read: ReadItems): Promise<ItemOutcome> {
+  const outcome = await callApi(() => payrollApi.restorePayItem(client, kind, code));
+  if (outcome.ok) return { kind: 'saved', item: outcome.data };
+  const { failure } = outcome;
+  // Not among the removed ones: somebody else may have put it back.
+  if (!isUnsure(failure) && failure.code !== 'NOT_FOUND') return { kind: 'refused', failure };
+  const items = await read();
+  const now = items?.find((item) => item.code === code);
+  if (now) return { kind: 'saved', item: now };
+  return !isUnsure(failure) ? { kind: 'refused', failure } : items ? { kind: 'notSaved' } : { kind: 'unknown' };
 }
 
 /** The items of one kind, and how each stands for the pay group; `read` brings them up to date without taking the table away. */

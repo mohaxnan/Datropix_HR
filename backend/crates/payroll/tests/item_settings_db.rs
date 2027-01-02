@@ -362,13 +362,13 @@ async fn what_has_no_effect_is_refused() {
     w.db.drop_database().await;
 }
 
-/// Housing of the contract: a formula for the company and for a group, no switch, and it is part of the circles.
+/// Housing of the contract: a formula for the company and for a group, a switch of the company, and it is part of the circles.
 #[tokio::test]
-async fn housing_has_a_formula_and_no_switch() {
+async fn housing_has_a_formula_and_a_switch_of_the_company() {
     let w = world().await;
     let a = group(&w, "مجموعة أ").await;
     let now = get(&w, "HOUSING", None).await;
-    assert!(now.enabled && !now.may_switch && now.version == 0);
+    assert!(now.enabled && now.may_switch && now.version == 0);
     // What nobody stated is shown as the formula that says how the run pays it, for the salary too.
     for code in ["BASIC", "HOUSING"] {
         for scope in [None, Some(a)] {
@@ -403,22 +403,13 @@ async fn housing_has_a_formula_and_no_switch() {
         PayItemCalculation::Formula
     );
     let theirs = get(&w, "HOUSING", Some(a)).await;
+    assert!(!theirs.may_switch);
     assert!(theirs.calculation_inherited && theirs.formula == saved.formula);
     let own = save(&w, "HOUSING", Some(a), formula(of(TRANSPORT)))
         .await
         .unwrap();
     assert!(!own.calculation_inherited);
 
-    let off = PayItemSettingInput {
-        enabled: Some(Some(false)),
-        ..fixed()
-    };
-    refused(
-        save(&w, "HOUSING", None, off).await,
-        ErrorCode::Conflict,
-        "code",
-        "CONTRACT_ITEM",
-    );
     assert_eq!(get(&w, "HOUSING", None).await.formula, saved.formula);
     // Its formula names transport in the group: a circle there, and transport stays on.
     let circle = save(&w, TRANSPORT, None, formula(of("HOUSING"))).await;

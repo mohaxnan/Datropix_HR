@@ -96,7 +96,12 @@
     "noticePay": "Notice pay (Article 76)",
     "compensation": "Compensation for termination without a valid reason (Article 77)",
     "noticeOwed": "Deduction for missing notice (Article 76)",
-    "leaveWage": "Monthly wage the leave balance is paid on"
+    "leaveWage": "Monthly wage the leave balance is paid on",
+    "awardCalculated": "Calculated award",
+    "awardSet": "Award paid",
+    "leaveCalculated": "Calculated leave balance pay ({{days}} days)",
+    "leaveSet": "Leave balance pay that is paid",
+    "setByHand": "Difference set by hand"
   },
   "col": {
     "tier": "Period",
@@ -107,7 +112,8 @@
     "type": "Reason",
     "endDate": "Last working day",
     "status": "Status",
-    "totalSar": "Net (SAR)"
+    "totalSar": "Net (SAR)",
+    "created": "Created"
   },
   "warning": {
     "NO_CONTRACT": "No contract covers this employee's last working day, so the wage counted as zero. The settlement cannot be sent for approval until you add the contract and recalculate.",
@@ -129,7 +135,12 @@
     "WAGE_CHANGED": "The employee's wage on the last working day is no longer the one this settlement was calculated with. Recalculate, check the amounts, then send it for approval.",
     "wageChangedSent": "The wage on the last working day is not the one this settlement was calculated with. If it is approved, it goes back to draft and is not confirmed, so that it is recalculated and sent again.",
     "NOTICE_CONFIRMATION_TAKEN_BACK": "HR had confirmed that the notice amount is deducted, then the amount changed, so that confirmation no longer counts and nothing is deducted. If the employee still owes an amount for notice, the settlement cannot be sent for approval until you decide under “Exit amounts” whether to deduct it, and save.",
-    "PAID_BEFORE_LAST_DAY": "The recorded payment date is before the employee's last working day. Check the date."
+    "PAID_BEFORE_LAST_DAY": "The recorded payment date is before the employee's last working day. Check the date.",
+    "RULES_CORRECTED": "The version of the end-of-service rules used here was corrected after the calculation. Recalculate to take the correction.",
+    "rulesCorrectedSent": "The version of the end-of-service rules used here was corrected after this settlement was calculated. Its amounts did not change. To take the correction, reject the settlement: then it is a draft and can be recalculated.",
+    "EDIT_OUTDATED": "The calculated amount changed after another one was set by hand. The settlement cannot be sent until you save the amount again or go back to the calculated one.",
+    "ENTRY_IN_OPEN_RUN": "An addition or deduction here also stands for this employee in a payroll run that is not locked yet, so it may be paid or deducted twice. Check the run and keep it in one place.",
+    "NO_FREE_APPROVER": "Everybody this settlement waits for had a hand in its amounts, so none of them can approve it. Somebody who may act for approvers hands the step to another person, or the account owner decides it."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -196,9 +207,34 @@
     "filter": "Filter by status",
     "all": "All",
     "emptyTitle": "No settlements yet",
-    "emptyFiltered": "No settlements with this status",
+    "emptyFiltered": "No settlements match these filters",
     "emptyManage": "Start a new calculation for an employee; it is saved as a draft.",
-    "empty": "When HR saves a settlement it shows here."
+    "empty": "When HR saves a settlement it shows here.",
+    "exit": "End an employee's service",
+    "download": "Download Excel",
+    "downloading": "Preparing the file…",
+    "downloaded": "The file was downloaded with every settlement the filters find, in the same order.",
+    "tooMany": "There are more than 5,000 settlements, which do not fit in one file. Choose a shorter period of last working days and try again.",
+    "restarted": "The list changed while you were going through it, so it is shown from the start again.",
+    "view": "View",
+    "viewOf": "View the settlement of {{name}}",
+    "unitHint": "With every department below it.",
+    "overdueHint": "Only settlements of exit cases are found, because the last day to pay is known for those alone.",
+    "by": {
+      "payment": "Payment",
+      "entity": "Legal entity",
+      "unit": "Department",
+      "position": "Job title",
+      "location": "Work location",
+      "nationality": "Nationality"
+    },
+    "payment": {
+      "PAID": "Payment recorded",
+      "NOT_PAID": "No payment recorded",
+      "OVERDUE": "Past the last day to pay"
+    },
+    "total_one": "1 settlement",
+    "total_other": "{{count}} settlements"
   },
   "detail": {
     "back": "Back to settlements",
@@ -256,7 +292,8 @@
       "finance": "Finance"
     },
     "signature": "Signature and date",
-    "footer": "Dues calculated under the Saudi Labour Law (Articles 84, 85 and 87) with the rules in force from {{date}}. Amounts in Saudi riyals."
+    "footer": "Dues calculated under the Saudi Labour Law (Articles 84, 85 and 87) with the rules in force from {{date}}. Amounts in Saudi riyals.",
+    "footerSet": "The calculated amounts follow the Saudi Labour Law (Articles 84, 85 and 87) and the rules in force from {{date}}. Amounts marked as set by hand were set by the company. Amounts in Saudi riyals."
   },
   "exitLines": {
     "title": "Exit amounts",
@@ -291,6 +328,7 @@
     "saving": "Saving…",
     "saved": "What you confirmed was saved and the settlement recalculated.",
     "savedChanged": "The confirmation was saved, but the amounts changed while saving because the employee's data changed. Check the new amounts before sending.",
+    "amountsChanged": "Nothing was saved: the amounts changed since the last calculation. Recalculate at the top of the page, check the new amounts, then confirm them here.",
     "notDraft": "Nothing was saved: the settlement is no longer a draft. This is how it stands now.",
     "unsaved": "The settlement was not sent: the exit amounts have a change that is not saved. Save it, then send.",
     "bothRefused": "The settlement was not sent: it has both the notice pay and the Article 77 compensation. Confirm that both are due and save, then send it. If you do not see both amounts, recalculate first.",
@@ -346,6 +384,7 @@
       "CHEQUE": "Cheque"
     },
     "cashHint": "Cash is accepted only if the company's exemption from paying through a bank is recorded in the payroll settings.",
+    "cashNotOffered": "Cash is not offered, because the company has not recorded its exemption from paying through a bank.",
     "why": "Why it was not paid through a bank",
     "whyHint": "10 to 300 characters.",
     "reference": "Reference number",
@@ -354,6 +393,7 @@
     "note": "Note",
     "noteHint": "Optional, up to {{max}} characters.",
     "recordedAt": "Recorded at",
+    "recordedBy": "Recorded by",
     "beforeLastDay": "This date is before the employee's last working day ({{date}}). It is accepted, so make sure it is right.",
     "recordOnly": "This is a record only: the system transfers no money. Pay first, outside the system, then record it here. If you make a mistake, the record can be undone with a reason.",
     "record": {
@@ -379,7 +419,8 @@
       "title_one": "{{count}} undone payment record",
       "title_other": "{{count}} undone payment records",
       "at": "Undone at",
-      "why": "Reason it was undone"
+      "why": "Reason it was undone",
+      "by": "Taken back by"
     },
     "doubt": {
       "record": {
@@ -761,7 +802,7 @@
       },
       "empty": "No cases yet",
       "notKnown": "Not known: {{stages}}",
-      "shown": "Cases shown: {{shown}} of {{all}}"
+      "shown": "Cases matching: {{shown}} of {{all}}"
     },
     "requests": {
       "title": "Resignation requests from employees",
@@ -929,13 +970,151 @@
     "award": "Award for: {{type}}",
     "other": "Another value",
     "next": {
-      "between": "The settlement cannot be sent for approval until the rule is corrected: a new version of the rules is added that starts after {{from}} and no later than {{last}}, and then you recalculate the settlement.",
-      "before": "The settlement cannot be sent for approval until the rule is corrected: a new version of the rules is added that starts on {{last}} or earlier, and then you recalculate the settlement.",
-      "stuck": "This settlement cannot be sent for approval at the moment. This version starts on the last working day itself. The system does not take two versions that start on the same day, and an earlier one does not count for this day. There is currently no way to correct this in the system."
+      "between": "The settlement cannot be sent for approval until the rule is put right: this version is corrected for its own day, or a new version is added that starts after {{from}} and no later than {{last}}. Then recalculate the settlement.",
+      "before": "The settlement cannot be sent for approval until the rule is put right: this version is corrected for its own day, or a new version is added that starts on {{last}} or earlier. Then recalculate the settlement.",
+      "same": "The settlement cannot be sent for approval until the rule is put right. This version starts on the last working day itself, so it is corrected for the same day. Then recalculate the settlement. Do not change the last working day for this.",
+      "corrected": "This version was corrected after the settlement was calculated. Recalculate the settlement to take the correction.",
+      "sent": "This does not stop the approval, and the amounts of this settlement do not change. To calculate it with corrected rules, the settlement is rejected first: then it is a draft and can be recalculated."
     },
-    "who": "Versions of the rules are added by whoever has the permission “Manage end-of-service rules”.",
+    "who": "Versions of the rules are added and corrected by whoever has the permission “Manage end-of-service rules”.",
     "open": "Open the end-of-service rules",
     "refused": "The settlement was not sent: the rules version it was calculated with has a value below the legal minimum. The notes under the amounts say which value and what to do.",
     "refusedRecalculate": "The settlement was not sent: the rules version it is calculated with has a value below the legal minimum. Recalculate to see which value it is and what to do."
+  },
+  "adjust": {
+    "own": "This is your own settlement: somebody else prepares and sends it.",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteYes": "Yes, delete",
+    "save": "Save",
+    "again": "Send again",
+    "close": "Close",
+    "reason": "Reason",
+    "by": "{{name}}, {{at}}",
+    "byUnknown": "On {{at}}",
+    "amountHint": "In riyals, for example 1,250.50",
+    "unsure": "The server's answer did not arrive, and we don't know whether what you sent was saved. Press “Send again”: exactly the same is sent, and it is not saved twice.",
+    "part": {
+      "AWARD": "End-of-service award",
+      "LEAVE": "Leave balance pay",
+      "COMPENSATION": "Article 77 compensation"
+    },
+    "amounts": {
+      "title": "Award and leave balance",
+      "hint": "The calculated amount is paid unless you enter another one with the reason.",
+      "calculated": "Calculated:",
+      "asCalculated": "As calculated by the system",
+      "below": "Below the calculated amount by",
+      "outdated": "The calculated amount changed after this edit, so the settlement cannot be sent until you save the amount again or go back to the calculated one. Calculated at the time of the edit:",
+      "edit": "Edit amount",
+      "dialog": {
+        "AWARD": "Edit the award",
+        "LEAVE": "Edit the leave balance pay"
+      },
+      "what": "What is paid?",
+      "other": "An amount I enter",
+      "back": "The calculated amount",
+      "amount": "Amount to pay",
+      "reasonHint": "10 to 500 characters. Whoever reads the settlement here sees it. It is not printed.",
+      "belowNow": "This is SAR {{amount}} below the calculated amount. The difference is the first thing the approver sees in the request.",
+      "aboveNow": "This is SAR {{amount}} above the calculated amount.",
+      "accept": "I know the amount is below the calculated one, and I want to save it",
+      "save": "Save amount",
+      "saved": "The amount was saved and the net recalculated.",
+      "refused": "The settlement was not sent: the calculated amount changed after another one was set by hand. Save the amount again under “Award and leave balance”, or go back to the calculated one, then send it.",
+      "refusedRecalculate": "The settlement was not sent: the calculated amount changed after another one was set by hand. Recalculate, save the amount again or go back to the calculated one, then send it.",
+      "recalculate": "Recalculate",
+      "recalculated": "The settlement was recalculated with today's data. Check what you typed against the amount calculated now, then save it."
+    },
+    "history": {
+      "open": "Edit history",
+      "title": "Edit history",
+      "hint": "Oldest first.",
+      "none": "No amount was set by hand.",
+      "system": "Calculated by the system",
+      "set": "Set by hand",
+      "back": "Back to the calculated amount",
+      "calculatedThen": "Calculated at that time:"
+    },
+    "entries": {
+      "title": "Additions and deductions",
+      "hint": "Paid or deducted with this settlement and in no payroll run.",
+      "kind": {
+        "ADDITION": "Additions",
+        "DEDUCTION": "Deductions"
+      },
+      "none": {
+        "ADDITION": "No additions.",
+        "DEDUCTION": "No deductions."
+      },
+      "add": {
+        "ADDITION": "Add an amount for the employee",
+        "DEDUCTION": "Add a deduction"
+      },
+      "paidHere": "The amount counts in the net of this settlement only.",
+      "name": "Name",
+      "nameHint": "Type to search, then choose a name from the list.",
+      "noMatch": "No name in the list has these letters.",
+      "amount": "Amount",
+      "note": "Note (optional)",
+      "noteHint": "Up to {{max}} characters. It is printed in the settlement beside the amount.",
+      "full": "The settlement has reached the limit of {{n}} additions and deductions.",
+      "editTitle": "Edit “{{name}}”",
+      "editHint": "To change the name, delete the item and add another one.",
+      "deleteTitle": "Delete “{{name}}”?",
+      "deleteHint": "It is deleted with its files, and the net is recalculated.",
+      "added": "The item was added and the net recalculated.",
+      "changed": "The item was saved and the net recalculated.",
+      "deleted": "The item was deleted and the net recalculated."
+    },
+    "remarks": {
+      "title": "Remarks",
+      "hint": "Whoever reads the settlement here sees them. They are not on the printed settlement.",
+      "add": "Add a remark",
+      "none": "No remarks.",
+      "nth": "Remark {{n}}",
+      "full": "The settlement has reached the limit of {{n}} remarks.",
+      "files": "Files of the remark",
+      "body": "Remark",
+      "bodyHint": "Up to {{max}} characters.",
+      "editTitle": "Edit the remark",
+      "deleteTitle": "Delete this remark?",
+      "deleteHint": "It is deleted with its files.",
+      "added": "The remark was added.",
+      "changed": "The remark was saved.",
+      "deleted": "The remark was deleted."
+    },
+    "files": {
+      "count": "Files: {{n}}",
+      "unusable": "Files nobody can open: {{n}}",
+      "add": "Add a file",
+      "title": "Files of “{{name}}”",
+      "field": "Files",
+      "audience": "Everybody who may read end-of-service settlements can open these files.",
+      "hint": "They can be changed until the settlement is sent for approval.",
+      "readOnly": "The files can be opened, but not changed here.",
+      "savedUploading": "What you wrote is saved, and the files are being uploaded. Keep this window open until the upload ends.",
+      "savedNotUploaded": "What you wrote is saved, but not every file was uploaded. Try again here, or press “Done” and attach them later while the settlement is a draft.",
+      "done": "Done"
+    },
+    "error": {
+      "amount": "Enter the amount in digits, for example 1,250.50.",
+      "range": "The amount is outside the allowed limits.",
+      "same": "This is the calculated amount itself.",
+      "reason": "Write a reason of 10 to 500 characters.",
+      "accept": "Confirm that you know the difference.",
+      "pick": "Choose a name from the list.",
+      "nameGone": "This name is not available for this employee now. Choose another one."
+    },
+    "refused": {
+      "OWN_SETTLEMENT": "Nothing was saved: this is your own settlement, so somebody else prepares it.",
+      "NOT_DRAFT": "Nothing was saved: the settlement is no longer a draft. Close this window and check it.",
+      "STALE_VERSION": "What you typed was not saved: somebody else changed this item. Close this window and check it as it is now.",
+      "GONE": "Nothing was saved: this item is no longer there. Close this window and check the list.",
+      "AMOUNTS_CHANGED": "Nothing was saved: the calculated amount changed since the last calculation. Recalculate here, check the difference, then save. What you typed stays.",
+      "NOTHING_TO_UNDO": "There is no edit: the calculated amount is the one that is paid. Close this window.",
+      "KEY_REUSED": "What you sent the first time was saved, then somebody else changed it. Close this window and check the list.",
+      "TOO_MANY": "Nothing was saved: the settlement has reached the limit. Delete an item first."
+    }
   }
 }

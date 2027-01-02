@@ -262,6 +262,7 @@ const RENEWAL_DETAIL: Readonly<Record<string, RenewalField>> = {
   'renewal.weekly_hours': 'weekly_hours',
   'renewal.basic_salary': 'basic_salary',
   'renewal.housing_allowance': 'housing_allowance',
+  housing_allowance: 'housing_allowance',
   'renewal.other_allowances': 'other_allowances',
 };
 
@@ -270,7 +271,7 @@ function renewalProblem(field: RenewalField, code: string): string {
   if (field === 'end_date') return code === 'BEFORE_START_DATE' ? 'review.error.renewalBeforeStart' : code === 'NOT_ALLOWED' ? 'review.error.endNotAllowed' : 'form.error.invalid';
   if (field === 'weekly_hours') return 'contractForm.error.hours';
   if (field === 'contract_type') return 'form.error.invalid';
-  return 'contractForm.error.money';
+  return code === 'ITEM_OFF' ? 'contractForm.error.housingOff' : 'contractForm.error.money';
 }
 
 /** One sentence per conflict or rule the server names (`people::contract_reviews`, `eos::exit_cases::create`). */

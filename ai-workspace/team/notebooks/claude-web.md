@@ -9,6 +9,10 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0280 S3q: settings of pay items save at once. `useAtOnce(atOnce, submit)` sends without showing the dialog and shows it only when the change did not end well. `InfoMark` (`components/ui/info-mark.tsx`) holds what a list does not say; its popover has the role dialog, so a test must name the dialog it wants.
+  A payslip with `facts.words` below 3 has the old names (`oldItemLine.*`). A field that asks the server about a formula must stay mounted while the formula is wrong for a moment, or what was typed is lost.
+- 2027-01-02, run page as a whole: `LOAN_PAYOUT` is an addition for the server and stands in the band of the loans in the new table only (`isPayout` in `groupedTable.ts`). `daysToPay` (`landing/landingModel.ts`) says nothing for a month that is finished, nor for an older month that was never run.
+  The mock has no pay day: set `groupSettingsOf(db, group).pay_day`. Words of the send flow say «للموافقة» like the button; most other payroll texts still say «للاعتماد» (open decision). Pictures of later states of a run: change the mock module in the browser with `page.route`, not in the repo.
 - 2027-01-02, T-0285: hour rate policies (`payroll/paySettings/hours/`). Send of a group of people only what changes (added, removed), not the list: it survives a change of somebody else and can be sent twice. What stands in `frame.head` of `SettingsSectionPage` stays mounted while the settings load; `frame.denied` replaces the denied state for a page that shows something of its own.
 - 2027-01-02: pages are registered in `app/pages.tsx` (own file `pages-*.js`, budget 51 kB), not in `App.tsx`. A test that counts requests on a sign-in page needs a session of 401 and must wait for the heading.
 - 2027-01-02, T-0279 S4, forgiving: `loans/ForgiveDialog.tsx`, `ForgivenNote.tsx`; what a run keeps is worked out from `useHeldRuns`, and a run the reader may not see is said as unknown, never guessed. A new stage needs a place in
@@ -2400,3 +2404,19 @@
 - 2027-01-02: leave lines (`task/T-0280-s7b-paid-leave-lines-web`). A count of days on a payslip goes through `quantityText` (`payrollUi.tsx`): `quantity` alone is rounded down in a month with half a day. A run line that is a part of a component is listed once, in `PARTS` of `lineSource.ts`.
 - 2027-01-02: T-0291 W1 (`task/T-0291-insurance-facts-web`). Of the payroll details every field left out is kept, except `gosi_prior_periods`: always send it. `overFresh` lays what was typed over a new read; use it wherever one record has two forms. The scratchpad is shared with other agents and keeps old files: write logs into an own folder there, or an old log is read as a new result.
 - 2027-01-02: whole pay items page (`task/T-0280-pay-items-whole-page-web`). `SettingsRoutePage` loads its sections with `React.lazy`: a test file imports the section itself (`import '@/modules/payroll/paySettings/PaySections';`), or its first `findBy` pays for the cold import. `typecheck`, `lint`, `tokens` and `build` exist only in `web/`; run them there without `-s` and look at the exit code.
+
+## 2027-01-02 — T-0280 S3m-4: paid by hand (branch `task/T-0280-s3m4-paid-by-hand-web`)
+- `payroll/outsidePayments/`: page, dialogs, `ByHandBadge` / `ByHandLine` / `PersonByHand` for other screens. What may be recorded comes from `allowed_actions` of the server, never from the right alone.
+- The employee's own payslip gets no paid state. Do not invent one.
+- A new right of a pay group needs: `payGroupRoles.tsx`, `permissions.tsx`, `rolesModel.ts`, both languages in roles.json and payroll.json, and the mocks.
+- `payrollModel.test.ts` reads the names out of the Rust source: a new ready item changes its count.
+- `waysFailed` is asked before the way: an entry that keeps its way has one even when the ways could not be read.
+- Amounts by hand: `byHandSums` (`overtimeHours.ts`) gives what is to be paid and the excess; never add them with their signs.
+- A choice in a list is kept with the state it was made for (`stateOfItem`), or a list read again turns it into another action.
+- Tests that fail only when the machine is loaded (load above 60) pass with `--maxWorkers=3`; run them again alone before looking for a fault.
+
+## 2027-01-02 — T-0280: run page as a whole, deciding on it, months page
+- A net beside a number of people paid comes from `paidFiguresOf` (`run/paidFigures.ts`, shown by `PaidFacts.tsx`), never from `run.net_total` or from the facts of the request: both hold the left-out people.
+- A decision is stored when the server answers; the run follows later by a job. `run/useDecision.ts` closes the question at once and reads on.
+- The month check can find nobody stopped and the month still cannot be sent: read `month_notes` too.
+- In the mock a request is assigned to the owner role: set `assignee_membership_id` to let the reader decide; an empty `approvals.onClosed` plays the job that has not run.

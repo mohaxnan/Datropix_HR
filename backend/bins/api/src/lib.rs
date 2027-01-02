@@ -91,6 +91,13 @@ pub fn file_owners(database: &Database) -> files::Owners {
         .with(std::sync::Arc::new(loans::paper::LoanPapers))
         .with(std::sync::Arc::new(loans::paper::LoanRequestFiles))
         .with(std::sync::Arc::new(loans::settlements::LoanSettlementFiles))
+        // T-0290 S-G: what HR puts beside an addition, a deduction or a remark of a settlement.
+        .with(std::sync::Arc::new(
+            eos::settlement_remarks::PartFiles::Entry,
+        ))
+        .with(std::sync::Arc::new(
+            eos::settlement_remarks::PartFiles::Remark,
+        ))
         .with(std::sync::Arc::new(people::papers::ChangePapers))
         .with(std::sync::Arc::new(people::papers::EventPapers))
         // T-0264 S1: the papers a new hire uploads into his pre-hire space.

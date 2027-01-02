@@ -15,7 +15,8 @@ import { SettingsHubPage } from './SettingsHubPage';
 import { SectionLinks } from './settingsUi';
 import { SettingsRoutePage } from './SettingsRoutePage';
 import { SettingsSectionPage } from './SettingsSectionPage';
-import { EosRulesPage, GosiRatesPage, percentOf } from './SettingsViewPages';
+import { percentOf } from './eosRulesText';
+import { EosRulesPage, GosiRatesPage } from './SettingsViewPages';
 import {
   changesFor,
   errorsByKey,
