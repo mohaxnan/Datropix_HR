@@ -2306,7 +2306,6 @@
 - 2027-01-02 T-0288 S1 cut-off day of a pay group (branch `task/T-0288-s1-cutoff-server`, migration 0154). Lessons: (1) "every day counted once" comes from how the days are worked out (the day after the last covered one),
   not from a check. (2) A ceiling on what attendance takes is set in every place that builds a month of calculation (`within_the_salary`: run, preview, leave lines). (3) "Nothing changes without it" = one stored payslip of everything
   (`whole_payslip_db.rs`), written by the code before. NEXT: S2 (own sheet of the group, 0163), S2b, S2c, S3.
-<<<<<<< HEAD
 - 2027-01-02 T-0290 S-B formulas of a settlement (branches `task/T-0290-settlement-formulas-server`, migration 0166, and `…-formulas-pay`). Lessons: (1) a check of samples on saving proves nothing for the next
   person: the floor belongs in the calculation, and the test needs a formula that passes the samples and fails him. (2) "Calculated" is no longer "legal" once a formula can give more: every text that said so had to change.
 - 2027-01-02 T-0288 S2 to S2d (#1096, #1103 to #1106). Lessons: (1) five stacked PRs were written before one compile; the first test run then showed 20 of 24 red. Take one short turn after each PR. (2) A module that reads through another one's port (`PayrollLocks`) needs the port set in its own constructor: `NoPayrollLocks` is silent. (3) Test people who punch on Friday and Saturday have overtime that must be decided; refuse it in the helper.
@@ -2319,8 +2318,5 @@
   module knows: the API asks for the ids, then that module, and hands the numbers in; the crate keeps its layer. (2) A cursor of an order
   by name is the person's place, looked up again on the next page. (3) `CivilDate::as_naive` takes `&self`: `option.map(CivilDate::as_naive)`
   does not compile, a closure does. NEXT: its first CI run.
-||||||| 160427105
-=======
 - 2027-01-02 T-0286 B, T-0287, months slice of T-0280. Lessons: (1) a setting that reaches only open runs must also reach a sent run when it comes back (`calculation_settings::reach_returned_run`). (2) The lock for a change of settings comes
   before the row of the run. (3) The Rust build lock has a written order: `~/dev/take-build-lock.sh <id>`; a script that waits for quiet minutes is passed by everybody. NEXT: the CI run of `task/T-0287-joined-check-server`.
->>>>>>> task/T-0287-part-month-server
