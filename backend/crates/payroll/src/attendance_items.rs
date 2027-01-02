@@ -43,7 +43,7 @@ use crate::item_base::{
 };
 use crate::item_settings::{
     self, FormulaCheck, FormulaWords, ITEM_SETTING_UPDATED, ItemFormula, NOT_OFFERED, Names,
-    Stated, allowances, known_group, mark_runs, names_of,
+    Stated, allowances, known_group, mark_runs, names_of, present,
 };
 use crate::item_switches::{rule_in, setting_key, taking};
 use crate::pay_items::{PayItem, PayItemCalculation, PayItemKind};
@@ -108,7 +108,8 @@ pub struct AttendanceItem {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub whole_formula: bool,
     /// Another `formula` can be sent: OVERTIME, while the setting `payroll.overtime_whole_formula` is on. False with
-    /// `whole_formula` true: show the formula; a `base` can replace it, or null for both takes it back. Always sent.
+    /// `whole_formula` true: show the formula; a `base` with `formula` null can replace it, and null for both takes it
+    /// back. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub may_write_formula: bool,
 }
@@ -142,8 +143,11 @@ pub struct AttendanceItemInput {
     /// The whole formula in place of a base: at most 400 parts. NOT_OFFERED where `may_write_formula` is false, but the one that
     /// stands here can be sent again. NOT_ALLOWED together with `base`. A formula that is the frame around a base is saved as that
     /// base.
-    #[serde(default)]
-    pub formula: Option<Vec<Part>>,
+    /// While a whole formula stands here this field is always said (left out: REQUIRED), so none is removed unsaid. Null takes it
+    /// back.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Vec<Part>>))]
+    #[serde(default, deserialize_with = "present")]
+    pub formula: Option<Option<Vec<Part>>>,
 }
 
 /// A base, or a whole formula, to look at without saving it: one of the two.
@@ -237,6 +241,13 @@ fn vocabulary(allowances: &[PayItem], variables: Vec<Variable>) -> Vocabulary {
 /// Another whole formula of `code` can be written now.
 async fn may_write_formula(tx: &mut TenantTx, code: &str) -> Result<bool, AppError> {
     Ok(code == OVERTIME && tenancy::settings::overtime_whole_formula(tx).await?)
+}
+
+/// What is stated here is a whole formula, not the frame around a base.
+fn stands_whole(code: &str, own: &Stated) -> bool {
+    let parts = own.formula.as_deref();
+    let written = parts.and_then(|parts| item_base::written(code, parts));
+    matches!(written, Some(RunFormula::Whole(_)))
 }
 
 fn known(code: &str) -> Result<&'static str, AppError> {
@@ -410,7 +421,7 @@ pub async fn check(
 }
 
 /// Needs `payroll.component.manage`. What the company (`pay_group_id` None) or one pay group states about the item from now on.
-/// 404 unknown item or pay group. 400 `enabled` NOT_OFFERED; `formula` NOT_OFFERED or NOT_ALLOWED;
+/// 404 unknown item or pay group. 400 `enabled` NOT_OFFERED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED;
 /// `base`, `formula` or either with `.<place of the part>` and a [`crate::formula::ProblemCode`]. 409 `expected_version`
 /// STALE_VERSION. Audited.
 pub async fn set(
@@ -448,7 +459,12 @@ pub async fn set(
         return Err(invalid("enabled", NOT_OFFERED));
     }
     let writes = may_write_formula(&mut tx, code).await?;
-    let written = Written::of(input.base.as_ref(), input.formula.as_ref())?;
+    let formula = input.formula.as_ref().and_then(Option::as_ref);
+    let written = Written::of(input.base.as_ref(), formula)?;
+    // A client that does not know of whole formulas would remove the one that stands without a word.
+    if input.formula.is_none() && stands_whole(code, own) {
+        return Err(invalid("formula", "REQUIRED"));
+    }
     // The one that stands may be sent again with a change of something else.
     if let Some(Written::Formula(formula)) = written
         && !writes

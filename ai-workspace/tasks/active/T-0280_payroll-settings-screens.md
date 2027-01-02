@@ -599,6 +599,10 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 
 **Deploy note (S3n).** The setting stays off until the last api AND worker of the release before are gone: that one cannot read a whole formula and its runs would fail.
 
+**Steps for the release list (S3n).** Nothing in the program enforces the deploy note (q1039-1), so it is a step of the release: 1. replace every api and worker, 2. see that none of the release before runs, 3. only then set `payroll.overtime_whole_formula` on for anybody.
+
+**After the review of #1039.** q1039-2: while a whole formula stands, a change of OVERTIME always says `formula` (null takes it back); left out it is refused, `formula` REQUIRED, so a page that does not know of whole formulas removes none. q1039-3: the contract says that `hour_amount` of a whole formula is an average.
+
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 
 - Housing opens the same form: way of working out, formula, company or pay group. Names read only, no description field (the server keeps none for an item of the contract), no switch.
