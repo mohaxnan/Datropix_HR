@@ -24147,7 +24147,7 @@ export interface components {
         PayrollTicket: {
             /** @description While it waits: what it pays if it is approved now, null while `problem` says why not. Frozen at the approval. */
             amount: components["schemas"]["Money"] | null;
-            /** @description false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTicket does. */
+            /** @description false: `paid_in_month`, `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTicket does. */
             amounts_shown: boolean;
             /**
              * Format: uuid
@@ -24167,7 +24167,7 @@ export interface components {
             id: string;
             /** @description APPROVED and the caller has the right to cancel it. The run that carries its amount can still refuse it. */
             may_withdraw: boolean;
-            /** @description `YYYY-MM`: the last payroll month of this calendar year whose locked run has a flight ticket of his, from a request or typed by hand. Null: none, so no ticket of the year was paid. */
+            /** @description `YYYY-MM`: the month of the locked run that paid a ticket of his for this year, the last one if several did. A request is paid for its own year, also by a run of a later year; an item typed by hand counts for the year of its run. Null: no ticket of the year was paid, or `amounts_shown` is false. */
             paid_in_month: string | null;
             /** @description Null while no run carries it: an approved request with an amount above 0 enters the next calculation of an open run that does not end before its year begins. */
             payment: components["schemas"]["PayrollTripPayment"] | null;
@@ -24202,7 +24202,7 @@ export interface components {
         PayrollTicketForm: {
             /** @description A request of his for this year waits or is approved (409 ONE_A_YEAR). */
             already_requested: boolean;
-            /** @description false: `cost` is null because the caller may not see it. */
+            /** @description false: `cost` and `paid_in_month` are null because the caller may not see it. */
             amounts_shown: boolean;
             /** @description Of one ticket for his nationality; null also when none is written. */
             cost: components["schemas"]["Money"] | null;

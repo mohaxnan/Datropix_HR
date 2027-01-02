@@ -610,7 +610,7 @@ cost per nationality (`payroll_ticket_costs`).
 ## Flight tickets (src/tickets.rs, src/trip_pay.rs, T-0297, migration 0175)
 `/v1/payroll/tickets` (`payroll.ticket.read`, `.request`, `.request_on_behalf`, `.manage`). Who decides is the chain of the built-in type `flight_ticket`; a step of it opens the request without a right on it.
 - **Our decisions until the rule is known, each in one place.** The year is the calendar year in Riyadh (`tickets::year_of`) and only the current one can be asked for; one request per year that waits or is approved
-  (`ONE_A_YEAR`, and a unique index). No waiting time: whoever decides sees `hire_date`, `service_months` and `paid_in_month` (a locked run of that year already paid a ticket, by request or by hand). Every
+  (`ONE_A_YEAR`, and a unique index). No waiting time: whoever decides sees `hire_date`, `service_months` and `paid_in_month` (a locked run already paid a ticket for that year: a request counts for its own year, an item typed by hand for the year of its run). Every
   family member gets the full cost of the employee's nationality (`Today::terms`), up to the policy's number and to how many of his file are kept for travel tickets. The company pays the amount; it books nothing.
 - **What stops a payment** is one `TicketProblem`. By contract, without a policy or with too many family members the request is refused. Without a cost it is accepted and only the last approval is refused
   (409 `ticket` NO_TICKET_COST): somebody with `payroll.component.manage` enters the cost first.

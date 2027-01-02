@@ -511,6 +511,74 @@ async fn a_ticket_typed_by_hand_is_seen() {
     w.db.drop_database().await;
 }
 
+/// Approved in December, paid in January: it was the ticket of the old year, and the new year's is still unpaid (q1151-1).
+#[tokio::test]
+async fn a_ticket_of_last_year_paid_this_year_is_not_this_years() {
+    let w = world().await;
+    policy(&w, TicketPayment::Yearly, None).await;
+    cost(&w, 90_000).await;
+    let him = for_person(&w, 0, 0);
+    let first = ask(&w, &w.hr, &him).await.unwrap();
+    // Nobody can ask for last year today, so its request is written as the decision job left it in December.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let old: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id) \
+         VALUES ($1, $2, 2026, 0, $3) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.people[0])
+    .bind(w.hr.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE payroll_ticket_requests SET status = 'APPROVED', decided_at = '2026-12-28T09:00:00Z', terms = $2, amount = 90000 \
+         WHERE id = $1",
+    )
+    .bind(old)
+    .bind(serde_json::to_value(first.terms.unwrap()).unwrap())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let run = w.open(w.default_group().await, "2027-01").await;
+    w.calculate(run).await;
+    locked(&w, run).await;
+    assert_eq!(carrier(&w, old).await, Some(run));
+    assert_eq!(
+        read(&w, old).await.paid_in_month.as_deref(),
+        Some("2027-01")
+    );
+    assert_eq!(read(&w, first.id).await.paid_in_month, None);
+    assert_eq!(form(&w, 0).await.paid_in_month, None);
+
+    // The fact a chain can have a condition on says the same.
+    approvals::requests::cancel(
+        &w.module.attendance.approvals,
+        &caller(&w.hr),
+        &meta(),
+        first.approval_request_id.unwrap(),
+        &CancelInput { comment: None },
+    )
+    .await
+    .unwrap();
+    drain(&w).await;
+    let again = ask(&w, &w.hr, &him).await.unwrap();
+    let request = approvals::requests::get(
+        &w.module.attendance.approvals,
+        &caller(&w.hr),
+        again.approval_request_id.unwrap(),
+    )
+    .await
+    .unwrap();
+    let facts = serde_json::to_value(&request.request.facts).unwrap();
+    assert_eq!(facts["ticket_paid_this_year"], serde_json::json!(false));
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn the_item_stays_on_while_tickets_need_it_and_off_nobody_asks_for_one() {
     let w = world().await;
@@ -798,5 +866,117 @@ async fn the_database_keeps_what_was_decided() {
         let code = error.as_database_error().and_then(|one| one.code());
         assert_eq!(code.as_deref(), Some(expected), "{statement}");
     }
+    w.db.drop_database().await;
+}
+
+/// A role of the company's own with these rights, each with its reach.
+async fn own_role(w: &World, code: &str, rights: &[(&str, &str)]) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let role: Uuid = sqlx::query_scalar(
+        "INSERT INTO roles (tenant_id, code, name_ar, name_en) VALUES ($1, $2, 'دور', 'Custom') RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(code)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for (right, reach) in rights {
+        sqlx::query(
+            "INSERT INTO role_permissions (tenant_id, role_id, permission_code, reach) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(role)
+        .bind(*right)
+        .bind(*reach)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    role
+}
+
+/// Who reads the requests without a right on payroll runs: no amount, and not when a ticket was paid either (q1151-4, q1151-5).
+#[tokio::test]
+async fn a_reader_without_the_right_on_runs_sees_no_payment() {
+    let w = world().await;
+    let other = member(&w, DefaultRole::HrAdmin).await;
+    policy(&w, TicketPayment::Yearly, None).await;
+    cost(&w, 90_000).await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    let ticket = approved(&w, &other, 0).await;
+    w.calculate(run).await;
+    locked(&w, run).await;
+    let rights = [
+        ("payroll.ticket.read", "ASSIGNED"),
+        ("payroll.ticket.request_on_behalf", "ASSIGNED"),
+    ];
+    own_role(&w, "TICKET_READER", &rights).await;
+    let reader = access::testing::member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[("TICKET_READER", access::DataScope::All)],
+    )
+    .await;
+    let full = read(&w, ticket).await;
+    assert!(full.amount.is_some() && full.payment.is_some() && full.paid_in_month.is_some());
+
+    let seen = tickets::get(&w.module, &caller(&reader), ticket)
+        .await
+        .unwrap();
+    let page = PageRequest::new(Some(10), None).unwrap();
+    let listed = tickets::list(&w.module, &caller(&reader), &TicketFilter::default(), &page)
+        .await
+        .unwrap();
+    assert_eq!(listed.items, [seen.clone()]);
+    assert_eq!(seen.status, TripStatus::Approved);
+    assert!(!seen.amounts_shown && !seen.may_withdraw);
+    assert!(seen.terms.is_none() && seen.amount.is_none() && seen.payment.is_none());
+    assert_eq!(seen.paid_in_month, None);
+    let offered = tickets::form(&w.module, &caller(&reader), Some(w.people[0]))
+        .await
+        .unwrap();
+    assert!(!offered.amounts_shown && offered.already_requested);
+    assert!(offered.cost.is_none() && offered.paid_in_month.is_none());
+    w.db.drop_database().await;
+}
+
+/// 0175: a role of the company's own gets on tickets what it has on trips, with the same reach, and nothing else (q1151-5).
+#[tokio::test]
+async fn the_rights_on_trips_become_the_same_rights_on_tickets() {
+    let db = db::testing::TestDb::create_empty().await;
+    db::migrations::MIGRATOR
+        .run_to(174, db.migrator())
+        .await
+        .unwrap();
+    let w = group_world::world_in(db).await;
+    let some = [
+        ("payroll.trip.read", "TEAM"),
+        ("payroll.trip.manage", "ASSIGNED"),
+        ("payroll.run.read", "ASSIGNED"),
+    ];
+    let with = own_role(&w, "TRIPS_OF_MY_TEAM", &some).await;
+    let without = own_role(&w, "NO_TRIPS", &some[2..]).await;
+    db::migrations::MIGRATOR.run(w.db.migrator()).await.unwrap();
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let held: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT role_id, permission_code, reach FROM role_permissions \
+         WHERE role_id IN ($1, $2) AND permission_code LIKE 'payroll.ticket.%' ORDER BY permission_code",
+    )
+    .bind(with)
+    .bind(without)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        held,
+        [
+            (with, "payroll.ticket.manage".into(), "ASSIGNED".into()),
+            (with, "payroll.ticket.read".into(), "TEAM".into()),
+        ]
+    );
+    drop(tx);
     w.db.drop_database().await;
 }

@@ -196,8 +196,7 @@ pub struct Ticket {
     pub hire_date: CivilDate,
     /// Full months from the hire date to the day of the request. No waiting time is checked: who approves decides.
     pub service_months: i32,
-    /// `YYYY-MM`: the last payroll month of this calendar year whose locked run has a flight ticket of his, from a request or typed by
-    /// hand. Null: none, so no ticket of the year was paid.
+    /// `YYYY-MM`: the month of the locked run that paid a ticket of his for this year. Null: none did, or `amounts_shown` is false.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub paid_in_month: Option<String>,
     pub status: TripStatus,
@@ -205,7 +204,7 @@ pub struct Ticket {
     /// amount and nothing is paid. Null: nothing stops it.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub problem: Option<TicketProblem>,
-    /// false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds
+    /// false: `paid_in_month`, `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds
     /// `payroll.run.read` on him. A list shows a step nothing more than his rights.
     pub amounts_shown: bool,
     /// Null also while there is a `problem`, and for a request that was never approved.
@@ -275,7 +274,7 @@ pub struct TicketForm {
     /// Most `family_members` he can ask for: the family members his file has for travel tickets, up to the number of the policy; 0 when
     /// the policy has no family.
     pub max_family_members: i32,
-    /// false: `cost` is null because the caller may not see it.
+    /// false: `cost` and `paid_in_month` are null because the caller may not see it.
     pub amounts_shown: bool,
     /// Of one ticket for his nationality; null also when none is written.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -317,20 +316,22 @@ fn service_months(hire_date: NaiveDate, day: NaiveDate) -> Result<i32, AppError>
     i32::try_from(months).map_err(|_| AppError::internal())
 }
 
-/// The last month of each year whose locked run has a flight ticket of these employees, from a request or typed by hand.
+/// For each year a flight ticket of these employees was paid for: the month of the locked run that paid it, the last one if several
+/// did. A request is paid for its own year, also by a run of a later one; an item typed by hand names no year, so it counts for the
+/// year of its run.
 async fn paid_months(
     tx: &mut TenantTx,
     employees: &[Uuid],
 ) -> Result<HashMap<(Uuid, i32), String>, AppError> {
-    let rows: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
-        "SELECT paid.employee_id, max(r.period_start) FROM ( \
-             SELECT run_id, employee_id FROM payroll_run_entries \
+    let rows: Vec<(Uuid, i32, NaiveDate)> = sqlx::query_as(
+        "SELECT paid.employee_id, coalesce(paid.year, date_part('year', r.period_start)::int) AS paid_year, max(r.period_start) FROM ( \
+             SELECT run_id, employee_id, NULL::int AS year FROM payroll_run_entries \
              WHERE tenant_id = $1 AND employee_id = ANY($2) AND kind = 'ADDITION' AND code = $3 \
-             UNION ALL SELECT pay_run_id, employee_id FROM payroll_ticket_requests \
+             UNION ALL SELECT pay_run_id, employee_id, year::int FROM payroll_ticket_requests \
              WHERE tenant_id = $1 AND employee_id = ANY($2) AND pay_run_id IS NOT NULL) AS paid \
          JOIN payroll_runs r ON r.tenant_id = $1 AND r.id = paid.run_id \
          WHERE r.status = 'LOCKED' AND NOT r.is_trial \
-         GROUP BY paid.employee_id, date_part('year', r.period_start)",
+         GROUP BY paid.employee_id, paid_year",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employees)
@@ -340,7 +341,7 @@ async fn paid_months(
     .map_err(query_failed("read the paid flight tickets of a year"))?;
     Ok(rows
         .into_iter()
-        .map(|(employee, month)| ((employee, year_of(month)), month_of(month)))
+        .map(|(employee, year, month)| ((employee, year), month_of(month)))
         .collect())
 }
 
@@ -608,7 +609,10 @@ async fn shown(
                     hire_date,
                     approvals::saudi_date(ticket.created_at),
                 )?,
-                paid_in_month: paid.get(&(ticket.employee_id, ticket.year)).cloned(),
+                paid_in_month: paid
+                    .get(&(ticket.employee_id, ticket.year))
+                    .filter(|_| amounts_shown)
+                    .cloned(),
                 status: ticket.status,
                 problem,
                 amounts_shown,
@@ -677,7 +681,7 @@ pub async fn form(
         already_requested,
         hire_date: CivilDate::from_naive(hire_date),
         service_months: service_months(hire_date, day)?,
-        paid_in_month,
+        paid_in_month: paid_in_month.filter(|_| amounts_shown),
         problem: terms.as_ref().err().copied(),
         max_family_members,
         amounts_shown,
