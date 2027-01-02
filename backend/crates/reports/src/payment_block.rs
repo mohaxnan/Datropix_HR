@@ -17,7 +17,7 @@ const fn way_ar(way: SalaryPaymentWay) -> &'static str {
     match way {
         SalaryPaymentWay::WageFile => "ملف الأجور",
         SalaryPaymentWay::Direct => "تحويل مباشر",
-        SalaryPaymentWay::PayrollCard => "بطاقة رواتب",
+        SalaryPaymentWay::PayrollCard => "بطاقة الراتب",
         SalaryPaymentWay::Abroad => "حساب خارج المملكة",
         SalaryPaymentWay::Cash => "نقدًا",
         SalaryPaymentWay::NoWay => "بلا حساب مكتمل",
@@ -40,7 +40,7 @@ const fn way_slug(way: SalaryPaymentWay) -> &'static str {
 /// The words of `payments.status` of packages/i18n/locales/ar/payroll.json, and one for a salary that a prepared transfer has.
 const fn status_ar(row: &BlockFileRow) -> &'static str {
     match row.status {
-        SalaryPaymentStatus::Due if row.transfer_number.is_some() => "في تحويل لم يُصرف بعد",
+        SalaryPaymentStatus::Due if row.transfer_number.is_some() => "في دفعة لم تُصرف بعد",
         SalaryPaymentStatus::Due => "لم يُصرف",
         SalaryPaymentStatus::HandedOver => "صُرف",
         SalaryPaymentStatus::Received => "صُرف وتأكد الاستلام",
@@ -143,7 +143,7 @@ fn sheet(block: &BlockFile) -> Sheet {
             column("رقم الحساب", 30.0),
             column("البنك", 24.0),
             column("حالة الصرف", 24.0),
-            column("رقم التحويل", 12.0),
+            column("رقم الدفعة", 12.0),
             column("اليوم المخطط", 14.0),
             column("تاريخ الصرف", 14.0),
             column("ملاحظات", 50.0),
@@ -197,7 +197,7 @@ mod tests {
         };
         assert_eq!(first[3], Cell::text("******5678"));
         assert_eq!(first[7], Cell::text("********1234"));
-        assert_eq!(first[9], Cell::text("في تحويل لم يُصرف بعد"));
+        assert_eq!(first[9], Cell::text("في دفعة لم تُصرف بعد"));
         assert_eq!(first[10], Cell::Int(7));
         assert_eq!(first[13], Cell::text("التسجيل في التأمينات غير محدد"));
         assert_eq!((&second[3], &second[7]), (&Cell::Empty, &Cell::Empty));
