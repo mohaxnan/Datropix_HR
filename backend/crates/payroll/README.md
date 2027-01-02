@@ -680,6 +680,10 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
 - Days added by hand are paid at the highest pay of the month, also after a cut, as overtime is; whoever wants another amount types it. The
   wage of social insurance stays at the pay of his last day.
 - Readers of lines: `PayLine::component()`, as for the days before joining.
+- `facts.salary_changes` of the payslip says what each change was: its first day, the days before it, the full monthly wage and every part that
+  moved, before and after. The amounts are kept with the payslip. Who recorded it, when, why and its history line are read from
+  `contract_pay_changes` when one payslip of a run is read, never stored and never on his own payslip; the reason and the line need
+  `people.employee.read`. Of a locked run only what was recorded before the lock counts. An allowance alone or another contract has no author.
 
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and

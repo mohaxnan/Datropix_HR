@@ -1172,6 +1172,15 @@ For the web: `salary_change.outside_run` of a correction, `paid_differs` and `ou
 | How often | once per person and month | P |
 | He left, or another entity | as in (c) | P |
 
+**(e) What a raise inside the month was, on the payslip (branch `task/T-0280-s7h-who-changed-the-salary-server`, on #1086, no migration).**
+`facts.salary_changes`: first day, days before it, full monthly wage and each part before and after; `changed_by` and `changed_at` for who reads the run,
+`reason` and `history_event_id` only with `people.employee.read`; nobody is named on the employee's own payslip, nor in the list of a run.
+Proven in `salary_db` (`the_payslip_says_who_changed_the_pay_inside_the_month`). Also: the run file says "Of basic: ...", as its column is called.
+
+**Evidence of (d) and (e), 2027-01-02:** clippy of the whole tree green; payroll --lib 349, late_joiners_db 12, corrections_db 18, outside_payments_db 7,
+calculation_settings_db 6, salary_db and sheet_pay_db (one red each, a wrong test set-up, repaired and green). Still to run: permission_matrix, isolation,
+written contract against the server. Row q0167-1 (claude-db, small): a decision that was taken back could be made to stand again by SQL of the api role; a trigger in a later migration.
+
 ## S3p web (claude-web, 2027-01-02): the whole pay items page, element by element
 
 Branch `task/T-0280-pay-items-whole-page-web`, on `task/T-0280-joined-0152`; the comparison itself was made on `task/T-0280-joined-0148` (0df9febd2). All five tabs compared with the approved prototype and the private build sheets, by somebody who built only part of them. The tables are private evidence, with claude-orch. Done here, web only:
