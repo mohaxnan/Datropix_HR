@@ -17,6 +17,7 @@ use people::payroll_details::{
     self, GosiCase, PayrollDetailsInput, PayrollNumberField, PayrollNumberRevealInput,
     SalaryDestination,
 };
+use people::service_dates::NothingFollows;
 use secrets::{Keyring, LocalKek};
 use uuid::Uuid;
 
@@ -1099,7 +1100,72 @@ async fn the_gosi_wage_date_is_never_in_the_future() {
     db.drop_database().await;
 }
 
-/// T-0291 (migration 0155): the facts of a person at GOSI. The number is sealed, shown masked, whole only through the reveal;
+/// q1064-4: with another nationality the case goes, audited, and does not come back with the old nationality. Another field of
+/// the record leaves it alone.
+#[tokio::test]
+async fn another_nationality_clears_the_insurance_case() {
+    let db = TestDb::create().await;
+    let a = company(&db, "A", 8).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = ctx_of(&db, &keys, &caller);
+    let saudi = employee("E1", a.legal_entity);
+    assert_eq!(saudi.nationality, "SAU");
+    let person = employees::create(&ctx, &meta(), &saudi).await.unwrap();
+    let facts = PayrollDetailsInput {
+        gosi_registered: Some(Some(true)),
+        gosi_case: Some(Some(GosiCase::Pensioner)),
+        gosi_change_reason: Some("As GOSI shows it".into()),
+        ..details(SalaryDestination::BankAccountKsa)
+    };
+    payroll_details::update(&ctx, &meta(), person.id, &facts)
+        .await
+        .unwrap();
+
+    let moved = employees::EmployeeInput {
+        mobile: Some("+966500000077".into()),
+        ..saudi.clone()
+    };
+    let foreigner = employees::EmployeeInput {
+        nationality: "EGY".into(),
+        ..saudi.clone()
+    };
+    for (input, case) in [
+        (&moved, Some(GosiCase::Pensioner)),
+        (&foreigner, None),
+        (&saudi, None),
+    ] {
+        employees::update(&ctx, &meta(), person.id, input, &NothingFollows)
+            .await
+            .unwrap();
+        let now = payroll_details::get(&ctx, person.id).await.unwrap();
+        assert_eq!(now.gosi_case, case);
+        assert_eq!(now.gosi_registered, Some(true));
+    }
+
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let audited: Vec<(serde_json::Value, serde_json::Value)> = sqlx::query_as(
+        "SELECT before_data, after_data FROM audit_events \
+         WHERE entity_id = $1 AND action = 'people.employee.payroll_details.update' ORDER BY occurred_at, id",
+    )
+    .bind(person.id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(audited.len(), 2);
+    let (before, after) = &audited[1];
+    assert_eq!(before["insurance"]["case"], "PENSIONER");
+    assert_eq!(after["insurance"]["case"], serde_json::Value::Null);
+    assert_eq!(after["insurance"]["reason"], "NATIONALITY_CHANGED");
+    assert_eq!(after["changed_fields"], serde_json::json!(["gosi_case"]));
+    tx.rollback().await.unwrap();
+    db.drop_database().await;
+}
+
+/// T-0291 (migration 0153): the facts of a person at GOSI. The number is sealed, shown masked, whole only through the reveal;
 /// the audit log has the facts before and after with the reason, never the number; nobody of another company reaches them.
 #[tokio::test]
 async fn the_insurance_facts_are_kept_sealed_audited_and_read_by_payroll() {

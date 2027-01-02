@@ -21021,7 +21021,7 @@ export interface components {
             foreign_bank_bic: string | null;
             foreign_bank_name: string | null;
             /**
-             * @description Saudis only (T-0291); null = not recorded: calculated as ACTIVE. PENSIONER: only the employer's hazards share, once he has
+             * @description Saudis only (T-0291), cleared by a change of the nationality; null = not recorded: calculated as ACTIVE. PENSIONER: only the employer's hazards share, once he has
              *     reached the pension age of his law on the first day of the month; before it, or without a birth date, the usual shares.
              */
             gosi_case?: null | components["schemas"]["GosiCase"];

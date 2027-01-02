@@ -1,4 +1,4 @@
-//! The social insurance facts of a person and the calculation that follows them (T-0291 S-A, migration 0155): nothing recorded =
+//! The social insurance facts of a person and the calculation that follows them (T-0291 S-A, migration 0153): nothing recorded =
 //! the pay of the release before, a change marks the open runs and calculates nothing, a locked month stays. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -131,7 +131,7 @@ async fn without_a_recorded_fact_every_payslip_is_as_before() {
     let before = slip(&w, run, 0).await;
     let usual = PayrollDetailsInput {
         gosi_prior_periods: Some(true),
-        gosi_registered_on: Some(CivilDate::from_ymd(2020, 1, 1).ok()),
+        gosi_registered_on: Some(CivilDate::from_ymd(2020, 1, 1)),
         gosi_case: Some(Some(GosiCase::Active)),
         ..registered(true)
     };

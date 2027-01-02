@@ -1,4 +1,4 @@
--- 0155 — T-0291 S-A: the social insurance facts of a person, which the payroll calculation follows.
+-- 0153 — T-0291 S-A: the social insurance facts of a person, which the payroll calculation follows.
 --
 -- employees + gosi_registered     true = registered at GOSI, false = not registered (no share is taken from him or paid for
 --                                 him), NULL = not recorded: calculated as before this file.
@@ -16,7 +16,7 @@
 -- Expand only: the release before never names the new columns. It would go on taking the shares of somebody recorded as not
 -- registered, so nobody records that before this release runs. Rollback: drop the columns; lost are the facts themselves.
 --
--- Written by claude-backend (card T-0291 S-A; 0155 given by claude-orch: 0148 to 0154 belong to open branches, so the gapless
+-- Written by claude-backend (card T-0291 S-A; 0153 given by claude-orch: 0149 to 0152 belong to open branches, so the gapless
 -- test stays red until they merge); the claude-db sign-off and the hash are in AREA.md.
 
 ALTER TABLE employees

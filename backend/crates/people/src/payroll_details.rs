@@ -801,6 +801,45 @@ pub(crate) async fn update_in(
     Ok(after.view(employee_id))
 }
 
+/// Another nationality (q1064-4): the case is a fact of a Saudi. Left behind it would say nothing now and take his shares away
+/// the day he is a Saudi again, so it is cleared, and audited as a change of the payroll details.
+pub(crate) async fn forget_case(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+) -> Result<(), AppError> {
+    let before = read(tx, ctx, employee_id, true).await?;
+    if before.insurance.case.is_none() {
+        return Ok(());
+    }
+    sqlx::query("UPDATE employees SET gosi_case = NULL WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(employee_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("clear the insurance case"))?;
+    let after = read(tx, ctx, employee_id, false).await?;
+    let mut is = json!({
+        "changed_fields": changed_fields(&before, &after),
+        "insurance": insurance_audit(&after),
+    });
+    is["insurance"]["reason"] = json!("NATIONALITY_CHANGED");
+    audit::record(
+        tx,
+        &Actor::from_principal(&ctx.caller.principal),
+        meta,
+        AuditEvent {
+            action: PAYROLL_DETAILS_UPDATE,
+            entity_type: "employee",
+            entity_id: Some(employee_id),
+            before: Some(json!({ "insurance": insurance_audit(&before) })),
+            after: Some(is),
+        },
+    )
+    .await
+}
+
 /// Does a fact differ that the insurance shares follow from (`payroll::gosi`)?
 fn moves_shares(before: &Stored, after: &Stored) -> bool {
     let facts = |of: &Stored| (of.prior, of.insurance.registered, of.insurance.case);
@@ -1332,7 +1371,7 @@ mod tests {
             assert_eq!(refused(&input, &saudi), expected, "{wrong}");
         }
         let tomorrow = with(|i| {
-            i.gosi_registered_on = Some(CivilDate::from_ymd(2027, 1, 3).ok());
+            i.gosi_registered_on = Some(CivilDate::from_ymd(2027, 1, 3));
         });
         assert_eq!(
             refused(&tomorrow, &saudi),
@@ -1341,7 +1380,7 @@ mod tests {
         for registered in [Some(None), Some(Some(false)), None] {
             let mut input = with(|i| {
                 i.gosi_number = Some(Some("123456789".into()));
-                i.gosi_registered_on = Some(CivilDate::from_ymd(2026, 1, 1).ok());
+                i.gosi_registered_on = Some(CivilDate::from_ymd(2026, 1, 1));
             });
             input.gosi_registered = registered;
             assert_eq!(

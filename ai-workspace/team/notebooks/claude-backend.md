@@ -38,7 +38,7 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2027-01-02 T-0290 S-A (#1059, legal limits of the end-of-service rules, no migration) and T-0291 S-A (#1064, migration 0155, insurance facts of a person): pushed as drafts, not compiled
+- 2027-01-02 T-0290 S-A (#1059, legal limits of the end-of-service rules, no migration) and T-0291 S-A (#1064, migration 0153, insurance facts of a person): pushed as drafts, not compiled
   locally, CI run 53268118690 and 53269009793. Traps: the shares of a person come from `payroll::gosi::of_person`, never from `terms_on` alone; people tells payroll of a changed fact through the port
   `OpenPayRuns`; a change of `gosi_prior_periods` now needs `gosi_change_reason`, so #1064 is released together with its page.
 - 2027-01-02 T-0280 overtime editor (#1039), overtime in the run or by hand (#1042, migration 0146, on top of #1039) and the rest of the run page (#1044, migration 0147, from main): written, NOT compiled,
