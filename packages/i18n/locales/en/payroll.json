@@ -3133,6 +3133,19 @@
         "DAY_BASIS": "Each day employed in the month is paid the wage of a day by the day wage basis, never more than the full salary in total. Example with a basis of 30 days: 16 days = 16 parts of 30 of the salary in any month."
       }
     },
+    "joiner_difference": {
+      "title": "Days before joining",
+      "about": "How the days before joining are shown for somebody who started inside the month.",
+      "not": "It changes neither the gross, the deductions nor the net.",
+      "value": {
+        "IN_PAY": "In the basic salary and the allowances",
+        "OWN_LINES": "In a column of their own"
+      },
+      "valueAbout": {
+        "IN_PAY": "The basic salary and each allowance show the amount paid.",
+        "OWN_LINES": "The basic salary and each allowance show the full month, and what isn't paid for the days before joining stands below zero in a column beside them."
+      }
+    },
     "run": {
       "title": "This run is calculated with other values than the current setting",
       "line": "{{setting}}: in this run “{{own}}”, in the setting now “{{now}}”.",
@@ -3887,7 +3900,13 @@
       "search": "Search columns",
       "noColumn": "No column has this name.",
       "changes_one": "{{count}} change",
-      "changes_other": "{{count}} changes"
+      "changes_other": "{{count}} changes",
+      "split": "How differences are shown",
+      "splitHint": "For everybody who opens this group's runs; the net doesn't change",
+      "splitNext": "Holds from the next run. This run stays as it was created.",
+      "splitInherited": "The group follows the company's setting now. Choosing another one gives it its own.",
+      "splitSaved": "How differences are shown was saved for the group. It holds from the next run.",
+      "splitUnsure": "There was no answer, so we don't know whether the way differences are shown was saved. Press save again: repeating it does no harm."
     },
     "filter": {
       "title": "Filter the run",

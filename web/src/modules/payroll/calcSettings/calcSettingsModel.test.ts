@@ -40,11 +40,14 @@ describe('payroll calculation settings, as the server rules them (T-0251 S1)', (
 
   it('a save states both settings: what is inherited is sent as null and stays inherited', () => {
     const own = settings({ pay_group_id: GROUP, day_basis: 'CALENDAR_DAYS', day_basis_inherited: false });
-    expect(statedOf(own)).toEqual({ day_basis: 'CALENDAR_DAYS', proration: null });
-    expect(inputOf(statedOf(own))).toEqual({ day_basis: 'CALENDAR_DAYS', proration: null });
-    expect(inputOf({ ...statedOf(own), day_basis: null })).toEqual({ day_basis: null, proration: null });
-    expect(sameStated(statedOf(own), { day_basis: 'CALENDAR_DAYS', proration: null })).toBe(true);
+    expect(statedOf(own)).toEqual({ day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: null });
+    expect(inputOf(statedOf(own))).toEqual({ day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: null });
+    expect(inputOf({ ...statedOf(own), day_basis: null })).toEqual({ day_basis: null, proration: null, joiner_difference: null });
+    expect(sameStated(statedOf(own), { day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: null })).toBe(true);
     expect(sameStated(statedOf(own), statedOf(settings()))).toBe(false);
+    // How the days before joining are shown goes along, or the save would clear it (s6b-2).
+    const joiner = settings({ joiner_difference: 'OWN_LINES', joiner_difference_inherited: false });
+    expect(inputOf(statedOf(joiner))).toEqual({ day_basis: null, proration: null, joiner_difference: 'OWN_LINES' });
   });
 
   it('reads the refusal of a value that is not offered from its field', () => {

@@ -95,7 +95,7 @@ import { onRowKeys } from './rowKeys';
 import { useTablePeople } from './tableAddress';
 import { DEFAULT_PAGE_SIZE, type PageSize, type PeopleTab, inTab, pageCount, pageOfRow, pageRows } from './runPageModel';
 import { useRunDirectory } from './runDirectory';
-import { useRecordRights } from '../groupRights';
+import { useRecordRights, useRunRights } from '../groupRights';
 
 /** Only once somebody opens the loans of a person (T-0279 S2): its own chunk. */
 const LoanDrawer = lazy(() => import('./loans/LoanDrawer').then((module) => ({ default: module.LoanDrawer })));
@@ -141,6 +141,7 @@ export function EmployeesTable({
   onShow,
   onAdd,
   onUpload,
+  onSaid,
   onReport,
   onBankFile,
   picking: choosing,
@@ -157,6 +158,8 @@ export function EmployeesTable({
   onAdd: AddFor;
   /** Opens the upload of an Excel file; null = nothing can be entered. */
   onUpload: (() => void) | null;
+  /** What was saved here, for the page to say. */
+  onSaid: (message: string) => void;
   /** Opens the report to print it or save it as PDF; null = not for this reader. */
   onReport: (() => void) | null;
   onBankFile: () => void;
@@ -168,6 +171,7 @@ export function EmployeesTable({
   const { run, items: entered, changed } = month;
   const [panel, setPanel] = useState<Person | null>(null);
   const pick = usePick();
+  const mayInRun = useRunRights(month.run);
   const directory = useRunDirectory();
   const dates = useDateFormatters();
   const today = useTodayCivilDate();
@@ -1211,7 +1215,7 @@ export function EmployeesTable({
         <PrintResult print={print} scope="chosen" run={run} outdated={changed} nameOf={nameOf} />
       </PickBar>
       {tool === 'customise' ? (
-        <CustomiseDrawer view={{ ...view, sort }} offered={offeredIds} extraOffered={extras} itemBands={itemBands} labelOf={labelOf} onView={setView} onClose={() => setTool(null)} />
+        <CustomiseDrawer view={{ ...view, sort }} offered={offeredIds} extraOffered={extras} itemBands={itemBands} labelOf={labelOf} splitOf={mayInRun('CHANGE_SETTINGS') ? (run.pay_group_id ?? null) : null} onView={setView} onSaid={onSaid} onClose={() => setTool(null)} />
       ) : null}
       {tool === 'differences' ? (
         <DifferencesDrawer

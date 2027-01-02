@@ -1,13 +1,17 @@
 import { RotateCcwIcon, SearchIcon } from 'lucide-react';
 import { useState } from 'react';
 import { ColumnPanel } from '@/components/common/ColumnPanel';
+import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/field';
+import { InlineMessage, Input } from '@/components/ui/field';
+import type { ApiFailure } from '@/lib/apiResult';
+import { isUnsure } from '../correctionModel';
 import { type Band, type BandColumns, EXTRA_BAND, inBandOf, isPayInfo } from '../groupedTable';
 import { type ColumnId, DEFAULT_VIEW, type ExtraColumn, type ItemColumn, type TableLayout, type TableView, extraOf, isFactColumn, isItemColumn, withoutLostSort } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { CheckRow, DrawerSection } from './drawerParts';
 import { SideDrawer } from './SideDrawer';
+import { SplitSection, useSplitChoice } from './SplitChoice';
 
 /** What the drawer changes; the rest of the view (its look, its order) is set elsewhere. */
 type Draft = Pick<TableView, 'layout' | 'columns' | 'extra' | 'hidden' | 'hideEmpty' | 'dense'>;
@@ -29,7 +33,9 @@ export function CustomiseDrawer({
   extraOffered,
   itemBands,
   labelOf,
+  splitOf,
   onView,
+  onSaid,
   onClose,
 }: {
   view: TableView;
@@ -40,7 +46,11 @@ export function CustomiseDrawer({
   /** Every item under its band, hidden or not. */
   itemBands: ReadonlyArray<Pick<BandColumns, 'band'> & { items: readonly ItemColumn[] }>;
   labelOf: (id: ColumnId) => string;
+  /** The pay group whose way to show the differences the reader may change; null = none. */
+  splitOf: string | null;
   onView: (next: TableView) => void;
+  /** Said on the page once the drawer is closed. */
+  onSaid: (message: string) => void;
   onClose: () => void;
 }) {
   const { t } = usePayrollTranslation();
@@ -55,11 +65,31 @@ export function CustomiseDrawer({
   const beside = extraOffered.filter((id) => !isFactColumn(id) && !others.includes(id) && !amongItems.includes(id));
   const items = itemBands.flatMap((band) => band.items);
   const counted = (on: number, ids: readonly ExtraColumn[], of = on) => `${on + ids.filter((id) => draft.extra.includes(id)).length}/${of + ids.length}`;
+  const split = useSplitChoice(splitOf);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const viewChanged = marked(draft) !== marked(draftOf(view));
   const save = (next: Draft) => {
     const { extra, ...rest } = next;
     onView(withoutLostSort({ ...view, ...rest, ...(view.design === 'old' ? { extraOld: extra } : { extra }) }));
     onClose();
   };
+  /** The setting of the group first: without it the drawer stays, with everything chosen in it. */
+  async function saveAll() {
+    if (split.changed) {
+      setSaving(true);
+      setFailure(null);
+      const refused = await split.save();
+      setSaving(false);
+      if (refused) {
+        setFailure(refused);
+        return;
+      }
+      onSaid(t('tools.customise.splitSaved'));
+    }
+    if (viewChanged) save(draft);
+    else onClose();
+  }
   const facing = facts.filter((id) => matches(query.facts, labelOf(id)));
   /** A group whose name is searched for stands there whole. */
   const payBands = itemBands
@@ -78,27 +108,38 @@ export function CustomiseDrawer({
       title={t('tools.customise.title')}
       description={t('tools.customise.lead')}
       onClose={onClose}
+      locked={saving}
       footer={
         <>
-          <Button type="button" variant="outline" className="me-auto border-danger-fg text-danger-fg hover:text-danger-fg max-md:h-11" onClick={() => save(draftOf({ ...DEFAULT_VIEW, design: view.design }))}>
+          <Button type="button" variant="outline" className="me-auto border-danger-fg text-danger-fg hover:text-danger-fg max-md:h-11" disabled={saving} onClick={() => save(draftOf({ ...DEFAULT_VIEW, design: view.design }))}>
             <RotateCcwIcon aria-hidden="true" />
             {t('tools.customise.reset')}
           </Button>
-          <Button type="button" variant="outline" className="max-md:h-11" onClick={onClose}>
+          <Button type="button" variant="outline" className="max-md:h-11" disabled={saving} onClick={onClose}>
             {t('tools.cancel')}
           </Button>
-          <Button type="button" className="max-md:h-11" disabled={marked(draft) === marked(draftOf(view))} onClick={() => save(draft)}>
+          <Button type="button" className="max-md:h-11" disabled={saving || (!viewChanged && !split.changed)} aria-busy={saving || undefined} onClick={() => void saveAll()}>
             {t('tools.customise.save')}
           </Button>
         </>
       }
     >
+      {failure ? (
+        isUnsure(failure) ? (
+          <InlineMessage tone="warning" role="alert">
+            {t('tools.customise.splitUnsure')}
+          </InlineMessage>
+        ) : (
+          <SaveFailureMessage failure={failure} denied={t('calc.denied')} />
+        )
+      ) : null}
       <DrawerSection title={t('tools.customise.rows')} hint={t('tools.customise.rowsHint')}>
         <LayoutChoice layout={draft.layout} onLayout={(layout) => change({ layout })} />
         {draft.layout === 'grouped' ? <CheckRow name="dense" label={t('tools.customise.dense')} checked={draft.dense} onChange={(dense) => change({ dense })} /> : null}
       </DrawerSection>
       {draft.layout === 'grouped' ? (
         <>
+          {splitOf ? <SplitSection choice={split} /> : null}
           <DrawerSection title={t('runPage.band.employee')} count={counted(1, facts)}>
             <CheckRow name="column-employee" label={t('runPage.table.name')} checked fixed />
             {facts.length > 0 ? <ColumnSearch name="search-facts" of={t('runPage.band.employee')} value={query.facts} onValue={(next) => setQuery({ ...query, facts: next })} /> : null}

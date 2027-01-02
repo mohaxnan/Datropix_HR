@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { calcSettingsOf } from '@/mocks/calcSettingsMock';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type PayrollDb, calculate, createPayrollDb, createPayrollHandlers, runSummaryOf, sendRun } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
@@ -510,5 +511,59 @@ describe('on a phone', () => {
     await user.keyboard('{Escape}');
     await filterBy(user, 'تحويل بنكي');
     expect(shownPeople().length).toBeLessThan(api.slips().length);
+  });
+});
+
+describe('how differences are shown, for the whole pay group (T-0280 S7)', () => {
+  const OFFICER = grantedPermissions([...READ, PERMISSION.payrollComponentManage]);
+  const FOLD = { name: /طريقة عرض الفروق/ };
+  const drawerOf = async (user: Parameters<typeof customise>[0]) => customise(user);
+
+  it('is chosen in the drawer, keeps what else the group states, and holds from the next run', async () => {
+    const api = setup();
+    const group = api.run.pay_group_id!;
+    const store = calcSettingsOf(api.db);
+    store.groups.set(group, { day_basis: 'DAYS_30', proration: null, joiner_difference: null });
+    const { user } = api.show(OFFICER);
+    await table();
+    const drawer = await drawerOf(user);
+    expect(await drawer.findByRole('radio', { name: 'ضمن الراتب الأساسي والبدلات' })).toBeChecked();
+    expect(drawer.getByText(/يسري من المسير القادم/)).toBeVisible();
+    await user.click(drawer.getByRole('radio', { name: 'في عمود مستقل' }));
+    await user.click(drawer.getByRole('button', { name: 'حفظ التغييرات' }));
+    expect(await screen.findByText('حُفظت طريقة عرض الفروق للمجموعة، وتسري من المسير القادم.')).toBeVisible();
+    expect(store.saved).toEqual([{ pay_group_id: group, input: { day_basis: 'DAYS_30', proration: null, joiner_difference: 'OWN_LINES' } }]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('the standard table does not touch the setting of the group', async () => {
+    const api = setup();
+    const { user } = api.show(OFFICER);
+    await table();
+    const drawer = await drawerOf(user);
+    await user.click(await drawer.findByRole('radio', { name: 'في عمود مستقل' }));
+    await user.click(drawer.getByRole('button', { name: 'العودة للجدول الافتراضي' }));
+    expect(calcSettingsOf(api.db).saved).toEqual([]);
+  });
+
+  it('a save without an answer keeps the drawer and says that it is not known', async () => {
+    const api = setup({ extra: () => [http.put('*/v1/payroll/pay-groups/:id/calculation-settings', () => HttpResponse.error())] });
+    const { user } = api.show(OFFICER);
+    await table();
+    const drawer = await drawerOf(user);
+    await user.click(await drawer.findByRole('radio', { name: 'في عمود مستقل' }));
+    await user.click(drawer.getByRole('button', { name: 'حفظ التغييرات' }));
+    expect(await drawer.findByText(/لا نعرف هل حُفظت طريقة عرض الفروق/)).toBeVisible();
+    expect(drawer.getByRole('radio', { name: 'في عمود مستقل' })).toBeChecked();
+  });
+
+  it('is not there for who may not change the settings of the group, and nothing is asked', async () => {
+    let asked = 0;
+    const api = setup({ extra: () => [http.get('*/v1/payroll/pay-groups/:id/calculation-settings', () => { asked += 1; return undefined; })] });
+    const { user } = api.show(grantedPermissions(READ));
+    await table();
+    const drawer = await drawerOf(user);
+    expect(drawer.queryByRole('button', FOLD)).toBeNull();
+    expect(asked).toBe(0);
   });
 });

@@ -99,6 +99,7 @@ describe('where the payroll calculation settings are found', () => {
 describe('the company settings', () => {
   it('with one value offered: says what is in force and asks nothing', async () => {
     const api = setup();
+    api.store.offeredJoinerDifferences = ['IN_PAY'];
     await open(api);
     expect(screen.getByRole('heading', { level: 1, name: 'إعدادات حساب الرواتب' })).toBeInTheDocument();
     // The company's settings are read once, and no group's.
@@ -150,7 +151,7 @@ describe('the company settings', () => {
     await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
     expect(await screen.findByText('حُفظت الإعدادات. تسري على المسيرات التي تُنشأ من الآن.')).toBeInTheDocument();
     // What was not stated stays not stated.
-    expect(api.store.saved).toEqual([{ pay_group_id: null, input: { day_basis: 'CALENDAR_DAYS', proration: null } }]);
+    expect(api.store.saved).toEqual([{ pay_group_id: null, input: { day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: null } }]);
     expect(card(DAY_BASIS).getByRole('radio', { name: MONTH_DAYS })).toBeChecked();
     expect(within(card(DAY_BASIS).getByText('المعمول به الآن').closest('dl')!).getByText(MONTH_DAYS)).toBeInTheDocument();
   });
@@ -235,7 +236,7 @@ describe('the settings of one pay group', () => {
   it('marks what follows the company and what is its own, and saves a value of its own and the way back', async () => {
     const api = setup();
     offerBoth(api);
-    api.store.company = { day_basis: 'CALENDAR_DAYS', proration: null };
+    api.store.company = { day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: null };
     const { user } = await open(api, { group: api.factory.id });
     expect(screen.getByRole('heading', { level: 1, name: `إعدادات مسير رواتب (${FACTORY} — ${MOCK_LEGAL_ENTITIES[0]!.name_ar})` })).toBeInTheDocument();
 
@@ -251,11 +252,11 @@ describe('the settings of one pay group', () => {
     await user.click(day().getByRole('radio', { name: DAYS_30 }));
     await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
     expect(await screen.findByText('حُفظت الإعدادات. تسري على المسيرات التي تُنشأ من الآن.')).toBeInTheDocument();
-    expect(api.store.saved.at(-1)).toEqual({ pay_group_id: api.factory.id, input: { day_basis: 'DAYS_30', proration: null } });
+    expect(api.store.saved.at(-1)).toEqual({ pay_group_id: api.factory.id, input: { day_basis: 'DAYS_30', proration: null, joiner_difference: null } });
     expect(inForce().getByText(DAYS_30)).toBeInTheDocument();
     expect(inForce().getByText('خاص بهذه المجموعة')).toBeInTheDocument();
     // The company and the other groups are not touched.
-    expect(api.store.company).toEqual({ day_basis: 'CALENDAR_DAYS', proration: null });
+    expect(api.store.company).toEqual({ day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: null });
     expect(api.store.groups.has(defaultGroupOf(api.payroll, LIVE.id).id)).toBe(false);
     // The other setting still follows the company.
     expect(within(card(PART_MONTH).getByText('المعمول به الآن').closest('dl')!).getByText('كما في إعداد الشركة')).toBeInTheDocument();
@@ -264,13 +265,29 @@ describe('the settings of one pay group', () => {
     await user.click(day().getByRole('radio', { name: `كما في إعداد الشركة (الآن: ${MONTH_DAYS})` }));
     await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
     await waitFor(() => expect(api.store.saved).toHaveLength(2));
-    expect(api.store.saved.at(-1)).toEqual({ pay_group_id: api.factory.id, input: { day_basis: null, proration: null } });
+    expect(api.store.saved.at(-1)).toEqual({ pay_group_id: api.factory.id, input: { day_basis: null, proration: null, joiner_difference: null } });
     await waitFor(() => expect(inForce().getByText(MONTH_DAYS)).toBeInTheDocument());
     expect(inForce().getByText('كما في إعداد الشركة')).toBeInTheDocument();
   });
 
+  it('the days before joining can be chosen here, and another change does not clear the choice (s6b-2)', async () => {
+    const api = setup();
+    offerBoth(api);
+    const { user } = await open(api, { group: api.factory.id });
+    const joiner = card('الأيام قبل المباشرة');
+    await user.click(joiner.getByRole('radio', { name: 'في عمود مستقل' }));
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    await waitFor(() => expect(api.store.saved).toHaveLength(1));
+    expect(await joiner.findByText('خاص بهذه المجموعة')).toBeInTheDocument();
+    await user.click(card(DAY_BASIS).getByRole('radio', { name: MONTH_DAYS }));
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    await waitFor(() => expect(api.store.saved).toHaveLength(2));
+    expect(api.store.saved.at(-1)!.input).toEqual({ day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: 'OWN_LINES' });
+  });
+
   it('with one value offered: a group that follows the company has nothing to choose', async () => {
     const api = setup();
+    api.store.offeredJoinerDifferences = ['IN_PAY'];
     await open(api, { group: api.factory.id });
     expect(card(DAY_BASIS).getByText(DAYS_30)).toBeInTheDocument();
     expect(card(DAY_BASIS).getByText('كما في إعداد الشركة')).toBeInTheDocument();
@@ -281,7 +298,7 @@ describe('the settings of one pay group', () => {
 
   it('with one value offered: a group with its own value can go back to following the company', async () => {
     const api = setup();
-    api.store.groups.set(api.factory.id, { day_basis: 'DAYS_30', proration: 'CALENDAR_DAYS' });
+    api.store.groups.set(api.factory.id, { day_basis: 'DAYS_30', proration: 'CALENDAR_DAYS', joiner_difference: null });
     const { user } = await open(api, { group: api.factory.id });
     const day = () => card(DAY_BASIS);
     expect(day().getByText('خاص بهذه المجموعة')).toBeInTheDocument();
@@ -289,7 +306,7 @@ describe('the settings of one pay group', () => {
     await user.click(day().getByRole('button', { name: `اتبع إعداد الشركة (${DAY_BASIS})` }));
     expect(await screen.findByText(/صارت المجموعة تتبع إعداد الشركة في هذا البند/)).toBeInTheDocument();
     // Only that setting goes back: the other keeps its own value.
-    expect(api.store.saved).toEqual([{ pay_group_id: api.factory.id, input: { day_basis: null, proration: 'CALENDAR_DAYS' } }]);
+    expect(api.store.saved).toEqual([{ pay_group_id: api.factory.id, input: { day_basis: null, proration: 'CALENDAR_DAYS', joiner_difference: null } }]);
     expect(day().getByText('كما في إعداد الشركة')).toBeInTheDocument();
     expect(day().queryByRole('button')).toBeNull();
     expect(card(PART_MONTH).getByText('خاص بهذه المجموعة')).toBeInTheDocument();
@@ -297,7 +314,7 @@ describe('the settings of one pay group', () => {
 
   it('a reader of a group with its own value sees it marked, without the way back', async () => {
     const api = setup();
-    api.store.groups.set(api.factory.id, { day_basis: 'DAYS_30', proration: null });
+    api.store.groups.set(api.factory.id, { day_basis: 'DAYS_30', proration: null, joiner_difference: null });
     await open(api, { group: api.factory.id, permissions: READER });
     expect(card(DAY_BASIS).getByText('خاص بهذه المجموعة')).toBeInTheDocument();
     expect(card(DAY_BASIS).getByText(ONLY_ONE)).toBeInTheDocument();
@@ -314,7 +331,7 @@ describe('the settings of one pay group', () => {
 
   it('renders the marks in English', async () => {
     const api = setup();
-    api.store.groups.set(api.factory.id, { day_basis: 'DAYS_30', proration: null });
+    api.store.groups.set(api.factory.id, { day_basis: 'DAYS_30', proration: null, joiner_difference: null });
     await open(api, { group: api.factory.id, locale: 'en' });
     expect(screen.getByRole('heading', { level: 1, name: /Factory workers/ })).toBeInTheDocument();
     expect(card('Day wage basis').getByText('Own value of this group')).toBeInTheDocument();
@@ -329,7 +346,7 @@ describe('the day rules of a run, on its page', () => {
   it('says nothing while the run agrees with the settings of its group', async () => {
     const api = setup();
     const run = api.payroll.runs.at(-1)!;
-    expect(run.day_rules).toEqual({ day_basis: 'DAYS_30', proration: 'CALENDAR_DAYS' });
+    expect(run.day_rules).toEqual({ day_basis: 'DAYS_30', proration: 'CALENDAR_DAYS', joiner_difference: 'IN_PAY' });
     const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions });
     await screen.findByRole('heading', { level: 1 });
     await openNotes(user);
@@ -341,7 +358,7 @@ describe('the day rules of a run, on its page', () => {
     const api = setup();
     const run = api.payroll.runs.at(-1)!;
     // Changed after the run was opened: the run keeps its own.
-    api.store.company = { day_basis: 'CALENDAR_DAYS', proration: null };
+    api.store.company = { day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: null };
     const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions });
     await openNotes(user);
     const note = within(await screen.findByRole('region', { name: 'هذا المسير يُحسب بغير الإعداد الحالي' }));

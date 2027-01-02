@@ -1,0 +1,85 @@
+import { useId, useState } from 'react';
+import { ApiFailureState, LoadingState } from '@/components/states';
+import { useApiClient } from '@/lib/api';
+import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { calcSettingsApi } from '../calcSettings/calcSettingsApi';
+import { type Setting, hasChoice, inputOf, isInherited, offeredOf, statedOf, valueOf } from '../calcSettings/calcSettingsModel';
+import { useValueText } from '../calcSettings/calcSettingsUi';
+import { usePayrollTranslation } from '../usePayrollTranslation';
+import { DrawerSection } from './drawerParts';
+
+/** What of the pay stands in columns of its own, or in the basic wage and the allowances: settings of the pay group that change no total. */
+const SPLITS = ['joiner_difference'] as const satisfies readonly Setting[];
+type Split = (typeof SPLITS)[number];
+
+/** The choices of one pay group, until they are saved with the rest of the drawer. `groupId` null = not this reader's to change. */
+export function useSplitChoice(groupId: string | null) {
+  const client = useApiClient();
+  const { state, reload } = useApiLoad(async () => (groupId ? await calcSettingsApi.read(client, groupId) : { data: null, response: new Response() }), [client, groupId]);
+  const [wanted, setWanted] = useState<Partial<Record<Split, string>>>({});
+  const settings = state.status === 'ready' ? state.data : null;
+  const changed = settings ? SPLITS.filter((split) => wanted[split] !== undefined && wanted[split] !== valueOf(settings, split)) : [];
+  return {
+    state,
+    reload,
+    settings,
+    valueOf: (split: Split) => wanted[split] ?? (settings ? valueOf(settings, split) : ''),
+    choose: (split: Split, value: string) => setWanted((prev) => ({ ...prev, [split]: value })),
+    changed: changed.length > 0,
+    /** A save replaces everything the group states: what is in force now is read first, and only the choices made here change it. */
+    save: async (): Promise<ApiFailure | null> => {
+      if (!groupId || changed.length === 0) return null;
+      const now = await callApi(() => calcSettingsApi.read(client, groupId));
+      if (!now.ok) return now.failure;
+      const next = { ...statedOf(now.data), ...Object.fromEntries(changed.map((split) => [split, wanted[split]!])) };
+      const outcome = await callApi(() => calcSettingsApi.save(client, groupId, inputOf(next)));
+      return outcome.ok ? null : outcome.failure;
+    },
+  };
+}
+
+/** The part of the drawer. It holds for everybody who opens the runs of the group, unlike the rest of the drawer. */
+export function SplitSection({ choice }: { choice: ReturnType<typeof useSplitChoice> }) {
+  const { t } = usePayrollTranslation();
+  const text = useValueText();
+  const id = useId();
+  const { state, settings } = choice;
+  const shown = settings ? SPLITS.filter((split) => hasChoice(settings, split)) : [];
+  if (state.status === 'ready' && shown.length === 0) return null;
+  return (
+    <DrawerSection title={t('tools.customise.split')} hint={t('tools.customise.splitHint')}>
+      {state.status === 'loading' ? <LoadingState lines={2} /> : null}
+      {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={choice.reload} headingLevel={3} /> : null}
+      {settings
+        ? shown.map((split) => (
+            <fieldset key={split} aria-describedby={`${id}-${split}`} className="mt-1 text-sm">
+              <legend className="font-semibold">{t(`calc.${split}.title`)}</legend>
+              {offeredOf(settings, split).map((value) => (
+                <label key={value} className="flex cursor-pointer items-start gap-3 py-1.5 max-md:min-h-11">
+                  <input
+                    type="radio"
+                    name={`split-${split}`}
+                    className="mt-0.5 size-4 shrink-0 accent-primary"
+                    checked={choice.valueOf(split) === value}
+                    onChange={() => choice.choose(split, value)}
+                    aria-labelledby={`${id}-${split}-${value}`}
+                    aria-describedby={`${id}-${split}-${value}-about`}
+                  />
+                  <span>
+                    <span id={`${id}-${split}-${value}`}>{text.label(split, value)}</span>
+                    <span id={`${id}-${split}-${value}-about`} className="block text-xs text-muted-foreground">
+                      {text.about(split, value)}
+                    </span>
+                  </span>
+                </label>
+              ))}
+              <p id={`${id}-${split}`} className="mt-1 text-xs text-muted-foreground">
+                {t('tools.customise.splitNext')}
+                {isInherited(settings, split) ? ` ${t('tools.customise.splitInherited')}` : ''}
+              </p>
+            </fieldset>
+          ))
+        : null}
+    </DrawerSection>
+  );
+}
