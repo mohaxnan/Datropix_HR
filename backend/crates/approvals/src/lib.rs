@@ -287,7 +287,7 @@ pub struct Approvals {
     pub stand_in_guards: Vec<Arc<dyn StandInGuard>>,
     /// Asked whenever requests are shown; without one a request never says that it was taken back.
     pub taken_back: Vec<Arc<dyn TakenBack>>,
-    /// Told when a path is copied or removed.
+    /// Told when a path is copied.
     pub chain_parts: Vec<Arc<dyn ChainPart>>,
 }
 
