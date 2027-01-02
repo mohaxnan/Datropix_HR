@@ -445,6 +445,21 @@ describe('the last day of service and the loans', () => {
       await waitFor(() => expect(installments()).toEqual([]));
     });
 
+    it('what is paid out of a type does not carry the name of what is taken back', async () => {
+      const { show } = setup((all) => {
+        lend(all);
+        const slip = all[3]!;
+        slip.lines.push({ ...slip.lines[0]!, name_ar: null, name_en: null, code: 'LOAN_PAYOUT', kind: 'EARNING', amount: 70_000 });
+        slip.facts = { ...slip.facts, sources: [CAR, HOME].map((type, index) => ({ code: 'LOAN_PAYOUT', record_kind: 'LOAN' as const, record_id: `p${index}`, amount: 35_000, loan_type: type })) };
+      });
+      show();
+      const page = await table();
+      await waitFor(() => expect(installments()).toHaveLength(3));
+      expect(page.getByRole('columnheader', { name: 'صرف سلفة سيارة' })).toBeInTheDocument();
+      expect(page.getByRole('columnheader', { name: 'سلفة سيارة' })).toBeInTheDocument();
+      expect(footOf(`EARNING:LOAN_PAYOUT:${mockLoanTypeId('Car loan')}`)).toHaveTextContent(formatSar(35_000));
+    });
+
     it('the file is asked for the same columns', () => {
       expect(fileColumns([car as ColumnId, rest as ColumnId, INSTALLMENT])).toEqual([
         { column: 'ITEM', kind: 'DEDUCTION', code: 'LOAN_INSTALLMENT', loan_type_id: mockLoanTypeId('Car loan') },

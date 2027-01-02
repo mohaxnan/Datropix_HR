@@ -1630,4 +1630,6 @@ Branch `task/T-0280-run-table-names-web`, on `task/T-0280-months-log-web` with t
 
 **Open, server:** (a) PDF, Excel and `/columns` still print the old names of the difference lines (`payslip_pdf.rs`: `JOINER_*`, `CHANGE_*`, `LEAVE_*`, `SYSTEM_LABELS`; the notes in `run_table.rs`). Until they follow, the screen and the file differ. (b) In the file the payout and the installment of one type have the same name, the type alone; the screen says "paid out" for the first. (c) The employee columns for labels and document number: the server has no labels on an employee and sends no such number with a run, so nothing was built.
 
+**Next, web, when the batch `task/T-0287-joined-batch-server` is joined:** `PayrollEmployeeMonth.left_out` (the search names who has a payslip but is not paid by the run), `PayrollRunAddedPeople.run_status`, and sums by hand that may be missing.
+
 - Tests: `run/newColumns.test.tsx`, `requestFacts.test.tsx`, `landing/attendanceDays.test.tsx`, and the names in the tests of leave and raises. Not run: the full suite, the build, CI, a browser, a real server. No pictures.
