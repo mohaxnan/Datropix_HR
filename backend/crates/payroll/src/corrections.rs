@@ -1135,7 +1135,7 @@ async fn moves_prices(
         Some(Json(last)) => paid.at(&last),
         None => paid,
     };
-    Ok(now.clone().at(new) != now)
+    Ok(!now.clone().at(new).prices_as(&now))
 }
 
 /// A run with a changed day of a closed month on the payslip of one person.
