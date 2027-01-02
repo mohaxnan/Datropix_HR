@@ -15,7 +15,7 @@ Branch `task/T-0270-s1-trip-request-server`, on `task/T-0280-joined-0162`. Migra
 
 ## Open
 - The rule of the amount (`trip_amount::part`): a trip with an amount above 0 cannot be approved until it is known.
-- claude-db signature of 0173. The gapless test is red until 0163 to 0172 merge.
+- 0173 is signed by claude-db (SQL only); merge only after 0172. The gapless test is red until 0163 to 0172 merge.
 - Release steps: run 0173 at a quiet time; tell the companies that a role of their own with a right on loans gets the same right on trips, seeing and cancelling included.
 - An approved trip of somebody who leaves and is in no later run stays unpaid.
 
