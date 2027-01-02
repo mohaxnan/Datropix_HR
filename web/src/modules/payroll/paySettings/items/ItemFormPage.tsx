@@ -16,6 +16,7 @@ import { LeaveQuestion } from './LeaveQuestion';
 import { NEW_ITEM, itemsHref } from './itemPaths';
 import { useItemName } from './itemName';
 import { type ItemValue, isDescribed, isHousing, useItemValue } from './itemValue';
+import { RemovedItems, useRestore } from './RemovedItems';
 import { useItemForm } from './useItemForm';
 
 export const FORM_ID = 'pay-item-form';
@@ -129,7 +130,19 @@ function ItemForm({ kind, opened, tasks, onCode, item, setItem, value }: FormOf 
       // He may have got away all the same: then he is not fetched back. A page that is still loading hides this one and keeps it mounted.
       if (mounted.current && isFormAddress(kind)) guard.goTo(itemsHref(kind));
     };
-  const form = useItemForm({ ...props, item, setItem, value, groupName: groups.nameOf, onClose: ending(onClose), onSaved: ending(onSaved), onGone: ending(onGone), onJoin: onJoin && ending(onJoin) });
+  /** Put back from the list of the removed ones while something is typed: the form stays. */
+  const [put, setPut] = useState<string | null>(null);
+  const back = useRestore(props.read, (restored) => {
+    const typed = form.unsaved && form.values.name_ar.trim() !== restored.name_ar;
+    if (typed) setPut(nameOf(restored));
+    else ending(tasks.onRestored)(restored);
+  });
+  const removed = opened || item ? [] : tasks.removed;
+  const onRestore = (code: string) => {
+    setPut(null);
+    void back.restore({ kind, code });
+  };
+  const form = useItemForm({ ...props, onRestore, item, setItem, value, groupName: groups.nameOf, onClose: ending(onClose), onSaved: ending(onSaved), onGone: ending(onGone), onJoin: onJoin && ending(onJoin) });
   const guard = useLeaveGuard(form.unsaved || form.saving, itemsHref(kind));
   const { trouble, fields, saving, named } = form;
 
@@ -201,6 +214,11 @@ function ItemForm({ kind, opened, tasks, onCode, item, setItem, value }: FormOf 
           <SaveFailureMessage failure={trouble.failure} />
         ) : null}
         {trouble.message}
+        {back.trouble.failure ? <SaveFailureMessage failure={back.trouble.failure} /> : null}
+        {back.trouble.message}
+        <div role="status" className="empty:hidden">
+          {put ? <InlineMessage tone="success">{t('paySettings.items.removed.done', { name: put })}</InlineMessage> : null}
+        </div>
         <SettingsCard id="item-details" title={t(`paySettings.items.form.details.${kind}`)}>
           <div className="grid items-start gap-4 sm:grid-cols-2">
             {fields.englishName}
@@ -210,6 +228,8 @@ function ItemForm({ kind, opened, tasks, onCode, item, setItem, value }: FormOf 
           {fields.twice}
           {named ? null : <p className="text-sm text-muted-foreground">{t(item?.source === 'CONTRACT' ? 'paySettings.items.form.contractName' : 'paySettings.items.form.readyName')}</p>}
           {fields.description}
+          {/* The law on deductions, where one is made. */}
+          {kind === 'DEDUCTION' ? <InlineMessage tone="warning">{t('names.basis')}</InlineMessage> : null}
           {form.withBasis ? (
             <BasisFields required={form.basisNeeded} values={form.values} basisError={form.error('basis')} error={form.error('note')} onChange={({ basis, note }) => form.change({ basis, note })} />
           ) : null}
@@ -217,6 +237,7 @@ function ItemForm({ kind, opened, tasks, onCode, item, setItem, value }: FormOf 
         </SettingsCard>
         {!value ? null : kind === 'ADDITION' ? <ItemPaymentFields item={item} value={value} groups={groups} disabled={saving} /> : <ItemValueFields item={item} value={value} groups={groups} disabled={saving} />}
         {item ? null : <p className="text-sm text-muted-foreground">{t(`paySettings.items.form.next.${kind}`)}</p>}
+        <RemovedItems items={removed} busy={back.busy} onRestore={({ code }) => onRestore(code)} />
       </form>
     </>
   );

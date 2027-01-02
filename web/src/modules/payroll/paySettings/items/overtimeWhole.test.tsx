@@ -95,7 +95,7 @@ describe('the whole formula of overtime', () => {
     await pick(user, 'متغير', 'عدد الساعات');
     expect(sentence()).toContain('إذا(عدد الساعات ≥ 10، 30، الأعلى من(20)) × عدد الساعات');
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «العمل الإضافي»\. المسيرات المحسوبة/);
+    await screen.findByText(/^حُفظ «وقت إضافي»\. المسيرات المحسوبة/);
     const [opens, close, comma]: [FormulaPart, FormulaPart, FormulaPart] = [{ type: 'OPEN' }, { type: 'CLOSE' }, { type: 'COMMA' }];
     expect(api.writes).toEqual([
       {
@@ -146,8 +146,8 @@ describe('the whole formula of overtime', () => {
     const { user } = open(api);
     await user.selectOptions(await way(), 'كتابة المعادلة كاملة');
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «العمل الإضافي»/);
-    await user.click(screen.getByRole('link', { name: /^تعديل: العمل الإضافي/ }));
+    await screen.findByText(/^حُفظ «وقت إضافي»/);
+    await user.click(screen.getByRole('link', { name: /^تعديل: وقت إضافي/ }));
     expect(await way()).toHaveDisplayValue('تغيير أساس الساعة فقط');
   });
 
@@ -162,9 +162,9 @@ describe('the whole formula of overtime', () => {
     await user.click(box());
     await user.keyboard('{End}+5{Enter}');
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «العمل الإضافي»/);
+    await screen.findByText(/^حُفظ «وقت إضافي»/);
     expect(api.writes).toEqual([{ group: api.shops.id, body: { expected_version: 0, base: null, formula: [...TWENTY, sign('PLUS'), number('5')] } }]);
-    await user.click(screen.getByRole('link', { name: /^تعديل: العمل الإضافي/ }));
+    await user.click(screen.getByRole('link', { name: /^تعديل: وقت إضافي/ }));
     expect(await way()).toHaveDisplayValue('كتابة المعادلة كاملة');
     await user.selectOptions(await way(), 'مثل الشركة');
     await user.click(press('حفظ التغييرات'));
@@ -177,8 +177,10 @@ describe('the company switched it off again', () => {
     const api = setup();
     await keptFormula(api);
     const { user } = open(api, '');
-    expect((await screen.findAllByText('تبقى هذه المعادلة سارية. كتابتها كاملة موقوفة في الإعدادات.')).length).toBeGreaterThan(0);
-    await user.click(screen.getByRole('link', { name: /^تعديل: العمل الإضافي/ }));
+    await user.click(await screen.findByRole('button', { name: /عن «وقت إضافي»$/ }));
+    expect(await screen.findByText('تبقى هذه المعادلة سارية. كتابتها كاملة موقوفة في الإعدادات.')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('link', { name: /^تعديل: وقت إضافي/ }));
     expect(await way()).toHaveDisplayValue('كتابة المعادلة كاملة');
     expect(screen.queryByRole('textbox', { name: /^المعادلة/ })).toBeNull();
     expect(sentence()).toBe('المعادلة السارية الآنعدد الساعات × 20');
@@ -189,7 +191,7 @@ describe('the company switched it off again', () => {
     // The fixed part is not in the answer: the server says the whole sentence.
     await waitFor(() => expect(sentence()).toContain('((كامل الراتب) ÷ أيام الشهر ÷ ساعات اليوم)'), { timeout: 3000 });
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «العمل الإضافي»/);
+    await screen.findByText(/^حُفظ «وقت إضافي»/);
     expect(api.writes).toEqual([{ group: null, body: { expected_version: 1, base: [variable('FULL_PACKAGE')], formula: null } }]);
   });
 
@@ -244,7 +246,7 @@ describe('what the review of #1046 found', () => {
 
     await user.keyboard('1{Enter}');
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «العمل الإضافي»/);
+    await screen.findByText(/^حُفظ «وقت إضافي»/);
     expect(api.writes).toEqual([{ group: null, body: { expected_version: 1, base: null, formula: [...TWENTY, sign('PLUS'), number('5'), sign('PLUS'), number('1')] } }]);
   });
 
@@ -260,7 +262,7 @@ describe('what the review of #1046 found', () => {
     await waitFor(() => expect(box()).toHaveFocus());
     expect(api.writes).toEqual([]);
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «العمل الإضافي»/);
+    await screen.findByText(/^حُفظ «وقت إضافي»/);
     expect(api.writes).toHaveLength(1);
   });
 
@@ -277,7 +279,7 @@ describe('what the review of #1046 found', () => {
     await pick(user, 'متغير', 'عدد الساعات');
     expect(screen.queryByText(/لأنه ليس اسم دالة/)).toBeNull();
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «العمل الإضافي»/);
+    await screen.findByText(/^حُفظ «وقت إضافي»/);
     expect(api.writes).toHaveLength(1);
   });
 

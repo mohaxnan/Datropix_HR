@@ -271,7 +271,7 @@ export function refusalOf(failure: ApiFailure, sent: readonly PartKey[] = []): R
       fields.effective_from = closed ? { key: 'date.closed', month: closed.field.slice('closed_month:'.length), status: closed.code } : { key: 'date.closedSomewhere' };
     } else if (field === 'effective_from') fields.effective_from = { key: DATE_CODES.includes(code) ? `date.${code}` : 'date.invalid' };
     else if (field === 'reason') fields.reason = { key: 'reasonLength' };
-    else if (OWN_AMOUNTS.includes(field)) fields[field as PartKey] = { key: 'amount' };
+    else if (OWN_AMOUNTS.includes(field)) fields[field as PartKey] = { key: code === 'ITEM_OFF' ? 'housingOff' : 'amount' };
     else if (at?.[2] === 'amount' && sent[Number(at[1])]) fields[sent[Number(at[1])]!] = { key: 'amount' };
     else if (at || field === 'allowances' || field === 'expected_version') reread = true;
     else if (field === 'keep_later_changes') {

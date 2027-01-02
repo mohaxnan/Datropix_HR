@@ -3,7 +3,9 @@ import { Badge } from '@/components/ui/badge';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
 import { cn } from '@/lib/utils';
 import { tdClasses, thClasses } from '../../payrollUi';
+import { InfoMark } from '@/components/ui/info-mark';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
+import { useItemName } from './itemName';
 
 /** `unknown`: this reader gets no answer about it. */
 export type ItemState = 'on' | 'off' | 'unknown';
@@ -18,6 +20,8 @@ export interface ItemRow {
   stateText?: string;
   basis?: ReactNode;
   about?: ReactNode;
+  /** What the list leaves to a mark beside the name. `warning`: something of it needs a look. */
+  more?: { tone: 'info' | 'warning'; lines: readonly ReactNode[] };
   actions?: ReactNode;
 }
 
@@ -30,6 +34,7 @@ const HEIGHT = { short: 'md:max-h-91', normal: 'md:max-h-100', tall: 'md:max-h-1
 /** The rows of one card. On a narrow screen what stands in the hidden columns stands under the name, and the page scrolls. */
 export function ItemsTable({ label, rows, height = 'normal', basis = false, state = true }: { label: string; rows: readonly ItemRow[]; height?: keyof typeof HEIGHT; /** Without it nothing is said of on and off. */ state?: boolean; /** With the column "worked out from". */ basis?: boolean }) {
   const { t } = usePayrollTranslation();
+  const nameOf = useItemName();
   return (
     // The padding keeps what has the focus clear of the head.
     <TableRegion label={label} className={cn('md:scroll-pt-14', HEIGHT[height])}>
@@ -50,13 +55,24 @@ export function ItemsTable({ label, rows, height = 'normal', basis = false, stat
           {rows.map((row) => (
             <tr key={row.key} data-item={row.key} className="border-t border-border">
               <th scope="row" className={cn(cell, 'min-w-28 font-normal wrap-anywhere')}>
-                {row.name_en ? (
-                  <span className="block font-medium">
-                    <bdi lang="en">{row.name_en}</bdi>
+                <span className="flex items-center gap-1">
+                  <span className="min-w-0">
+                    {row.name_en ? (
+                      <span className="block font-medium">
+                        <bdi lang="en">{row.name_en}</bdi>
+                      </span>
+                    ) : null}{' '}
+                    <span className={cn('block', row.name_en && 'text-muted-foreground')}>
+                      <bdi lang="ar">{row.name_ar}</bdi>
+                    </span>
                   </span>
-                ) : null}{' '}
-                <span className={cn('block', row.name_en && 'text-muted-foreground')}>
-                  <bdi lang="ar">{row.name_ar}</bdi>
+                  {row.more && row.more.lines.length > 0 ? (
+                    <InfoMark tone={row.more.tone} label={t(row.more.tone === 'warning' ? 'paySettings.items.more.warning' : 'paySettings.items.more.info', { name: nameOf(row) })}>
+                      {row.more.lines.map((line, index) => (
+                        <div key={index} className="wrap-anywhere">{line}</div>
+                      ))}
+                    </InfoMark>
+                  ) : null}
                 </span>
                 <span className="mt-1 block text-control text-muted-foreground lg:hidden">
                   {row.basis ? <span className="mb-1 block">{row.basis}</span> : null}
@@ -85,21 +101,25 @@ export function ItemsTable({ label, rows, height = 'normal', basis = false, stat
   );
 }
 
-/** On or off, at the end of a row. Pressing it asks first: `onPress` opens the question, so it never turns by itself. Without it the switch is locked. */
-export function RowSwitch({ on, label, onPress }: { on: boolean; label: string; onPress?: () => void }) {
+/**
+ * On or off, at the end of a row. It turns when the change is saved, not when it is pressed. Without `onPress` the switch is locked; `why` says
+ * the reason. `busy`: a change of it is on its way.
+ */
+export function RowSwitch({ on, label, why, busy = false, onPress }: { on: boolean; label: string; why?: string; busy?: boolean; onPress?: () => void }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
-      aria-label={label}
-      title={onPress ? undefined : label}
+      aria-label={why ? `${label}. ${why}` : label}
+      aria-busy={busy || undefined}
+      title={onPress ? undefined : (why ?? label)}
       disabled={!onPress}
       onClick={onPress}
-      className="inline-flex size-9 shrink-0 items-center justify-center rounded-input outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed max-md:size-11"
+      className="inline-flex size-9 shrink-0 items-center justify-center rounded-input outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed aria-busy:opacity-60 max-md:size-11"
     >
-      <span aria-hidden="true" className={cn('flex h-4.5 w-8 items-center rounded-badge border px-0.5', !onPress ? 'border-border bg-border' : on ? 'border-primary bg-primary' : 'border-input bg-muted', on ? 'justify-end' : 'justify-start')}>
-        <span className={cn('size-3 rounded-badge', !onPress ? 'bg-card' : on ? 'bg-primary-foreground' : 'bg-muted-foreground')} />
+      <span aria-hidden="true" className={cn('flex h-4.5 w-8 items-center rounded-badge border px-0.5', !onPress ? 'border-border bg-border' : on ? 'border-primary bg-primary' : 'border-input bg-input', on ? 'justify-end' : 'justify-start')}>
+        <span className={cn('size-3 rounded-badge', on && onPress ? 'bg-primary-foreground' : 'bg-card')} />
       </span>
     </button>
   );

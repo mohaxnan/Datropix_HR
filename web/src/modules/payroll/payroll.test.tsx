@@ -163,18 +163,18 @@ describe('Payroll run', () => {
     const offered = within(dialog).getByRole('listbox', { name: 'الأسماء المقترحة' });
     expect(within(offered).getAllByRole('option').map((option) => option.textContent.trim())).toEqual([
       'استرداد سلفة على الراتب',
-      'تلف أو فقدان عهدة',
+      'أضرار في أصول',
       'مخالفة مرورية',
       'فاتورة هاتف',
       'استرداد مبلغ صُرف بالزيادة سابقًا',
       'خصم جزائي',
-      'تسوية يدوية',
-      'خصم آخر',
+      'تعديل استثنائي',
+      'أخرى',
     ]);
     await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '150');
     // No type → asked for one, nothing sent.
     await confirmWith(user, within(dialog), 'حفظ');
-    expect(await within(dialog).findByText('هذا الحقل مطلوب.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('الحقل مطلوب')).toBeInTheDocument();
     expect(db.entries).toHaveLength(0);
     await user.click(type);
     await user.click(within(dialog).getByRole('option', { name: 'مخالفة مرورية' }));
@@ -190,14 +190,14 @@ describe('Payroll run', () => {
     dialog = await screen.findByRole('dialog', { name: 'إضافة بند لهذا الشهر' });
     await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(2));
     await user.selectOptions(within(dialog).getByLabelText(/الموظف/), first.id);
-    await user.type(within(dialog).getByLabelText(/^النوع/), 'إضافة أخرى');
+    await user.type(within(dialog).getByLabelText(/^النوع/), 'إضافات أخرى');
     await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '200');
     await confirmWith(user, within(dialog), 'حفظ');
     expect(await within(dialog).findByText('اكتب في الملاحظة ما هذا البند، لأنك اخترت «أخرى».')).toBeInTheDocument();
     expect(db.entries).toHaveLength(1);
     await user.type(within(dialog).getByLabelText(/ملاحظة/), 'بدل زي');
     await confirmWith(user, within(dialog), 'حفظ');
-    expect(await within(table).findByText('إضافة أخرى')).toBeInTheDocument();
+    expect(await within(table).findByText('إضافات أخرى')).toBeInTheDocument();
     expect(db.entries[1]).toMatchObject({ kind: 'ADDITION', code: 'OTHER_ADDITION', note: 'بدل زي' });
 
     // After the calculation the employee's payslip from this run names both lines.
@@ -206,7 +206,7 @@ describe('Payroll run', () => {
     page.unmount();
     const { unmount } = renderScreen(<PayslipPage runId={run.id} employeeId={first.id} />, { client });
     const earnings = await screen.findByRole('table', { name: 'الاستحقاقات' });
-    expect(within(earnings).getByRole('rowheader', { name: 'إضافة أخرى' })).toBeInTheDocument();
+    expect(within(earnings).getByRole('rowheader', { name: 'إضافات أخرى' })).toBeInTheDocument();
     const deductions = screen.getByRole('table', { name: 'الخصومات' });
     expect(within(deductions).getByRole('rowheader', { name: 'مخالفة مرورية' })).toBeInTheDocument();
     // The HR note is not on the payslip.
@@ -483,10 +483,10 @@ describe('Payslip', () => {
     slip.warnings = ['ATTENDANCE_NOT_PRICED'];
     const payslip = renderScreen(<PayslipPage runId={previous.id} employeeId={employee.id} />, { client });
     const deductions = await screen.findByRole('table', { name: 'الخصومات' });
-    const partly = within(deductions).getByRole('row', { name: /خصم الإجازة المرضية.*25\.00/ });
+    const partly = within(deductions).getByRole('row', { name: /خصومات الإجازات المرضية.*25\.00/ });
     expect(partly).toHaveTextContent('6 أيام');
     expect(partly).toHaveTextContent('450.00');
-    expect(within(deductions).getByRole('row', { name: /خصم الإجازة المرضية.*100\.00/ })).toHaveTextContent('600.00');
+    expect(within(deductions).getByRole('row', { name: /خصومات الإجازات المرضية.*100\.00/ })).toHaveTextContent('600.00');
     expect(screen.getByText(/في الحضور ما لم يغيّر الراتب/)).toHaveTextContent(/120.*45.*3/);
     payslip.unmount();
 

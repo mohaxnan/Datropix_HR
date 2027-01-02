@@ -97,7 +97,7 @@ describe('the grouped table (wide screen, the default)', () => {
     expect(under('الراتب')).toContain('الراتب الأساسي');
     expect(under('البدلات')).toEqual(expect.arrayContaining(['بدل سكن', 'بدل الاتصال']));
     expect(under('البدلات').at(-1)).toBe('إجمالي البدلات');
-    expect(under('الإضافات')).toEqual(expect.arrayContaining(['مكافأة', 'العمل الإضافي']));
+    expect(under('الإضافات')).toEqual(expect.arrayContaining(['مكافأة', 'وقت إضافي']));
     expect(under('الإضافات').at(-1)).toBe('إجمالي الإضافات');
     // What the total of the deductions holds besides its own band is said under its name.
     expect(under('الخصومات').at(-1)).toMatch(/^إجمالي الخصومات/);
