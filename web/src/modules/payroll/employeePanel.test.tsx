@@ -128,7 +128,7 @@ describe("the employee's panel", () => {
     await api.calculate();
     const { panel } = await api.open(READER);
     expect(panel.getByRole('listitem')).toHaveTextContent('50.00');
-    expect(panel.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['إغلاق النافذة', expect.stringMatching(/^إجمالي الدفع/), 'إغلاق']);
+    expect(panel.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['إغلاق النافذة', expect.stringMatching(/السابق/), expect.stringMatching(/التالي/), expect.stringMatching(/^إجمالي الدفع/), 'إغلاق']);
   });
 
   it('knows where an item comes from', () => {

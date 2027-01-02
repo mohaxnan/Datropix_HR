@@ -380,6 +380,45 @@ pub async fn masked_details(
     Ok(out)
 }
 
+/// The bank of each of `employees` whose salary goes to an account at a bank in the Kingdom, read from the number (T-0280 S5).
+/// Missing from the map: every other destination, no number, a bank that is not known from it, and a stored number that cannot be
+/// opened. The number never leaves this function and no other number is opened, so the read is not audited. The caller has
+/// checked [`crate::EMPLOYEE_READ`].
+pub async fn saudi_banks(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, kernel::iban::SaudiBank>, AppError> {
+    let rows: Vec<(Uuid, String, Vec<u8>)> = sqlx::query_as(
+        "SELECT id, salary_destination, iban_enc FROM employees \
+         WHERE tenant_id = $1 AND id = ANY($2) AND iban_enc IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the banks of a payroll list"))?;
+    let mut banks = HashMap::new();
+    for (id, destination, sealed) in rows {
+        if SalaryDestination::parse(&destination) != SalaryDestination::BankAccountKsa {
+            continue;
+        }
+        let number = match IBAN.try_open(keyring, tx, id, Some(&sealed)).await {
+            Ok(number) => number,
+            Err(Unopened::Unreadable) => {
+                tracing::error!(employee_id = %id, "bank left out of a payroll list");
+                None
+            }
+            Err(Unopened::Failed(error)) => return Err(error),
+        };
+        let bank = number.and_then(|number| kernel::iban::saudi_bank(&number));
+        if let Some(bank) = bank {
+            banks.insert(id, bank);
+        }
+    }
+    Ok(banks)
+}
+
 /// What the bank file needs of a person, as yes or no: never the numbers (T-0202).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BankFacts {
@@ -505,6 +544,10 @@ pub struct PayrollRowFacts {
     pub employee_code: String,
     pub full_name_ar: String,
     pub full_name_en: String,
+    pub org_unit_id: Option<Uuid>,
+    /// The position.
+    pub job_title_id: Option<Uuid>,
+    pub work_location_id: Option<Uuid>,
     /// (Arabic, English) name of the org unit.
     pub org_unit: Option<(String, String)>,
     /// (Arabic, English) title of the position.
@@ -539,7 +582,7 @@ pub async fn row_facts(
         name_columns!(),
         ", o.name_ar AS unit_ar, o.name_en AS unit_en, p.title_ar, p.title_en, \
                 l.name_ar AS location_ar, l.name_en AS location_en, c.employment_kind, \
-                e.end_date, b.name_ar AS business_ar, b.name_en AS business_en, \
+                e.org_unit_id, e.position_id, e.work_location_id, e.end_date, b.name_ar AS business_ar, b.name_en AS business_en, \
                 e.nationality, e.hire_date, e.iban_enc IS NOT NULL AS has_iban, e.salary_destination, ",
         account_complete_sql!(),
         " AS account_complete \
@@ -574,6 +617,9 @@ pub async fn row_facts(
                 employee_code: person.employee_code,
                 full_name_ar: person.full_name_ar,
                 full_name_en: person.full_name_en,
+                org_unit_id: row.try_get("org_unit_id")?,
+                job_title_id: row.try_get("position_id")?,
+                work_location_id: row.try_get("work_location_id")?,
                 org_unit: pair("unit_ar", "unit_en")?,
                 job_title: pair("title_ar", "title_en")?,
                 nationality: row.try_get("nationality")?,
@@ -591,6 +637,26 @@ pub async fn row_facts(
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()
         .map_err(query_failed("decode payroll row facts"))
+}
+
+/// Whether the company has every one of these org units, and every one of these work locations (T-0280 S6).
+pub async fn places_known(
+    tx: &mut TenantTx,
+    org_units: &[Uuid],
+    work_locations: &[Uuid],
+) -> Result<(bool, bool), AppError> {
+    sqlx::query_as(
+        "SELECT NOT EXISTS (SELECT 1 FROM unnest($2::uuid[]) AS asked(id) WHERE NOT EXISTS \
+                (SELECT 1 FROM org_units o WHERE o.tenant_id = $1 AND o.id = asked.id)), \
+            NOT EXISTS (SELECT 1 FROM unnest($3::uuid[]) AS asked(id) WHERE NOT EXISTS \
+                (SELECT 1 FROM work_locations l WHERE l.tenant_id = $1 AND l.id = asked.id))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(org_units)
+    .bind(work_locations)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find org units and work locations"))
 }
 
 /// What the payroll reads of a person as kinds and yes / no (T-0244 S8): never a number.

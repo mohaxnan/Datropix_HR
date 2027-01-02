@@ -10,6 +10,7 @@ import { callApi } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
 import { sectionDef } from '@/modules/settings/settingsSections';
+import { TIME_PATHS } from '@/modules/time/paths';
 import { FormulaField, FormulaSentence } from '../../formula/FormulaField';
 import { type FormulaPart, type FormulaProblem, type Vocabulary, frameAround, problemsOf, sameParts, withNamesApart } from '../../formula/formulaModel';
 import { payrollApi } from '../../payrollApi';
@@ -22,15 +23,14 @@ import type { Said } from './ItemsCard';
 import { LeaveQuestion } from './LeaveQuestion';
 import { switchEffects } from './attendanceEffects';
 import { type Stated, changeAttendanceItem, statedOf, useAttendanceItems, useGroupSource } from './attendanceItemChanges';
-import { type AttendanceCode, deductionsHref } from './itemPaths';
+import { type AttendanceCode, attendanceKind, groupItemsHref } from './itemPaths';
 import { useTrouble } from './itemTrouble';
 import { lineNames } from './lineNames';
 import { type Switched, ruleKeyOf } from './attendanceRules';
 
-// The form of a deduction that attendance or leave works out (T-0280 S3d): what a day or an hour of it is priced from, for the
+// The form of what attendance, leave or a violation works out (T-0280 S3d, S3h): what a day or an hour of it is priced from, for the
 // company or one pay group. The fixed part around it belongs to the server and is only shown.
 
-const KIND = 'DEDUCTION';
 const CHECK_AFTER_MS = 600;
 type Way = 'AS_COMPANY' | 'FORMULA';
 type Take = 'AS_COMPANY' | 'ON' | 'OFF';
@@ -53,6 +53,7 @@ export function useServerSentence() {
 export function AttendanceItemPage(props: Props) {
   const { t } = usePayrollTranslation();
   const { code, group, groups } = props;
+  const kind = attendanceKind(code);
   const mayChange = usePermissions().can(PERMISSION.payrollComponentManage);
   const list = useAttendanceItems(group);
   // A group that has a base of its own can go back to that of the company: it is shown before.
@@ -67,8 +68,8 @@ export function AttendanceItemPage(props: Props) {
   }
   return (
     <>
-      <FormHead kind={KIND} title={title} />
-      <BackLink kind={KIND} href={deductionsHref(group)} />
+      <FormHead kind={kind} title={title} />
+      <BackLink kind={kind} href={groupItemsHref(kind, group)} />
       {!mayChange ? (
         <DeniedState />
       ) : list.state.status === 'loading' || waits ? (
@@ -76,7 +77,7 @@ export function AttendanceItemPage(props: Props) {
       ) : list.state.status === 'failed' ? (
         <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
       ) : (
-        <p role="status">{t('paySettings.items.form.notHere.DEDUCTION')}</p>
+        <p role="status">{t(`paySettings.items.form.notHere.${kind}`)}</p>
       )}
     </>
   );
@@ -86,6 +87,7 @@ const takeOf = ({ enabled }: Stated): Take => (enabled === null ? 'AS_COMPANY' :
 
 function AttendanceForm({ code, group, groups, onSaid, title, opened, company, words }: Props & { title: string; opened: AttendanceItem; company?: AttendanceItem; words: Vocabulary['words'] }) {
   const { t } = usePayrollTranslation();
+  const kind = attendanceKind(code);
   const client = useApiClient();
   const { can } = usePermissions();
   const sentenceOf = useServerSentence();
@@ -114,7 +116,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
   const baseChanged = way !== wayOf(item) || (way === 'FORMULA' && !sameParts(parts, item.base));
   const takeChanged = switches && take !== takeOf(statedOf(item));
   const unsaved = baseChanged || takeChanged;
-  const home = deductionsHref(group);
+  const home = groupItemsHref(kind, group);
   const guard = useLeaveGuard(unsaved || saving, home);
 
   const key = JSON.stringify(parts);
@@ -150,7 +152,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
     ended.current = true;
     if (text) onSaid(text);
     // He may have got away all the same: then he is not fetched back.
-    if (mounted.current && isFormAddress(KIND)) guard.goTo(home);
+    if (mounted.current && isFormAddress(kind)) guard.goTo(home);
   }
 
   /** It is saved otherwise now: that is shown where nothing was changed here, and the rest stays. After a try without an answer it may be this very form. */
@@ -162,7 +164,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
     if (!takeChanged && !tried.current.take) setTake(takeOf(statedOf(now)));
     setItem(now);
     const state = now.may_switch ? ` (${t(now.enabled ? 'paySettings.items.amount.takes.ON' : 'paySettings.items.amount.takes.OFF')})` : '';
-    trouble.setNotice(t(doubt ? 'paySettings.items.amount.staleOwn' : 'paySettings.items.amount.stale', { now: `${sentenceOf(now)}${state}` }));
+    trouble.setNotice(t(doubt ? 'paySettings.items.amount.staleOwn' : `paySettings.items.amount.stale.${kind}`, { now: `${sentenceOf(now)}${state}` }));
   }
 
   async function save(): Promise<'atField' | 'message' | 'closed'> {
@@ -176,7 +178,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
     setDoubt(outcome.kind === 'unknown');
     if (outcome.kind === 'unknown') tried.current = { base: tried.current.base || baseChanged, take: tried.current.take || takeChanged };
     if (outcome.kind === 'saved') {
-      end({ tone: 'success', text: t('paySettings.items.done.recalculateHousing', { name: t(`line.${code}`) }) });
+      end({ tone: 'success', text: t(code === 'DISCIPLINARY_DEDUCTION' ? 'paySettings.items.done.penaltiesAfter' : 'paySettings.items.done.recalculateHousing', { name: t(`line.${code}`) }) });
       return 'closed';
     }
     if (outcome.kind === 'problems') {
@@ -219,13 +221,18 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
   /** Whether it is taken once this is saved; undefined: that of the company could not be read. */
   const on = take === 'AS_COMPANY' ? company?.enabled : take === 'ON';
   const groupName = groups.nameOf(group) ?? t('paySettings.items.amount.unknownGroup');
-  const names = lineNames(code);
   const rule = ruleKeyOf(code);
   const attendance = sectionDef('ATTENDANCE');
+  const names = lineNames(code);
+  const family = code === 'OVERTIME' ? 'OVERTIME' : code === 'DISCIPLINARY_DEDUCTION' ? 'PENALTY' : 'TAKEN';
+  // The built-in full wage follows the company's day for overtime; the legal least is worked out for every other base (`calc.rs`, overtime_line).
+  const inForce = way === 'FORMULA' ? parts : (company ?? item).base;
+  const ofFullWage = sameParts(inForce, [{ type: 'VARIABLE', key: 'FULL_PACKAGE' }]);
+  const rules = code === 'OVERTIME' && can(PERMISSION.timeAttendanceRead) ? { href: TIME_PATHS.policies, text: t('paySettings.items.openPolicy') } : code === 'DISCIPLINARY_DEDUCTION' && can(PERMISSION.disciplineRuleManage) ? { href: '/discipline/table', text: t('paySettings.items.basis.DISCIPLINARY_DEDUCTION') } : rule && attendance?.readCodes.some(can) ? { href: `${attendance.href}?focus=${rule}`, text: t('paySettings.items.amount.rulesLink') } : null;
   return (
     <>
       <FormHead
-        kind={KIND}
+        kind={kind}
         title={title}
         actions={
           <>
@@ -238,8 +245,8 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
           </>
         }
       />
-      <LeaveQuestion guard={guard} text={t('paySettings.items.form.leave.DEDUCTION')} onLeave={() => undefined} wait={saving ? t('paySettings.items.form.stillSaving.DEDUCTION') : undefined} />
-      <BackLink kind={KIND} href={home} />
+      <LeaveQuestion guard={guard} text={t(`paySettings.items.form.leave.${kind}`)} onLeave={() => undefined} wait={saving ? t(`paySettings.items.form.stillSaving.${kind}`) : undefined} />
+      <BackLink kind={kind} href={home} />
       <form ref={formRef} id={FORM_ID} noValidate tabIndex={-1} aria-label={title} onSubmit={(event) => void submit(event)} className="mx-auto flex max-w-175 flex-col gap-6 outline-none max-md:pb-20">
         {asked && problems.length > 0 && (baseChanged || said?.problems.length) ? (
           <InlineMessage tone="danger" role="alert">
@@ -249,7 +256,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
           <SaveFailureMessage failure={trouble.failure} />
         ) : null}
         {trouble.message}
-        <SettingsCard id="item-details" title={t('paySettings.items.form.details.DEDUCTION')}>
+        <SettingsCard id="item-details" title={t(`paySettings.items.form.details.${kind}`)}>
           <div className="grid items-start gap-4 sm:grid-cols-2">
             <Field label={t('paySettings.items.form.nameEn')}>{(control) => <Input {...control} lang="en" dir="ltr" disabled value={names.name_en} />}</Field>
             <Field label={t('paySettings.items.form.nameAr')}>{(control) => <Input {...control} lang="ar" dir="rtl" disabled value={names.name_ar} />}</Field>
@@ -257,13 +264,13 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
           <p className="text-sm">{t(`paySettings.items.what.${code}`)}</p>
           <p className="text-sm text-muted-foreground">{t('paySettings.items.amount.fixedName')}</p>
         </SettingsCard>
-        <SettingsCard id="item-amount" title={t('paySettings.items.amount.title')} about={t('paySettings.items.amount.about')}>
+        <SettingsCard id="item-amount" title={t(`paySettings.items.amount.title.${kind}`)} about={t(`paySettings.items.amount.about.${family}`)}>
           <p className="text-sm font-medium">{group ? t('paySettings.items.amount.forGroup', { name: groupName }) : t('paySettings.items.amount.forCompany')}</p>
           {switches ? (
-            <Field label={t('paySettings.items.amount.take')} hint={item.may_switch_on ? undefined : t('paySettings.items.amount.onByCompany')}>
+            <Field label={t('paySettings.items.amount.take')}>
               {(control) => (
                 <Select {...control} disabled={saving} className="max-md:h-11" value={take} onChange={({ target }) => setTake(target.value as Take)}>
-                  {(['AS_COMPANY', 'ON', 'OFF'] as const).filter((one) => one !== 'ON' || item.may_switch_on).map((one) => (
+                  {(['AS_COMPANY', 'ON', 'OFF'] as const).map((one) => (
                     <option key={one} value={one}>
                       {t(`paySettings.items.amount.takes.${one}`)}
                     </option>
@@ -276,7 +283,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
             <div role="status" data-effects className="flex flex-col gap-2">
               {on === false ? null : <InlineMessage tone="warning">{t('paySettings.items.turn.check')}</InlineMessage>}
               <ul className="flex list-disc flex-col gap-1.5 ps-5 text-sm">
-                {switchEffects(t, { code: code as Switched | 'ABSENCE', was: item.enabled, on, group: groupName, asCompany: take === 'AS_COMPANY', source }).map((effect) => (
+                {switchEffects(t, { code: code as Switched | 'ABSENCE', was: item.enabled, on, group: groupName, asCompany: take === 'AS_COMPANY', hasEffect: item.has_effect, source }).map((effect) => (
                   <li key={effect}>{effect}</li>
                 ))}
               </ul>
@@ -298,13 +305,13 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
           ) : company || item.base_inherited ? (
             <FormulaSentence title={t('paySettings.items.value.companyFormula')} text={sentenceOf(company ?? item)} />
           ) : null}
-          {baseChanged && !takeChanged ? <p role="status" className="text-sm">{t('paySettings.items.turn.reach.runs')}</p> : null}
-          <InlineMessage>{t('paySettings.items.amount.most')}</InlineMessage>
+          {baseChanged && !takeChanged && family !== 'PENALTY' ? <p role="status" className="text-sm">{t('paySettings.items.turn.reach.runs')}</p> : null}
+          <InlineMessage>{t(`paySettings.items.amount.limit.${family === 'OVERTIME' && ofFullWage ? 'OVERTIME_FULL' : family}`)}</InlineMessage>
         </SettingsCard>
-        {rule && attendance?.readCodes.some(can) ? (
-          <SettingsCard id="item-rules" title={t('paySettings.items.amount.rules')} about={t('paySettings.items.amount.rulesAbout')}>
-            <Link href={`${attendance.href}?focus=${rule}`} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
-              {t('paySettings.items.amount.rulesLink')}
+        {rules ? (
+          <SettingsCard id="item-rules" title={t(`paySettings.items.amount.rules.${family}`)} about={t(`paySettings.items.amount.rulesAbout.${family}`)}>
+            <Link href={rules.href} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+              {rules.text}
             </Link>
           </SettingsCard>
         ) : null}

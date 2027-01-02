@@ -13,6 +13,7 @@ import type { PayrollRun } from '../payrollTypes';
 import { RunStatusBadge, Sar } from '../payrollUi';
 import { type LoadedRunSummary, type RunSummaryData, type SummaryGroup, type SummaryItem, groupTotalOf, summaryGroupOf } from '../RunSummary';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { OutsideApart } from '../OutsideRun';
 import { LoansApart } from './LoansApart';
 import { useRunName, useRunPeriod } from './RunHeader';
 import { costOf, inPayOrder, percentChange } from './runPageModel';
@@ -227,6 +228,7 @@ function Headline({ summary }: { summary: RunSummaryData }) {
     <div className="flex flex-col gap-3">
       {list}
       {cost ? <LoansApart loans={cost.loans} /> : null}
+      <OutsideApart total={summary.outside_run} items={summary.outside_run_items} leftOut={summary.outside_run_left_out} />
     </div>
   );
 }

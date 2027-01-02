@@ -104,7 +104,7 @@ pub struct PayslipFacts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insurable_wage: Option<i64>,
     /// Additions recorded in the run and paid by hand outside it (T-0280), one per entry: for information only. They are in no
-    /// line and no total of this payslip, are not printed on it, and nothing says that they were handed over. Not sent when there
+    /// line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over. Not sent when there
     /// are none, and for payslips calculated before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outside_run: Vec<OutsideRunAmount>,
@@ -116,6 +116,12 @@ pub struct PayslipFacts {
 
 /// [`PayslipFacts::words`] of a payslip calculated now.
 pub(crate) const PRINTED_WORDS: u8 = 2;
+
+/// The words the lines of `payslips` are named with together: the oldest of theirs, those of today without a payslip (q1009-2).
+pub fn words_of(payslips: &[Payslip]) -> u8 {
+    let words = payslips.iter().map(|payslip| payslip.facts.words);
+    words.min().unwrap_or(PRINTED_WORDS)
+}
 
 const fn is_zero(value: &u8) -> bool {
     *value == 0
@@ -613,6 +619,18 @@ pub struct PayslipEmployee {
     pub full_name_ar: String,
     #[serde(default)]
     pub full_name_en: String,
+    /// The department, for `department_id` of the run's summary (T-0280 S5). Always sent, as the two below.
+    pub org_unit_id: Option<Uuid>,
+    /// The job title; two of them may have one name.
+    pub job_title_id: Option<Uuid>,
+    /// The work location.
+    pub work_location_id: Option<Uuid>,
+    /// Only in the payslips of a run, only when asked for (`with_bank`), and only for a reader with company-wide
+    /// `people.employee.read`; left out for everybody else. Null: cash, a payroll card, a foreign account, no account, or a bank
+    /// that is not known from the number. The number is not sent, so the read is not recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<PayslipEmployeeBank>))]
+    pub bank: Option<Option<PayslipEmployeeBank>>,
     /// The department (org unit); null when none is set.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub org_unit_name_ar: Option<String>,
@@ -657,6 +675,18 @@ pub struct PayslipEmployee {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub identity_unreadable: bool,
+}
+
+/// The bank of an account at a bank in the Kingdom, without the number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipEmployeeBank {
+    /// The two digits of the bank in its account numbers; one value for a bank that has two.
+    pub code: &'static str,
+    /// Null when only its English name is confirmed.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_ar: Option<&'static str>,
+    pub name_en: &'static str,
 }
 
 /// Where a salary goes and the identity number, masked: `*` for every character but the last 4. Never a whole number.
@@ -725,6 +755,11 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
         PayslipEmployee {
             employee_id: facts.employee_id,
             employee_code: facts.employee_code,
+            org_unit_id: facts.org_unit_id,
+            job_title_id: facts.job_title_id,
+            work_location_id: facts.work_location_id,
+            // As `end_date`: only `list_as` checks who may know it.
+            bank: None,
             full_name_ar: facts.full_name_ar,
             full_name_en: facts.full_name_en,
             org_unit_name_ar,
@@ -753,6 +788,8 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
 pub struct PayslipListing {
     /// Also [`PayslipEmployee::identity`], for a reader who may see it. Audited.
     pub with_identity: bool,
+    /// Also [`PayslipEmployee::bank`], for a reader who may see it.
+    pub with_bank: bool,
     /// Only this person; an empty page when he has no payslip in the run.
     pub employee_id: Option<Uuid>,
 }
@@ -849,6 +886,21 @@ pub async fn list_as(
     if reads_people && listing.with_identity {
         let reader = (&caller.principal, meta);
         add_identity(module, &mut tx, reader, run_id, &mut employees).await?;
+    }
+    // Without a keyring (a worker) nothing can be opened.
+    if reads_people
+        && listing.with_bank
+        && let Some(keyring) = module.keyring.as_deref()
+    {
+        let banks = people::payroll::saudi_banks(&mut tx, Some(keyring), &ids).await?;
+        for person in &mut employees {
+            let bank = banks.get(&person.employee_id);
+            person.bank = Some(bank.map(|bank| PayslipEmployeeBank {
+                code: bank.code,
+                name_ar: bank.name_ar,
+                name_en: bank.name_en,
+            }));
+        }
     }
     show_old_insurable_wages(&mut tx, &mut items).await?;
     let establishment = RunEstablishment::read(&mut tx, caller, run.legal_entity_id).await?;
@@ -1493,7 +1545,8 @@ pub async fn comparison(
     // A name that differs between the two months is shown as this month's payslips have it.
     let mut free = free_names(&previous);
     free.extend(free_names(&current));
-    result.names = crate::reporting::printed_names(&mut tx, &codes, &free).await?;
+    result.names =
+        crate::reporting::printed_names(&mut tx, &codes, &free, words_of(&current)).await?;
     tx.commit().await?;
     Ok(result)
 }

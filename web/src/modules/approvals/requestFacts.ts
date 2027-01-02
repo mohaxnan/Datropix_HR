@@ -113,6 +113,8 @@ export const FACT_LABELS = [
   'above_half_total',
   'earlier_salary_people',
   'earlier_salary_total',
+  'outside_run_people',
+  'outside_run_total',
   'letter_type',
   'language',
   'leave_type_code',
@@ -200,6 +202,9 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     // Unpaid salaries of earlier months paid with this run, apart from its net (T-0150 slice 3).
     { key: 'earlier_salary_people', label: 'earlier_salary_people', read: count },
     { key: 'earlier_salary_total', label: 'earlier_salary_total', read: money },
+    // Additions paid by hand outside the run, in none of its totals (T-0280 S3f).
+    { key: 'outside_run_people', label: 'outside_run_people', read: count },
+    { key: 'outside_run_total', label: 'outside_run_total', read: money },
     { key: 'above_half_count', label: 'above_half_count', read: count },
     { key: 'above_half_total', label: 'above_half_total', read: money },
   ],

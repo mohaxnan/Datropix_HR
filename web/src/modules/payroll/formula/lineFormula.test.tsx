@@ -66,6 +66,43 @@ describe('a line that a formula worked out', () => {
   });
 });
 
+describe('a base that gives nothing for somebody who has no such day this month', () => {
+  const withBases = async (stops: boolean, locked = false) => {
+    const { run, slip, client } = await setup(DOUBLE);
+    if (locked) run.status = 'LOCKED';
+    const rule = { sentence: { ar: '((الراتب الأساسي − 9000) ÷ أيام الشهر) × عدد الأيام', en: '((Basic salary − 9000) ÷ Days of the month) × Number of days' }, values: [] };
+    slip.facts.attendance = {
+      ...slip.facts.attendance!,
+      rates: { monthly_wage: 0, hours_in_day_minutes: 480, ...slip.facts.attendance?.rates, bases: { ABSENCE: { monthly: '0', rule, problem: 'BELOW_ZERO' }, LATE: { monthly: '8000', rule } } } as unknown as NonNullable<NonNullable<typeof slip.facts.attendance>['rates']>,
+    };
+    if (stops) slip.facts.formula_stops = [{ code: 'ABSENCE', name_ar: 'خصم الغياب', name_en: 'Absence', problem: 'BELOW_ZERO', text_ar: 'x', text_en: 'x' }];
+    renderScreen(<PayslipPage runId={run.id} employeeId={slip.employee_id} />, { client, permissions: ALL });
+    await screen.findByText('حُسب بالمعادلة');
+  };
+
+  it('is said with its formula and the reason, and only of the item it is about', async () => {
+    await withBases(false);
+    const block = document.querySelector<HTMLElement>('[data-base-problems]')!;
+    expect(within(block).getAllByRole('listitem')).toHaveLength(1);
+    expect(plain(block.textContent)).toContain('نتيجة المعادلة أقل من صفر.');
+    expect(plain(block.textContent)).toContain('الراتب الأساسي − 9000');
+    // The rates are kept with the payslip: only a calculation before the lock takes the corrected formula.
+    expect(block).toHaveTextContent('صحّح المعادلة في «مكونات الراتب» وأعد حساب المسير قبل إقفاله. وإن تغيّر حضور هذا الشهر بعد الإقفال');
+  });
+
+  it('of a locked run: nothing is promised for this month any more', async () => {
+    await withBases(false, true);
+    const block = document.querySelector<HTMLElement>('[data-base-problems]')!;
+    expect(block).toHaveTextContent('إن تغيّر حضور هذا الشهر فلن يُحسب مبلغ التغيير، وتسوّيه يدويًا.');
+    expect(block).not.toHaveTextContent('صحّح المعادلة');
+  });
+
+  it('is not said twice when the month stopped for it', async () => {
+    await withBases(true);
+    expect(document.querySelector('[data-base-problems]')).toBeNull();
+  });
+});
+
 describe('housing, when the formula gives less than the contract', () => {
   const NOTHING: FormulaPart[] = [{ type: 'VARIABLE', key: 'FIXED_AMOUNT' }, { type: 'OPERATOR', name: 'TIMES' }, { type: 'NUMBER', value: '0' }];
 

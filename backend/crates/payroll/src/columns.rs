@@ -23,7 +23,7 @@ use crate::group_rights::{GroupRight, on_run};
 use crate::one_calculation::Calculation;
 use crate::pay_items::{PayItem, PayItemKind};
 use crate::payslip_pdf::SYSTEM_LABELS;
-use crate::payslips::{PayComponentName, Payslip, free_names};
+use crate::payslips::{PayComponentName, Payslip, free_names, words_of};
 use crate::reporting::printed_names;
 
 /// Where an item of a run stands on the run page and in its Excel file (T-0235).
@@ -131,6 +131,9 @@ pub struct RunRowTotals {
     /// His additions paid by hand outside the run (T-0280): in none of `totals`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub outside_run: Money,
+    /// The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub note_count: i64,
 }
 
 /// An addition recorded in the run and paid by hand outside it (T-0280), over all its payslips. It is no column of the run: no
@@ -203,6 +206,10 @@ pub async fn run_columns(
     on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let calculation = Calculation::read(&mut tx, run_id).await?;
     let mut columns = columns_in(&mut tx, &calculation).await?;
+    let notes = crate::run_notes::counts(&mut tx, caller, run_id).await?;
+    for row in &mut columns.rows {
+        row.note_count = notes.get(&row.employee_id).copied().unwrap_or(0);
+    }
     if columns.calculated_at.is_some() {
         columns.items_nobody_has = items_nobody_has(module, &mut tx, &columns).await?;
     }
@@ -263,23 +270,33 @@ pub(crate) async fn columns_in(
     tx: &mut TenantTx,
     calculation: &Calculation,
 ) -> Result<RunColumns, AppError> {
+    let groups = Groups::read(tx, &calculation.payslips).await?;
+    columns_with(tx, calculation, &groups).await
+}
+
+/// [`columns_in`] with the groups of the items given: of a part of the people, whose own lines may not tell them.
+pub(crate) async fn columns_with(
+    tx: &mut TenantTx,
+    calculation: &Calculation,
+    groups: &Groups,
+) -> Result<RunColumns, AppError> {
     let payslips = calculation.payslips.as_slice();
-    let groups = Groups::read(tx, payslips).await?;
-    let mut columns = columns_of(payslips, &groups);
+    let mut columns = columns_of(payslips, groups);
     let codes: BTreeSet<String> = columns.iter().map(|c| c.code.clone()).collect();
     let codes: Vec<String> = codes.into_iter().collect();
-    let names: HashMap<String, PayComponentName> = printed_names(tx, &codes, &free_names(payslips))
-        .await?
-        .into_iter()
-        .map(|name| (name.code.clone(), name))
-        .collect();
+    let names: HashMap<String, PayComponentName> =
+        printed_names(tx, &codes, &free_names(payslips), words_of(payslips))
+            .await?
+            .into_iter()
+            .map(|name| (name.code.clone(), name))
+            .collect();
     for column in &mut columns {
         if let Some(name) = names.get(&column.code) {
             column.name_ar.clone_from(&name.name_ar);
             column.name_en.clone_from(&name.name_en);
         }
     }
-    let rows = rows_of(calculation, &groups);
+    let rows = rows_of(calculation, groups);
     Ok(RunColumns {
         run_id: calculation.run.id,
         calculated_at: calculation.run.calculated_at,
@@ -301,16 +318,15 @@ pub(crate) async fn columns_in(
 
 /// The sums of the groups over everybody of a calculation, and over the people it pays: the `totals` and
 /// `totals_in_run` of [`columns_in`].
-pub(crate) async fn totals_in(
-    tx: &mut TenantTx,
+pub(crate) fn totals_with(
     calculation: &Calculation,
-) -> Result<(RunGroupTotals, RunGroupTotals), AppError> {
-    let groups = Groups::read(tx, &calculation.payslips).await?;
-    let rows = rows_of(calculation, &groups);
-    Ok((
+    groups: &Groups,
+) -> (RunGroupTotals, RunGroupTotals) {
+    let rows = rows_of(calculation, groups);
+    (
         sum_of_rows(&rows),
         sum_of_rows(rows.iter().filter(|row| calculation.pays(row))),
-    ))
+    )
 }
 
 /// The sums of the groups of each payslip.
@@ -323,6 +339,7 @@ fn rows_of(calculation: &Calculation, groups: &Groups) -> Vec<RunRowTotals> {
             left_out: calculation.left_out.get(&slip.employee_id).copied(),
             totals: groups.totals_of(slip),
             outside_run: Money::from_halalas(outside_run_of(slip)),
+            note_count: 0,
         })
         .collect()
 }
@@ -752,6 +769,7 @@ mod tests {
                 left_out: None,
                 totals: groups.totals_of(slip),
                 outside_run: Money::from_halalas(0),
+                note_count: 0,
             })
             .collect();
         let first = rows[0].totals;
@@ -840,6 +858,7 @@ mod tests {
             employee_id: slips[0].employee_id,
             left_out: None,
             totals: t,
+            note_count: 0,
         };
         assert_eq!(
             sum_of_rows([&row, &row]).cost.halalas(),
