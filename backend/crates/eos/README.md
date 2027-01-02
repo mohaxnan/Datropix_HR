@@ -26,7 +26,7 @@ End-of-service settlements per Saudi Labour Law, as DATA-driven rules.
     lawful version starts later than that one and on or before the last working day. When that version starts on the last working
     day itself, that version is corrected for its own day (two never start on one day). One calculated before
     the check says it when it is read, until it is confirmed; the liability report names the same values (`below_law`).
-  - **A version is corrected for its own day** (T-0290, `rule_versions`, table `eos_rule_corrections`, migration 0166): `POST /v1/eos/rules` with
+  - **A version is corrected for its own day** (T-0290, `rule_versions`, table `eos_rule_corrections`, migration 0160): `POST /v1/eos/rules` with
     `replaces_id` and a reason. The newest correction of the day is in force; the version and earlier corrections stay readable, and
     `used_by` counts the settlements calculated with each. A draft takes the correction at its next calculation. One already sent, confirmed
     or paid keeps its version (`rules_version_id`) and its amounts; until it is confirmed it says RULES_CORRECTED. To take the correction

@@ -1,4 +1,4 @@
-//! What a person puts into a draft settlement by hand (T-0290 S-G, migration 0160): additions and deductions, and another amount
+//! What a person puts into a draft settlement by hand (T-0290 S-G, migration 0158): additions and deductions, and another amount
 //! for the award or the leave balance.
 //!
 //! - **Only a DRAFT** (409 NOT_DRAFT; triggers too). Every change recalculates the settlement in the same transaction, so its net is

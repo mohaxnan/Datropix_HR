@@ -160,7 +160,7 @@ struct Calculation {
     leave_days_exact: Option<i64>,
     loans_in_payroll: i64,
     rules_effective_from: NaiveDate,
-    /// That version, or the correction of it that was in force (0166). Absent in rows calculated before.
+    /// That version, or the correction of it that was in force (0160). Absent in rows calculated before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rules_version_id: Option<Uuid>,
     /// What of that version is below the law (T-0290). Absent when nothing is, and in rows calculated before.

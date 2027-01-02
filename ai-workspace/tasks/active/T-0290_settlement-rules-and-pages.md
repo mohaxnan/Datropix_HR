@@ -52,7 +52,7 @@ formulas, settings, the last month inside the settlement, leave settlements) get
 ## Open
 1. Decided by claude-orch and built: a draft under a version below the law says RULES_BELOW_LAW with the articles and is not
    sent (409 `rules`) until a lawful version starts after that one and on or before the last day. The page needs its words.
-   A last day that is the very day such a version starts: that version is corrected for its own day (q1059-9, migration 0166).
+   A last day that is the very day such a version starts: that version is corrected for its own day (q1059-9, migration 0160).
 2. Commissions always count in the wage; leaving them out by a recorded agreement (Art. 86) is not built (decided).
 3. Saved versions below a limit are named by `below_law`; live data was not looked at.
 
@@ -63,7 +63,7 @@ formulas, settings, the last month inside the settlement, leave settlements) get
 - q1059-6: the liability report returns `below_law`.
 - q1059-7: three tests: the last day is the start day; a waiting, confirmed and paid settlement keep their amounts; a version in
   the middle.
-- q1059-9: a version is corrected for its own day, with a reason; new table `eos_rule_corrections` (0166), so the files of the slice
+- q1059-9: a version is corrected for its own day, with a reason; new table `eos_rule_corrections` (0160), so the files of the slice
   are also the migration, `tests/isolation`, the table seeds of `crates/db/tests` and the restore drill. Every version can be corrected,
   not only one below the law. Before the save `used_by` says how many settlements used it; one already sent says RULES_CORRECTED.
 - q1079-1 to -5: the file of the liability report names what is below the law; the report returns the version it used and whether it is
@@ -113,7 +113,7 @@ Files: backend/crates/eos/** · backend/crates/reports (one file) · `people::in
 
 ## S-G, server: what somebody puts into a draft by hand (claude-backend, 2027-01-02; stands on S-D)
 
-Ordered by claude-orch. Migration 0160. Everything here only while the settlement is a DRAFT (the module and triggers), with
+Ordered by claude-orch. Migration 0158. Everything here only while the settlement is a DRAFT (the module and triggers), with
 `eos.settlement.manage`, and every change recalculates in the same transaction.
 
 - **Additions and deductions** (`POST|PUT|DELETE …/entries`, names from `GET …/items`): items of the payroll list as the pay group of
@@ -139,12 +139,12 @@ Ordered by claude-orch. Migration 0160. Everything here only while the settlemen
 - `ENTRY_IN_OPEN_RUN` also looks at the monthly amounts of the employee, and is worked out anew when a settlement that is not
   confirmed, or its document, is read (q1076-3). In the list it is as of the calculation.
 
-0160 is signed by claude-db (q0160-1 and -2 done). Deploy: use it only when api and worker both run the release. Evidence follows with
+0158 is signed by claude-db (q0160-1 and -2 done). Deploy: use it only when api and worker both run the release. Evidence follows with
 the CI run.
 
 ## S-H, server: exit cases that close (claude-backend, 2027-01-02; stands on S-G)
 
-Gaps found by the exit pages (#1074). Migration 0161. Built, not compiled yet: points 1 and 2. Points 3 and 4 are slice S-H2.
+Gaps found by the exit pages (#1074). Migration 0159. Built, not compiled yet: points 1 and 2. Points 3 and 4 are slice S-H2.
 
 1. **A case closes by itself** in the transaction that settles it: the payment of its settlement is recorded, or the approver's
    decision confirms a settlement with nothing to pay (net 0). When that payment is undone it is IN_PROGRESS again. Each move writes
@@ -167,7 +167,7 @@ Gaps found by the exit pages (#1074). Migration 0161. Built, not compiled yet: p
      خروج آخر مفتوح. أغلقه أو ألغه أولًا، ثم تراجع عن الدفعة.» / "The employee has another open exit case. Close or cancel it first, then
      undo the payment."
 
-0161 is signed by claude-db. **Deploy:** switch api and worker right after the migration. The release before this one counts an owner
+0159 is signed by claude-db. **Deploy:** switch api and worker right after the migration. The release before this one counts an owner
 with a completed case as still there, so a company could lose its last staying owner.
 
 Open rows:
@@ -198,9 +198,9 @@ Open rows:
   formula and result. Sent and confirmed settlements stay as they are.
 - No row = today's amounts to the halala (a test proves it). The liability report reads the same formula.
 - GET and PUT per group, and a preview with typed sample amounts that reads no employee. Read `eos.settlement.read`, change
-  `eos.rule.manage`, audited. Migration 0167.
+  `eos.rule.manage`, audited. Migration 0166.
 - **Cut, agreed with claude-orch on 2027-01-02.** Starts once S-G and S-H are green; stands on #1059.
-  - **B1:** migration 0167, the new words of the formula engine, save, read and preview. **B2:** calculation, lines, liability report.
+  - **B1:** migration 0166, the new words of the formula engine, save, read and preview. **B2:** calculation, lines, liability report.
   - Four formulas, each optional: award, award on resignation, leave balance, Art. 77 compensation. The screen starts from today's
     rules of the company written as a formula.
   - Words only for these formulas: the monthly wage of the award and the one of the leave balance (two words when the settlement uses
@@ -211,7 +211,7 @@ Open rows:
     samples and is too low for a real case between two of them.
   - "Raised to today's rules" stands on the line for the approver too. A formula that cannot be worked out for him falls back to today's
     rules, says so, and stops nothing.
-  - Several versions for one day: the newest counts, as in 0166.
+  - Several versions for one day: the newest counts, as in 0160.
   - An amount typed from the contract for Art. 77 stands before the formula, its legal minimum checked as today.
 
 ## S-SHEET, server: the attendance sheet of a settlement (from claude-orch, 2027-01-02; after S-B, not started)

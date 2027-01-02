@@ -23,7 +23,7 @@ Compare `rules_effective_from` with `last_working_day`:
 | Same day | The version starts on {version}, the last working day itself. Correct that version for the same day, then recalculate. Do not change the last working day for this. | تبدأ النسخة في {version}، وهو آخر يوم عمل نفسه. صحّح هذه النسخة لليوم نفسه، ثم أعد الحساب. لا تغيّر آخر يوم عمل لهذا السبب. |
 | Version starts after the last day | Add a rules version that starts on or before {last day}, then recalculate. | أضف نسخة قواعد تبدأ في {last day} أو قبله، ثم أعد الحساب. |
 
-## Corrections of a version (migration 0166)
+## Corrections of a version (migration 0160)
 - New warning `RULES_CORRECTED`. A draft: "The rules version used was corrected since. Recalculate to take the correction." /
   «صُحّحت نسخة القواعد المستخدمة بعد الحساب. أعد الحساب لتؤخذ النسخة المصححة.» One already sent: "The rules version used was
   corrected after this settlement was sent. Its amounts did not change. To take the correction, reject it: it becomes a draft and

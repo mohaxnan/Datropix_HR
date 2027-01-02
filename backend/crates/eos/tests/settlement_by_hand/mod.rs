@@ -1,4 +1,4 @@
-//! T-0290 S-G (migration 0160): additions, deductions, edited amounts, remarks and files of a draft settlement.
+//! T-0290 S-G (migration 0158): additions, deductions, edited amounts, remarks and files of a draft settlement.
 
 use approvals::requests::{Decision, DecisionInput};
 use approvals::stand_in::{DecideForInput, HandOverInput, decide_for, hand_over};

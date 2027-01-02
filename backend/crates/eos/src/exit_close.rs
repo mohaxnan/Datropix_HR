@@ -1,4 +1,4 @@
-//! When an exit case closes (T-0290 S-H, migration 0161).
+//! When an exit case closes (T-0290 S-H, migration 0159).
 //!
 //! - **By itself**, in the transaction that settles it: its settlement is confirmed, and its payment is recorded or there is nothing to
 //!   pay (net 0). IN_PROGRESS → COMPLETED.

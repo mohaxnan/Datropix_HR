@@ -1,4 +1,4 @@
-//! The versions of the end-of-service rules and their corrections (T-0290, migration 0166).
+//! The versions of the end-of-service rules and their corrections (T-0290, migration 0160).
 //!
 //! A version starts on a day and never changes. One that is wrong is corrected for the same day: the correction holds the whole
 //! rules again and is in force from then on, the version and earlier corrections stay readable. A settlement keeps the one it was

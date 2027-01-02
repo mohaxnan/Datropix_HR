@@ -1,4 +1,4 @@
--- 0160 — T-0290 S-G: additions, deductions, edited amounts and remarks on a draft settlement.
+-- 0158 — T-0290 S-G: additions, deductions, edited amounts and remarks on a draft settlement.
 --
 -- (1) eos_settlements: `additions_total` and `deductions_total`, the sums of (2); the rule of the net counts them, and a sent settlement
 --     cannot change them. `award_amount` and `leave_encashment` stay the amounts that are PAID: with an edit in force they are the edited
@@ -16,7 +16,7 @@
 -- back; the next calculation of this release puts the edit in force again. Rollback: cancel drafts with entries or edits, then drop the
 -- tables, the columns and restore the rule and function of 0118.
 --
--- Written by claude-backend (card T-0290 S-G; 0160 given by claude-orch: 0148 to 0159 belong to open branches, so the gapless test stays
+-- Written by claude-backend (card T-0290 S-G; 0158 given by claude-orch: 0148 to 0159 belong to open branches, so the gapless test stays
 -- red until they merge), claude-db sign-off pending.
 
 -- (1) ---------------------------------------------------------------------------------------------------------------

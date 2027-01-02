@@ -1,4 +1,4 @@
--- 0161 — T-0290 S-H: an exit case closes when its settlement is settled, and opens again when that payment is undone.
+-- 0159 — T-0290 S-H: an exit case closes when its settlement is settled, and opens again when that payment is undone.
 --
 -- (1) exit_cases: `completed_at`, and `close_reason` + `close_note` for a case somebody closed by hand because the employee owed the
 --     company (a settlement with a net below 0 has no payment to close on). The trigger also lets COMPLETED go back to IN_PROGRESS, and
@@ -12,7 +12,7 @@
 -- one. Rollback: open the cases again (status, completed_at, version + 1, NO FORCE as below), drop the three columns, and put back the
 -- kinds and the function of 0074.
 --
--- Written by claude-backend (card T-0290 S-H; 0161 given by claude-orch: 0148 to 0160 belong to open branches, so the gapless test
+-- Written by claude-backend (card T-0290 S-H; 0159 given by claude-orch: 0148 to 0160 belong to open branches, so the gapless test
 -- stays red until they merge), claude-db sign-off pending.
 
 -- (1) ---------------------------------------------------------------------------------------------------------------
@@ -117,7 +117,7 @@ BEGIN
            jsonb_build_object('status', jsonb_build_object('from', 'IN_PROGRESS', 'to', 'COMPLETED'))
       FROM moved;
     GET DIAGNOSTICS closed = ROW_COUNT;
-    RAISE NOTICE '0161: exit cases closed because their settlement was settled: %', closed;
+    RAISE NOTICE '0159: exit cases closed because their settlement was settled: %', closed;
 END
 $do$;
 

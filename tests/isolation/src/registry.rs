@@ -1336,7 +1336,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              jsonb_build_object('note', marker) FROM p"
         ),
     },
-    // T-0290 (0166): a correction of a version, its version in the same statement.
+    // T-0290 (0160): a correction of a version, its version in the same statement.
     TenantTable {
         name: "public.eos_rule_corrections",
         insert: with_params!(
@@ -1378,7 +1378,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT g.tenant_id, g.id, 'BASIC_PLUS', '{HOUSING}', p.membership_id FROM g, p"
         ),
     },
-    // T-0290 S-G (0160): what hangs on a DRAFT settlement, made in the same statement.
+    // T-0290 S-G (0158): what hangs on a DRAFT settlement, made in the same statement.
     TenantTable {
         name: "public.eos_settlement_entries",
         insert: with_params!(
@@ -2138,7 +2138,7 @@ pub enum FkTarget {
     PunchLocationGroup,
     /// T-0152: an exit case of B.
     ExitCase,
-    /// T-0290 (0166): a version of the end-of-service rules of B.
+    /// T-0290 (0160): a version of the end-of-service rules of B.
     EosRules,
     /// T-0152 S2: a CONFIRMED settlement of B.
     EosSettlement,
@@ -4178,7 +4178,7 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "UPDATE eos_group_leave_pay SET updated_by_membership_id = $1::uuid WHERE tenant_id = $2",
     },
-    // T-0290 S-G (0160): an entry, an edit and a remark belong to a settlement and a person of the same company.
+    // T-0290 S-G (0158): an entry, an edit and a remark belong to a settlement and a person of the same company.
     FkProbe {
         constraint: "public.eos_settlement_entries.eos_settlement_entries_settlement_fk",
         target: FkTarget::EosSettlement,
@@ -4218,7 +4218,7 @@ pub const FK_PROBES: &[FkProbe] = &[
                     SELECT $2, s.id, left('Synthetic', 300), gen_random_uuid(), $1::uuid FROM eos_settlements s \
                     WHERE s.tenant_id = $2 AND s.status = 'DRAFT' ORDER BY s.id LIMIT 1",
     },
-    // T-0290 (0166): a correction belongs to a version and a writer of the same company.
+    // T-0290 (0160): a correction belongs to a version and a writer of the same company.
     FkProbe {
         constraint: "public.eos_rule_corrections.eos_rule_corrections_rules_fk",
         target: FkTarget::EosRules,

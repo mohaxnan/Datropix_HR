@@ -1,4 +1,4 @@
-//! T-0290 S-H (migration 0161): an exit case closes when its settlement is settled, opens again when that payment is undone, and is
+//! T-0290 S-H (migration 0159): an exit case closes when its settlement is settled, opens again when that payment is undone, and is
 //! closed by hand when the employee owes the company. Synthetic data only.
 
 use approvals::requests::{Decision, DecisionInput};
@@ -369,7 +369,7 @@ async fn closing_the_case_of_an_owner_never_leaves_the_company_without_one() {
     }
 }
 
-/// 0161 closes the cases that were settled before it: paid and not undone, or nothing to pay. Those who owe stay open.
+/// 0159 closes the cases that were settled before it: paid and not undone, or nothing to pay. Those who owe stay open.
 #[tokio::test]
 async fn the_migration_closes_the_cases_that_were_settled() {
     let db = TestDb::create_empty().await;
