@@ -912,6 +912,16 @@ SELECT tenant_id, place_id, run_id, employee_id, 2, 'UNDONE', 'Synthetic reason'
 FROM payroll_payment_events WHERE tenant_id = :'tenant'::uuid ORDER BY place_id LIMIT 1;
 UPDATE payroll_salary_places SET closed_at = now(), closed_as = 'UNDONE'
 WHERE tenant_id = :'tenant'::uuid AND id IN (SELECT place_id FROM payroll_payment_events WHERE kind = 'UNDONE');
+-- T-0261 (migration 0177): the payment that was undone is in a prepared transfer now.
+WITH s AS (SELECT p.tenant_id, p.run_id, p.employee_id, p.id, p.net_amount
+           FROM payroll_salary_places AS c JOIN payroll_payslips AS p ON p.tenant_id = c.tenant_id AND p.run_id = c.run_id AND p.employee_id = c.employee_id
+           WHERE c.tenant_id = :'tenant'::uuid AND c.closed_as = 'UNDONE' ORDER BY p.id LIMIT 1),
+     t AS (INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id)
+           SELECT s.tenant_id, 1, s.run_id, 'DIRECT', 'PREPARED', true,
+                  (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+           FROM s RETURNING tenant_id, id)
+INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount)
+SELECT t.tenant_id, t.id, s.run_id, s.employee_id, s.id, s.net_amount FROM t, s;
 -- T-0244 S5 safeguards (migration 0105): items a skip gave back, one per employee on the January run; the first is
 -- closed as settled outside. Fixed skip time and synthetic item ids (deterministic fingerprint).
 INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount, deducted_before)

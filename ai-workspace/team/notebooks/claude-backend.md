@@ -47,6 +47,9 @@
 - `trip_pay::settled` is the one question "does a settlement pay this request" (named, or the item typed by hand); runs, lists and the switch ask it.
 - The trip and ticket items are paid outside by default, so a taken one is not in the net until HR or the company says so.
 - A test double of `Leavers` needs every method: `payroll/tests/trips_db.rs`, `tickets_db.rs`.
+- 2027-01-02 T-0261 S1 payment blocks and transfers (`task/T-0261-s1-payment-blocks-server`, migration 0177, clippy clean, tests in CI). Traps: every payment goes through
+  `payments::pay_out`, every undo through `take_back`, never a second INSERT into `payroll_salary_places`; the trigger wants the transfer PAID and its person open
+  before the place is written; the way of a salary is decided only in `payment_blocks::way_of`; test worlds have no keys, so a bank file over a stored account is a 500 there.
 - 2027-01-02 T-0280 S7 kinds of a pay change (#1108, migration 0171) and telling people of one (#1119). A raise can leave its closed months unpaid on purpose
   (`contract_pay_changes.agreed_from`): it is stored from the first open day, so no closed month ever reads it. Traps: whether a month is paid after all is read from what the run
   really pays (calculated after the change, or a standing correction), never from the change alone; differences are taken back last first; a skipped run pays nobody, so the

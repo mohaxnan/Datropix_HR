@@ -35,6 +35,7 @@ pub mod insurance_people;
 pub mod leave;
 pub mod loans;
 pub mod month_sheet;
+pub mod payment_block;
 pub mod payroll;
 pub mod person_summary;
 pub mod request_print;

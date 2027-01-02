@@ -317,6 +317,25 @@ constant `PAYMENT_RECORD`), `GET /v1/payroll/payslips/{payslip_id}/payment-histo
 - The bank file (`wps.rs`) needs a LOCKED run and leaves out whoever has an open place (`ALREADY_PAID`); it takes chosen people.
 - The employee sees status, date and method (`PayslipPayment`), never the reference, the reason, the note or who recorded it.
 
+## Salaries paid together (src/transfers.rs, src/payment_blocks.rs, T-0261 S1, migration 0177)
+`GET /v1/payroll/runs/{id}/payment-blocks` and the transfers of a run: make, pay, cancel, another day, one, the log. Rights as for "Who was paid",
+with the roles of the pay group. It still only records; nothing is sent to a bank.
+- A block = the salaries of a LOCKED run with one way of payment. `way_of()` is the one place that decides it. A salary that is paid or in a transfer stays in
+  the block of that transfer, whatever his file says later (OTHER_WAY_NOW tells).
+- Blocks = `net_total` − `below_zero` − `with_later` + `earlier`; the answer has every part. Without those three the sum is the net.
+- A transfer is PREPARED (it holds its salaries: IN_TRANSFER for every other payment or carry, and the run is not reopened: RUN_HAS_TRANSFER), PAID or
+  CANCELLED. One live transfer per salary: partial unique index `payroll_transfer_people_open`.
+- Paying and cancelling go through `payments::pay_out` and `take_back`, so loans, history, audit and notices are those of a single record. What is
+  recorded for people is a transfer too (`recorded_singly`), one per way. Undoing the last salary alone cancels its transfer with that reason.
+- Nobody pays himself: his salary stays in the rest and the answer names him (`left_out`). After the bank file of a transfer was made with him in it he cannot
+  mark it paid (409 `people` OWN_SALARY_IN_FILE): he would be open again and go to the bank twice.
+- The bank file takes `transfer_id`. Whom it leaves out (`skipped`) leaves the transfer (NOT_IN_FILE) and is open again, since paying it pays everybody in it. They are
+  stored as CANCELLED and told apart by their time: `closed_at` not after `file_exported_at`. Cancelling a prepared one after its file was made
+  asks for `acknowledge_bank_file`. Every run that has somebody in it is marked as exported; without it, people of a prepared transfer are left out (IN_TRANSFER).
+- `GET …/payment-blocks/export?way=` is one block as a workbook (rows `src/payment_block_file.rs`, sheet `reports::payment_block`): account and identity number masked,
+  only for a reader of every employee file. Needs the right of the bank file.
+- Payments recorded before 0177 have no transfer: they are in the block of how they were paid.
+
 ## Did it arrive (src/receipts.rs, T-0150 slice 2, migration 0057)
 `POST /v1/me/payslips/{run_id}/receipt` (`payroll.payslip.read_own`, the caller's own salary only), `POST …/payments/received` and
 `…/received/undo` (`payroll.run.manage`): the sheet the employee signed.

@@ -101,6 +101,8 @@ pub struct Tenant {
     /// T-0242: a punch of the tenant's employee and a punch location group (punch places FK probes).
     pub time_punch: Uuid,
     pub punch_location_group: Uuid,
+    /// T-0261: a prepared transfer without people, number 800001.
+    pub payroll_transfer: Uuid,
     /// T-0152: a DRAFT exit case of this tenant's employee (exit case FK probes).
     pub exit_case: Uuid,
     /// T-0152 S2: a CONFIRMED settlement of this tenant, one of three without a payment (payment fixtures and
@@ -492,14 +494,14 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("payroll run");
-    // T-0150: four locked months with a payslip of the employee. A payment needs one, and an INSERT fixture
+    // T-0150: eight locked months with a payslip of the employee. A payment needs one, and an INSERT fixture
     // cannot lock a run: it takes the first month that is not paid yet. Their ids sort last, so whoever takes
     // the first run of the tenant still gets the DRAFT one above.
     for statement in [
         "INSERT INTO payroll_runs (id, tenant_id, legal_entity_id, period_start, period_end) \
          SELECT overlay(gen_random_uuid()::text PLACING 'ffffffff' FROM 1 FOR 8)::uuid, e.tenant_id, \
          e.legal_entity_id, m::date, (m + interval '1 month - 1 day')::date FROM employees e, \
-         generate_series(TIMESTAMP '2025-01-01', TIMESTAMP '2025-04-01', interval '1 month') AS m \
+         generate_series(TIMESTAMP '2025-01-01', TIMESTAMP '2025-08-01', interval '1 month') AS m \
          WHERE e.tenant_id = $1 AND e.id = $2",
         "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, \
          gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
@@ -642,6 +644,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         custom_field: Uuid::nil(),
         time_punch: Uuid::nil(),
         punch_location_group: Uuid::nil(),
+        payroll_transfer: Uuid::nil(),
         exit_case: Uuid::nil(),
         eos_settlement: Uuid::nil(),
         eos_settlement_entry: Uuid::nil(),
@@ -972,6 +975,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("custom field");
+    // T-0261: a prepared transfer of a locked month.
+    tenant.payroll_transfer = sqlx::query_scalar(
+        "INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id) \
+         SELECT $1, 800001, id, 'DIRECT', 'PREPARED', true, $2 FROM payroll_runs \
+         WHERE tenant_id = $1 AND payments_tracked ORDER BY period_start LIMIT 1 RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("prepared transfer");
     // T-0152: a DRAFT exit case of the tenant's employee.
     tenant.exit_case = sqlx::query_scalar(
         "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \

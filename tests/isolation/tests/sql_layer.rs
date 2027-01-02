@@ -370,6 +370,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::LeaveType => tenant.leave_type.to_string(),
         FkTarget::Shift => tenant.shift.to_string(),
         FkTarget::PayrollRun => tenant.payroll_run.to_string(),
+        FkTarget::PayrollTransfer => tenant.payroll_transfer.to_string(),
         FkTarget::Loan => tenant.loan.to_string(),
         FkTarget::LoanType => tenant.loan_type.to_string(),
         FkTarget::LetterTemplate => tenant.letter_template.to_string(),

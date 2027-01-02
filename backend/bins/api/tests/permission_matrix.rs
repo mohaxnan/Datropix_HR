@@ -380,6 +380,11 @@ const ENTRY_FILE_OWNED: [(&str, &str); 3] = [
     ("POST", "/v1/payroll/runs/{run_id}/entries-excel/refused"),
 ];
 
+/// T-0261: a transfer is made of people with an account on file, and the shared employee has none. Every default role (owner,
+/// hr_admin allowed through `payroll.run.manage`; hr_officer, manager, employee 403) and another company (404) are in
+/// crates/payroll tests/payment_transfers/mod.rs.
+const TRANSFERS_ELSEWHERE: [(&str, &str); 1] = [("POST", "/v1/payroll/runs/{run_id}/transfers")];
+
 /// T-0244 S5: skipping a month and taking it back, and what the skip gave back (0105). A skip needs the latest month of
 /// the legal entity without entries, and once skipped every case after it would meet another month order, so the
 /// shared fixture has no such run (and so no item to close). Every default role (owner, hr_admin allowed through
@@ -1007,6 +1012,8 @@ struct PayrollIds {
     paid_payslip: Uuid,
     /// T-0280 S3m-3: both runs have an amount outside the run; in `paid` it is recorded as paid by hand.
     paid_by_hand: Uuid,
+    /// T-0261: a prepared transfer that has the payslip of `unpaid`.
+    transfer: Uuid,
     /// T-0229: a court decision of somebody else, to end.
     court_decision: Uuid,
     /// T-0244 S7: an open salary hold of that other employee (from 2030-01, so no run is touched), to release.
@@ -2142,6 +2149,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         paid,
         paid_payslip,
         paid_by_hand,
+        transfer,
         court_decision,
         salary_hold,
         salary_holder,
@@ -3018,6 +3026,58 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"employee_ids": [employee]})),
             ADMINS,
         ),
+        // T-0261: the payment page, and one transfer: another day, paid, cancelled. Its salary is due again after that.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/payment-blocks",
+            format!("/v1/payroll/runs/{unpaid}/payment-blocks"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/payment-blocks/export",
+            format!("/v1/payroll/runs/{unpaid}/payment-blocks/export?way=DIRECT"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/transfers",
+            "/v1/payroll/transfers?state=PREPARED".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/transfers/{transfer_id}",
+            format!("/v1/payroll/transfers/{transfer}"),
+            None,
+            HR,
+        ),
+        case(
+            "PATCH",
+            "/v1/payroll/transfers/{transfer_id}",
+            format!("/v1/payroll/transfers/{transfer}"),
+            Some(json!({ "expected_version": 1, "planned_on": null })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/transfers/{transfer_id}/pay",
+            format!("/v1/payroll/transfers/{transfer}/pay"),
+            Some(json!({
+                "expected_version": 2, "paid": {"paid_on": "2026-04-28", "reason": "Synthetic reason"}
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/transfers/{transfer_id}/cancel",
+            format!("/v1/payroll/transfers/{transfer}/cancel"),
+            Some(json!({ "expected_version": 3, "reason": "Synthetic reason" })),
+            ADMINS,
+        ),
         // T-0150: who was paid from a locked run.
         case(
             "GET",
@@ -3031,7 +3091,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/runs/{run_id}/payments/record",
             format!("/v1/payroll/runs/{unpaid}/payments/record"),
             Some(json!({
-                "payslips": [{"payslip_id": unpaid_payslip, "expected_version": 0}],
+                "payslips": [{"payslip_id": unpaid_payslip, "expected_version": 2}],
                 "paid_on": "2026-04-28", "method": "BANK_TRANSFER", "reference": "TRX-1",
                 "idempotency_key": Uuid::now_v7()
             })),
@@ -3484,6 +3544,26 @@ async fn payroll_ids(
     .await
     .unwrap();
     let paid_by_hand = by_hand.items[0].payment.as_ref().unwrap().id;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let transfer: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id) \
+         SELECT r.tenant_id, 900001, r.id, 'DIRECT', 'PREPARED', true, m.id FROM payroll_runs r, \
+         (SELECT id FROM user_memberships LIMIT 1) m WHERE r.id = $1 RETURNING id",
+    )
+    .bind(unpaid)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount) \
+         SELECT tenant_id, $1, run_id, employee_id, id, net_amount FROM payroll_payslips WHERE id = $2",
+    )
+    .bind(transfer)
+    .bind(unpaid_payslip)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     payroll::payments::record(
         &module,
         &as_owner,
@@ -3639,6 +3719,7 @@ async fn payroll_ids(
         paid,
         paid_payslip,
         paid_by_hand,
+        transfer,
         court_decision,
         salary_hold,
         salary_holder: other,
@@ -7854,6 +7935,7 @@ fn the_matrix_lists_every_documented_operation() {
             paid: Uuid::nil(),
             paid_payslip: Uuid::nil(),
             paid_by_hand: Uuid::nil(),
+            transfer: Uuid::nil(),
             court_decision: Uuid::nil(),
             salary_hold: Uuid::nil(),
             salary_holder: Uuid::nil(),
@@ -7930,6 +8012,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(MONTH_ORDER_ELSEWHERE.iter())
+        .chain(TRANSFERS_ELSEWHERE.iter())
         .chain(LATE_JOINERS_ELSEWHERE.iter())
         .chain(OWED_MONTHS_ELSEWHERE.iter())
         .chain(SETTLEMENT_DIFFERENCES_ELSEWHERE.iter())

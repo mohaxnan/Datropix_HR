@@ -244,7 +244,9 @@ pub async fn check(
     let payslips = payslips_of(&mut tx, run_id, None).await?;
     let ids: Vec<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
     let end = run.period_end.as_naive();
-    let left_out = not_to_send(&mut tx, run_id).await?;
+    // A prepared transfer has its own file: the person is in that one (T-0261).
+    let mut left_out = not_to_send(&mut tx, run_id, None).await?;
+    left_out.retain(|_, reason| *reason != SkipReason::InTransfer);
     let bank = people::payroll::bank_facts(&mut tx, &ids).await?;
     let facts = people::payroll::pay_facts(&mut tx, &ids, end).await?;
     let elsewhere = paid_elsewhere(&mut tx, &run, &ids).await?;

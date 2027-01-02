@@ -18248,6 +18248,289 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payment-blocks:
+    get:
+      tags:
+        - payroll
+      operationId: getRunPaymentBlocks
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The salaries of a LOCKED run by way of payment, with the transfers of each and how the sums lead to the net of the run (T-0261). Needs payroll.run.read, or a role in the pay group of the run. 404 unknown run; 409 `status` RUN_NOT_LOCKED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPaymentBlocks"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payment-blocks/export:
+    get:
+      tags:
+        - payroll
+      operationId: exportRunPaymentBlock
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: way
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/SalaryPaymentWay"
+      responses:
+        "200":
+          description: "One block of getRunPaymentBlocks as an Excel workbook (attachment, not cached): its people in the same order and their sum. Account and identity numbers stand masked to the last 4, only for readers with people.employee.read for the whole company; the columns are empty for others. Needs payroll.run.read and payroll.run.export, or a role in the pay group that exports. 404 unknown run; 409 `status` RUN_NOT_LOCKED; 400 `way` EMPTY (nobody is in that block). Audited."
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/transfers:
+    post:
+      tags:
+        - payroll
+      operationId: createPayrollTransfer
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollTransferInput"
+        required: true
+      responses:
+        "200":
+          description: "Prepares a transfer of a block, or records it as paid at once: all of its people or nobody, without the caller himself. Each paid salary is recorded as by recordRunPayments. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED; the other refusals are in PayrollTransferInput. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTransferResult"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/transfers:
+    get:
+      tags:
+        - payroll
+      operationId: listPayrollTransfers
+      parameters:
+        - name: run_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: pay_group_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: query
+          description: "The month of the run, `YYYY-MM`."
+          required: false
+          schema:
+            type: string
+        - name: way
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/SalaryPaymentWay"
+        - name: state
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/PayrollTransferState"
+        - name: from
+          in: query
+          description: "From this day on, the day itself too: when it was paid, else the planned day, else the day it was made."
+          required: false
+          schema:
+            $ref: "#/components/schemas/CivilDate"
+        - name: to
+          in: query
+          description: "Up to this day, as `from`."
+          required: false
+          schema:
+            $ref: "#/components/schemas/CivilDate"
+        - name: limit
+          in: query
+          description: "Page size; default 50."
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The log of transfers of all runs the caller may see, the newest first, the cancelled ones too. Salaries recorded before there were transfers are not in it. Needs payroll.run.read, or a role in a pay group for the transfers of its runs."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTransferPage"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/transfers/{transfer_id}:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollTransfer
+      parameters:
+        - name: transfer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "A transfer with everybody it has or had. Needs payroll.run.read, or a role in the pay group of the run. 404 unknown transfer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTransferDetail"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      tags:
+        - payroll
+      operationId: changePayrollTransferDay
+      parameters:
+        - name: transfer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollTransferDayInput"
+        required: true
+      responses:
+        "200":
+          description: "Another planned day for a PREPARED transfer. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown transfer; 409 `state` NOT_PREPARED. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTransferResult"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/transfers/{transfer_id}/cancel:
+    post:
+      tags:
+        - payroll
+      operationId: cancelPayrollTransfer
+      parameters:
+        - name: transfer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollTransferCancelInput"
+        required: true
+      responses:
+        "200":
+          description: "Cancels a PREPARED or PAID transfer with a reason: every salary of it is to be paid again, a loan paid with one waits again, and the transfer stays in the log. All of it or nothing. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown transfer; 409 `state` CANCELLED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (see the input); 409 `people[<employee id>]` RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED (take the signed sheet back first), LOAN_REPAID; 400 `people` OWN_SALARY (a paid one has the caller's own salary). Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTransferResult"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/transfers/{transfer_id}/pay:
+    post:
+      tags:
+        - payroll
+      operationId: payPayrollTransfer
+      parameters:
+        - name: transfer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollTransferPayInput"
+        required: true
+      responses:
+        "200":
+          description: "Marks a PREPARED transfer paid, with the day and a reason. The caller's own salary leaves it, stays to be paid, and is named in the answer. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown transfer; 409 `state` NOT_PREPARED; 409 `people` OWN_SALARY_IN_FILE: the bank file of it was made with the caller's own salary in it, so somebody else marks it paid (then PAY is not in `allowed_actions` either); 400 `people` OWN_SALARY (it has only himself), `way` CASH_NOT_EXEMPT. The same answer for the same save sent again. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTransferResult"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/payments:
     get:
       tags:
@@ -18785,7 +19068,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_PAID_BY_HAND (an amount outside it is recorded as paid by hand: take that record back first), RUN_HAS_CORRECTIONS (a payslip of it was corrected; for each salary change that left a difference there also the detail `salary_change:<YYYY-MM-DD>` with UNPAID or SETTLED: an unpaid one can be taken back in the corrections of the payslip), RUN_HAS_LATE_JOINERS (the pay of somebody who joined in its month and has no payslip in it was decided: take that decision back first), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason."
+          description: "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_HAS_TRANSFER (a prepared transfer has one of its salaries: cancel it first, T-0261), RUN_PAID_BY_HAND (an amount outside it is recorded as paid by hand: take that record back first), RUN_HAS_CORRECTIONS (a payslip of it was corrected; for each salary change that left a difference there also the detail `salary_change:<YYYY-MM-DD>` with UNPAID or SETTLED: an unpaid one can be taken back in the corrections of the payslip), RUN_HAS_LATE_JOINERS (the pay of somebody who joined in its month and has no payslip in it was decided: take that decision back first), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason."
           content:
             application/json:
               schema:
@@ -55773,7 +56056,7 @@ components:
         - SKIPPED
     SkipReason:
       type: string
-      description: "Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150)."
+      description: "Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150). IN_TRANSFER: a prepared transfer has him, ask for its file (T-0261)."
       enum:
         - NET_NOT_POSITIVE
         - NO_IBAN
@@ -55783,6 +56066,7 @@ components:
         - CASH
         - MISSING_ACCOUNT
         - SPLIT_MISMATCH
+        - IN_TRANSFER
     EmploymentKind:
       type: string
       description: "Full time or part time, as the written contract says (T-0244 S8)."
@@ -56372,6 +56656,12 @@ components:
             type: string
             format: uuid
           description: "Employees of the run; omit for everyone. 400 `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN."
+        transfer_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED). 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409 `people[<employee id>]` with the reason when nobody would be left. Without it, people of a prepared transfer are left out (IN_TRANSFER)."
       additionalProperties: false
     SalaryPaymentStatus:
       type: string
@@ -56813,6 +57103,515 @@ components:
             - $ref: "#/components/schemas/EmployeeRef"
             - type: "null"
           description: "The person behind it; null for a user without an employee record."
+    SalaryPaymentWay:
+      type: string
+      description: "How a salary of a run is paid (T-0261). WAGE_FILE: to his account in the Kingdom, registered in the social insurance; so is one whose registration is not recorded. DIRECT: to his account in the Kingdom, recorded as not registered. ABROAD: to an account abroad. PAYROLL_CARD. CASH. NO_WAY: his account is not complete; he is paid once it is. CHEQUE: only salaries recorded so before."
+      enum:
+        - WAGE_FILE
+        - DIRECT
+        - PAYROLL_CARD
+        - ABROAD
+        - CASH
+        - NO_WAY
+        - CHEQUE
+    PaymentBlockState:
+      type: string
+      description: "NOT_PAID: nobody is paid yet. PARTLY: some are paid, somebody is not or says that nothing arrived. PAID: everybody is."
+      enum:
+        - NOT_PAID
+        - PARTLY
+        - PAID
+    PaymentProblem:
+      type: string
+      description: "What stands in the way of a payment; it is repaired in the employee's file. NO_ACCOUNT: no account, or not complete. NO_ID_NUMBER: the bank file leaves him out. REGISTRATION_UNKNOWN: nobody recorded whether he is registered in the social insurance. OTHER_WAY_NOW: he is in a prepared transfer, and his file names another way by now."
+      enum:
+        - NO_ACCOUNT
+        - NO_ID_NUMBER
+        - REGISTRATION_UNKNOWN
+        - OTHER_WAY_NOW
+    PaymentBlockPerson:
+      type: object
+      description: "A salary of a block."
+      required:
+        - payslip_id
+        - version
+        - run_id
+        - month
+        - employee
+        - amount
+        - status
+        - transfer_id
+        - problems
+        - is_own
+      properties:
+        payslip_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int32
+          description: "Send it back as `expected_version`, as in RunPaymentItem."
+        run_id:
+          type: string
+          format: uuid
+          description: "The run of the payslip; of an earlier month not the one that was asked for."
+        month:
+          type: string
+          description: "The month of the payslip, `YYYY-MM`."
+        employee:
+          $ref: "#/components/schemas/PayslipEmployee"
+        amount:
+          $ref: "#/components/schemas/Money"
+        status:
+          $ref: "#/components/schemas/SalaryPaymentStatus"
+        transfer_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "The live transfer that has it. Null: it is still open, or it was recorded before there were transfers."
+        problems:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentProblem"
+        is_own:
+          type: boolean
+          description: "The caller's own salary: somebody else pays it."
+    RunPaymentBlock:
+      type: object
+      description: "The salaries of a run with one way of payment. Always `to_pay` = `paid` + `not_received` + `prepared` + `rest`."
+      required:
+        - way
+        - state
+        - to_pay
+        - paid
+        - not_received
+        - prepared
+        - rest
+        - people
+        - transfers
+        - may_transfer
+      properties:
+        way:
+          $ref: "#/components/schemas/SalaryPaymentWay"
+        state:
+          $ref: "#/components/schemas/PaymentBlockState"
+        to_pay:
+          $ref: "#/components/schemas/RunPaymentSum"
+        paid:
+          $ref: "#/components/schemas/RunPaymentSum"
+          description: "Paid, whether the employee answered or not."
+        not_received:
+          $ref: "#/components/schemas/RunPaymentSum"
+          description: "Recorded as paid, but these employees say that nothing arrived."
+        prepared:
+          $ref: "#/components/schemas/RunPaymentSum"
+          description: "In a prepared transfer, not paid yet."
+        rest:
+          $ref: "#/components/schemas/RunPaymentSum"
+          description: "Neither paid nor in a transfer."
+        people:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentBlockPerson"
+          description: "By employee code."
+        transfers:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollTransfer"
+          description: "The live ones, the newest first. The cancelled ones are in listPayrollTransfers."
+        may_transfer:
+          type: boolean
+          description: "The caller may prepare a transfer of this block or mark it paid now. False for NO_WAY and CHEQUE, and for CASH without the recorded exemption."
+    PaymentBlockTotals:
+      type: object
+      description: "How the blocks lead to the net of the run: `blocks` = `net_total` − `below_zero` − `with_later` + `earlier`. Without the last three it is the net."
+      required:
+        - blocks
+        - net_total
+        - below_zero
+        - with_later
+        - earlier
+      properties:
+        blocks:
+          $ref: "#/components/schemas/RunPaymentSum"
+        net_total:
+          $ref: "#/components/schemas/Money"
+        below_zero:
+          $ref: "#/components/schemas/RunPaymentSum"
+          description: "Net pay below zero: the amount is the negative sum."
+        with_later:
+          $ref: "#/components/schemas/RunPaymentSum"
+          description: "They go with a later salary."
+        earlier:
+          $ref: "#/components/schemas/RunPaymentSum"
+          description: "Unpaid salaries of earlier months that are paid with this run."
+    RunPaymentBlocks:
+      type: object
+      description: "The payment page of a locked run (T-0261). Every salary to pay is in exactly one block, and in one live transfer at most."
+      required:
+        - run_id
+        - month
+        - state
+        - totals
+        - blocks
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        state:
+          $ref: "#/components/schemas/RunPaymentState"
+          description: "Of the whole run, as in RunPaymentSummary. NOT_TRACKED: no blocks."
+        totals:
+          $ref: "#/components/schemas/PaymentBlockTotals"
+        blocks:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunPaymentBlock"
+          description: "Those that have somebody, in the order of SalaryPaymentWay."
+    PayrollTransferState:
+      type: string
+      description: "PREPARED: the people are chosen, nothing is paid. PAID. CANCELLED: its salaries are free again."
+      enum:
+        - PREPARED
+        - PAID
+        - CANCELLED
+    PayrollTransferAction:
+      type: string
+      description: "What the caller may do with a transfer now."
+      enum:
+        - PAY
+        - CANCEL
+        - CHANGE_DAY
+        - EXPORT
+    PayrollTransfer:
+      type: object
+      description: "Salaries that are paid together: one way, one day (T-0261). It records what somebody does at the bank or by hand; the system sends no money."
+      required:
+        - id
+        - number
+        - run_id
+        - month
+        - legal_entity_id
+        - legal_entity_name_ar
+        - legal_entity_name_en
+        - pay_group_id
+        - pay_group_name_ar
+        - pay_group_name_en
+        - way
+        - state
+        - recorded_singly
+        - people
+        - amount
+        - planned_on
+        - paid_on
+        - reference
+        - reason
+        - created_at
+        - created_by
+        - paid_at
+        - paid_by
+        - cancelled_at
+        - cancelled_by
+        - cancel_reason
+        - file_exported_at
+        - version
+        - allowed_actions
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: integer
+          format: int64
+          description: "Counts up in the company."
+        run_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "Of the run it is paid with, `YYYY-MM`."
+        legal_entity_id:
+          type: string
+          format: uuid
+        legal_entity_name_ar:
+          type: string
+        legal_entity_name_en:
+          type: string
+        pay_group_id:
+          type: string
+          format: uuid
+        pay_group_name_ar:
+          type: string
+        pay_group_name_en:
+          type:
+            - string
+            - "null"
+        way:
+          $ref: "#/components/schemas/SalaryPaymentWay"
+        state:
+          $ref: "#/components/schemas/PayrollTransferState"
+        recorded_singly:
+          type: boolean
+          description: "Made by recordRunPayments, from payments recorded for people and not for a block."
+        people:
+          type: integer
+          format: int64
+          description: "Those it has; of a cancelled one those it had when it was cancelled."
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "Their sum."
+        planned_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "The day the money is to be there, when somebody said so."
+        paid_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        reference:
+          type:
+            - string
+            - "null"
+          description: "The number of the bank. HR only."
+        reason:
+          type:
+            - string
+            - "null"
+          description: "What was written when it was marked paid. HR only."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        created_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "Null for a user without an employee record, as the two below."
+        paid_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: "When it was marked paid."
+        paid_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+        cancelled_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        cancelled_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+        cancel_reason:
+          type:
+            - string
+            - "null"
+        file_exported_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: "The last bank file made of it."
+        version:
+          type: integer
+          format: int32
+          description: "Send it back as `expected_version`."
+        allowed_actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollTransferAction"
+    TransferLeave:
+      type: string
+      description: "Why a salary is not in a transfer any more. CANCELLED: with the whole transfer. UNDONE: its payment was taken back alone. OWN_SALARY: the one who marked the transfer paid does not pay himself. NOT_IN_FILE: its bank file left him out."
+      enum:
+        - CANCELLED
+        - UNDONE
+        - OWN_SALARY
+        - NOT_IN_FILE
+    PayrollTransferPerson:
+      type: object
+      description: "A salary of a transfer."
+      required:
+        - payslip_id
+        - run_id
+        - month
+        - employee
+        - amount
+        - status
+        - left
+        - left_at
+      properties:
+        payslip_id:
+          type: string
+          format: uuid
+        run_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+        employee:
+          $ref: "#/components/schemas/PayslipEmployee"
+        amount:
+          $ref: "#/components/schemas/Money"
+        status:
+          oneOf:
+            - $ref: "#/components/schemas/SalaryPaymentStatus"
+            - type: "null"
+          description: "Where it is now; null once it left the transfer."
+        left:
+          oneOf:
+            - $ref: "#/components/schemas/TransferLeave"
+            - type: "null"
+        left_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+    PayrollTransferDetail:
+      type: object
+      description: "A transfer with everybody it has or had."
+      required:
+        - transfer
+        - people
+      properties:
+        transfer:
+          $ref: "#/components/schemas/PayrollTransfer"
+        people:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollTransferPerson"
+          description: "By employee code. The masked account and identity numbers are in listPayslips."
+    PayrollTransferResult:
+      type: object
+      description: "The transfer after a change, and the page of its run."
+      required:
+        - transfer
+        - left_out
+        - page
+      properties:
+        transfer:
+          $ref: "#/components/schemas/PayrollTransfer"
+        left_out:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
+          description: "The caller himself, when his own salary was among them: it stays in the rest and somebody else pays it."
+        page:
+          $ref: "#/components/schemas/RunPaymentBlocks"
+    PayrollTransferPage:
+      type: object
+      description: "A page of transfers, the newest first."
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollTransfer"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    PayrollTransferPaid:
+      type: object
+      description: "That the money was given or sent, BEFORE this is saved."
+      required:
+        - paid_on
+        - reason
+      properties:
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: "From the first day of the run's month (DATE_BEFORE_MONTH) to today in Saudi Arabia (FUTURE_DATE)."
+        reason:
+          type: string
+          description: "10–300 characters (LENGTH). HR only."
+        reference:
+          type:
+            - string
+            - "null"
+          description: "The number of the bank, up to 60 characters (TOO_LONG)."
+      additionalProperties: false
+    PayrollTransferInput:
+      type: object
+      description: "A transfer of a block: the whole rest of it or some of its people. Without `paid` it is PREPARED and holds its salaries: nobody pays or moves them elsewhere. The caller's own salary is left out and named in the answer. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, IN_TRANSFER, CARRIED, NOTHING_TO_PAY, OTHER_WAY (he is in another block now), STALE. 400 `payslips` REQUIRED, TOO_MANY, OWN_SALARY (only himself); `way` NOT_ALLOWED (NO_WAY, CHEQUE), CASH_NOT_EXEMPT."
+      required:
+        - way
+        - payslips
+        - idempotency_key
+      properties:
+        way:
+          $ref: "#/components/schemas/SalaryPaymentWay"
+        payslips:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryPaymentTarget"
+          description: "1–5,000."
+        planned_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "400 OUT_OF_RANGE: before the run's month or more than a year after it."
+        paid:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollTransferPaid"
+            - type: "null"
+          description: "It is paid already: the transfer is PAID at once. 400 as `paid.paid_on`, `paid.reason`, `paid.reference`."
+        idempotency_key:
+          type: string
+          format: uuid
+          description: "One per opened form, sent again with every retry. With other content: 409 `idempotency_key` KEY_REUSED."
+      additionalProperties: false
+    PayrollTransferPayInput:
+      type: object
+      description: "Marks a PREPARED transfer paid."
+      required:
+        - expected_version
+        - paid
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+          description: "409 STALE when it changed since it was read."
+        paid:
+          $ref: "#/components/schemas/PayrollTransferPaid"
+      additionalProperties: false
+    PayrollTransferCancelInput:
+      type: object
+      description: "Cancels a transfer: all its salaries are to be paid again. It brings no money back."
+      required:
+        - expected_version
+        - reason
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+          description: "409 STALE when it changed since it was read."
+        reason:
+          type: string
+          description: "10–300 characters (LENGTH). HR only."
+        acknowledge_bank_file:
+          type: boolean
+          description: "True = the person knows that the bank file of this PREPARED transfer was made and may be at the bank. Without it such a transfer is 409 `acknowledge_bank_file` BANK_FILE_EXPORTED. Default false."
+      additionalProperties: false
+    PayrollTransferDayInput:
+      type: object
+      description: "Another day for a PREPARED transfer."
+      required:
+        - expected_version
+        - planned_on
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+          description: "409 STALE when it changed since it was read."
+        planned_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "Null takes the day away. 400 OUT_OF_RANGE as in PayrollTransferInput."
+      additionalProperties: false
     RunPaymentItem:
       type: object
       description: "One person of a run and where his net pay is."
@@ -56880,6 +57679,12 @@ components:
             - $ref: "#/components/schemas/SalaryCarry"
             - type: "null"
           description: "It goes with a later salary; null = it is paid in its own month. With DUE it is not paid yet."
+        transfer_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "The live transfer that has it (T-0261). With DUE it is prepared: `allowed_actions` has neither RECORD nor CARRY. Always sent."
     SalaryCarry:
       type: object
       description: "The salary of a later month that this one is paid with. Not part of that net pay: no insurance, limit or deduction is calculated on it."
