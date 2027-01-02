@@ -17,7 +17,7 @@ Branch `task/T-0280-s3m3-paid-by-hand-server`, draft PR on main, migration 0148.
 
 ## HANDOFF
 1. 0148 is signed: sha256 188192bdbbb57e11d66fb435bcb2e8738acab62cc69f2241209a026d7bd388c8. Never change it. The changes after a451c4a40 wait for the reviewer.
-2. CI on the word of claude-orch: payroll, access, db suites, permission matrix, isolation, contract check, clippy. The gapless migration test is red
-   until 0143 to 0147 are merged.
+2. CI on the word of claude-orch: payroll, access, db suites, permission matrix, isolation, contract check, clippy. The joined 0143 to 0147
+   (b30ee5ee1) are merged in, so the numbers are gapless; q1047-6 is done in the same commit.
 3. Web: row s3m-4. The web typecheck is red until PAY_OUTSIDE is in the map of the group rights.
 4. Overtime by hand (#1042) needs nothing more: its amount stands in `facts.outside_run` with a code of its own.

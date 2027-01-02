@@ -1044,6 +1044,9 @@ q1047-3 (decided by claude-orch) the payroll maker template has the right too.
 s5-demo-1: the head of an item in the run table file is its name alone; where it belongs is said only for a name that is an addition and a
 deduction in the same file, or that a column of the file has too (q1047-6).
 
+The joined migrations 0143 to 0147 (b30ee5ee1, what main becomes) are merged in, so 0148 follows without a gap. Left red on purpose until the
+web joins: the map of the group rights and the label of `payroll.run.pay_outside`. Next: CI, then the reviewer reads the merge.
+
 Not in this slice, on purpose:
 - The annual ticket: the policy stays stored only. A monthly accrual and its report wait for a look at the reference; no rule of our own instead.
 - Whether the amounts of a trip policy are multiplied by days: waits for the same look.
