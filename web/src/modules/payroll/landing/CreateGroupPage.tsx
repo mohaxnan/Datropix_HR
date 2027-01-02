@@ -16,8 +16,10 @@ import { type AttendanceSource, type GroupSettings, PAY_DAYS } from '../payGroup
 import { GroupTeam } from '../payGroups/GroupTeam';
 import { payGroupsApi } from '../payGroups/payGroupsApi';
 import type { PayGroup } from '../payGroups/payGroupsModel';
-import { useGroupName, usePayGroups } from '../payGroups/PayGroupUi';
+import { Riyal, useGroupName, usePayGroups } from '../payGroups/PayGroupUi';
 import { PeoplePicker } from '../payGroups/PeoplePicker';
+import { usePaidInSar } from '../payGroups/usePaidInSar';
+import { FactStrips } from '../paySettings/SettingsHead';
 import { PAYROLL_PATHS } from '../paths';
 import { useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -48,6 +50,7 @@ function StepsForm({ entities }: { entities: ReturnType<typeof useLegalEntities>
   const [group, setGroup] = useState<PayGroup | null>(null);
   const [step, setStep] = useState<'info' | 'people' | 'team'>('info');
   const before = usePayGroups();
+  const inSar = usePaidInSar();
   const company = useCompanySource(mayChoose ? before.groups[0]?.id : undefined);
   const [choices, setChoices] = useState<FirstChoices>({ cutoffDay: null, payDay: null, attendance: null });
   const [finishing, setFinishing] = useState(false);
@@ -141,6 +144,7 @@ function StepsForm({ entities }: { entities: ReturnType<typeof useLegalEntities>
             <StepHead title={t('landing.create.infoTitle')} text={t('landing.create.infoText')} />
             {form.failure ? <SaveFailureMessage failure={form.failure} /> : null}
             {form.fields}
+            {inSar ? <FactStrips facts={[{ label: t('paySettings.currency.name'), value: <Riyal /> }]} /> : null}
             {mayChoose ? <Choices value={choices} company={company} disabled={busy} onChange={setChoices} /> : null}
           </form>
         )}

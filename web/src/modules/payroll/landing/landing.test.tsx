@@ -11,6 +11,7 @@ import { trackRun } from '@/mocks/paymentsMock';
 import { calculate, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { createSettingsHandlers } from '@/mocks/settingsHandlers';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { payGroupsApi } from '../payGroups/payGroupsApi';
@@ -503,6 +504,14 @@ describe('the page of a group', () => {
 });
 
 describe('a new group', () => {
+  it('says the currency of the company, which nobody chooses for a group', async () => {
+    const api = setup(createSettingsHandlers());
+    show(api, grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.settingsRead]), PAYROLL_PATHS.newGroup);
+    const name = await screen.findByText('العملة');
+    expect(name.closest('div')).toHaveTextContent('SAR');
+    expect(screen.queryByRole('combobox', { name: 'العملة' })).toBeNull();
+  });
+
   it('checks the names, makes the group, adds people one by one, and ends on its page', async () => {
     const api = setup();
     const { user } = show(api, HR, PAYROLL_PATHS.newGroup);

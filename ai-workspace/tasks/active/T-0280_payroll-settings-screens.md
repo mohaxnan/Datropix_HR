@@ -1648,3 +1648,17 @@ Branch `task/T-0280-pay-settings-looks-web`, on the run table part. Draft PR, wa
 - The app shell sets the look (`ControlLookProvider` in `lib/themeScope.tsx`); `Select` and `Switch` ask for it. The switch in the rows of the item tables is a control of its own (`RowSwitch`) and follows it.
 - Contrast: border and knob of an off switch keep the 3:1 of `input`. The border of a dropdown is lighter than 3:1; its chevron and its text say what it is (WCAG 1.4.11). Text fields keep the darker border. Focus ring and red border are as before.
 - Tests: `app/layout/shellScope.test.tsx`; payroll settings and pay groups run whole. Pictures before and after in Arabic at 1440 and 390 (not in the repo), on mock data. Not run: full suite, build, CI, a real server.
+
+### The settings of a pay group, whole page (claude-web, 2027-01-02)
+
+Branch `task/T-0280-group-settings-whole-web`, on `task/T-0285-second-web-batch`. Draft PR, waits for one reviewer.
+
+- Leave settlement and end of service open on the group the reader comes from. Before, they opened on the first one.
+- People: "move to another payroll" stands in the line that counts who is shown or chosen; the head of the card keeps "add employees" alone.
+- Data: the currency stands in the head of its card; whether the group is on comes last. On a wide screen the menu of the parts stays in view.
+- "About the roles" looks like a button. The browser tab names the open part. A new group says its currency as a fixed line.
+- Tests: pay groups and landing whole, payroll settings, rights per group, pay items, settings home: 461 passed. tsc and eslint clean. Pictures of the changed parts in Arabic at 1440 and 390 on mock data, not in the repo. Not run: full suite, build, CI, a real server.
+
+**Open, server:** (1) the currency in an answer payroll reads: today who may not read the company's settings does not see it, S. (2) a filter of the people to add by their present group, S. (3) the first month of a group before it is made, S. (4) filter by outsourcing company, after its decision, S.
+
+**From the review of #1145, server, not blocking (q1145-7):** after a pay cut the employee's PDF calls the difference line "salary increase adjustment", whatever its sign; the screen says "salary change adjustment".
