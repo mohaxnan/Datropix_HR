@@ -134,11 +134,23 @@ describe('the tabs', () => {
     expect(screen.queryByRole('heading', { name: 'خصومات متغيرة' })).toBeNull();
   });
 
-  it('the address of the insurance rates of before opens them among the deductions', async () => {
-    open(`${PAGE}?tab=insurance`, ADMIN);
+  it('the insurance rates have a page of their own; their old address leads to it', async () => {
+    const list = open(`${PAGE}?tab=deductions`, ADMIN);
     await screen.findByRole('heading', { name: 'خصومات متغيرة' });
-    expect(tabs().find(([, current]) => current)?.[0]).toBe('الخصومات');
-    await waitFor(() => expect(document.activeElement).toHaveTextContent('نسب التأمينات'));
+    expect(screen.queryByRole('heading', { name: 'نسب التأمينات' })).toBeNull();
+    list.unmount();
+    open(`${PAGE}?tab=insurance`, ADMIN);
+    await waitFor(() => expect(window.location.pathname).toBe('/admin/settings/social-insurance'));
+    // Remembered as itself among the pages opened lately (q1036-3).
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('datropix.settings.recent') ?? '[]')).toContain('SOCIAL_INSURANCE'));
+  });
+
+  it('name the browser tab: the tab, then the page', async () => {
+    const { user } = open(PAGE, ADMIN);
+    await screen.findByRole('heading', { level: 1, name: 'مكونات الراتب' });
+    expect(document.title).toBe('البدلات - مكونات الراتب');
+    await user.click(screen.getByRole('link', { name: 'السلف' }));
+    await waitFor(() => expect(document.title).toBe('السلف - مكونات الراتب'));
   });
 });
 

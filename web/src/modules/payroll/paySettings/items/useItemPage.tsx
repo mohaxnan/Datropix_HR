@@ -7,10 +7,10 @@ import { type ItemTasks, usePayItemTasks } from './ItemsCard';
 
 /**
  * The items of one kind, and the form that stands in their place: `&item=` opens that of one, or of a new one, as a page with a head
- * of its own. `page` = null: the list is shown.
+ * of its own. `page` = null: the list is shown, with the state of each for `group`.
  */
-export function useItemPage(kind: PayItemKind): { tasks: ItemTasks; page: ReactNode } {
-  const tasks = usePayItemTasks(kind);
+export function useItemPage(kind: PayItemKind, group?: string): { tasks: ItemTasks; page: ReactNode } {
+  const tasks = usePayItemTasks(kind, group);
   const asked = new URLSearchParams(useLocationSearch()).get('item');
   const { clearMessage, hasMessage } = tasks;
   const left = useRef<string | null>(null);

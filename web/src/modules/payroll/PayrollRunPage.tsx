@@ -157,7 +157,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const tableView = useTableView();
   const readsPeople = useRecordRights().can(PERMISSION.employeeRead);
   const wide = useIsWide();
-  const data = useRunData(run, wide && readsPeople && showsIdentity(tableView.view));
+  const data = useRunData(run, wide && readsPeople && showsIdentity(tableView.view), readsPeople);
   const { exclusions } = data;
   const people = data.payslips.status === 'ready' ? data.payslips.data.people : undefined;
   const notes = payNotesOf(data.payslips);
@@ -472,6 +472,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         columns={data.columns}
         summary={summaryState.status === 'ready' ? summaryState.data : null}
         summaryLoading={summaryState.status === 'loading'}
+        people={people}
         comparisonFailed={summary.problem === 'failed'}
         onCompareAgain={summary.reload}
         design={design}

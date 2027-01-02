@@ -5,6 +5,7 @@ export {
   DeniedState,
   EmptyState,
   ErrorState,
+  LoadingSpinner,
   LoadingState,
   type DeniedStateProps,
   type EmptyStateProps,

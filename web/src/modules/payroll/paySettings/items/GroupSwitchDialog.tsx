@@ -6,16 +6,16 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from '../../paths';
 import type { PayItem, PayItemSetting } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
-import { type GroupSwitch, changeGroupSwitch } from './groupSwitch';
+import { type GroupState, type GroupSwitch, changeGroupSwitch } from './groupSwitch';
 import { Alert, useTrouble } from './itemTrouble';
 
 /** Asks before an addition or a deduction is turned on or off for one pay group, or follows the company again (`to` null). */
-export function GroupSwitchDialog({ item: listed, read, setting: opened, to, name, group, onClose, onSaved, onGone }: { item: PayItem; /** The list of the company, read again. */ read: () => Promise<readonly PayItem[] | null>; setting: PayItemSetting; to: GroupSwitch; name: string; /** Name of the pay group. */ group: string; onClose: () => void; onSaved: (setting: PayItemSetting) => void; onGone: () => void }) {
+export function GroupSwitchDialog({ item: listed, read, state: opened, to, name, group, onClose, onSaved, onGone }: { item: PayItem; /** The list of the company, read again. */ read: () => Promise<readonly PayItem[] | null>; /** How it stands in the list. */ state: GroupState; to: GroupSwitch; name: string; group: { id: string; name: string }; onClose: () => void; onSaved: (setting: PayItemSetting) => void; onGone: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const monthLabel = useMonthLabel();
   const [item, setItem] = useState(listed);
-  const [setting, setSetting] = useState(opened);
+  const [state, setState] = useState(opened);
   const [saving, setSaving] = useState(false);
   const [runs, setRuns] = useState<ReadonlyArray<{ id: string; month: string }> | null>(null);
   const trouble = useTrouble({});
@@ -26,13 +26,13 @@ export function GroupSwitchDialog({ item: listed, read, setting: opened, to, nam
     trouble.clear();
     setRuns(null);
     setSaving(true);
-    const outcome = await changeGroupSwitch(client, setting, to);
+    const outcome = await changeGroupSwitch(client, item, group.id, state, to);
     if (outcome.kind !== 'stale') setSaving(false);
     if (outcome.kind === 'saved') onSaved(outcome.setting);
     else if (outcome.kind === 'gone') onGone();
     else if (outcome.kind === 'inRuns') setRuns(outcome.runs);
     else if (outcome.kind === 'stale') {
-      setSetting(outcome.setting);
+      setState(outcome.setting);
       // The company's switch may be what changed: the question names its state.
       const now = await read();
       setItem((before) => now?.find(({ code }) => code === before.code) ?? before);
@@ -44,7 +44,7 @@ export function GroupSwitchDialog({ item: listed, read, setting: opened, to, nam
   }
 
   const effects = [
-    to === null ? t(company ? 'paySettings.items.turn.asCompanyOn' : 'paySettings.items.turn.asCompanyOff', { group }) : t('paySettings.items.turn.onlyGroup', { group }),
+    to === null ? t(company ? 'paySettings.items.turn.asCompanyOn' : 'paySettings.items.turn.asCompanyOff', { group: group.name }) : t('paySettings.items.turn.onlyGroup', { group: group.name }),
     t(on ? 'paySettings.items.groupSwitch.on' : 'paySettings.items.groupSwitch.off'),
     t(on ? 'paySettings.items.switch.onKeeps' : 'paySettings.items.groupSwitch.keeps'),
   ];

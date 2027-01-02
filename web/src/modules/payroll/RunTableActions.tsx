@@ -1,4 +1,4 @@
-import { BanknoteIcon, ChevronDownIcon, DownloadIcon, FileSpreadsheetIcon, type LucideIcon, PrinterIcon, UploadIcon } from 'lucide-react';
+import { BanknoteIcon, ChevronDownIcon, DownloadIcon, FileSpreadsheetIcon, type LucideIcon, NotebookPenIcon, PrinterIcon, UploadIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { navigate } from '@/app/router';
 import { SaveFailureMessage } from '@/components/states';
@@ -20,10 +20,11 @@ import type { ColumnId } from './tableView';
 import { useEntryFile } from './useEntryFile';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
-type Answer = { done: number; whole: boolean } | { stale: true } | { failure: ApiFailure };
+type Kind = 'xlsx' | 'pdf';
+type Answer = { done: number; whole: boolean } | { notes: true } | { stale: true } | { refused: string } | { failure: ApiFailure };
 
-/** The two parts of the menu that open in place. */
-type Part = 'table' | 'transfers';
+/** The parts of the menu that open in place. */
+type Part = 'table' | 'notes' | 'transfers';
 
 /**
  * What goes into the run from a file and what comes out of it, in one menu (T-0201, T-0278 S4): additions and deductions
@@ -49,6 +50,7 @@ export function RunTableActions({
   onUpload,
   onReport,
   onBankFile,
+  hasNotes,
   children,
 }: {
   run: PayrollRun;
@@ -77,6 +79,8 @@ export function RunTableActions({
   /** Opens the report, which is printed or saved as PDF; null = not for this reader. */
   onReport: (() => void) | null;
   onBankFile: () => void;
+  /** The server keeps notes on the people of a run (T-0280 S5). */
+  hasNotes: boolean;
   children: (parts: { menu: ReactNode; messages: ReactNode }) => ReactNode;
 }) {
   const { t } = usePayrollTranslation();
@@ -99,24 +103,45 @@ export function RunTableActions({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the people change
   }, [people]);
 
-  async function download(whole: boolean) {
+  /** What the server says of a file it does not make, in our words; null = the usual ones. */
+  const refusalOf = ({ details }: ApiFailure): string | null => {
+    const has = (code: string) => details.some((one) => one.code === code);
+    return has('TOO_MANY_TO_PRINT') ? t('tools.export.tooManyToPrint') : has('BUSY') ? t('tools.export.busy') : details.some(({ field, code }) => field === 'notes' && code === 'TOO_MANY') ? t('tools.export.tooManyNotes') : null;
+  };
+  const failed = (failure: ApiFailure) => {
+    const why = refusalOf(failure);
+    setAnswer(why ? { refused: why } : { failure });
+  };
+
+  /** Every note of the run, whoever the table shows. */
+  async function downloadNotes(kind: Kind) {
+    setBusy(true);
+    setAnswer(null);
+    const outcome = await callApi<unknown>(() => (kind === 'pdf' ? payrollApi.runNotesPdf : payrollApi.runNotesXlsx)(client, run.id, language));
+    setBusy(false);
+    if (!outcome.ok) return failed(outcome.failure);
+    saveBlob(`payroll-notes-${run.month}.${kind}`, outcome.data as Blob);
+    setAnswer({ notes: true });
+  }
+
+  async function download(whole: boolean, kind: Kind) {
     // Everybody is asked for in the order on screen when everybody is on it.
     const ids = whole && partial ? all : shown;
     setBusy(true);
     setAnswer(null);
     const outcome = await callApi<unknown>(() =>
-      payrollApi.runTable(client, run.id, { calculated_at: calculatedAt, employee_ids: [...ids], columns: fileColumns(columns), language }),
+      (kind === 'pdf' ? payrollApi.runTablePdf : payrollApi.runTable)(client, run.id, { calculated_at: calculatedAt, employee_ids: [...ids], columns: fileColumns(columns), language }),
     );
     setBusy(false);
     if (outcome.ok) {
-      saveBlob(`payroll-${run.month}-${ids.length}.xlsx`, outcome.data as Blob);
+      saveBlob(`payroll-${run.month}-${ids.length}.${kind}`, outcome.data as Blob);
       return setAnswer({ done: ids.length, whole });
     }
     if (outcome.failure.details.some(({ code }) => code === 'STALE' || code === 'NOT_IN_RUN')) {
       setAnswer({ stale: true });
       return onStale();
     }
-    setAnswer({ failure: outcome.failure });
+    failed(outcome.failure);
   }
 
   const { closed } = template;
@@ -193,12 +218,20 @@ export function RunTableActions({
         {open === 'table' ? (
           <>
             {partial && shown.length > 0 ? (
-              <DropdownMenuItem className={inner} disabled={busy} aria-describedby={contents} onSelect={() => void download(false)}>
+              <DropdownMenuItem className={inner} disabled={busy} aria-describedby={contents} onSelect={() => void download(false, 'xlsx')}>
                 {t('tools.export.excelShown', { n: shown.length })}
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem className={inner} disabled={busy || all.length === 0} aria-describedby={contents} onSelect={() => void download(true)}>
+            <DropdownMenuItem className={inner} disabled={busy || all.length === 0} aria-describedby={contents} onSelect={() => void download(true, 'xlsx')}>
               {t('tools.export.excelAll', { n: all.length })}
+            </DropdownMenuItem>
+            {partial && shown.length > 0 ? (
+              <DropdownMenuItem className={inner} disabled={busy} aria-describedby={contents} onSelect={() => void download(false, 'pdf')}>
+                {t('tools.export.pdfShown', { n: shown.length })}
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem className={inner} disabled={busy || all.length === 0} aria-describedby={contents} onSelect={() => void download(true, 'pdf')}>
+              {t('tools.export.pdfAll', { n: all.length })}
             </DropdownMenuItem>
             <p id={contents} className="ps-9 pe-2 pb-1.5 text-xs text-muted-foreground">
               {t('tools.export.contents')}
@@ -210,6 +243,19 @@ export function RunTableActions({
                 {ofWhole(t('tools.export.report'))}
               </DropdownMenuItem>
             ) : null}
+          </>
+        ) : null}
+        {hasNotes ? partButton('notes', NotebookPenIcon, t('tools.export.notes')) : null}
+        {open === 'notes' ? (
+          <>
+            {(['xlsx', 'pdf'] as const).map((kind) => (
+              <DropdownMenuItem key={kind} className={inner} disabled={busy} aria-describedby={contents} onSelect={() => void downloadNotes(kind)}>
+                {ofWhole(t(`tools.export.notes_${kind}`))}
+              </DropdownMenuItem>
+            ))}
+            <p id={contents} className="ps-9 pe-2 pb-1.5 text-xs text-muted-foreground">
+              {t('tools.export.notesAbout')}
+            </p>
           </>
         ) : null}
         {files.bankFile || files.handover ? partButton('transfers', BanknoteIcon, t('tools.export.transfers')) : null}
@@ -257,11 +303,18 @@ export function RunTableActions({
             {lacks ? <p>{t('tools.export.lacks', { names: lacks })}</p> : null}
             {outdated ? <p className="font-semibold">{t('download.outdated')}</p> : null}
           </InlineMessage>
+        ) : answer && 'notes' in answer ? (
+          <InlineMessage tone="success">{t('tools.export.notesDone')}</InlineMessage>
         ) : answer && 'stale' in answer ? (
           <InlineMessage tone="warning">{t('download.stale')}</InlineMessage>
         ) : null}
         {template.busy ? <p className="text-muted-foreground">{t('excel.preparing')}</p> : template.downloaded ? <InlineMessage tone="success">{t('tools.export.templateDone')}</InlineMessage> : null}
       </div>
+      {answer && 'refused' in answer ? (
+        <InlineMessage tone="warning" role="alert" className="mb-3">
+          {answer.refused}
+        </InlineMessage>
+      ) : null}
       {answer && 'failure' in answer ? <div className="mb-3"><SaveFailureMessage failure={answer.failure} /></div> : null}
       {template.closed ? (
         <InlineMessage tone="danger" role="alert" className="mb-3">

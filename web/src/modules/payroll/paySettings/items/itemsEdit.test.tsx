@@ -69,7 +69,7 @@ describe('the cards', () => {
     // Off for a company that starts now; the description is ours until the company writes one.
     expect(row('COMMISSION_ALLOWANCE').getByRole('switch')).not.toBeChecked();
     expect(row('TRANSPORT').getAllByText('مبلغ شهري لتنقل الموظف بين السكن والعمل').length).toBeGreaterThan(0);
-    expect(inCard('باقي البدلات')).toEqual(['OTHER', 'PAY_READY_REMOTE_WORK', 'PAY_READY_FOOD', 'PAY_READY_EDUCATION', 'PAY_READY_COST_OF_LIVING', 'PHONE']);
+    expect(inCard('باقي البدلات')).toEqual(['PAY_READY_REMOTE_WORK', 'PHONE', 'OTHER', 'PAY_READY_FOOD', 'PAY_READY_EDUCATION', 'PAY_READY_COST_OF_LIVING']);
     // The way the salary and housing are worked out is shown as a formula.
     expect(['BASIC', 'HOUSING', 'TRANSPORT', 'OTHER'].map((code) => row(code).queryAllByText('معادلة مخصصة').length > 0)).toEqual([true, true, false, false]);
     expect(row('BASIC').queryByRole('link')).toBeNull();
@@ -129,7 +129,7 @@ describe('adding', () => {
   it.each([
     ['زي العمل', /لدى شركتك هذا الاسم من قبل/],
     ['مخالفة مرورية', /من الأسماء الجاهزة لكل الشركات/],
-    ['غياب', /هذا اسم بند يحسبه النظام بنفسه/],
+    ['تأخير', /هذا اسم بند يحسبه النظام بنفسه/],
     ['***', /اكتب اسمًا فيه حرف أو رقم/],
   ])('refuses the name «%s» under its field', async (name, text) => {
     const { user } = await open('deductions', setup());
@@ -141,6 +141,21 @@ describe('adding', () => {
     await user.click(press('إرسال'));
     expect(await form.findByText(text)).toBeInTheDocument();
     expect(form.getByLabelText(/^الاسم \(بالعربية\)/)).toBeInvalid();
+  });
+
+  it.each([
+    ['خصم الغياب', 'Days', /قد يخصم النظام الغياب بنفسه.*مرتين/],
+    ['اشتراك شهري', 'GOSI', /قد يخصم النظام التأمينات بنفسه.*مرتين/],
+  ])('a deduction may be called «%s» (%s), with a warning', async (arabic, english, text) => {
+    const { user } = await open('deductions', setup());
+    await user.click(screen.getByRole('link', { name: 'إضافة: الخصومات' }));
+    const form = await page();
+    await user.type(form.getByLabelText(/^الاسم \(بالعربية\)/), arabic);
+    await user.type(screen.getByLabelText(/^الاسم \(بالإنجليزية\)/), english);
+    expect(form.getByText(text)).toBeInTheDocument();
+    await user.selectOptions(form.getByRole('combobox'), 'COURT_ORDER');
+    await user.click(press('إرسال'));
+    expect(await screen.findByText(/^أُضيف «/)).toBeInTheDocument();
   });
 
   it('an answer that was lost after the save is found in the list, and nothing is added twice', async () => {
@@ -220,6 +235,23 @@ describe('editing', () => {
     await user.click(press('حفظ التغييرات'));
     await screen.findByText('حُفظ «مخالفة مرورية».');
     expect(api.writes().map(({ body }) => body)).toEqual([{ description: 'مخالفات سيارات الشركة', expected_version: 0 }]);
+  });
+
+  it('the ready penalty says that the system may take it too, also over a description of the company (s3m-1)', async () => {
+    const api = setup();
+    const { user } = await open('deductions', api);
+    expect(row('DED_READY_PENALTY').getAllByText(/^جزاء يُكتب باليد ولم يُسجَّل في المخالفات/).length).toBeGreaterThan(0);
+    expect(row('DED_READY_ADJUSTMENT').getAllByText(/^خصم لتصحيح مبلغ في هذا الشهر/).length).toBeGreaterThan(0);
+    expect(row('DED_READY_PENALTY').getAllByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/).length).toBeGreaterThan(0);
+    expect(row('TRAFFIC_FINE').queryByText(/^قد يخصم النظام/)).toBeNull();
+    await user.click(row('DED_READY_PENALTY').getByRole('link', { name: /^تعديل/ }));
+    const form = await page();
+    expect(form.getByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
+    await user.type(form.getByLabelText(/^الوصف/), 'جزاءات الفروع');
+    await user.click(press('حفظ التغييرات'));
+    await screen.findByText('حُفظ «خصم جزائي».');
+    expect(row('DED_READY_PENALTY').getAllByText('جزاءات الفروع').length).toBeGreaterThan(0);
+    expect(row('DED_READY_PENALTY').getAllByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/).length).toBeGreaterThan(0);
   });
 
   it('a rename of a used name says which run to calculate again', async () => {
@@ -332,6 +364,8 @@ describe('off and on', () => {
     expect(question.getByRole('alert')).toHaveTextContent('هذه المسيرات فيها مبالغ منه:');
     expect(question.getByText(/^يسري على كل موظفي الشركة، إلا مجموعة رواتب لها تفعيل أو إيقاف خاص بها/)).toBeInTheDocument();
     expect(question.getByRole('link')).toHaveAttribute('href', `/payroll/runs/${api.run.id}`);
+    // Whose run it is (s3k-2): two groups can have one of the same month.
+    expect(question.getByRole('link')).toHaveTextContent(/ · \S/);
     expect(question.queryByRole('button', { name: 'إيقاف' })).toBeNull();
     await user.click(question.getByRole('button', { name: 'تحقق مرة أخرى' }));
     await waitFor(() => expect(question.getByRole('button', { name: 'تحقق مرة أخرى' })).toBeEnabled());
@@ -348,7 +382,7 @@ describe('off and on', () => {
     await api.use('NAME_DEMO1');
     await user.click((await dialog()).getByRole('button', { name: 'إيقاف' }));
     const month = new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${api.run.month}-01T00:00:00Z`));
-    expect(await (await dialog()).findByRole('link', { name: month })).toBeInTheDocument();
+    expect(await (await dialog()).findByRole('link', { name: new RegExp(`^${month} · `) })).toBeInTheDocument();
     expect(api.db.entryNames[0]!.stopped_at ?? null).toBeNull();
   });
 

@@ -14,6 +14,8 @@ interface Stated {
   version: number;
   base: FormulaPart[] | null;
   enabled: boolean | null;
+  /** Of the company alone. */
+  description?: string | null;
 }
 /** By the code of the item, then by pay group ('' = the company). */
 export type AttendanceItemsMock = Map<string, Map<string, Stated>>;
@@ -81,6 +83,7 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       kind: code === 'OVERTIME' ? 'ADDITION' : 'DEDUCTION',
       name_ar: NAMES[code]![0],
       name_en: NAMES[code]![1],
+      description: company?.description ?? null,
       pay_group_id: group || null,
       version: own?.version ?? 0,
       base,
@@ -113,17 +116,20 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       const now = view(code, group);
       if (now.version !== input.expected_version) return refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
       if (input.enabled != null && !now.may_switch) return refused(400, { field: 'enabled', code: 'NOT_OFFERED' });
+      if (input.description != null && group) return refused(400, { field: 'description', code: 'NOT_OFFERED' });
+      if (input.description && [...input.description.trim()].length > 500) return refused(400, { field: 'description', code: 'TOO_LONG' });
       const base = (input.base as FormulaPart[] | null | undefined) ?? null;
       const found = base ? problems(base) : [];
       if (found.length > 0) return refused(400, ...found.map(({ code: problem, at }) => ({ field: at === null ? 'base' : `base.${at}`, code: problem })));
       const scopes = attendance.get(code) ?? new Map<string, Stated>();
       const before = scopes.get(group);
       const enabled = input.enabled ?? null;
+      const description = input.description == null ? (before?.description ?? null) : input.description.trim() || null;
       const same = (before?.enabled ?? null) === enabled && (before?.base && base ? sameParts(before.base, base) : (before?.base ?? null) === base);
-      if (!same) {
-        scopes.set(group, { version: now.version + 1, base, enabled });
+      if (!same || description !== (before?.description ?? null)) {
+        scopes.set(group, { version: now.version + 1, base, enabled, description });
         attendance.set(code, scopes);
-        if (code !== 'DISCIPLINARY_DEDUCTION') for (const run of db.runs) if (run.status === 'CALCULATED' && (!group || run.pay_group_id === group)) run.needs_recalculation = true;
+        if (!same && code !== 'DISCIPLINARY_DEDUCTION') for (const run of db.runs) if (run.status === 'CALCULATED' && (!group || run.pay_group_id === group)) run.needs_recalculation = true;
       }
       return HttpResponse.json(view(code, group));
     }),
