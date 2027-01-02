@@ -3697,7 +3697,9 @@
       "notCalculated": "Not calculated yet: {{names}}.",
       "stored": "From the last calculation: {{time}}. What changed since shows in a check.",
       "behind_one": "{{count}} group has an earlier month that is not finished.",
-      "behind_other": "{{count}} groups have an earlier month that is not finished."
+      "behind_other": "{{count}} groups have an earlier month that is not finished.",
+      "trial": "Only a trial calculation, not in the share: {{names}}.",
+      "closed": "Run locked or skipped, not in the share: {{names}}."
     },
     "group": {
       "title": "Payroll of {{group}}",
@@ -3817,11 +3819,14 @@
     "searchBoth": "Search by group or employee",
     "matches": {
       "title": "Employees found",
-      "nobody": "No group pays this employee in {{month}}",
+      "nobody": "No pay group shows for this employee in {{month}}",
       "payslip": "Payslip",
       "notYet": "No payslip in the run yet",
       "more": "There are more. Write the whole name or the employee number.",
-      "failed": "We could not search the employees. The results below are for groups only."
+      "failed": "We could not search the employees. The results below are for groups only.",
+      "trialPayslip": "Payslip in the trial run",
+      "notIn": "Not in this run, which is locked",
+      "skipped": "The run of this month was skipped"
     }
   },
   "reason": {

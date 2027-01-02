@@ -169,18 +169,24 @@ export interface StoredHealth {
   at: string;
   /** Groups with somebody to pay and no calculation yet. */
   missing: PayGroup[];
+  /** Groups with a trial calculation only: it pays nobody, so it is not in the numbers (q1141-1). */
+  trial: PayGroup[];
+  /** Groups whose run is locked or skipped: the server counts them no more (q1141-3). */
+  closed: PayGroup[];
   /** Groups with an earlier month in the way: the month is not called good. */
   behind: number;
 }
 
 /** The salaries in order over the last calculation of every group; null when none has one that still matters. */
 export function storedHealth(rows: readonly GroupRow[], health: ReadonlyMap<string, MonthHealth | null>, people: ReadonlyMap<string, number> | null, month: string): StoredHealth | null {
-  const known = rows.flatMap(({ group }) => health.get(group.id) ?? []);
+  const known = rows.flatMap(({ group, run }) => (run?.is_trial ? [] : health.get(group.id) ?? []));
   if (known.length === 0) return null;
   return {
     people: known.reduce((sum, one) => sum + one.people_count, 0),
     stopped: known.reduce((sum, one) => sum + one.stopped_count, 0),
     at: known.map((one) => one.calculated_at).sort()[0]!,
+    trial: rows.filter(({ group, run }) => run?.is_trial && health.get(group.id)).map(({ group }) => group),
+    closed: rows.filter(({ run }) => run && !run.is_trial && (run.status === 'LOCKED' || run.status === 'SKIPPED')).map(({ group }) => group),
     missing: rows.filter((row) => (!row.run || isUnfinished(row.run)) && !health.get(row.group.id) && (people?.get(row.group.id) ?? 0) > 0).map(({ group }) => group),
     behind: rows.filter(({ unrun, unfinished }) => unfinished || (unrun && unrun.month < month)).length,
   };

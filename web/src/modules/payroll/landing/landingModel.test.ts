@@ -228,7 +228,12 @@ it('the salaries in order, over every group that is calculated: what is not in i
   const rows = [rowOf(group('a'), draft('a'), '2026-12'), rowOf(group('b'), draft('b'), '2026-12'), rowOf(group('c'), [], '2026-12', ['2026-12'])];
   const people = new Map([['a', 10], ['b', 10], ['c', 3]]);
   const health = new Map([['a', one(1, '20')], ['b', one(0, '12')], ['c', null]]);
-  expect(storedHealth(rows, health, people, '2026-12')).toEqual({ people: 20, stopped: 1, at: at('12'), missing: [group('c')], behind: 0 });
+  expect(storedHealth(rows, health, people, '2026-12')).toEqual({ people: 20, stopped: 1, at: at('12'), missing: [group('c')], trial: [], closed: [], behind: 0 });
+  // A trial pays nobody, and a closed run is not counted any more: both are named, not counted (q1141-1, -3).
+  const trial = rowOf(group('b'), [run('2026-12', { pay_group_id: 'b', status: 'CALCULATED', is_trial: true })], '2026-12');
+  const locked = rowOf(group('c'), [run('2026-12', { pay_group_id: 'c' })], '2026-12');
+  expect(storedHealth([rows[0]!, trial, locked], health, people, '2026-12')).toMatchObject({ people: 10, stopped: 1, missing: [], trial: [group('b')], closed: [group('c')] });
+  expect(storedHealth([trial], health, people, '2026-12')).toBeNull();
   // Nobody is paid by it, so it is not missing; the month of the page itself is not an earlier one.
   expect(storedHealth(rows, health, new Map([['c', 0]]), '2026-12')?.missing).toEqual([]);
   expect(storedHealth([...rows.slice(0, 2), rowOf(group('c'), [], '2026-12', ['2026-10', '2026-12'])], health, people, '2026-12')?.behind).toBe(1);

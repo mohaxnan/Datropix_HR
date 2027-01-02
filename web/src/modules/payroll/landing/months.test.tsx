@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, type RequestHandler, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
@@ -145,6 +145,36 @@ describe('search by employee', () => {
     expect(found.getByRole('link', { name: 'قسيمته' })).toHaveAttribute('href', PAYROLL_PATHS.payslip(api.run.id, him.id));
     expect(screen.queryByRole('link', { name: FACTORY })).toBeNull();
     expect(screen.getByRole('link', { name: LIVE.name_ar })).toBeInTheDocument();
+  });
+
+  const findHim = async (api: Api) => {
+    const him = api.mine[0]!;
+    const { user } = show(api);
+    await user.type(await screen.findByRole('searchbox', { name: SEARCH }), him.employee_code);
+    return within(await screen.findByRole('region', { name: 'الموظفون الذين وجدهم البحث' })).getByRole('listitem');
+  };
+  it.each([
+    ['CALCULATED', /لا قسيمة له في المسير بعد/],
+    ['LOCKED', /ليس في هذا المسير، وهو مقفل/],
+    ['SKIPPED', /تُخطّي مسير هذا الشهر/],
+  ] as const)('without a payslip in a %s run: "yet" only while one can still come', async (status, text) => {
+    const api = setup();
+    api.db.payslips.set(api.run.id, api.db.payslips.get(api.run.id)!.filter((slip) => slip.employee_id !== api.mine[0]!.id));
+    api.run.status = status;
+    const line = await findHim(api);
+    expect(line).toHaveTextContent(text);
+    if (status !== 'CALCULATED') expect(line).not.toHaveTextContent(/بعد/);
+  });
+
+  it('a payslip of a trial run is called so (q1141-4); without a group it is not said that nobody pays him (q1141-5)', async () => {
+    const api = setup([http.get('*/v1/payroll/months/of-employee', () => (none ? HttpResponse.json({ employee: { id: api.mine[0]!.id, employee_code: api.mine[0]!.employee_code, full_name_ar: 'س', full_name_en: null }, items: [] }) : undefined))]);
+    let none = false;
+    api.run.is_trial = true;
+    const line = await findHim(api);
+    expect(within(line).getByRole('link', { name: 'قسيمته في المسير التجريبي' })).toBeInTheDocument();
+    none = true;
+    cleanup();
+    expect(await findHim(api)).toHaveTextContent(/لا تظهر له مجموعة رواتب في/);
   });
 
   it('a failed search is said, and the groups are still found by name', async () => {
