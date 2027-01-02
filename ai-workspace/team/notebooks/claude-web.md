@@ -9,6 +9,7 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0278, violations in the run: `run/ViolationCards.tsx`; `SourceButtons` no longer handles the kind VIOLATION. The server multiplies before it rounds, so never multiply the day's wage in the browser (`isDayRounded`).
 - 2027-01-02, T-0153, open leaves in a settlement: `eos/leaves/`. every entry of `open_leaves` takes the button to send away; there is no going on. Mock: `db.openLeaves`, `db.leaveMoved`. The scratch folder is shared by all agents: keep scripts in a folder with the name of the branch, or another one runs or deletes them.
 - 2027-01-02, T-0290: warnings named in `SALARY_WARNINGS` are said by the salary card, never by the list of `eosUi.tsx`, so `CLOSED_FACTS` does not matter for them. An addition can be paid outside the settlement (`isOutside`): a text about what the settlement pays must ask for it. A test that reads sent calls must record PUT too.
 - 2027-01-02, T-0278 S13: new words of the run page and the timeline go into `payrun` (`usePayrunTranslation`), never into `payroll` (size limit). `hidesEmpty(view)` says whether empty columns are hidden in the look on screen. In the timeline a bar that can be pressed must come after the lines of the days in the document, or they lie over it: tests do not see that, a browser does. A new worktree needs `npm run tokens` in `web/` before vite. The mock shows days before joining with `db.daysBeforeJoining` and `joiner_difference: OWN_LINES`.
@@ -2545,3 +2546,5 @@
 - `useSavedPart().put` saves a value as it is chosen; with it `SaveLine` takes `atOnce`. Do not disable the control while it saves: it would lose the focus.
 - The mock gives every legal entity a main group, so "one group alone" needs its own answer for `GET /v1/payroll/pay-groups`.
 - A new worktree has no `packages/design-tokens/dist`: run `npm run tokens` in `web` before the dev server.
+- A `lazy()` part opened for the first time in a test file is loaded inside the one second of `findBy`, and goes red on a busy machine. The helper that opens it imports the part first (`openSummary` in `run/runPageTestKit.ts`).
+- A column of the run table is known by `itemKey` (kind, code, part, and after a colon the type of loan). Take a key apart only with `codeOfKey`, `wholeItem` and `loanTypeOf`.

@@ -118,5 +118,19 @@
       "takenBack": "If the employee did not work then, the salary may have paid too much. If he worked and the salary had reduced the day for sick leave, pay may still be owed.",
       "kind": "The kind of leave changed, so its pay may be lower or higher."
     }
+  },
+  "violation": {
+    "card": "Details of amount {{n}}: {{item}}",
+    "dailyWage": "A day's wage",
+    "amount": "Amount of the penalty",
+    "afterObjection": "Amount after the objection",
+    "deducted": "Deducted so far",
+    "day": "A day's wage is the month's wage that penalties are counted on, divided by 30, as it was fixed when the violation was recorded.",
+    "rounded": "It is shown rounded here; the amount of the penalty was rounded once, after the calculation.",
+    "basis": "Calculated on",
+    "rules": "The penalty rules"
+  },
+  "figures": {
+    "moved": "In the {{month}} run the pay of earlier months is part of the additions, so this amount is not compared with it."
   }
 }

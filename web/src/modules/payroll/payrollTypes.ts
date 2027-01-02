@@ -245,6 +245,8 @@ export interface PayLine {
   correction?: Schemas['CorrectedPayslip'] | null;
   /** EARLIER_MONTH_PAY only: the month since joining that this line pays (T-0280 S7). */
   earlier_month?: Schemas['EarlierMonthPay'] | null;
+  /** Pay of an earlier month that is basic salary or an allowance: the column of its code it is in (T-0278). Missing from a payslip calculated before. */
+  column_part?: Schemas['RunColumnPart'] | null;
 }
 
 /** The correction of a locked payslip (T-0203). */

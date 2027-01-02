@@ -174,7 +174,7 @@ describe('somebody whose service ended', () => {
     }, 'NO_CONTRACT');
     show();
     await table();
-    expect(cellOf(slip, 'net')).toHaveTextContent('—مستبعد');
+    expect(cellOf(slip, 'net')).toHaveTextContent(/^مستبعد$/);
     expect(rowOf(slip)).not.toHaveTextContent('0.00');
     expect(cellOf(slip, 'EARNING:BASIC')).toHaveTextContent(/^—$/);
   });
@@ -212,7 +212,7 @@ describe('somebody whose service ended', () => {
     const stays = setup((one) => void Object.assign(one, empty), 'NO_CONTRACT');
     const { unmount } = stays.show();
     await table();
-    await waitFor(() => expect(cellOf(stays.slip, 'net')).toHaveTextContent('—مستبعد'));
+    await waitFor(() => expect(cellOf(stays.slip, 'net')).toHaveTextContent(/^مستبعد$/));
     unmount();
     const owes = setup((one, run) => {
       endOn(one, run, run.period_start);

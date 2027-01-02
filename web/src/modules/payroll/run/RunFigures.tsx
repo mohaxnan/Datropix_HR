@@ -3,13 +3,15 @@ import { Fragment, type ReactNode, useMemo, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
-import type { LoadState } from '@/lib/apiResult';
+import { useApiClient } from '@/lib/api';
+import { type LoadState, useApiLoad } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { runGroupTotals } from '../groupedTable';
 import { PAYROLL_PATHS } from '../paths';
+import { payrollApi } from '../payrollApi';
 import { formatSar } from '../payrollModel';
 import type { PayrollRun, PayslipEmployee, RunColumns } from '../payrollTypes';
 import { Sar } from '../payrollUi';
@@ -17,12 +19,13 @@ import { type RunSummaryData, useRunSummary } from '../RunSummary';
 import { factText } from '../runSelectionModel';
 import { type FilterOptions, type Filters, type TableDesign, validFilters } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { usePayrunTranslation } from '../usePayrunTranslation';
 import { OutsideApart } from '../OutsideRun';
 import { MAX_VALUES, chosenText, figureOptions, queryOf } from './figuresFilter';
 import { FilterDrawer } from './FilterDrawer';
 import { LoansApart } from './LoansApart';
 import { LineButton, RunLine } from './RunLine';
-import { type Part, type RunCost, type Segment, costItems, costOf, costTotals, differsFromRun, inPayOrder, partTotal, percentChange, segmentsOf } from './runPageModel';
+import { type Part, type RunCost, type Segment, costItems, costOf, costTotals, differsFromRun, hasParts, inPayOrder, keepsThemInAdditions, partTotal, percentChange, segmentsOf } from './runPageModel';
 
 // Tells TypeScript about the one runtime CSS variable of this file: the length of a piece of the bar.
 declare module 'react' {
@@ -177,7 +180,9 @@ function Figures({
 }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
+  const { t: words } = usePayrunTranslation();
   const [wanted, setWanted] = useState<'cost' | 'net'>('cost');
+  const moved = useMovedPay(columns.status === 'ready' ? columns.data : null, summary?.previous?.run_id);
   if (!run.calculated_at) {
     return (
       <InlineMessage tone="info" role="status" className="mb-6">
@@ -229,11 +234,12 @@ function Figures({
         { key: 'deductions', amount: run.deduction_total, before: previous?.totals.deductions },
         { key: 'net', amount: run.net_total, before: previous?.totals.net },
       ];
-  const shownFigures = showsCost ? costFigures(cost) : figures;
+  const shownFigures = (showsCost ? costFigures(cost) : figures).map((figure) => (moved !== 'no' && MOVED.has(figure.key) && totals ? { ...figure, before: undefined } : figure));
   const labelOf = (part: Part) => (part === 'cost' || part === 'employer' ? t(`runPage.figures.${part}`) : part === 'earnings' && !totals && !showsCost ? t('runPage.figures.gross') : part === 'net' ? t('runPage.figures.net') : t(`runPage.figures.${part}${old ? 'Old' : ''}`));
-  const againstOf = (before: number | undefined) => {
+  const againstOf = (key: Part, before: number | undefined) => {
     if (!previous) return t('runPage.figures.noBefore');
     const month = monthLabel(previous.month);
+    if (moved === 'yes' && MOVED.has(key)) return words('figures.moved', { month });
     return before === undefined ? t('runPage.figures.unknownBefore', { month }) : t('runPage.figures.beforeAmount', { month, amount: formatSar(before) });
   };
   return (
@@ -297,6 +303,16 @@ function Figures({
 }
 
 /** Earnings + additions − deductions + the employer's share = the cost, all of the people the run pays and without the loans. */
+/** Whether the pay of earlier months stands in another figure of the last run than in this one. That run is read only where it can be so; until it is, and when it cannot be, that is not known. */
+function useMovedPay(now: RunColumns | null, previousId: string | undefined): 'no' | 'yes' | 'unknown' {
+  const client = useApiClient();
+  const asked = now && previousId && hasParts(now.columns) ? previousId : null;
+  const { state } = useApiLoad<RunColumns | null>(() => (asked ? payrollApi.columns(client, asked) : Promise.resolve({ data: null, response: new Response() })), [client, asked]);
+  if (!asked) return 'no';
+  return state.status !== 'ready' || state.data?.run_id !== asked ? 'unknown' : keepsThemInAdditions(state.data.columns) ? 'yes' : 'no';
+}
+const MOVED: ReadonlySet<Part> = new Set(['earnings', 'additions']);
+
 const costFigures = ({ totals, amount, before }: RunCost): Figure[] => [
   ...(['earnings', 'additions', 'deductions', 'employer'] as const).map((key) => ({ key, amount: partTotal(key, totals), before: before ? partTotal(key, before.totals) : undefined })),
   { key: 'cost', amount, before: before?.amount },
@@ -404,7 +420,7 @@ function Equation({
   labelOf: (part: Part) => string;
   outdated: boolean;
   /** What a percentage is counted from: the same figure of the last run, or that there is none. */
-  against: ((before: number | undefined) => string) | null;
+  against: ((key: Part, before: number | undefined) => string) | null;
   /** What a part is made of (null = not known for these people); null when the server sent no groups. */
   segments: ((part: Part) => readonly Segment[] | null) | null;
 }) {
@@ -424,9 +440,9 @@ function Equation({
                 <Sar halalas={amount} unit />
               </span>
               {against ? (
-                <span data-change="" className="text-xs text-muted-foreground" title={against(before)}>
+                <span data-change="" className="text-xs text-muted-foreground" title={against(key, before)}>
                   <bdi dir="ltr" aria-hidden={change === null || undefined}>{change ?? '\u2014'}</bdi>
-                  <span className="sr-only"> {against(before)}</span>
+                  <span className="sr-only"> {against(key, before)}</span>
                 </span>
               ) : null}
             </>
