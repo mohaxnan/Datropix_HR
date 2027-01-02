@@ -2977,7 +2977,7 @@ async fn review_once(
         facts["above_half_total"] = json!(above_total);
     }
     // Additions to pay by hand outside the run are in none of the totals above (T-0280, q1017-5): the approver is told, also of
-    // those of people the run leaves out. What was paid too much is taken off nothing, so it is told apart (s3m4-1).
+    // those of people the run leaves out. What was recorded too much is taken off nothing, so it is told apart (s3m4-1).
     let outside: Vec<OutsideSum> = payslips
         .iter()
         .map(|slip| OutsideSum::of(&slip.facts.outside_run))
