@@ -667,8 +667,9 @@ pub struct PayslipEmployee {
     pub business_unit_name_ar: Option<String>,
     pub business_unit_name_en: Option<String>,
     /// The pay group of his latest payslip in an earlier locked run, when it is another one than this run's (T-0280 S5): he was moved.
-    /// Null for everybody else, also when no earlier payslip of him is here. Only in the payslips of a run; every other list sends
-    /// null.
+    /// Only locked months count. An earlier month that is still open, or was reopened, does not, so until it is locked (again) this can
+    /// name an older group, or be null. Null for everybody else, also when no earlier payslip of him is here. Only in the payslips of a
+    /// run; every other list sends null.
     pub moved_from_group: Option<PayslipMovedFrom>,
     /// Only in the payslips of a run, only when asked for (`with_identity`), and only for a reader with company-wide
     /// `people.employee.read`, who sees the same in the employee file (T-0278 S10); left out for everybody else, managers of a

@@ -692,6 +692,9 @@ numbers and is never logged (the audit row holds counts only).
 - Still per legal entity (T-0116): holds `create` MONTH_SENT and `mark_stale` (q852-2), `time_locks` and `reopen`
   (q852-3, over-strict), `carry::next_start` (LEAVES_BEFORE / NO_OPEN_RUN look at any group's open run: over-strict, or
   the salary comes back NOT_IN_RUN with a notice).
+- "Moved from another group" in the payslips of a run (`moved_from_group`, T-0280 S5) reads his latest payslip in an earlier
+  LOCKED run. An earlier month that is open or was reopened does not count, so until it is locked (again) the sign can name an
+  older group, or be missing.
 - A group is turned off only under the month-order lock of its legal entity (`update`), and everything that puts a
   person or a run into a group decides `active` again under that lock (`refuse_turned_off` in `place`,
   `runs::create_for`, `trial::create_for`; q852-5). Turning off is refused 409 `active` HAS_MEMBERS (somebody is placed

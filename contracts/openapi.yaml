@@ -45707,8 +45707,9 @@ components:
             - $ref: "#/components/schemas/PayslipMovedFrom"
               description: |-
                 The pay group of his latest payslip in an earlier locked run, when it is another one than this run's (T-0280 S5): he
-                was moved. Null for everybody else, also when no earlier payslip of him is here. Only in the payslips of a run; every
-                other list sends null.
+                was moved. Only locked months count. An earlier month that is still open, or was reopened, does not, so until it is
+                locked (again) this can name an older group, or be null. Null for everybody else, also when no earlier payslip of
+                him is here. Only in the payslips of a run; every other list sends null.
             - type: "null"
         identity:
           oneOf:

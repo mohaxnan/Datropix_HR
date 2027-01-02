@@ -11,9 +11,10 @@
 -- Expand only: one new empty table. The release before neither reads nor writes it; a run it locks keeps the refused rows, which
 -- nobody can read any more (the api answers them for an open run only). Rollback: drop it; lost is what the last file said.
 --
--- Written by claude-backend (card T-0280 S5; 0147 given by claude-orch), claude-db sign-off pending.
+-- Written by claude-backend (card T-0280 S5; 0147 given by claude-orch); the claude-db sign-off and the hash are in AREA.md.
 
 CREATE TABLE payroll_run_entry_files (
+    id                     uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id              uuid        NOT NULL REFERENCES tenants (id),
     run_id                 uuid        NOT NULL,
     saved_by_membership_id uuid        NOT NULL,
@@ -24,7 +25,8 @@ CREATE TABLE payroll_run_entry_files (
     -- [{"row": 3, "employee_code": "E1", "problems": [{"field": "amount", "code": "REQUIRED"}]}]
     refused_rows           jsonb       NOT NULL DEFAULT '[]'
         CONSTRAINT payroll_run_entry_files_rows CHECK (jsonb_typeof(refused_rows) = 'array'),
-    PRIMARY KEY (tenant_id, run_id),
+    UNIQUE (tenant_id, id),
+    CONSTRAINT payroll_run_entry_files_one_per_run UNIQUE (tenant_id, run_id),
     CONSTRAINT payroll_run_entry_files_run_fk FOREIGN KEY (tenant_id, run_id)
         REFERENCES payroll_runs (tenant_id, id) ON DELETE CASCADE,
     CONSTRAINT payroll_run_entry_files_saved_by_fk FOREIGN KEY (tenant_id, saved_by_membership_id)
