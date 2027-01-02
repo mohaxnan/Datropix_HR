@@ -2,6 +2,7 @@ import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { renderScreen } from '@/test/fakeApi';
+import { LineFormula } from './formula/LineFormula';
 import { OvertimeRow } from './OvertimeExplanation';
 import type { PayLine } from './payrollTypes';
 
@@ -42,6 +43,23 @@ describe('how an overtime line was calculated', () => {
       'One overtime hour: 70.21 + 50% of 50.00 = 95.21',
       'Hours 2:00 × 95.21 = 190.42',
     ]);
+  });
+
+  it('priced from the base the company chose, and raised to the least of the law (T-0280 S3h)', async () => {
+    const sentence = { ar: 'المعادلة', en: 'The formula' };
+    const overtime = { ...BASIS, monthly_wage: 1_200_000, hourly_wage: 5_000, hour_amount: 7_500 };
+    const own = show({ ...LINE, amount: 15_000, overtime, formula: { sentence, values: [], raised_to: null, lowered_to: null } });
+    await screen.findByText('How the overtime was calculated');
+    expect(steps()).toHaveLength(4);
+    expect(steps()[0]).toBe('Hour worked out by the formula: 12,000.00 ÷ 30 days ÷ 8 hours = 50.00');
+    own.unmount();
+    const raised: PayLine = { ...LINE, overtime, formula: { sentence, values: [], raised_to: LINE.amount, lowered_to: null } };
+    show(raised);
+    await screen.findByText('How the overtime was calculated');
+    // The amount is not these hours times this hour.
+    expect(steps()).toHaveLength(3);
+    renderScreen(<LineFormula basis={raised.formula!} code="OVERTIME" />, { client: createMockApiClient([]), locale: 'en' });
+    expect(await screen.findByText(/^The formula gave less than the least the law gives for these hours/)).toHaveTextContent('190.42');
   });
 
   it("the contract's day of 9.6 hours, in Arabic", async () => {

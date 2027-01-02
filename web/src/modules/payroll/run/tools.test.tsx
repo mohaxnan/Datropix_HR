@@ -412,10 +412,10 @@ describe('the report', () => {
     await filterBy(user, 'تحويل بنكي');
     const people = shownPeople();
     await openSummary(user);
-    expect(window.location.search).toBe('?report');
+    expect(window.location.search).toBe('?payment=BANK_TRANSFER&report');
     await user.click(screen.getByRole('button', { name: 'الخروج' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(window.location.search).toBe('');
+    expect(window.location.search).toBe('?payment=BANK_TRANSFER');
     expect(shownPeople()).toEqual(people);
     expect(screen.getByRole('button', { name: 'عرض تقرير الرواتب' })).toHaveFocus();
   });

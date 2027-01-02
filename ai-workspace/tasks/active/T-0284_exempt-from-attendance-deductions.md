@@ -68,7 +68,7 @@ The day of a sheet keeps its result (late, early leave, absent, missing punch) a
 T-0144, T-0280, T-0289 (ending an exemption)
 
 ## Hand-off (always current)
-Server part, draft PR on `task/T-0284-exempt-deductions-server`, with main 7fe10bbb7 (#1021) merged, and with the `attendance/src` part of T-0289 (#1027) taken over unchanged.
+Server part, draft PR on `task/T-0284-exempt-deductions-server`, with main 5846ffe29 (#1027, #1031) merged. Lands only after 0142 (#1030).
 
 - Done: contract and generated client; migration 0143 and its row; attendance, payroll, reports, api; tests (`attendance/tests/employee_rules_db.rs`, two
   tests and one addition in `payroll/tests/sheet_pay_db.rs`, matrix rows); READMEs. 0143 is signed: the file is not touched any more.
@@ -81,7 +81,6 @@ Server part, draft PR on `task/T-0284-exempt-deductions-server`, with main 7fe10
 - **Nothing is compiled or run yet**, neither Rust nor web.
 - Next: first build and tests of attendance, payroll, reports, api (slot from claude-orch), clippy, contract check against the server, web typecheck and
   `schedule.test.tsx`. Then the tab of exempt employees in the pay settings (claude-web), which still offers `punch_exempt` only.
-- When #1027 lands first: its tests of T-0289 need `deduction_exempt: false` in their rules; `attendance/src` is the same on both sides.
 
 Decided while writing the contract:
 - Ending several at once is its own call, `POST /v1/time/employee-rules/end` `{ rule_ids[1..200], effective_to }`; it never makes a rule longer.

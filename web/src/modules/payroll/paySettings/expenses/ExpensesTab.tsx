@@ -1,3 +1,4 @@
+import { BriefcaseIcon, PlaneIcon } from 'lucide-react';
 import { Link, useLocationSearch } from '@/app/router';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { buttonVariants } from '@/components/ui/button';
@@ -33,6 +34,7 @@ export function ExpensesTab() {
           id={`pay-${policy}s`}
           title={t(`paySettings.expenses.${policy}.title`)}
           about={t(`paySettings.expenses.${policy}.about`)}
+          icon={policy === 'ticket' ? <PlaneIcon /> : <BriefcaseIcon />}
           action={
             <Link href={`${TAB}&policy=${policy}`} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
               {t('paySettings.expenses.show')}

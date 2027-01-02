@@ -433,6 +433,8 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("earlier_salary_total", Amount),
             fact("above_half_count", Number),
             fact("above_half_total", Amount),
+            fact("outside_run_people", Number),
+            fact("outside_run_total", Amount),
         ],
     ),
     (

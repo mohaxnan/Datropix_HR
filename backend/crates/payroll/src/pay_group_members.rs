@@ -5,7 +5,7 @@
 //!   the group runs next when none is asked for. A list for today's date would name people the next run does not pay.
 //! - `movable_from` says beside each person what `place` would answer, so nobody learns of a refusal from the try.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use access::Caller;
 use chrono::{Months, NaiveDate};
@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::group_rights::{GroupRight, on_group};
 use crate::open_payments::{matches, needle};
 use crate::pay_groups::{default_group, employee_groups_at, find, month_of};
+use crate::run_people::{FilterNames, RunPeople, RunPeopleText};
 use crate::runs::RunStatus;
 use crate::{Payroll, RUN_MANAGE, invalid, query_failed};
 
@@ -40,7 +41,18 @@ pub struct PayGroupMemberFilter {
     pub who: PayGroupPeopleFilter,
     /// Part of the name or the employee number.
     pub q: Option<String>,
+    /// Only these people, by their record of today.
+    pub people: RunPeopleText,
 }
+
+/// What the request calls the filters of [`PayGroupMemberFilter::people`].
+const FILTERS: FilterNames = FilterNames {
+    department: "org_unit_id",
+    location: "work_location_id",
+    job_title: "job_title_id",
+    payment: "payment_method",
+    employment_kind: "employment_type",
+};
 
 /// A move that is stored already and has not begun in that month.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -151,7 +163,8 @@ fn movable_from(
 
 /// The people of the group in a month, or the others of its legal entity. MEMBERS needs `payroll.run.read` or a role in
 /// this group; OTHERS needs `payroll.run.manage`, the right to move them. 404 unknown group; 400 `month` INVALID_FORMAT,
-/// `q` TOO_LONG.
+/// `q` TOO_LONG, a filter of `people` INVALID_VALUE (also an org unit or a work location the company does not have) or
+/// TOO_MANY.
 pub async fn list(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -160,6 +173,7 @@ pub async fn list(
     page: &PageRequest,
 ) -> Result<PayGroupPersonPage, AppError> {
     let wanted = needle(filter.q.as_deref())?;
+    let only = RunPeople::read_named(&filter.people, &FILTERS)?;
     let month = filter
         .month
         .as_deref()
@@ -182,6 +196,15 @@ pub async fn list(
     let group = find(&mut tx, pay_group_id)
         .await?
         .ok_or_else(AppError::not_found)?;
+    if !only.everybody() {
+        let (units, locations) = only.places();
+        let (units, locations) = people::payroll::places_known(&mut tx, &units, &locations).await?;
+        for (known, field) in [(units, FILTERS.department), (locations, FILTERS.location)] {
+            if !known {
+                return Err(invalid(field, "INVALID_VALUE"));
+            }
+        }
+    }
     let entity = group.legal_entity_id;
     let month = match month {
         Some(month) => month,
@@ -200,6 +223,17 @@ pub async fn list(
     let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
     let groups = employee_groups_at(&mut tx, entity, month, &ids).await?;
     people.retain(|person| (groups.get(&person.id) == Some(&pay_group_id)) == members);
+
+    if !only.everybody() {
+        let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
+        let found: HashSet<Uuid> = people::payroll::row_facts(&mut tx, &ids)
+            .await?
+            .iter()
+            .filter(|facts| only.has(facts))
+            .map(|facts| facts.employee_id)
+            .collect();
+        people.retain(|person| found.contains(&person.id));
+    }
 
     // Every person of the list is named, because the search and the count need it; the rest is read for the page.
     let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();

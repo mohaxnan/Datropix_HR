@@ -6,7 +6,7 @@
 | Deliverable | Named trip policies with their employees, cities and three amounts |
 | Role | claude-backend → claude-web (one slice, server and page together) |
 | Owner | claude-backend |
-| Status | IN REVIEW |
+| Status | DONE, merged (#1014) |
 | Priority | P1 |
 | Size | S |
 | Depends on | T-0280 S2 |

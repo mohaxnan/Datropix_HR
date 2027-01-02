@@ -620,7 +620,7 @@ async fn transport_by(w: &World, formula: Option<serde_json::Value>) {
         .unwrap();
     let input = PayItemSettingInput {
         expected_version: now.version,
-        enabled: Some(true),
+        enabled: Some(Some(true)),
         payment_way: None,
         default_payment_way: None,
         calculation: Some(if formula.is_some() {

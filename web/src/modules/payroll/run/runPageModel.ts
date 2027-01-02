@@ -69,7 +69,7 @@ export interface RunLoanSums {
 }
 
 /** An older server does not send the two sums, and its cost holds the loans: zero then, so its parts still add up. */
-const loansOf = (totals: RunGroupTotals): RunLoanSums => ({ paidOut: totals.loan_payouts ?? 0, takenBack: totals.loan_installments ?? 0 });
+export const loansOf = (totals: RunGroupTotals): RunLoanSums => ({ paidOut: totals.loan_payouts ?? 0, takenBack: totals.loan_installments ?? 0 });
 
 /** The sums whose parts add up to the cost: the additions without the loans paid out, the deductions without the installments. */
 export function costTotals(totals: RunGroupTotals): RunGroupTotals {

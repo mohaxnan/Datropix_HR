@@ -58,6 +58,7 @@ export function EntryMarks({
   editable,
   named = false,
   only,
+  outside = false,
 }: {
   changes: UncalculatedChanges;
   employeeId: string;
@@ -69,6 +70,8 @@ export function EntryMarks({
   named?: boolean;
   /** In a full table: `calculated` = only what is in the amount already, as a small sign beside it; `changes` = the rest. */
   only?: 'calculated' | 'changes';
+  /** `changes` are of what is paid by hand outside the run: said beside each amount. */
+  outside?: boolean;
 }) {
   const { t } = usePayrollTranslation();
   const cell = changes.of(employeeId, kind);
@@ -83,7 +86,9 @@ export function EntryMarks({
   return (
     <>
       {marks.map(({ key, sign, sum, label }) => {
-        if (!sum || (sum.value === 0 && sum.days === 0)) return null;
+        const isZero = ({ value, days }: Entered) => value === 0 && days === 0;
+        // Moved to the other way of paying: nothing is left here of what the calculation had.
+        if (!sum || (isZero(sum) && !(key === 'corrected' && correction && !isZero(correction.before)))) return null;
         if (only && (only === 'calculated') !== (key === 'calculated')) return null;
         const small = only === 'calculated';
         // In a full table a row keeps its height: the new amount alone, the rest for a screen reader and the tooltip.
@@ -97,7 +102,7 @@ export function EntryMarks({
         );
         const content = (
           <>
-            {named ? <span>{t(`kind.${kind}`)}</span> : null}{' '}
+            {named ? <span>{t(`kind.${kind}`)}</span> : null} {outside ? <span>{t('entries.way.outside')}</span> : null}{' '}
             {key === 'corrected' ? (
               <>
                 <span className={quiet}>
@@ -153,7 +158,7 @@ export function EntryMarks({
 function EnteredSum({ sum, sign, kind }: { sum: Entered; sign: string; kind: EntryKind }) {
   const { t } = usePayrollTranslation();
   const parts = [
-    sum.value > 0
+    sum.value > 0 || sum.days === 0
       ? { text: kind === 'OVERTIME' ? formatHours(sum.value) : formatSar(sum.value), unit: kind === 'OVERTIME' ? t('cell.hours') : null }
       : null,
     sum.days > 0 ? { text: String(sum.days), unit: t('cell.days', { count: sum.days }) } : null,
@@ -168,12 +173,15 @@ function EnteredSum({ sum, sign, kind }: { sum: Entered; sign: string; kind: Ent
 /** Under the employee's name on a phone, where the money columns are off the screen. */
 export function PhoneEntries({
   changes,
+  outside,
   employeeId,
   name,
   onShow,
   onAdd,
 }: {
   changes: UncalculatedChanges;
+  /** The same of what is paid by hand outside the run. */
+  outside: UncalculatedChanges;
   employeeId: string;
   name: string;
   onShow: (kind: EntryKind) => void;
@@ -184,6 +192,7 @@ export function PhoneEntries({
       {ENTRY_KINDS.map((kind) => (
         <EntryMarks key={kind} changes={changes} employeeId={employeeId} name={name} kind={kind} onShow={onShow} editable={onAdd !== null} named />
       ))}
+      <EntryMarks changes={outside} employeeId={employeeId} name={name} kind="ADDITION" onShow={onShow} editable={onAdd !== null} named outside />
       {onAdd ? (
         <div className="flex flex-wrap gap-2">
           {ENTRY_KINDS.map((kind) => (

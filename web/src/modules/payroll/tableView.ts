@@ -10,9 +10,9 @@ export type AmountColumn = (typeof AMOUNT_COLUMNS)[number];
  * The totals of the grouped table (T-0235): the salary and the additions (the server's groups), every earning, every
  * deduction (GOSI too), the employer's share, the allowances (the salary without the basic pay), and the cost (the net and
  * the employer's share, without the loans). The wage the social insurance is counted on and both shares together are of each payslip
- * (T-0278 S11). Every one is an amount the server sent.
+ * (T-0278 S11); so are his additions paid by hand outside the run, which are in no other amount (T-0280 S3f). Every one is an amount the server sent.
  */
-export const TOTAL_COLUMNS = ['fixedPay', 'additionTotal', 'gross', 'deductionTotal', 'employer', 'allowanceTotal', 'cost', 'insurableWage', 'insuranceTotal'] as const;
+export const TOTAL_COLUMNS = ['fixedPay', 'additionTotal', 'gross', 'deductionTotal', 'employer', 'allowanceTotal', 'cost', 'insurableWage', 'insuranceTotal', 'outsideRun'] as const;
 export type TotalColumn = (typeof TOTAL_COLUMNS)[number];
 /** One item of the run as a column of its own: `itemKey` of its lines. */
 export type ItemColumn = `${'EARNING' | 'DEDUCTION'}:${string}`;
@@ -51,12 +51,12 @@ export interface TableView {
 }
 
 /** The columns the reader may add to the grouped table. */
-export const EXTRA_COLUMNS = ['jobTitle', 'idNumber', 'department', 'businessUnit', 'location', 'nationality', 'hireDate', 'bank', 'account', 'payment', 'code', 'employmentKind', 'workDays', 'gross', 'cost', 'employer', 'insurableWage', 'insuranceTotal', 'establishment', 'diff', 'payslip'] as const;
+export const EXTRA_COLUMNS = ['jobTitle', 'idNumber', 'department', 'businessUnit', 'location', 'nationality', 'hireDate', 'bank', 'account', 'payment', 'code', 'employmentKind', 'workDays', 'gross', 'cost', 'employer', 'insurableWage', 'insuranceTotal', 'establishment', 'outsideRun', 'diff', 'payslip'] as const;
 export type ExtraColumn = (typeof EXTRA_COLUMNS)[number];
 export const isExtraColumn = (id: unknown): id is ExtraColumn => (EXTRA_COLUMNS as readonly unknown[]).includes(id);
 /** On from the start in the new view, beside every pay item: the salary stands next to the name, and only the net is pinned. */
 const SINCE_S11: readonly ExtraColumn[] = ['insurableWage', 'insuranceTotal', 'establishment', 'bank', 'account'];
-const DEFAULT_EXTRA: readonly ExtraColumn[] = ['workDays', 'employer', ...SINCE_S11, 'payment', 'payslip'];
+const DEFAULT_EXTRA: readonly ExtraColumn[] = ['workDays', 'employer', ...SINCE_S11, 'payment', 'outsideRun', 'payslip'];
 
 export const DEFAULT_VIEW: TableView = { design: 'new', layout: 'grouped', columns: AMOUNT_COLUMNS, extra: DEFAULT_EXTRA, extraOld: [], hidden: [], hideEmpty: false, dense: false, sort: null };
 
@@ -77,15 +77,15 @@ export const showsIdentity = (view: TableView): boolean => (view.layout === 'com
 export const isItemColumn = (id: string): id is ItemColumn => /^(EARNING|DEDUCTION):\w{1,64}$/.test(id);
 export const isFactColumn = (id: string): id is RowFact => (ROW_FACTS as readonly string[]).includes(id);
 export const isTotalColumn = (id: string): id is TotalColumn => (TOTAL_COLUMNS as readonly string[]).includes(id);
-const isColumn = (id: unknown): id is ColumnId =>
+export const isColumn = (id: unknown): id is ColumnId =>
   typeof id === 'string' && (isFactColumn(id) || (AMOUNT_COLUMNS as readonly string[]).includes(id) || isTotalColumn(id) || isItemColumn(id));
 
 /** Everything this run can show, in the order of the standard table: an item stands after its total. */
-export function offeredColumns(facts: readonly RowFact[], items: Record<'allowances' | 'deductions', readonly RunItem[]>, insurance: readonly TotalColumn[] = []): ColumnId[] {
+export function offeredColumns(facts: readonly RowFact[], items: Record<'allowances' | 'deductions', readonly RunItem[]>, beside: readonly TotalColumn[] = []): ColumnId[] {
   return [
     ...facts,
     ...AMOUNT_COLUMNS.flatMap((id): ColumnId[] =>
-      id === 'gosi' ? [id, ...insurance] : id === 'allowances' || id === 'deductions' ? [id, ...items[id].map((item) => `${item.kind}:${item.code}`).filter(isItemColumn)] : [id],
+      id === 'gosi' ? [id, ...beside] : id === 'allowances' || id === 'deductions' ? [id, ...items[id].map((item) => `${item.kind}:${item.code}`).filter(isItemColumn)] : [id],
     ),
   ];
 }
@@ -126,9 +126,9 @@ export function sorted<Row>(rows: readonly Row[], down: boolean, valueOf: (row: 
 
 // --- filters ---------------------------------------------------------------------------------------
 
-export const FILTER_FACTS = ['payment', 'nationality', 'location', 'department', 'jobTitle'] as const;
+export const FILTER_FACTS = ['payment', 'nationality', 'location', 'department', 'jobTitle', 'employmentKind'] as const;
 export type FilterFact = (typeof FILTER_FACTS)[number];
-/** The values wanted of each fact: one of them is enough, and every fact counts. Never stored: somebody who comes back must not miss people without knowing it. */
+/** The values wanted of each fact: one of them is enough, and every fact counts. Remembered per person (`run/tableAddress.ts`), and always said over the table. */
 export type Filters = Partial<Record<FilterFact, readonly string[]>>;
 /** What there is to choose from, for the facts the server sends. */
 export type FilterOptions = Partial<Record<FilterFact, readonly FilterOption[]>>;
@@ -142,6 +142,7 @@ export function filterKey(person: PayslipEmployee | undefined, fact: FilterFact)
   if (!person) return NOT_RECORDED;
   if (fact === 'payment') return payMethodOf(person);
   if (fact === 'nationality') return person.nationality || NOT_RECORDED;
+  if (fact === 'employmentKind') return person.employment_kind || NOT_RECORDED;
   const [ar, en] = factNames(person, fact);
   return ar || en ? JSON.stringify([ar, en]) : NOT_RECORDED;
 }
@@ -201,7 +202,7 @@ const OLD_KEY = 'datropix.payroll.run-columns';
 export const viewKey = (who: string) => `datropix.payroll.table.${who}`;
 
 /** Which standard columns a stored view knows. */
-const SINCE = 11;
+const SINCE = 12;
 
 /** The view this person left in this browser; nothing is remembered for nobody in particular. Only column ids are stored, no names and no amounts. Storage may be blocked. */
 export function loadView(who: string | undefined): TableView {
@@ -226,8 +227,9 @@ export function loadView(who: string | undefined): TableView {
     const chosen = extrasOf(stored?.extra);
     // Stored before T-0278 S8 (no `extraOld`) nobody had turned the new standard columns off: they are added to his own.
     const before = !Array.isArray(stored?.extraOld);
-    // The same once more with what came in S11 (`since`), before how he is paid.
-    const added = before ? DEFAULT_EXTRA : stored?.since === SINCE ? [] : SINCE_S11;
+    // The same once more with what came later (`since`): in S11 before how he is paid, then what is paid outside the run.
+    const since = typeof stored?.since === 'number' ? stored.since : 0;
+    const added: readonly ExtraColumn[] = before ? DEFAULT_EXTRA : [...(since < 11 ? SINCE_S11 : []), ...(since < SINCE ? (['outsideRun'] as const) : [])];
     const extra = chosen ? [...added, ...chosen.filter((id) => !added.includes(id))] : DEFAULT_EXTRA;
     const extraOld = extrasOf(before ? stored?.extra : stored?.extraOld) ?? [];
     const hideEmpty = stored?.hideEmpty === true;

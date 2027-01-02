@@ -259,17 +259,13 @@ fn above_half(payslips: &[Payslip]) -> Vec<(&Payslip, PayslipDeductionLimit)> {
 
 /// (people, halalas above the half) of a run that is sent: what its approver is told in the request. Nobody
 /// stops it, so each of them has a court decision.
-pub(crate) async fn above_half_of_run(
-    tx: &mut TenantTx,
-    run_id: Uuid,
-) -> Result<(usize, i64), AppError> {
-    let payslips = payslips_of(tx, run_id, None).await?;
-    let found = above_half(&payslips);
+pub(crate) fn above_half_of_run(payslips: &[Payslip]) -> (usize, i64) {
+    let found = above_half(payslips);
     let total = found
         .iter()
         .map(|(_, limit)| limit.taken - limit.half)
         .sum();
-    Ok((found.len(), total))
+    (found.len(), total)
 }
 
 /// Who among `payslips` (of one run whose month starts on `from`) stops it, in their order.

@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next';
 import { toLatinDigits } from '@/lib/digits';
 import { readUnits } from '@/lib/numbers';
 import { nameProblem } from './entryName';
-import type { CarriedLine, CarryReason, ComparisonItem, EntryKind, PayLine, Payslip, RunColumn, RunComparison, RunEntryInput, RunStatus } from './payrollTypes';
+import type { CarriedLine, CarryReason, ComparisonItem, EntryKind, EntryPaymentWay, PayLine, Payslip, RunColumn, RunComparison, RunEntryInput, RunStatus } from './payrollTypes';
 
 /** Halalas per riyal. Money never becomes a floating-point number on this side either. */
 export const HALALAS_PER_SAR = 100;
@@ -195,7 +195,21 @@ export const KNOWN_LINE_CODES = [
  * ADVANCE_RECOVERY is the loans crate's own code: a manual one reads the same on the payslip.
  */
 export const ENTRY_TYPES = {
-  ADDITION: ['BONUS', 'COMMISSION', 'ALLOWANCE_DIFFERENCE', 'PRIOR_UNDERPAYMENT', 'OTHER_ADDITION'],
+  ADDITION: [
+    'BONUS',
+    'COMMISSION',
+    'ADD_READY_SPECIAL_ALLOWANCE',
+    'ADD_READY_SALES_INCENTIVE',
+    'ADD_READY_PERFORMANCE',
+    'ADD_READY_KPI',
+    'ADD_READY_RETENTION',
+    'ADD_READY_RAMADAN',
+    'ADD_READY_EID',
+    'ADD_READY_TRIP_EXPENSES',
+    'ALLOWANCE_DIFFERENCE',
+    'PRIOR_UNDERPAYMENT',
+    'OTHER_ADDITION',
+  ],
   DEDUCTION: ['ADVANCE_RECOVERY', 'DAMAGE_OR_LOSS', 'TRAFFIC_FINE', 'PHONE_BILL', 'PRIOR_OVERPAYMENT', 'OTHER_DEDUCTION'],
 } as const;
 
@@ -409,12 +423,14 @@ export interface EntryValues {
   reason: string;
   /** Only asked for money overpaid in an earlier month (T-0229); '' = not recorded yet. */
   consent_on: string;
+  /** How an addition is paid (T-0280 S3f); null = nobody chose, so the default of the item. */
+  way: EntryPaymentWay | null;
 }
 
 /** "Overpaid in an earlier month": taking it back needs the employee's written consent. */
 export const PRIOR_OVERPAYMENT = 'PRIOR_OVERPAYMENT';
 
-export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', code: '', name: '', name_en: '', unit: 'AMOUNT', amount: '', days: '', hours: '', note: '', reason: '', consent_on: '' };
+export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', code: '', name: '', name_en: '', unit: 'AMOUNT', amount: '', days: '', hours: '', note: '', reason: '', consent_on: '', way: null };
 
 /** 3 to 300 characters say why an amount is added, changed or deleted; the server asks the same. An i18n key, or null. */
 export function reasonError(reason: string, of: 'add' | 'edit' | 'delete'): string | null {
@@ -473,6 +489,7 @@ export function validateEntry(values: EntryValues): { errors: EntryErrors; body?
       amount,
       overtime_minutes: minutes,
       note: note || null,
+      ...(values.kind === 'ADDITION' && values.way ? { payment_way: values.way } : {}),
       ...(code === PRIOR_OVERPAYMENT && values.consent_on ? { consent_on: values.consent_on } : {}),
     },
   };
@@ -539,7 +556,7 @@ export function serverErrors(details: ReadonlyArray<{ field: string; code: strin
 
 /** {@link serverErrors} for the entry form: what is said about the name stands under the name. */
 export function entryServerErrors(details: ReadonlyArray<{ field: string; code: string }>): EntryErrors {
-  const { name_ar, code, overtime_minutes, days, ...fields } = serverErrors(details) as Record<string, string | undefined>;
+  const { name_ar, code, overtime_minutes, days, payment_way, ...fields } = serverErrors(details) as Record<string, string | undefined>;
   const nameCodes: Record<string, string> = {
     TOO_LONG: 'entries.error.nameLong',
     INVALID_VALUE: 'entries.error.nameSymbols',
@@ -559,6 +576,7 @@ export function entryServerErrors(details: ReadonlyArray<{ field: string; code: 
   if (details.some((detail) => detail.field === 'note' && detail.code === 'REQUIRED')) out.note = 'entries.error.otherNote';
   if (overtime_minutes) out.hours = 'entries.error.hours';
   if (days) out.days = 'entries.error.days';
+  if (payment_way) out.way = 'entries.error.way';
   if (details.some((detail) => detail.field === 'reason')) out.reason = 'reason.error.length';
   if (details.some((detail) => detail.field === 'consent_on' && detail.code === 'IN_THE_FUTURE')) out.consent_on = 'consent.future';
   return out;

@@ -103,6 +103,7 @@ describe('resources', () => {
   const allowedLatin = new Set([
     // An example of a name in English, in the field for it.
     'payroll:paySettings.items.form.exampleEn.ALLOWANCE',
+    'payroll:paySettings.loans.types.nameHint.en',
     'common:nav.maker',
     // The name of a field in quotation marks, in a list.
     'payroll:paySettings.loans.entity.quoted',

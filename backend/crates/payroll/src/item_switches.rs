@@ -152,7 +152,11 @@ pub(crate) async fn of_run(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the switches of attendance items"))?;
-    Ok(Switches(stated.into_iter().collect()))
+    // The switch of an entered deduction stands in the same place and is not one of these ([`crate::entry_switches`]).
+    let stated = stated
+        .into_iter()
+        .filter(|(code, _)| code == ABSENCE || setting_key(code).is_some());
+    Ok(Switches(stated.collect()))
 }
 
 /// What the pay group that pays each of `employees` in the month starting `month` states for his attendance sheet. Who is not in

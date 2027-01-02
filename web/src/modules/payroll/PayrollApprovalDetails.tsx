@@ -43,6 +43,9 @@ function submittedFacts(request: ApprovalRequest) {
     // Paid with this run and in none of its totals; only when there is something (T-0150 slice 3).
     earlierPeople: value('earlier_salary_people', 'count')?.n ?? null,
     earlierTotal: value('earlier_salary_total', 'money')?.halalas ?? null,
+    // Additions to pay by hand outside the run, in none of its totals; only when there are any (T-0280 S3f).
+    outsidePeople: value('outside_run_people', 'count')?.n ?? null,
+    outsideTotal: value('outside_run_total', 'money')?.halalas ?? null,
   };
 }
 
@@ -213,6 +216,8 @@ function Figures({ facts, run, entity: fromRun }: { facts: Facts; run: FromRun |
     // After the net and apart from it: the approver sees that more money goes out than the net.
     ...(facts.earlierPeople ? [{ label: t('approval.earlierPeople'), value: <span className="tabular-nums">{facts.earlierPeople}</span> }] : []),
     ...(facts.earlierTotal ? [{ label: t('approval.earlierTotal'), value: <Sar halalas={facts.earlierTotal} unit /> }] : []),
+    ...(facts.outsidePeople ? [{ label: t('approval.outsidePeople'), value: <span className="tabular-nums">{facts.outsidePeople}</span> }] : []),
+    ...(facts.outsideTotal ? [{ label: t('approval.outsideTotal'), value: <Sar halalas={facts.outsideTotal} unit /> }] : []),
   ];
   return (
     <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
