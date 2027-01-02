@@ -909,6 +909,67 @@ async fn a_sheet_with_other_days_than_its_run_is_confirmed_again_first() {
     w.db.drop_database().await;
 }
 
+/// February is confirmed and has no run, but the sheet of March differs from its run by the last day only: confirming it again is enough,
+/// and nobody is told to delete the run (q1106-15). The day is changed in the stored run, because no screen changes it once a sheet is
+/// confirmed.
+#[tokio::test]
+async fn another_last_day_alone_names_no_unpaid_month() {
+    let w = world().await;
+    let cut = w.default_group().await;
+    punches(&w, &[]).await;
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    confirm(&w, of_group(&w, cut), "2027-03").await;
+    confirm(&w, of_group(&w, cut), "2027-02").await;
+    let march = w.open(cut, "2027-03").await;
+    let shorter =
+        "UPDATE payroll_runs SET window_to = '2027-03-20' WHERE tenant_id = $1 AND id = $2";
+    sql(&w, shorter, march).await.unwrap();
+    w.calculate(march).await;
+    let error = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), march)
+        .await
+        .unwrap_err();
+    let named: Vec<&str> = error.details.iter().map(|one| one.field.as_str()).collect();
+    assert_eq!(named, ["run", "days:2027-03-01/2027-03-20"]);
+    w.db.drop_database().await;
+}
+
+/// The group gave up its cut-off day, so its March begins on 26 February. Somebody came from a group of calendar months that had no run
+/// when the sheet was confirmed, so he stands on it from that day; then his old group paid all of February. His payslip of March counts
+/// from the first and names no days: the run is not sent with the days of February on its sheet (q1103-6). January is confirmed and was
+/// never paid; February was, so no run can be opened for January any more and the refusal does not name it (q1103-7).
+#[tokio::test]
+async fn who_came_from_a_calendar_month_has_no_day_in_two_runs() {
+    let w = world().await;
+    let main = w.default_group().await;
+    let calendar = group(&w, "مجموعة ب").await;
+    punches(&w, &[(1, day(2, 28))]).await;
+    choose(&w, main, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    placed(&w, 1, calendar, "2027-02").await;
+    // February first, so its sheet begins on the first and not after the one of January.
+    for month in ["2027-02", "2027-01"] {
+        confirm(&w, of_group(&w, main), month).await;
+    }
+    locked(&w, w.open(main, "2027-02").await).await;
+    choose(&w, main, None, Some(ConfirmedSheet)).await.unwrap();
+    placed(&w, 1, main, "2027-03").await;
+    confirm(&w, of_group(&w, main), "2027-03").await;
+    locked(&w, w.open(calendar, "2027-02").await).await;
+
+    let march = w.open(main, "2027-03").await;
+    w.calculate(march).await;
+    assert_eq!(counted(&slip(&w, march, 1).await), None);
+    let error = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), march)
+        .await
+        .unwrap_err();
+    let named: Vec<&str> = error.details.iter().map(|one| one.field.as_str()).collect();
+    assert_eq!(named, ["run", "days:2027-02-26/2027-03-31"]);
+    w.db.drop_database().await;
+}
+
 /// E4, hired on `hired` with 3 000.00 and recorded only now; he has no punch.
 async fn recorded_late(w: &mut World, hired: NaiveDate) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
@@ -2096,7 +2157,8 @@ async fn a_reviewer_on_his_own_sheet_leaves_his_days_to_somebody_else() {
 }
 
 /// The run was sent with an unpaid leave and the sheet confirmed with it. The leave is taken back before the lock, so the run comes back
-/// and pays the day. A leave entered for the same day after the lock is a difference: nobody has taken it (q1106-9).
+/// and pays the day. A leave entered for the same day after the lock is a difference: nobody has taken it (q1106-9). The same for the
+/// second person, whose first difference HR left as it is before the lock (q1106-13).
 #[tokio::test]
 async fn what_was_paid_is_measured_at_the_lock() {
     let w = world().await;
@@ -2106,46 +2168,71 @@ async fn what_was_paid_is_measured_at_the_lock() {
         .await
         .unwrap();
     let date = day(2, 24);
-    unpaid_leave(&w, 0, date, date).await;
+    for who in [0, 1] {
+        unpaid_leave(&w, who, date, date).await;
+    }
     let run = w.open(cut, "2027-02").await;
     sent_without(&w, run).await;
     assert_eq!(days(&slip(&w, run, 0).await), (0, 1));
     confirm(&w, of_group(&w, cut), "2027-02").await;
     assert_eq!(waiting(&w).await, []);
 
-    taken_back(&w, 0).await;
-    leave_changed(&w, 0, date, date).await;
+    for who in [0, 1] {
+        taken_back(&w, who).await;
+        leave_changed(&w, who, date, date).await;
+    }
+    let found = waiting(&w).await;
+    assert_eq!(of_whom(&w, &found), [(0, date), (1, date)]);
+    let his = found.iter().find(|one| one.employee.id == w.people[1]);
+    let his = his.unwrap();
+    let left = SheetDifferenceInput {
+        action: SheetDifferenceAction::Ignore,
+        accepted_minutes: None,
+        reason: Some("A synthetic reason".into()),
+        facts_key: his.facts_key.clone(),
+        salary_month: None,
+    };
+    sheet::decide_difference(&time(&w), &caller(&w.owner), &meta(), his.id, &left)
+        .await
+        .unwrap();
     group_world::approve(&w, run).await;
     let answer = payroll::runs::lock(&w.module, &caller(&w.hr), &meta(), run).await;
     refused(answer, ErrorCode::Conflict, "run", "INPUTS_CHANGED");
     locked(&w, run).await;
-    assert_eq!(days(&slip(&w, run, 0).await), (0, 0));
+    for who in [0, 1] {
+        assert_eq!(days(&slip(&w, run, who).await), (0, 0));
+    }
     assert_eq!(waiting(&w).await, [], "the run paid the day");
 
-    unpaid_leave(&w, 0, date, date).await;
-    leave_changed(&w, 0, date, date).await;
+    for who in [0, 1] {
+        unpaid_leave(&w, who, date, date).await;
+        leave_changed(&w, who, date, date).await;
+    }
     let found = waiting(&w).await;
-    assert_eq!(of_whom(&w, &found), [(0, date)]);
-    let input = SheetDifferenceInput {
-        action: SheetDifferenceAction::Add,
-        accepted_minutes: None,
-        reason: None,
-        facts_key: found[0].facts_key.clone(),
-        salary_month: None,
-    };
+    assert_eq!(of_whom(&w, &found), [(0, date), (1, date)]);
     let owner = caller(&w.owner);
-    sheet::decide_difference(&time(&w), &owner, &meta(), found[0].id, &input)
-        .await
-        .unwrap();
+    for one in &found {
+        let input = SheetDifferenceInput {
+            action: SheetDifferenceAction::Add,
+            accepted_minutes: None,
+            reason: None,
+            facts_key: one.facts_key.clone(),
+            salary_month: None,
+        };
+        sheet::decide_difference(&time(&w), &owner, &meta(), one.id, &input)
+            .await
+            .unwrap();
+    }
     confirm(&w, of_group(&w, cut), "2027-03").await;
     let march = w.open(cut, "2027-03").await;
     w.calculate(march).await;
     let read = run_attendance::of_run(&w.module, &owner, march)
         .await
         .unwrap();
-    // One day of 6 000.00 over 30.
-    let taken: Vec<i64> = read.waiting_differences.iter().map(|d| d.amount).collect();
-    assert_eq!(taken, [-20_000]);
+    // One day of 6 000.00 and one of 5 000.00 over 30.
+    let mut taken: Vec<i64> = read.waiting_differences.iter().map(|d| d.amount).collect();
+    taken.sort_unstable();
+    assert_eq!(taken, [-20_000, -16_667]);
     w.db.drop_database().await;
 }
 
