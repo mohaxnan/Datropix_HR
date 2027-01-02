@@ -1,4 +1,4 @@
--- 0175 — T-0290: the final settlement takes the attendance differences of a leaver whom no later run covers.
+-- 0174 — T-0290: the final settlement takes the attendance differences of a leaver whom no later run covers.
 --
 -- (1) eos_settlements: `attendance_to_pay` and `attendance_to_take`, the sums of the differences that this settlement pays and takes. The
 --     rule of the net counts them, and a sent settlement cannot change them. Each difference with its day, cause and amount stands in
@@ -21,8 +21,8 @@
 -- table and the two columns, and restore the rule and the function of 0158. Lost is which settlement took which difference; its frozen
 -- `calculation` still says it.
 --
--- Written by claude-backend (card T-0290; 0175 given by claude-orch: 0173 and 0174 belong to open branches, so the gapless test stays red
--- until they merge), claude-db sign-off pending.
+-- Written by claude-backend (card T-0290; 0174 given by claude-orch: 0173 belongs to an open branch, so the gapless test stays red until it
+-- merges), claude-db sign-off pending.
 
 -- (1) ---------------------------------------------------------------------------------------------------------------
 

@@ -87,7 +87,7 @@ pub struct Tenant {
     /// T-0149: the confirmed February sheet of this tenant and its version (attendance month FK probes).
     pub time_sheet: Uuid,
     pub time_sheet_version: Uuid,
-    /// T-0290 (0175): a changed day of that sheet.
+    /// T-0290 (0174): a changed day of that sheet.
     pub time_sheet_difference: Uuid,
     /// T-0200: a work location and a waiting employment change of this tenant (employee file FK probes).
     pub work_location: Uuid,

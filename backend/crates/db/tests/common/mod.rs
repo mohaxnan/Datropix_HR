@@ -1043,7 +1043,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO eos_settlement_sheets (tenant_id, settlement_id, asked_by_membership_id) \
                  SELECT s.tenant_id, s.id, $3 FROM s",
     },
-    // T-0290 (0175): what a DRAFT settlement does with a changed attendance day, both of a new employee.
+    // T-0290 (0174): what a DRAFT settlement does with a changed attendance day, both of a new employee.
     TenantTable {
         name: "payroll_settlement_differences",
         insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
@@ -2206,7 +2206,7 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_after) \
          SELECT $1, v.id, e.id, DATE '2026-03-10', 'LEAVE', '{\"status\": \"ON_LEAVE\"}' \
          FROM time_sheet_versions v JOIN employees e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = $1",
-        // T-0290 (0175): the draft settlement of that person leaves it out.
+        // T-0290 (0174): the draft settlement of that person leaves it out.
         "INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference_id, employee_id, choice, reason, facts_digest, \
          chosen_by_membership_id) \
          SELECT $1, s.id, d.id, d.employee_id, 'LEAVE_OUT', 'Synthetic reason', repeat('0', 64), $3 FROM time_sheet_differences d \

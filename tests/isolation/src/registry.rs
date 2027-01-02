@@ -1504,7 +1504,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT s.tenant_id, s.id, p.membership_id FROM s, p"
         ),
     },
-    // T-0290 (0175): what a DRAFT settlement does with a changed attendance day of the same person.
+    // T-0290 (0174): what a DRAFT settlement does with a changed attendance day of the same person.
     TenantTable {
         name: "public.payroll_settlement_differences",
         insert: with_params!(
@@ -2236,7 +2236,7 @@ pub enum FkTarget {
     /// T-0149: an attendance sheet of B and its confirmed version.
     TimeSheet,
     TimeSheetVersion,
-    /// T-0290 (0175): a changed day of it.
+    /// T-0290 (0174): a changed day of it.
     TimeSheetDifference,
     /// T-0200: a work location of B and a waiting employment change of B's employee.
     WorkLocation,
@@ -4468,7 +4468,7 @@ pub const FK_PROBES: &[FkProbe] = &[
                     decided_by_membership_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM eos_settlement_sheets WHERE tenant_id = $2 AND state = 'PENDING' ORDER BY id LIMIT 1)",
     },
-    // T-0290 (0175): a settlement, a changed day, a person and a chooser of the same company.
+    // T-0290 (0174): a settlement, a changed day, a person and a chooser of the same company.
     FkProbe {
         constraint: "public.payroll_settlement_differences.payroll_settlement_differences_settlement_fk",
         target: FkTarget::EosSettlement,

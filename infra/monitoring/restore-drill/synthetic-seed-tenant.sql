@@ -798,7 +798,7 @@ FROM time_sheet_versions AS v JOIN employees AS e ON e.tenant_id = v.tenant_id W
 INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_before, day_after)
 SELECT tenant_id, version_id, employee_id, work_date, 'PUNCH', '{"status": "ABSENT"}', '{"status": "PRESENT"}'
 FROM time_sheet_days WHERE tenant_id = :'tenant'::uuid;
--- T-0290 (migration 0175): the draft settlement of each of these people takes the changed day.
+-- T-0290 (migration 0174): the draft settlement of each of these people takes the changed day.
 INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference_id, employee_id, choice, facts_digest, chosen_by_membership_id, claimed_at)
 SELECT d.tenant_id, s.id, d.id, d.employee_id, 'TAKE', repeat('0', 64), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = d.tenant_id ORDER BY m.id LIMIT 1), now()
 FROM time_sheet_differences AS d JOIN eos_settlements AS s ON s.tenant_id = d.tenant_id AND s.employee_id = d.employee_id

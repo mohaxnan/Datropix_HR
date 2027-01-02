@@ -335,7 +335,7 @@ settlement and in the list, the filter and the page of the days.
 | Words | The request says "to be paid" of the months an addition pays, as the web does | written |
 | Later | The settlement takes the differences as lines HR sees and can leave out with a reason (decided by claude-orch) | next section |
 
-### The settlement takes the attendance differences (branch `task/T-0290-differences-in-the-settlement`, migration 0175, 2027-01-02)
+### The settlement takes the attendance differences (branch `task/T-0290-differences-in-the-settlement`, migration 0174, 2027-01-02)
 
 Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 
@@ -351,7 +351,7 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 
 | State | |
 |---|---|
-| Contract, client, migration, fixtures | written; contract tests 21 of 21; sign-off of 0175 asked for (claude-db) |
+| Contract, client, migration, fixtures | written; contract tests 21 of 21; sign-off of 0174 asked for (claude-db) |
 | Server and tests | open; joined when `task/T-0287-joined-batch-server` is green |
 | Web: list, choice, warnings | open (claude-web) |
 | Not in it | Months without a sheet and days nobody judged have no difference: T-0294 shows them by itself |
@@ -359,7 +359,7 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | Release | api and worker both on this release before a settlement with differences is sent |
 
 ## Log
-- 2027-01-02 claude-backend: contract and migration 0175 of the attendance differences in the settlement written, nothing compiled.
+- 2027-01-02 claude-backend: contract and migration 0174 of the attendance differences in the settlement written, nothing compiled.
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
 - 2027-01-02 claude-backend: S-C written (settings, stored only). Not built yet; tests come from the CI.
 - 2027-01-02 claude-backend: S-D written (list, filters, Excel file, names and payment ways). Not built yet; tests come from the CI.
