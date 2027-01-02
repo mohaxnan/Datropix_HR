@@ -433,6 +433,15 @@ pub(super) async fn under_review(
     .map_err(query_failed("read the days of a person on sheets under review"))
 }
 
+async fn has_no_version(
+    tx: &mut TenantTx,
+    of: SheetOf,
+    month: NaiveDate,
+) -> Result<bool, AppError> {
+    let stored = stored_sheet(tx, of, month).await?;
+    Ok(stored.is_none_or(|stored| stored.version.is_none()))
+}
+
 /// The days of `month` of `employee` that stand on no sheet, confirmed or open. A pay group with a cut-off day begins with its first
 /// run, on the first of a month: what its days leave out before that run is on none, and he is not on the sheet of his legal entity.
 pub(super) async fn on_no_sheet(
@@ -448,10 +457,20 @@ pub(super) async fn on_no_sheet(
     let next = month.checked_add_months(Months::new(1)).unwrap_or(month);
     let later = locks.sheet_places(tx, next).await?;
     let mut stands: Vec<Span> = Vec::new();
-    for group in here.groups.iter().chain(&later.groups) {
-        stands.extend(group.people.get(&employee).copied());
+    // What payroll says holds for an open sheet only. One with a version shows what it was confirmed with, read below, whatever days
+    // the group counts since; one that waits for its approval is read by [`under_review`].
+    for (places, of) in [(&here, month), (&later, next)] {
+        for group in &places.groups {
+            if let Some(days) = group.people.get(&employee)
+                && has_no_version(tx, group.of(), of).await?
+            {
+                stands.push(*days);
+            }
+        }
     }
-    if let Some((_, first)) = later.early.get(&employee) {
+    if let Some((entity, first)) = later.early.get(&employee)
+        && has_no_version(tx, (*entity).into(), next).await?
+    {
         stands.push((*first, last_day(month)));
     }
     let confirmed: Vec<Span> = sqlx::query_as(
