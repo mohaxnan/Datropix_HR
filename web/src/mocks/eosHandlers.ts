@@ -4,6 +4,7 @@ import {
   ALL_TERMINATION_TYPES,
   type CustodyCharge,
   type CustodyItem,
+  type EarlierMonthAnswerInput,
   type RecalculateInput,
   type Settlement,
   type SettlementCustodyInput,
@@ -33,6 +34,7 @@ import { leaves, onUnpaidPayslip } from './loansRules';
 import { MOCK_ME } from './approvalsHandlers';
 import { type FilesDb, fileCounts } from './filesHandlers';
 import { ENTRY_TYPES } from '@/modules/payroll/payrollModel';
+import { type MockMonths, answerMonth, monthsOf, monthsStop, releaseMonths } from './earlierMonthsMock';
 import { printedName } from './entryNames';
 import { type MockSheet, createSettlementSheetHandlers, sheetOf, sheetStops, sheetWarnings } from './settlementSheetMock';
 
@@ -118,11 +120,13 @@ export interface EosDb {
   needsSheet: boolean;
   /** What the signed-in person may do with settlements, for the calls of that review. */
   rights: { read: boolean; manage: boolean };
+  /** The months owed from before, and how each was settled (T-0280 S7). */
+  months: Map<string, MockMonths>;
   seq: number;
 }
 
 export function createEosDb({ loans = createLoansDb(), custody = null }: { loans?: LoansDb; custody?: CustodyDb | null } = {}): EosDb {
-  return { rules: { from: '2005-01-01', below: [] }, loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, cashExempt: false, me: null, owner: false, byHand: new Map(), inOpenRun: new Set(), files: null, paymentKeys: new Map(), sheets: new Map(), needsSheet: false, rights: { read: true, manage: true }, seq: 0 };
+  return { rules: { from: '2005-01-01', below: [] }, loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, cashExempt: false, me: null, owner: false, byHand: new Map(), inOpenRun: new Set(), files: null, paymentKeys: new Map(), months: new Map(), sheets: new Map(), needsSheet: false, rights: { read: true, manage: true }, seq: 0 };
 }
 
 /** The OPEN custody assignments of an employee, oldest first (`custody::clearance::outstanding_of`). */
@@ -237,19 +241,24 @@ function searched(db: EosDb, query: URLSearchParams): Settlement[] | Response {
     .sort((a, b) => sign * (key(a) - key(b)));
 }
 
-/** The answer of a change: what is worked out only when a settlement is read on its own is empty in it. */
-function asAnswered(db: EosDb, settlement: Settlement): Settlement {
-  const codes = sheetWarnings(db, settlement);
+/**
+ * The answer of a change: what is worked out only when a settlement is read on its own is empty in it. That of sending (`sent`) names
+ * the months, which it had to look at, and never what the last days say.
+ */
+function asAnswered(db: EosDb, settlement: Settlement, sent = false): Settlement {
+  const codes = [...sheetWarnings(db, settlement), ...(sent ? [] : monthsOf(db, settlement).codes)];
   const read = asRead(db, settlement);
-  return { ...read, attendance_sheet: { state: read.attendance_sheet!.state, changed: false }, warnings: read.warnings.filter((code) => !codes.includes(code)) };
+  return { ...read, ...(sent ? {} : { owed_months: [], answered_months: [] }), attendance_sheet: { state: read.attendance_sheet!.state, changed: false }, warnings: read.warnings.filter((code) => !codes.includes(code)) };
 }
 
 /** One settlement as it is read: with WAGE_CHANGED while it is not confirmed. The list does not say it. */
 function asRead(db: EosDb, settlement: Settlement): Settlement {
   const open = settlement.status === 'DRAFT' || settlement.status === 'PENDING_APPROVAL';
+  const { codes, ...months } = monthsOf(db, settlement);
   const read = {
     ...common(db, settlement),
-    warnings: [...settlement.warnings, ...sheetWarnings(db, settlement)],
+    ...months,
+    warnings: [...settlement.warnings, ...codes, ...sheetWarnings(db, settlement)],
     entries: settlement.entries?.map((entry) => ({ ...entry, ...fileCounts(db.files ?? undefined, 'eos_settlement_entry', entry.id) })),
     remarks: settlement.remarks?.map((remark) => ({ ...remark, ...fileCounts(db.files ?? undefined, 'eos_settlement_remark', remark.id) })),
   };
@@ -642,12 +651,14 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       leaves(db.loans, settlement.employee_id);
       if (onUnpaidPayslip(db.loans, settlement.employee_id)) return error(409, 'CONFLICT', [{ field: 'loans', code: 'LOAN_PAYOUT_IN_PAYROLL' }]);
       if (db.outdatedConfirmation.has(settlement.id)) return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'CONFIRMATION_OUTDATED' }]);
+      const owed = monthsStop(db, settlement, 'send');
+      if (owed.length > 0) return error(409, 'CONFLICT', owed);
       const sheet = sheetStops(db, settlement);
       if (sheet) return conflict('attendance_sheet', sheet);
       db.frozen.set(settlement.id, outstandingCustody(db, settlement.employee_id).map((item) => item.id));
       settlement.warnings = settlement.warnings.filter((code) => code !== 'LOAN_PAYOUT_IN_PAYROLL');
       Object.assign(settlement, { status: 'PENDING_APPROVAL', submitted_at: new Date().toISOString(), approval_request_id: uuid('b1000000', ++db.seq) });
-      return HttpResponse.json(asAnswered(db, settlement));
+      return HttpResponse.json(asAnswered(db, settlement, true));
     }),
     http.post('*/v1/eos/settlements/:id/payment', async ({ params, request }) => {
       const settlement = find(String(params.id));
@@ -671,6 +682,8 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       if (settlement.status !== 'CONFIRMED') return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CONFIRMED' }]);
       if (settlement.payment) return error(409, 'CONFLICT', [{ field: 'payment', code: 'ALREADY_PAID' }]);
       if (settlement.net_amount <= 0) return error(409, 'CONFLICT', [{ field: 'net_amount', code: 'NOTHING_TO_PAY' }]);
+      const owed = monthsStop(db, settlement, 'pay');
+      if (owed.length > 0) return error(409, 'CONFLICT', owed);
       if (input.method === 'CHEQUE') return error(400, 'VALIDATION_FAILED', [{ field: 'method', code: 'NOT_OFFERED' }]);
       if (input.method === 'CASH' && !db.cashExempt) return error(400, 'VALIDATION_FAILED', [{ field: 'method', code: 'CASH_NOT_EXEMPT' }]);
       const id = uuid('b3000000', ++db.seq);
@@ -747,14 +760,24 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       });
     }),
     http.delete('*/v1/eos/settlements/:id/entries/:entry', ({ params, request }) =>
-      change(params.id, (_, hand) => {
+      change(params.id, (settlement, hand) => {
         const entry = hand.entries.find(({ id }) => id === params.entry);
         if (!entry) return error(404, 'NOT_FOUND');
         if (String(entry.version) !== new URL(request.url).searchParams.get('expected_version')) return conflict('expected_version', 'STALE_VERSION');
         hand.entries.splice(hand.entries.indexOf(entry), 1);
+        releaseMonths(db, settlement.id, entry.id);
         return null;
       }),
     ),
+    http.put('*/v1/eos/settlements/:id/earlier-months/:month', async ({ params, request }) => {
+      const settlement = find(String(params.id));
+      const input = (await request.json()) as EarlierMonthAnswerInput;
+      if (!settlement) return error(404, 'NOT_FOUND');
+      if (own(settlement)) return refuseOwn();
+      const wrong = answerMonth(db, settlement, String(params.month), input);
+      if (wrong) return wrong.status === 400 ? invalid(wrong.field, wrong.code) : conflict(wrong.field, wrong.code);
+      return HttpResponse.json(asRead(db, settlement));
+    }),
     http.post('*/v1/eos/settlements/:id/remarks', async ({ params, request }) => {
       const input = (await request.json()) as SettlementRemarkInput;
       const body = input.body.trim();
@@ -826,6 +849,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       if (settlement.status !== 'DRAFT') return notDraft();
       if (own(settlement)) return refuseOwn();
       settlement.status = 'CANCELLED';
+      releaseMonths(db, settlement.id, null);
       return HttpResponse.json(asAnswered(db, settlement));
     }),
   ];

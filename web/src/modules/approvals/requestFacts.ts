@@ -148,6 +148,9 @@ export const FACT_LABELS = [
   'occurrence',
   'penalty_kind',
   'deduction_amount',
+  'earlier_months_paid_less',
+  'earlier_months_in_settlement',
+  'earlier_months_paid_outside',
   'award_below_calculated',
   'leave_below_calculated',
   'termination_type',
@@ -290,6 +293,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
   ],
   eos_settlement: [
     // Less than the calculated amount by hand: before anything else, in the line too (T-0290).
+    // So are additions below what was decided for earlier months (T-0280 S7).
+    { key: 'earlier_months_paid_less', label: 'earlier_months_paid_less', read: money, line: true, lineLabel: true },
     { key: 'award_below_calculated', label: 'award_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'leave_below_calculated', label: 'leave_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'termination_type', label: 'termination_type', read: names('terminationType'), line: true },
@@ -302,6 +307,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'leave_edited', label: 'leave_edited', read: money },
     { key: 'settlement_additions', label: 'settlement_additions', read: money },
     { key: 'settlement_deductions', label: 'settlement_deductions', read: money },
+    { key: 'earlier_months_in_settlement', label: 'earlier_months_in_settlement', read: count },
+    { key: 'earlier_months_paid_outside', label: 'earlier_months_paid_outside', read: count },
   ],
 };
 

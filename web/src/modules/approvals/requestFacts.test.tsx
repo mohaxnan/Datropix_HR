@@ -129,6 +129,17 @@ const BUILT_IN: Array<{ code: string; facts: Record<string, unknown>; shown: Arr
     ],
     line: `المكافأة أقل من المبلغ المحسوب بمقدار 2,500.00 ر.س · ${eosResources.ar.type.ART_77_UNLAWFUL} · صافي المستحقات 45,000.00 ر.س`,
   },
+  // Additions below what was decided for earlier months come first (T-0280 S7).
+  {
+    code: 'eos_settlement',
+    facts: { net_amount: 4_500_000, earlier_months_paid_outside: 1, earlier_months_in_settlement: 2, earlier_months_paid_less: 30_000 },
+    shown: [
+      ['إضافات الأشهر السابقة أقل من المبلغ الذي تقرر صرفه بمقدار', '300.00 ر.س'],
+      ['عدد الأشهر السابقة التي تُصرف بإضافة في التسوية', '2'],
+      ['عدد الأشهر السابقة التي صُرفت بطريقة أخرى أو لا شيء مستحق فيها', '1'],
+    ],
+    line: 'إضافات الأشهر السابقة أقل من المبلغ الذي تقرر صرفه بمقدار 300.00 ر.س · صافي المستحقات 45,000.00 ر.س',
+  },
   { code: 'leave', facts: { leave_type_code: 'ANNUAL', days: 5 }, shown: [['عدد الأيام', '5']], line: null },
   { code: 'attendance_correction', facts: { work_date: '2026-12-10' }, shown: [['اليوم المطلوب تصحيحه', '10 ديسمبر 2026']], line: null },
 ];

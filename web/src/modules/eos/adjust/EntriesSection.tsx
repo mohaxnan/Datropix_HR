@@ -14,9 +14,11 @@ import { sarInputValue } from '@/modules/payroll/payrollModel';
 import type { EntryName } from '@/modules/payroll/payrollTypes';
 import { usePayrollTranslation } from '@/modules/payroll/usePayrollTranslation';
 import { textareaClasses } from '@/modules/time/scheduleUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { eosApi } from '../eosApi';
 import type { EntryKind, Settlement, SettlementEntry } from '../eosTypes';
 import { Money } from '../eosUi';
+import { paidBy } from '../months/monthsModel';
 import { useEosTranslation } from '../useEosTranslation';
 import { type DraftDialogProps, type DraftSectionProps, FilesButton, FilesDialog, MadeBy, SaveNotes, Section, useFilesAfterSave } from './DraftParts';
 import { type EntryValues, FILES_OF, MOST, NOTE_MAX, added, checkEntry, entriesOf, isEntry } from './adjustModel';
@@ -272,12 +274,15 @@ function DeleteEntryDialog({ settlement, entry, name, onRead, onDone, onClose }:
   const { t } = useEosTranslation();
   const client = useApiClient();
   const { saving, refused, failure, unsure, save } = useDraftSave({ settlement, fields: [] as const, onRead, onDone });
+  const month = useMonthLabel();
+  const [months] = useState(() => paidBy(settlement, entry.id));
   return (
     <FormDialog
       title={t('adjust.entries.deleteTitle', { name })}
       description={
         <>
           <Money halalas={entry.amount} unit />. {t('adjust.entries.deleteHint')}
+          {months.length > 0 ? ` ${t('months.opensAgain', { months: months.map(month).join(t('months.and')) })}` : null}
         </>
       }
       saving={saving}
