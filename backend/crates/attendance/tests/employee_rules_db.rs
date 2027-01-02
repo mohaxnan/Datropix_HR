@@ -400,7 +400,7 @@ async fn the_list_answers_who_is_exempt_on_a_day_in_pages() {
     };
     let ids =
         |list: &rules::EmployeeRuleList| list.items.iter().map(|row| row.id).collect::<Vec<_>>();
-    let mut of_january = vec![staff.id, other.id, punch.id];
+    let mut of_january = [staff.id, other.id, punch.id];
     of_january.sort();
 
     // As before: every rule, the newest start first.

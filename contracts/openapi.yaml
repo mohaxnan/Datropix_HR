@@ -40449,8 +40449,7 @@ components:
             $ref: "#/components/schemas/EmployeeRuleRow"
         page:
           description: T-0284. Always sent.
-          allOf:
-            - $ref: "#/components/schemas/PageInfo"
+          $ref: "#/components/schemas/PageInfo"
     EmployeeRuleKind:
       type: string
       description: |-
@@ -40482,8 +40481,7 @@ components:
             format: uuid
         effective_to:
           description: The last day on which they apply.
-          allOf:
-            - $ref: "#/components/schemas/CivilDate"
+          $ref: "#/components/schemas/CivilDate"
       additionalProperties: false
     EmployeeRuleRefusalCode:
       type: string
