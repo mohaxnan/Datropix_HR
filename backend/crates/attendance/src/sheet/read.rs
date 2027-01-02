@@ -174,9 +174,7 @@ pub(super) fn totals_of(person: &Person, records: &Records) -> SheetTotals {
             crate::compute::DayStatus::Present => totals.present_days += 1,
             crate::compute::DayStatus::OnLeave => totals.leave_days += 1,
             crate::compute::DayStatus::Absent => {
-                let excused = decided(Decidable::Absence)
-                    .is_some_and(|d| d.code == SheetDecisionCode::Excused);
-                if excused {
+                if records.excused(employee, day) {
                     totals.excused_days += 1;
                 } else {
                     totals.absent_days += 1;

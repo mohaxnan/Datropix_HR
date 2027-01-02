@@ -12,15 +12,16 @@
 //!   minimum and a lower one is refused ([`LEGAL_MULTIPLIER_BP`]); migration 0066 checks it again.
 //! - Readers: overtime requests (limits, conditions), punch corrections (monthly cap, window), payroll (the
 //!   premium of the OVERTIME line, [`overtime_premiums`]), short absences (the excuse policy: kinds, reasons and
-//!   the limits of each reason, [`excuse_for`] + [`excuse_verdict`]).
+//!   the limits of each reason, [`excuse_for`] + [`excuse_verdict`]), and the day computation (lateness beyond the
+//!   grace counted whole, [`whole_lateness`]: from the day the rule is for, so days before it stay as they were).
 
 pub mod manage;
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::NaiveDate;
+use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
-use kernel::{AppError, FieldError};
+use kernel::{AppError, CivilDate, FieldError};
 use people::directory::EmployeeFacts;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -292,9 +293,36 @@ pub struct ExcuseRules {
     /// Limits of work reasons; only when work reasons are allowed.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub work: Option<ExcuseReasonLimits>,
-    /// Late beyond the allowed lateness counts as late from the start of the shift, not only beyond it.
+    /// Late beyond the allowed lateness (the grace of the shift) counts as late from the start of the shift, not
+    /// only beyond it, also when the shift says otherwise. False: each shift's own rule. It counts on the days from
+    /// `whole_lateness_from`.
     pub whole_lateness_over_grace: bool,
+    /// The first work day `whole_lateness_over_grace` counts on. Left out when it is switched on: today; when it
+    /// was on already: the day it has. An earlier day is accepted while no attendance sheet with a day from it on
+    /// is confirmed (409 SHEET_CONFIRMED). In an answer: null while the switch is off, and on a policy that was
+    /// switched on before the rule had an effect: it counts nothing until the policy is saved again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole_lateness_from: Option<CivilDate>,
+    /// The earlier times the switch was on: days in them stay counted that way. Written by the server; what is
+    /// sent is not read. Not sent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub whole_lateness_before: Vec<WholeLatenessPeriod>,
 }
+
+/// Days on which a policy counted the whole lateness, both included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct WholeLatenessPeriod {
+    pub from: CivilDate,
+    pub to: CivilDate,
+}
+
+/// Earlier times a policy keeps; the oldest go first.
+const MAX_LATENESS_PERIODS: usize = 50;
+/// How far from today `whole_lateness_from` may be, in days.
+const MAX_LATENESS_DAYS: i64 = 366;
 
 impl ExcuseRules {
     /// The limits of one reason; None = that reason has none. Whether the reason is allowed: [`excuse_verdict`].
@@ -318,7 +346,79 @@ impl ExcuseRules {
             personal: None,
             work: None,
             whole_lateness_over_grace: false,
+            whole_lateness_from: None,
+            whole_lateness_before: Vec::new(),
         }
+    }
+
+    /// Lateness beyond the grace counts whole on `date`.
+    pub fn whole_lateness_on(&self, date: NaiveDate) -> bool {
+        let on = self.whole_lateness_over_grace
+            && self
+                .whole_lateness_from
+                .is_some_and(|from| from.as_naive() <= date);
+        on || self
+            .whole_lateness_before
+            .iter()
+            .any(|one| one.from.as_naive() <= date && date <= one.to.as_naive())
+    }
+
+    /// These rules as they are stored after `before`: the day the whole lateness counts from, and the times it
+    /// counted before. With them the past days whose lateness changes, when there are any: the first and the last.
+    pub(crate) fn dated(
+        &self,
+        before: Option<&ExcuseRules>,
+        today: NaiveDate,
+    ) -> Result<(ExcuseRules, Option<(NaiveDate, NaiveDate)>), FieldError> {
+        let was = before
+            .filter(|rules| rules.whole_lateness_over_grace)
+            .and_then(|rules| rules.whole_lateness_from)
+            .map(|day| day.as_naive());
+        let mut periods: Vec<(NaiveDate, NaiveDate)> = before
+            .map_or(&[][..], |rules| &rules.whole_lateness_before)
+            .iter()
+            .map(|one| (one.from.as_naive(), one.to.as_naive()))
+            .collect();
+        let yesterday = today.pred_opt().unwrap_or(today);
+        let (from, changed) = if self.whole_lateness_over_grace {
+            let asked = self.whole_lateness_from.map(|day| day.as_naive());
+            if asked.is_some_and(|day| (day - today).num_days().abs() > MAX_LATENESS_DAYS)
+                && asked != was
+            {
+                return Err(field_error("excuse.whole_lateness_from", "INVALID_VALUE"));
+            }
+            let from = asked.or(was).unwrap_or(today);
+            periods.retain(|(first, _)| *first < from);
+            for (_, last) in &mut periods {
+                *last = (*last).min(from.pred_opt().unwrap_or(from));
+            }
+            let changed = match was {
+                None => (from, yesterday),
+                Some(was) => {
+                    let end = was.max(from).pred_opt().unwrap_or(from);
+                    (was.min(from), end.min(yesterday))
+                }
+            };
+            (Some(from), changed)
+        } else {
+            if let Some(was) = was.filter(|was| *was < today) {
+                periods.push((was, yesterday));
+            }
+            (None, (today, yesterday))
+        };
+        periods.drain(..periods.len().saturating_sub(MAX_LATENESS_PERIODS));
+        let rules = ExcuseRules {
+            whole_lateness_from: from.map(CivilDate::from_naive),
+            whole_lateness_before: periods
+                .into_iter()
+                .map(|(from, to)| WholeLatenessPeriod {
+                    from: CivilDate::from_naive(from),
+                    to: CivilDate::from_naive(to),
+                })
+                .collect(),
+            ..self.clone()
+        };
+        Ok((rules, (changed.0 <= changed.1).then_some(changed)))
     }
 }
 
@@ -740,6 +840,77 @@ pub(crate) async fn excuse_for(
     resolve(&policies, employee.id, chain, ExcuseRules::builtin())
 }
 
+/// Whose lateness beyond the grace counts whole, and on which days ([`ExcuseRules::whole_lateness_on`]).
+#[derive(Debug, Default)]
+pub(crate) struct WholeLateness {
+    /// The excuse policies with the groups judged at the end of each month, and what their rules say. Empty: no
+    /// policy counts it.
+    months: HashMap<(i32, u32), Vec<PolicyRow>>,
+    rules: HashMap<Uuid, ExcuseRules>,
+}
+
+impl WholeLateness {
+    /// `units` = the unit chain of the employee.
+    pub(crate) fn counts(&self, employee: Uuid, units: &[Uuid], date: NaiveDate) -> bool {
+        self.months
+            .get(&(date.year(), date.month()))
+            .and_then(|policies| winner(policies, employee, units))
+            .and_then(|policy| self.rules.get(&policy.id))
+            .is_some_and(|rules| rules.whole_lateness_on(date))
+    }
+}
+
+/// Reads [`WholeLateness`] for the days `from..=to`. Who is in a group a policy names is judged at the end of the
+/// month of the day, whatever days are asked for; the policies, their order and the org units are the ones of now.
+pub(crate) async fn whole_lateness(
+    tx: &mut TenantTx,
+    employees: &[EmployeeFacts],
+    (from, to): (NaiveDate, NaiveDate),
+) -> Result<WholeLateness, AppError> {
+    let only = match employees {
+        [one] => Some(one.id),
+        _ => None,
+    };
+    let mut found = WholeLateness::default();
+    let mut month = from.with_day(1).unwrap_or(from);
+    while month <= to {
+        let Some(next) = month.checked_add_months(Months::new(1)) else {
+            break;
+        };
+        let last = next.pred_opt().unwrap_or(month);
+        // Without a group the policies cover the same people in every month.
+        let same = found
+            .months
+            .values()
+            .next()
+            .filter(|policies| policies.iter().all(|policy| policy.group_ids.is_empty()))
+            .cloned();
+        let policies = match same {
+            Some(policies) => policies,
+            None => load_kind_for(tx, TimePolicyKind::Excuse, only, last).await?,
+        };
+        if found.months.is_empty() {
+            for policy in &policies {
+                let rules: ExcuseRules =
+                    serde_json::from_value(policy.rules.clone()).map_err(|_| {
+                        tracing::error!(policy = %policy.id, "stored time policy rules do not decode");
+                        AppError::internal()
+                    })?;
+                found.rules.insert(policy.id, rules);
+            }
+            let counted = |rules: &ExcuseRules| {
+                rules.whole_lateness_over_grace || !rules.whole_lateness_before.is_empty()
+            };
+            if !found.rules.values().any(counted) {
+                return Ok(WholeLateness::default());
+            }
+        }
+        found.months.insert((month.year(), month.month()), policies);
+        month = next;
+    }
+    Ok(found)
+}
+
 // --- the excuse policy read by a request ------------------------------------------------------------
 
 /// What one request asks of the excuse policy.
@@ -1104,6 +1275,60 @@ mod tests {
     }
 
     #[test]
+    fn the_whole_lateness_counts_from_its_day_and_past_days_keep_what_they_had() {
+        let day = |month: u32, day: u32| NaiveDate::from_ymd_opt(2027, month, day).unwrap();
+        let civil = |month: u32, d: u32| CivilDate::from_naive(day(month, d));
+        let off = ExcuseRules::builtin();
+        let on = ExcuseRules {
+            whole_lateness_over_grace: true,
+            ..ExcuseRules::builtin()
+        };
+        // Switched on: from today, and no day of the past changes.
+        let (stored, changed) = on.dated(Some(&off), day(3, 10)).unwrap();
+        assert_eq!(
+            (stored.whole_lateness_from, changed),
+            (Some(civil(3, 10)), None)
+        );
+        assert!(!stored.whole_lateness_on(day(3, 9)) && stored.whole_lateness_on(day(3, 10)));
+        // Saved again without a day: the day it has.
+        let (again, changed) = on.dated(Some(&stored), day(4, 1)).unwrap();
+        assert_eq!((again.clone(), changed), (stored.clone(), None));
+        // Asked from an earlier day: those days change, and only those.
+        let earlier = ExcuseRules {
+            whole_lateness_from: Some(civil(3, 1)),
+            ..on.clone()
+        };
+        let (moved, changed) = earlier.dated(Some(&again), day(4, 1)).unwrap();
+        assert_eq!(moved.whole_lateness_from, Some(civil(3, 1)));
+        assert_eq!(changed, Some((day(3, 1), day(3, 9))));
+        // Switched off: from today on each shift's own rule, the days it counted stay counted.
+        let (ended, changed) = off.dated(Some(&moved), day(4, 5)).unwrap();
+        assert_eq!((ended.whole_lateness_from, changed), (None, None));
+        assert!(ended.whole_lateness_on(day(3, 1)) && ended.whole_lateness_on(day(4, 4)));
+        assert!(!ended.whole_lateness_on(day(4, 5)) && !ended.whole_lateness_on(day(2, 28)));
+        // On again: the gap stays a gap. What a client sends as history is not read.
+        let sent = ExcuseRules {
+            whole_lateness_before: Vec::new(),
+            ..on.clone()
+        };
+        let (back, _) = sent.dated(Some(&ended), day(5, 1)).unwrap();
+        assert!(back.whole_lateness_on(day(4, 4)) && !back.whole_lateness_on(day(4, 20)));
+        assert!(back.whole_lateness_on(day(5, 1)));
+        // Switched on and off on one day leaves nothing behind.
+        let (none, _) = off.dated(Some(&stored), day(3, 10)).unwrap();
+        assert_eq!(none, off);
+        // Ticked before it had an effect: no day, so nothing is counted.
+        assert!(!on.whole_lateness_on(day(3, 10)));
+        let far = ExcuseRules {
+            whole_lateness_from: Some(CivilDate::from_naive(
+                NaiveDate::from_ymd_opt(2030, 1, 1).unwrap(),
+            )),
+            ..on
+        };
+        assert!(far.dated(None, day(3, 10)).is_err());
+    }
+
+    #[test]
     fn punch_correction_limits_are_in_range() {
         let mut problems = Vec::new();
         let rules = PunchCorrectionRules {
@@ -1201,7 +1426,7 @@ mod tests {
             reasons: ExcuseReasons::PersonalAndWork,
             personal: Some(personal),
             work: None,
-            whole_lateness_over_grace: false,
+            ..ExcuseRules::builtin()
         };
         let late = |minutes| ask(ExcuseKind::LateArrival, ExcuseReasonKind::Personal, minutes);
         let none = ExcuseUsage::default();
