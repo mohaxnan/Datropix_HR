@@ -160,6 +160,10 @@ async fn updatable_column(world: &World, role: &str, table: &str) -> Option<Stri
 /// Tables with a version trigger (an UPDATE must raise `version` by one).
 const VERSION_GUARDED: &[&str] = &["public.exit_cases"];
 
+/// Tables whose row trigger refuses every UPDATE that changes nothing (0181: a request is released once, by a cancelled settlement). The row
+/// trigger runs only for a row that RLS lets the role reach, so its refusal (23514) is the positive control.
+const CHANGE_GUARDED: &[&str] = &["public.eos_settlement_requests"];
+
 #[tokio::test]
 async fn sql3_update_and_delete_of_a_b_row_affect_nothing() {
     let world = World::create().await;
@@ -217,9 +221,16 @@ async fn sql3_update_and_delete_of_a_b_row_affect_nothing() {
                 let done = sqlx::query(AssertSqlSafe(update))
                     .bind(a_id)
                     .execute(&mut *tx)
-                    .await
-                    .unwrap_or_else(|e| panic!("{role} {name}: positive control: {e}"));
-                assert_eq!(done.rows_affected(), 1, "{role} {name}: positive control");
+                    .await;
+                if CHANGE_GUARDED.contains(&name) {
+                    let error = done.expect_err(&format!("{role} {name}: positive control"));
+                    let error = failure(&error);
+                    assert_eq!(error.code, "23514", "{role} {name}: {error:?}");
+                } else {
+                    let done =
+                        done.unwrap_or_else(|e| panic!("{role} {name}: positive control: {e}"));
+                    assert_eq!(done.rows_affected(), 1, "{role} {name}: positive control");
+                }
                 tx.rollback().await.unwrap();
             }
 

@@ -740,6 +740,9 @@ pub(crate) fn entry_in(settlement: &Settlement, entry_id: Uuid) -> Option<&Settl
     settlement.entries.iter().find(|entry| entry.id == entry_id)
 }
 
+/// An entry as it was stored: settlement, kind, code, amount, note, payment way.
+type StoredEntry = (Uuid, String, String, i64, Option<String>, Option<String>);
+
 /// Needs `eos.settlement.manage`. 404 unknown; 409 NOT_DRAFT, `idempotency_key` KEY_REUSED; 400 `settlement_id` OWN_SETTLEMENT,
 /// `entries` TOO_MANY (more than [`MAX_ENTRIES`]) and those of [`SettlementEntryInput`]. Recalculates. Audited without the note.
 pub async fn add_entry(
@@ -756,7 +759,7 @@ pub async fn add_entry(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let before = draft_for(&mut tx, caller, id).await?;
-    let stored: Option<(Uuid, String, String, i64, Option<String>, Option<String>)> = sqlx::query_as(
+    let stored: Option<StoredEntry> = sqlx::query_as(
         "SELECT settlement_id, kind, code, amount, note, payment_way FROM eos_settlement_entries WHERE tenant_id = $1 AND idempotency_key = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())

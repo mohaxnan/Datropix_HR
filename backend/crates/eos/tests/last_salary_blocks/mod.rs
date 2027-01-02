@@ -117,29 +117,30 @@ async fn the_days_of_a_settlement_are_in_no_block() {
 }
 
 /// The run was sent first: his whole net is in his block, and the settlement takes the month in none of the states of his payment. Reopened with
-/// his transfer cancelled, the settlement may take it; the cancelled transfer still says his name and his amount.
+/// his unpaid transfer cancelled, the settlement may take it; the cancelled transfer still says his name and his amount. A run that paid
+/// somebody once stays locked, and his settlement takes nothing, also when that payment was undone.
 #[tokio::test]
 async fn a_salary_of_a_block_is_in_no_settlement() {
     let w = banked().await;
-    let one = w.people[0];
+    let (one, two) = (w.people[0], w.people[1]);
     let hr = caller(&w.hr);
     let february = open(&w, "2027-02").await;
     let sent = send(&w, february).await;
     let net = payslip(&w, february, one).await.unwrap().0;
     let s = draft(&w, one, day(2, 28)).await;
     assert_eq!(month(&s, "2027-02").state, State::RunNotLocked);
-    let takes_nothing = async |when: &str| {
-        let now = again(&w, s.id).await;
+    let takes_nothing = async |settlement: Uuid, when: &str| {
+        let now = again(&w, settlement).await;
         assert_eq!(paid(&now), (0, 0), "{when}");
-        assert_eq!(held_days(&w, s.id).await, 0, "{when}");
+        assert_eq!(held_days(&w, settlement).await, 0, "{when}");
     };
-    takes_nothing("sent").await;
+    takes_nothing(s.id, "sent").await;
     answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
-    takes_nothing("approved").await;
+    takes_nothing(s.id, "approved").await;
     payroll::runs::lock(&w.payroll, &hr, &meta(), february)
         .await
         .unwrap();
-    takes_nothing("locked").await;
+    takes_nothing(s.id, "locked").await;
     let page = blocks(&w, february).await;
     adds_up(&page, net_of(&w, february).await);
     assert_eq!(of_him(&page, one), Some((net, false)));
@@ -149,30 +150,18 @@ async fn a_salary_of_a_block_is_in_no_settlement() {
         .unwrap();
     let id = made.transfer.id;
     assert_eq!(of_him(&made.page, one), Some((net, true)));
-    takes_nothing("prepared").await;
-    let pay = PayrollTransferPayInput {
-        expected_version: made.transfer.version,
-        paid: PayrollTransferPaid {
-            paid_on: CivilDate::from_naive(day(3, 1)),
-            reason: REASON.into(),
-            reference: None,
-        },
-    };
-    let done = transfers::pay(&w.payroll, &hr, &meta(), id, &pay)
-        .await
-        .unwrap();
-    takes_nothing("paid").await;
-    let stop = PayrollTransferCancelInput {
-        expected_version: done.transfer.version,
+    takes_nothing(s.id, "prepared").await;
+    let stop = |version| PayrollTransferCancelInput {
+        expected_version: version,
         reason: REASON.into(),
         acknowledge_bank_file: false,
     };
-    let back = transfers::cancel(&w.payroll, &hr, &meta(), id, &stop)
+    let back = transfers::cancel(&w.payroll, &hr, &meta(), id, &stop(made.transfer.version))
         .await
         .unwrap();
     adds_up(&back.page, net_of(&w, february).await);
     assert_eq!(of_him(&back.page, one), Some((net, false)));
-    takes_nothing("cancelled").await;
+    takes_nothing(s.id, "cancelled").await;
 
     let reopen = PayrollRunReopenInput {
         reason: "synthetic: opened again".into(),
@@ -199,6 +188,36 @@ async fn a_salary_of_a_block_is_in_no_settlement() {
         (one, net),
         "his payslip is gone, the transfer still says it"
     );
+
+    // Another one is paid with this run.
+    let other = draft(&w, two, day(2, 28)).await;
+    let made = transfers::create(&w.payroll, &hr, &meta(), february, &of_his(&page, two))
+        .await
+        .unwrap();
+    let pay = PayrollTransferPayInput {
+        expected_version: made.transfer.version,
+        paid: PayrollTransferPaid {
+            paid_on: CivilDate::from_naive(day(3, 1)),
+            reason: REASON.into(),
+            reference: None,
+        },
+    };
+    let id = made.transfer.id;
+    let done = transfers::pay(&w.payroll, &hr, &meta(), id, &pay)
+        .await
+        .unwrap();
+    takes_nothing(other.id, "paid").await;
+    transfers::cancel(&w.payroll, &hr, &meta(), id, &stop(done.transfer.version))
+        .await
+        .unwrap();
+    takes_nothing(other.id, "undone").await;
+    let once_more = PayrollRunReopenInput {
+        expected_reopen_count: 1,
+        ..reopen
+    };
+    let kept =
+        payroll::reopen::reopen(&w.payroll, &caller(&w.owner), &meta(), february, &once_more).await;
+    refused(kept, ErrorCode::Conflict, "run", "RUN_HAS_PAYMENTS");
     w.db.drop_database().await;
 }
 

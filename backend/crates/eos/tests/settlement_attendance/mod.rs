@@ -131,7 +131,10 @@ async fn payslip(w: &World, run: Uuid, (employee, code): (Uuid, &str), attendanc
     .bind(run)
     .bind(employee)
     .bind(code)
-    .bind(json!({ "attendance": attendance }))
+    .bind(json!({
+        "absent_days": 0, "late_minutes": 0, "unpaid_leave_days": 0, "overtime_minutes": 0, "attendance_computed_to": null,
+        "attendance": attendance
+    }))
     .execute(&mut *tx)
     .await
     .unwrap();

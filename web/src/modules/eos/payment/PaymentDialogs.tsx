@@ -8,6 +8,7 @@ import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { eosApi } from '../eosApi';
 import type { Settlement, SettlementPayment } from '../eosTypes';
 import { Money } from '../eosUi';
+import { ranMeanwhile } from '../salary/salaryModel';
 import { useEosTranslation } from '../useEosTranslation';
 import { EMPTY_PAYMENT, PAYMENT_METHODS, type PaymentValues, TEXT_MAX, reasonProblem, seePayment, seeReversal, validatePayment } from './paymentModel';
 import { type Doubt, useSettlementSave } from './useSettlementSave';
@@ -66,6 +67,7 @@ export function RecordPaymentDialog({ settlement: s, name, onClose, onRead, onDo
       submitDisabled={refused !== null || doubt === 'takenBack'}
       submitLabel={t(doubt === 'unknown' ? 'payment.doubt.record.look' : 'payment.record.save')}
     >
+      {ranMeanwhile(s) ? <InlineMessage tone="warning">{t('salary.runClosedPay')}</InlineMessage> : null}
       <DoubtNote of={doubt} what="record" />
       <fieldset disabled={doubt === 'unknown' || saving} className="contents">
         <Field label={t('payment.paidOn')} required error={err('paid_on')}>
