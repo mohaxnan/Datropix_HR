@@ -5,7 +5,7 @@
 //! While it is open its payslips are not the employees' (their own payslips read LOCKED runs only).
 //!
 //! Only while nothing has happened since the lock that the reopened run would make wrong (409, `run` detail):
-//! a payment of it was recorded ([`HAS_PAYMENTS`]), one of its payslips was corrected ([`HAS_CORRECTIONS`]), a
+//! a payment of it was recorded ([`HAS_PAYMENTS`]), an amount outside it stands as paid by hand ([`PAID_BY_HAND`]), one of its payslips was corrected ([`HAS_CORRECTIONS`]), a
 //! later run of the legal entity was sent ([`LATER_RUN_SENT`]), or the lock settled a loan installment, a penalty or
 //! refund, a custody charge, or a court hold (SALARY_HELD, checked by the service only) ([`SETTLED_DEDUCTIONS`]): the
 //! lock marks those as deducted for good and keeps no record
@@ -49,6 +49,8 @@ pub const REASON: RangeInclusive<usize> = 10..=500;
 pub const NOT_LOCKED: &str = "RUN_NOT_LOCKED";
 /// 409 `run`: a payment of the run is recorded, or something was paid with it.
 pub const HAS_PAYMENTS: &str = "RUN_HAS_PAYMENTS";
+/// 409 `run`: an amount outside the run is recorded as paid by hand (T-0280). Once that record is taken back the run can be reopened.
+pub const PAID_BY_HAND: &str = "RUN_PAID_BY_HAND";
 /// 409 `run`: a payslip of the run was corrected.
 pub const HAS_CORRECTIONS: &str = "RUN_HAS_CORRECTIONS";
 /// 409 `run`: a later run of the same legal entity was sent for approval.
@@ -158,7 +160,7 @@ fn settled_line_codes() -> [&'static str; 6] {
 }
 
 /// Needs `payroll.run.reopen`. 400 `reason` LENGTH; 404 unknown run (also another company's); 409
-/// `expected_reopen_count` STALE_VERSION, `status` RUN_NOT_LOCKED, `run` RUN_HAS_PAYMENTS / RUN_HAS_CORRECTIONS /
+/// `expected_reopen_count` STALE_VERSION, `status` RUN_NOT_LOCKED, `run` RUN_HAS_PAYMENTS / RUN_PAID_BY_HAND / RUN_HAS_CORRECTIONS /
 /// LATER_RUN_SENT / RUN_SETTLED_DEDUCTIONS, `acknowledge_bank_file` BANK_FILE_EXPORTED. Under the row locks of the run and
 /// of every later run of its legal entity (s776-1: a later run sent meanwhile waits, or is seen as sent); the payslips
 /// are copied first ([`ReopenedPayslip`]); audited with before, after and the reason.
@@ -469,10 +471,16 @@ async fn in_the_way(tx: &mut db::TenantTx, run: &PayrollRun) -> Result<InTheWay,
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("check what keeps a run locked"))?;
+    let by_hand = crate::outside_payments::any_standing(tx, run.id).await?;
     let blocker = if paid {
         Some((
             "A payment of this payroll run is recorded: it stays locked. Correct a payslip instead.",
             HAS_PAYMENTS,
+        ))
+    } else if by_hand {
+        Some((
+            "An amount outside this payroll run is recorded as paid by hand: it stays locked until that record is taken back.",
+            PAID_BY_HAND,
         ))
     } else if corrected {
         Some((

@@ -47,6 +47,7 @@ use crate::item_rules::{self, StatedFormulas, in_force, uses};
 use crate::pay_items::{
     self, PayItem, PayItemCalculation, PayItemKind, PayItemPatch, PayItemSource,
 };
+use crate::runs::EntryKind;
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, field_error, invalid, query_failed};
 
 pub const ITEM_SETTING_UPDATED: Action = Action::new("payroll.pay_item_setting.update");
@@ -395,7 +396,11 @@ fn answer(
             None => (PayItemCalculation::FixedAmount, None),
         },
     };
-    let paid = own.ways.or(company.ways).unwrap_or(ItemWays::BUILT_IN);
+    let built_in = match item.kind {
+        PayItemKind::Addition => ItemWays::built_in(EntryKind::Addition, &item.code),
+        PayItemKind::Allowance | PayItemKind::Deduction => ItemWays::BUILT_IN,
+    };
+    let paid = own.ways.or(company.ways).unwrap_or(built_in);
     PayItemSetting {
         kind: item.kind,
         code: item.code.clone(),

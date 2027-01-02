@@ -43,6 +43,8 @@ pub(crate) struct ReadyAddition {
     pub code: &'static str,
     pub name_ar: &'static str,
     pub name_en: &'static str,
+    /// How it is paid until the company says otherwise (T-0280 S3m-3).
+    pub way: PaymentWay,
 }
 
 const fn ready(code: &'static str, name_ar: &'static str, name_en: &'static str) -> ReadyAddition {
@@ -50,11 +52,13 @@ const fn ready(code: &'static str, name_ar: &'static str, name_en: &'static str)
         code,
         name_ar,
         name_en,
+        way: PaymentWay::InRun,
     }
 }
 
-/// In the order of the list. Not here yet: the expense claim and the business trip itself, whose amounts come from other parts.
-const READY_ADDITIONS: [ReadyAddition; 8] = [
+/// In the order of the list. The trip and the expense claim have no amount of their own yet: it is entered by hand until the
+/// approved request brings it (T-0270, T-0177).
+const READY_ADDITIONS: [ReadyAddition; 10] = [
     ready(
         "ADD_READY_SPECIAL_ALLOWANCE",
         "بدل خاص",
@@ -79,6 +83,14 @@ const READY_ADDITIONS: [ReadyAddition; 8] = [
         "مصاريف رحلة عمل",
         "Business trip expenses",
     ),
+    ReadyAddition {
+        way: PaymentWay::OutsideRun,
+        ..ready("ADD_READY_BUSINESS_TRIP", "رحلة عمل", "Business trip")
+    },
+    ReadyAddition {
+        way: PaymentWay::OutsideRun,
+        ..ready("ADD_READY_EXPENSE_CLAIM", "مطالبة مالية", "Expense claim")
+    },
 ];
 
 pub(crate) fn ready_addition(code: &str) -> Option<&'static ReadyAddition> {
@@ -125,6 +137,14 @@ pub(crate) fn about_addition(code: &str) -> Option<(&'static str, &'static str)>
             "تعويض ما صرفه الموظف في رحلة عمل",
             "Money back for what the employee spent on a business trip",
         ),
+        "ADD_READY_BUSINESS_TRIP" => (
+            "ما يستحقه الموظف عن رحلة عمل كلفه بها صاحب العمل",
+            "What the employee is due for a business trip he was sent on",
+        ),
+        "ADD_READY_EXPENSE_CLAIM" => (
+            "مبلغ دفعه الموظف عن العمل ويُعاد إليه",
+            "Money the employee paid for work and gets back",
+        ),
         "ALLOWANCE_DIFFERENCE" => (
             "فرق في بدل لم يُصرف كاملًا",
             "The missing part of an allowance that was not paid in full",
@@ -142,7 +162,7 @@ pub(crate) fn about_addition(code: &str) -> Option<(&'static str, &'static str)>
 }
 
 /// The listed types of each kind, in the order the web offers them.
-const LISTED_ADDITIONS: [&str; 13] = [
+const LISTED_ADDITIONS: [&str; 15] = [
     "BONUS",
     "COMMISSION",
     "ADD_READY_SPECIAL_ALLOWANCE",
@@ -153,6 +173,8 @@ const LISTED_ADDITIONS: [&str; 13] = [
     "ADD_READY_RAMADAN",
     "ADD_READY_EID",
     "ADD_READY_TRIP_EXPENSES",
+    "ADD_READY_BUSINESS_TRIP",
+    "ADD_READY_EXPENSE_CLAIM",
     "ALLOWANCE_DIFFERENCE",
     "PRIOR_UNDERPAYMENT",
     OTHER_ADDITION,

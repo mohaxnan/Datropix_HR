@@ -142,6 +142,13 @@ pub const METADATA: &[PermissionMeta] = &[
     // T-0244 S2: reopening a locked run; no default role holds it.
     m("payroll.run.reopen", false, true, &["payroll.run.read"]),
     m("payroll.run.export", false, true, &["payroll.run.read"]),
+    // T-0280 S3m-3: what was paid by hand outside a run.
+    m(
+        "payroll.run.pay_outside",
+        false,
+        true,
+        &["payroll.run.read"],
+    ),
     m(
         "payroll.component.manage",
         false,
@@ -505,6 +512,7 @@ mod tests {
         assert!(!maker.contains(&"payroll.run.lock".to_owned()));
         assert!(!maker.contains(&"payroll.run.reopen".to_owned()));
         assert!(!maker.contains(&"payroll.run.export".to_owned()));
+        assert!(!maker.contains(&"payroll.run.pay_outside".to_owned()));
         let attendance = RoleTemplate::AttendanceOfficer.codes(all.iter().copied());
         assert!(attendance.contains(&"time.punch.manage".to_owned()));
         assert!(!attendance.contains(&"time.shift.manage".to_owned()));

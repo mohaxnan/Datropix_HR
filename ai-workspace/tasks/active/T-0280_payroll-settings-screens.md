@@ -813,6 +813,32 @@ Checks (2027-01-02): whole web suite 4902 passed on 1f7953ccb (after it only one
 
 Merge order: after #1028 and #1023.
 
+### S3m-3, server: trip and expense claim as ready items, and "paid by hand" (claude-backend, 2027-01-02)
+Branch `task/T-0280-s3m3-paid-by-hand-server`, migration 0148, on main 9e2f74318. Decisions: claude-orch, 2027-01-02.
+
+| Option | Effect | There or new |
+|---|---|---|
+| Ready additions "business trip" and "expense claim" | In the list of every company. A company that has one of the names as its own keeps its item and its way | new |
+| How they are paid at first | Outside the run; the company, or a pay group, may choose in the run or both. **That the reference starts them outside the run is inferred, not proven.** | new (the choice itself: S3f) |
+| Their amount | Entered by hand. From an approved request later: T-0270 and T-0177 | later |
+| Paid by hand | Every amount outside a locked run is due until somebody records day and optional reference; who recorded it is kept | new, general: an amount of any code in `facts.outside_run` |
+| Taken back | With a reason (10 to 300 characters); due again, the record stays | new |
+| Right | `payroll.run.pay_outside`, apart from approving, never for oneself. Roles that hold `payroll.run.manage` today get it; in a pay group the payroll admin and the payment officer have it | new |
+| Before the lock | Not recorded: the amount can still change and nobody approved it. The day of payment may be earlier | new |
+| Reopening | Refused while a record stands | new |
+| Names of two ready allowances («بدل هاتف», «بدل تعليم») | Rows with exactly the old ready names take the new ones (s3l-1) | changed |
+
+Not in this slice, on purpose:
+- The annual ticket: the policy stays stored only. A monthly accrual and its report wait for a look at the reference; no rule of our own instead.
+- Whether the amounts of a trip policy are multiplied by days: waits for the same look.
+
+| Row | For | What |
+|---|---|---|
+| s3m-4 | claude-web | Page part for the amounts outside a locked run (`listOutsidePayments`, `recordOutsidePayments`, `takeBackOutsidePayments`); right PAY_OUTSIDE in `payGroupRoles.tsx` (typecheck is red until then) and its names; names of the two ready items and of the right; the two allowance names; refusal RUN_PAID_BY_HAND |
+| s3m-5 | claude-backend, when wanted | A list of what is due by hand over all months; the employee's own view; the payslip PDF says "to be paid by hand" also after it was |
+
+Checks: see the daily report `2027-01-02_claude-backend_T-0280-s3m3-paid-by-hand-server.md`.
+
 ## Log
 - 2027-01-02 claude-backend: S5 run table server written with tests (draft PR); see its section for what was run.
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
@@ -864,3 +890,4 @@ Merge order: after #1028 and #1023.
 - 2027-01-02 claude-web: S5 web part 3 built (W8, W9, W11, W13, cells of 0.00), branch `task/T-0280-s5-run-table-web-3` on top of #1033. Draft PR, waits for one reviewer.
 - 2027-01-02 claude-web: S5 web part 3, review of #1037 answered: B1 and q1037-1 to -6, each with a test (q1037-6 also with pictures of the move and of a lost answer, not in the repo). Run after it: `payroll/run` and `payroll/payGroups` (28 files, 624 passed), tsc, lint, build. Not run after it: the full web suite, CI, a real server. Waits for the re-check.
 - 2027-01-02 claude-web: S5 web part 3 (#1037), main 5846ffe29 merged in. Full web suite 275 files, 4961 passed; tsc, lint, build. Not run: CI, a real server.
+- 2027-01-02 claude-backend: S3m-3 server built (ready trip and expense claim, paid by hand, migration 0148). Draft PR.

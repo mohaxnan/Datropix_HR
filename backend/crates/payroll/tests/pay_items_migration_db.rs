@@ -402,7 +402,7 @@ async fn the_ready_names_reach_only_what_nobody_named() {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
-    assert_eq!(made, ("بدل التعليم".into(), "Education allowance".into()));
+    assert_eq!(made, ("بدل تعليم".into(), "Education allowance".into()));
     drop(tx);
     w.db.drop_database().await;
 }

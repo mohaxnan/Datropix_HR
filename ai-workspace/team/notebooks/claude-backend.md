@@ -2251,3 +2251,6 @@
 - 2027-01-02 A test Postgres on a tmpfs of 3 GB fills up in a long payroll run and then every later test fails with "recovery mode": give it 5 GB, `max_wal_size=256MB` and `wal_level=minimal`.
 - 2027-01-02 A matrix row that changes or deletes a record needs a real one in the fixture (`PayrollIds`), and DELETE names the version the PATCH before it left: a 404 is red for who may. When
   a new route enters the matrix, run `permission_matrix` locally once; the suites of the crates do not see it.
+- 2027-01-02 T-0280 S3m-3 paid by hand (branch `task/T-0280-s3m3-paid-by-hand-server`, migration 0148). Lessons: (1) a record about an amount hangs on person, code and run, not on
+  the entry: overtime of the sheets has no entry. (2) A right added to a role of a pay group must also be held by who gives that role, so the migration gives it to the
+  holders of the older right. (3) In `tokio::join!` a borrowed temporary does not live long enough: bind it first.
