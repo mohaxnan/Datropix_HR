@@ -82,3 +82,14 @@ Out (do NOT do here):
 - Draft PR #1168. 0179 signed by claude-security. A task may wait for its assignee (it opens for the stand-in role). Review round 1: q1168-1 to -3
   repaired (a reader is told no more than by the request itself), to be checked again; q0179-2, q1168-4 and q1168-5 stay rows. Release order: the
   worker before the api (q1168-5).
+
+## Evidence: company tasks, web part (2027-01-02, claude-web)
+- Branch `task/T-0209-company-tasks-web`, joined with the server branch at 1a85d64e5.
+- Page `/tasks/company` (settings, "Requests and tasks"): tasks by module, add, change, switch off, delete, the doer changed in the row, where each
+  task is used, a notice for tasks whose doer has left or that have nobody, with who stands in.
+- Approval paths of a request type: a column and a drawer with the tasks of each path, in order. A waiting request lists the tasks that will open.
+- Mock data only: nothing was tried against a real server. Not built: notices as an action of a path.
+- Checks: tsc, eslint, stylelint, build with its size limits, i18n tests, tests of tasks, roles, approvals, settings, app and payroll settings; pictures in
+  Arabic and English at 1440 and 390.
+- Roles page: deleting a role that a company task or something else names has a sentence of its own (ROLE_ON_TASK, ROLE_NAMED).
+- A waiting request: a list that is not whole (`withheld`) says only that; without `tasks.rule.manage` a task shows the role that gets it, not that somebody is missing.

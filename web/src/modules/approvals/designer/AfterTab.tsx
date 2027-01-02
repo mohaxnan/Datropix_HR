@@ -4,6 +4,7 @@ import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { PathTasksNote } from '@/modules/tasks/company/PathTasksNote';
 import { TypeRules } from '@/modules/tasks/admin/TypeRules';
 import { approvalsApi } from '../approvalsApi';
 import type { AfterApproval } from '../approvalsTypes';
@@ -81,6 +82,7 @@ export function AfterTab({ context }: { context: DesignerContext }) {
   return (
     <div className="flex max-w-3xl flex-col gap-5">
       <TypeRules type={type} />
+      <PathTasksNote typeId={type.id} />
       <fieldset className="flex flex-col gap-1 rounded-card border border-border p-4">
         <legend className="px-1 text-sm font-semibold">{t('rd.after.notify_approved')}</legend>
         {box(t('rd.after.requester_always'), true)}

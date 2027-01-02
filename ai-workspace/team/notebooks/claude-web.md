@@ -2489,3 +2489,9 @@
 - 2027-01-02: stage options (`task/T-0236-stage-options-web`). What a step may say comes from `stepRules(type, fields)` and `silenceRefused(choice, noPersonAfter(steps, i), rules)` in `approvalsTypes.ts`; screen and mock both use them. The mock stores paths without `people` (`StoredChain`) and adds them in `chainView`.
 - Heavy checks go through `~/dev/web-check.sh <command>`; vitest with `--maxWorkers=2`.
 - 2027-01-02: actions after the approval (`task/T-0236-chain-actions-web`). Model in `approvals/afterActions.ts`. A save leaves `after_actions` out when they did not change: the server then keeps them without judging a person who has left. The request takes the actions of its path when it is APPROVED, not when it is sent. A removed path: a waiting request keeps the tasks and actions the path had (server on `task/T-0236-type-switches`).
+
+## 2027-01-02 — T-0209: company tasks (branch `task/T-0209-company-tasks-web`)
+- `modules/tasks/company/`. The `assignee` of an answer is never null: nobody yet = kind PERSON without a person, `missing` true (`isUnassigned`). What is sent may be null.
+- A 204 of the client has no data and `callApi` takes that for a failure: return `{ data: true, response }` (see `remove` in `companyTasks.ts`).
+- A new settings page needs its link in `settingsSections.ts`, its place in `paySettings/menuModel.ts`, and its path in `lib/themeScope.tsx`; without the second the menu marks another page.
+- `role="alert"` on a notice of one's own breaks tests of the page around it that look for the only alert.

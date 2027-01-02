@@ -61,6 +61,7 @@ import { createLateLeaveHandlers } from './lateLeaveMock';
 import { createSickReviewHandlers } from './sickReviewMock';
 import { createSheetBoardHandlers } from './sheetBoardHandlers';
 import { createSheetDb, createSheetHandlers } from './sheetHandlers';
+import { createCompanyTasksDb, createCompanyTasksHandlers, linkCompanyTasks } from './companyTasksMock';
 import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
 import { linkTaskRules } from './taskRunsMock';
 import { createTasksDb, createTasksHandlers, seedAnswerTasks } from './tasksHandlers';
@@ -218,6 +219,9 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   seedAnswerTasks(tasks);
   const taskRules = createTaskRulesDb();
   linkTaskRules(taskRules, tasks, approvals);
+  const companyTasks = createCompanyTasksDb(approvals);
+  companyTasks.rules = taskRules;
+  linkCompanyTasks(companyTasks, tasks);
   // Exit plans (T-0258 S1): a published default plan and a draft; one confirmed exit case whose settlement shows
   // the plan that ran and its tasks.
   const eos = createEosDb({ loans, custody });
@@ -413,6 +417,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     // Notices by e-mail (T-0173 S4/S5): a saved, tested company server; the test mail is answered at once;
     // a mail log with one mail of each outcome.
     ...createEmailHandlers(configuredEmailDb(demoEmailLog())),
+    ...createCompanyTasksHandlers(companyTasks),
     ...createTaskRulesHandlers(taskRules),
     ...createTasksHandlers(tasks),
     ...createReportsHandlers(createReportsDb({ people, payroll })),

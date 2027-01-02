@@ -268,6 +268,8 @@
     "SYSTEM_ROLE_DELETE": "Built-in roles can't be deleted. You can edit their permissions or restore the defaults.",
     "SYSTEM_ROLE_RENAME": "Built-in role names are fixed; you can only edit the description.",
     "ROLE_IN_USE": "This role can't be deleted while users have it. Remove it from them first in the Users tab.",
+    "ROLE_ON_TASK": "This role can't be deleted while a company task is assigned to it. Assign the task to someone else in Task management in the settings, then delete the role.",
+    "ROLE_NAMED": "This role can't be deleted because it is named somewhere else, such as in an open task or a template.",
     "TAKEN": "A role with this name exists. Choose another name.",
     "NOT_SCOPED": "This permission doesn't take \"Self only\" or \"Own team\"; its reach is as assigned only: {{list}}",
     "UNKNOWN_PERMISSION": "The system doesn't know this permission; it may have been removed. Refresh the page: {{list}}",

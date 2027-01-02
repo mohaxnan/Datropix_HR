@@ -41,5 +41,6 @@ export const settingsPages = {
   UserAccessRoutePage: () => import('@/modules/roles/RolesRoutePage').then((module) => ({ default: module.UserAccessRoutePage })),
   UsersPage: () => import('@/modules/roles/users/UsersPage').then((module) => ({ default: module.UsersPage })),
   RulesPage: () => import('@/modules/tasks/admin/RulesPage').then((module) => ({ default: module.RulesPage })),
+  CompanyTasksPage: () => import('@/modules/tasks/company/CompanyTasksPage').then((module) => ({ default: module.CompanyTasksPage })),
   ExitPlansPage: () => import('@/modules/tasks/exitPlans/ExitPlansPage').then((module) => ({ default: module.ExitPlansPage })),
 };

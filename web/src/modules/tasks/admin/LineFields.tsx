@@ -31,7 +31,7 @@ import { type RuleLookups, useRuleText } from './useRuleLookups';
 /** The server lists at most this many people at once; beyond it they are found by name. */
 const PEOPLE_PAGE = 50;
 
-const asMember = (person: TaskMember): Member => ({
+export const asMember = (person: TaskMember): Member => ({
   membership_id: person.membership_id,
   user_id: person.membership_id,
   employee: person.employee,
@@ -41,7 +41,7 @@ const asMember = (person: TaskMember): Member => ({
 });
 
 /** The person of a step: whom the caller may give a task to, found by name when the list is long. */
-function PersonField({
+export function PersonField({
   value,
   onChange,
   members,

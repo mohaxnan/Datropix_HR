@@ -17,6 +17,7 @@ import { TICKET_TYPE_CODE } from '@/modules/tickets/ticketTypes';
 import { TripApprovalDetails } from '@/modules/trips/TripApprovalDetails';
 import { TRIP_TYPE_CODE } from '@/modules/trips/tripTypes';
 import { RequestTasks } from '@/modules/tasks/RequestTasks';
+import { UpcomingTasks } from '@/modules/tasks/company/UpcomingTasks';
 import { PayrollApprovalDetails, isPayrollApproval } from '@/modules/payroll/PayrollApprovalDetails';
 import { listOfOpened } from './allRequests';
 import { AwayApprover } from './AwayApprover';
@@ -179,6 +180,7 @@ export function RequestDetailPage({ id }: { id: string }) {
         />
         <PathSection detail={state.data} onReminder={(next) => reminded(state.data, next)} onStale={stale} />
       </div>
+      {request.status === 'IN_APPROVAL' ? <UpcomingTasks request={request} /> : null}
       {(request.status === 'APPROVED' || request.status === 'CANCELLED') && types.state.status !== 'loading' ? (
         <RequestTasks request={request} module={type?.module ?? null} />
       ) : null}

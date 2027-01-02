@@ -218,6 +218,7 @@ const RolesRoutePage = settingsPage('RolesRoutePage');
 const UserAccessRoutePage = settingsPage('UserAccessRoutePage');
 const UsersPage = settingsPage('UsersPage');
 const RulesPage = settingsPage('RulesPage');
+const CompanyTasksPage = settingsPage('CompanyTasksPage');
 const ExitPlansPage = settingsPage('ExitPlansPage');
 
 /** Path → page. Admin pages: ux/02-company-admin.md (users + roles come with T-0096 part B). */
@@ -337,6 +338,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/me/access': MyAccessPage,
   '/tasks': TasksPage,
   '/tasks/rules': RulesPage,
+  '/tasks/company': CompanyTasksPage,
   '/tasks/exit-plans': ExitPlansPage,
 };
 

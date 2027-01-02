@@ -30,7 +30,7 @@ export const isPaySettingsPath = (path: string): boolean =>
  */
 export const isSettingsPath = (path: string): boolean =>
   isPaySettingsPath(path) ||
-  /^\/(admin|people\/(work-locations|business-units|grades|areas|fields|prehire-form|groups)|discipline\/table|tasks\/(rules|exit-plans)|custody\/types)(\/|$)/.test(path);
+  /^\/(admin|people\/(work-locations|business-units|grades|areas|fields|prehire-form|groups)|discipline\/table|tasks\/(company|rules|exit-plans)|custody\/types)(\/|$)/.test(path);
 
 /** The new look was agreed for payroll only (Owner, 2026-12-29): every page under `/payroll`, the settings home and the payroll settings, nothing else. */
 export const themeScopeOf = (path: string): ThemeScope | undefined => (/^\/payroll(\/|$)/.test(path) || isPaySettingsPath(path) ? 'payroll' : undefined);

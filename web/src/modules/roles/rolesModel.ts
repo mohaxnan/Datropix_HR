@@ -311,6 +311,8 @@ export function refusalOf(failure: ApiFailure): { key: string; codes: string[] }
     ['SYSTEM_ROLE', 'role_code', 'SYSTEM_ROLE_DELETE'],
     ['SYSTEM_ROLE', undefined, 'SYSTEM_ROLE_RENAME'],
     ['ROLE_IN_USE', undefined, 'ROLE_IN_USE'],
+    ['ROLE_ON_TASK', undefined, 'ROLE_ON_TASK'],
+    ['ROLE_NAMED', undefined, 'ROLE_NAMED'],
     ['TAKEN', undefined, 'TAKEN'],
     ['NOT_SCOPED', undefined, 'NOT_SCOPED'],
     ['UNKNOWN_PERMISSION', undefined, 'UNKNOWN_PERMISSION'],

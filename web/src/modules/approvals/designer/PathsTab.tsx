@@ -5,6 +5,8 @@ import { SaveFailureMessage } from '@/components/states';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { useChainTasks } from '@/modules/tasks/company/ChainTasks';
+import { useCompanyTasksTranslation } from '@/modules/tasks/company/useCompanyTasksWords';
 import { approvalsApi } from '../approvalsApi';
 import { chainInputOf, chainOrder, conditionModel, reorderPlan, shadowedChains } from '../approvalsForms';
 import {
@@ -66,6 +68,8 @@ export function PathsTab({ context }: { context: DesignerContext }) {
   const [moveFailure, setMoveFailure] = useState<ApiFailure | 'blocked' | 'stale' | null>(null);
   const [moved, setMoved] = useState<string | null>(null);
   const list = chainOrder(chains);
+  const { t: taskWords } = useCompanyTasksTranslation();
+  const afterTasks = useChainTasks(type.id, chains, notify);
   // An active path without a condition catches every request; without one the engine's own fallback applies.
   const headPaths = list.filter((chain) => chain.active && chain.steps.some((step) => step.actor === 'DEPARTMENT_HEAD')).map((chain) => chainName(chain.name));
   const hasCatchAll = chains.some((chain) => chain.active && !chain.condition);
@@ -174,6 +178,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
       ) : moveFailure ? (
         <SaveFailureMessage failure={moveFailure} />
       ) : null}
+      {afterTasks?.failed}
       <div role="status" aria-live="polite" className="sr-only">
         {moved}
       </div>
@@ -186,6 +191,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
               <th scope="col" className={thClasses}>{t('chains.col.name')}</th>
               <th scope="col" className={thClasses}>{t('chains.col.condition')}</th>
               <th scope="col" className={thClasses}>{t('chains.col.steps')}</th>
+              {afterTasks ? <th scope="col" className={thClasses}>{taskWords('path.column')}</th> : null}
               <th scope="col" className={thClasses}>{t('chains.col.state')}</th>
               <th scope="col" className={thClasses}>{t('chains.col.actions')}</th>
             </tr>
@@ -258,6 +264,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
                     </div>
                   ) : null}
                 </td>
+                {afterTasks ? <td className={tdClasses}>{afterTasks.cell(chain)}</td> : null}
                 <td className={tdClasses}>
                   {chain.active ? (
                     <Badge tone="success" icon={CircleCheckIcon}>
@@ -297,7 +304,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
                 <LockIcon className="size-4 text-muted-foreground" aria-hidden="true" />
                 <span className="sr-only">{t('rd.paths.fixed')}</span>
               </td>
-              <th scope="row" className={thClasses} colSpan={5}>
+              <th scope="row" className={thClasses} colSpan={afterTasks ? 6 : 5}>
                 {t('rd.paths.fallback')}
               </th>
             </tr>
@@ -306,6 +313,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
         </table>
       </TableRegion>
       <p className="text-xs text-muted-foreground">{t('rd.step.self_skip')}</p>
+      {afterTasks?.drawer}
       {editing ? (
         <ChainDialog
           typeId={type.id}
