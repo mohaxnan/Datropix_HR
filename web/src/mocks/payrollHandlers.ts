@@ -97,6 +97,8 @@ export interface PayrollDb {
   movedFrom?: Map<string, NonNullable<PayslipEmployee['moved_from_group']>>;
   /** Who is on annual leave in the month, in hundredths of a day (T-0280 S7). Shown apart only when the run's rules say so. */
   annualLeave?: Map<string, number>;
+  /** Who started inside the month, and how many days of it he was not here yet (T-0278). Shown apart only when the run's rules say so. */
+  daysBeforeJoining?: Map<string, number>;
   /** The uploaded files (`filesHandlers`), when the screen shows the files of the entries. */
   files: FilesDb | null;
   people: PeopleDb;
@@ -363,6 +365,15 @@ function payHistory(db: PayrollDb, employeeId: string, wanted: number | null): P
   };
 }
 
+/** The days before joining of each fixed item, below zero (`fixed_lines` in calc.rs), by the days of the month or by 30. What a formula gives has none. */
+function beforeJoining(lines: readonly PayLine[], run: PayrollRun, days: number): PayLine[] {
+  if (run.day_rules?.joiner_difference !== 'OWN_LINES' || days === 0) return [];
+  const of = run.day_rules.proration === 'DAYS_BEFORE_JOINING' ? 30 : Number(run.period_end.slice(8));
+  return lines.flatMap(({ code, amount, formula }): PayLine[] =>
+    formula ? [] : [{ code: code === 'BASIC' ? 'JOINER_DIFFERENCE_BASIC' : 'JOINER_DIFFERENCE_ALLOWANCE', kind: 'EARNING', of_code: code, amount: -Math.round((amount * days) / of), quantity: days, unit: 'DAYS', rate_bp: null }],
+  );
+}
+
 /** The days of annual leave out of each fixed item, on lines of their own after them (`leave_lines` in calc.rs). What a formula gives stays one line. */
 function showLeave(lines: PayLine[], run: PayrollRun, x100: number) {
   if (run.day_rules?.paid_leave_difference !== 'OWN_LINES' || x100 === 0) return;
@@ -470,7 +481,10 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     for (const one of paid) if (one.code === 'HOUSING') pay(one);
     earn('OTHER', contract.other_allowances);
     for (const one of paid) if (one.code !== 'HOUSING') pay(one);
+    const late = db.daysBeforeJoining?.get(employee.id) ?? 0;
+    const beforeStart = beforeJoining(lines, run, late);
     showLeave(lines, run, db.annualLeave?.get(employee.id) ?? 0);
+    lines.push(...beforeStart);
     const stretches = showChange(db, lines, run, stored, contract);
     const salaryChanges = changesInMonth(db, run, stored);
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
@@ -618,7 +632,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       ...(insured ? { social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer, ...(pays ? { branches: branchesOf(gosiWage, ownShare, employer) } : {}) } } : {}),
       ...heldAmountField(lines),
       lines,
-      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 3, carried_forward: carried, attendance: attended.facts, ...insurance, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}), ...(salaryChanges.length > 0 ? { salary_changes: salaryChanges } : {}) },
+      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 3, carried_forward: carried, attendance: attended.facts, ...insurance, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}), ...(salaryChanges.length > 0 ? { salary_changes: salaryChanges } : {}), ...(beforeStart.length > 0 ? { employment: { first_day: `${run.month}-${String(late + 1).padStart(2, '0')}`, last_day: run.period_end, monthly_wage: monthly } } : {}) },
       work_days: {
         days_in_month: days,
         days_not_paid: notPaid,
@@ -785,7 +799,7 @@ function runColumns(db: PayrollDb, slips: readonly Payslip[]): RunColumn[] {
 function groupOf(db: PayrollDb, { code, kind }: Pick<RunColumn, 'code' | 'kind'>): RunColumnGroup {
   if (kind === 'DEDUCTION') return 'DEDUCTION';
   if (kind === 'EMPLOYER') return 'EMPLOYER';
-  return ['BASIC', 'HOUSING', 'OTHER', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE', 'SALARY_CHANGE_BASIC', 'SALARY_CHANGE_ALLOWANCE'].includes(code) || db.components.some((component) => component.code === code) ? 'FIXED_PAY' : 'ADDITION';
+  return ['BASIC', 'HOUSING', 'OTHER', 'JOINER_DIFFERENCE_BASIC', 'JOINER_DIFFERENCE_ALLOWANCE', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE', 'SALARY_CHANGE_BASIC', 'SALARY_CHANGE_ALLOWANCE'].includes(code) || db.components.some((component) => component.code === code) ? 'FIXED_PAY' : 'ADDITION';
 }
 
 /** The sums of the groups of one payslip, from its stored totals and its lines, as the server adds them. */

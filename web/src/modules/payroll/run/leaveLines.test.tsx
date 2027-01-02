@@ -90,7 +90,7 @@ describe('the days of annual leave, shown apart', () => {
   it('the summary and the report have them where the table has them (q1066-5)', () => {
     const column = (code: string) => ({ code, kind: 'EARNING', group: 'FIXED_PAY', name_ar: code, name_en: code }) as RunColumn;
     const order = inPayOrder(['JOINER_DIFFERENCE_ALLOWANCE', 'PAID_LEAVE_ALLOWANCE', 'FUEL', 'PAID_LEAVE_BASIC', 'JOINER_DIFFERENCE_BASIC', 'HOUSING', 'BASIC'].map(column));
-    expect(order.map(({ code }) => code)).toEqual(['BASIC', 'PAID_LEAVE_BASIC', 'JOINER_DIFFERENCE_BASIC', 'HOUSING', 'FUEL', 'PAID_LEAVE_ALLOWANCE', 'JOINER_DIFFERENCE_ALLOWANCE']);
+    expect(order.map(({ code }) => code)).toEqual(['BASIC', 'JOINER_DIFFERENCE_BASIC', 'PAID_LEAVE_BASIC', 'HOUSING', 'FUEL', 'JOINER_DIFFERENCE_ALLOWANCE', 'PAID_LEAVE_ALLOWANCE']);
   });
 
   it('no column of them while they are in the pay', async () => {

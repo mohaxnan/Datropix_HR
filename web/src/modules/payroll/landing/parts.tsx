@@ -489,6 +489,8 @@ export function usePeriod() {
       `${say(from, from.slice(0, 7) === to.slice(0, 7) ? { day: '2-digit' } : { day: '2-digit', month: 'long' })} - ${say(to, { day: '2-digit', month: 'long' })}`,
     /** Without the article, for the narrow head of a day. */
     weekday: (date: string) => say(date, { weekday: 'short' }).replace(/^ال/, ''),
+    /** One letter, where a day has no room for the word. */
+    weekdayLetter: (date: string) => say(date, { weekday: 'narrow' }),
     day: (date: string) => String(Number(date.slice(8))),
   };
 }
