@@ -2299,3 +2299,5 @@
 - 2027-01-02 T-0288 S1 cut-off day of a pay group (branch `task/T-0288-s1-cutoff-server`, migration 0154). Lessons: (1) "every day counted once" comes from how the days are worked out (the day after the last covered one),
   not from a check. (2) A ceiling on what attendance takes is set in every place that builds a month of calculation (`within_the_salary`: run, preview, leave lines). (3) "Nothing changes without it" = one stored payslip of everything
   (`whole_payslip_db.rs`), written by the code before. NEXT: S2 (own sheet of the group, 0163), S2b, S2c, S3.
+- 2027-01-02 T-0291 S-B and S-E insurance list and commission in the contribution wage (#1091, #1116, migration 0173). Lessons: (1) `created_at > calculated_at` proves nothing: both are the start of their transaction. Mark the runs when
+  the version is stored, under a lock that the reader holds until its commit (`gosi::hold_rates`). (2) The side that stores never waits for that lock (409 PAYROLL_BUSY), so there is no deadlock with a run that is held. NEXT: CI, then both reviews.
