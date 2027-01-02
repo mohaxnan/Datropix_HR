@@ -12,6 +12,7 @@ import { useMonthLabel } from '../timeUi';
 import { type Blocker, type SheetSummary, confirmBlockers, isWithoutPunches, refusedBlockers, summaryOf } from './confirmModel';
 import { SHEET_MAX, sheetApi } from './sheetApi';
 import { REASON_MAX, reasonProblem } from './sheetModel';
+import { ownDays } from './sheetEntities';
 import type { SheetEmployee, SheetKey, TimeSheet } from './sheetTypes';
 import { SECTION, type SectionId, useSheet, useSheetText } from './sheetUi';
 import { useSheetTranslation } from './useSheetTranslation';
@@ -63,7 +64,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
   const monthLabel = useMonthLabel();
   const text = useSheetText();
   const { sheetKey, goTo, changed } = useSheet();
-  const { entity, month } = sheetKey;
+  const { entity, group, month } = sheetKey;
   const [step, setStep] = useState<Step>({ kind: 'loading' });
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
@@ -81,7 +82,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
   const read = useCallback(
     async ({ refusal, before = null, changed: wasChanged = false, note = undefined }: ReadOptions = {}): Promise<void> => {
       setStep({ kind: 'loading' });
-      const outcome = await callApi(() => sheetApi.get(client, { entity, month }));
+      const outcome = await callApi(() => sheetApi.get(client, { entity, group, month }));
       if (!live.current) return;
       if (!outcome.ok) {
         setStep({ kind: 'failed', failure: outcome.failure });
@@ -97,7 +98,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
         setStep({ kind: 'blocked', sheet, blockers, note: note ?? null });
         return;
       }
-      const people = await readSummary(client, { entity, month });
+      const people = await readSummary(client, { entity, group, month });
       if (!live.current) return;
       if (!people.ok) {
         setStep({ kind: 'failed', failure: people.failure });
@@ -112,7 +113,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
         note: note ?? (wasChanged ? t(moved || people.data === null ? 'confirm.changed' : 'confirm.changedSame') : null),
       });
     },
-    [client, entity, month, today, t],
+    [client, entity, group, month, today, t],
   );
 
   useEffect(() => {
@@ -374,6 +375,8 @@ function Summary({
   const rows: Array<{ key: string; label: string; value: string; was: string | null }> = [];
   if (entityName) rows.push({ key: 'entity', label: t('confirm.row.entity'), value: entityName, was: null });
   rows.push({ key: 'month', label: t('confirm.row.month'), value: monthLabel(sheetKey.month), was: null });
+  const own = ownDays(sheet.month, sheet);
+  if (own) rows.push({ key: 'days', label: t('confirm.row.days'), value: t('head.days', { from: dates.civil(own.from), to: dates.civil(own.to) }), was: null });
   if (!summary) rows.push({ key: 'people', label: t('confirm.row.people'), value: people(sheet.counts.employees), was: null });
   for (const line of summary ? lines : []) {
     const value = line.show(summary!);

@@ -13,7 +13,6 @@ import { useIsWide } from '@/lib/useIsWide';
 import { cn } from '@/lib/utils';
 import { FormDialog, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
-import { TIME_PATHS } from '@/modules/time/paths';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import {
   type Draft,
@@ -46,6 +45,7 @@ import { formatHours, formatSar } from './payrollModel';
 import type { PayrollRun, PayslipCorrection, PayslipCorrectionLine, PayslipCorrectionPreview } from './payrollTypes';
 import { Sar, moneyClasses, tdClasses, thClasses, useLineLabel } from './payrollUi';
 import { RiyalText } from './RiyalText';
+import { runSheetPath } from './sheetLinks';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 const REASON = { min: 10, max: 500 };
@@ -355,7 +355,7 @@ function SheetNote({ preview: { attendance }, run }: { preview: PayslipCorrectio
       {waiting > 0 ? <p className="mt-1">{t('fix.sheet.waiting', { count: waiting })}</p> : null}
       {attendance.differences_added > 0 ? <p className="mt-1">{t('fix.sheet.added', { count: attendance.differences_added })}</p> : null}
       <p className="mt-2">
-        <Link href={TIME_PATHS.sheet(run.legal_entity_id, run.month)} className="font-medium underline underline-offset-4">
+        <Link href={runSheetPath(run)} className="font-medium underline underline-offset-4">
           {t('fix.sheet.open')}
         </Link>
       </p>

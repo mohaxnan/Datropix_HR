@@ -25,7 +25,8 @@
     "notComputed": "No day of this month is over yet.",
     "closesOn": "The sheet closes on {{date}}",
     "excluded_one": "{{count}} employee left out",
-    "excluded_other": "{{count}} employees left out"
+    "excluded_other": "{{count}} employees left out",
+    "days": "From {{from}} to {{to}}"
   },
   "steps": {
     "label": "Steps of the month",
@@ -388,7 +389,8 @@
       "accepted": "Accepted overtime",
       "refused": "Refused overtime",
       "added": "Differences recorded for this month",
-      "exempt": "Days exempt from deductions"
+      "exempt": "Days exempt from deductions",
+      "days": "Days of the sheet"
     },
     "ofPeople": "{{value}} ({{people}})",
     "was": "Was: {{value}}",
@@ -570,7 +572,8 @@
     "salaryMonth": "Salary that takes it",
     "salaryMonthHint": "The earliest is chosen. Choose another month if the earliest will never have a run.",
     "monthGone": "That salary no longer takes the difference, so the months were read again. Choose the salary once more.",
-    "exempt": "exempt from attendance deductions"
+    "exempt": "exempt from attendance deductions",
+    "mixed": "The list has the differences of every sheet of the legal entity, some of which wait on another sheet."
   },
   "me": {
     "title": "My monthly sheet",
@@ -591,7 +594,8 @@
     "failed": "The state of your sheet could not be shown. The rest of the page works.",
     "retry": "Try again",
     "exempt": "Days with nothing deducted for attendance",
-    "exemptNote": "You are exempt from attendance deductions on these days. What was found is recorded, and nothing is deducted from your salary for it."
+    "exemptNote": "You are exempt from attendance deductions on these days. What was found is recorded, and nothing is deducted from your salary for it.",
+    "days": "The days of this sheet are from {{from}} to {{to}}."
   },
   "pay": {
     "truth": {

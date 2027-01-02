@@ -14,7 +14,7 @@ import type { SheetDifference } from './sheetTypes';
 
 vi.mock('@/modules/letters/lettersModel', async (original) => ({ ...(await original<object>()), saveBlob: vi.fn() }));
 
-const KEY = { entity: ENTITY, month: MONTH };
+const KEY = { entity: ENTITY, month: MONTH, group: null };
 const THIS_MONTH = monthOf(todayCivilDate());
 const inWords = (month: string) =>
   new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
@@ -503,7 +503,7 @@ describe('differences after the confirmation', () => {
     await user.type(within(dialog).getByLabelText(/Reason/), 'He was at a client');
     await user.click(within(dialog).getByRole('button', { name: 'Do not count' }));
     await screen.findByText(/^The difference is not counted: /);
-    expect((await sheetApi.get(setup.client, { entity: ENTITY, month: THIS_MONTH })).data!.differences.earlier).toBe(0);
+    expect((await sheetApi.get(setup.client, { entity: ENTITY, month: THIS_MONTH, group: null })).data!.differences.earlier).toBe(0);
   });
 
   it('someone who does not manage sheets sees them and decides nothing', async () => {

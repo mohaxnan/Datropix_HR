@@ -5,6 +5,7 @@ import { LOANS_PATHS } from '@/modules/loans/paths';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { TIME_PATHS } from '@/modules/time/paths';
 import { PAYROLL_PATHS } from './paths';
+import { runSheetPath } from './sheetLinks';
 
 // The payroll month before and around its run (T-0202): where each reason is repaired, what comes next.
 
@@ -149,7 +150,7 @@ export function nextAction(state: ShownMonth, { can }: Permissions): NextAction 
   const step = state.steps.find(({ step: code }) => code === state.next_step);
   switch (step?.step) {
     case 'ATTENDANCE':
-      return can(PERMISSION.timeAttendanceRead) ? { href: TIME_PATHS.sheet(entity, month), label: 'sheet' } : null;
+      return can(PERMISSION.timeAttendanceRead) ? { href: run ? runSheetPath(run) : TIME_PATHS.sheet(entity, month), label: 'sheet' } : null;
     case 'REQUESTS':
       return step.waits_for_you ? { href: APPROVALS_PATHS.inbox, label: 'inbox' } : { label: 'list' };
     case 'CALCULATE':

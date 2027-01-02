@@ -12,7 +12,6 @@ import { useDateFormatters } from '@/lib/date';
 import { PERMISSION } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
-import { TIME_PATHS } from '@/modules/time/paths';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { isOpenRun } from '../entryMonth';
 import type { PayGroup } from '../payGroups/payGroupsModel';
@@ -23,6 +22,7 @@ import { RunStatusBadge, useLegalEntities } from '../payrollUi';
 import { reopenedSinceSent } from '../reopen/reopenModel';
 import type { RunRequest, RunReturn } from '../ReturnedRun';
 import { Unread } from '../RunAttendanceBlock';
+import { sheetLinks } from '../sheetLinks';
 import { type LoadedRunAttendance, reminderRefusalOf } from '../runAttendance';
 import { TrialBadge } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -302,6 +302,7 @@ function SheetWaits({ run, data, onAgain, onLost }: { run: PayrollRun; data: Run
 function SheetWay({ run, data, onDetails }: { run: PayrollRun; data: RunAttendance; onDetails: () => void }) {
   const { t } = usePayrollTranslation();
   const entities = useLegalEntities();
+  const pick = usePick();
   const mayOpen = useRecordRights().can(PERMISSION.timeAttendanceRead);
   const { state, sheets } = data;
   if (sheets.length === 0 && state !== 'OPEN') {
@@ -314,13 +315,12 @@ function SheetWay({ run, data, onDetails }: { run: PayrollRun; data: RunAttendan
   }
   if (!mayOpen) return state === 'OPEN' && !waitsForSomebody(run, data) ? <p className="text-muted-foreground">{t('runAttendance.who')}</p> : null;
   const open = sheets.filter(({ status }) => status === 'OPEN');
-  const known = (open.length > 0 ? open : sheets).map(({ legal_entity_id: entity }) => entity);
-  const wanted = known.length > 0 ? known : [run.legal_entity_id];
-  return wanted.map((entity) => (
-    <Button key={entity} asChild className="w-full max-md:h-11">
-      <Link href={TIME_PATHS.sheet(entity, run.month)}>
+  const wanted = sheetLinks(run, open.length > 0 ? open : sheets);
+  return wanted.map(({ key, href, entity, group }) => (
+    <Button key={key} asChild className="w-full max-md:h-11">
+      <Link href={href}>
         <EyeIcon aria-hidden="true" />
-        {wanted.length > 1 ? t('runPage.sheet.viewOf', { entity: entities.name(entity) }) : t('runPage.sheet.view')}
+        {wanted.length > 1 ? t('runPage.sheet.viewOf', { entity: group && group === run.pay_group_id && run.pay_group ? pick(run.pay_group.name_ar, run.pay_group.name_en ?? '') : entities.name(entity) }) : t('runPage.sheet.view')}
       </Link>
     </Button>
   ));

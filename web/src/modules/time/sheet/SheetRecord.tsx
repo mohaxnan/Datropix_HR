@@ -218,11 +218,11 @@ export function SheetHistory() {
   const { t } = useSheetTranslation();
   const client = useApiClient();
   const { sheet, sheetKey } = useSheet();
-  const { entity, month } = sheetKey;
+  const { entity, group, month } = sheetKey;
   const reviewed = sheet.team_reviews.map((review) => review.reviewed_at).join('|');
   const { state, reload } = useApiLoad(
-    () => sheetApi.history(client, { entity, month }),
-    [client, entity, month, sheet.status, sheet.version_no, sheet.confirmed_at, reviewed],
+    () => sheetApi.history(client, { entity, group, month }),
+    [client, entity, group, month, sheet.status, sheet.version_no, sheet.confirmed_at, reviewed],
   );
   if (state.status === 'loading') return <LoadingState lines={3} />;
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} />;

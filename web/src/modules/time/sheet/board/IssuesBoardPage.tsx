@@ -11,14 +11,15 @@ import { useApiLoad } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FilterTabs, LoadMore, usePick } from '@/modules/approvals/approvalsUi';
-import { monthDays, monthOf } from '@/modules/leave/leaveModel';
+import { monthOf, monthRange, shiftMonth } from '@/modules/leave/leaveModel';
 import { jobApi } from '@/modules/people/job/jobApi';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { TIME_PATHS, readIssuesQuery } from '../../paths';
 import { MonthNav, useMonthLabel } from '../../timeUi';
 import { SearchAndUnit, type UnitOption, useTyped } from '../ItemsSection';
 import { type BoardQuery, sheetApi } from '../sheetApi';
-import { findSheets } from '../sheetEntities';
+import { chooseSheet, findSheets, lastSheetMonth, readSheetKey, rowKey, sheetKeyText } from '../sheetEntities';
+import { useSheetName } from '../sheetUi';
 import type { SheetBoardAction, SheetBoardActionResult, SheetBoardIssue, SheetBoardKind, SheetBoardState, SheetKey, TimeSheet } from '../sheetTypes';
 import { useSheetTranslation } from '../useSheetTranslation';
 import { ActionDialog } from './ActionDialog';
@@ -53,32 +54,36 @@ import { useBoard } from './useBoard';
 export function IssuesBoardPage() {
   const { t } = useSheetTranslation();
   const client = useApiClient();
-  const pick = usePick();
+  const sheetName = useSheetName();
   const today = useTodayCivilDate();
   const monthLabel = useMonthLabel();
   const query = readIssuesQuery(useLocationSearch());
   const thisMonth = monthOf(today);
   // The running month first: the board is worked day by day.
-  const month = query.month && query.month <= thisMonth ? query.month : thisMonth;
+  const month = query.month && query.month <= shiftMonth(thisMonth, 1) ? query.month : thisMonth;
   const sheets = useApiLoad(() => findSheets(client, month), [client, month]);
   const list = sheets.state.status === 'ready' ? sheets.state.data.items : [];
-  const known = (id: string | null) => (id && (sheets.state.status === 'failed' || list.some((item) => item.id === id)) ? id : null);
-  const entity = query.entity ? known(query.entity) : list.length === 1 ? list[0]!.id : null;
-  const current = list.find((item) => item.id === entity);
+  const chosen = chooseSheet(list, sheets.state.status === 'failed', query.entity ? { id: query.entity, group: query.group } : null);
+  const current = list.find((item) => chosen !== null && rowKey(item) === sheetKeyText(chosen));
 
-  const go = (next: { entity?: string | null; month?: string }) =>
-    navigate(TIME_PATHS.issues({ entity: next.entity ?? entity ?? query.entity, month: next.month ?? month }), { replace: true });
+  const asked = chosen ?? { id: query.entity, group: query.group };
+  const go = (next: { sheet?: { id: string | null; group: string | null }; month?: string }) => {
+    const { id, group } = next.sheet ?? asked;
+    navigate(TIME_PATHS.issues({ entity: id, group, month: next.month ?? month }), { replace: true });
+  };
 
   let body: ReactNode;
   if (sheets.state.status === 'loading') body = <LoadingState lines={8} />;
-  else if (entity) {
+  else if (chosen) {
     body = (
       <Board
-        key={`${entity}|${month}`}
-        entity={entity}
+        key={`${sheetKeyText(chosen)}|${month}`}
+        entity={chosen.id}
+        group={chosen.group}
+        days={current?.sheet ? { from: current.sheet.from ?? monthRange(month).from, to: current.sheet.to ?? monthRange(month).to } : null}
         month={month}
         today={today}
-        entityName={current ? pick(current.name_ar, current.name_en) : null}
+        entityName={current ? sheetName(current) : null}
         initial={{ from: query.from, to: query.to, employee: query.employee }}
       />
     );
@@ -92,15 +97,15 @@ export function IssuesBoardPage() {
     <>
       <PageHeader title={t('board.title')} subtitle={t('board.subtitle')} />
       <div className="flex flex-wrap items-start gap-x-6">
-        <MonthNav month={month} today={today} onChange={(next) => go({ month: next })} />
+        <MonthNav month={month} today={today} last={lastSheetMonth(list, month, today)} onChange={(next) => go({ month: next })} />
         {list.length > 1 ? (
           <Field label={t('entity.label')} className="mb-4 w-full sm:w-64">
             {(control) => (
-              <Select {...control} value={entity ?? ''} onChange={(event) => go({ entity: event.target.value })}>
-                {entity ? null : <option value="">{t('entity.choose')}</option>}
+              <Select {...control} value={chosen ? sheetKeyText(chosen) : ''} onChange={(event) => go({ sheet: readSheetKey(event.target.value) })}>
+                {chosen ? null : <option value="">{t('entity.choose')}</option>}
                 {list.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {pick(item.name_ar, item.name_en)}
+                  <option key={rowKey(item)} value={rowKey(item)}>
+                    {sheetName(item)}
                   </option>
                 ))}
               </Select>
@@ -122,12 +127,18 @@ interface LastOutcome {
 
 function Board({
   entity,
+  group,
+  days: listed,
   month,
   today,
   entityName,
   initial,
 }: {
   entity: string;
+  /** The pay group whose sheet it is; null = the legal entity's. */
+  group: string | null;
+  /** The days of the sheet; null = not known before it is read. */
+  days: Period | null;
   month: string;
   today: string;
   entityName: string | null;
@@ -139,14 +150,13 @@ function Board({
   const label = useActionLabel();
   const permissions = usePermissions();
   const manages = permissions.can(PERMISSION.timeSheetManage);
-  const sheetKey: SheetKey = useMemo(() => ({ entity, month }), [entity, month]);
-  const days = monthDays(month);
-  const last = lastJudgedDay(month, today);
-  const bounds: Period = { from: days[0]!, to: days[days.length - 1]! };
-  const whole = wholeMonth(month, today);
+  const sheetKey: SheetKey = useMemo(() => ({ entity, group, month }), [entity, group, month]);
+  const bounds: Period = listed ?? monthRange(month);
+  const last = lastJudgedDay(bounds, today);
+  const whole = wholeMonth(bounds, today);
   const yesterday = addDays(today, -1);
   const [period, setPeriod] = useState<Period>(() => {
-    const start = defaultPeriod(month, today);
+    const start = defaultPeriod(bounds, today);
     const from = initial.from ?? start.from;
     const to = initial.to ?? (initial.from ?? start.to);
     return to < from ? { from, to: from } : { from, to };
@@ -199,8 +209,8 @@ function Board({
   // The address keeps the days and the person, so a link or a reload opens the same view.
   useEffect(() => {
     if (!valid) return;
-    navigate(TIME_PATHS.issues({ entity, month, from: period.from, to: period.to, employee: employee ?? undefined }), { replace: true });
-  }, [entity, month, period.from, period.to, employee, valid]);
+    navigate(TIME_PATHS.issues({ entity, group, month, from: period.from, to: period.to, employee: employee ?? undefined }), { replace: true });
+  }, [entity, group, month, period.from, period.to, employee, valid]);
 
   const selectable = rows.filter(isSelectable);
   const chosen = selectable.filter((issue) => picked.has(issueKey(issue)));
@@ -322,7 +332,6 @@ function Board({
             <BoardRow
               key={issueKey(issue)}
               issue={issue}
-              month={month}
               selected={picked.has(issueKey(issue))}
               onSelect={isSelectable(issue) ? onSelect : undefined}
               onAct={(action, one) => open(action, [one])}
@@ -339,7 +348,7 @@ function Board({
     <div className="flex flex-col pb-24">
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         {entityName ? <p className="font-medium">{entityName}</p> : null}
-        <Link href={TIME_PATHS.sheet(entity, month)} className="font-medium text-primary underline-offset-4 hover:underline">
+        <Link href={TIME_PATHS.sheet(entity, month, group)} className="font-medium text-primary underline-offset-4 hover:underline">
           {t('board.sheetLink')}
         </Link>
       </div>
@@ -406,7 +415,7 @@ function Board({
       <ReadyDays
         sheetKey={sheetKey}
         period={period}
-        markable={valid ? markablePeriod(period, month, today) : null}
+        markable={valid ? markablePeriod(period, bounds, today) : null}
         canMark={manages && sheetData !== null && !confirmed && !limited && valid}
         version={version}
         onShowDay={(date) => {

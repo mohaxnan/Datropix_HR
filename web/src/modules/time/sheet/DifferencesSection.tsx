@@ -33,7 +33,7 @@ export function DifferencesSection() {
   const { t } = useSheetTranslation();
   const client = useApiClient();
   const { sheet, sheetKey, say, changed, openPerson } = useSheet();
-  const { entity, month } = sheetKey;
+  const { entity, group, month } = sheetKey;
   const { manages, isOwner } = useSheetAccess();
   const monthLabel = useMonthLabel();
   const text = useSheetText();
@@ -49,7 +49,9 @@ export function DifferencesSection() {
   const { refresh } = list;
   useFollowChanges('differences', refresh);
   // Oldest day first: on an open sheet the days of later months come last and belong to another sheet.
-  const rows = list.state.status === 'ready' ? list.state.rows.filter((row) => own || row.month < month) : [];
+  const rows = list.state.status === 'ready' ? list.state.rows.filter((row) => (own ? (row.pay_group_id ?? null) === group : row.month < month)) : [];
+  /** The server lists the earlier days of the whole legal entity, without saying on which open sheet each waits. */
+  const mixed = !own && (group !== null || rows.some((row) => row.pay_group_id));
 
   const focusRow = useCallback((id: string | null) => {
     window.setTimeout(() => {
@@ -72,6 +74,7 @@ export function DifferencesSection() {
   return (
     <div ref={rootRef} tabIndex={-1} className="flex flex-col gap-4 outline-none">
       <p className="text-sm text-muted-foreground">{t('diff.note')}</p>
+      {mixed && <p className="text-sm text-muted-foreground">{t('diff.mixed')}</p>}
       <Field label={t('filter.state')} className="w-full sm:w-56">
         {(control) => (
           <Select {...control} value={status} onChange={(event) => setStatus(event.target.value as SheetDifferenceStatus)}>

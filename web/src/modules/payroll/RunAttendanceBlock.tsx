@@ -7,7 +7,6 @@ import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
-import { TIME_PATHS } from '@/modules/time/paths';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { AttendanceSourceHelp } from './AttendanceSourceHelp';
 import { isOpenRun } from './entryMonth';
@@ -16,6 +15,7 @@ import type { PayrollRun, RunAttendance } from './payrollTypes';
 import { ByHandPart } from './OutsideRun';
 import { Sar, useLegalEntities } from './payrollUi';
 import type { LoadedRunAttendance } from './runAttendance';
+import { sheetLinks } from './sheetLinks';
 import { ConsentDate, WaitingDifferences } from './sending/WaitingDifferences';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { useRecordRights } from './groupRights';
@@ -155,19 +155,19 @@ export function RunAttendanceDetails({ run, attendance, ...given }: { run: Payro
 export function SheetLinks({ run, attendance, openOnly, asButtons = false }: { run: PayrollRun; attendance: RunAttendance | null; openOnly: boolean; /** Where the link is the main thing to do. */ asButtons?: boolean }) {
   const { t } = usePayrollTranslation();
   const entities = useLegalEntities();
+  const pick = usePick();
   const mayOpen = useRecordRights().can(PERMISSION.timeAttendanceRead);
   if (!mayOpen) return openOnly ? <p>{t('runAttendance.who')}</p> : null;
-  const known = (attendance?.sheets ?? []).filter((sheet) => !openOnly || sheet.status === 'OPEN').map((sheet) => sheet.legal_entity_id);
-  const wanted = known.length > 0 ? known : [run.legal_entity_id];
+  const wanted = sheetLinks(run, (attendance?.sheets ?? []).filter((sheet) => !openOnly || sheet.status === 'OPEN'));
   return (
     <p className={cn('flex flex-wrap gap-x-4', asButtons && 'gap-y-2')}>
-      {wanted.map((entity) => (
+      {wanted.map(({ key, href, entity, group }) => (
         <Link
-          key={entity}
-          href={TIME_PATHS.sheet(entity, run.month)}
+          key={key}
+          href={href}
           className={asButtons ? buttonVariants({ className: 'grow max-md:h-11' }) : 'inline-flex min-h-11 items-center font-medium underline underline-offset-4 sm:min-h-0'}
         >
-          {wanted.length > 1 ? t('runAttendance.openSheetOf', { entity: entities.name(entity) }) : t('runAttendance.openSheet')}
+          {wanted.length > 1 ? t('runAttendance.openSheetOf', { entity: group && group === run.pay_group_id && run.pay_group ? pick(run.pay_group.name_ar, run.pay_group.name_en ?? '') : entities.name(entity) }) : t('runAttendance.openSheet')}
         </Link>
       ))}
     </p>

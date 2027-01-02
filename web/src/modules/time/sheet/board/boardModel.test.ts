@@ -16,6 +16,7 @@ import {
   waivedDays,
   wholeMonth,
 } from './boardModel';
+import { monthRange } from '@/modules/leave/leaveModel';
 
 const issue = (over: Partial<SheetBoardIssue> = {}): SheetBoardIssue => ({
   kind: 'ABSENCE',
@@ -119,17 +120,17 @@ describe('counts and days', () => {
   });
 
   it('starts on yesterday in the running month and on the whole month before it', () => {
-    expect(defaultPeriod('2026-12', '2026-12-26')).toEqual({ from: '2026-12-25', to: '2026-12-25' });
-    expect(defaultPeriod('2026-11', '2026-12-26')).toEqual({ from: '2026-11-01', to: '2026-11-30' });
+    expect(defaultPeriod(monthRange('2026-12'), '2026-12-26')).toEqual({ from: '2026-12-25', to: '2026-12-25' });
+    expect(defaultPeriod(monthRange('2026-11'), '2026-12-26')).toEqual({ from: '2026-11-01', to: '2026-11-30' });
     // On the first of the month nothing is judged yet.
-    expect(lastJudgedDay('2026-12', '2026-12-01')).toBeNull();
-    expect(defaultPeriod('2026-12', '2026-12-01')).toEqual({ from: '2026-12-01', to: '2026-12-01' });
-    expect(wholeMonth('2026-12', '2026-12-26')).toEqual({ from: '2026-12-01', to: '2026-12-25' });
+    expect(lastJudgedDay(monthRange('2026-12'), '2026-12-01')).toBeNull();
+    expect(defaultPeriod(monthRange('2026-12'), '2026-12-01')).toEqual({ from: '2026-12-01', to: '2026-12-01' });
+    expect(wholeMonth(monthRange('2026-12'), '2026-12-26')).toEqual({ from: '2026-12-01', to: '2026-12-25' });
   });
 
   it('marks only days that are over', () => {
-    expect(markablePeriod({ from: '2026-12-20', to: '2026-12-31' }, '2026-12', '2026-12-26')).toEqual({ from: '2026-12-20', to: '2026-12-25' });
-    expect(markablePeriod({ from: '2026-12-26', to: '2026-12-26' }, '2026-12', '2026-12-26')).toBeNull();
+    expect(markablePeriod({ from: '2026-12-20', to: '2026-12-31' }, monthRange('2026-12'), '2026-12-26')).toEqual({ from: '2026-12-20', to: '2026-12-25' });
+    expect(markablePeriod({ from: '2026-12-26', to: '2026-12-26' }, monthRange('2026-12'), '2026-12-26')).toBeNull();
   });
 
   it('q687-3: says how many open rows each skipped day still holds', () => {
