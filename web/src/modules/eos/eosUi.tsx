@@ -11,6 +11,7 @@ import { useCustodyTranslation } from '@/modules/custody/useCustodyTranslation';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { articleOf, formatYears, fractionKey, rateBp, shownWarnings, wagePartsOf, yearsX1000 } from './eosModel';
 import type { Settlement, SettlementStatus, SettlementWagePart } from './eosTypes';
+import { RulesBelowLaw } from './RulesBelowLaw';
 import { useEosTranslation } from './useEosTranslation';
 
 export const thClasses = 'px-3 py-2.5 text-start font-medium';
@@ -256,7 +257,9 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
             {warnings.map((warning) => (
               <li key={warning}>
                 {/* The server keeps this warning after HR confirmed both amounts: then it blocks nothing any more. */}
-                {warning === 'NOTICE_AND_COMPENSATION_BOTH' && s.notice_and_compensation_confirmed
+                {warning === 'RULES_BELOW_LAW' ? (
+                  <RulesBelowLaw settlement={s} />
+                ) : warning === 'NOTICE_AND_COMPENSATION_BOTH' && s.notice_and_compensation_confirmed
                   ? t('exitLines.bothConfirmed')
                   : warning === 'WAGE_CHANGED' && s.status === 'PENDING_APPROVAL'
                     ? t('warning.wageChangedSent')
