@@ -1,12 +1,13 @@
 import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, Columns3Icon, EllipsisVerticalIcon, FileDiffIcon, FunnelIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Field, Select } from '@/components/ui/field';
+import { personalParams } from '@/lib/personalParams';
 import { cn } from '@/lib/utils';
 import { useOptionalSession } from '@/modules/auth/session';
 import { type ColumnId, FILTER_FACTS, type FilterFact, type FilterOptions, type Filters, type Sort, type SortBy, type TableView, changedChoices, loadView, nextSort, saveView, withoutLostSort } from './tableView';
-import { sortInAddress, writeSort } from './run/tableAddress';
+import { TABLE_PARAMS, sortInAddress, writeSort } from './run/tableAddress';
 import { FilterDrawer } from './run/FilterDrawer';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -22,6 +23,12 @@ export function useTableView() {
     const asked = sortInAddress(window.location.search);
     return asked ? withoutLostSort({ ...own, sort: asked }) : own;
   });
+  // The remembered order stands in the address too: a link sent from here shows the same order.
+  const [atFirst] = useState(view.sort);
+  useEffect(() => {
+    personalParams(TABLE_PARAMS);
+    writeSort(atFirst);
+  }, [atFirst]);
   return {
     who,
     view,

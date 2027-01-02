@@ -699,7 +699,8 @@ exemption from before a locked month cannot be ended. A case that also holds red
 | W2 | The tab, the filters and the order stand in the address; the tab and the filters come back at the next visit, per person and company, and are cleared at sign-out. What is searched for stays with this page alone, never in the address or the storage. A clear button beside the filters. New filter: employment type | built |
 | W10 | Previous and next person in every drawer of one person, in the order of the table; whoever is left out is passed by, except in his own tab | built |
 | W7 | The days, insurance, payment and company cost cells open a drawer of that part; a cell of 0.00 does not open yet | built |
-| Next | W8, W11, W9, W13; notes, bank filter and the filter of the figures after the server part. To decide: cells of 0.00 that open (a button in every empty cell), the chosen columns in the address | open |
+| B1, q1033-1 to -5 | The change from last month belongs to the person on screen, and somebody without a payslip then has nothing to compare with; the cell drawers say when the run does not pay him; the remembered order stands in the address from the start; the way back after a session that ended or into another company has none of it; a second tab brings nothing back after the sign-out; tests for each | built |
+| Next | W8, W11, W9, W13; notes, bank filter and the filter of the figures after the server part. Cells of 0.00 that open come with them. The chosen columns stay out of the address on purpose | open |
 
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.

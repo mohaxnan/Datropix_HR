@@ -4,6 +4,18 @@
 
 const PREFIX = 'datropix.until-sign-out.';
 
+/** When somebody last signed out in this browser. */
+const SIGNED_OUT = 'datropix.signed-out-at';
+const signedOutAt = () => {
+  try {
+    return window.localStorage.getItem(SIGNED_OUT);
+  } catch {
+    return null;
+  }
+};
+/** As this page was loaded: signing in always loads it anew. Another value = signed out since, perhaps in another tab. */
+const atLoad = signedOutAt();
+
 export const keyUntilSignOut = (what: string, who: string) => `${PREFIX}${what}.${who}`;
 
 export function readUntilSignOut(what: string, who: string | undefined): unknown {
@@ -16,7 +28,8 @@ export function readUntilSignOut(what: string, who: string | undefined): unknown
 }
 
 export function keepUntilSignOut(what: string, who: string | undefined, value: unknown): void {
-  if (!who) return;
+  // A tab that is still open after the sign-out must not bring back what was taken away.
+  if (!who || signedOutAt() !== atLoad) return;
   try {
     window.localStorage.setItem(keyUntilSignOut(what, who), JSON.stringify(value));
   } catch {
@@ -28,6 +41,7 @@ export function keepUntilSignOut(what: string, who: string | undefined, value: u
 export function forgetAtSignOut(): void {
   try {
     for (const key of Object.keys(window.localStorage)) if (key.startsWith(PREFIX)) window.localStorage.removeItem(key);
+    window.localStorage.setItem(SIGNED_OUT, String(Date.now()));
   } catch {
     // Nothing was kept.
   }
