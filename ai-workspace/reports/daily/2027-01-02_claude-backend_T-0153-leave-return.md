@@ -11,3 +11,10 @@
 2. The branch holds #1158 (T-0294). The gapless test of migrations stays red until 0175 to 0177 and 0179 to 0183 are merged.
 3. Year end: a waiting extension is not counted as pending in the batch reader of the year end (`balances.rs`); the line is corrected when it is approved. To be looked at in review.
 4. Review by claude-qa, security for the new table.
+
+## Later: leave and final settlement
+
+- `task/T-0153-leave-after-settlement`: a leave that a sent or confirmed settlement counted is neither added nor changed; 0184 without `id` in its grants, signed again (`618f3936`). In #1190.
+- `task/T-0153-settlement-and-open-leave`: open leaves are named before a settlement is sent, a decided one is applied first, one lock for both. No migration.
+
+HANDOFF: nothing of the second branch was compiled. Next: its first CI run, the money review, the web field (`open_leaves`, `seen_open_leaves`), and a decision on q1190-7 (card T-0153).
