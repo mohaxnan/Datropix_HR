@@ -33,6 +33,7 @@ export function SetupHead({ steps, step, asked }: { /** Those this reader may op
     <>
       <SettingsHead
         title={t('paySettings.setup.title')}
+        about={t('paySettings.setup.saved')}
         above={components}
         part={t(`paySettings.setup.step.${step}`)}
         actions={

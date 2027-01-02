@@ -116,6 +116,44 @@ describe('the pay day', () => {
 });
 
 describe('where attendance comes from', () => {
+  it('after a save without an answer the choice of before is sent, not taken for saved (q1201-1)', async () => {
+    let cut = false;
+    const api = setup([
+      http.put('*/v1/payroll/pay-groups/:id/settings', () => {
+        if (!cut) return undefined;
+        // It is saved, and no answer comes.
+        Object.assign(api.now, { attendance_source: 'NONE', version: api.now.version + 1 });
+        return failed(503, 'SERVICE_UNAVAILABLE');
+      }),
+      http.get('*/v1/payroll/pay-groups/:id/settings', () => (cut ? failed(503, 'SERVICE_UNAVAILABLE') : undefined)),
+    ]);
+    const { user } = await open(api);
+    const sheet = card('كشف الحضور');
+    cut = true;
+    await user.click(sheet.getByRole('switch'));
+    expect(await sheet.findByRole('alert')).toBeInTheDocument();
+    expect(api.now.attendance_source).toBe('NONE');
+    cut = false;
+    await user.click(sheet.getByRole('switch'));
+    expect(await sheet.findByText(SAVED)).toBeInTheDocument();
+    expect(sheet.queryByRole('alert')).toBeNull();
+    expect(sheet.getByRole('switch')).toBeChecked();
+    expect(api.now.attendance_source).toBeNull();
+  });
+
+  it('off and on again brings back the own choice of the group (q1201-2)', async () => {
+    const api = setup();
+    Object.assign(api.now, { version: 2, attendance_source: 'LIVE' });
+    const { user } = await open(api);
+    const sheet = card('كشف الحضور');
+    await user.click(sheet.getByRole('switch'));
+    await waitFor(() => expect(api.now.attendance_source).toBe('NONE'));
+    expect(await sheet.findByText(SAVED)).toBeInTheDocument();
+    await user.click(sheet.getByRole('switch'));
+    await waitFor(() => expect(api.now.attendance_source).toBe('LIVE'));
+    expect(sheet.getByRole('combobox', { name: 'من أين يأخذ المسير الحضور' })).toHaveValue('LIVE');
+  });
+
   it('a choice the server did not take stays, with a way to send it again or take it back', async () => {
     const api = setup([http.put('*/v1/payroll/pay-groups/:id/settings', () => failed(400, 'VALIDATION_FAILED'), { once: true })]);
     const { user } = await open(api);

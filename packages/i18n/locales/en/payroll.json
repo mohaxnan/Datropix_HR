@@ -6087,8 +6087,9 @@
         "allowances": "Add the fixed allowances your company pays, such as housing and transport.",
         "loans": "Money the company helps an employee with, paid back or not.",
         "additions": "What is paid for attendance, for performance or on special occasions.",
-        "deductions": "Everything taken from a salary: social insurance, violations and loan repayments."
-      }
+        "deductions": "Everything taken from a salary: social insurance, attendance, violations and loan repayments."
+      },
+      "saved": "Each change is saved in its step and does not wait for “Confirm”."
     }
   },
   "unread": {
