@@ -87,6 +87,9 @@ pub struct LeavePayAllowance {
     /// Null: no English name, the Arabic one is shown.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub name_en: Option<String>,
+    /// Somebody has it, today or from a later day on. False: it is only switched on. Always true for HOUSING and OTHER, which are not
+    /// counted here.
+    pub held: bool,
 }
 
 impl From<&KnownAllowance> for LeavePayAllowance {
@@ -95,6 +98,7 @@ impl From<&KnownAllowance> for LeavePayAllowance {
             code: known.code.clone(),
             name_ar: known.name_ar.clone(),
             name_en: known.name_en.clone(),
+            held: known.held,
         }
     }
 }
@@ -117,8 +121,8 @@ pub struct GroupLeavePay {
     pub allowances: Vec<LeavePayAllowance>,
     /// BASIC_PLUS: the allowances that are in use, or that somebody has, and do not count.
     pub left_out: Vec<LeavePayAllowance>,
-    /// True when `left_out` is not empty: leave pay would be below the full wage that the law asks for. Say it wherever the choice is
-    /// shown. Whether it may be paid like this has no legal answer yet.
+    /// True when somebody has an allowance of `left_out` (`held`): his leave pay would be below the full wage that the law asks for. Say
+    /// it wherever the choice is shown. Whether it may be paid like this has no legal answer yet.
     pub below_full_wage: bool,
     /// Sent back as `expected_version`. 0: the group states nothing.
     pub version: i32,
@@ -227,7 +231,7 @@ fn group_leave_pay(group: PayGroup, stated: &Stated, known: &[KnownAllowance]) -
             .filter(chosen)
             .map(LeavePayAllowance::from)
             .collect(),
-        below_full_wage: !left_out.is_empty(),
+        below_full_wage: left_out.iter().any(|one| one.held),
         left_out,
         version: stated.version,
     }

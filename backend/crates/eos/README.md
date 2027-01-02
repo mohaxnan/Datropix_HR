@@ -76,7 +76,7 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 - The least days never decide what is paid at the end of service: unused leave is owed whatever its length (Art. 111;
   `tests/settlement_settings_db.rs` proves it with the largest minimum).
 - Leave pay is counted on the full wage unless a group states otherwise (Art. 109). The basic salary alone is refused. A
-  choice that leaves out an allowance is saved and marked (`below_full_wage`, `left_out`) until a lawyer answered whether it
+  choice that leaves out an allowance somebody has is saved and marked (`below_full_wage`, `left_out[].held`) until a lawyer answered whether it
   may be paid. Allowances are named by item code: HOUSING and OTHER of the contract have no row of their own.
 
 ## The list and its file (T-0290 S-D, migration 0157)
