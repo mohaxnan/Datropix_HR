@@ -149,6 +149,7 @@ pub struct RunOutsideItem {
     pub name_ar: String,
     /// The Arabic name when there is no English one.
     pub name_en: String,
+    /// Below zero when a later change took more overtime back than it gave (T-0280).
     pub amount: Money,
     /// The people who have it.
     pub employee_count: i64,

@@ -826,6 +826,9 @@ async fn a_switched_off_deduction_is_found_and_not_taken() {
             base: base.map(|key| {
                 serde_json::from_value(json!([{"type": "VARIABLE", "key": key}])).unwrap()
             }),
+            formula: None,
+            payment_way: None,
+            default_payment_way: None,
             description: None,
         };
         let meta = RequestMeta::default();

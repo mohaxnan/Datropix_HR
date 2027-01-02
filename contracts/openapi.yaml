@@ -1919,6 +1919,8 @@ paths:
         `work.weekly_hours` 1–48 · `payroll.attendance_source` `CONFIRMED_SHEET` | `LIVE` | `NONE` ·
         `payroll.early_leave_deduction` and `payroll.short_hours_deduction` `UNSET` | `NONE` | `MINUTE_RATE` ·
         `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
+        `payroll.overtime_whole_formula` true | false (default: only what the overtime hour is priced from can be written; a whole
+        formula that is in force stays when it is set to false; T-0280) ·
         `payroll.receipt_reminder_days` 1–30 (default 3) ·
         `payroll.cash_exemption_reference` up to 120 characters and `payroll.cash_exemption_date` `YYYY-MM-DD`, both empty by
         default (with both, payroll offers cash, T-0229) · `leave.sick_paper_less_chosen` true | false (default) ·
@@ -13464,8 +13466,9 @@ paths:
       operationId: setAttendanceItem
       description: |-
         What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
-        the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
-        NOT_OFFERED; `description` TOO_LONG, INVALID_VALUE or NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+        the base only, the frame around it stays; of overtime the whole formula too, while the setting `payroll.overtime_whole_formula`
+        is on. Whatever a formula gives, overtime is never paid below the law. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`,
+        `payment_way` NOT_OFFERED; `default_payment_way` NOT_ALLOWED; `description` TOO_LONG, INVALID_VALUE or NOT_OFFERED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED; `base`, `formula` or either with `.<place of the part>` and a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
         reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
         Audited.
       parameters:
@@ -13507,8 +13510,9 @@ paths:
         - payroll
       operationId: checkAttendanceItemBase
       description: |-
-        Looks at a base without saving it: every problem with its place in `base`, and the whole formula with it in words.
-        Needs `payroll.component.manage`. 404 unknown item.
+        Looks at a base, or at a whole formula of overtime, without saving it: every problem with its place in what was sent, and the
+        whole formula in words. Needs `payroll.component.manage`. 404 unknown item. 400 `base` REQUIRED; `formula` NOT_ALLOWED or
+        NOT_OFFERED.
       parameters:
         - name: code
           in: path
@@ -13524,7 +13528,7 @@ paths:
         required: true
       responses:
         "200":
-          description: Every problem of the base, each placed in `base`, and the whole formula in words. Nothing is saved.
+          description: Every problem of the base, or of a whole formula of overtime, each with its place, and the whole formula in words. Nothing is saved.
           content:
             application/json:
               schema:
@@ -41993,13 +41997,15 @@ components:
     OutsideRunAmount:
       type: object
       description: |-
-        An addition that was recorded in the run and is paid outside it (T-0280). Not part of the payslip: in no line and no
-        total.
+        An addition that was recorded in the run and is paid outside it, or overtime that is (T-0280). Not part of the payslip: in
+        no line and no total.
       required: [ code, name_ar, name_en, amount ]
       properties:
         code:
           type: string
-          description: The code of the addition.
+          description: |-
+            The code of the addition; OVERTIME for all hours of this month that are paid by hand; the code of the line of an earlier
+            month for a later change of its overtime.
         name_ar:
           type: string
           description: Its name when the run was calculated.
@@ -42009,7 +42015,23 @@ components:
         amount:
           type: integer
           format: int64
-          description: Halalas, > 0.
+          description: "Halalas. Below zero only for overtime of an earlier month: he got more by hand than is right now."
+        minutes:
+          type: [integer, "null"]
+          format: int64
+          description: "Only with OVERTIME: the minutes. Not sent otherwise."
+        overtime:
+          oneOf:
+            - $ref: "#/components/schemas/OvertimeBasis"
+              description: "Only with OVERTIME: how the hour was priced, as on a line. Not sent otherwise."
+            - type: "null"
+        formula:
+          oneOf:
+            - $ref: "#/components/schemas/LineFormula"
+              description: |-
+                Only with OVERTIME that is not priced from the full wage, as on a line: the rule and its values, for all hours of the
+                month, those in the run too. So is its `raised_to`. Not sent otherwise.
+            - type: "null"
     RunOutsideItem:
       type: object
       description: |-
@@ -42026,6 +42048,7 @@ components:
           description: The Arabic name when there is no English one.
         amount:
           $ref: "#/components/schemas/Money"
+          description: Below zero when a later change took more overtime back than it gave (T-0280).
         employee_count:
           type: integer
           format: int64
@@ -42275,7 +42298,7 @@ components:
             $ref: "#/components/schemas/FormulaPart"
           description: |-
             What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
-            the full wage, of a penalty the basic salary.
+            the full wage, of a penalty the basic salary. Empty with `whole_formula`.
         base_inherited:
           type: boolean
           description: "Not stated here: a pay group follows the company, the company the built-in base."
@@ -42284,6 +42307,33 @@ components:
           description: |-
             The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage, and no
             hour of overtime pays less than the hour of the full wage and half the hour of the basic salary.
+        whole_formula:
+          type: boolean
+          description: |-
+            The company wrote all of `formula` itself and not only a base. Only for OVERTIME. It is in force also while
+            `may_write_formula` is false: switching the setting off changes nobody's pay. Always sent.
+        may_write_formula:
+          type: boolean
+          description: |-
+            Another `formula` can be sent: OVERTIME, while the setting `payroll.overtime_whole_formula` is on. False with
+            `whole_formula` true: show the formula; a `base` with `formula` null can replace it, and null for both takes it
+            back. Always sent.
+        payment_way:
+          $ref: "#/components/schemas/PaymentWay"
+          description: |-
+            How overtime reaches the employee; of the others always IN_RUN. What is paid by hand is in no net pay and no bank file.
+            Always sent, as the next three.
+        payment_way_inherited:
+          type: boolean
+          description: "Of `default_payment_way` too. Not stated here: a pay group follows the company, the company IN_RUN."
+        default_payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: The way of the overtime of the attendance sheets, and of an entry when none is chosen.
+        offered_payment_ways:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentWay"
+          description: The ways that can be sent.
     AttendanceItemList:
       type: object
       required:
@@ -42298,9 +42348,18 @@ components:
         base_words:
           $ref: "#/components/schemas/FormulaWords"
           description: "What a base may be made of: the same for every item."
+        formula_words:
+          oneOf:
+            - $ref: "#/components/schemas/FormulaWords"
+              description: |-
+                What the whole formula of overtime may be made of, beside numbers, operators and functions. Null while the setting
+                `payroll.overtime_whole_formula` is off. Always sent.
+            - type: "null"
     AttendanceItemInput:
       type: object
-      description: What the company or the pay group states about the item from now on. It replaces what was stated.
+      description: |-
+        What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` and `description` stay as they
+        are when they are left out.
       required:
         - expected_version
       properties:
@@ -42321,6 +42380,30 @@ components:
             $ref: "#/components/schemas/FormulaPart"
           description: |-
             At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force.
+        formula:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+          description: |-
+            The whole formula in place of a base: at most 400 parts. NOT_OFFERED where `may_write_formula` is false, but the one that
+            stands here can be sent again. NOT_ALLOWED together with `base`. A formula that is the frame around a base is saved as that
+            base. While a whole formula stands here this field is always said (left out: REQUIRED), so none is removed unsaid.
+            Null takes it back.
+        payment_way:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PaymentWay"
+          description: |-
+            Left out: as it is now. Null: not stated here any more. Another one than `offered_payment_ways` says is NOT_OFFERED. A change reaches a
+            calculated run with its next calculation, never a run that was sent or locked, and no entry that exists.
+        default_payment_way:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run.
         description:
           type:
             - string
@@ -42331,14 +42414,22 @@ components:
       additionalProperties: false
     AttendanceItemCheckInput:
       type: object
-      description: A base to look at without saving it.
-      required:
-        - base
+      description: "A base, or a whole formula, to look at without saving it: one of the two."
       properties:
         base:
-          type: array
+          type:
+            - array
+            - "null"
           items:
             $ref: "#/components/schemas/FormulaPart"
+          description: REQUIRED without `formula`.
+        formula:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+          description: NOT_OFFERED where `may_write_formula` is false, NOT_ALLOWED together with `base`.
       additionalProperties: false
     FormulaCheck:
       type: object
@@ -42720,7 +42811,7 @@ components:
           format: int64
           description: |-
             Halalas, and the amount of the line. Only with housing, when the formula gives less than the contract does for the days of
-            this month: what the contract gives; and with overtime, when the base gives less than the law: what the law gives. Not
+            this month: what the contract gives; and with overtime, when the base or the whole formula gives less than the law: what the law gives. Not
             sent otherwise.
         lowered_to:
           type:
@@ -43493,7 +43584,12 @@ components:
         hour_amount:
           type: integer
           format: int64
-          description: What one hour of overtime pays.
+          description: "What one hour of overtime pays. With `whole_formula` an average: the amount of the line over its hours. The formula can pay one hour more than another."
+        whole_formula:
+          type: boolean
+          description: |-
+            The company wrote the whole formula (T-0280): `formula` on the line says how the hours were priced, and the wages here
+            are those of the full and the basic wage, which it may use or not. Not sent otherwise.
         hourly_basic:
           type: integer
           format: int64
@@ -45822,6 +45918,18 @@ components:
         late_minutes_changed:
           type: boolean
           description: "Late minutes counted today differ from those of the payslip. They are not priced here: type the right amount of LATE when it matters."
+        overtime_by_hand:
+          oneOf:
+            - $ref: "#/components/schemas/OutsideRunAmount"
+              description: |-
+                The overtime of the payslip that is paid by hand (T-0280), with its hours. No correction changes it: the hours typed for
+                OVERTIME are only those paid with the salary. Not sent when there is none.
+            - type: "null"
+        overtime_by_hand_changed:
+          type: boolean
+          description: |-
+            With `start_from` DATA: by the data of today the hours or the amount of `overtime_by_hand` are others. The correction
+            does not settle it. Always sent.
         figures:
           $ref: "#/components/schemas/PayslipCorrectionFigures"
     PayslipCorrectionSettlement:
@@ -46149,8 +46257,8 @@ components:
           items:
             $ref: "#/components/schemas/OutsideRunAmount"
           description: |-
-            Additions recorded in the run and paid by hand outside it (T-0280), one per entry: for information only. They are
-            in no line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over.
+            Additions recorded in the run and paid by hand outside it (T-0280), one per entry, and overtime that is: for
+            information only. They are in no line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over.
             Not sent when there are none, and for payslips calculated before.
         insurable_wage:
           type:
@@ -46395,6 +46503,10 @@ components:
           description: >-
             The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %,
             also for payslips calculated before policies existed.
+        overtime_by_hand:
+          type: boolean
+          description: |-
+            The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not.
         bases:
           type: object
           description: >-
@@ -46432,6 +46544,29 @@ components:
                 The base could not be worked out for this person: `monthly` is 0 and means nothing. A later change of such a day or hour
                 is not priced. Not sent otherwise.
             - type: "null"
+        own:
+          oneOf:
+            - $ref: "#/components/schemas/OwnFormula"
+              description: "Only with OVERTIME, where the whole formula is the company's own: `monthly` is 0 and means nothing. Not sent otherwise."
+            - type: "null"
+    OwnFormula:
+      type: object
+      description: A whole formula of overtime with what it needs of one person beside the full wage, the basic salary, the hours and the rate.
+      required:
+        - parts
+        - items
+      properties:
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+        items:
+          type: object
+          description: Code of an allowance it names → its amount for a full month, in riyals and exact, as `monthly`.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
     UnpricedAttendance:
       type: string
       description: Something attendance counted that changed no pay.
@@ -47178,6 +47313,12 @@ components:
           type: integer
           format: int64
           description: "Halalas; below zero = taken from the salary. 0: the change is worth nothing, and no line shows it."
+        by_hand:
+          type: integer
+          format: int64
+          description: |-
+            Halalas: the part for overtime when that month paid it by hand (T-0280). It is not in `amount`, and is shown with the
+            amounts outside the run; below zero = he got more by hand than is right now. Not sent when there is none.
         difference_ids:
           type: array
           items:
@@ -47356,6 +47497,12 @@ components:
           type: integer
           format: int64
           description: Halalas; below zero = taken from the salary.
+        by_hand:
+          type: [integer, "null"]
+          format: int64
+          description: |-
+            Halalas: the part for overtime when that month paid it by hand (T-0280). It is not in `amount`; below zero = he got more
+            by hand than is right now. Not sent when there is none.
     PayslipLanguage:
       type: string
       description: The language of a payslip PDF (same codes as the letters).
@@ -48044,8 +48191,8 @@ components:
             - $ref: "#/components/schemas/EntryPaymentWay"
             - type: "null"
           description: |-
-            An ADDITION with an amount: in the run or outside it (T-0280), one of the ways the item has in the run's pay group
-            (else 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED). Without it the entry takes the default of the item. OUTSIDE_RUN
+            An ADDITION with an amount, or OVERTIME: in the run or outside it (T-0280), one of the ways the item has in the run's
+            pay group (else 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED). Without it the entry takes the default of the item. OUTSIDE_RUN
             for anything else: NOT_ALLOWED.
         reason:
           type:
@@ -48151,7 +48298,7 @@ components:
             - $ref: "#/components/schemas/EntryPaymentWay"
             - type: "null"
           description: |-
-            An ADDITION with an amount: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the
+            An ADDITION with an amount, or OVERTIME: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the
             item lost it since; with another item or in `days` the way has to fit (409 PAYMENT_WAY_NOT_ALLOWED, 400
             NOT_ALLOWED).
         reason:
@@ -49124,6 +49271,12 @@ components:
             - type: "null"
           description: >-
             What it is worth now; below zero = to be taken from the employee. Null while the month of the day has no payslip from its attendance sheet, and always with NOT_PRICED.
+        by_hand:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: >-
+            The part for overtime when the month of the day paid it by hand (T-0280), in neither `amount` nor a sum; below zero = he got more by hand than is right now. Not sent when there is none.
         overtime_waiting_minutes:
           type: integer
           format: int64

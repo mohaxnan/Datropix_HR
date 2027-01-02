@@ -19,7 +19,7 @@ use crate::Payroll;
 use crate::columns::{RunColumnGroup, RunGroupTotals};
 use crate::exclusions::PayrollExclusionReason;
 use crate::group_rights::{GroupRight, on_run};
-use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
+use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name, too_much_by_hand};
 use crate::payslips::{PaymentDestination, PaymentMethod};
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::summary::{RunSummary, build};
@@ -368,13 +368,20 @@ impl Paper<'_> {
 /// What was recorded in the run and is to be paid by hand outside it (T-0280, s3f-3), after the items and in none of the
 /// totals; `None` when there is none. Nothing says that it was handed over.
 fn outside_section(summary: &RunSummary, ar: bool) -> Option<Value> {
-    let total = summary.outside_run.filter(|sum| sum.halalas() > 0)?;
+    // By the rows: an amount below zero can bring the sum to nothing or below it.
+    if summary.outside_run_items.is_empty() {
+        return None;
+    }
+    let total = summary.outside_run?;
     let mut rows: Vec<Value> = summary
         .outside_run_items
         .iter()
         .map(|item| {
+            let name = if ar { &item.name_ar } else { &item.name_en };
+            let less = item.amount.halalas() < 0;
+            let less = if less { too_much_by_hand(ar) } else { "" };
             json!([
-                if ar { &item.name_ar } else { &item.name_en },
+                format!("{name}{less}"),
                 item.employee_count.to_string(),
                 money(item.amount),
             ])
@@ -382,7 +389,10 @@ fn outside_section(summary: &RunSummary, ar: bool) -> Option<Value> {
         .collect();
     let mut sum = |label: String, amount: Money| rows.push(json!([label, "", money(amount)]));
     sum(pick(ar, "المجموع", "Total"), total);
-    if let Some(left_out) = summary.outside_run_left_out.filter(|sum| sum.halalas() > 0) {
+    if let Some(left_out) = summary
+        .outside_run_left_out
+        .filter(|sum| sum.halalas() != 0)
+    {
         sum(
             pick(
                 ar,
@@ -705,6 +715,32 @@ mod tests {
         others.remove(2);
         let without = inputs(&run, &summary(false), PayslipLanguage::En);
         assert_eq!(json!(others), without["sections"]);
+
+        // Two amounts that cancel out are two rows all the same, and the one below zero says why.
+        let mut evened = found.clone();
+        evened.outside_run = Some(halalas(0));
+        evened
+            .outside_run_items
+            .push(crate::columns::RunOutsideItem {
+                code: "ATTENDANCE_DIFFERENCE_2026_11".to_owned(),
+                name_ar: "فرق العمل الإضافي".to_owned(),
+                name_en: "Overtime difference".to_owned(),
+                amount: halalas(-70_001),
+                employee_count: 1,
+            });
+        let paper = inputs(&run, &evened, PayslipLanguage::En);
+        assert_eq!(
+            paper["sections"][2]["rows"],
+            json!([
+                ["Bonus", "2", amount],
+                [
+                    "Overtime difference (more on record by hand than is due)",
+                    "1",
+                    "\u{2066}-700.01\u{2069}"
+                ],
+                ["Total", "", "\u{2066}0.00\u{2069}"]
+            ])
+        );
 
         found.outside_run_left_out = Some(halalas(1));
         let paper = inputs(&run, &found, PayslipLanguage::Ar);

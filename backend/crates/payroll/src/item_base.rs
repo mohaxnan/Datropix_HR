@@ -16,8 +16,14 @@
 //! salary on top, with a day of at most 8 hours. What a base gives below it is raised to it ([`LineFormula::raised_to`],
 //! [`crate::calc`]).
 //!
+//! **The whole formula of overtime** can be the company's own too, where the setting
+//! [`tenancy::settings::OVERTIME_WHOLE_FORMULA`] allows it (T-0280 S3n). It stands in the same place, without the frame
+//! ([`RunFormula::Whole`]), and has the same floor.
+//!
 //! **Kept.** The base of a run is kept with its formulas ([`crate::item_rules`]), and what it is for one person with the rates of
 //! his attendance, so that a later difference or correction of the month is priced the same way.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +45,9 @@ pub const OVERTIME: &str = "OVERTIME";
 /// A disciplinary penalty. Its base is read by the discipline module when a violation is recorded, never by a run
 /// ([`crate::full_month::PenaltyWages`]).
 pub const PENALTY: &str = "DISCIPLINARY_DEDUCTION";
+
+/// What a base may name beside the allowances.
+pub(crate) const OF_A_BASE: [Variable; 2] = [Variable::FullPackage, Variable::BasicSalary];
 
 /// The items that have a base, in the order they are shown.
 pub const BASE_ITEMS: [&str; 9] = [
@@ -75,6 +84,19 @@ pub struct ItemBase {
     /// is not priced. Not sent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<LineProblem>,
+    /// Only with OVERTIME, where the whole formula is the company's own: `monthly` is 0 and means nothing. Not sent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<OwnFormula>,
+}
+
+/// A whole formula of overtime with what it needs of one person beside the full wage, the basic salary, the hours and the rate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct OwnFormula {
+    pub parts: Vec<Part>,
+    /// Code of an allowance it names → its amount for a full month, in riyals and exact, as `monthly`.
+    #[cfg_attr(feature = "openapi", schema(value_type = BTreeMap<String, String>))]
+    pub items: BTreeMap<String, Exact>,
 }
 
 /// The frame of an item; None stands for the base. None for an item without one.
@@ -181,24 +203,56 @@ pub fn base_in<'a>(code: &str, whole: &'a [Part]) -> Option<&'a [Part]> {
         .filter(|base| !base.is_empty())
 }
 
+/// What the company wrote of a stored formula.
+#[derive(Debug, Clone)]
+pub(crate) enum RunFormula {
+    /// The base in the frame of the item.
+    Base(Formula),
+    /// All of it: overtime only.
+    Whole(Formula),
+}
+
 /// The base of a run for one item.
 #[derive(Debug, Clone)]
 pub(crate) struct RunBase {
     pub code: String,
     /// As stored: with the frame.
     pub whole: Vec<Part>,
-    pub base: Formula,
+    pub written: RunFormula,
+}
+
+/// Which of the two a stored formula of `code` is. None: it does not read. A whole formula can look like the frame around
+/// something that is no base, such as `1) + (2` or a base that names the hours; then it is read as it stands.
+pub(crate) fn written(code: &str, whole: &[Part]) -> Option<RunFormula> {
+    if let Some(base) = base_in(code, whole)
+        && let Ok(base) = Formula::read(base, Limits::BASE, None)
+        && base.variables().iter().all(|one| OF_A_BASE.contains(one))
+    {
+        return Some(RunFormula::Base(base));
+    }
+    if code != OVERTIME {
+        return None;
+    }
+    let whole = Formula::read(whole, Limits::WHOLE, None).ok()?;
+    Some(RunFormula::Whole(whole))
 }
 
 impl RunBase {
     /// None: the stored formula does not read.
     pub(crate) fn of(code: &str, whole: Vec<Part>) -> Option<Self> {
-        let base = Formula::read(base_in(code, &whole)?, Limits::BASE, None).ok()?;
+        let written = written(code, &whole)?;
         Some(RunBase {
             code: code.to_owned(),
             whole,
-            base,
+            written,
         })
+    }
+
+    /// What the company wrote.
+    pub(crate) fn formula(&self) -> &Formula {
+        match &self.written {
+            RunFormula::Base(formula) | RunFormula::Whole(formula) => formula,
+        }
     }
 
     /// Priced by the hour, so the length of his day counts.
@@ -320,6 +374,42 @@ mod tests {
     }
 
     #[test]
+    fn only_overtime_can_be_written_as_a_whole() {
+        let number = |value: &str| Part::Number {
+            value: value.into(),
+        };
+        let plus = Part::Operator {
+            name: Operator::Plus,
+        };
+        let plain = vec![number("7"), plus.clone(), number("1")];
+        assert!(matches!(
+            written(OVERTIME, &plain),
+            Some(RunFormula::Whole(_))
+        ));
+        assert!(written(ABSENCE, &plain).is_none());
+        // `1) + (2` in the frame of overtime: a formula, and no base.
+        let odd = vec![number("1"), Part::Close, plus, Part::Open, number("2")];
+        let stored = whole(OVERTIME, &odd).unwrap();
+        assert!(base_in(OVERTIME, &stored).is_some());
+        assert!(matches!(
+            written(OVERTIME, &stored),
+            Some(RunFormula::Whole(_))
+        ));
+        // The hours are no base either.
+        let hours = [Part::Variable {
+            key: Variable::Hours.key().into(),
+        }];
+        assert!(matches!(
+            written(OVERTIME, &whole(OVERTIME, &hours).unwrap()),
+            Some(RunFormula::Whole(_))
+        ));
+        for code in BASE_ITEMS {
+            let stored = whole(code, &built_in(code)).unwrap();
+            assert!(matches!(written(code, &stored), Some(RunFormula::Base(_))));
+        }
+    }
+
+    #[test]
     fn a_fraction_is_kept_exact() {
         let third = Exact::new(10_000, 3).unwrap();
         let base = ItemBase {
@@ -334,6 +424,7 @@ mod tests {
                 lowered_to: None,
             },
             problem: None,
+            own: None,
         };
         let json = serde_json::to_value(&base).unwrap();
         assert_eq!(json["monthly"], "10000/3");

@@ -42,7 +42,7 @@ use crate::formula::{
     Exact, Formula, Function, ItemName, Limits, LineProblem, Operator, Part, Sentence, TextValue,
     Value, Values, Variable, order_of, sentence, work_out_line,
 };
-use crate::item_base::{self, BASE_ITEMS, ItemBase, RunBase, value_of};
+use crate::item_base::{self, BASE_ITEMS, ItemBase, OwnFormula, RunBase, RunFormula, value_of};
 use crate::pay_items::PayItemKind;
 use crate::payslips::PayComponentName;
 use crate::query_failed;
@@ -60,7 +60,7 @@ pub struct LineFormula {
     /// Each value once, in the order of the formula.
     pub values: Vec<LineFormulaValue>,
     /// Halalas, and the amount of the line. Only with housing, when the formula gives less than the contract does for the days of
-    /// this month: what the contract gives; and with overtime, when the base gives less than the law: what the law gives. Not
+    /// this month: what the contract gives; and with overtime, when the base or the whole formula gives less than the law: what the law gives. Not
     /// sent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raised_to: Option<i64>,
@@ -174,7 +174,7 @@ impl RunRules {
             .formulas
             .iter()
             .flat_map(|(code, formula)| formula.items().into_iter().chain([code.as_str()]));
-        for code in of_allowances.chain(self.bases.iter().flat_map(|base| base.base.items())) {
+        for code in of_allowances.chain(self.bases.iter().flat_map(|base| base.formula().items())) {
             if !names.contains_key(code) {
                 names.insert(code.to_owned(), both(DELETED_ITEM));
             }
@@ -303,8 +303,9 @@ impl SpokenRules<'_> {
     ) {
         let rules = self.rules.bases.iter().zip(&self.of_bases);
         for (rule, words) in rules.filter(|(rule, _)| which(rule)) {
-            let (monthly, used, problem) = match worked.base(&rule.base) {
-                Ok((monthly, used)) => (monthly, used, None),
+            let (monthly, used, problem, own) = match worked.written(rule) {
+                Ok(Written::Base(monthly, used)) => (monthly, used, None, None),
+                Ok(Written::Whole(own, used)) => (Exact::ZERO, used, None, Some(own)),
                 Err(problem) => {
                     // A penalty is asked for only when there is one.
                     let takes = rule.code == item_base::PENALTY
@@ -313,7 +314,7 @@ impl SpokenRules<'_> {
                         let name = label(&rule.code).map_or_else(|| same(&rule.code), both);
                         stops.push(stop(&rule.code, name, problem));
                     }
-                    (Exact::ZERO, Vec::new(), Some(problem))
+                    (Exact::ZERO, Vec::new(), Some(problem), None)
                 }
             };
             let mut values = shown(used, &self.names);
@@ -322,7 +323,10 @@ impl SpokenRules<'_> {
             } else {
                 month.rules.day_divisor(month.days_in_period)
             };
-            values.push(value_of(Variable::DaysInMonth, Exact::whole(days)));
+            // A whole formula says itself what it names ([`crate::calc`]).
+            if own.is_none() {
+                values.push(value_of(Variable::DaysInMonth, Exact::whole(days)));
+            }
             if rule.by_the_hour() {
                 values.push(value_of(Variable::HoursInDay, month.hours_in_day()));
             }
@@ -335,9 +339,28 @@ impl SpokenRules<'_> {
                     lowered_to: None,
                 },
                 problem,
+                own,
             };
+            let whole = base.own.is_some();
             month.bases.insert(rule.code.clone(), base);
+            // Its hours are part of it, so only now it can be seen whether it works out for him.
+            if whole && let Some(problem) = month.overtime_problem(month.overtime_minutes) {
+                let name = label(&rule.code).map_or_else(|| same(&rule.code), both);
+                stops.push(stop(&rule.code, name, problem));
+            }
         }
+    }
+}
+
+/// The same stop for hours of overtime the month itself does not have: those paid by hand ([`crate::entry_ways`]). Once.
+pub(crate) fn stop_overtime(stops: &mut Vec<FormulaStop>, problem: LineProblem) {
+    let code = item_base::OVERTIME;
+    if stops.iter().all(|stop| stop.code != code) {
+        stops.push(stop(
+            code,
+            label(code).map_or_else(|| same(code), both),
+            problem,
+        ));
     }
 }
 
@@ -397,6 +420,14 @@ struct Worked {
 
 /// A name of the formula and its value.
 type Used = (Part, String);
+
+/// What is known of one person before his days or hours are.
+enum Written {
+    /// The monthly amount, exact.
+    Base(Exact, Vec<Used>),
+    /// The values used are those of the allowances.
+    Whole(OwnFormula, Vec<Used>),
+}
 
 /// What a formula gives for one person.
 struct Amount {
@@ -519,6 +550,35 @@ impl Worked {
     fn wage(&mut self, wage: i64) {
         let wage = Value::Number(Exact::from_halalas(wage));
         self.values.variables.insert(Variable::FullPackage, wage);
+    }
+
+    /// What one person's base or whole formula is.
+    fn written(&mut self, rule: &RunBase) -> Result<Written, LineProblem> {
+        match &rule.written {
+            RunFormula::Base(base) => {
+                let (monthly, used) = self.base(base)?;
+                Ok(Written::Base(monthly, used))
+            }
+            RunFormula::Whole(formula) => {
+                let mut items = BTreeMap::new();
+                for item in formula.items() {
+                    if self.stopped.contains(item) {
+                        return Err(LineProblem::UsesStoppedItem);
+                    }
+                    // 0: an allowance he does not have.
+                    let value = *self
+                        .values
+                        .items
+                        .entry(item.to_owned())
+                        .or_insert(Exact::ZERO);
+                    items.insert(item.to_owned(), value);
+                }
+                let mut used = self.used(formula);
+                used.retain(|(part, _)| matches!(part, Part::Item { .. }));
+                let parts = rule.whole.clone();
+                Ok(Written::Whole(OwnFormula { parts, items }, used))
+            }
+        }
     }
 
     /// The monthly amount a base gives, and the values used.
@@ -1188,6 +1248,166 @@ mod tests {
             .apply(&mut joined_on_the_21st());
         assert_eq!(stops[0].problem, LineProblem::AboveMaximum);
         assert!(stops[0].text_ar.contains("1,000,000,000"));
+    }
+
+    /// `minutes` of overtime by the company's own formula: the line, and what stops it.
+    fn own_overtime(minutes: i64, formula: Vec<Part>) -> (PayLine, Vec<FormulaStop>) {
+        let mut month = EmployeeMonth {
+            overtime_minutes: minutes,
+            ..month(30, 30, 0, DayRules::default())
+        };
+        let rules = rules(&[(item_base::OVERTIME, formula)]);
+        let stops = rules.in_words(BTreeMap::new()).apply(&mut month);
+        let lines = calculate(&month).lines;
+        let line = lines
+            .into_iter()
+            .find(|line| line.code == item_base::OVERTIME);
+        (line.unwrap(), stops)
+    }
+
+    /// The frame around the full wage, and a zero behind it so that it is no base any more: to the halala what is built in.
+    #[test]
+    fn a_whole_formula_of_overtime_that_says_the_same_pays_the_same() {
+        let full = [var(Variable::FullPackage)];
+        let mut whole = item_base::whole(item_base::OVERTIME, &full).unwrap();
+        whole.extend([op(Operator::Plus), number("0")]);
+        let rules = rules(&[(item_base::OVERTIME, whole)]);
+        for minutes in [1, 59, 60, 95, 480, 2_345] {
+            for (premium, weekly_hours) in [(5_000, 48), (10_000, 48), (7_525, 36)] {
+                let plain = EmployeeMonth {
+                    overtime_minutes: minutes,
+                    overtime_premium_bp: premium,
+                    weekly_hours,
+                    ..month(31, 31, 0, DayRules::default())
+                };
+                let mut own = plain.clone();
+                assert!(rules.in_words(BTreeMap::new()).apply(&mut own).is_empty());
+                let (plain, own) = (calculate(&plain), calculate(&own));
+                assert_eq!(
+                    amount(&own, "OVERTIME"),
+                    amount(&plain, "OVERTIME"),
+                    "{minutes} {premium} {weekly_hours}"
+                );
+                assert_eq!(own.net, plain.net);
+            }
+        }
+        // And the built-in formula written down is not kept at all.
+        let stated = StatedFormulas::from([(
+            (None, "OVERTIME".to_owned()),
+            item_base::whole(item_base::OVERTIME, &full),
+        )]);
+        assert!(in_force(&stated, None).is_empty());
+    }
+
+    /// IF(HOURS > 2, 100, 1) × HOURS, and the floor of the law under it: two hours are 2 × (10 077.82 + 50 % of 7 333.37) ÷ 240.
+    #[test]
+    fn a_whole_formula_of_overtime_has_functions_and_the_floor_of_the_law() {
+        let tiers = vec![
+            Part::Function { name: Function::If },
+            Part::Open,
+            var(Variable::Hours),
+            op(Operator::More),
+            number("2"),
+            Part::Comma,
+            number("100"),
+            Part::Comma,
+            number("1"),
+            Part::Close,
+            op(Operator::Times),
+            var(Variable::Hours),
+        ];
+        let (line, stops) = own_overtime(180, tiers.clone());
+        assert!(stops.is_empty());
+        let (rule, basis) = (line.formula.unwrap(), line.overtime.unwrap());
+        assert_eq!((line.amount, rule.raised_to), (30_000, None));
+        let used: Vec<(&str, &str)> = rule
+            .values
+            .iter()
+            .map(|used| (used.name_en.as_str(), used.value.as_str()))
+            .collect();
+        assert_eq!(used, [("Number of hours", "3")]);
+        assert!(basis.whole_formula && basis.hour_amount == 10_000);
+
+        let (line, _) = own_overtime(120, tiers);
+        assert_eq!(line.amount, 11_454);
+        assert_eq!(line.formula.unwrap().raised_to, Some(11_454));
+    }
+
+    #[test]
+    fn a_whole_formula_of_overtime_reads_allowances_and_0_for_one_he_does_not_have() {
+        let item = |code: &str| Part::Item {
+            code: code.to_owned(),
+        };
+        let formula = vec![
+            item("TRANSPORT"),
+            op(Operator::Plus),
+            item("FOOD"),
+            op(Operator::Plus),
+            var(Variable::BasicSalary),
+        ];
+        let (line, stops) = own_overtime(60, formula);
+        assert!(stops.is_empty());
+        assert_eq!(line.amount, 61_111 + 733_337);
+        let values: Vec<String> = line
+            .formula
+            .unwrap()
+            .values
+            .into_iter()
+            .map(|used| used.value)
+            .collect();
+        assert_eq!(values, ["611.11", "0", "7333.37"]);
+    }
+
+    /// It is never paid as the least, or as 0, in silence.
+    #[test]
+    fn a_whole_formula_of_overtime_that_does_not_work_out_stops_the_line() {
+        let by_hours = vec![
+            number("1"),
+            op(Operator::DividedBy),
+            Part::Open,
+            var(Variable::Hours),
+            op(Operator::Minus),
+            number("2"),
+            Part::Close,
+        ];
+        let (_, stops) = own_overtime(120, by_hours.clone());
+        assert_eq!(stops.len(), 1);
+        assert_eq!(
+            (stops[0].code.as_str(), stops[0].problem),
+            ("OVERTIME", LineProblem::DividedByZero)
+        );
+        assert_eq!(
+            own_overtime(60, by_hours.clone()).1[0].problem,
+            LineProblem::BelowZero
+        );
+        assert!(own_overtime(180, by_hours.clone()).1.is_empty());
+        let large = vec![number("999999999999")];
+        assert_eq!(
+            own_overtime(60, large).1[0].problem,
+            LineProblem::AboveMaximum
+        );
+        // An allowance it names is stopped itself.
+        let gone = |code: &str| Part::Item {
+            code: code.to_owned(),
+        };
+        let rules = rules(&[
+            (
+                "TRANSPORT",
+                vec![number("1"), op(Operator::DividedBy), gone("FOOD")],
+            ),
+            (item_base::OVERTIME, vec![gone("TRANSPORT")]),
+        ]);
+        let mut worked = month(30, 30, 0, DayRules::default());
+        let stops = rules.in_words(BTreeMap::new()).apply(&mut worked);
+        assert_eq!(stops.len(), 2);
+        assert_eq!(stops[1].problem, LineProblem::UsesStoppedItem);
+        // No overtime, nothing to stop.
+        let mut idle = EmployeeMonth {
+            overtime_minutes: 0,
+            ..month(30, 30, 0, DayRules::default())
+        };
+        let alone = self::rules(&[(item_base::OVERTIME, by_hours)]);
+        assert!(alone.in_words(BTreeMap::new()).apply(&mut idle).is_empty());
     }
 
     /// The name of an item that was deleted since is not its code.
