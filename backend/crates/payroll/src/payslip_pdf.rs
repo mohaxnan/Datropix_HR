@@ -1222,6 +1222,10 @@ mod tests {
             month: "2026-11".to_owned(),
             period_start: CivilDate::from_ymd(2026, 11, 1).unwrap(),
             period_end: CivilDate::from_ymd(2026, 11, 30).unwrap(),
+            attendance_window: crate::windows::AttendanceWindow {
+                from: CivilDate::from_ymd(2026, 11, 1).unwrap(),
+                to: CivilDate::from_ymd(2026, 11, 30).unwrap(),
+            },
             status,
             skipped_at: None,
             skip_reason: None,

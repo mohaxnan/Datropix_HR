@@ -157,6 +157,7 @@ async fn full_months(
             overtime_premium_bp: LEGAL_OVERTIME_PREMIUM_BP,
             minutes: AttendanceMinutes::default(),
             rules: *day_rules,
+            within_the_salary: false,
         };
         // Nobody reads the words here.
         let stops = rules.in_words(BTreeMap::new()).apply(&mut month);

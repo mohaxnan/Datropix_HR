@@ -4752,6 +4752,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/pay-groups/{pay_group_id}/settings/cutoff-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["previewPayGroupCutoff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/pay-groups/{pay_group_id}/windows/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setPayGroupWindow"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/pay-items": {
         parameters: {
             query?: never;
@@ -11333,6 +11365,11 @@ export interface components {
             weekend_days: number;
             /** Format: int64 */
             worked_minutes: number;
+        };
+        /** @description A first and a last day, both counted. */
+        AttendanceWindow: {
+            from: components["schemas"]["CivilDate"];
+            to: components["schemas"]["CivilDate"];
         };
         /**
          * @description Who may submit (D5): every non-empty rule must hold (AND), then `include` adds and `exclude` removes people.
@@ -21130,12 +21167,25 @@ export interface components {
             /** @description The company's setting `payroll.attendance_source`. */
             company_attendance_source: components["schemas"]["SheetAttendanceSource"];
             /**
+             * Format: int32
+             * @description The cut-off day (T-0288): 1-31, the last day in a shorter month. A run counts absence, lateness, unpaid leave and reduced
+             *     sick days up to this day of its month, and the next run from the day after; the salary stays that of the calendar month.
+             *     Null = the calendar month. **Not for use yet; not complete:** a day of the month before is priced with the pay of this month,
+             *     also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of
+             *     his last month to his last day, and of somebody who moves into a group that pays from the confirmed sheet from the day
+             *     after his last cut-off to the end of that month; his payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days.
+             *     Somebody who joins after the cut-off is paid in his own month. Always sent.
+             */
+            cutoff_day?: number | null;
+            /**
              * @description The company sends the notice "payslip ready" by e-mail today. False: `payslip_sharing.email` has no effect until the
              *     company turns that on in its e-mail settings.
              */
             email_ready: boolean;
             /** @description The caller may change them. */
             may_change: boolean;
+            /** @description The days the open run counts, else those of the next month without a run (T-0288). Always sent. */
+            next_window?: components["schemas"]["PayGroupWindow"];
             /**
              * Format: int32
              * @description 1-31, the last day in a shorter month; null = not stated.
@@ -21153,6 +21203,12 @@ export interface components {
         /** @description All settings of the group from now on: it replaces what was stated. */
         PayGroupSettingsInput: {
             attendance_source: components["schemas"]["SheetAttendanceSource"] | null;
+            /**
+             * Format: int32
+             * @description 1-31, or null for the calendar month; left out = it stays (T-0288). See `cutoff_day` of the answer for the days that no run
+             *     counts yet.
+             */
+            cutoff_day?: number | null;
             /**
              * Format: int32
              * @description The `version` the caller read.
@@ -21174,6 +21230,33 @@ export interface components {
             name_en: string | null;
             /** Format: uuid */
             pay_group_id: string;
+        };
+        /** @description The days one month of a pay group counts. */
+        PayGroupWindow: {
+            /**
+             * Format: int64
+             * @description How many days it has: another number than usual in the first month after a change.
+             */
+            days: number;
+            from: components["schemas"]["CivilDate"];
+            /** @description `YYYY-MM`: the month whose salary is paid. */
+            month: string;
+            /** @description The last day was set by hand for this month. */
+            set_by_hand: boolean;
+            to: components["schemas"]["CivilDate"];
+        };
+        /** @description Another last day for one month. */
+        PayGroupWindowInput: {
+            /**
+             * Format: int32
+             * @description The `version` of the group's settings the caller read.
+             */
+            expected_version: number;
+            to: components["schemas"]["CivilDate"] | null;
+        };
+        PayGroupWindowPreview: {
+            /** @description The next three months without a run, in order. */
+            items: components["schemas"]["PayGroupWindow"][];
         };
         /** @description The payroll months of one employee in a calendar year (card T-0168). */
         PayHistory: {
@@ -21993,6 +22076,11 @@ export interface components {
              */
             approval_request_id: string | null;
             approved_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * @description The days whose absence, lateness, unpaid leave and reduced sick days the run counts (T-0288): its calendar month, or from
+             *     one cut-off day of its pay group to the next. The salary is always that of the calendar month. Always sent.
+             */
+            attendance_window?: components["schemas"]["AttendanceWindow"];
             calculated_at: components["schemas"]["Timestamp"] | null;
             created_at: components["schemas"]["Timestamp"];
             /**
@@ -22471,7 +22559,6 @@ export interface components {
              * @description Minutes an approved short absence covers: not in the late, early-leave and short minutes.
              */
             excused_minutes: number;
-            /** @description T-0284: what was counted on his days exempt from attendance deductions. It costs nothing and is in none of the other numbers of the payslip. Not sent when there is none. */
             exempt?: components["schemas"]["ExemptAttendance"] | null;
             /**
              * @description The sheet does not count him (HR left him out, or he was recorded after the confirmation):
@@ -22504,6 +22591,7 @@ export interface components {
             source: components["schemas"]["SheetAttendanceSource"];
             /** @description Differences against him that this payslip does not take, and why (T-0229). Not sent when there are none. */
             waiting?: components["schemas"]["WaitingDifference"][];
+            window?: components["schemas"]["PayslipWindow"] | null;
         };
         /** @description The right value of one line; exactly one of `days`, `minutes`, `amount`. 0 = the line should not be there. */
         PayslipCorrectedLine: {
@@ -22562,7 +22650,7 @@ export interface components {
         /** @description Attendance in a correction (T-0149). */
         PayslipCorrectionAttendance: {
             /** @description The days of this month whose change HR settled outside payroll, when a correction from the data of today moves what the days and hours of the month are priced from. It does not price them again, and what they are worth more or less is settled outside payroll too. Else empty. Always sent. */
-            days_settled_outside?: string[];
+            days_settled_outside?: components["schemas"]["CivilDate"][];
             /**
              * Format: int64
              * @description Changed days HR added to a salary already.
@@ -23105,6 +23193,19 @@ export interface components {
             /** @description 1–200 employees of the run; omit for everyone. */
             employee_ids?: string[] | null;
             language?: components["schemas"]["PayslipLanguage"] | null;
+        };
+        /** @description The days of a payslip whose attendance and leave were counted, when they are not those of its month (T-0288). */
+        PayslipWindow: {
+            from: components["schemas"]["CivilDate"];
+            /**
+             * @description Days of his that no run counts: between the last run that counted him and this one, when a month had no run or was skipped; of a
+             *     leaver after the cut-off of his last run; and before the month for somebody who came from a group with a cut-off day into one
+             *     that pays from the confirmed sheet. Not sent when there are none.
+             */
+            not_counted?: components["schemas"]["AttendanceWindow"][];
+            /** @description Halalas: what these days cost above the salary of the month. It was not taken, and no later run takes it. */
+            not_taken?: components["schemas"]["Money"];
+            to: components["schemas"]["CivilDate"];
         };
         /** @description `days` paid at `pay_bp` (10000 = full pay). */
         PayTier: {
@@ -23941,7 +24042,7 @@ export interface components {
              */
             correction_id: string;
             /** @description The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent. */
-            days_settled_outside?: string[];
+            days_settled_outside?: components["schemas"]["CivilDate"][];
             /** @description 0 when what rose and what fell are the same, or only hours paid by hand move. */
             difference: components["schemas"]["Money"];
             /** @description `YYYY-MM`. */
@@ -25944,7 +26045,7 @@ export interface components {
         /** @description What one closed month owes him. */
         SalaryDifferenceMonth: {
             /** @description The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent. */
-            days_settled_outside?: string[];
+            days_settled_outside?: components["schemas"]["CivilDate"][];
             /** @description All items together, 0 or more. */
             difference: components["schemas"]["Money"];
             /** @description The wage social insurance is counted on in that month, at the pay before. Null without social insurance. No share is taken with the difference: the company reports the new wage by hand. */
@@ -41350,6 +41451,77 @@ export interface operations {
         };
         responses: {
             /** @description The settings after the change; it replaces all of them. The pay day shows on the open runs at once and changes no amount. The attendance source reaches the runs opened from now on: an open run keeps what it was opened with. Sharing off hides every payslip of the group from its employees, old ones too; the days count for the runs locked from now on. 404 unknown group; 400 `pay_day` (1-31), `payslip_sharing.share_after_days` (0-31) OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new values. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayGroupSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewPayGroupCutoff: {
+        parameters: {
+            query?: {
+                /** @description The cut-off day to look at, 1-31; omit for the calendar month. */
+                day?: number;
+            };
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The days the next three months without a run would count with this cut-off day (T-0288). Nothing is saved. 404 unknown group; 400 `day` OUT_OF_RANGE. Needs payroll.run.read or a role in this group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayGroupWindowPreview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setPayGroupWindow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `YYYY-MM`: the month whose salary is paid. */
+                month: string;
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayGroupWindowInput"];
+            };
+        };
+        responses: {
+            /** @description The settings of the group with their new `version` (T-0288). The last day whose attendance this one month counts is another one; the cut-off day of the group stays, and the month after begins on the day after. The first day follows from the month before and cannot be chosen. An open run of the month has to be calculated again. Not for use yet and not complete: a day of the month before is priced with the pay of this month, also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day, and of somebody who moves into a group that pays from the confirmed sheet from the day after his last cut-off to the end of that month; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. The same warning names the days of a month that had no run or was skipped: they are not counted by themselves. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (more than a year ahead), `to` OUT_OF_RANGE (not a day of that month); 409 `expected_version` STALE_VERSION, `month` GROUP_RUN_SENT (the run was sent or ever locked), LATER_MONTH_OPENED, `to` SHEET_IS_MONTHLY (the group, or its open run, does not take its attendance LIVE or from NONE by its own choice). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new day. */
             200: {
                 headers: {
                     [name: string]: unknown;
