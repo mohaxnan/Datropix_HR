@@ -39,10 +39,11 @@ export function OvertimeSteps({ basis, line }: { basis: Schemas['OvertimeBasis']
       basic: sar(basis.hourly_basic),
       hour: sar(basis.hour_amount),
     }),
-    // Raised to the least of the law, the amount is not these hours times this hour: the formula below says it.
-    line.quantity === null || line.formula?.raised_to != null
+    // Raised to the least of the law, the amount is not these hours times this hour: the formula below says it, or the next step.
+    line.quantity === null || line.formula?.raised_to != null || basis.raised_to != null
       ? null
       : t('overtime.amount', { hours: ltr(formatHours(line.quantity)), hour: sar(basis.hour_amount), amount: sar(line.amount) }),
+    basis.raised_to != null && line.formula?.raised_to == null ? t('overtime.raised', { amount: sar(basis.raised_to) }) : null,
   ].filter((step) => step !== null);
   return (
     <div className="rounded-input bg-muted px-3 py-2 text-xs text-muted-foreground">
@@ -53,7 +54,7 @@ export function OvertimeSteps({ basis, line }: { basis: Schemas['OvertimeBasis']
           <li key={step}>{step.replace('= ', '=\u00a0')}</li>
         ))}
       </ol>
-      <p className="mt-1">{t('overtime.rule', { rule: t(`overtime.rules.${basis.day_rule}`) })}</p>
+      <p className="mt-1">{basis.policy_hours != null ? t('overtime.policy', { n: ltr(String(basis.policy_hours)) }) : t('overtime.rule', { rule: t(`overtime.rules.${basis.day_rule}`) })}</p>
       <p>{t('overtime.rounding')}</p>
     </div>
   );

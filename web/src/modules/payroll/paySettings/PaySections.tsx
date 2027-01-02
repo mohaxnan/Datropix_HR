@@ -8,6 +8,7 @@ import { type SectionDef, sectionDef } from '@/modules/settings/settingsSections
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { ExemptTab } from './exempt/ExemptTab';
 import { ExpensesTab } from './expenses/ExpensesTab';
+import { HourPolicies } from './hours/HourPolicies';
 import { AllowancesTab } from './items/AllowancesTab';
 import { AttendanceTab } from './items/AttendanceTab';
 import { mayReadSettings } from './items/companySettings';
@@ -103,8 +104,8 @@ function AttendanceRulesLink() {
 }
 
 /**
- * `/admin/settings/payroll` — what attendance does to pay: how an hour is counted (with what paying out needs), and in the
- * second tab who is exempt. `?focus=` names a setting of the first one.
+ * `/admin/settings/payroll` — what attendance does to pay: the hour rate policies (T-0285), how an hour is counted without one
+ * (with what paying out needs), and in the second tab who is exempt. `?focus=` names a setting of the first one.
  */
 export function AttendancePoliciesPage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
@@ -112,6 +113,7 @@ export function AttendancePoliciesPage({ def }: { def: SectionDef }) {
   const query = new URLSearchParams(useLocationSearch());
   const mayHours = def.readCodes.some(can);
   const mayExempt = can(PERMISSION.timeAttendanceRead);
+  const mayPolicies = can(PERMISSION.payrollRunRead);
   const tab = mayExempt && (!mayHours || (query.get('tab') === 'exempt' && !query.has('focus'))) ? 'exempt' : 'hours';
   const tabs = mayHours && mayExempt ? (['hours', 'exempt'] as const).map((key) => ({ key, label: t(`paySettings.policies.tab.${key}`), href: `${def.href}?tab=${key}` })) : [];
   const title = t('paySettings.menu.attendancePolicies');
@@ -120,11 +122,18 @@ export function AttendancePoliciesPage({ def }: { def: SectionDef }) {
     <SettingsSectionPage
       def={def}
       frame={{
-        head: (actions) => <SettingsHead title={title} actions={actions} tabs={tabs} tab={tab} />,
+        // In the head: it stays there while the settings are read, and for whoever may not read them.
+        head: (actions) => (
+          <>
+            <SettingsHead title={title} actions={actions} tabs={tabs} tab={tab} />
+            {mayPolicies ? <HourPolicies /> : null}
+          </>
+        ),
         parts: [
           { title: t('paySettings.policies.hours'), about: t('paySettings.policies.hoursAbout'), keys: ['payroll.overtime_day_hours'] },
           { title: t('paySettings.policies.paying'), about: t('paySettings.policies.payingAbout'), keys: ['payroll.receipt_reminder_days', 'payroll.cash_exemption_reference', 'payroll.cash_exemption_date'] },
         ],
+        denied: mayPolicies ? null : undefined,
         end: <AttendanceRulesLink />,
       }}
     />

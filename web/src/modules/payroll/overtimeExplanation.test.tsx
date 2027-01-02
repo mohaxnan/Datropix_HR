@@ -79,6 +79,20 @@ describe('how an overtime line was calculated', () => {
     expect(steps()[2]).toBe(`One overtime hour: 70.21 + ${percent} of 50.00 = ${words}`);
   });
 
+  it('the hours of his hour rate policy, and raised to what the law gives (T-0285)', async () => {
+    const overtime = { ...BASIS, policy_hours: 10 };
+    const plain = show({ ...LINE, overtime });
+    expect(await screen.findByText(/^Hours of a day by his hour rate policy at the time/)).toHaveTextContent('10');
+    expect(screen.queryByText(/the contract's hours/i)).toBeNull();
+    expect(steps()).toHaveLength(4);
+    plain.unmount();
+    show({ ...LINE, amount: 20_000, overtime: { ...overtime, raised_to: 20_000 } });
+    await screen.findByText('How the overtime was calculated');
+    // The amount is not these hours times this hour, so that step gives way to the one that says why.
+    expect(steps()).toHaveLength(4);
+    expect(steps()[3]).toBe('Raised to what the law gives for his contract: 200.00');
+  });
+
   it('a payslip without these figures shows nothing', () => {
     show(LINE);
     expect(screen.queryByRole('row')).toBeNull();
