@@ -23,7 +23,7 @@ import { useEosTranslation } from '../useEosTranslation';
 import { CancelDialog, ConfirmDialog } from './CaseDialogs';
 import { CaseHistory, CaseProgress } from './CaseParts';
 import { exitApi } from './exitApi';
-import { type ExitCase, MISSING_TO_CONFIRM, cancelBlock, dueState, editBlock, isOpen, stagesOf } from './exitModel';
+import { type ExitCase, MISSING_TO_CONFIRM, cancelBlock, dueState, editBlock, isOpen, paymentOf, stagesOf } from './exitModel';
 import { ExitStatusBadge, Fact, FactCard } from './exitUi';
 
 /** `/eos/exits/<id>`: one exit case: why, when, the notice, what follows, its history, and confirming, changing or cancelling it. */
@@ -76,10 +76,10 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
   const held = [...(locked && locked !== blocked ? [`exit.edit.blocked.${locked}`] : []), ...(blocked ? [`exit.cancel.blocked.${blocked}`] : [])];
   const settled = maySettlements ? c.settlement_id : null;
   const settlement = useApiLoad(() => (settled ? eosApi.get(client, settled) : Promise.resolve(NOTHING)), [client, settled, c.version]);
-  const paid = settlement.state.status === 'ready' && settlement.state.data ? !!settlement.state.data.payment : undefined;
+  const paid = paymentOf(c, settlement.state.status === 'ready' ? settlement.state.data : null);
   const file = useApiLoad(() => peopleApi.getEmployee(client, c.employee_id), [client, c.employee_id]);
   const active = file.state.status === 'ready' ? file.state.data.status === 'ACTIVE' : undefined;
-  const stages = stagesOf(c, settled ? paid : maySettlements ? false : undefined, active);
+  const stages = stagesOf(c, paid, active);
   // No number is shown that changes a moment later.
   const known = file.state.status !== 'loading' && settlement.state.status !== 'loading';
   const requestId = c.resignation_request_id ?? null;

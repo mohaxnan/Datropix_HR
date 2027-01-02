@@ -100,6 +100,7 @@ describe('the list of exit cases (T-0290 W7)', () => {
     const search = await screen.findByRole('searchbox', { name: 'Search by employee name or number' });
     await user.type(search, w.staff[1]!.employee_code);
     expect(rows()).toHaveLength(1);
+    expect(screen.getByText('Cases shown: 1 of 2')).toHaveAttribute('role', 'status');
     await user.clear(search);
     await press(user, 'Filters');
     const panel = within(await screen.findByRole('dialog'));
@@ -118,18 +119,30 @@ describe('the list of exit cases (T-0290 W7)', () => {
     const one = w.late(0);
     Object.assign(w.settlementOf(one), { status: 'CONFIRMED', payment });
     const first = w.show('/eos/exits');
-    await card('Under way 1');
+    await card('In progress 1');
     expect(screen.queryByText('Late')).toBeNull();
     expect(screen.getByRole('columnheader', { name: /Settlement amount/ })).toBeInTheDocument();
     expect(rows()[0]).toHaveTextContent('80%');
+    expect(screen.queryByText(/Not known/)).toBeNull();
     first.unmount();
     const second = w.show('/eos/exits', { permissions: BASE });
     expect(await screen.findByText('Check the payment')).toBeInTheDocument();
     expect(screen.queryByText('Late')).toBeNull();
     expect(screen.queryByRole('columnheader', { name: /Settlement amount/ })).toBeNull();
-    // The payment is not known, so it is no stage: three of four.
-    expect(rows()[0]).toHaveTextContent('75%');
+    // The payment stays a stage, and is said to be unknown (q1074-5).
+    expect(rows()[0]).toHaveTextContent('60%');
+    expect(rows()[0]).toHaveTextContent('Not known: Record the payment');
+    w.staff[0]!.status = 'INACTIVE' as never;
     second.unmount();
+    // All the rest is done and the settlements cannot be read: still not 100%.
+    let broken = true;
+    w.extra.push(http.get('*/v1/eos/settlements', () => (broken ? HttpResponse.error() : undefined)));
+    const third = w.show('/eos/exits');
+    expect(await screen.findByText(/amounts and payments could not be loaded/)).toBeInTheDocument();
+    expect(rows()[0]).toHaveTextContent('80%');
+    expect(rows()[0]).toHaveTextContent('Not known: Record the payment');
+    broken = false;
+    third.unmount();
     Object.assign(w.settlementOf(one), { payment: null });
     w.show('/eos/exits');
     expect(await screen.findByText('Late')).toBeInTheDocument();
@@ -150,7 +163,7 @@ describe('the list of exit cases (T-0290 W7)', () => {
       }),
     );
     const first = w.show('/eos/exits');
-    await card('Under way 1');
+    await card('In progress 1');
     expect(rows()).toHaveLength(2);
     first.unmount();
     broken = true;
@@ -439,9 +452,16 @@ describe('what the case page adds (T-0290 W7)', () => {
     await waitFor(() => expect(within(stages).getByText('Record the payment').parentElement).toHaveTextContent('(done)'));
     expect(screen.queryByText(/The last day to pay the dues/)).toBeNull();
     second.unmount();
-    // Without the right to settlements the payment is no stage at all.
-    w.show(`/eos/exits/${one.id}`, { permissions: BASE });
-    expect(within(await screen.findByRole('list', { name: 'Stages of the exit' })).queryByText('Record the payment')).toBeNull();
+    // Without the right to settlements the payment is a stage that is not known, and the file is closed: never 100%.
+    w.staff[0]!.status = 'INACTIVE' as never;
+    const third = w.show(`/eos/exits/${one.id}`, { permissions: BASE });
+    expect(within(await screen.findByRole('list', { name: 'Stages of the exit' })).getByText('Record the payment').parentElement).toHaveTextContent('(not known)');
+    expect(screen.getByText('80% · 4 of 5 done · Not known: 1')).toBeInTheDocument();
+    third.unmount();
+    // The same when the settlement cannot be read.
+    w.extra.push(http.get('*/v1/eos/settlements/:id', () => HttpResponse.error()));
+    w.show(`/eos/exits/${one.id}`);
+    expect(await screen.findByText('80% · 4 of 5 done · Not known: 1')).toBeInTheDocument();
   });
 
   it("the employee's own reason comes from his request", async () => {

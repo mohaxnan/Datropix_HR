@@ -309,22 +309,30 @@ export function dueState(c: ExitCase, paid: boolean | undefined): 'late' | 'chec
   return paid === false || c.settlement_status !== 'CONFIRMED' ? 'late' : 'check';
 }
 
-export type Stage = { key: 'opened' | 'confirmed' | 'settlement' | 'payment' | 'fileClosed'; done: boolean };
-/**
- * How far an exit has come. `paid`: undefined = not known to this reader. `active`: whether the employee's file is still
- * open, undefined = not known. A stage that is not known is left out, never counted as open.
- */
+/** `done`: undefined = not known to this reader, or it could not be read. */
+export type Stage = { key: 'opened' | 'confirmed' | 'settlement' | 'payment' | 'fileClosed'; done: boolean | undefined };
+/** How far an exit has come. `active`: whether the employee's file is still open. What is not known stays a stage and is said so. */
 export function stagesOf(c: ExitCase, paid: boolean | undefined, active: boolean | undefined): Stage[] {
-  const all: Array<{ key: Stage['key']; done: boolean | undefined }> = [
+  return [
     { key: 'opened', done: true },
     { key: 'confirmed', done: c.status !== 'DRAFT' },
     { key: 'settlement', done: c.settlement_status === 'CONFIRMED' },
     { key: 'payment', done: paid },
     { key: 'fileClosed', done: active === undefined ? undefined : !active },
   ];
-  return all.filter((stage): stage is Stage => stage.done !== undefined);
 }
-export const percentOf = (stages: readonly Stage[]) => Math.round((100 * stages.filter(({ done }) => done).length) / Math.max(1, stages.length));
+/** An unknown stage counts in the total and not as done, so it is never 100% while one is unknown. */
+export const percentOf = (stages: readonly Stage[]) => Math.round((100 * stages.filter(({ done }) => done).length) / stages.length);
+export const unknownOf = (stages: readonly Stage[]) => stages.filter(({ done }) => done === undefined);
+
+/**
+ * Whether the payment of a case is recorded; undefined = not known. Only a confirmed settlement is ever paid, so before
+ * that the answer is known without reading the settlement.
+ */
+export function paymentOf(c: ExitCase, settlement: { payment?: unknown } | null | undefined): boolean | undefined {
+  if (settlement) return !!settlement.payment;
+  return c.settlement_status === 'CONFIRMED' ? undefined : false;
+}
 
 /** The last day is in the week of today (Sunday to Saturday), and the case is still open. */
 export function leavesThisWeek(c: ExitCase, today: string): boolean {
