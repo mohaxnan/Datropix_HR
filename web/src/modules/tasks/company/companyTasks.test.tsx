@@ -217,6 +217,27 @@ describe('Task management page (T-0209)', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: entry })).toBeNull());
   });
 
+  it('says that waiting requests still need a task of a removed path, and offers to turn it off', async () => {
+    const { client, db, sent } = setup((one) => one.awaited.add(companyTaskId(9)));
+    const { user } = openPage(client);
+    const remove = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Options for "Order a temporary entry card"' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+      await user.click(screen.getByRole('button', { name: 'Delete the task' }));
+      return screen.findByRole('dialog', { name: '"Order a temporary entry card" cannot be deleted now' });
+    };
+    const dialog = await remove();
+    expect(dialog).toHaveTextContent(/Delete it after they are decided, or turn it off now/);
+    await user.click(within(dialog).getByRole('button', { name: 'Turn the task off' }));
+    await screen.findByText('Task "Order a temporary entry card" is off. Tasks it already opened stay.');
+    expect(sent.at(-1)).toMatchObject({ method: 'POST', body: { active: false, version: 1 } });
+    expect(db.tasks).toHaveLength(9);
+
+    const again = await remove();
+    expect(again).toHaveTextContent(/It is off, so it won't open/);
+    expect(within(again).queryByRole('button', { name: 'Turn the task off' })).toBeNull();
+  });
+
   it('offers to load again what somebody else changed', async () => {
     const { client, db } = setup();
     const { user } = openPage(client);
