@@ -379,4 +379,5 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
   - [x] q1029-9: the employee stays locked while his request is in doubt, also after reopening.
   - [x] q1029-10, -11, -12: the button is named "Signed papers" with their number; "—" for the amount left before approval; Arabic plural of the installments.
   - [x] Found in the pictures: in a long form the warning was out of sight above the button; it is brought into sight now.
+  - Checked at 79d4f9c8e: full web suite 276 files, 4986 tests passed; tsc, lint, build and bundle budget clean. Pictures ar/en, 1440/390 of the payment, the lost answer, the reopened dialog and what was found (not in the repo). Main (6f15e3810) was merged after that; tsc, lint and the loan and payroll suites were run again. Mock data only, no real server.
   - Open, unchanged: the idempotency key on the server. Until then a request (not a payment) that arrives after the page looked can still be a second one. Two browser tabs do not know of each other's open request; for a payment the version protects.
