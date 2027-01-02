@@ -17,7 +17,7 @@ The sheet keeps no day after its closing day. `verdict` in `attendance/src/sheet
 4. His run is not locked yet: nothing changes. The run is calculated again with the leave of today.
 5. His run is locked and the leave of the day is another one than at the lock: one difference with the cause LEAVE, measured against that leave. Other facts of the day are judged as today.
 6. Once: the day has one difference per version, as every day. A day that `judge_later_days` finds absent and that then becomes a leave changes that difference and opens no second one.
-7. The price is the pay of its own month, and it is taken with the consent rule of every difference. A half day counts half.
+7. The price is the pay of its own month, with the consent rule of every difference. A half day counts half. `priced_at` in `payroll/src/attendance_difference.rs` has the same gap: it takes every leave on a day nobody judged for one already taken, so it would price this one at 0. It must use the leave at the lock there too.
 8. Visible without new screens: the differences of the sheet, the open differences, the next run. The settlement warns with ATTENDANCE_DIFFERENCES_OPEN.
 9. No migration. Nothing is opened for months of the past by itself.
 10. Tests: 600.00 once; a leave the run knew, nothing; absence then leave, one day; half a day; a run not locked; a group with a cut-off day and a legal entity.
