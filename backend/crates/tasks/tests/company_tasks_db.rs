@@ -6,7 +6,10 @@
 
 use std::sync::Arc;
 
-use access::testing::{member, member_with_role, set_membership_status, tenant_with_roles};
+use access::editor::Editor;
+use access::testing::{
+    CollectingLog, member, member_with_role, set_membership_status, tenant_with_roles,
+};
 use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use approvals::config::{RequestTemplate, RequestTypeInput};
 use approvals::{Approvals, MembershipDirectory};
@@ -835,6 +838,51 @@ async fn a_task_nobody_is_named_for_yet_opens_for_hr_until_somebody_is() {
         .await
         .unwrap_err();
     assert_eq!(details(&unnamed), [("assignee.membership_id", "REQUIRED")]);
+    w.db.drop_database().await;
+}
+
+/// q0179-1.
+#[tokio::test]
+async fn a_role_is_kept_by_the_task_it_does_and_freed_when_the_task_is_removed() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let role: Uuid = sqlx::query_scalar(
+        "INSERT INTO roles (tenant_id, code, name_ar, name_en, is_system) \
+         VALUES ($1, 'c_synthetic', 'دور تجريبي', 'Synthetic role', false) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let task = add(&w, "مهمة الدور", &json!({"kind": "ROLE", "role_id": role})).await;
+    // Nobody holds it: the task waits for the role itself.
+    assert!(task.assignee.missing && task.assignee.stand_in.is_none());
+
+    let owner = caller(&w.owner);
+    let log = CollectingLog::default();
+    let delete = async || {
+        let editor = Editor {
+            database: w.db.app_user(),
+            caller: &owner,
+            log: &log,
+            registry: &REGISTRY,
+        };
+        access::editor::delete_role(editor, "c_synthetic").await
+    };
+    let refused = delete().await.unwrap_err();
+    assert_eq!(details(&refused), [("role_code", "ROLE_NAMED")]);
+    let told = tasks::company_tasks::role_not_deleted(&w.module, &w.tenant, "c_synthetic", refused)
+        .await
+        .unwrap();
+    assert_eq!(told.code, ErrorCode::Conflict);
+    assert_eq!(details(&told), [("role_code", "ROLE_ON_TASK")]);
+    assert!(told.message.contains("مهمة الدور"));
+
+    tasks::company_tasks::remove(&w.module, &caller(&w.admin), &meta(), task.id, task.version)
+        .await
+        .unwrap();
+    delete().await.unwrap();
     w.db.drop_database().await;
 }
 

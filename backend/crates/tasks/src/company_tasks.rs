@@ -15,7 +15,7 @@ use approvals::config::{PathName, path_names};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, Timestamp};
+use kernel::{AppError, TenantContext, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -37,6 +37,8 @@ pub const TASK_REMOVED: Action = Action::new("tasks.company_task.remove");
 
 /// 409 `task`: the task stands on an approval path.
 pub const IN_USE: &str = "IN_USE";
+/// 409 `role_code`: a company task gives its work to the role.
+pub const ROLE_ON_TASK: &str = "ROLE_ON_TASK";
 /// Due days of a task that says nothing about them.
 const DUE_DAYS: i32 = 3;
 const DUE_DAYS_MAX: i32 = 365;
@@ -684,7 +686,8 @@ async fn finish(
 }
 
 /// Removes a task from the list. 409 `task` IN_USE while an approval path opens it: take it off the path
-/// first, or switch it off. The tasks it opened stay. Audited.
+/// first, or switch it off. The tasks it opened stay. Its row names nobody any more, so it does not keep a
+/// role from being deleted (q0179-1). Audited.
 pub async fn remove(
     module: &Tasks,
     caller: &Caller<'_>,
@@ -714,7 +717,8 @@ pub async fn remove(
         ));
     }
     sqlx::query(
-        "UPDATE company_tasks SET removed_at = now(), active = false, version = version + 1 \
+        "UPDATE company_tasks SET removed_at = now(), active = false, version = version + 1, \
+           assignee_kind = 'PERSON', assignee_membership_id = NULL, assignee_role_id = NULL \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -725,6 +729,48 @@ pub async fn remove(
     audit_task(&mut tx, caller, meta, TASK_REMOVED, id, Some(&before), None).await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// What to answer when role `role_code` was not deleted for `error` (q0179-1): 409 `role_code` ROLE_ON_TASK
+/// with the name of the company task that gives its work to the role, or `error` as it is. No permission
+/// check: `access::editor::delete_role` has asked before it says [`access::editor::ROLE_NAMED`].
+pub async fn role_not_deleted(
+    module: &Tasks,
+    tenant: &TenantContext,
+    role_code: &str,
+    error: AppError,
+) -> Result<AppError, AppError> {
+    if !error
+        .details
+        .iter()
+        .any(|detail| detail.code == access::editor::ROLE_NAMED)
+    {
+        return Ok(error);
+    }
+    let mut tx = module.database.begin_tenant(tenant).await?;
+    let task: Option<(String, String)> = match access::roles::find_role(&mut tx, role_code).await? {
+        None => None,
+        Some(role) => sqlx::query_as(
+            "SELECT name_ar, name_en FROM company_tasks \
+             WHERE tenant_id = $1 AND assignee_role_id = $2 AND removed_at IS NULL ORDER BY name_ar, id LIMIT 1",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(role.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query_failed("find the task of a role"))?,
+    };
+    tx.commit().await?;
+    Ok(match task {
+        None => error,
+        Some((name_ar, name_en)) => conflict(
+            &format!(
+                "The role does the company task \"{name_en}\" ({name_ar}). Give the task to somebody else first."
+            ),
+            "role_code",
+            ROLE_ON_TASK,
+        ),
+    })
 }
 
 #[cfg(test)]

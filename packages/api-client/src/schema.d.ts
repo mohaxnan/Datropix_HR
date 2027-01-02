@@ -227,7 +227,9 @@ export interface paths {
         /**
          * Delete a custom role that no user holds.
          * @description Permission: `platform.role.manage` (scope ALL). 400 `role_code` SYSTEM_ROLE for a default role; 409
-         *     CONFLICT `role_code` ROLE_IN_USE while any user holds it. Audited (`access.role.delete`, before).
+         *     CONFLICT `role_code` ROLE_IN_USE while any user holds it, ROLE_ON_TASK while a company task gives its work
+         *     to it (`message` names the task), ROLE_NAMED while something else names it, such as an opened task.
+         *     Audited (`access.role.delete`, before).
          */
         delete: operations["deleteRole"];
         options?: never;
