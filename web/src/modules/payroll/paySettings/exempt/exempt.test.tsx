@@ -64,6 +64,24 @@ vi.mock('@/lib/date', async (original) => ({ ...(await original<typeof import('@
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 describe('the page', () => {
+  it('counts who is exempt in the title and who is chosen over the table, people and not exemptions', async () => {
+    const w = setup();
+    w.schedule.rules = [w.rule(w.one, { effective_to: addDays(TODAY, 5) }), w.rule(w.one, { ...DEDUCTIONS, id: 'e1', effective_from: addDays(TODAY, 6) }), w.rule(w.two)];
+    const user = w.open();
+    expect(await screen.findByRole('heading', { name: 'الموظفون المعفون (2)' })).toBeInTheDocument();
+    expect(screen.getByText(/^من تضيفه هنا يُستثنى من كل خصميات الحضور والانصراف في مسير الرواتب/)).toBeInTheDocument();
+    expect(screen.getByText('عدد المختارين: 0 من 2')).toBeInTheDocument();
+    await user.click((await screen.findAllByRole('checkbox', { name: new RegExp(w.one.employee_code) }))[0]!);
+    expect(screen.getByText('عدد المختارين: 1 من 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'اختيار كل من في القائمة' }));
+    expect(screen.getByText('عدد المختارين: 2 من 2')).toBeInTheDocument();
+    expect(screen.queryByText(/^عرض/)).toBeNull();
+    await user.type(screen.getByRole('searchbox'), w.two.employee_code);
+    expect(await screen.findByText('عرض 1 من 2')).toBeInTheDocument();
+    expect(screen.getByText('عدد المختارين: 2 من 2')).toBeInTheDocument();
+    expect(screen.getAllByRole('columnheader').slice(1, 5).map((one) => one.textContent)).toEqual(['اسم الموظف', 'القسم', 'المنطقة', 'الموقع']);
+  });
+
   it('has a tab for each right, and a setting that is asked for opens the first one', async () => {
     setup().open();
     const tabs = await screen.findByRole('link', { name: 'الإعفاء من الخصميات' });
@@ -111,7 +129,7 @@ describe('who is exempt', () => {
     expect(await screen.findByText(new RegExp(api.one.employee_code))).toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: REMOVE })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'إضافة موظفين' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'موظف جديد' })).toBeNull();
   });
 
   it('nobody, and a list that cannot be read, are told apart', async () => {
@@ -270,7 +288,7 @@ describe('taking people out', () => {
 describe('adding people', () => {
   async function adding(api: ReturnType<typeof setup>) {
     const user = api.open();
-    await user.click(await screen.findByRole('button', { name: 'إضافة موظفين' }));
+    await user.click(await screen.findByRole('button', { name: 'موظف جديد' }));
     const dialog = within(await screen.findByRole('dialog'));
     return { user, dialog, submit: () => user.click(dialog.getByRole('button', { name: 'إعفاء الموظفين' })) };
   }
@@ -450,6 +468,6 @@ describe('the two kinds', () => {
     api.schedule.rules = them.map((person) => api.rule(person as typeof api.one, DEDUCTIONS));
     expect(them.length).toBeGreaterThan(200);
     api.open();
-    expect(await screen.findByText(new RegExp(`${them.length} من ${them.length}`))).toBeInTheDocument();
+    expect(await screen.findByText(`عدد المختارين: 0 من ${them.length}`)).toBeInTheDocument();
   });
 });

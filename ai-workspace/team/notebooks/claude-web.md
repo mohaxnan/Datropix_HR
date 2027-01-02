@@ -2421,3 +2421,5 @@
 - A decision is stored when the server answers; the run follows later by a job. `run/useDecision.ts` closes the question at once and reads on.
 - The month check can find nobody stopped and the month still cannot be sent: read `month_notes` too.
 - In the mock a request is assigned to the owner role: set `assignee_membership_id` to let the reader decide; an empty `approvals.onClosed` plays the job that has not run.
+- 2027-01-02: hour rate example (`hours/HourExample.tsx`, T-0285). The days of an hour come from `day_basis_choices[].day_cost.by_month` of the group: `taken_off` for what is deducted, `added` for overtime; never work them out. The
+  salary calculation method of a group is on the first part of its page (`PAYROLL_PATHS.payGroup(id)`), not on `calc`.

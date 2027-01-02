@@ -132,6 +132,27 @@ export function dayExample(settings: CalculationSettings, basis: string): DayExa
   };
 }
 
+/** The work hours of a day in the example of an hour. */
+export const EXAMPLE_HOURS = 8;
+/** An hour of the example: the full wage by the days, by the hours. `days`: of the month, null = every month alike. */
+export interface HourExample {
+  days: number | null;
+  /** An hour or a part of it taken off. */
+  takenOff: { divisor: number; amount: number };
+  /** An overtime hour, before what the law adds to it. */
+  added: { divisor: number; amount: number };
+}
+
+/** What an hour costs and gives with the day basis that is in force: only the divisors the server sends. Empty: it sends none. */
+export function hourExample(settings: CalculationSettings): HourExample[] {
+  const months = settings.day_basis_choices?.find((one) => one.day_basis === settings.day_basis)?.day_cost.by_month ?? [];
+  const hour = (divisor: number) => ({ divisor, amount: Math.round(EXAMPLE_WAGE / (divisor * EXAMPLE_HOURS)) });
+  const rows = months.map((one) => ({ days: one.days_in_month, takenOff: hour(one.taken_off), added: hour(one.added) }));
+  const [first] = rows;
+  const same = first && rows.every((one) => one.takenOff.divisor === first.takenOff.divisor && one.added.divisor === first.added.divisor);
+  return same ? [{ ...first, days: null }] : rows;
+}
+
 export type OpenRun = NonNullable<CalculationSettings['open_runs']>[number];
 /** The settings an open run that was never locked takes; the others count for the runs created after the change. */
 const FOLLOWED = { day_basis: 'follows_day_basis', proration: 'follows_proration' } as const;

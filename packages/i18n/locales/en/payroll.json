@@ -5461,7 +5461,8 @@
     },
     "exempt": {
       "title": "Exempt employees",
-      "about": "Whose salary is not reduced because of attendance. There are two kinds of exemption:",
+      "titleOf": "Exempt employees ({{n}})",
+      "about": "Whoever you add here is left out of every attendance deduction in the payroll run: absence, lateness, early leave, short hours and a missing punch. There are two kinds of exemption:",
       "kind": "Kind of exemption",
       "allKinds": "All kinds",
       "kindAbout": {
@@ -5470,7 +5471,7 @@
       },
       "more": "Change dates, reasons and reduced Ramadan hours in",
       "moreLink": "Special cases",
-      "add": "Add employees",
+      "add": "Add an employee",
       "remove": "Remove from exemption",
       "removeOne": "Remove {{name}} from exemption",
       "empty": "Nobody is exempt yet",
@@ -5532,14 +5533,14 @@
     },
     "hours": {
       "title": "Hour rate policies",
-      "about": "How many hours a day has when an hour of work is priced, and for whom.",
-      "add": "Add a policy",
-      "addTitle": "Add an hour rate policy",
+      "about": "A policy says how many hours a work day has, and for whom. This hour rate prices overtime, and what is taken off for lateness, early leave and short hours.",
+      "add": "Add a new hour rate",
+      "addTitle": "Add a new hour rate",
       "editTitle": "Edit the hour rate policy",
-      "name": "Policy",
+      "name": "Name",
       "nameAr": "Name in Arabic",
       "nameEn": "Name in English",
-      "hours": "Hours a day",
+      "hours": "Working hours",
       "hoursHint": "3 to 12. Each number belongs to one policy.",
       "choose": "Choose",
       "usedBy": "{{n}} (in the policy “{{policy}}”)",
@@ -5596,6 +5597,22 @@
         "all": "All employees",
         "own": "Who is in this policy",
         "other": "In the policy “{{policy}}”, hours a day: {{n}}. If you choose him he leaves it."
+      },
+      "example": {
+        "title": "Example: an employee with a full wage of SAR {{amount}} and {{hours}} working hours",
+        "group": "Pay group",
+        "rule": "The rate of an hour = the full wage ÷ the days of the month as calculated ÷ the working hours.",
+        "basis": "Salary calculation method: {{basis}}.",
+        "change": "Calculation settings of the group",
+        "sum": "{{wage}} ÷ {{days}} ÷ {{hours}} = SAR {{amount}}",
+        "rates": "The rate of an hour in the example",
+        "month": "Days of the month",
+        "takenOff": "An hour taken off",
+        "added": "An overtime hour",
+        "onTop": "For overtime this is the base of the hour; what is paid on top of it is added.",
+        "reading": "Reading the salary calculation method…",
+        "failed": "The salary calculation method could not be read, so there is no example of an hour rate.",
+        "again": "Read it again"
       }
     },
     "insuranceAbout": "The rates taken from the employee and those the company pays, and from which date they hold."
