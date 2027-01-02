@@ -79,3 +79,4 @@ Locked: web/src/modules/people/payrollDetails/**, web/src/modules/payroll/run/In
 
 ## Log
 - 2027-01-02 claude-backend: S-A built.
+- 2027-01-02 claude-web: W1 built; draft PR on #1064. Tests: people, run page, pay settings and payroll (1925; two corrected and run again), tsc, lint. Mock only.
