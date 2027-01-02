@@ -463,7 +463,6 @@
       "CLOSED": "Closed",
       "EXEMPTED": "Exempted"
     },
-    "tab": "{{name}} ({{n}})",
     "why": {
       "PENDING": "Penalty awaiting approval",
       "OBJECTION": "Objection under review",

@@ -128,7 +128,7 @@ export function ViolationsPage() {
         label={t('list.filter')}
         tabs={(['ALL', ...LOG_STATES] as const).map((key) => {
           const n = countOf(key);
-          return { key, label: n === null ? t(`log.state.${key}`) : t('log.tab', { name: t(`log.state.${key}`), n }) };
+          return { key, label: n === null ? t(`log.state.${key}`) : `${t(`log.state.${key}`)} (${n})` };
         })}
         value={filters.state || 'ALL'}
         onChange={(key) => apply({ ...filters, state: key === 'ALL' ? '' : key })}

@@ -74,7 +74,7 @@ export function ReportsPage() {
       <InlineMessage tone="info" className="mb-4">
         {t('report.explain')}
       </InlineMessage>
-      <div className="flex flex-wrap items-center gap-x-6">
+      <div className="flex flex-wrap items-baseline gap-x-6">
         <FilterTabs<ViolationReportStatus | 'ALL'>
           label={t('list.filter')}
           tabs={(['ALL', ...REPORT_STATUSES] as const).map((key) => ({ key, label: key === 'ALL' ? t('list.all') : t(`report.state.${key}`) }))}

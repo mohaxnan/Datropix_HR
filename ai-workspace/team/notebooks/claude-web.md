@@ -2450,3 +2450,12 @@
 - What a rate version says on a day: `versionOn()` in `GosiRateDialog.tsx`; a ready version carries the commission of the one before it, so never read it from "the newest entered".
 - A setting a payroll manager of one group may read needs two entries: `payItems(can, byRole)` and, for an employee without settings, `navModel.ts`.
 - 2027-01-02: kind of a salary change and telling people (`task/T-0280-s7j-kind-and-tell-web`). In `EditSalary.tsx` `day` is what is in the field and `target` the day the pay changes on: they differ while closed months are left unpaid. The list of the approver (`payroll/unpaidRaises/`) does not depend on the calculation, so `reread` of the run page reads it again. The mock keeps refused bodies in `sent` too.
+
+## 2027-01-02 — T-0299: violations, reports and rules (branch `task/T-0299-violations-web`)
+- `occurrence` is the step of the rule, `prior_count + 1` is which time it is: never show one for the other.
+- "Exempted" and "cancelled" are two states with two words. An exempted violation is never called cancelled.
+- What an exemption does to the money is decided by the server (409 `taken_money` REQUIRED): `exemptModel.ts`. The question never has a default.
+- Switching a rule sends the rule as it came with the other `active`, or the server takes it for reviewed (`disciplineApi.switchType`).
+- A call that answers 204 has no `data`: `callApi` takes it for a failure unless the api file gives one.
+- `LeaveAudienceFields` serves "applies to" of a rule too; everyone is sent as `{}`, null would leave it as it was.
+- The demo of the mock: `mocks/disciplineDemo.ts`; tests use the plain `createDisciplineDb`.
