@@ -506,13 +506,13 @@ export function EntryDialog({
   const month = run ? monthLabel(run.month) : '';
   let preview: string | null = null;
   if (run && overtime && minutes !== null) {
-    const sentence = way === 'OUTSIDE_RUN' ? 'pre.overtimeOutside' : way ? 'pre.overtime' : !waysFailed ? null : had ? 'pre.overtimeKept' : 'pre.overtimeUnknown';
+    const sentence = waysFailed ? (had ? 'pre.overtimeKept' : 'pre.overtimeUnknown') : way === 'OUTSIDE_RUN' ? 'pre.overtimeOutside' : way ? 'pre.overtime' : null;
     if (sentence) preview = t(sentence, { hours: formatHours(minutes), month, ...(had ? { way: t(`paySettings.items.pay.way.${had}`) } : {}) });
   }
   else if (run && days !== null) preview = t(`pre.days.${values.kind}`, { days: t('payslip.days', { count: days }), month });
   else if (run && !overtime && shownName && amount !== null) {
     // Until the server says how the item is paid nothing is promised of the salary.
-    const sentence = values.kind === 'DEDUCTION' ? 'pre.deduction' : way === 'OUTSIDE_RUN' ? 'pre.outside' : way ? 'pre.addition' : !waysFailed ? null : had ? 'pre.additionKept' : 'pre.additionUnknown';
+    const sentence = values.kind === 'DEDUCTION' ? 'pre.deduction' : waysFailed ? (had ? 'pre.additionKept' : 'pre.additionUnknown') : way === 'OUTSIDE_RUN' ? 'pre.outside' : way ? 'pre.addition' : null;
     if (sentence) preview = t(sentence, { amount: formatSar(amount), month, type: asTyped(shownName), ...(had ? { way: t(`paySettings.items.pay.way.${had}`) } : {}) });
   }
   const sameFor = (employee_id: string) =>
