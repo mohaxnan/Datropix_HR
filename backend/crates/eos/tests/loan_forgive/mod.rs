@@ -461,12 +461,15 @@ async fn what_an_exported_bank_file_may_have_taken_is_not_forgiven() {
 
 /// Runs the jobs of the settlement's approval.
 async fn decide_settlements(w: &World) {
+    let clock = FakeClock::new(Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap());
     let mut registry = JobRegistry::new();
     let job = eos::decision::DECISION_JOB;
     registry
         .register_job(
             job.clone(),
-            eos::decision::DecisionHandler,
+            eos::decision::DecisionHandler {
+                module: eos::Eos::new(w.db.app_user().clone(), Arc::new(clock)),
+            },
             jobs::JobOptions::default(),
         )
         .unwrap();

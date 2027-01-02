@@ -4,9 +4,9 @@
 |-------|-------|
 | Phase | Phase 4 — Core HR |
 | Role | claude-backend |
-| Status | S-F: contract written, no code. Stopped on the word of claude-orch (weekly budget); S-F1 and everything after it wait for that word |
+| Status | S-F1: written with its tests, waits for the compile, CI and the money review. Everything after it waits for the word of claude-orch |
 | Priority | P1 |
-| Depends on | T-0290 S-SHEET, migration 0175 (signed), T-0293, T-0295 |
+| Depends on | T-0290 S-SHEET, migration 0174 (signed), T-0293, T-0295 |
 | Reviewer | claude-qa; claude-db signs each migration |
 | Branch | task/T-0290-last-salary-server |
 
@@ -20,12 +20,12 @@ or an early return corrects itself in the next run.
 ## Slices
 | Slice | What it gives | Migration |
 |---|---|---|
-| S-F1 | The final settlement has the salary to the last working day: every month no sent or locked run paid, per part, with absence, overtime and social insurance | 0177 |
-| S-F2 | The run leaves him out with a visible reason (SALARY_IN_SETTLEMENT); a day is paid once. Released together with S-F1 | 0177 |
-| S-J1 | Leave settlement from an approved annual leave: days worked before it, leave days, insurance, loan instalment. Made by the employee's tick or by HR | 0178 |
-| S-J2 | Send, approve, pay, reverse, cancel. A paid one is never cancelled | 0179 |
+| S-F1 | The final settlement has the salary to the last working day: every month no sent or locked run paid, per part, with absence, overtime, social insurance, penalties, custody charges and court holds. No run pays these days again | 0176 |
+| S-F2 | The rest, see below | given when needed |
+| S-J1 | Leave settlement from an approved annual leave: days worked before it, leave days, insurance, loan instalment. Made by the employee's tick or by HR | given when needed |
+| S-J2 | Send, approve, pay, reverse, cancel. A paid one is never cancelled | given when needed |
 | S-K | The run pays only the rest of the month; VACATION_DAYS and DAYS_TYPE get real values. Released together with S-J1 and S-J2 | none expected |
-| S-J3 | Additions, deductions and remarks on it | 0180 |
+| S-J3 | Additions, deductions and remarks on it | given when needed |
 
 ## Decided
 - Social insurance of a month is taken once, in the first part that is paid; the run takes the rest.
@@ -36,13 +36,13 @@ or an early return corrects itself in the next run.
 - Return from leave has to be confirmed: a card of its own (T-0296), no part of S-K.
 - Rights: S-F none new. Leave settlements: read, manage, pay and export of their own. Nobody prepares or pays his own, the account owner excepted.
 
-## Traps for 0177 (`payroll_settled_days`), found in the review of 0175
+## Traps for 0176 (`payroll_settled_days`), found in the review of 0174
 1. **A cancelled draft frees its days by a trigger in the database**, not only by the server: the release before cancels without knowing the table.
 2. **A trigger on the lock of a run does not see a claim that is not committed yet.** Sending locks the open runs first, then checks the
-   locked payslips, then claims. Same lock order as the code of 0175 (agree it with its author). Test on two connections.
+   locked payslips, then claims. Same lock order as the code of 0174 (agree it with its author). Test on two connections.
 3. **The row, the settlement and the day are of one person**: a foreign key over (tenant, settlement, employee) when a key allows it.
 
-Also: 0177 replaces the rule of the net and the function that freezes the amounts, so it starts from the final text of 0175.
+Also: 0176 replaces the rule of the net and the function that freezes the amounts, so it starts from the final text of 0174.
 
 ## Plan of S-F1 (from reading the code, nothing tried)
 - `runs::months_of` is the reading half of a run and takes one person. An open run of the month is used as it is, with its entries for him.
@@ -50,13 +50,31 @@ Also: 0177 replaces the rule of the net and the function that freezes the amount
 - `attendance_month::Basis` gets the last working day: the person, his facts and his window end there, also while his record has no end date.
 - Attendance: the confirmed monthly sheet; else the days of the confirmed settlement sheet with the overtime the reviewer saw; else nothing
   is taken or added. Days after a cut-off day count up to the last working day.
-- Differences of earlier months stay out of it: 0175 takes them.
+- Differences of earlier months stay out of it: 0174 takes them.
 - Months locked without him stay with `owed_months`.
 - What a run paid past the last day: `salary_preview` prices a closed month twice. When that payslip already took something off after
   the last day, no amount is guessed (BY_HAND).
 - `Eos` has to know `Payroll`, as it needs its attendance module.
-- Open: penalties, charges for lost custody and court holds of the last month are taken in the second half of a run. The settlement has none of
-  them today. Decide before S-F1 is called done.
+- Decided by claude-orch: penalties, custody charges and court holds of the last month follow the rules, limits and order of a run, and none
+  of them is taken in both.
+
+## S-F1 as built
+- **Months.** After his latest payslip in a sent or locked run up to the month of the last working day; without one from the first run of his pay
+  group or his hire month; none while the group never had a run. A month locked without him stays with `owed_months`.
+- **Amount.** The month is calculated as a run calculates it, in a savepoint that is undone, with what his open run has for him.
+- **Once.** Sending: settlement, sheets, open runs, loans, payslips, then the days are claimed. A claimed day keeps him out of every run of its
+  month; the database refuses to lock a run with him. Back to DRAFT, a trigger frees the days.
+- **Approval.** Calculated again. Another amount: back to DRAFT with SALARY_CHANGED. Else the penalties and charges in it are deducted.
+- **HR.** A month can be left out with a reason; a skipped one is paid only after PAY; one with a `problem` stops the sending.
+- A settlement sent long before the last day also takes the months in between; HR leaves out those a run shall pay.
+
+## Left for S-F2
+- The price of what a run paid after the last working day (today it is only said, SALARY_PAID_TOO_LONG).
+- Corrections, months since he joined, trips and given-back penalties inside the settlement (today the problem OTHER_AMOUNTS).
+- SALARY_IN_SETTLEMENT as a visible reason in the list of people a run leaves out.
+- Attendance after a cut-off day on a confirmed monthly sheet.
+- The settled month in the payslips and in the social insurance report.
+- Giving back a court hold that a settlement kept; a raise for the past after the confirmation.
 
 ## Tests to write
 Amount equal to a run of the same month (whole, part, 30 days and calendar) · raise inside the month · unpaid and sick days · cut-off day ·
@@ -66,3 +84,4 @@ company sees nothing · lock of a run and sending at the same moment on two conn
 ## Evidence
 - 2027-01-02: contract of S-F in `contracts/openapi.yaml` and the generated client. The server does not have it yet, so the contract check is red
   on this branch until S-F1. Nothing compiled.
+- 2027-01-02: S-F1 written with migration 0176 (applies with all others on an empty database) and `crates/eos/tests/last_salary_db.rs`.

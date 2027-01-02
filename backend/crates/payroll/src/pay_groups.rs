@@ -1135,7 +1135,24 @@ pub(crate) async fn moved_into(
 
 /// Who a run makes a payslip for: the employees of its legal entity employed in its month (only `only` when given)
 /// whose group in that month is the run's group.
+///
+/// Nobody whose final settlement pays the month (T-0290).
 pub(crate) async fn crew(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    only: Option<Uuid>,
+) -> Result<Vec<PayrollEmployee>, AppError> {
+    let mut employees = crew_with_settled(tx, run, only).await?;
+    if !employees.is_empty() {
+        let days = (run.period_start.as_naive(), run.period_end.as_naive());
+        let settled = crate::last_salary::settled_between(tx, days).await?;
+        employees.retain(|employee| !settled.contains(&employee.id));
+    }
+    Ok(employees)
+}
+
+/// [`crew`], also with those whose settlement pays the month.
+pub(crate) async fn crew_with_settled(
     tx: &mut TenantTx,
     run: &PayrollRun,
     only: Option<Uuid>,

@@ -591,11 +591,12 @@ pub(crate) async fn draft_for(
 }
 
 pub(crate) async fn recalculated(
+    module: &Eos,
     tx: &mut TenantTx,
     draft: &Settlement,
 ) -> Result<Settlement, AppError> {
     let last_day = draft.last_working_day.as_naive();
-    recalculate_in(tx, draft, draft.termination_type, last_day).await
+    recalculate_in(module, tx, draft, draft.termination_type, last_day).await
 }
 
 // --- additions and deductions --------------------------------------------------------------------
@@ -744,7 +745,7 @@ pub async fn add_entry(
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert settlement entry"))?;
-    let after = recalculated(&mut tx, &before).await?;
+    let after = recalculated(module, &mut tx, &before).await?;
     let entry = entry_in(&after, entry_id).ok_or_else(AppError::internal)?;
     let facts = entry_facts(entry, &after);
     record(&mut tx, caller, meta, (ENTRY_ADDED, id), None, Some(facts)).await?;
@@ -796,7 +797,7 @@ pub async fn change_entry(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("change settlement entry"))?;
-    let after = recalculated(&mut tx, &before).await?;
+    let after = recalculated(module, &mut tx, &before).await?;
     let changed = entry_in(&after, entry_id).ok_or_else(AppError::internal)?;
     let facts = (entry_facts(stored, &before), entry_facts(changed, &after));
     record(
@@ -837,7 +838,7 @@ pub async fn delete_entry(
         .await
         .map_err(query_failed("delete settlement entry"))?;
     earlier_months::released(&mut tx, caller, meta, (id, Some(entry_id))).await?;
-    let after = recalculated(&mut tx, &before).await?;
+    let after = recalculated(module, &mut tx, &before).await?;
     record(
         &mut tx,
         caller,
@@ -913,7 +914,7 @@ pub async fn set_amount(
         .await?;
     let before = draft_for(&mut tx, caller, id).await?;
     // The calculated amount of today, not of the last calculation.
-    let today = recalculated(&mut tx, &before).await?;
+    let today = recalculated(module, &mut tx, &before).await?;
     let (calculated, standing) = part_of(&today, input.part);
     if input.seen_calculated != calculated {
         return Err(conflict(
@@ -1096,7 +1097,10 @@ pub(crate) fn facts_of(s: &Settlement) -> serde_json::Map<String, serde_json::Va
         facts.insert(names[0].to_owned(), json!(used.amount));
         facts.insert(names[1].to_owned(), json!(used.by_rules));
     }
-    for (name, value) in settlement_differences::facts_of(s) {
+    for (name, value) in settlement_differences::facts_of(s)
+        .into_iter()
+        .chain(crate::last_salary::facts_of(s))
+    {
         facts.insert(name.to_owned(), json!(value));
     }
     for (name, sum) in [

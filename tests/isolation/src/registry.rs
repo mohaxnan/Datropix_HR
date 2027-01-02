@@ -1546,6 +1546,19 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              FROM s, d, e, p"
         ),
     },
+    // T-0290 (0176): a day whose salary a DRAFT settlement pays.
+    TenantTable {
+        name: "public.payroll_settled_days",
+        insert: with_params!(
+            employee_cte!(),
+            ", s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+               wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+               SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 365, 100, 0, 0, 0, 0, '{}' FROM e \
+               RETURNING tenant_id, id, employee_id) \
+             INSERT INTO payroll_settled_days (tenant_id, settlement_id, employee_id, work_date) \
+             SELECT tenant_id, id, employee_id, DATE '2026-12-31' FROM s"
+        ),
+    },
     // T-0152 S2 (0118): the payment of a CONFIRMED settlement that has none yet. An INSERT fixture cannot confirm a
     // settlement: it takes one of the fixture tenant's (`Tenant::eos_settlement` and its siblings). Without one (no
     // or another tenant context) `f` is all null and the row is still written: the refusal is then RLS.
@@ -4577,6 +4590,20 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference_id, employee_id, choice, facts_digest, chosen_by_membership_id) \
                     SELECT $2, s.id, d.id, d.employee_id, 'TAKE', repeat('0', 64), $1::uuid FROM time_sheet_differences d JOIN eos_settlements s ON s.tenant_id = d.tenant_id AND s.status = 'DRAFT' \
                     WHERE d.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM payroll_settlement_differences w WHERE w.tenant_id = d.tenant_id AND w.difference_id = d.id) ORDER BY d.id, s.id LIMIT 1",
+    },
+    // T-0290 (0176): a paid day and a deducted penalty belong to a settlement of the same company and person.
+    FkProbe {
+        constraint: "public.payroll_settled_days.payroll_settled_days_settlement_fk",
+        target: FkTarget::EosSettlement,
+        statement: "INSERT INTO payroll_settled_days (tenant_id, settlement_id, employee_id, work_date) \
+                    SELECT $2, $1::uuid, id, DATE '2020-02-02' FROM employees WHERE tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_violations.discipline_violations_settlement_fk",
+        target: FkTarget::EosSettlement,
+        statement: "UPDATE discipline_violations SET deducted_by_settlement_id = $1::uuid WHERE tenant_id = $2 AND $3::uuid IS NOT NULL \
+                    AND id = (SELECT id FROM discipline_violations WHERE tenant_id = $2 AND deducted_at IS NULL \
+                              AND status IN ('PENDING_APPROVAL', 'APPROVED') ORDER BY id LIMIT 1)",
     },
     // T-0290 (0160): a correction belongs to a version and a writer of the same company.
     FkProbe {

@@ -15858,7 +15858,8 @@ export interface components {
             amount: number;
             /**
              * @description EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING,
-             *     CUSTODY_CHARGE, NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION; AWARD_BY_FORMULA and LEAVE_BY_FORMULA: what the
+             *     CUSTODY_CHARGE, NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION; SALARY_TO_PAY and SALARY_TO_TAKE: the
+             *     sums of `salary_months`; AWARD_BY_FORMULA and LEAVE_BY_FORMULA: what the
              *     formula of his pay group gives above the lines of the rules (T-0290).
              */
             code: string;
@@ -28937,8 +28938,8 @@ export interface components {
              *     addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`),
              *     SALARY_IN_SENT_RUN (`salary_months`, RUN_NOT_LOCKED: that run pays the month, this settlement does not), SALARY_NOT_CALCULATED (a month
              *     that is not left out has a `problem`: blocks sending), SALARY_PAID_TOO_LONG (`salary_months`, PAID_TOO_LONG: nothing is taken back by itself;
-             *     enter it as a deduction), SALARY_CHANGED (a month is not worth what it was calculated with: blocks sending, and the approval sends the
-             *     settlement back to DRAFT; recalculate). These four are said by the settlement and its document, not in the list.
+             *     enter it as a deduction), SALARY_CHANGED (a month was worth something else when it was approved, so it went back to
+             *     DRAFT: read the months and send it again).
              */
             warnings: string[];
         };
@@ -29615,7 +29616,7 @@ export interface components {
              * @description How many days the month is paid as, by the day rules of his pay group.
              */
             month_days: number;
-            /** @description Overtime that his pay group pays by hand. Not in `amount`; HR pays it by hand, as after a run. */
+            /** @description Overtime and additions his pay group pays by hand. Not in `amount`; HR pays them by hand, as after a run. */
             outside_amount: components["schemas"]["Money"];
             /**
              * Format: int64
@@ -29652,10 +29653,10 @@ export interface components {
          */
         SettlementSalaryMonthState: "UNPAID" | "SKIPPED" | "RUN_NOT_LOCKED" | "PAID_TOO_LONG";
         /**
-         * @description NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month is locked without him. OVER_LIMIT: the deductions are above what may be taken of a month; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month, a business trip or a given-back penalty waits for him in the month, which only a run can pay.
+         * @description NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month was sent or locked without him. OVER_LIMIT: the deductions entered for him are above what may be taken of a month, or need his consent; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month, a business trip or a given-back penalty waits for him in the month, which only a run can pay. NOT_CALCULATED: the payroll calculation refuses the month; a run of it would be refused as well.
          * @enum {string}
          */
-        SettlementSalaryProblem: "NO_CONTRACT" | "FORMULA_STOPPED" | "OTHER_LEGAL_ENTITY" | "RUN_CLOSED" | "OVER_LIMIT" | "OTHER_AMOUNTS";
+        SettlementSalaryProblem: "NO_CONTRACT" | "FORMULA_STOPPED" | "OTHER_LEGAL_ENTITY" | "RUN_CLOSED" | "OVER_LIMIT" | "OTHER_AMOUNTS" | "NOT_CALCULATED";
         /**
          * @description A setting of this module.
          * @enum {string}
@@ -39116,7 +39117,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The DRAFT, calculated again. The same decision again changes nothing. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `month` INVALID_FORMAT, `reason` LENGTH (10 to 300) / NOT_ALLOWED, `decision` NOT_FOR_MONTH; 404 unknown; 409 `status` NOT_DRAFT, `month` NOT_IN_SETTLEMENT, `seen_amount` AMOUNTS_CHANGED (read it again). */
+            /** @description The DRAFT, calculated again. The same decision again changes nothing. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `month` INVALID_FORMAT, `reason` LENGTH (10 to 300) / NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT, `month` NOT_IN_SETTLEMENT or PAYROLL_BUSY (try again), `seen_amount` AMOUNTS_CHANGED (read it again). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39147,7 +39148,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `attendance_lines` ATTENDANCE_CHOICE_OUTDATED (a day changed after the choice about it) or ATTENDANCE_LINES_CHANGED (a line that takes money from him is new or takes more than when the draft was calculated: recalculate and read the lines); `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED, one for each month that is owed and nobody decided about (`PUT …/earlier-months/{month}`); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `attendance_lines` ATTENDANCE_CHOICE_OUTDATED (a day changed after the choice about it) or ATTENDANCE_LINES_CHANGED (a line that takes money from him is new or takes more than when the draft was calculated: recalculate and read the lines); `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED, one for each month that is owed and nobody decided about (`PUT …/earlier-months/{month}`); `salary_months` SALARY_NOT_CALCULATED (a month of the last salary has a `problem` and is not left out) or SALARY_CHANGED (one is not worth what the draft says: recalculate and read it); `month` PAYROLL_BUSY (a payroll run is being worked on: try again); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
             200: {
                 headers: {
                     [name: string]: unknown;

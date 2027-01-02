@@ -2336,3 +2336,6 @@
   price the decided ones first. (2) A rule for one day ("not taken back") must be asked again for its share of the month: two days can cost something only together. (3) An answer that is stored about a day must be checked against the day
   of today when it is written. (4) Join first, then one `cargo clippy --keep-going`: it lists every error of all branches in one round. (5) Without `--locked --workspace` from `backend` nothing is said about `tests/isolation`: it is a workspace of its own.
   NEXT: the CI run of `task/T-0290-second-server-batch`, then q1142-8 and q1128-3.
+- 2027-01-02 T-0290 S-F1 the last salary in the settlement (branch `task/T-0290-last-salary-server`, migration 0176). Lessons: (1) do not write a second payroll arithmetic: calculate the month for one person in a savepoint and undo it; take
+  every lock before the savepoint. (2) Then anything a run settles besides its own month has to be named as not payable here, or it is paid twice. (3) New facts of a request also belong in `bins/api/ops/builtin_request_facts.sql`.
+  NEXT: compile, CI, signature of 0176, money review.

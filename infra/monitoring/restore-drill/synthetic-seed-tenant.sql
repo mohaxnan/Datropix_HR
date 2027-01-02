@@ -809,6 +809,9 @@ INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference
 SELECT d.tenant_id, s.id, d.id, d.employee_id, 'TAKE', repeat('0', 64), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = d.tenant_id ORDER BY m.id LIMIT 1), now()
 FROM time_sheet_differences AS d JOIN eos_settlements AS s ON s.tenant_id = d.tenant_id AND s.employee_id = d.employee_id
 WHERE d.tenant_id = :'tenant'::uuid;
+-- T-0290 (migration 0176): each of them pays the last day of its person.
+INSERT INTO payroll_settled_days (tenant_id, settlement_id, employee_id, work_date)
+SELECT tenant_id, id, employee_id, last_working_day FROM eos_settlements WHERE tenant_id = :'tenant'::uuid;
 -- T-0152 S2 (migration 0118): each settlement confirmed (the way the approval decision moves it) and its one payment.
 UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = :'tenant'::uuid;
 UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = :'tenant'::uuid;

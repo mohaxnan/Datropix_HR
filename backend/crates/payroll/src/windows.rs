@@ -439,6 +439,17 @@ impl PeopleWindows {
         self.own.get(&employee).copied().unwrap_or(self.run)
     }
 
+    /// His days go on until `last`, the last one a settlement pays: no later run counts those after the cut-off day (T-0290).
+    pub(crate) fn until(&mut self, employee: Uuid, last: NaiveDate) {
+        let (from, to) = self.of(employee);
+        if to < last {
+            self.own.insert(employee, (from, last));
+            if let Some(missing) = self.not_counted.get_mut(&employee) {
+                missing.retain(|(first, _)| *first <= to);
+            }
+        }
+    }
+
     /// The days of `employee` inside his employment; None = not one.
     pub(crate) fn employed(&self, employee: &PayrollEmployee) -> Option<Span> {
         let (from, to) = self.of(employee.id);

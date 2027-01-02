@@ -109,6 +109,7 @@ pub mod item_example;
 pub mod item_rules;
 pub mod item_settings;
 pub(crate) mod item_switches;
+pub mod last_salary;
 pub mod late_joiners;
 mod legal_limits;
 pub mod loan_columns;

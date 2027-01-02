@@ -81,6 +81,11 @@ WITH record AS (
                'attendance_days_left_out', NULLIF(a.days, 0),
                'attendance_left_out_to_pay', NULLIF(a.to_pay, 0),
                'attendance_left_out_to_take', NULLIF(a.to_take, 0),
+               -- T-0290 S-F1: the last salary, and how many of its months HR left to a payroll run.
+               'salary_to_pay', NULLIF(salary_to_pay, 0),
+               'salary_to_take', NULLIF(salary_to_take, 0),
+               'salary_months_left_out', NULLIF((SELECT count(*) FROM jsonb_array_elements(coalesce(calculation -> 'salary', '[]')) AS o
+                   WHERE o ->> 'decision' = 'LEAVE_OUT'), 0),
                -- T-0280 S7: the months before, as they were answered when it was sent.
                'earlier_months_paid_less', NULLIF(m.paid_less, 0),
                'earlier_months_in_settlement', NULLIF(m.in_settlement, 0),
