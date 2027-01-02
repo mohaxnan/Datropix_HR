@@ -1196,6 +1196,13 @@
       "award_edited": "Award set by hand, which is paid",
       "leave_calculated": "Leave balance pay as calculated",
       "leave_edited": "Leave balance pay set by hand, which is paid",
+      "award_by_formula": "The award by the formula of the pay group",
+      "award_raised_to_rules": "The award was raised to what the company's rules give",
+      "leave_by_formula": "Leave balance pay by the formula of the pay group",
+      "leave_raised_to_rules": "Leave balance pay was raised to what the company's rules give",
+      "compensation_by_formula": "Article 77 compensation by the formula of the pay group",
+      "compensation_raised_to_rules": "The compensation was raised to the legal amount",
+      "formulas_not_worked_out": "Formulas of the pay group that could not be worked out, so what the company's rules give counts",
       "settlement_additions": "Additions put in by hand",
       "settlement_deductions": "Deductions put in by hand"
     },

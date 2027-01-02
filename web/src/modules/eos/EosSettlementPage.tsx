@@ -9,6 +9,7 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, Notice, usePick } from '@/modules/approvals/approvalsUi';
+import { FormulasUsed } from './FormulasUsed';
 import { AmountsSection } from './adjust/AmountsSection';
 import { EntriesSection } from './adjust/EntriesSection';
 import { RemarksSection } from './adjust/RemarksSection';
@@ -396,6 +397,7 @@ function SettlementView({
         {s.status !== 'CANCELLED' ? (
           <>
             <AmountsSection {...byHand} onRecalculated={recalculated} />
+            <FormulasUsed settlement={s} />
             <EntriesSection {...byHand} />
             <RemarksSection {...byHand} />
           </>

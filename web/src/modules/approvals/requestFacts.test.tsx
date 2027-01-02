@@ -129,6 +129,17 @@ const BUILT_IN: Array<{ code: string; facts: Record<string, unknown>; shown: Arr
     ],
     line: `المكافأة أقل من المبلغ المحسوب بمقدار 2,500.00 ر.س · ${eosResources.ar.type.ART_77_UNLAWFUL} · صافي المستحقات 45,000.00 ر.س`,
   },
+  // Formulas of the pay group (T-0290 S-B).
+  {
+    code: 'eos_settlement',
+    facts: { termination_type: 'RESIGNATION', net_amount: 4_500_000, award_by_formula: 4_250_000, leave_raised_to_rules: 90_000, formulas_not_worked_out: 1 },
+    shown: [
+      ['المكافأة بمعادلة مجموعة الرواتب', '42,500.00 ر.س'],
+      ['رُفع بدل رصيد الإجازات إلى ما تعطيه قواعد الشركة', '900.00 ر.س'],
+      ['معادلات لمجموعة الرواتب تعذّر حسابها، فاحتُسب ما تعطيه قواعد الشركة', '1'],
+    ],
+    line: `${eosResources.ar.type.RESIGNATION} · صافي المستحقات 45,000.00 ر.س`,
+  },
   { code: 'leave', facts: { leave_type_code: 'ANNUAL', days: 5 }, shown: [['عدد الأيام', '5']], line: null },
   { code: 'attendance_correction', facts: { work_date: '2026-12-10' }, shown: [['اليوم المطلوب تصحيحه', '10 ديسمبر 2026']], line: null },
 ];

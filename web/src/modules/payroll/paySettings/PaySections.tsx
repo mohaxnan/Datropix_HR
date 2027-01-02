@@ -3,6 +3,8 @@ import { Link, navigate, useLocationSearch } from '@/app/router';
 import { DeniedState, LoadingSpinner } from '@/components/states';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { SettingsSectionPage } from '@/modules/settings/SettingsSectionPage';
+import { FinalSettlementTab } from '@/modules/eos/settings/FinalSettlementTab';
+import { LeaveSettlementTab } from '@/modules/eos/settings/LeaveSettlementTab';
 import { EosRulesPage, GosiRatesPage } from '@/modules/settings/SettingsViewPages';
 import { type SectionDef, sectionDef } from '@/modules/settings/settingsSections';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -70,15 +72,21 @@ export function SocialInsurancePage({ def }: { def: SectionDef }) {
 
 const EOS_TABS = ['eos', 'leave'] as const;
 
-/** `/admin/settings/eos` — the end-of-service rules by version, and in the second tab the wage of leave that is paid out. */
+/**
+ * `/admin/settings/eos` — what a settlement asks for and the formulas of each pay group, in the second tab what leave pay is counted on
+ * (T-0290 W2, W3); under each the company's rules by version, below which nobody is paid.
+ */
 export function EosSettingsPage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
   const tab = new URLSearchParams(useLocationSearch()).get('tab') === 'leave' ? 'leave' : 'eos';
   return (
     <>
       <SettingsHead title={t('paySettings.menu.eos')} tab={tab} tabs={EOS_TABS.map((key) => ({ key, label: t(`paySettings.calc.${key}`), href: `/admin/settings/eos?tab=${key}` }))} />
-      <div className="mx-auto max-w-175">
-        <EosRulesPage def={def} framed part={tab} />
+      <div className="mx-auto flex max-w-175 flex-col gap-4">
+        {tab === 'leave' ? <LeaveSettlementTab /> : <FinalSettlementTab />}
+        <div className="mt-4">
+          <EosRulesPage def={def} framed part={tab} />
+        </div>
       </div>
     </>
   );
