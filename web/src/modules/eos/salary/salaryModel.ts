@@ -61,8 +61,8 @@ export const isPayrollBusy = (failure: Pick<ApiFailure, 'details'>): boolean => 
 /** The lines that make the amount; what the company pays to the insurance is none. */
 export const linesOfMonth = (one: SalaryMonth) => one.lines.filter(({ kind, amount }) => kind !== 'EMPLOYER' && amount !== 0);
 
-/** Is a sent run to pay this month? One that goes past his last day also has the days before it, in the month he leaves. */
-export const inSentRun = (s: Settlement, one: SalaryMonth): boolean => one.state === 'RUN_NOT_LOCKED' || (one.state === 'SENT_RUN_TOO_LONG' && one.month === s.last_working_day.slice(0, 7));
+/** Is a sent run to pay this month? One that goes past his last day also has the days up to it, in the month he leaves: `from` is the day after it. */
+export const inSentRun = (one: Pick<SalaryMonth, 'state' | 'from' | 'month'>): boolean => one.state === 'RUN_NOT_LOCKED' || (one.state === 'SENT_RUN_TOO_LONG' && one.from !== `${one.month}-01`);
 
 /** Months the paper he signs must name, because its net is without them: a run pays them, or nobody chose. */
-export const notHere = (s: Settlement): SalaryMonth[] => salaryOf(s).filter((one) => inSentRun(s, one) || ['LEFT_OUT', 'SKIPPED', 'STUCK'].includes(standOf(one)));
+export const notHere = (s: Settlement): SalaryMonth[] => salaryOf(s).filter((one) => inSentRun(one) || ['LEFT_OUT', 'SKIPPED', 'STUCK'].includes(standOf(one)));

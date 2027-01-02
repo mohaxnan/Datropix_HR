@@ -243,6 +243,7 @@ function addTicketRequestType(approvals: ApprovalsDb) {
   approvals.chains.push({
     id: '20000000-0000-4000-8000-000000002970',
     request_type_id: id,
+    people: [],
     name: 'المدير المباشر',
     priority: 100,
     condition: null,

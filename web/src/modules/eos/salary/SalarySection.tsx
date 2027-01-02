@@ -16,7 +16,7 @@ import { eosApi } from '../eosApi';
 import { Money } from '../eosUi';
 import { useEosTranslation } from '../useEosTranslation';
 import { useSalaryLines } from './SalaryLines';
-import { SALARY_REASON_MAX, SALARY_REASON_MIN, type SalaryDecision, type SalaryMonth, type SalaryStand, checkDecision, decisionsFor, isStuck, salaryOf, standOf, stands } from './salaryModel';
+import { SALARY_REASON_MAX, SALARY_REASON_MIN, type SalaryDecision, type SalaryMonth, type SalaryStand, checkDecision, decisionsFor, inSentRun, isStuck, salaryOf, standOf, stands } from './salaryModel';
 
 const LOOKS: Record<SalaryStand, { tone: 'success' | 'danger' | 'muted' | 'warning' | 'info'; icon: LucideIcon }> = {
   HERE: { tone: 'success', icon: CircleCheckIcon },
@@ -116,6 +116,7 @@ function MonthText({ one }: { one: SalaryMonth }) {
       ) : null}
       {one.problem ? <p className={stand === 'STUCK' ? 'text-danger-fg' : undefined}>{t(`salary.problem.${one.problem}`)}</p> : null}
       {stand === 'HERE' || stand === 'STUCK' ? null : <p>{t(`salary.why.${stand}`)}</p>}
+      {stand === 'SENT_TOO_LONG' && inSentRun(one) ? <p>{t('salary.sentBefore')}</p> : null}
       {one.reason ? <p className="wrap-anywhere whitespace-pre-line">{t('months.because', { reason: one.reason })}</p> : null}
       {counted ? (
         <>

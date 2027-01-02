@@ -218,6 +218,7 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     {
       id: uuid('20000000', 1),
       request_type_id: leave.id,
+      people: [],
       name: 'إجازة طويلة',
       priority: 200,
       condition: asApiObject({ all: [{ field: 'request.days', op: 'gt', value: 5 }] }),
@@ -233,6 +234,7 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     {
       id: uuid('20000000', 2),
       request_type_id: leave.id,
+      people: [],
       name: 'المسار العام',
       priority: 100,
       condition: null,
@@ -245,6 +247,7 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     {
       id: uuid('20000000', 3),
       request_type_id: letter.id,
+      people: [],
       name: 'Letters',
       priority: 100,
       condition: null,
@@ -873,6 +876,7 @@ function seedType(
     db.chains.push({
       id: uuid('2a000000', n * 10 + index),
       request_type_id: type.id,
+      people: [],
       name: chain.name,
       priority: chain.priority,
       condition: chain.condition ? asApiObject(chain.condition) : null,
@@ -1199,6 +1203,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
             db.chains.push({
               id: next(db, '20000000'),
               request_type_id: type.id,
+              people: [],
               name: chain.name,
               priority: chain.priority,
               condition: chain.condition ? asApiObject(chain.condition) : null,
@@ -1250,6 +1255,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         const chain: Chain = {
           id: next(db, '20000000'),
           request_type_id: typeId,
+          people: [],
           condition: null,
           ...input,
           version: 1,

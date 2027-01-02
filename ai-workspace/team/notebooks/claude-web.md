@@ -2474,5 +2474,11 @@
 - A pay item that open requests keep on: `OPEN_REQUESTS` and `offRequests` in `paySettings/items/itemTrouble.tsx`.
 - `rolesModel.test.ts` reads the server's catalogue: a self-service right added here fails until the server branch is joined.
 - Taking a whole file from another branch can bring back older words: take the lines that are new.
-||||||| 0d753e337
 - `modules/eos/salary/`: the last salary in the settlement. `standOf` turns state, decision, problem and `counts` into the one word the page shows; lines are named with `useLineLabel(component_names, { words })`, as on a payslip.
+
+## 2027-01-02 — T-0270, T-0290: trip amount, requests in a settlement (branch `task/T-0270-trip-amount-web`)
+- Who approves a trip or tickets sends the amount he saw: `approvals/SeenAmount.tsx` reads, shows and sends it, in both decision dialogs. A new kind of request with an amount goes there; a decision sent from anywhere else has to do the same.
+- A trip without an amount is no obstacle: `needsAmount` only says so. `amountStays`: after the approval an amount is never typed again, and its old value is sent back.
+- Every answer of a change of a settlement has `unpaid_trips` and `unpaid_tickets` as null. `useSettlementNow` reads again; never read null there as "nothing left".
+- An addition with `payment_way` OUTSIDE_RUN is in no total: `isOutside` in `adjustModel.ts`. The printed settlement lists it apart, and the receipt names it as not covered.
+- Stop a process by its id. Heavy checks only through `~/dev/web-check.sh`.

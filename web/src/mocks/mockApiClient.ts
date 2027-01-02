@@ -250,6 +250,11 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   giveMockExit(eos, leaverSettlement, { initiated_by: 'EMPLOYEE', notice_owed_by: 'EMPLOYEE', required: 30, given: 10 });
   const unlawful = addMockSettlement(eos, { employee_id: people.employees[6]!.id, termination_type: 'ART_77_UNLAWFUL', last_working_day: people.today });
   giveMockExit(eos, unlawful, { initiated_by: 'EMPLOYER', notice_owed_by: 'EMPLOYER', required: 60, given: 15, compensation: { amount: Math.round((1_110_000 * unlawful.service_days) / (2 * 365)), basis: '15_DAYS_PER_YEAR', days: unlawful.service_days } });
+  // 0181: an approved trip and tickets no run pays; HR takes them into the settlement.
+  const trips = [{ trip_id: '9a000000-0000-4000-8000-000000000001', first_day: addDays(people.today, -12), last_day: addDays(people.today, -10), amount: 171_000 }];
+  const tickets = [{ ticket_request_id: '9a000000-0000-4000-8000-000000000002', year: Number(people.today.slice(0, 4)), amount: 240_000 }];
+  eos.unpaid = new Map([[unlawful.id, { trips, tickets }]]);
+  Object.assign(unlawful, { unpaid_trips: { count: 1, amount: 171_000, by_hand: 0, trips }, unpaid_tickets: { count: 1, amount: 240_000, by_hand: 0, tickets }, warnings: [...unlawful.warnings, 'BUSINESS_TRIPS_UNPAID', 'FLIGHT_TICKETS_UNPAID'] });
   // T-0290 W4: one that is confirmed and not paid two days after the last day to pay, and one that was rejected.
   const unpaid = addMockSettlement(eos, { employee_id: people.employees[2]!.id, termination_type: 'CONTRACT_END', last_working_day: addDays(people.today, -9) });
   giveMockExit(eos, unpaid, { initiated_by: 'EMPLOYER', notice_owed_by: null, required: 0, given: 0 });

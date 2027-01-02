@@ -4,7 +4,7 @@ import type { ApiClient } from '@datropix/api-client';
 import type { Act } from './attendance/attendanceModel';
 import type { ListQuery } from './list/settlementFilters';
 import type { GroupLeavePayInput, SettlementFormulaInput, SettlementFormulaPreviewInput, SettlementSettingsInput } from './settings/settingsModel';
-import type { EarlierMonthAnswerInput, EntryKind, RecalculateInput, SettlementAmountInput, SettlementCustodyInput, SettlementEntryInput, SettlementEntryUpdate, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementRemarkInput, SettlementRemarkUpdate } from './eosTypes';
+import type { EarlierMonthAnswerInput, EntryKind, RecalculateInput, SettlementAmountInput, SettlementCustodyInput, SettlementEntryInput, SettlementEntryUpdate, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementRemarkInput, SettlementRemarkUpdate, SettlementRequestInput } from './eosTypes';
 
 const one = (id: string) => ({ path: { settlement_id: id } });
 
@@ -72,6 +72,8 @@ export const eosApi = {
     client.GET('/v1/eos/settlements/{settlement_id}/items', { params: { ...one(id), query: compact({ kind, q }) } }),
   /** An addition or a deduction of a DRAFT. The same key with the same content is stored once. Every change recalculates. */
   addEntry: (client: ApiClient, id: string, body: SettlementEntryInput) => client.POST('/v1/eos/settlements/{settlement_id}/entries', { params: one(id), body }),
+  /** An addition for each approved trip or ticket request named, all or none. One it has already changes nothing. */
+  takeRequests: (client: ApiClient, id: string, requests: SettlementRequestInput[]) => client.POST('/v1/eos/settlements/{settlement_id}/requests', { params: one(id), body: { requests } }),
   changeEntry: (client: ApiClient, id: string, entryId: string, body: SettlementEntryUpdate) =>
     client.PUT('/v1/eos/settlements/{settlement_id}/entries/{entry_id}', { params: { path: { settlement_id: id, entry_id: entryId } }, body }),
   deleteEntry: (client: ApiClient, id: string, entryId: string, version: number) =>

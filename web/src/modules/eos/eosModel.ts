@@ -338,10 +338,10 @@ export const isLoanPayoutInPayroll = (failure: Refusal): boolean => failure.deta
 const CLOSED_FACTS: readonly string[] = ['CUSTODY_WAIVED', 'GROUP_FORMULA_RAISED', 'GROUP_FORMULA_STOPPED', 'LOANS_IN_PAYROLL', 'NO_ANNUAL_LEAVE_TYPE', 'NOTICE_OWED_NOT_DEDUCTED', 'PAID_BEFORE_LAST_DAY'];
 
 /** The state of now, whatever became of the settlement: also once it is paid or cancelled. */
-const STATE_OF_NOW: readonly string[] = ['ATTENDANCE_DIFFERENCES_OPEN', 'PAID_WITHOUT_SHEET', 'BUSINESS_TRIPS_UNPAID'];
+const STATE_OF_NOW: readonly string[] = ['ATTENDANCE_DIFFERENCES_OPEN', 'PAID_WITHOUT_SHEET', 'BUSINESS_TRIPS_UNPAID', 'BUSINESS_TRIPS_NO_AMOUNT', 'FLIGHT_TICKETS_UNPAID'];
 
-/** What is still to be done once it is confirmed: agree how the employee pays the rest, and see that no trip is paid twice. */
-const LEFT_TO_DO: readonly string[] = ['NET_NEGATIVE', 'BUSINESS_TRIP_BY_HAND'];
+/** What is still to be done once it is confirmed: agree how the employee pays the rest, and see that no trip or ticket is paid twice. */
+const LEFT_TO_DO: readonly string[] = ['NET_NEGATIVE', 'BUSINESS_TRIP_BY_HAND', 'FLIGHT_TICKET_BY_HAND'];
 
 /** The warnings to show: a draft whose rules were below the law and corrected since says both in one. A confirmed or cancelled settlement says nothing of what was to be done before. */
 export function shownWarnings(s: Pick<Settlement, 'status' | 'warnings' | 'notice_and_compensation_confirmed'>): string[] {

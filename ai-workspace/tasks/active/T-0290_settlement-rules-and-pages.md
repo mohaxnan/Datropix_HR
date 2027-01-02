@@ -415,6 +415,7 @@ Branch `task/T-0290-last-salary-web` on the second web batch, with the contract 
 | Row | What |
 |---|---|
 | w-sf1-1, for the lawyer | Decided by claude-orch: when the whole salary is in the settlement, the receipt stays as it was. Else he confirms only the dues listed in it, and what is not in it is named as an exception: each missing month with where it is paid, all of the salary when no month is there, and overtime and additions paid by hand. To confirm: the wording of `doc.ackListed`, `ackMonths`, `ackNoSalary` and `ackByHand` in Arabic, and whether attendance differences that were left out have to be an exception too; today they are listed on the paper only |
+| w-0181-1, for the lawyer | New exception of the same receipt: an addition that HR pays by hand outside the settlement is named with its amount as not covered (`doc.ackOutside`), because he has not received it with this payment. To confirm: the wording in Arabic. |
 | q1163-1, 2, 5, 6 | repaired: a month with nothing left is on the paper; a month left out is paid only if a run includes him; the fourth cause of an empty salary; the review counts only for a group paid by the sheet. |
 | q1163-3, 4 | the server (8addce396) has a state of its own for a sent run that goes past the last day, and a fact for skipped months nobody decided about; the page says both. Such a run also pays the month he leaves, so the receipt names that month |
 

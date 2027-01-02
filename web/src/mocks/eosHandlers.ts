@@ -24,6 +24,7 @@ import {
   type SettlementEntry,
   type SettlementEntryInput,
   type SettlementEntryUpdate,
+  type SettlementRequestInput,
   type SettlementRemark,
   type SettlementRemarkInput,
   type SettlementRemarkUpdate,
@@ -112,6 +113,8 @@ export interface EosDb {
   /** The signed-in person is the account owner: his own settlement is not refused to him. */
   owner: boolean;
   /** What was done by hand, per settlement (T-0290 S-G): additions and deductions, remarks, and every edit of an amount. */
+  /** Approved trips and tickets that no run pays, per settlement (0181). */
+  unpaid?: Map<string, { trips: NonNullable<Settlement['unpaid_trips']>['trips']; tickets: NonNullable<Settlement['unpaid_tickets']>['tickets'] }>;
   byHand: Map<string, { entries: SettlementEntry[]; remarks: SettlementRemark[]; edits: SettlementAmountChange[] }>;
   /** An item of the settlement that an unlocked run has as well, by its code. */
   inOpenRun: Set<string>;
@@ -254,9 +257,9 @@ function searched(db: EosDb, query: URLSearchParams): Settlement[] | Response {
  * the months, which it had to look at, and never what the last days say.
  */
 function asAnswered(db: EosDb, settlement: Settlement, sent = false): Settlement {
-  const codes = [...sheetWarnings(db, settlement), ...(sent ? [] : monthsOf(db, settlement).codes)];
+  const codes = [...sheetWarnings(db, settlement), ...(sent ? [] : [...monthsOf(db, settlement).codes, 'BUSINESS_TRIPS_UNPAID', 'FLIGHT_TICKETS_UNPAID'])];
   const read = asRead(db, settlement);
-  return { ...read, ...(sent ? {} : { owed_months: [], answered_months: [] }), attendance_sheet: { state: read.attendance_sheet!.state, changed: false }, warnings: read.warnings.filter((code) => !codes.includes(code)) };
+  return { ...read, ...(sent ? {} : { owed_months: [], answered_months: [], unpaid_trips: null, unpaid_tickets: null }), attendance_sheet: { state: read.attendance_sheet!.state, changed: false }, warnings: read.warnings.filter((code) => !codes.includes(code)) };
 }
 
 /** One settlement as it is read: with WAGE_CHANGED while it is not confirmed. The list does not say it. */
@@ -320,7 +323,8 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
     if (more !== 0) result.lines.push({ code, kind: more > 0 ? 'EARNING' : 'DEDUCTION', amount: Math.abs(more), quantity: null, unit: null, rate: null });
   }
   const sumOf = (kind: EntryKind) => (hand?.entries ?? []).reduce((sum, entry) => sum + (entry.kind === kind ? entry.amount : 0), 0);
-  const additions = sumOf('ADDITION');
+  const outside = (hand?.entries ?? []).reduce((sum, entry) => sum + (entry.payment_way === 'OUTSIDE_RUN' ? entry.amount : 0), 0);
+  const additions = sumOf('ADDITION') - outside;
   const deductions = sumOf('DEDUCTION');
   net += (award?.amount ?? result.award_amount) - result.award_amount + (leave?.amount ?? result.leave_encashment) - result.leave_encashment + additions - deductions;
   const attendance = differencesIn(db, settlementId);
@@ -337,6 +341,13 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
   warnings.push(...attendance.warnings, ...salary.warnings);
   if (award?.outdated || leave?.outdated) warnings.push('EDIT_OUTDATED');
   if (hand?.entries.some(({ code }) => db.inOpenRun.has(code))) warnings.push('ENTRY_IN_OPEN_RUN');
+  const held = settlementId ? db.unpaid?.get(settlementId) : undefined;
+  const taken = (id: string) => hand?.entries.some(({ request }) => request?.request_id === id) ?? false;
+  const unpaidOf = <T extends { amount: number }>(all: T[], code: string) => ({ count: all.length, amount: all.reduce((sum, { amount }) => sum + amount, 0), by_hand: (hand?.entries ?? []).reduce((sum, entry) => sum + (entry.code === code && !entry.request ? entry.amount : 0), 0) });
+  const trips = (held?.trips ?? []).filter(({ trip_id }) => !taken(trip_id));
+  const tickets = (held?.tickets ?? []).filter(({ ticket_request_id }) => !taken(ticket_request_id));
+  if (trips.length > 0) warnings.push('BUSINESS_TRIPS_UNPAID');
+  if (tickets.length > 0) warnings.push('FLIGHT_TICKETS_UNPAID');
   // A payslip that is not paid yet pays him a loan (T-0279 S5).
   if (onUnpaidPayslip(db.loans, employee.id)) warnings.push('LOAN_PAYOUT_IN_PAYROLL');
   // Information only (T-0163, spec 13 §7): the loan balance the settlement does not cover.
@@ -360,6 +371,9 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
     entries: hand?.entries.map((entry) => ({ ...entry })) ?? [],
     remarks: hand?.remarks.map((remark) => ({ ...remark })) ?? [],
     additions_total: additions,
+    additions_outside_total: outside,
+    unpaid_trips: trips.length > 0 ? { ...unpaidOf(trips, 'ADD_READY_BUSINESS_TRIP'), trips } : null,
+    unpaid_tickets: tickets.length > 0 ? { ...unpaidOf(tickets, 'ADD_READY_FLIGHT_TICKET'), tickets } : null,
     deductions_total: deductions,
     net_amount: net,
     warnings,
@@ -761,9 +775,26 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
         if (hand.entries.length >= 50) return invalid('entries', 'TOO_MANY');
         const item = itemsOf(input.kind as EntryKind).find(({ code }) => code === input.code);
         if (!item) return invalid('code', 'NOT_FOUND');
-        const entry: SettlementEntry = { id: uuid('b5000000', ++db.seq), kind: input.kind, code: item.code, name_ar: item.name_ar, name_en: item.name_en, amount: input.amount, note, version: 1, created_at: new Date().toISOString(), created_by: null, file_count: 0, unusable_file_count: 0 };
+        const entry: SettlementEntry = { id: uuid('b5000000', ++db.seq), kind: input.kind, code: item.code, name_ar: item.name_ar, name_en: item.name_en, amount: input.amount, note, payment_way: input.kind === 'ADDITION' ? (input.payment_way ?? 'IN_RUN') : null, request: null, version: 1, created_at: new Date().toISOString(), created_by: null, file_count: 0, unusable_file_count: 0 };
         hand.entries.push(entry);
         db.paymentKeys.set(input.idempotency_key, { record: entry.id, content: '' });
+        return null;
+      });
+    }),
+    http.post('*/v1/eos/settlements/:id/requests', async ({ params, request }) => {
+      const { requests } = (await request.json()) as { requests: SettlementRequestInput[] };
+      return change(params.id, (settlement, hand) => {
+        const held = db.unpaid?.get(settlement.id);
+        for (const { kind, request_id } of requests) {
+          if (hand.entries.some((entry) => entry.request?.request_id === request_id)) continue;
+          const trip = held?.trips.find(({ trip_id }) => trip_id === request_id);
+          const ticket = held?.tickets.find(({ ticket_request_id }) => ticket_request_id === request_id);
+          const code = trip ? 'ADD_READY_BUSINESS_TRIP' : 'ADD_READY_FLIGHT_TICKET';
+          if (!trip && !ticket) return invalid(`requests.${request_id}`, 'NOT_FOUND');
+          const [first_day, last_day] = trip ? [trip.first_day, trip.last_day] : [`${ticket!.year}-01-01`, `${ticket!.year}-12-31`];
+          // The payout way of its item: a trip starts outside, as in `payroll::for_settlement`.
+          hand.entries.push({ id: uuid('b5000000', ++db.seq), kind: 'ADDITION', code, name_ar: trip ? 'رحلة عمل' : 'تذكرة طيران', name_en: trip ? 'Business trip' : 'Flight ticket', amount: (trip ?? ticket)!.amount, note: null, payment_way: trip ? 'OUTSIDE_RUN' : 'IN_RUN', request: { kind, request_id, first_day, last_day }, version: 1, created_at: new Date().toISOString(), created_by: null, file_count: 0, unusable_file_count: 0 });
+        }
         return null;
       });
     }),
@@ -776,7 +807,8 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
         const entry = hand.entries.find(({ id }) => id === params.entry);
         if (!entry) return error(404, 'NOT_FOUND');
         if (entry.version !== input.expected_version) return conflict('expected_version', 'STALE_VERSION');
-        Object.assign(entry, { amount: input.amount, note, version: entry.version + 1 });
+        if (entry.request && input.amount !== entry.amount) return conflict('amount', 'FROM_REQUEST');
+        Object.assign(entry, { amount: input.amount, note, payment_way: input.payment_way ?? entry.payment_way, version: entry.version + 1 });
         return null;
       });
     }),

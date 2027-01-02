@@ -142,6 +142,8 @@ describe('the last salary in the settlement (T-0290 S-F1)', () => {
     world([salaryMonth('2026-03', { ...sent, from: '2026-03-21', to: '2026-03-31' }), salaryMonth('2026-04', { ...sent, to: '2026-04-30' })]).show();
     const section = await card();
     expect(section.getAllByText(/Nothing is paid yet.*return the run and calculate it again/)).toHaveLength(2);
+    // The days up to the last one are in that run too, in the month he leaves only (q1138-10).
+    expect(section.getAllByText(/^It also pays the days of this month up to the last working day, so this settlement does not pay them/)).toHaveLength(1);
     expect(section.queryByText(/add them as a deduction/)).toBeNull();
     expect(section.queryByRole('button')).toBeNull();
     expect(within(screen.getByRole('article')).getByText(/This does not cover .*: March 2026 \(paid in the payroll run\)\.$/)).toBeInTheDocument();

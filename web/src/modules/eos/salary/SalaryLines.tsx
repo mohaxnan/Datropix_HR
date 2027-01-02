@@ -1,7 +1,9 @@
 import { useDateFormatters } from '@/lib/date';
 import { formatSar } from '@/modules/payroll/payrollModel';
+import { usePick } from '@/modules/approvals/approvalsUi';
 import { useLineLabel } from '@/modules/payroll/payrollUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { entriesOf, isOutside } from '../adjust/adjustModel';
 import type { Settlement } from '../eosTypes';
 import { Money } from '../eosUi';
 import { useEosTranslation } from '../useEosTranslation';
@@ -51,14 +53,18 @@ function PaperMonth({ one }: { one: SalaryMonth }) {
 export function Receipt({ settlement: s, name }: { settlement: Settlement; name: string }) {
   const { t } = useEosTranslation();
   const month = useMonthLabel();
+  const pick = usePick();
   const list = (all: string[]) => all.join(t('months.and'));
-  const missing = notHere(s).map((one) => t(`doc.ackMonth.${inSentRun(s, one) ? 'run' : standOf(one) === 'LEFT_OUT' ? 'leftOut' : 'not'}`, { month: month(one.month) }));
+  const missing = notHere(s).map((one) => t(`doc.ackMonth.${inSentRun(one) ? 'run' : standOf(one) === 'LEFT_OUT' ? 'leftOut' : 'not'}`, { month: month(one.month) }));
   const byHand = salaryOf(s).filter((one) => one.counts && one.outside_amount > 0).map((one) => t('doc.ackHandMonth', { month: month(one.month), amount: formatSar(one.outside_amount) }));
+  // An addition that is paid by hand outside the settlement is listed in it, and not in what he received with it.
+  const outside = entriesOf(s).filter(isOutside).map((entry) => t('doc.ackOutsideOne', { name: pick(entry.name_ar, entry.name_en ?? ''), amount: formatSar(entry.amount) }));
   const none = salaryOf(s).every(({ counts }) => !counts) && missing.length === 0;
   const but = [
     ...(missing.length > 0 ? [t('doc.ackMonths', { months: list(missing) })] : []),
     ...(none ? [t('doc.ackNoSalary')] : []),
     ...(byHand.length > 0 ? [t('doc.ackByHand', { months: list(byHand) })] : []),
+    ...(outside.length > 0 ? [t('doc.ackOutside', { items: list(outside) })] : []),
   ];
   return <p className="leading-relaxed">{but.length === 0 ? t('doc.ack', { name }) : [t('doc.ackListed', { name }), ...but].join(' ')}</p>;
 }
@@ -74,7 +80,7 @@ export function SalaryElsewhere({ settlement: s }: { settlement: Settlement }) {
         {t('salary.paper.month', { month: month(one.month) })}
         {one.counts ? <PaperMonth one={one} /> : null}
       </dt>
-      <dd className="text-end">{one.counts ? <Money halalas={0} /> : t(inSentRun(s, one) ? 'salary.paper.run' : 'salary.paper.not')}</dd>
+      <dd className="text-end">{one.counts ? <Money halalas={0} /> : t(inSentRun(one) ? 'salary.paper.run' : 'salary.paper.not')}</dd>
     </div>
   ));
 }

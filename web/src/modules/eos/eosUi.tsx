@@ -11,9 +11,12 @@ import { useCustodyTranslation } from '@/modules/custody/useCustodyTranslation';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { articleOf, formatYears, fractionKey, rateBp, shownWarnings, wagePartsOf, yearsX1000 } from './eosModel';
 import type { Settlement, SettlementStatus, SettlementWagePart } from './eosTypes';
-import { entriesOf, partOf } from './adjust/adjustModel';
+import { RequestOf } from './adjust/UnpaidRequests';
+import { entriesOf, partOf, isOutside } from './adjust/adjustModel';
+import { TRIPS_PATHS } from '@/modules/trips/paths';
+import { mayOpenTrips } from '@/modules/trips/ways';
 import { SHEET_WARNINGS } from './attendance/attendanceModel';
-import { OpenDifferences, OpenSheets, UnpaidTrips } from './attendance/OpenAttendance';
+import { OpenDifferences, OpenSheets, UnpaidNote } from './attendance/OpenAttendance';
 import { useDuration } from '@/modules/time/timeUi';
 import { DIFFERENCE_WARNINGS, outsideOf, takenOf } from './differences/differencesModel';
 import { useCause } from './differences/useCause';
@@ -274,12 +277,13 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
             ) : null,
           )}
           {s.status !== 'CANCELLED' ? <SalaryElsewhere settlement={s} /> : null}
-          {entries.map((entry) => (
+          {entries.filter((entry) => !isOutside(entry)).map((entry) => (
             <Row
               key={entry.id}
               label={
                 <>
                   {pick(entry.name_ar, entry.name_en ?? '')}
+                  <RequestOf entry={entry} />
                   {entry.note ? <span className="block text-xs break-words">{entry.note}</span> : null}
                 </>
               }
@@ -339,6 +343,29 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
           ) : null}
         </dl>
       </section>
+
+      {entries.some(isOutside) && s.status !== 'CANCELLED' ? (
+        <section aria-labelledby="eos-by-hand" className="break-inside-avoid">
+          <h2 id="eos-by-hand" className="mb-2 text-base font-semibold">{t('breakdown.byHand')}</h2>
+          <p className="mb-1 text-muted-foreground">{t('breakdown.byHandHint')}</p>
+          <dl className="divide-y divide-border">
+            {entries.filter(isOutside).map((entry) => (
+              <Row
+                key={entry.id}
+                label={
+                  <>
+                    {pick(entry.name_ar, entry.name_en ?? '')}
+                    <RequestOf entry={entry} />
+                    {entry.note ? <span className="block text-xs break-words">{entry.note}</span> : null}
+                  </>
+                }
+              >
+                <Money halalas={entry.amount} unit />
+              </Row>
+            ))}
+          </dl>
+        </section>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-muted p-4 break-inside-avoid">
         <span className="text-base font-semibold">{negative ? t('breakdown.owes') : t('breakdown.total')}</span>
@@ -402,7 +429,16 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                   </>
                 ) : null}
                 {warning === 'ATTENDANCE_DIFFERENCES_OPEN' ? <OpenDifferences settlement={s} /> : null}
-                {warning === 'BUSINESS_TRIPS_UNPAID' ? <UnpaidTrips settlement={s} /> : null}
+                {warning === 'BUSINESS_TRIPS_UNPAID' ? <UnpaidNote settlement={s} kind="trips" /> : null}
+                {warning === 'FLIGHT_TICKETS_UNPAID' ? <UnpaidNote settlement={s} kind="tickets" /> : null}
+                {warning === 'BUSINESS_TRIPS_NO_AMOUNT' && mayOpenTrips(can) ? (
+                  <>
+                    {' '}
+                    <Link href={TRIPS_PATHS.manage} className="font-medium underline underline-offset-4">
+                      {t('openAttendance.toTrips')}
+                    </Link>
+                  </>
+                ) : null}
                 {warning === 'PAID_WITHOUT_SHEET' ? <OpenSheets settlement={s} /> : null}
                 {/* The changed days themselves are in payroll's list, for whoever may read payroll (T-0231). */}
                 {warning === 'ATTENDANCE_DIFFERENCES_OPEN' && can(PERMISSION.payrollRunRead) ? (
