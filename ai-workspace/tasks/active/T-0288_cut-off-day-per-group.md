@@ -105,6 +105,14 @@ A run that is reopened keeps its windows. A day that changes inside a covered wi
   - **S1** the window of a group that takes attendance live or not at all: settings, run, per person, by hand, most that is taken, locks. Migration 0154.
   - **S2** the confirmed sheet by range, so that every source can have a cut-off; movers into such a group.
   - **S3** the late joiner in the next run with a line of his earlier days; the leaver's days after the cut-off in the settlement.
+    Migration 0163. **Rule of S2 (accepted by claude-orch, 2027-01-02):** (1) a group with a cut-off has its own sheet per month: the people it pays, the days of their windows; everybody else stays on the sheet of the legal
+    entity; (2) every day of a person is on exactly one sheet, that of the run that counts it; (3) it can be confirmed from the day after the window ends, and the closing day of the company does not apply to it; (4) confirming,
+    opening again, chain, decisions and exclusions as today, each group by itself, the page names who still has to confirm which sheet, and the run says which days are missing; (5) a change of a confirmed day is a difference and goes into the
+    next open sheet of the group that pays him; (6) 409 for a change of the cut-off or a day by hand while that sheet is confirmed; days already confirmed stay where they are. Tests: a move inside the window, a joiner, a leaver,
+    a cut-off set or removed between two months.
+  - **S2b** a named reviewer per group, one person who can be changed. He confirms besides those who hold the right.
+  - **S2c** a whole sheet can be left out: the run then takes nothing from attendance, and says so, to its approver too.
+  - Later, once it is known what it does to an open run: changing the cut-off while a run is open, with no day twice or lost.
   - Two conditions for S1: a group without a cut-off day calculates exactly as before (`whole_payslip_db.rs`), and the contract says which days no run counts yet (`cutoff_day` of the settings, the two PUTs).
 
 ## Hand-off (always current)
