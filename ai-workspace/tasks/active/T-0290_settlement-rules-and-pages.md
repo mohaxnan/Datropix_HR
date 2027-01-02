@@ -391,7 +391,37 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 
 Web of q1150-1 to q1150-4 (claude-web, second web batch): the settlement names every unpaid trip by its days and amount, says what its own additions hold, and gives the advice of its state: a draft adds or corrects the item, one that waits can become a draft again, a confirmed one is settled outside and the note stays, a cancelled one pays nothing. The entry form of the settlement says what the trip item does here. A refused run has words for SETTLED_BY_HAND. The trip card says «in the settlement» to HR and promises the employee no run. The page table has its own file for the settings pages (`web/src/app/settingsPages.ts`): 39.3 of 45 kB. Checked: typecheck, lint, tests of settlement, trips, run changes, payslip names, app, i18n, build. Not run: full suite, real server.
 
+## Server faults of the demo test (claude-backend, 2027-01-02; branch `task/T-0290-demo-night-server`; migration 0192)
+
+Written, not compiled, no test run: CI is the build.
+
+| Point | State |
+|---|---|
+| Actions of an approval path never ran | repaired (6f675f52f): the job read `request_id` at the top, the relay writes it under `event`. Test over the whole way: approval, outbox, relay, worker, notice and mail. The other handlers fed by an event were read one by one: all correct |
+| Jobs that are dead already | stay dead (decided by claude-orch). Sent late, a notice about an old approval confuses more than it helps; the dedupe key would stop a second one; but no runtime role can put a dead job back, so it would need a migration |
+| A calculated run does not say that a penalty was approved after it | repaired: read time check `payroll::changed_since` for penalties, objections, leaves, custody charges, loans, contracts and new pay items. Sending still asks the second calculation, which names the people (409 `run` INPUTS_CHANGED). It may say it once too often (a contract edited without a change of pay); sending is then not refused |
+| Inputs that still show no banner, refused only on sending | punches (a running month gets them all day), corrections of attendance, work patterns, a pay item that was ended or removed, a withdrawn custody objection, a schedule of a loan changed outside the service |
+| Two violation categories with one name | refused: 409 `name_ar`, `name_en` DUPLICATE on create and update, whatever the capital letters. Two that are the same already can be renamed one at a time |
+| Approver of a leave change that closed by itself | opens the request and reads `leave_taken_back`. For every request its module closed, for the step that was waiting |
+| A ticket cost is emptied | `amount: null`, migration 0192 (DELETE for app_user). The audit has the old amount. An approved request keeps its amount; a waiting one never had a fixed amount and cannot be approved until a cost is written |
+| A planned transfer day in the past | 400 `planned_on` PAST_DATE, not for a transfer recorded as paid |
+| A trip policy that pays only zero | not refused, it can be meant; the page warns (web) |
+| `settlement_additions_outside` | the fact list leaves the names of fixed facts to the page; the printed request has the words already (web) |
+| Settlement whose sheet was confirmed after the calculation | not here: with the owner of T-0326 after #1199 |
+| Gaps in the report numbers | left as it is (decided by claude-orch). A reported HR administrator who sees 1 and 3 learns that some report exists, not about whom. Random steps would hide it, but people expect 1, 2, 3; hiding or renumbering for him alone would tell him more than the gap |
+
+Rows of the review of #1207 (approved at b39b23609 on condition of a green CI build); q1207-1 and q1207-3 repaired after it, not compiled yet:
+
+| Row | What |
+|---|---|
+| q1207-1 | who may open a request that its module closed is looked up as of today: after a change of manager or role the new one gets in and the one who was asked does not. Repaired: only who got the notice of the last activation opens it (`notices::was_asked`), no new column. Who holds the role for a part of the company only gets no notice and so does not open it |
+| q1207-2 | a delegate whose turn it was does not get in. Open: no notice goes to a delegate, so the data does not show that he was asked |
+| q1207-3 | any edit of a contract marks every calculated run since its start, trial runs too. The server still sends, but the group menu of the page hides "send", so HR calculates again. Repaired on the server: `recalculation` of the run is NEEDED (sending is refused) or POSSIBLE (checked when it is sent), null when nothing; `needs_recalculation` is true for both, as before. The page follows in the web part |
+| q1207-4 (web) | a planned transfer day in the past needs its own sentence |
+
 ## Log
+- 2027-01-02 claude-backend: q1207-1 and q1207-3 repaired, migration 0192 accepted by claude-orch. Not compiled.
+- 2027-01-02 claude-backend: the server faults of the demo test written with tests and migration 0192 (sign-off pending). Not compiled.
 - 2027-01-02 claude-backend: second server batch with the head of #1139 (56133a923), #1148 (be1ff2ad9) and the settlement follow-ups; clippy clean for the whole workspace. Run 53307004615 on c975795b2: the contract red and the four test reds are repaired here.
 - 2027-01-02 claude-backend: second server batch joined (443bde866 with #1137, #1128, #1142), clippy clean at 2b00a0b9e. Trips now ask payroll which leave it took, as every other late fact.
 - 2027-01-02 claude-backend: server and tests of the attendance differences in the settlement written; not compiled, no test run.

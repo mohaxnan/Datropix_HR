@@ -52,6 +52,9 @@ export const mockReason = (code: string, effect: CheckReason['effect'], place: C
 });
 
 const ref = ({ id, employee_code, full_name_ar, full_name_en }: MockEmployee) => ({ id, employee_code, full_name_ar, full_name_en });
+/** As the server sends it: always with which kind of out of date it is (T-0290). */
+const sent = (run: PayrollRun | null) => run && { ...run, recalculation: run.needs_recalculation ? (run.recalculation ?? 'NEEDED') : null };
+
 const isOpen = (run: PayrollRun | null) => !run || run.status === 'DRAFT' || run.status === 'CALCULATED';
 const ABOUT_THE_MONTH = new Set(['ATTENDANCE_PARTIAL', 'NO_ATTENDANCE_RECORDED', 'ATTENDANCE_NOT_CONFIRMED', 'ATTENDANCE_SOURCE_CHANGED']);
 
@@ -174,7 +177,7 @@ function overview(db: PayrollDb, month: string, only: string | null): Schemas['P
         name_en: group.name_en,
         is_default: group.is_default,
         people_count: paidIn(db, { legal_entity_id: group.legal_entity_id, pay_group_id: group.id, month } as PayrollRun).length,
-        run: own.find((run) => run.month === month) ?? null,
+        run: sent(own.find((run) => run.month === month) ?? null),
         pay_date: own.find((run) => run.month === month)?.pay_date ?? payDateIn(month, groupSettingsOf(db, group.id).pay_day),
         left_out: null,
         steps: stepsOfGroup(db, thisRun),
@@ -299,7 +302,7 @@ function state(db: PayrollDb, entity: string, month: string): MonthState {
     legal_entity_id: entity,
     month,
     month_over: db.today > calculated.period_end,
-    run,
+    run: sent(run),
     next_step: next,
     steps: items,
     unrun_pay_group_months: unrunMonthsOf(db, entity, month),

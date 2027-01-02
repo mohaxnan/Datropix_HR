@@ -22,7 +22,7 @@ fn policy(pays: TicketPayment, family: Option<i32>, version: i32) -> TicketPolic
 
 fn cost(amount: i64, version: i32) -> TicketCostInput {
     TicketCostInput {
-        amount: Money::from_halalas(amount),
+        amount: Some(Money::from_halalas(amount)),
         expected_version: version,
     }
 }
@@ -178,6 +178,55 @@ async fn a_cost_is_kept_per_nationality_and_an_empty_one_is_not_zero() {
         get(&w).await.costs,
         [row("SAU", 1, Some(0)), row("EGY", 0, Some(95_000))]
     );
+    w.db.drop_database().await;
+}
+
+/// T-0290 (0192): emptied, there is no cost, and the audit keeps what it was; another company's cost stays.
+#[tokio::test]
+async fn a_cost_is_emptied_again() {
+    let w = world().await;
+    let (migrator, user) = (w.db.migrator(), w.db.app_user());
+    let other = access::testing::tenant_with_roles(migrator, user, &group_world::REGISTRY).await;
+    let stranger =
+        access::testing::member_with_role(migrator, user, other, DefaultRole::Owner).await;
+    let stranger: Caller<'_> = caller(&stranger);
+    let theirs = ticket_policy::set_cost(&w.module, &stranger, &meta(), "SAU", &cost(7, 0)).await;
+    let theirs = theirs.unwrap();
+    set_cost(&w, "SAU", &cost(90_000, 0)).await.unwrap();
+
+    let empty = |expected_version| TicketCostInput {
+        amount: None,
+        expected_version,
+    };
+    let now = set_cost(&w, "SAU", &empty(1)).await.unwrap();
+    assert_eq!((now.version, &now.costs), (2, &vec![row("SAU", 3, None)]));
+    // Empty already: nothing changes.
+    assert_eq!(set_cost(&w, "SAU", &empty(2)).await.unwrap(), now);
+    assert_eq!(
+        ticket_policy::get(&w.module, &stranger).await.unwrap(),
+        theirs
+    );
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows: Vec<(serde_json::Value, serde_json::Value)> = sqlx::query_as(
+        "SELECT before_data, after_data FROM audit_events \
+         WHERE action = 'payroll.ticket_policy.update_cost' ORDER BY occurred_at",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    drop(tx);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].0["amount"], 90_000);
+    assert_eq!(rows[1].1["nationality"], "SAU");
+    assert!(rows[1].1["amount"].is_null());
+
+    // Without the field it is a mistake, not an emptying.
+    let sent = serde_json::json!({ "expected_version": 2 });
+    assert!(serde_json::from_value::<TicketCostInput>(sent).is_err());
+    let sent = serde_json::json!({ "amount": null, "expected_version": 2 });
+    let read: TicketCostInput = serde_json::from_value(sent).unwrap();
+    assert_eq!(read, empty(2));
     w.db.drop_database().await;
 }
 

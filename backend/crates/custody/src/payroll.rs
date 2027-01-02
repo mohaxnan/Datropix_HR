@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::AppError;
 use uuid::Uuid;
@@ -104,6 +104,25 @@ pub async fn deciders_of_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read who decided the charges of a run"))
+}
+
+/// Each charge for a custody item that was decided, objected to, answered or closed by a person since `since`: (employee, when, the first
+/// day whose pay it may move). Only for saying that a calculated run is out of date; a calculation says what the pay is.
+pub async fn changed_since(
+    tx: &mut TenantTx,
+    since: DateTime<Utc>,
+) -> Result<Vec<(Uuid, DateTime<Utc>, NaiveDate)>, AppError> {
+    sqlx::query_as(
+        "SELECT employee_id, c.at, COALESCE(deduct_month, decided_at::date) FROM custody_damage_cases \
+         CROSS JOIN LATERAL (SELECT GREATEST(decided_at, objected_at, answered_at, \
+             CASE WHEN closed_by_membership_id IS NOT NULL THEN closed_at END) AS at) c \
+         WHERE tenant_id = $1 AND recovery = 'PAYROLL' AND decided_at IS NOT NULL AND c.at > $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(since)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read what changed for a run"))
 }
 
 /// Holds for `run_id` (month starting `month_start`) the due charges of the employees in `limits`. Nothing

@@ -21,6 +21,24 @@ use crate::query_failed;
 use crate::requests::LeaveStatus;
 use crate::tiers::{self, DaysOff, StoredLeave};
 
+/// Each leave that was approved, changed or taken back since `since`: (employee, when, the first
+/// day whose pay it may move). Only for saying that a calculated run is out of date; a calculation says what the pay is.
+pub async fn changed_since(
+    tx: &mut TenantTx,
+    since: DateTime<Utc>,
+) -> Result<Vec<(Uuid, DateTime<Utc>, NaiveDate)>, AppError> {
+    sqlx::query_as(
+        "SELECT employee_id, GREATEST(decided_at, cancelled_at), start_date FROM leave_requests \
+         WHERE tenant_id = $1 AND (status = 'APPROVED' OR cancelled_at IS NOT NULL) \
+           AND GREATEST(decided_at, cancelled_at) > $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(since)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read what changed for a run"))
+}
+
 /// Unpaid leave days per employee inside `from..=to`, in HUNDREDTHS of a day (employees without any are
 /// missing). A request of whole days counts 100 for each of its calendar days inside the period, as it always
 /// did. A half-day request is one date and counts what it takes from a balance (`days_x100`, 50): two unpaid

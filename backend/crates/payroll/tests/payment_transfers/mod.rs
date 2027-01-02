@@ -229,9 +229,18 @@ async fn a_block_is_prepared_paid_and_cancelled() {
     // HR1 makes it: his own salary stays out, and the answer says so by name.
     let rows = page(&w, &w.hr, run).await;
     let ask = PayrollTransferInput {
-        planned_on: Some(day(2026, 11, 2)),
+        planned_on: Some(day(2027, 1, 12)),
         ..form(WageFile, targets(&rows, &[E1, HR1]), None)
     };
+    // Today is 11 January: nobody plans for yesterday, but what was paid already may say so.
+    let late = PayrollTransferInput {
+        planned_on: Some(day(2027, 1, 10)),
+        ..ask.clone()
+    };
+    assert_eq!(
+        refused(create(&w, &w.hr, run, &late).await),
+        invalid("planned_on PAST_DATE")
+    );
     let made = create(&w, &w.hr, run, &ask).await.unwrap();
     adds_up(&made.page);
     let left: Vec<Uuid> = made.left_out.iter().map(|one| one.id).collect();
@@ -373,7 +382,11 @@ async fn a_block_is_prepared_paid_and_cancelled() {
         refused(change(another(Some(day(2026, 9, 30)), 1)).await),
         invalid("planned_on OUT_OF_RANGE")
     );
-    let moved = change(another(Some(day(2026, 11, 5)), 1)).await.unwrap();
+    assert_eq!(
+        refused(change(another(Some(day(2027, 1, 10)), 1)).await),
+        invalid("planned_on PAST_DATE")
+    );
+    let moved = change(another(Some(day(2027, 1, 11)), 1)).await.unwrap();
     assert_eq!(moved.transfer.version, 2);
     assert_eq!(moved.transfer.file_exported_at, None);
     let stale = conflict("expected_version STALE");
@@ -422,7 +435,8 @@ async fn a_block_is_prepared_paid_and_cancelled() {
 
     // Paid at once; he confirms it: now it stays.
     let rows = page(&w, &w.second_hr, run).await;
-    let now = form(WageFile, targets(&rows, &[E1, HR1]), Some(paid_on(11, 3)));
+    let mut now = form(WageFile, targets(&rows, &[E1, HR1]), Some(paid_on(11, 3)));
+    now.planned_on = Some(day(2026, 11, 2));
     let second = create(&w, &w.second_hr, run, &now).await.unwrap();
     assert_eq!((second.transfer.number, second.transfer.people), (2, 2));
     assert_eq!(block(&second.page, WageFile).state, PaymentBlockState::Paid);

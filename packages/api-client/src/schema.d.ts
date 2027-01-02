@@ -24974,7 +24974,9 @@ export interface components {
             /**
              * @description An entry changed after the calculation, or sending or locking the run was refused because the pay
              *     changed: the totals are out of date and the run cannot be sent for approval until it is
-             *     calculated again. False is no promise: the inputs are checked when the run is sent and locked (T-0217).
+             *     calculated again. False is no promise: the inputs are checked when the run is sent and locked (T-0217). Also true
+             *     once something was decided after the calculation that may move the pay of somebody in it: a penalty or an objection, a
+             *     leave, a custody charge, a loan, a contract, a new pay item (T-0290). `recalculation` tells the two apart.
              */
             needs_recalculation: boolean;
             net_total: components["schemas"]["Money"];
@@ -25000,6 +25002,8 @@ export interface components {
              *     is not added to this run. Sent only then.
              */
             previous_month_skipped?: string | null;
+            /** @description Why `needs_recalculation` is true; null while it is false. */
+            recalculation: components["schemas"]["Recalculation"] | null;
             /**
              * Format: int32
              * @description How often the run was reopened after its lock (T-0244 S2); 0 = never. Sent back as `expected_reopen_count`.
@@ -25618,7 +25622,7 @@ export interface components {
              * @description 409 STALE when it changed since it was read.
              */
             expected_version: number;
-            /** @description Null takes the day away. 400 OUT_OF_RANGE as in PayrollTransferInput. */
+            /** @description Null takes the day away. 400 OUT_OF_RANGE, PAST_DATE as in PayrollTransferInput; the day it has already is no mistake. */
             planned_on: components["schemas"]["CivilDate"] | null;
         };
         /** @description A transfer with everybody it has or had. */
@@ -25638,7 +25642,7 @@ export interface components {
             paid?: components["schemas"]["PayrollTransferPaid"] | null;
             /** @description 1–5,000. */
             payslips: components["schemas"]["SalaryPaymentTarget"][];
-            /** @description 400 OUT_OF_RANGE: before the run's month or more than a year after it. */
+            /** @description 400 OUT_OF_RANGE: before the run's month or more than a year after it; PAST_DATE: before today in Saudi Arabia while the transfer is not paid (one that is recorded with `paid` may have it). */
             planned_on?: components["schemas"]["CivilDate"] | null;
             way: components["schemas"]["SalaryPaymentWay"];
         };
@@ -27648,6 +27652,11 @@ export interface components {
             last_working_day?: components["schemas"]["CivilDate"] | null;
             termination_type?: components["schemas"]["TerminationType"] | null;
         };
+        /**
+         * @description How sure it is that a run has to be calculated again (T-0290). NEEDED: something the calculation used is another one now, and sending is refused (409 `run` ENTRIES_CHANGED). POSSIBLE: something was decided after the calculation that may have moved the pay of somebody. The run can be sent: the pay is checked then, and 409 `run` INPUTS_CHANGED names whose pay is different. When nobody's is, it goes out as it is.
+         * @enum {string}
+         */
+        Recalculation: "NEEDED" | "POSSIBLE";
         /** @description A civil date from a document. The Gregorian value always; the Hijri value as written when calendar_source is HIJRI, null otherwise. */
         RecordedDate: {
             calendar_source: components["schemas"]["CalendarSource"];
@@ -33927,8 +33936,8 @@ export interface components {
         };
         /** @description The cost of a ticket for one nationality. */
         TicketCostInput: {
-            /** @description 0 to 10,000,000 SAR. */
-            amount: components["schemas"]["Money"];
+            /** @description 0 to 10,000,000 SAR; null empties it: no cost is written any more, which is not a cost of 0. An approved request keeps its amount; one that still waits has none until a cost is written. */
+            amount: components["schemas"]["Money"] | null;
             /**
              * Format: int32
              * @description The `version` of the policy the caller read.
@@ -40098,7 +40107,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new category. Needs `discipline.rule.manage`. 409 `code` DUPLICATE; 400 `name_ar` or `name_en` INVALID_LENGTH (both are needed). */
+            /** @description The new category. Needs `discipline.rule.manage`. 409 `code` DUPLICATE, `name_ar` and `name_en` DUPLICATE (another category has the name, whatever its capital letters); 400 `name_ar` or `name_en` INVALID_LENGTH (both are needed). */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -40133,7 +40142,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The category with its new names; also one that came with the system. Needs `discipline.rule.manage`. */
+            /** @description The category with its new names; also one that came with the system. Needs `discipline.rule.manage`. 409 `name_ar` and `name_en` DUPLICATE: a name that changes into that of another category. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -51879,7 +51888,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open, with the details `unconfirmed_people:<number>` and `unconfirmed_check:<mark>` of the people on it: calculate the run with `accept_unconfirmed=<mark>` and repeat it here to send it without their attendance (T-0288); 409 `accept_unconfirmed` CHANGED with the same details when they are others by then; 409 `run` ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again), or when the sheet of its pay group has other days than the run (`days:<from>/<to>`; `unpaid_month:<YYYY-MM>` names an earlier month whose sheet is confirmed and that has no run: pay or skip it first, T-0288); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` SENDING_STOPPED with `employee:<code>` details DEDUCTIONS_OVER_HALF, CONSENT_MISSING or CONTRACT_ENDED: the law does not allow it as it is; names, amounts and what to do are in listPayrollSendingStops. 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, SETTLED_BY_HAND (his settlement pays by hand what this run carries, for example a business trip: the next calculation takes it off; of the caller himself PAY_CHANGED is said instead), PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
+            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open, with the details `unconfirmed_people:<number>` and `unconfirmed_check:<mark>` of the people on it: calculate the run with `accept_unconfirmed=<mark>` and repeat it here to send it without their attendance (T-0288); 409 `accept_unconfirmed` CHANGED with the same details when they are others by then; 409 `run` ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again), or when the sheet of its pay group has other days than the run (`days:<from>/<to>`; `unpaid_month:<YYYY-MM>` names an earlier month whose sheet is confirmed and that has no run: pay or skip it first, T-0288); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `recalculation` is NEEDED (calculate it again first). 409 `run` SENDING_STOPPED with `employee:<code>` details DEDUCTIONS_OVER_HALF, CONSENT_MISSING or CONTRACT_ENDED: the law does not allow it as it is; names, amounts and what to do are in listPayrollSendingStops. 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, SETTLED_BY_HAND (his settlement pays by hand what this run carries, for example a business trip: the next calculation takes it off; of the caller himself PAY_CHANGED is said instead), PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -52377,7 +52386,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The policy after the change of one cost. 404 for a code that is no country; 400 `amount` OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited with the old and the new cost. */
+            /** @description The policy after the change of one cost. With `amount` null the cost is emptied: none is written any more. 404 for a code that is no country; 400 `amount` OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited with the old and the new cost. */
             200: {
                 headers: {
                     [name: string]: unknown;

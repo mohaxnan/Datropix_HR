@@ -1469,6 +1469,70 @@ async fn repeats(w: &World) -> (i32, i32) {
     (preview.prior_count, preview.occurrence)
 }
 
+/// T-0290: a penalty approved after the calculation, and an objection to it, make the run say that it is out of date, as an
+/// exemption does; it is not sent before it is calculated again.
+#[tokio::test]
+async fn a_penalty_approved_after_the_calculation_asks_for_another_one() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let november = month(&w, "2026-11").await;
+    calculate(&w, november).await;
+    let december = month(&w, "2026-12").await;
+    calculate(&w, december).await;
+    let asks = async || {
+        let run = payroll::runs::get(&w.payroll, &hr, december).await.unwrap();
+        assert_eq!(run.status, payroll::runs::RunStatus::Calculated);
+        assert_ne!(
+            run.recalculation,
+            Some(payroll::runs::Recalculation::Needed)
+        );
+        run.needs_recalculation
+    };
+    assert!(!asks().await);
+    let refused = async || {
+        let error = payroll::runs::review(&w.payroll, &hr, &meta(), december)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        let details: Vec<_> = error
+            .details
+            .into_iter()
+            .map(|d| (d.field, d.code))
+            .collect();
+        assert_eq!(
+            details,
+            [
+                ("run".to_owned(), "INPUTS_CHANGED".to_owned()),
+                ("employee:SAU11".to_owned(), "PENALTY_CHANGED".to_owned()),
+            ]
+        );
+    };
+
+    let penalty = approved(&w, w.senior, "absence_day", day(2026, 12, 1)).await;
+    assert!(asks().await);
+    refused().await;
+    calculate(&w, december).await;
+    assert!(!asks().await);
+    let (lines, _) = payslip(&w, december, w.senior).await;
+    assert!(line(&lines, "DISCIPLINARY_DEDUCTION").is_some());
+
+    let text = "Filed after the calculation (synthetic).".into();
+    let input = ObjectionInput { text };
+    let staff = caller(&w.staff);
+    discipline::objections::file(&w.discipline, &staff, &meta(), penalty, &input)
+        .await
+        .unwrap();
+    assert!(asks().await);
+    refused().await;
+    calculate(&w, december).await;
+    assert!(!asks().await);
+
+    // It is due from December on, so it moved nothing of November.
+    let run = payroll::runs::get(&w.payroll, &hr, november).await.unwrap();
+    assert!(!run.needs_recalculation);
+    w.db.drop_database().await;
+}
+
 /// Nothing was taken yet: the penalty is given up; a calculated run lets go of it, a sent run keeps it.
 #[tokio::test]
 async fn an_exemption_before_payroll_took_anything_gives_the_penalty_up() {
@@ -2968,6 +3032,25 @@ async fn a_company_names_its_own_categories() {
     assert_eq!(first_detail(&refused), ("code", "DUPLICATE"));
     let own = add(None, " المركبات ").await.unwrap();
     assert_eq!(own.name_ar, "المركبات");
+    // No two of the same name, in either language: lists show nothing else of them.
+    let refused = add(None, "مركبات أخرى").await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(first_detail(&refused), ("name_en", "DUPLICATE"));
+    let rename = |code: &str, name_ar: &str, name_en: &str| {
+        let (w, hr, code) = (&w, &hr, code.to_owned());
+        let input = ViolationCategoryUpdate {
+            name_ar: name_ar.to_owned(),
+            name_en: name_en.to_owned(),
+        };
+        async move { categories::update(&w.discipline, hr, &meta(), &code, &input).await }
+    };
+    let refused = rename(&own.code, "مواعيد العمل", "WORKING hours")
+        .await
+        .unwrap_err();
+    assert_eq!(first_detail(&refused), ("name_ar", "DUPLICATE"));
+    assert_eq!(refused.details[1].field, "name_en");
+    // Its own names are no others'.
+    rename(&own.code, "المركبات", "vehicles").await.unwrap();
     // Also a ready one gets other names.
     let named = categories::update(
         &w.discipline,

@@ -27,7 +27,7 @@
 
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::AppError;
 use uuid::Uuid;
@@ -145,6 +145,33 @@ pub fn allocate(payable: &[Payable], limits: PenaltyLimits) -> (Vec<(Uuid, i64)>
         }
     }
     (taken, held)
+}
+
+/// Each penalty that was approved, objected to, decided about or given back since `since`: (employee, when, the first
+/// day whose pay it may move). Only for saying that a calculated run is out of date; a calculation says what the pay is.
+pub async fn changed_since(
+    tx: &mut TenantTx,
+    since: DateTime<Utc>,
+) -> Result<Vec<(Uuid, DateTime<Utc>, NaiveDate)>, AppError> {
+    sqlx::query_as(
+        "SELECT v.employee_id, c.at, v.deduct_month FROM discipline_violations v \
+         CROSS JOIN LATERAL ( \
+             SELECT v.decided_at AS at WHERE v.deducted_at IS NULL AND v.waived_at IS NULL \
+             UNION ALL \
+             SELECT GREATEST(o.submitted_at, o.withdrawn_at, o.decided_at) FROM discipline_objections o \
+             WHERE o.tenant_id = v.tenant_id AND o.violation_id = v.id \
+               AND (v.waived_at IS NULL AND v.deducted_at IS NULL OR o.status IN ('ACCEPTED', 'AMENDED')) \
+             UNION ALL \
+             SELECT e.exempted_at FROM discipline_exemptions e \
+             WHERE e.tenant_id = v.tenant_id AND e.violation_id = v.id AND e.taken_money = 'REFUND' \
+               AND e.taken_amount > e.refunded_total) c \
+         WHERE v.tenant_id = $1 AND v.status = 'APPROVED' AND v.deduct_month IS NOT NULL AND c.at > $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(since)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read what changed for a run"))
 }
 
 /// What [`release_run`] freed: the employee of each one.

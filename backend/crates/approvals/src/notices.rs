@@ -153,21 +153,36 @@ pub(crate) async fn waiting(
     settle(tx, request.id).await?;
     let recipients = approvers(tx, request, assignee).await?;
     let subject = subject_of(tx, request).await?;
-    let notice = Notice::new(
-        NotificationKind::ApprovalWaiting,
-        EntityType::ApprovalRequest,
-        request.id,
-    )
-    .about(subject.employee_id)
-    .with(NotificationParams {
-        request_type_code: Some(request.type_code.clone()),
-        period: subject.period,
-        legal_entity_id: subject.legal_entity_id,
-        ..NotificationParams::default()
-    })
-    .once_per(activation.to_string());
+    let notice = asks(request.id, activation)
+        .about(subject.employee_id)
+        .with(NotificationParams {
+            request_type_code: Some(request.type_code.clone()),
+            period: subject.period,
+            legal_entity_id: subject.legal_entity_id,
+            ..NotificationParams::default()
+        });
     alerts::notify(tx, &notice, &recipients).await?;
     Ok(())
+}
+
+/// The notice that asks for a decision at `activation`, one per person.
+fn asks(request_id: Uuid, activation: i32) -> Notice {
+    Notice::new(
+        NotificationKind::ApprovalWaiting,
+        EntityType::ApprovalRequest,
+        request_id,
+    )
+    .once_per(activation.to_string())
+}
+
+/// Was `member` told that the last activation of `request` waits for him ([`waiting`])? A stand-in and the holder of a role for a part
+/// of the company get no notice, so they do not count.
+pub(crate) async fn was_asked(
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    member: Uuid,
+) -> Result<bool, AppError> {
+    alerts::notify::was_told(tx, &asks(request.id, request.activation), member).await
 }
 
 /// The employees behind a step that was taken over; none when the user has no employee record.

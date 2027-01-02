@@ -947,6 +947,7 @@ mod tests {
             employer_contribution_total: Money::from_halalas(0),
             warning_count: 0,
             needs_recalculation,
+            recalculation: needs_recalculation.then_some(crate::runs::Recalculation::Needed),
             calculated_at: Some(at),
             reviewed_at: Some(at),
             approved_at: None,

@@ -11,6 +11,7 @@
 **Not run:** full web suite, CI, a real server. The columns of earlier months were tested, not looked at with real data.
 
 ## HANDOFF
+- `task/T-0290-run-outdated-web`: sending a run that only may be out of date (q1207-3). It holds the server branch of #1207 and merges after it and after #1206.
 - q1196-1 to q1196-4 and the waits of the loan tests are on `task/T-0278-run-table-followup`, for the next gate.
 - #1196 and #1198 merge together: this branch holds both.
 - Next: the base of a day's wage in the violation drawer, when T-0327 is in main (`Violation.monthly_base`, `base_items`).

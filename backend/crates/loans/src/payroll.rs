@@ -82,6 +82,31 @@ const DUE: &str = due_installments!();
 /// The same, held until the transaction ends.
 const HOLD_DUE: &str = concat!(due_installments!(), " FOR UPDATE OF i");
 
+/// Each loan that was approved or paid out since `since`: (employee, when, the first
+/// day whose pay it may move). Only for saying that a calculated run is out of date; a calculation says what the pay is.
+pub async fn changed_since(
+    tx: &mut TenantTx,
+    since: DateTime<Utc>,
+) -> Result<Vec<(Uuid, DateTime<Utc>, NaiveDate)>, AppError> {
+    sqlx::query_as(
+        "SELECT l.employee_id, GREATEST(l.decided_at, l.disbursement_recorded_at), d.first_day FROM loans l \
+         CROSS JOIN LATERAL ( \
+             SELECT min(i.due_month) AS first_day FROM loan_installments i \
+             WHERE i.tenant_id = l.tenant_id AND i.loan_id = l.id AND i.status = 'SCHEDULED' \
+               AND NOT (l.payout_required AND l.disbursed_on IS NULL) \
+             UNION ALL \
+             SELECT COALESCE(l.payout_due_on, l.decided_at::date) \
+             WHERE l.payout_required AND l.disbursed_on IS NULL AND l.payout_way = 'IN_RUN') d \
+         WHERE l.tenant_id = $1 AND l.status = 'ACTIVE' AND d.first_day IS NOT NULL \
+           AND GREATEST(l.decided_at, l.disbursement_recorded_at) > $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(since)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read what changed for a run"))
+}
+
 /// Splits one employee's due installments (oldest first: (id, line code, amount)) between this
 /// run and later runs within `budget` (pure, T-0125). Installments are never split, and the order
 /// is kept: once one does not fit, it and every later one wait.

@@ -75,7 +75,7 @@ pub async fn set_ticket_policy(
     params(TicketCostPath),
     request_body = TicketCostInput,
     responses(
-        (status = 200, description = "The policy after the change of one cost. 404 for a code that is no country; 400 `amount` OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited with the old and the new cost.", body = TicketPolicy),
+        (status = 200, description = "The policy after the change of one cost. With `amount` null the cost is emptied: none is written any more. 404 for a code that is no country; 400 `amount` OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited with the old and the new cost.", body = TicketPolicy),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

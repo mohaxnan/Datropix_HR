@@ -272,8 +272,14 @@ pub async fn run(engine: &Approvals, tx: &mut TenantTx, request_id: Uuid) -> Res
     Ok(written)
 }
 
+/// The outbox event as a subscribed job receives it (`jobs::subscriber_payload`).
 #[derive(Debug, Deserialize)]
 struct Payload {
+    event: Event,
+}
+
+#[derive(Debug, Deserialize)]
+struct Event {
     request_id: Uuid,
 }
 
@@ -293,7 +299,7 @@ impl JobHandler for AfterActionsHandler {
         Box::pin(async move {
             let payload: Payload = job.payload_as()?;
             let mut tx = job.begin().await?;
-            run(&self.engine, &mut tx, payload.request_id)
+            run(&self.engine, &mut tx, payload.event.request_id)
                 .await
                 .map_err(|_| JobFailure::retry("actions after approval failed"))?;
             tx.commit().await?;

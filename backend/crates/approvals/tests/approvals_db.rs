@@ -3457,3 +3457,105 @@ async fn a_path_tells_people_after_the_approval() {
     assert_eq!(text_for(w.other).await.as_deref(), Some("Bring the papers"));
     assert_eq!(text_for(w.employee).await, None);
 }
+
+/// The whole way of an action: the approval publishes its event, the relay writes the job, the worker's handler runs it, and the notices
+/// are there. The handler once expected another payload than the relay writes, and every such job died.
+#[tokio::test]
+async fn the_actions_of_a_path_go_through_the_queue() {
+    use approvals::after_actions::{
+        AFTER_ACTIONS, AfterAction, AfterActionKind, AfterActionTo, AfterActionsHandler,
+    };
+    use approvals::config::{list_chains, update_chain};
+    use jobs::{JobOptions, Registry as JobRegistry, Retry, Worker, WorkerConfig};
+
+    let w = World::new().await;
+    let steps = || vec![manager_step(1, 2, OnTimeout::Escalate)];
+    let request_type = w.request_type("leave", vec![(0, None, steps())]).await;
+    let (engine, hr) = (w.engine(), w.caller(w.hr));
+    let chain = list_chains(&engine, &hr, request_type).await.unwrap().items[0].clone();
+    let tell = |kind, who: Principal| AfterAction {
+        kind,
+        to: AfterActionTo {
+            membership_ids: vec![who.membership_id],
+            ..AfterActionTo::default()
+        },
+        text_ar: None,
+        text_en: Some("Bring the papers".to_owned()),
+    };
+    let input = ChainInput {
+        name: chain.name.clone(),
+        priority: 0,
+        condition: None,
+        steps: steps(),
+        active: true,
+        after_actions: Some(vec![
+            tell(AfterActionKind::Notice, w.other),
+            tell(AfterActionKind::Email, w.hr),
+        ]),
+    };
+    update_chain(
+        &engine,
+        &hr,
+        &RequestMeta::default(),
+        chain.id,
+        None,
+        &input,
+    )
+    .await
+    .unwrap();
+    let request = w
+        .submit(w.employee, "leave", json!({"days": 2}))
+        .await
+        .unwrap();
+    w.decide(w.manager, request.id, Decision::Approve, request.activation)
+        .await
+        .unwrap();
+
+    // As `bins/worker` wires it.
+    let mut registry = JobRegistry::new();
+    registry
+        .register_job(
+            AFTER_ACTIONS,
+            AfterActionsHandler::new(w.engine()),
+            JobOptions::default(),
+        )
+        .unwrap();
+    registry
+        .subscribe(approvals::REQUEST_APPROVED, AFTER_ACTIONS, Retry::UpTo(3))
+        .unwrap();
+    let config = WorkerConfig::new("after-actions-test");
+    let worker = Worker::new(w.db.app_worker().clone(), registry, config).unwrap();
+    let mut left = 20;
+    while worker.run_once().await.unwrap() > 0 {
+        left -= 1;
+        assert!(left > 0, "the queue did not drain");
+    }
+
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let ended: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT outcome, last_error FROM jobs WHERE tenant_id = $1 AND kind = $2")
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(AFTER_ACTIONS.as_str())
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(ended, [("done".to_owned(), None)]);
+    // (who, mail asked) of every notice with a text of the path.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let mut told: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT recipient_membership_id, mail_asked FROM notifications WHERE tenant_id = $1 AND entity_id = $2 \
+           AND kind = 'REQUEST_APPROVED' AND recipient_membership_id <> $3",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(request.id)
+    .bind(w.employee.membership_id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    told.sort_unstable();
+    let mut expected = vec![(w.other.membership_id, false), (w.hr.membership_id, true)];
+    expected.sort_unstable();
+    assert_eq!(told, expected);
+}

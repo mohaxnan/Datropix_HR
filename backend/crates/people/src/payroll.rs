@@ -81,6 +81,22 @@ macro_rules! employed_in_period {
     };
 }
 
+/// Each contract that was entered or changed since `since`: (employee, when, the first
+/// day whose pay it may move). Only for saying that a calculated run is out of date; a calculation says what the pay is.
+pub async fn changed_since(
+    tx: &mut TenantTx,
+    since: DateTime<Utc>,
+) -> Result<Vec<(Uuid, DateTime<Utc>, NaiveDate)>, AppError> {
+    sqlx::query_as(
+        "SELECT employee_id, updated_at, start_date FROM contracts WHERE tenant_id = $1 AND updated_at > $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(since)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read what changed for a run"))
+}
+
 /// (employee, his legal entity) of everybody [`employees_for_period`] gives for `from..=to`, for one legal entity or
 /// for all of them in one query.
 pub async fn employed_in_period(
