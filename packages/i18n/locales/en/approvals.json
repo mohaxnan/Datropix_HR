@@ -722,7 +722,7 @@
     "remove": {
       "action": "Delete",
       "title": "Delete {{name}}",
-      "text": "The path is deleted for good and can't be restored, and no new request uses it. Requests waiting on it finish their steps; once approved, they still open the path's tasks and send its notifications, as they were when it was deleted. A request returned to its requester takes another path when it is sent again.",
+      "text": "The path is deleted for good and can't be restored, and no new request uses it. Requests waiting on it finish their steps. Once approved, they still open the tasks and send the notifications the path had when it was deleted. A task that is edited later opens as it is then, and one that is switched off later is not opened. A request returned to its requester takes another path when it is sent again.",
       "done": "The path “{{name}}” was deleted.",
       "last": "This path can't be deleted: it is the only published path without a condition, and requests that match no other path need it. Publish another path without a condition first.",
       "stale": "Someone else changed this path after you opened the page, so it was not deleted. Reload the paths and look at it again before you delete it."
