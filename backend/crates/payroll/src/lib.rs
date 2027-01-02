@@ -82,6 +82,7 @@ pub mod decision;
 pub mod deduction_limit;
 pub mod demo;
 mod earlier_pay;
+pub mod entry_file_record;
 pub mod entry_files;
 pub mod entry_history;
 pub mod entry_import;

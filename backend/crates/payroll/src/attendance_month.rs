@@ -69,6 +69,10 @@ pub struct PayslipAttendance {
     /// The sheet does not count him (HR left him out, or he was recorded after the confirmation):
     /// attendance changed nothing here.
     pub left_out: bool,
+    /// What was counted on his days exempt from attendance deductions (T-0284): it costs nothing and is in none of the other
+    /// numbers. Not sent when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exempt: Option<ExemptAttendance>,
     /// Absences HR excused: paid, not in `absent_days`.
     pub excused_days: i64,
     /// Minutes an approved short absence covers: not in the late, early-leave and short minutes.
@@ -91,6 +95,36 @@ pub struct PayslipAttendance {
     /// Differences against him that this payslip does not take, and why (T-0229). Not sent when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<WaitingDifference>,
+}
+
+/// What attendance found on the days on which a person is exempt from attendance deductions (T-0284): the amount of each is 0.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ExemptAttendance {
+    /// The days on which something was found.
+    pub days: i64,
+    /// Absence in hundredths of a day.
+    pub absent_x100: i64,
+    pub late_minutes: i64,
+    pub early_leave_minutes: i64,
+    pub short_minutes: i64,
+    pub missing_punch_days: i64,
+}
+
+impl ExemptAttendance {
+    fn add(&mut self, absent_x100: i64, [late, early, short]: DayMinutes, missing_punch: bool) {
+        let found = absent_x100 + late + early + short > 0 || missing_punch;
+        self.days += i64::from(found);
+        self.absent_x100 += absent_x100;
+        self.late_minutes += late;
+        self.early_leave_minutes += early;
+        self.short_minutes += short;
+        self.missing_punch_days += i64::from(missing_punch);
+    }
+
+    fn found(self) -> Option<Self> {
+        (self.days > 0).then_some(self)
+    }
 }
 
 /// A sheet a payslip was calculated from.
@@ -235,6 +269,7 @@ pub(crate) struct Attended {
     excused_days: i64,
     excused_minutes: i64,
     left_out: bool,
+    exempt: ExemptAttendance,
     not_priced: Vec<UnpricedAttendance>,
     sheets: Vec<PayslipSheet>,
     confirmed: Vec<ConfirmedDay>,
@@ -263,9 +298,10 @@ pub(crate) fn within_the_day(
     (late, AttendanceMinutes { early_leave, short })
 }
 
-/// The minutes of `day` that `policy` deducts and nobody waived. None of a day that is taken whole.
+/// The minutes of `day` that `policy` deducts and nobody waived. None of a day that is taken whole
+/// or is exempt (T-0284).
 pub(crate) fn deducted_minutes(policy: &SheetPolicy, day: &SheetDayValue) -> DayMinutes {
-    let free = day.minutes_waived || day.takes_the_day(policy);
+    let free = day.minutes_waived || day.deduction_exempt || day.takes_the_day(policy);
     let counted = |rule: SheetDeductionRule, minutes: i64| {
         if rule == SheetDeductionRule::MinuteRate && !free {
             minutes
@@ -307,21 +343,31 @@ impl Attended {
             self.late_rule.allowance_minutes.max(rule.allowance_minutes);
         let (mut early, mut short, mut missing) = (0, 0, 0);
         for (date, day) in &part.days {
+            if day.deduction_exempt {
+                let absent = day.status == DayStatus::Absent && !day.absence_excused;
+                let minutes = if day.minutes_waived {
+                    [0; 3]
+                } else {
+                    [day.late_minutes, day.early_leave_minutes, day.short_minutes]
+                };
+                let absent = if absent { DAY_X100 } else { 0 };
+                self.exempt.add(absent, minutes, day.missing_punch);
+            }
             if day.status == DayStatus::Absent {
                 if day.absence_excused {
                     self.excused_days += 1;
-                } else {
+                } else if !day.deduction_exempt {
                     // A sheet stores whole days only (the half is part B of T-0253).
                     self.absent_x100 += DAY_X100;
                     self.absent_days = self.absent_x100 / DAY_X100;
                 }
             }
-            if !day.minutes_waived {
+            if !day.minutes_waived && !day.deduction_exempt {
                 self.late_minutes += day.late_minutes;
                 early += day.early_leave_minutes;
                 short += day.short_minutes;
             }
-            missing += i64::from(day.missing_punch);
+            missing += i64::from(day.missing_punch && !day.deduction_exempt);
             self.not_worked_days += i64::from(day.takes_the_day(policy));
             self.excused_minutes += day.excused_minutes;
             self.overtime_minutes += day.overtime_accepted_minutes;
@@ -531,12 +577,22 @@ async fn live(
         for judged in &days {
             let day = &judged.day;
             let result = if before { &day.result } else { day.settled() };
-            totals.add(result);
-            found.deducted.push([result.late_minutes, 0, 0]);
             found.excused_minutes += result.excused_minutes;
             // T-0253 S2: an absence beside a half-day leave is the other half of the day. The leave half is
             // the leave module's (paid, or 50 of its unpaid days), so one day never costs more than a day.
             let absent = attendance::half_leave::absent_x100(result, judged.half_leave.as_ref());
+            if day.deduction_exempt {
+                let minutes = [
+                    result.late_minutes,
+                    result.early_leave_minutes,
+                    result.short_minutes,
+                ];
+                found.exempt.add(absent, minutes, result.missing_punch);
+                found.waiting += result.overtime_minutes + result.unapproved_overtime_minutes;
+                continue;
+            }
+            totals.add(result);
+            found.deducted.push([result.late_minutes, 0, 0]);
             found.absent_x100 += absent;
             let unpaid = |code: &String| unpaid_types.contains(code);
             if absent == attendance::half_leave::HALF_DAY_X100
@@ -551,7 +607,7 @@ async fn live(
         found.short_minutes = totals.short_minutes;
         found.missing_punch_days = totals.missing_punch_days;
         // Overtime is entered by hand here, as always.
-        found.waiting = totals.overtime_minutes + totals.unapproved_overtime_minutes;
+        found.waiting += totals.overtime_minutes + totals.unapproved_overtime_minutes;
         for (counted, what) in [
             (found.early_leave_minutes, UnpricedAttendance::EarlyLeave),
             (found.short_minutes, UnpricedAttendance::ShortHours),
@@ -725,6 +781,7 @@ impl RunMonth {
             source,
             sheets: found.sheets,
             left_out: found.left_out,
+            exempt: found.exempt.found(),
             excused_days: found.excused_days,
             excused_minutes: found.excused_minutes,
             overtime_minutes: found.overtime_minutes,
@@ -1236,6 +1293,7 @@ pub(crate) mod tests {
             overtime_waiting_minutes: 0,
             excused_minutes: 0,
             overtime_requested_minutes: None,
+            deduction_exempt: false,
         }
     }
 

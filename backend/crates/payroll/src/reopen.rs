@@ -260,6 +260,8 @@ async fn reopen_with(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("reopen locked run"))?;
+    // The release before locks a run without emptying them.
+    crate::entry_file_record::forget_rows(&mut tx, run_id).await?;
     let later = lock_later_open(&mut tx, run.period_start.as_naive()).await?;
     for open in &later {
         mark_stale(&mut tx, open).await?;

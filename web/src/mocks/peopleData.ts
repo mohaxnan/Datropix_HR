@@ -24,8 +24,8 @@ import type { ReviewMockDb } from './contractReviewHandlers';
 const CREATED = '2026-01-01T09:00:00Z';
 
 export const MOCK_LEGAL_ENTITIES = [
-  { id: '0e000000-0000-4000-8000-000000000001', name_ar: 'شركة المثال للتجارة', name_en: 'Example Trading Co.' },
-  { id: '0e000000-0000-4000-8000-000000000002', name_ar: 'مؤسسة النموذج للخدمات', name_en: 'Sample Services Est.' },
+  { id: '0e000000-0000-4000-8000-000000000001', name_ar: 'شركة المثال للتجارة', name_en: 'Example Trading Co.', cr_number: '1010000001', mhrsd_establishment_no: '1-1000001' },
+  { id: '0e000000-0000-4000-8000-000000000002', name_ar: 'مؤسسة النموذج للخدمات', name_en: 'Sample Services Est.', cr_number: null, mhrsd_establishment_no: null },
 ];
 
 const unit = (n: number, name_ar: string, name_en: string, parent: number | null, count: number): OrgUnit => ({

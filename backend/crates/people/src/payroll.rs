@@ -622,6 +622,7 @@ pub struct PayrollRowFacts {
     pub end_date: Option<NaiveDate>,
     /// (Arabic, English) name of the business unit (T-0278 S10).
     pub business_unit: Option<(String, String)>,
+    pub business_unit_id: Option<Uuid>,
     /// (Arabic, English) name of the work location (T-0278).
     pub work_location: Option<(String, String)>,
     /// The kind of his latest contract that has started by today; `None` without one (T-0278).
@@ -632,6 +633,8 @@ pub struct PayrollRowFacts {
     pub salary_destination: SalaryDestination,
     /// `salary_destination` has what the bank file needs (never true for CASH).
     pub account_complete: bool,
+    /// The wage registered at GOSI is recorded in his file (T-0280 S6b). Never the wage itself.
+    pub insurance_registered: bool,
 }
 
 /// The row facts of `employees`, by employee code (unknown ids are left out). No permission check: the
@@ -645,8 +648,8 @@ pub async fn row_facts(
         name_columns!(),
         ", o.name_ar AS unit_ar, o.name_en AS unit_en, p.title_ar, p.title_en, \
                 l.name_ar AS location_ar, l.name_en AS location_en, c.employment_kind, \
-                e.org_unit_id, e.position_id, e.work_location_id, e.end_date, b.name_ar AS business_ar, b.name_en AS business_en, \
-                e.nationality, e.hire_date, e.iban_enc IS NOT NULL AS has_iban, e.salary_destination, ",
+                e.org_unit_id, e.position_id, e.work_location_id, e.end_date, e.business_unit_id, b.name_ar AS business_ar, b.name_en AS business_en, \
+                e.nationality, e.hire_date, e.gosi_registered_wage IS NOT NULL AS insured, e.iban_enc IS NOT NULL AS has_iban, e.salary_destination, ",
         account_complete_sql!(),
         " AS account_complete \
          FROM employees e \
@@ -689,6 +692,7 @@ pub async fn row_facts(
                 hire_date: row.try_get("hire_date")?,
                 end_date: row.try_get("end_date")?,
                 business_unit: pair("business_ar", "business_en")?,
+                business_unit_id: row.try_get("business_unit_id")?,
                 work_location: pair("location_ar", "location_en")?,
                 employment_kind: kind.as_deref().map(EmploymentKind::from_db),
                 has_iban: row.try_get("has_iban")?,
@@ -696,30 +700,37 @@ pub async fn row_facts(
                     &row.try_get::<String, _>("salary_destination")?,
                 ),
                 account_complete: row.try_get("account_complete")?,
+                insurance_registered: row.try_get("insured")?,
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()
         .map_err(query_failed("decode payroll row facts"))
 }
 
-/// Whether the company has every one of these org units, and every one of these work locations (T-0280 S6).
+/// Whether the company has every one of these org units, of these work locations, and of these business units (T-0280 S6).
 pub async fn places_known(
     tx: &mut TenantTx,
     org_units: &[Uuid],
     work_locations: &[Uuid],
-) -> Result<(bool, bool), AppError> {
+    business_units: &[Uuid],
+) -> Result<(bool, bool, bool), AppError> {
     sqlx::query_as(
         "SELECT NOT EXISTS (SELECT 1 FROM unnest($2::uuid[]) AS asked(id) WHERE NOT EXISTS \
                 (SELECT 1 FROM org_units o WHERE o.tenant_id = $1 AND o.id = asked.id)), \
             NOT EXISTS (SELECT 1 FROM unnest($3::uuid[]) AS asked(id) WHERE NOT EXISTS \
-                (SELECT 1 FROM work_locations l WHERE l.tenant_id = $1 AND l.id = asked.id))",
+                (SELECT 1 FROM work_locations l WHERE l.tenant_id = $1 AND l.id = asked.id)), \
+            NOT EXISTS (SELECT 1 FROM unnest($4::uuid[]) AS asked(id) WHERE NOT EXISTS \
+                (SELECT 1 FROM business_units b WHERE b.tenant_id = $1 AND b.id = asked.id))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(org_units)
     .bind(work_locations)
+    .bind(business_units)
     .fetch_one(&mut **tx)
     .await
-    .map_err(query_failed("find org units and work locations"))
+    .map_err(query_failed(
+        "find org units, work locations and business units",
+    ))
 }
 
 /// What the payroll reads of a person as kinds and yes / no (T-0244 S8): never a number.

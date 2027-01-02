@@ -6,7 +6,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
-import { type PayoutRun, freeInstallments, paidByRun, payoutWayChange, regularInstallment, startsAfterRun, toPayOut } from './loansModel';
+import { type PayoutRun, freeInstallments, paidByRun, payoutWayChange, regularInstallment, startsAfterRun, toPayOut, wasPaidOut } from './loansModel';
 import { InstallmentStateBadge, LoanStageBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
 import type { Loan, LoanInstallment, LoanPayoutEntry } from './loanTypes';
 import { PayoutRunText } from './PayoutWay';
@@ -101,10 +101,16 @@ export function LoanFacts({ loan }: { loan: Loan }) {
       ) : null}
       <Fact label={t('detail.paid')}>
         <Money halalas={loan.repaid} unit />
-        {loan.stage === 'REPAYING' || loan.stage === 'REPAID' ? <RepaidBar loan={loan} /> : null}
+        {wasPaidOut(loan) ? <RepaidBar loan={loan} /> : null}
       </Fact>
+      {loan.forgiven ? (
+        <Fact label={t('forgiven.label')}>
+          <Money halalas={loan.forgiven} unit />
+          <span className="block text-xs font-normal text-muted-foreground">{t('col.forgivenNotRepaid')}</span>
+        </Fact>
+      ) : null}
       <Fact label={t('detail.note')}>{loan.note ?? '—'}</Fact>
-      {loan.completed_at ? <Fact label={t('detail.completedOn')}>{dates.instant(loan.completed_at)}</Fact> : null}
+      {loan.completed_at ? <Fact label={t(loan.stage === 'FORGIVEN' ? 'detail.closedOn' : 'detail.completedOn')}>{dates.instant(loan.completed_at)}</Fact> : null}
     </dl>
   );
 }
@@ -160,7 +166,7 @@ export function PayoutFacts({ loan, run, change, onChangeWay, onCorrect }: { loa
   const monthLabel = useMonthLabel();
   const paid = loan.disbursement;
   const waits = loan.stage === 'AWAITING_APPROVAL' || loan.stage === 'AWAITING_PAYOUT';
-  if (!paid && !(waits && loan.payout_way) && loan.stage !== 'REPAYING' && loan.stage !== 'REPAID') return null;
+  if (!paid && !(waits && loan.payout_way) && !wasPaidOut(loan)) return null;
   const why = paid && loan.payout_way === 'IN_RUN' ? 'paid' : change?.why;
   const way =
     loan.payout_way && (paid || waits) ? (

@@ -3353,6 +3353,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loans/{loan_id}/forgive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["forgiveLoan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loans/{loan_id}/payout-way": {
         parameters: {
             query?: never;
@@ -5217,7 +5233,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * @description The rows that the last saved file of entries of this run did not save, and why: row number, employee number and reason
+         *     codes, never an amount, a name or a note. Replaced by the next saved file, and empty once the run was locked and 30 days after the file was saved; while it is
+         *     sent or approved they are not shown. The counts are `last_entry_file` of the run.
+         *     Needs `payroll.run.edit_amounts`, as the upload. 404 unknown run.
+         */
+        get: operations["listRefusedPayrollEntries"];
         put?: never;
         /**
          * @description The refused rows of the file as a new Excel file, as they were typed, each with its reason in Arabic in
@@ -8682,10 +8704,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Special cases (exempt from punching, Ramadan reduced hours). Needs `time.attendance.read`; only employees inside the caller's reach. */
+        /**
+         * @description Special cases (exempt from punching, exempt from attendance deductions, Ramadan reduced hours). Needs
+         *     `time.attendance.read`; only employees inside the caller's reach. Without `limit` and `cursor` up to 1,000 rows come (T-0284).
+         */
         get: operations["listEmployeeRules"];
         put?: never;
-        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the account owner may; T-0284). Audited. */
         post: operations["createEmployeeRule"];
         delete?: never;
         options?: never;
@@ -8701,11 +8726,52 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Needs `time.exemption.manage` on the employee. Only the days that change are checked (T-0289). When only the end moves, they are those between the old and the new end. A change of the reason alone checks none. 403 `from` PAST_DATE when one is before today without `time.roster.change_past`; 409 `from` PAYROLL_LOCKED when a payroll month from the first of them to yesterday is locked and, for a rule that began before today, also when a later one of them is in a locked month; SHEET_CONFIRMED when the attendance sheet of one is confirmed (T-0149). Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. Only the days that change are checked (T-0289). When only the end moves, they are those between the old and the new end. A change of the reason alone checks none. 403 `from` PAST_DATE when one is before today without `time.roster.change_past`; 409 `from` PAYROLL_LOCKED when a payroll month from the first of them to yesterday is locked and, for a rule that began before today, also when a later one of them is in a locked month; SHEET_CONFIRMED when the attendance sheet of one is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the account owner may; T-0284). Audited. */
         put: operations["updateEmployeeRule"];
         post?: never;
-        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the account owner may; T-0284). Audited. */
         delete: operations["deleteEmployeeRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/employee-rules/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description The same special case for 1-200 employees (T-0284). Needs `time.exemption.manage`; each employee is checked as in
+         *     `createEmployeeRule` and answered on its own: one refusal does not stop the others. 400 when the rule itself is not valid.
+         *     Each rule is audited.
+         */
+        post: operations["createEmployeeRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/employee-rules/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Ends 1-200 special cases on a day (T-0284): only the days after it change. Needs `time.exemption.manage`; each rule is checked
+         *     as in `updateEmployeeRule` and answered on its own. A rule never gets longer here. Audited.
+         */
+        post: operations["endEmployeeRules"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -10737,6 +10803,8 @@ export interface components {
             /** @description An approved attendance correction changed this day. */
             corrected: boolean;
             date: components["schemas"]["CivilDate"];
+            /** @description T-0284: exempt from attendance deductions on this day: judged as every day, and nothing is deducted for it. Always sent. */
+            deduction_exempt?: boolean | null;
             /**
              * Format: int64
              * @description Minutes before the shift end, counted in full once beyond the grace.
@@ -11610,10 +11678,10 @@ export interface components {
             previous_net: components["schemas"]["Money"] | null;
         };
         /**
-         * @description How a completed loan was closed.
+         * @description How a completed loan was closed. FORGIVEN: a part or all of it was forgiven, whatever closed what was left (T-0279).
          * @enum {string}
          */
-        CompletedVia: "PAYROLL" | "EARLY_SETTLEMENT" | "EOS";
+        CompletedVia: "PAYROLL" | "EARLY_SETTLEMENT" | "EOS" | "FORGIVEN";
         /** @description One pay component (payslip line code) over the payslips counted. */
         ComponentTotal: {
             amount: components["schemas"]["Money"];
@@ -12954,6 +13022,8 @@ export interface components {
              * @description The recorded payment (null without a body).
              */
             payment_id: string | null;
+            /** @description True when the `idempotency_key` was used before, so this is the payment stored then and nothing was written. Left out otherwise. */
+            repeated?: boolean;
             /** @description The amount settled now (to be paid by the employee outside payroll). */
             settled_amount: components["schemas"]["Money"];
         };
@@ -13789,6 +13859,8 @@ export interface components {
         };
         /** @description A special case of one employee over a date range. */
         EmployeeRule: {
+            /** @description T-0284: his days are judged and his overtime counts, and nothing is deducted for lateness, leaving early, short hours, absence or a missing punch. Always sent. */
+            deduction_exempt?: boolean;
             effective_from: components["schemas"]["CivilDate"];
             effective_to: null | components["schemas"]["CivilDate"];
             /** Format: uuid */
@@ -13802,7 +13874,33 @@ export interface components {
             reason_code: components["schemas"]["EmployeeRuleReason"];
             reason_text: string | null;
         };
+        EmployeeRuleBatchInput: {
+            /** @description 1-200 employees. */
+            employee_ids: string[];
+            rule: components["schemas"]["EmployeeRuleDetails"];
+        };
+        EmployeeRuleBatchResult: {
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            refused: number;
+            results: components["schemas"]["EmployeeRuleBatchRow"][];
+        };
+        /** @description The answer for one employee or rule, in the order of the call. */
+        EmployeeRuleBatchRow: {
+            /** @description Why it was refused; null when it was done. */
+            code: components["schemas"]["EmployeeRuleRefusalCode"] | null;
+            /**
+             * Format: uuid
+             * @description The id as it was sent.
+             */
+            id: string;
+            /** @description The rule as it is now; null when it was refused. */
+            rule: components["schemas"]["EmployeeRule"] | null;
+        };
         EmployeeRuleDetails: {
+            /** @description T-0284: his days are judged and his overtime counts, and nothing is deducted for them. 400 EXEMPTION_TWICE together with `punch_exempt`, also when another rule of his has that on one of these days. Left out: a stored rule keeps what it has, a new one has it not. */
+            deduction_exempt?: boolean | null;
             effective_from: components["schemas"]["CivilDate"];
             effective_to?: null | components["schemas"]["CivilDate"];
             punch_exempt: boolean;
@@ -13810,23 +13908,73 @@ export interface components {
             reason_code: components["schemas"]["EmployeeRuleReason"];
             reason_text?: string | null;
         };
+        EmployeeRuleEndInput: {
+            /** @description The last day on which they apply. */
+            effective_to: components["schemas"]["CivilDate"];
+            /** @description 1-200 rules. */
+            rule_ids: string[];
+        };
         EmployeeRuleInput: {
+            /** @description T-0284: his days are judged and his overtime counts, and nothing is deducted for them. 400 EXEMPTION_TWICE together with `punch_exempt`, also when another rule of his has that on one of these days. */
+            deduction_exempt?: boolean;
             effective_from: components["schemas"]["CivilDate"];
             effective_to?: null | components["schemas"]["CivilDate"];
             /** Format: uuid */
             employee_id: string;
             punch_exempt: boolean;
-            /** @description At least one of the two is true. */
+            /** @description At least one of the three is true (400 NOTHING_SET). */
             ramadan_reduced: boolean;
             reason_code: components["schemas"]["EmployeeRuleReason"];
             /** @description 0–200 characters; no health or religious reasons. */
             reason_text?: string | null;
         };
+        /**
+         * @description PUNCH_EXEMPT: his days are not judged. DEDUCTION_EXEMPT: they are, and nothing is deducted. RAMADAN_REDUCED: reduced
+         *     hours in Ramadan.
+         * @enum {string}
+         */
+        EmployeeRuleKind: "PUNCH_EXEMPT" | "DEDUCTION_EXEMPT" | "RAMADAN_REDUCED";
         EmployeeRuleList: {
-            items: components["schemas"]["EmployeeRule"][];
+            items: components["schemas"]["EmployeeRuleRow"][];
+            /** @description T-0284. Always sent. */
+            page?: components["schemas"]["PageInfo"];
         };
         /** @enum {string} */
         EmployeeRuleReason: "SENIOR" | "FIELD" | "ARRANGEMENT" | "OTHER";
+        /**
+         * @description NOT_FOUND: no such employee or rule. OUT_OF_REACH: outside what you may manage, or unknown to you. OWN_RECORD: nobody
+         *     exempts himself or changes his exemption; the account owner may. DUPLICATE: twice in one
+         *     call. PAST_NOT_ALLOWED: a day before today changes and you lack `time.roster.change_past` for him. PAYROLL_LOCKED: a changed
+         *     day is in a locked payroll month. PAYROLL_BUSY: a pay run of his is being calculated right now; try again.
+         *     SHEET_CONFIRMED: the attendance sheet of a changed day is confirmed. EXEMPTION_TWICE: another rule of his has the other
+         *     exemption on one of these days. ENDS_BEFORE_IT_BEGINS: the rule begins after the day asked for. ALREADY_ENDED: it
+         *     ends earlier, or on that day.
+         * @enum {string}
+         */
+        EmployeeRuleRefusalCode: "NOT_FOUND" | "OUT_OF_REACH" | "OWN_RECORD" | "DUPLICATE" | "PAST_NOT_ALLOWED" | "PAYROLL_LOCKED" | "PAYROLL_BUSY" | "SHEET_CONFIRMED" | "EXEMPTION_TWICE" | "ENDS_BEFORE_IT_BEGINS" | "ALREADY_ENDED";
+        /** @description A special case in the list, with where the employee works today (T-0284). */
+        EmployeeRuleRow: {
+            /** @description T-0284: his days are judged and his overtime counts, and nothing is deducted for lateness, leaving early, short hours, absence or a missing punch. Always sent. */
+            deduction_exempt?: boolean;
+            effective_from: components["schemas"]["CivilDate"];
+            effective_to: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The title of his position; null without one. Always sent. */
+            job_title?: components["schemas"]["RowName"] | null;
+            /** @description His org unit; null without one. Always sent. */
+            org_unit?: components["schemas"]["RowName"] | null;
+            /** @description Days are not judged (no late / absent / overtime). */
+            punch_exempt: boolean;
+            /** @description The pattern's Ramadan times apply inside the company's Ramadan dates. */
+            ramadan_reduced: boolean;
+            reason_code: components["schemas"]["EmployeeRuleReason"];
+            reason_text: string | null;
+            /** @description His work location; null without one. Always sent. */
+            work_location?: components["schemas"]["RowName"] | null;
+        };
         /** @description The monthly pay of one person on a day (T-0278). */
         EmployeeSalary: {
             /** @description His recurring allowances valid on that day, by code. */
@@ -14273,6 +14421,27 @@ export interface components {
             /** @description In the order of the file. */
             rows: components["schemas"]["EntryFileRow"][];
         };
+        /** @description One row that was not saved. */
+        EntryFileRefusal: {
+            /**
+             * @description As typed in the file; null when the cell was empty or held something that is no employee number, such as a name, an
+             *     identity number or an IBAN.
+             */
+            employee_code: string | null;
+            /** @description Why, as in `problems` of the check. */
+            problems: components["schemas"]["FieldError"][];
+            /**
+             * Format: int64
+             * @description The row number in Excel (the headers are row 1).
+             */
+            row: number;
+        };
+        /** @description The refused rows of the last saved file of a run. */
+        EntryFileRefusals: {
+            at: components["schemas"]["Timestamp"] | null;
+            /** @description In the order of the file. Empty when every row was taken, when the run was locked since, and 30 days after the file was saved. */
+            items: components["schemas"]["EntryFileRefusal"][];
+        };
         /** @description One filled row of the file. Rows of the template where nothing was typed are left out. */
         EntryFileRow: {
             /**
@@ -14707,6 +14876,27 @@ export interface components {
             whole_lateness_over_grace: boolean;
             /** @description Limits of work reasons; only when work reasons are allowed. */
             work: components["schemas"]["ExcuseReasonLimits"] | null;
+        };
+        /** @description What attendance found on the days on which a person is exempt from attendance deductions (T-0284): the amount of each is 0. */
+        ExemptAttendance: {
+            /**
+             * Format: int64
+             * @description Absence in hundredths of a day.
+             */
+            absent_x100: number;
+            /**
+             * Format: int64
+             * @description The days on which something was found.
+             */
+            days: number;
+            /** Format: int64 */
+            early_leave_minutes: number;
+            /** Format: int64 */
+            late_minutes: number;
+            /** Format: int64 */
+            missing_punch_days: number;
+            /** Format: int64 */
+            short_minutes: number;
         };
         /**
          * @description When the leaver's access to this company ends (slice 4 acts on it).
@@ -15210,6 +15400,20 @@ export interface components {
          * @enum {string}
          */
         FlagSource: "DEFAULT" | "PLAN" | "TENANT";
+        ForgiveInput: {
+            /**
+             * Format: uuid
+             * @description A UUID made once per opened form and sent again with every retry: it is forgiven once, and a repeat by the same person answers with that amount and the loan as it is now, also when `schedule_version` is another one. With another reason or for another loan: 409 `idempotency_key` KEY_REUSED.
+             */
+            idempotency_key?: string | null;
+            /** @description 10–300 characters. It stands in the history of the loan, where the employee reads it. Never logged. */
+            reason: string;
+            /**
+             * Format: int32
+             * @description The loan's `schedule_version` the caller saw (409 STALE otherwise).
+             */
+            schedule_version: number;
+        };
         FormChange: {
             field_key: string;
             kind: components["schemas"]["FormChangeKind"];
@@ -16103,12 +16307,12 @@ export interface components {
          */
         IfNoActor: "ESCALATE" | "SKIP";
         /**
-         * @description What the schedule shows: SCHEDULED, IN_RUN (held by a calculated payroll run), DEDUCTED, CARRIED (its month passed and payroll could not hold it — Art. 93 half-wage cap), POSTPONED (`postponed_from_month` set), SETTLED_EARLY, SETTLED_EOS, CANCELLED (loan rejected / cancelled), RESCHEDULED (replaced by a new schedule version).
+         * @description What the schedule shows: SCHEDULED, IN_RUN (held by a calculated payroll run), DEDUCTED, CARRIED (its month passed and payroll could not hold it — Art. 93 half-wage cap), POSTPONED (`postponed_from_month` set), SETTLED_EARLY, SETTLED_EOS, FORGIVEN (no longer owed, never paid), CANCELLED (loan rejected / cancelled), RESCHEDULED (replaced by a new schedule version).
          * @enum {string}
          */
-        InstallmentState: "SCHEDULED" | "IN_RUN" | "DEDUCTED" | "CARRIED" | "POSTPONED" | "SETTLED_EARLY" | "SETTLED_EOS" | "CANCELLED" | "RESCHEDULED";
+        InstallmentState: "SCHEDULED" | "IN_RUN" | "DEDUCTED" | "CARRIED" | "POSTPONED" | "SETTLED_EARLY" | "SETTLED_EOS" | "FORGIVEN" | "CANCELLED" | "RESCHEDULED";
         /** @enum {string} */
-        InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "CANCELLED";
+        InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "FORGIVEN" | "CANCELLED";
         /** @description The rows a bulk action names. */
         InvitationBulkInput: {
             /** @description 1–100 row ids of the tracker (employee or draft ids); a repeated id counts once. */
@@ -17805,6 +18009,8 @@ export interface components {
             first_deduction_month?: string | null;
             /** @description `YYYY-MM` of the first installment. */
             first_month: string;
+            /** @description Forgiven by the company (T-0279): no longer owed and never paid, so not in `repaid`. 0 when nothing was. Always sent. */
+            forgiven?: components["schemas"]["Money"];
             /** @description The names of the guarantors given with the request (T-0279 S3). They never change afterwards; what is added later is in `additions`. Always sent. */
             guarantor_names?: string | null;
             /** Format: uuid */
@@ -17824,6 +18030,8 @@ export interface components {
             next_installment: components["schemas"]["LoanNextInstallment"] | null;
             /** @description The description given with the request. It never changes afterwards; what is added later is in `additions`. */
             note: string | null;
+            /** @description What is still owed although the rest was forgiven: a payroll run held it then, and deducts it, or gives it back open when it is returned or deleted; then it can be forgiven too. 0 once the loan is closed. Null when nothing was forgiven. Always sent. */
+            open_after_forgiving?: null | components["schemas"]["Money"];
             /** @description Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193). */
             outstanding: components["schemas"]["Money"];
             /** @description Only with `payout_way` OUTSIDE: the day it is to be paid by hand, as stated with `changeLoanPayoutWay` (T-0279 S3). It stays after the payment. Null when nobody stated one. Always sent. */
@@ -17843,6 +18051,8 @@ export interface components {
             principal: components["schemas"]["Money"];
             /** @description Deducted by payroll or settled. */
             repaid: components["schemas"]["Money"];
+            /** @description Only in the answer to a request: true when its `idempotency_key` was used before, so this is the loan stored then, as it is now, and nothing was written. Left out otherwise. */
+            repeated?: boolean;
             /**
              * Format: int64
              * @description Files that came with the request and can be opened or are still being checked (`/v1/files`, owner type `loan_request_file`, `owner_id` the loan). Opened, added and removed by the rules of the signed papers. They are never the signed consent.
@@ -18062,7 +18272,17 @@ export interface components {
             wage_basis?: components["schemas"]["LoanWageBasis"] | null;
         };
         /** @enum {string} */
-        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED" | "PAYOUT_SET_IN_RUN" | "PAYOUT_SET_OUTSIDE" | "PAYOUT_UNDONE" | "PAYOUT_DUE_CHANGED" | "GUARANTORS_ADDED" | "DESCRIPTION_ADDED";
+        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED" | "PAYOUT_SET_IN_RUN" | "PAYOUT_SET_OUTSIDE" | "PAYOUT_UNDONE" | "PAYOUT_DUE_CHANGED" | "GUARANTORS_ADDED" | "DESCRIPTION_ADDED" | "FORGIVEN";
+        /** @description What was forgiven, and the loan after it. */
+        LoanForgiving: {
+            /** @description What was forgiven now. */
+            forgiven_amount: components["schemas"]["Money"];
+            /** @description What a payroll run holds: not forgiven, that run deducts it. */
+            left_in_payroll: components["schemas"]["Money"];
+            loan: components["schemas"]["Loan"];
+            /** @description True when the `idempotency_key` was used before, so nothing was forgiven again. Left out otherwise. */
+            repeated?: boolean;
+        };
         /** @description A new loan or advance request. */
         LoanInput: {
             /** @description The employee agrees that his loans take more of his wage than the limit (stored with the time). Counts only when he sends the request himself: for somebody else it is not stored (T-0228). */
@@ -18078,6 +18298,11 @@ export interface components {
             first_month: string;
             /** @description The names of the guarantors, separated by commas, up to 500 characters (T-0279 S3). Plain text, not linked to employees. Never changed after the request is sent: `addToLoan`. */
             guarantor_names?: string | null;
+            /**
+             * Format: uuid
+             * @description A UUID made once per opened form and sent again with every retry: the request is stored once, and a repeat by the same person answers with the loan as it is now. With other content: 409 `idempotency_key` KEY_REUSED. Without it every request is a new one. The preview ignores it.
+             */
+            idempotency_key?: string | null;
             /**
              * Format: int32
              * @description 1–120 monthly installments. Exactly one of this and `monthly_amount`.
@@ -18251,6 +18476,8 @@ export interface components {
             /** @description Approved but not paid out yet: the amount to pay out. Left out for a paid-out loan. */
             awaiting_payout?: null | components["schemas"]["Money"];
             employee: components["schemas"]["ReportEmployee"];
+            /** @description Forgiven by the company (T-0279) while a payroll run still deducts the rest; not in `repaid`. Always sent. */
+            forgiven?: components["schemas"]["Money"];
             /** Format: int32 */
             installment_count: number;
             kind: components["schemas"]["LoanKind"];
@@ -18359,10 +18586,10 @@ export interface components {
             outstanding_total: components["schemas"]["Money"];
         };
         /**
-         * @description The one vocabulary of a loan's life (spec 13 §1): AWAITING_APPROVAL, AWAITING_PAYOUT (approved, payment not recorded), REPAYING, REPAID, REJECTED, CANCELLED.
+         * @description The one vocabulary of a loan's life (spec 13 §1): AWAITING_APPROVAL, AWAITING_PAYOUT (approved, payment not recorded), REPAYING, REPAID, FORGIVEN (closed, and a part or all of it was forgiven: never REPAID), REJECTED, CANCELLED.
          * @enum {string}
          */
-        LoanStage: "AWAITING_APPROVAL" | "AWAITING_PAYOUT" | "REPAYING" | "REPAID" | "REJECTED" | "CANCELLED";
+        LoanStage: "AWAITING_APPROVAL" | "AWAITING_PAYOUT" | "REPAYING" | "REPAID" | "FORGIVEN" | "REJECTED" | "CANCELLED";
         /** @enum {string} */
         LoanStatus: "PENDING" | "ACTIVE" | "COMPLETED" | "REJECTED" | "CANCELLED";
         /** @description Totals over every loan matching the filters. */
@@ -18386,6 +18613,8 @@ export interface components {
              * @description Repaying loans with an installment after the employee's end-of-service month.
              */
             ends_after_exit: number;
+            /** @description Forgiven by the company (T-0279), not part of `repaid_total`. Always sent. */
+            forgiven_total?: components["schemas"]["Money"];
             outstanding_total: components["schemas"]["Money"];
             principal_total: components["schemas"]["Money"];
             repaid_total: components["schemas"]["Money"];
@@ -18728,6 +18957,8 @@ export interface components {
             check_out: components["schemas"]["Timestamp"] | null;
             day_status: components["schemas"]["DayStatus"];
             decision: components["schemas"]["SheetDecisionCode"] | null;
+            /** @description T-0284: you are exempt from attendance deductions on this day. Always sent. */
+            deduction_exempt?: boolean;
             /** Format: int64 */
             early_leave_minutes: number;
             /**
@@ -19102,7 +19333,7 @@ export interface components {
          * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -20268,6 +20499,12 @@ export interface components {
             /** Format: uuid */
             pay_group_id: string;
         };
+        /**
+         * @description Why an employee cannot be moved now. GROUP_OFF = the group is turned off; LATER_MOVE = a move that is stored already
+         *     comes first (`next_move`); LEAVES_BEFORE = his last day is before the first month that is free.
+         * @enum {string}
+         */
+        PayGroupNotMovable: "GROUP_OFF" | "LATER_MOVE" | "LEAVES_BEFORE";
         /** @description A change of a pay group; a field left out stays. */
         PayGroupPatch: {
             /** @description false: turned off (409 `active` DEFAULT_GROUP, HAS_MEMBERS, GROUP_HAS_UNRUN_MONTHS, OPEN_RUN). */
@@ -20301,10 +20538,13 @@ export interface components {
             /**
              * @description `YYYY-MM`: the first month, `month` or later, from which he can be moved: OTHERS into this group, MEMBERS back to the
              *     default group of the legal entity. Null = not possible (a later move is stored, he leaves before, the group is
-             *     turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS.
+             *     turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS. Null too
+             *     for a reader without payroll.run.manage and people.employee.read, since it tells who leaves and when (q1048-1).
              */
             movable_from: string | null;
             next_move: components["schemas"]["PayGroupNextMove"] | null;
+            /** @description Why `movable_from` is null (T-0280 S6b); null too when it is stated, for a member of the default group, who has nothing to go back to, and for a reader who is not told `movable_from`. Always sent. */
+            not_movable?: null | components["schemas"]["PayGroupNotMovable"];
             /** @description The department (org unit); null when none is set. */
             org_unit_name_ar: string | null;
             org_unit_name_en: string | null;
@@ -21157,6 +21397,7 @@ export interface components {
              *     never the employees'. Always sent.
              */
             is_trial?: boolean;
+            last_entry_file?: components["schemas"]["RunEntryFile"] | null;
             /** Format: uuid */
             legal_entity_id: string;
             locked_at: components["schemas"]["Timestamp"] | null;
@@ -21605,6 +21846,8 @@ export interface components {
              * @description Minutes an approved short absence covers: not in the late, early-leave and short minutes.
              */
             excused_minutes: number;
+            /** @description T-0284: what was counted on his days exempt from attendance deductions. It costs nothing and is in none of the other numbers of the payslip. Not sent when there is none. */
+            exempt?: components["schemas"]["ExemptAttendance"] | null;
             /**
              * @description The sheet does not count him (HR left him out, or he was recorded after the confirmation):
              *     attendance changed nothing here.
@@ -21923,6 +22166,7 @@ export interface components {
              * @description The job title; two of them may have one name.
              */
             job_title_id?: string | null;
+            moved_from_group?: components["schemas"]["PayslipMovedFrom"] | null;
             /** @description ISO 3166-1 alpha-3 (card T-0201). */
             nationality: string;
             /**
@@ -22093,6 +22337,17 @@ export interface components {
             kind: components["schemas"]["LoanKind"];
             name_ar: string;
             name_en: string;
+        };
+        /**
+         * @description The pay group somebody was moved from. All three are null for a reader who may not see that group: he learns only that the
+         *     person was moved.
+         */
+        PayslipMovedFrom: {
+            /** Format: uuid */
+            id: string | null;
+            name_ar: string | null;
+            /** @description Null also when the group has no English name. */
+            name_en: string | null;
         };
         PayslipPage: {
             /**
@@ -24067,6 +24322,11 @@ export interface components {
             /** Format: int64 */
             unpublished: number;
         };
+        /** @description A name in both languages. */
+        RowName: {
+            name_ar: string;
+            name_en: string;
+        };
         /** @description The attendance of a payroll run (T-0149). */
         RunAttendance: {
             /** @description Differences of earlier months, by employee code. */
@@ -24396,6 +24656,26 @@ export interface components {
              *     in the history of the entry (T-0278). Optional here; the page asks for it.
              */
             reason?: string | null;
+        };
+        /** @description The last file of entries that was saved in the run. */
+        RunEntryFile: {
+            /**
+             * Format: int64
+             * @description Rows the run already held.
+             */
+            already_saved: number;
+            at: components["schemas"]["Timestamp"];
+            by: components["schemas"]["EmployeeRef"] | null;
+            /**
+             * Format: int64
+             * @description Rows that were not saved. Which ones: `listRefusedPayrollEntries`, while the run is open.
+             */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Entries it added.
+             */
+            saved: number;
         };
         /** @description A new one-off entry. */
         RunEntryInput: {
@@ -25534,6 +25814,11 @@ export interface components {
              */
             change_request_id?: string | null;
             effect?: components["schemas"]["SettleEffect"] | null;
+            /**
+             * Format: uuid
+             * @description A UUID made once per opened form and sent again with every retry: the payment is stored once, and a repeat by the same person answers with its `payment_id` and amount and the loan as it is now, also when `schedule_version` is another one. With other content or for another loan: 409 `idempotency_key` KEY_REUSED. Without it every call is a new payment.
+             */
+            idempotency_key?: string | null;
             method: components["schemas"]["PayoutMethod"];
             note?: string | null;
             paid_on: components["schemas"]["CivilDate"];
@@ -25946,6 +26231,8 @@ export interface components {
              * @description Minutes company policy deducts for this day (late / early / short issues); 0 once waived and on other kinds.
              */
             deducted_minutes: number;
+            /** @description T-0284: he is exempt from attendance deductions on this day. It keeps its result and nothing is deducted for it. Always sent. */
+            deduction_exempt?: boolean;
             /** Format: int64 */
             early_leave_minutes: number;
             employee: components["schemas"]["EmployeeRef"];
@@ -26083,6 +26370,8 @@ export interface components {
             absence_excused: boolean;
             check_in: components["schemas"]["Timestamp"] | null;
             check_out: components["schemas"]["Timestamp"] | null;
+            /** @description T-0284: he is exempt from attendance deductions on this day: it keeps its result and nothing is deducted for it. Always sent. */
+            deduction_exempt?: boolean;
             /** Format: int64 */
             early_leave_minutes: number;
             /**
@@ -26374,6 +26663,8 @@ export interface components {
              * @description Minutes company policy deducts for this day, before the monthly late allowance; 0 when nothing is deducted or the day is waived.
              */
             deducted_minutes: number;
+            /** @description T-0284: he is exempt from attendance deductions on this day. It keeps its result and nothing is deducted for it; its absence and its missing punch need no decision. Always sent. */
+            deduction_exempt?: boolean;
             /** Format: int64 */
             early_leave_minutes: number;
             employee: components["schemas"]["EmployeeRef"];
@@ -26666,6 +26957,11 @@ export interface components {
              * @description Without the excused days.
              */
             absent_days: number;
+            /**
+             * Format: int64
+             * @description T-0284: days of the month on which he is exempt from attendance deductions. Their absences, minutes and missing punches are in the numbers here and cost nothing. Always sent.
+             */
+            deduction_exempt_days?: number;
             /** Format: int64 */
             early_leave_minutes: number;
             /**
@@ -36595,7 +36891,7 @@ export interface operations {
                 loan_type_id?: string;
                 /** @description Loans of employees of this organisation unit. */
                 org_unit_id?: string;
-                stage?: "AWAITING_APPROVAL" | "AWAITING_PAYOUT" | "REPAYING" | "REPAID" | "REJECTED" | "CANCELLED";
+                stage?: "AWAITING_APPROVAL" | "AWAITING_PAYOUT" | "REPAYING" | "REPAID" | "FORGIVEN" | "REJECTED" | "CANCELLED";
                 status?: "PENDING" | "ACTIVE" | "COMPLETED" | "REJECTED" | "CANCELLED";
             };
             header?: never;
@@ -37098,6 +37394,41 @@ export interface operations {
             };
         };
     };
+    forgiveLoan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgiveInput"];
+            };
+        };
+        responses: {
+            /** @description What is left of the loan is forgiven (T-0279): no longer owed and never paid, so it stands in `forgiven` and not in `repaid`. Always everything that is open. A run that is only calculated lets its installment go and asks for a new calculation; what a run holds that was sent, approved or locked, or whose bank file was exported, is still deducted (`left_in_payroll`) and closes the loan then. The loan is COMPLETED (FORGIVEN, stage FORGIVEN) when nothing is left. Needs `loans.loan.forgive` on the employee, which no ready role holds but the company owner; never one's own loan. 400 `reason` LENGTH (10-300 characters), `loan_id` OWN_LOAN; 409 `status` NOT_DISBURSED (not paid out yet: cancel it) / NOT_ACTIVE (closed) / NOTHING_TO_FORGIVE (runs hold every open installment), `schedule_version` STALE, `change_request_id` APPROVED_REQUEST_OPEN (record or close the approved early payment first), `month` PAYROLL_BUSY (try again), `idempotency_key` KEY_REUSED. Audited without the reason; notice LOAN_FORGIVEN. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanForgiving"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     changeLoanPayoutWay: {
         parameters: {
             query?: never;
@@ -37516,7 +37847,7 @@ export interface operations {
                 loan_type_id?: string;
                 /** @description Loans of employees of this organisation unit. */
                 org_unit_id?: string;
-                stage?: "AWAITING_APPROVAL" | "AWAITING_PAYOUT" | "REPAYING" | "REPAID" | "REJECTED" | "CANCELLED";
+                stage?: "AWAITING_APPROVAL" | "AWAITING_PAYOUT" | "REPAYING" | "REPAID" | "FORGIVEN" | "REJECTED" | "CANCELLED";
             };
             header?: never;
             path?: never;
@@ -39975,17 +40306,21 @@ export interface operations {
     listPayGroupMembers: {
         parameters: {
             query?: {
+                /** @description Ids of business units, comma-separated, or NONE (T-0280 S6b). */
+                business_unit_id?: string;
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
                 /** @description FULL_TIME or PART_TIME of the contract, comma-separated. */
                 employment_type?: string;
+                /** @description REGISTERED or NOT_REGISTERED, comma-separated: whether the wage registered at GOSI is recorded in the employee's file (T-0280 S6b). */
+                insurance?: string;
                 /** @description Items per page (1-200, default 50). */
                 limit?: number;
                 /** @description `YYYY-MM`: whom the group pays in this month. Omit for the month the group runs next. */
                 month?: string;
                 /** @description ISO 3166-1 alpha-3, comma-separated; NON_SAUDI = every recorded one but SAU, NONE = not recorded. */
                 nationality?: string;
-                /** @description Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the four below all have to hold, each for one of its values. */
+                /** @description Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the six below all have to hold, each for one of its values. */
                 org_unit_id?: string;
                 /** @description BANK_TRANSFER, NO_BANK_ACCOUNT or CASH, comma-separated, as in the run table. */
                 payment_method?: string;
@@ -40004,7 +40339,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, a filter INVALID_VALUE (also a department or a work location the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage. */
+            /** @description Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (after the month the group runs next, for a reader with neither payroll.run.manage nor people.employee.read, who also gets no `movable_from` and no `not_movable`: they tell who leaves and when), `q` TOO_LONG, a filter INVALID_VALUE (also a department, a work location or a business unit the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -41331,6 +41666,37 @@ export interface operations {
             };
         };
     };
+    listRefusedPayrollEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The refused rows of the last saved file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryFileRefusals"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     downloadRefusedPayrollEntries: {
         parameters: {
             query?: never;
@@ -42478,7 +42844,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The item, closed. 400 `reason` LENGTH (10-300 characters); 404 unknown run or item; 409 `status` NOT_SKIPPED; 409 `outcome` CLOSED_ALREADY; 409 `kind` NO_ACTION (a moved loan installment, or an attendance difference: settle it outside on its sheet); 409 `item` NOT_WAITING (a run deducted of it since, or it was closed elsewhere), IN_RUN (a run that was sent holds it; detail `run_month:<YYYY-MM>`), OBJECTION_OPEN (SETTLED_OUTSIDE while his objection waits), PAYROLL_BUSY (try again); for a loan installment INSTALLMENT_DEDUCTED (a run deducted it), INSTALLMENT_SETTLED (recorded as paid already), INSTALLMENT_CHANGED (its amount changed, so record the skipped amount as an early payment on the loan), LOAN_REPLANNED (a new plan replaced it, so the same if it is not recorded yet), LOAN_NOT_ACTIVE, SKIP_UNDONE. */
+            /** @description The item, closed. 400 `reason` LENGTH (10-300 characters); 404 unknown run or item; 409 `status` NOT_SKIPPED; 409 `outcome` CLOSED_ALREADY; 409 `kind` NO_ACTION (a moved loan installment, or an attendance difference: settle it outside on its sheet); 409 `item` NOT_WAITING (a run deducted of it since, or it was closed elsewhere), IN_RUN (a run that was sent holds it; detail `run_month:<YYYY-MM>`), OBJECTION_OPEN (SETTLED_OUTSIDE while his objection waits), PAYROLL_BUSY (try again); for a loan installment INSTALLMENT_DEDUCTED (a run deducted it), INSTALLMENT_SETTLED (recorded as paid already), INSTALLMENT_FORGIVEN (the company forgave it), INSTALLMENT_CHANGED (its amount changed, so record the skipped amount as an early payment on the loan), LOAN_REPLANNED (a new plan replaced it, so the same if it is not recorded yet), LOAN_NOT_ACTIVE, SKIP_UNDONE. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -50362,7 +50728,15 @@ export interface operations {
     listEmployeeRules: {
         parameters: {
             query?: {
+                /** @description `next_cursor` of the page before. */
+                cursor?: string;
+                /** @description Only the rules that apply on this day (T-0284). */
+                effective_on?: components["schemas"]["CivilDate"];
                 employee_id?: string;
+                /** @description Only the rules that have this (T-0284). */
+                kind?: components["schemas"]["EmployeeRuleKind"];
+                /** @description 1-200. */
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -50475,6 +50849,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEmployeeRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeRuleBatchInput"];
+            };
+        };
+        responses: {
+            /** @description One answer per id, in the order of the call. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeRuleBatchResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    endEmployeeRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeRuleEndInput"];
+            };
+        };
+        responses: {
+            /** @description One answer per id, in the order of the call. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeRuleBatchResult"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {

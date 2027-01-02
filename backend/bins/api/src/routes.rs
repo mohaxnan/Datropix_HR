@@ -611,6 +611,8 @@ fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             time::list_employee_rules,
             time::create_employee_rule
         ))
+        .routes(routes!(time::create_employee_rules))
+        .routes(routes!(time::end_employee_rules))
         .routes(routes!(
             time::update_employee_rule,
             time::delete_employee_rule
@@ -752,7 +754,10 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::download_payroll_entry_template))
         .routes(routes!(payroll::check_payroll_entry_file))
         .routes(routes!(payroll::save_payroll_entry_file))
-        .routes(routes!(payroll::download_refused_payroll_entries))
+        .routes(routes!(
+            payroll::download_refused_payroll_entries,
+            payroll::list_refused_payroll_entries
+        ))
         .routes(routes!(payroll::calculate_payroll_run))
         .routes(routes!(payroll::review_payroll_run))
         .routes(routes!(payroll::lock_payroll_run))
@@ -843,6 +848,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(loans::close_loan_change_request))
         .routes(routes!(loans::withdraw_loan_change_request))
         .routes(routes!(loans::get_loan_timeline))
+        .routes(routes!(loans::forgive_loan))
         .routes(routes!(loans::add_to_loan))
         .routes(routes!(loans::list_loan_settlements))
         .routes(routes!(loans::download_loan_statement_pdf))

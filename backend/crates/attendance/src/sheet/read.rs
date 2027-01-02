@@ -111,7 +111,15 @@ pub(super) fn lines_of<'a>(person: &'a Person, records: &'a Records) -> Vec<Line
                 Decidable::NoPattern => SheetItemType::NoPattern,
                 Decidable::Policy => SheetItemType::Policy,
             };
-            let settled = item == Decidable::Policy
+            // Nothing is deducted for an exempt day, so its absence and its missing punch ask nobody (T-0284). A leave that waits may
+            // still cost something.
+            let costs_nothing = day.deduction_exempt
+                && matches!(
+                    item_type,
+                    SheetItemType::Absence | SheetItemType::MissingPunch
+                );
+            let settled = costs_nothing
+                || item == Decidable::Policy
                 || (item == Decidable::Overtime && day.overtime_accepted_by_pattern);
             let state = if records.decision(employee, day, item).is_some() {
                 SheetItemState::Decided
@@ -167,6 +175,7 @@ pub(super) fn totals_of(person: &Person, records: &Records) -> SheetTotals {
         if day.missing_punch {
             totals.missing_punch_days += 1;
         }
+        totals.deduction_exempt_days += i64::from(day.deduction_exempt);
         if decided(Decidable::Policy).is_some() {
             totals.waived_minutes += day.late_minutes + day.early_leave_minutes + day.short_minutes;
         } else {
@@ -696,7 +705,8 @@ pub(super) fn item_wire(
         item_type: line.item_type,
         group: line.item_type.group(),
         state: line.state,
-        must_decide: line.item_type.must_decide(),
+        must_decide: line.item_type.must_decide()
+            && !(day.deduction_exempt && line.item_type == SheetItemType::Absence),
         own_record: person.own,
         employee: person.name.clone(),
         work_date: CivilDate::from_naive(day.date),
@@ -714,6 +724,7 @@ pub(super) fn item_wire(
         } else {
             day.deducted_minutes(&policy)
         },
+        deduction_exempt: day.deduction_exempt,
         excused_minutes: day.excused_minutes,
         short_absences: records
             .short_absences

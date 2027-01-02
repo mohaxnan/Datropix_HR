@@ -1194,6 +1194,7 @@ mod tests {
             day_rules: Default::default(),
             pay_date: None,
             payslips_shared_from: None,
+            last_entry_file: None,
             attendance_source: None,
         }
     }

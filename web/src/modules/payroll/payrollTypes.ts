@@ -69,6 +69,8 @@ export interface PayrollRun {
   pay_date?: string | null;
   /** Written at the lock when the payslips are shared on a later day; null = shared from the lock on, or not locked. */
   payslips_shared_from?: string | null;
+  /** The last file of entries that was saved into it (T-0280 S5); null = none. */
+  last_entry_file?: Schemas['RunEntryFile'] | null;
 }
 
 /** What skipping a month gives back to waiting (T-0244 S5 safeguards): a preview for an open run, the stored list after. */
@@ -188,6 +190,7 @@ export type AttendanceItemInput = Schemas['AttendanceItemInput'];
 export type EntryPaymentWay = Schemas['EntryPaymentWay'];
 export type PayItemSetting = Schemas['PayItemSetting'];
 export type PayItemSettingInput = Schemas['PayItemSettingInput'];
+export type FormulaCheck = Schemas['FormulaCheck'];
 export type FormulaCheckInput = Schemas['FormulaCheckInput'];
 
 /** The items of a run with their printed names, one per code and kind (T-0180). */
@@ -195,6 +198,7 @@ export type RunColumn = Schemas['RunColumn'];
 export type RunColumns = Schemas['RunColumns'];
 /** A note of the payroll team on one person in one run (T-0280 S5). */
 export type RunNote = Schemas['PayrollRunNote'];
+export type RunEntryFile = Schemas['RunEntryFile'];
 /** The sums of a run's or a payslip's groups, in halalas, as the server adds them (T-0235). */
 export type RunGroupTotals = Schemas['RunGroupTotals'];
 export type RunColumnGroup = Schemas['RunColumnGroup'];

@@ -205,7 +205,9 @@ fn needs_something(employee: Uuid, records: &Records) -> bool {
             let open = [Decidable::Absence, Decidable::MissingPunch]
                 .into_iter()
                 .any(|item| day.has(item) && records.decision(employee, day, item).is_none());
-            open && !records.corrections.contains_key(&(employee, day.date))
+            // Nothing is deducted for an exempt day, so he has nothing to put right (T-0284).
+            open && !day.deduction_exempt
+                && !records.corrections.contains_key(&(employee, day.date))
                 && super::read::pending_leave_on(records, employee, day.date).is_none()
         })
 }

@@ -10,6 +10,8 @@ export const LOANS_PATHS = {
   /** Running loans above the limit without the employee's consent (T-0228). */
   missingConsent: '/loans/missing-consent',
   loan: (id: string) => `/loans/${encodeURIComponent(id)}`,
+  /** The page of a request that was just sent; a repeated one says that it was there already, and `changed` that it has not what was sent last. */
+  requested: ({ id, repeated }: { id: string; repeated?: boolean }, changed = false) => `/loans/${encodeURIComponent(id)}${repeated ? `?repeated=${changed ? 'changed' : '1'}` : ''}`,
   /** The loan, opened at its signed papers. */
   loanPapers: (id: string) => `/loans/${encodeURIComponent(id)}#${LOAN_PAPERS_ID}`,
   /** The question to the employee whether he agrees to the deduction (T-0228). */

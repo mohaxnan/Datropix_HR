@@ -403,7 +403,9 @@ impl Taken {
         let mut taken = Taken::default();
         for (date, day) in days {
             match day.status {
-                DayStatus::Absent if !day.absence_excused => taken.absent += 1,
+                DayStatus::Absent if !day.absence_excused && !day.deduction_exempt => {
+                    taken.absent += 1;
+                }
                 DayStatus::OnLeave if is_unpaid(day, unpaid_types) => taken.unpaid_leave += 1,
                 DayStatus::OnLeave => {
                     if let Some(share) = sick_shares.get(date) {
