@@ -114,7 +114,8 @@ function RunLoader({ runId }: { runId: string }) {
 function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: PayrollRun) => void; onReload: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
-  const ownerOf = useRunOwner(useLegalEntities());
+  const entities = useLegalEntities();
+  const ownerOf = useRunOwner(entities);
   // T-0250 S1: the run names its pay group once its legal entity has one besides the default group.
   const payGroups = usePayGroups(run.legal_entity_id);
   const permissions = usePermissions();
@@ -530,7 +531,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       ) : null}
       {report.isOpen && hasSummary ? (
         <Suspense fallback={null}>
-          <RunReport run={run} entityName={entityName} summary={summary} outdated={outdated} download={summaryPdf} onClose={report.close} />
+          <RunReport run={run} entityName={entityName} company={entities.list.find(({ id }) => id === run.legal_entity_id)} summary={summary} outdated={outdated} download={summaryPdf} onClose={report.close} />
         </Suspense>
       ) : null}
       {panel?.kind === 'leftOut' ? (

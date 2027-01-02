@@ -1,5 +1,6 @@
+import type { Schemas } from '@datropix/api-client';
 import { ArrowDownIcon, ArrowUpIcon, MinusIcon, XIcon } from 'lucide-react';
-import { Dialog as DialogPrimitive } from 'radix-ui';
+import { Dialog as DialogPrimitive, Tooltip } from 'radix-ui';
 import { type ReactNode, useId, useState } from 'react';
 import { RiyalSign } from '@/components/common/Riyal';
 import { LoadingState } from '@/components/states';
@@ -9,6 +10,7 @@ import { useThemeScope } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { formatSar } from '../payrollModel';
 import type { PayrollRun } from '../payrollTypes';
 import { RunStatusBadge, Sar } from '../payrollUi';
 import { type LoadedRunSummary, type RunSummaryData, type SummaryGroup, type SummaryItem, groupTotalOf, summaryGroupOf } from '../RunSummary';
@@ -16,14 +18,15 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { OutsideApart } from '../OutsideRun';
 import { LoansApart } from './LoansApart';
 import { useRunName, useRunPeriod } from './RunHeader';
-import { costOf, inPayOrder, percentChange } from './runPageModel';
+import { RowNoteProvider, noteClasses } from './RowNote';
+import { costOf, inPayOrder, percentChange, shortSar } from './runPageModel';
 
 /**
  * The report of a calculated run over the whole screen (T-0278 S4, before it the summary drawer of T-0244 S1): what it
  * costs and pays, what that is made of, how and to whom it is paid, and what changed since the last locked run. Every
  * amount is the server's; only a percentage of two of them is made here.
  */
-export function RunReport({ run, entityName, summary, outdated, download, onClose }: { run: PayrollRun; entityName: string; summary: LoadedRunSummary; /** Changed after the calculation. */ outdated: boolean; /** The button that makes the PDF, at the head and at the end; null = not this reader's. */ download: ReactNode; onClose: () => void }) {
+export function RunReport({ run, entityName, company, summary, outdated, download, onClose }: { run: PayrollRun; entityName: string; /** The legal entity of the run; missing for who may not read it. */ company?: Company; summary: LoadedRunSummary; /** Changed after the calculation. */ outdated: boolean; /** The button that makes the PDF, at the head and at the end; null = not this reader's. */ download: ReactNode; onClose: () => void }) {
   const { t } = usePayrollTranslation();
   const scope = useThemeScope();
   const monthLabel = useMonthLabel();
@@ -67,6 +70,7 @@ export function RunReport({ run, entityName, summary, outdated, download, onClos
                   </>
                 ) : null}
               </DialogPrimitive.Description>
+              {company ? <CompanyLine company={company} /> : null}
             </div>
             <div className="flex flex-wrap items-center gap-3 print:hidden">
               {download}
@@ -90,6 +94,31 @@ export function RunReport({ run, entityName, summary, outdated, download, onClos
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
+  );
+}
+
+type Company = Pick<Schemas['LegalEntity'], 'name_ar' | 'name_en' | 'cr_number' | 'mhrsd_establishment_no'>;
+
+/** Whose report it is, for whoever gets it on paper: the legal entity with the numbers that are recorded for it. */
+function CompanyLine({ company }: { company: Company }) {
+  const { t } = usePayrollTranslation();
+  const pick = usePick();
+  const numbers = [
+    ['cr', company.cr_number],
+    ['mhrsd', company.mhrsd_establishment_no],
+  ] as const;
+  return (
+    <p data-report-company="" className="mt-1 text-sm text-muted-foreground">
+      {pick(company.name_ar, company.name_en)}
+      {numbers.map(([key, number]) =>
+        number ? (
+          <span key={key}>
+            {' · '}
+            {t(`tools.report.${key}`)} <bdi dir="ltr">{number}</bdi>
+          </span>
+        ) : null,
+      )}
+    </p>
   );
 }
 
@@ -128,7 +157,7 @@ function ReportBody({ summary, outdated }: { summary: RunSummaryData; outdated: 
   // Somebody is left out: the rows are of the whole run, the figure on top of those who are paid. The last rows name both.
   const paid = counts.left_out > 0 && inRun ? { people: counts.included - counts.left_out, net: inRun.net } : null;
   return (
-    <>
+    <RowNoteProvider>
       {outdated ? (
         <InlineMessage tone="warning" role="status">
           {t('totals.old')}
@@ -175,7 +204,7 @@ function ReportBody({ summary, outdated }: { summary: RunSummaryData; outdated: 
           </div>
         </>
       )}
-    </>
+    </RowNoteProvider>
   );
 }
 
@@ -188,6 +217,35 @@ function Card({ title, className, children, ...rest }: { title: string; classNam
       </h3>
       {children}
     </section>
+  );
+}
+
+/**
+ * An amount in a ring or a table: from a million on it is short ("1.2M"), and whole under the pointer, at the keyboard's
+ * focus, at a tap, for a screen reader and on paper.
+ */
+function Amount({ halalas }: { halalas: number }) {
+  const [open, setOpen] = useState(false);
+  const short = shortSar(halalas);
+  if (!short) return <Sar halalas={halalas} />;
+  return (
+    <Tooltip.Root open={open} onOpenChange={setOpen}>
+      <Tooltip.Trigger asChild>
+        <button type="button" data-short="" className={cn('cursor-pointer rounded-input tabular-nums max-md:min-h-11', focusRingClasses)} onPointerDown={(event) => event.preventDefault()} onClick={(event) => { event.preventDefault(); setOpen(true); }}>
+          <bdi dir="ltr" className="print:hidden" aria-hidden="true">
+            {short}
+          </bdi>
+          <span className="sr-only print:not-sr-only">
+            <Sar halalas={halalas} />
+          </span>
+        </button>
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Content data-theme-scope="payroll" sideOffset={4} collisionPadding={16} className={noteClasses}>
+          <Sar halalas={halalas} unit />
+        </Tooltip.Content>
+      </Tooltip.Portal>
+    </Tooltip.Root>
   );
 }
 
@@ -269,6 +327,8 @@ const RING = {
   purple: { stroke: 'stroke-shift-3', dot: 'bg-shift-3' },
 } as const;
 const SHADES = ['opacity-100', 'opacity-80', 'opacity-65', 'opacity-50', 'opacity-40', 'opacity-30'] as const;
+/** 12 of the 360 degrees of the ring. */
+const SMALLEST_PIECE = 12 / 360;
 const shade = (index: number) => SHADES[Math.min(index, SHADES.length - 1)]!;
 
 interface Slice {
@@ -288,7 +348,10 @@ function Shares({ summary }: { summary: RunSummaryData }) {
   const of = (group: SummaryGroup) => ordered.filter((item) => summaryGroupOf(item) === group).map(sliceOf);
   const ungrouped = of('EARNING');
   const employer = of('EMPLOYER');
-  const employee = ordered.filter(({ kind, code }) => kind === 'DEDUCTION' && code === 'GOSI_EMPLOYEE');
+  const gosi = [
+    ...(employer.length === 1 ? employer.map((slice) => ({ ...slice, label: t('runSummary.group.EMPLOYER') })) : employer),
+    ...ordered.filter(({ kind, code }) => kind === 'DEDUCTION' && code === 'GOSI_EMPLOYEE').map((item) => ({ ...sliceOf(item), label: t('tools.report.gosiEmployee') })),
+  ];
   return (
     <div className="grid items-start gap-5 sm:grid-cols-2 xl:grid-cols-4">
       {/* An older server sends no groups: the earnings are then one card, and never called salary. */}
@@ -301,32 +364,27 @@ function Shares({ summary }: { summary: RunSummaryData }) {
         </>
       )}
       <Ring group="DEDUCTION" wholeRun={wholeRun} title={t('tools.report.deductions')} tone="red" slices={of('DEDUCTION')} total={groupTotalOf(totals, 'DEDUCTION')} />
-      {/* The server has no sum of the two shares: the ring says the employer's, which is what the run costs on top. */}
-      <Ring
-        group="GOSI"
-        wholeRun={wholeRun}
-        title={t('tools.report.gosi')}
-        tone="purple"
-        slices={[...(employer.length === 1 ? employer.map((slice) => ({ ...slice, label: t('runSummary.group.EMPLOYER') })) : employer), ...employee.map((item) => ({ ...sliceOf(item), label: t('tools.report.gosiEmployee') }))]}
-        total={totals.employer}
-        totalLabel={t('runSummary.group.EMPLOYER')}
-      />
+      {/* Both shares together: what goes to the insurance for this run. His own share is among the deductions too. */}
+      <Ring group="GOSI" wholeRun={wholeRun} title={t('tools.report.gosi')} tone="purple" slices={gosi} total={gosi.reduce((sum, { amount }) => sum + amount, 0)} />
     </div>
   );
 }
 
-function Ring({ group, title, tone, slices, total, totalLabel, wholeRun }: { /** Somebody is left out: the total says that it has him too. */ wholeRun: boolean; group: SummaryGroup | 'GOSI'; title: string; tone: keyof typeof RING; slices: readonly Slice[]; total: number | null; totalLabel?: string }) {
+function Ring({ group, title, tone, slices, total, wholeRun }: { /** Somebody is left out: the total says that it has him too. */ wholeRun: boolean; group: SummaryGroup | 'GOSI'; title: string; tone: keyof typeof RING; slices: readonly Slice[]; total: number | null }) {
   const { t } = usePayrollTranslation();
   // The largest first, as the ring is read; an amount below zero has no length, the list still says it.
-  const sorted = [...slices].sort((a, b) => b.amount - a.amount);
-  const whole = sorted.reduce((sum, { amount }) => sum + Math.max(0, amount), 0);
+  const sorted = [...slices].sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label));
+  const added = sorted.reduce((sum, { amount }) => sum + Math.max(0, amount), 0);
+  // A very small piece would not be seen: it is drawn with a length of its own, and the list says what it is.
+  const drawn = (amount: number) => Math.max(amount, added * SMALLEST_PIECE);
+  const whole = sorted.reduce((sum, { amount }) => sum + (amount > 0 ? drawn(amount) : 0), 0);
   let start = 0;
   const arcs = sorted.flatMap(({ key, label, amount }, index) => {
     if (amount <= 0) return [];
-    const length = (amount / whole) * 100;
+    const length = (drawn(amount) / whole) * 100;
     const at = start;
     start += length;
-    return [{ key, label, index, at, length }];
+    return [{ key, text: `${label}: ${formatSar(amount)}`, index, at, length }];
   });
   const gap = arcs.length > 1 ? 0.8 : 0;
   return (
@@ -335,7 +393,7 @@ function Ring({ group, title, tone, slices, total, totalLabel, wholeRun }: { /**
         <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden="true">
           <circle cx="50" cy="50" r="43" fill="none" strokeWidth="13" className="stroke-secondary" />
           {arcs.length > 0 ? <circle cx="50" cy="50" r="43" fill="none" strokeWidth="13.5" className="stroke-card" /> : null}
-          {arcs.map(({ key, label, index, at, length }) => (
+          {arcs.map(({ key, text, index, at, length }) => (
             <circle
               key={key}
               cx="50"
@@ -344,26 +402,25 @@ function Ring({ group, title, tone, slices, total, totalLabel, wholeRun }: { /**
               fill="none"
               strokeWidth="13"
               pathLength="100"
-              strokeDasharray={`${Math.max(length - gap, 0.4)} 100`}
+              strokeDasharray={`${length - gap} 100`}
               strokeDashoffset={-at}
               className={cn(RING[tone].stroke, shade(index))}
             >
-              <title>{label}</title>
+              <title>{text}</title>
             </circle>
           ))}
         </svg>
         <p className="absolute inset-0 flex flex-col items-center justify-center text-center">
           {total === null ? null : (
             <span className="text-lg font-semibold" data-summary-total={group}>
-              <Sar halalas={total} />
+              <Amount halalas={total} />
             </span>
           )}
-          {totalLabel ? <span className="text-xs text-muted-foreground">{totalLabel}</span> : null}
           {wholeRun && total !== null ? <span className="text-xs text-muted-foreground">{t('tools.report.wholeShort')}</span> : null}
         </p>
       </div>
       {sorted.length === 0 ? (
-        <p className="text-center text-sm text-muted-foreground">{t('runPage.figures.none')}</p>
+        <p className="text-center text-sm text-muted-foreground">{t(`tools.report.none.${group}`)}</p>
       ) : (
         <ul className="divide-y divide-border border-t border-border text-sm">
           {sorted.map(({ key, label, amount, people }, index) => (
@@ -373,7 +430,7 @@ function Ring({ group, title, tone, slices, total, totalLabel, wholeRun }: { /**
                 {label} <span className="text-xs whitespace-nowrap text-muted-foreground">{t('amount.people', { count: people })}</span>
               </span>{' '}
               <span className="font-semibold">
-                <Sar halalas={amount} />
+                <Amount halalas={amount} />
               </span>
             </li>
           ))}
@@ -437,7 +494,7 @@ function PeopleTable({ name, title, column, rows, whole, paid }: { name: 'method
               </th>
               <td className={cellClasses}>{row.people}</td>
               <td className={cellClasses}>
-                <Sar halalas={row.net} />
+                <Amount halalas={row.net} />
               </td>
             </tr>
           ))}
@@ -450,7 +507,7 @@ function PeopleTable({ name, title, column, rows, whole, paid }: { name: 'method
               </th>
               <td className={cellClasses}>{row.people}</td>
               <td className={cellClasses}>
-                <Sar halalas={row.net} />
+                <Amount halalas={row.net} />
               </td>
             </tr>
           ))}

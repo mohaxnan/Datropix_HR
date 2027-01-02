@@ -72,6 +72,7 @@
     "stepDone": "(done)",
     "calculate": "Calculate run",
     "recalculate": "Recalculate",
+    "processAgain": "Process the run again",
     "calculating": "Calculating…",
     "lock": "Lock run",
     "wps": "Bank file (WPS)",
@@ -151,7 +152,7 @@
     "note": "Approver's note",
     "noNote": "The approver didn't write a note.",
     "stepsOpen": "Make the corrections, press “Recalculate” and check the numbers, then send it for approval. It goes out as a new request.",
-    "stepsStuck": "Press “Recalculate” first to open the run. Then make the corrections, recalculate, and send it for approval. It goes out as a new request.",
+    "stepsStuck": "Press “Process the run again” first to open the run. Then make the corrections, recalculate, and send it for approval. It goes out as a new request.",
     "stepsOpening": "The run opens for changes in a moment. Refresh the page, then correct it, recalculate, and send it for approval. It goes out as a new request.",
     "waitForHr": "The run is waiting to be corrected and recalculated. It is then sent as a new request.",
     "stepsSend": "The run was recalculated. Check the numbers, then send it for approval. It goes out as a new request.",
@@ -3965,7 +3966,16 @@
       "wholeShort": "Whole run",
       "compareWhole": "Both months are compared as whole runs, with those left out.",
       "notYet": "This run has no report yet. Calculate it first, then open the report.",
-      "denied": "You have no access to this run's report."
+      "denied": "You have no access to this run's report.",
+      "none": {
+        "FIXED_PAY": "No earnings in this run.",
+        "ADDITION": "No additions in this run.",
+        "DEDUCTION": "No deductions in this run.",
+        "GOSI": "No social insurance in this run.",
+        "EARNING": "No earnings in this run."
+      },
+      "cr": "Commercial registration:",
+      "mhrsd": "Establishment number:"
     }
   },
   "runLoans": {
