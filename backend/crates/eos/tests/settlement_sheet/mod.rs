@@ -620,7 +620,7 @@ async fn days_paid_before_they_had_been_are_reviewed() {
 /// begins on the first and the last five days of November stand on no sheet: they are reviewed here all the same.
 #[tokio::test]
 async fn a_pay_group_with_a_cut_off_day_loses_no_day() {
-    let w = world().await;
+    let mut w = world().await;
     let worker = employee(&w, "S940", "INDEFINITE").await;
     let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
     let all = dates(&read(&w, &w.hr, id).await.unwrap());
@@ -631,6 +631,100 @@ async fn a_pay_group_with_a_cut_off_day_loses_no_day() {
     )
     .await;
     assert_eq!(dates(&read(&w, &w.hr, id).await.unwrap()), all);
+
+    // q1113-9: its first run is the one of December, from the 1st to the 25th. What no run counted before it is here as well.
+    w.eos = Eos::new(
+        w.db.app_user().clone(),
+        Arc::new(FakeClock::new(
+            Utc.with_ymd_and_hms(2026, 12, 29, 9, 0, 0).unwrap(),
+        )),
+    );
+    let worker = employee(&w, "S941", "INDEFINITE").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let t = *w.tenant.tenant_id.as_uuid();
+    let paid: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+         VALUES ($1, $2, DATE '2026-12-01', DATE '2026-12-31', $3) RETURNING id",
+    )
+    .bind(t)
+    .bind(w.entity)
+    .bind(w.hr.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, gross_amount, \
+         deduction_amount, net_amount, employer_contribution, lines, facts) \
+         VALUES ($1, $2, $3, 'S941', 31, 31, 100, 0, 100, 0, '[]', \
+                 '{\"attendance\": {\"window\": {\"from\": \"2026-12-01\", \"to\": \"2026-12-25\"}}}')",
+    )
+    .bind(t)
+    .bind(paid)
+    .bind(worker)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for step in [
+        "UPDATE payroll_runs SET window_from = DATE '2026-12-01', window_to = DATE '2026-12-25' WHERE id = $1",
+        "UPDATE payroll_runs SET status = 'CALCULATED' WHERE id = $1",
+        "UPDATE payroll_runs SET status = 'REVIEWED' WHERE id = $1",
+        "UPDATE payroll_runs SET status = 'APPROVED' WHERE id = $1",
+        "UPDATE payroll_runs SET status = 'LOCKED', locked_at = TIMESTAMPTZ '2026-12-26T10:00:00+03' WHERE id = $1",
+    ] {
+        sqlx::query(step)
+            .bind(paid)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let input = SettlementInput {
+        employee_id: worker,
+        termination_type: TerminationType::ContractEnd,
+        last_working_day: day(2026, 12, 28),
+        note: None,
+    };
+    let id = settlements::create(&w.eos, &caller(&w.hr), &meta(), &input)
+        .await
+        .unwrap()
+        .id;
+    let mut wanted = every_day(day(2026, 11, 1), day(2026, 11, 30));
+    wanted.extend(every_day(day(2026, 12, 26), day(2026, 12, 28)));
+    assert_eq!(dates(&read(&w, &w.hr, id).await.unwrap()), wanted);
+}
+
+/// q1113-10: his days stand on a sheet that waits for its approval, and he belongs to another one meanwhile. Nobody confirmed them.
+#[tokio::test]
+async fn days_of_a_sheet_under_review_are_shown_when_he_is_on_it_no_more() {
+    let w = world().await;
+    let worker = employee(&w, "S942", "INDEFINITE").await;
+    let other = employee(&w, "S943", "INDEFINITE").await;
+    let sent = settle(&w, other, TerminationType::ContractEnd).await.id;
+    let request = submit(&w, sent).await.unwrap().approval_request_id;
+    let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    let november = (day(2026, 11, 1), day(2026, 11, 30));
+    let sheet = sheet_of(&w, november, request, &[(worker, true)]).await;
+    // From now on the sheets of his pay group are others than the one of the legal entity.
+    run(
+        &w,
+        "UPDATE payroll_pay_groups SET cutoff_day = 25 WHERE tenant_id = $1 AND $2::uuid IS NOT NULL",
+        id,
+    )
+    .await;
+    assert_eq!(
+        dates(&read(&w, &w.hr, id).await.unwrap()),
+        every_day(day(2026, 11, 1), day(2026, 12, 10))
+    );
+    run(
+        &w,
+        "UPDATE time_sheets SET review_pending = false WHERE tenant_id = $1 AND id = $2",
+        sheet,
+    )
+    .await;
+    assert_eq!(
+        dates(&read(&w, &w.hr, id).await.unwrap()),
+        every_day(day(2026, 12, 1), day(2026, 12, 10))
+    );
 }
 
 /// A last working day that is not over: it can be asked for, not confirmed.
