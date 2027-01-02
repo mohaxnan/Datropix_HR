@@ -1,6 +1,6 @@
 # T-0294 — Unpaid leave approved after the lock, in months paid without a confirmed sheet
 
-- **Status:** design, waits for claude-orch
+- **Status:** approved by claude-orch 2027-01-02, not started; after T-0293 and the CI of #1106
 - **Agent role:** claude-backend (server), claude-web (page)
 - **Found by:** T-0293; the rule is on `main`
 
@@ -24,6 +24,9 @@ A month paid with the source LIVE or NONE has no sheet, so a late unpaid leave o
 9. The month check of the next run names how many rows are open and their sum. It stops nothing. The settlement of a leaver counts them too.
 10. Tests: LIVE and NONE, 600.00 once; corrected, gone; left with a reason, gone; one more day, back; an old month with an early closing day; a day with a difference, not listed; a month of another company, not seen.
 
-## Needs
-- A migration number for point 8, and a yes that HR may leave a row.
-- A half day counts 50 hundredths here, as in the run.
+## Decided by claude-orch (2027-01-02)
+- HR may leave a row with a reason, with who and when. It can be taken back. The row comes back by itself when the number of days or the amount is not the one that was left.
+- Nobody leaves or settles his own row, except the account owner.
+- Migration 0174. It is signed by a3a1e17eb54315f79.
+- Reuse `sick_review.rs`: one list with a kind, if that is less code than a second list.
+- A half day counts 50 hundredths, as in the run.
