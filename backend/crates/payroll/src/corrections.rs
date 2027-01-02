@@ -1817,6 +1817,10 @@ async fn build(
     }
     let changed_days = attendance::sheet::differences_of(tx, &versions, employee).await?;
     by_hand.extend(typed.into_keys());
+    // Both shares stay as they were typed, or as they were before a salary change: the facts behind them stay too.
+    if SOCIAL_INSURANCE.iter().all(|code| by_hand.contains(*code)) {
+        insured = stood;
+    }
     let all: Vec<PayLine> = base.iter().chain(&right).cloned().collect();
     let names = names_on(tx, payslip, &all).await?;
     Ok(Built {
@@ -2222,6 +2226,9 @@ pub(crate) async fn record_raise(
         return Err(AppError::internal());
     }
     let standing = before.iter().rfind(|c| c.stands());
+    // The shares stay as they are, so the facts they were calculated with do too (q0162-4).
+    let payslip = payslip_of(tx, month.run.id, month.employee_id).await?;
+    let insured = payslip.and_then(|payslip| insured_of(&payslip, standing));
     let mut by_hand: BTreeSet<String> = standing
         .into_iter()
         .flat_map(|c| c.by_hand.iter().cloned())
@@ -2233,9 +2240,9 @@ pub(crate) async fn record_raise(
         "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
          by_hand, monthly_wage, net_difference, employer_difference, reason, created_by_membership_id, \
          contract_pay_change_id, salary_parts, insurable_wage_before, insurable_wage_now, attendance_rates, \
-         outside_run_minutes, outside_run_before, outside_run_now) \
+         outside_run_minutes, outside_run_before, outside_run_now, gosi_regime, gosi_reduction) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, $12, $13, $14, $15, $16, \
-                 $17, $18, $19) RETURNING id",
+                 $17, $18, $19, $20, $21) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(month.run.id)
@@ -2259,6 +2266,8 @@ pub(crate) async fn record_raise(
     .bind(month.outside_run.map(|hours| hours.minutes))
     .bind(month.outside_run.map(|hours| hours.before.halalas()))
     .bind(month.outside_run.map(|hours| hours.now.halalas()))
+    .bind(insured.map(|one| one.regime.db_value()))
+    .bind(insured.and_then(|one| one.reduction).map(GosiReduction::db_value))
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("record what a salary change owes"))
