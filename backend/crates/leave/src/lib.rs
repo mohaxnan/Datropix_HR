@@ -40,6 +40,8 @@ pub mod audience;
 pub mod balances;
 pub mod calendar;
 pub mod cancel;
+pub mod change_decision;
+pub mod changes;
 mod counting;
 pub mod decision;
 pub mod demo;
@@ -55,6 +57,7 @@ pub mod probation;
 mod recount;
 pub mod reporting;
 pub mod requests;
+pub mod returns;
 pub mod team_calendar;
 mod tiers;
 pub mod types;
@@ -255,7 +258,8 @@ pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
                 upgrade_type(tx, default).await?;
             }
         }
-        return Ok(());
+        // T-0153: a company that uses leave already gets the type of the changes too.
+        return approvals::config::ensure_builtin_type(tx, &changes::approval_type()).await;
     }
     // T-0254 S4: PROPOSED, as projected; they apply once HR confirms the dates.
     for holiday in law::default_holidays() {
@@ -276,7 +280,8 @@ pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
         .await
         .map_err(query_failed("seed holiday"))?;
     }
-    approvals::config::ensure_builtin_type(tx, &approval_type()).await
+    approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
+    approvals::config::ensure_builtin_type(tx, &changes::approval_type()).await
 }
 
 /// One version of a default type from the law's date.

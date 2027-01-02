@@ -718,6 +718,13 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
             json!({"leave_type_code": "annual", "days": 20}),
             "days",
         ),
+        "leave_change" => (
+            "leave_change",
+            json!({"leave_request_id": Uuid::now_v7(), "kind": "EXTEND", "leave_type_code": "annual", "days": 3,
+                "start_date": "2026-12-01", "end_date_before": "2026-12-10", "end_date_after": "2026-12-13",
+                "pay_may_differ": false}),
+            "days",
+        ),
         "attendance_correction" => ("time", json!({"work_date": "2026-12-01"}), "work_date"),
         "short_absence" => (
             "time",

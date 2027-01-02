@@ -12,6 +12,10 @@ use kernel::{CivilDate, PageRequest, SystemClock};
 use leave::Leave;
 use leave::balances::{BalanceAdjustmentInput, BalanceList, LeaveBalance};
 use leave::cancel::{CancelLeaveInput, LeaveCancellationPreview};
+use leave::changes::{
+    ChangeFilter, LeaveChange, LeaveChangeInput, LeaveChangeKind, LeaveChangePage,
+    LeaveChangePreview, LeaveChangeSheet,
+};
 use leave::entitlements::{
     EmployeeEntitlementInput, EmployeeEntitlementList, LeaveEntitlement, LeaveEntitlementInput,
     LeaveEntitlementList, LeaveEntitlementRecalculation, LeaveEntitlementRecalculationInput,
@@ -22,6 +26,7 @@ use leave::requests::{
     DayCountResult, LeaveRequest, LeaveRequestInput, LeaveRequestPage, LeaveStatus, MyLeave,
     RequestFilter,
 };
+use leave::returns::LeaveNotBackPage;
 use leave::team_calendar::LeaveCalendarPage;
 use leave::types::{LeaveType, LeaveTypeCreateInput, LeaveTypeList, LeaveTypeVersionInput};
 use leave::years::{EmployeeBalanceYear, EmployeeBalanceYearInput, LeaveYearEndCorrectionInput};
@@ -33,6 +38,7 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
+use crate::routes::tenancy::PageQuery;
 
 fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     Caller {
@@ -799,5 +805,153 @@ pub async fn cancel_approved_leave(
             &input,
         )
         .await?,
+    ))
+}
+
+// --- changes of an approved leave (T-0153) --------------------------------------------------------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct LeaveChangeQuery {
+    /// One employee (scope-checked). Omit: everyone your `leave.request.read` covers (a manager: his team), and
+    /// your own.
+    pub employee_id: Option<Uuid>,
+    #[param(inline)]
+    pub status: Option<LeaveStatus>,
+    #[param(inline)]
+    pub kind: Option<LeaveChangeKind>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/changes",
+    tag = "leave",
+    operation_id = "listLeaveChanges",
+    params(LeaveChangeQuery),
+    responses(
+        (status = 200, description = "Requests to change an approved leave, newest first (T-0153). The approval request of one has the change as `entity_ref`, the employee as subject and the facts `leave_request_id`, `kind`, `leave_type_code`, `days` (dates the leave grows or shrinks by), `start_date`, `end_date_before`, `end_date_after` (not for CANCEL) and `return_date` (EARLY_RETURN, CONFIRM_RETURN).", body = LeaveChangePage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_leave_changes(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<LeaveChangeQuery>,
+) -> Result<ApiJson<LeaveChangePage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = ChangeFilter {
+        employee_id: query.employee_id,
+        status: query.status,
+        kind: query.kind,
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::changes::list(&module(&state), &caller, filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/not-back",
+    tag = "leave",
+    operation_id = "listLeaveNotBack",
+    params(PageQuery),
+    responses(
+        (status = 200, description = "Who has not confirmed the return from an annual leave that ended, oldest end first (T-0153). Empty while `leave.return_confirmation_required` is false. Only leave that ended since it was switched on, and nobody who is on another approved leave today. A list, never an absence: attendance and pay do not read it. Everyone your `leave.request.read` covers (a manager: his team), and yourself.", body = LeaveNotBackPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_leave_not_back(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<PageQuery>,
+) -> Result<ApiJson<LeaveNotBackPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::returns::not_back(&module(&state), &caller, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/requests/{leave_request_id}/changes",
+    tag = "leave",
+    operation_id = "getLeaveChanges",
+    params(LeaveRequestPath),
+    responses(
+        (status = 200, description = "The requests to change this leave, newest first, and which change the reader may send now (T-0153). Needs `leave.request.read` on the employee.", body = LeaveChangeSheet),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_leave_changes(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LeaveRequestPath>,
+) -> Result<ApiJson<LeaveChangeSheet>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::changes::sheet(&module(&state), &caller, path.leave_request_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/leave/requests/{leave_request_id}/changes",
+    tag = "leave",
+    operation_id = "submitLeaveChange",
+    params(LeaveRequestPath),
+    request_body = LeaveChangeInput,
+    responses(
+        (status = 201, description = "The change waits in the approval chain of the type `leave_change`; the leave stays as it was approved until then. Withdraw it with `/v1/approvals/requests/{id}/cancel`. Your own leave needs `leave.request.submit`, another employee `leave.request.submit_on_behalf` with him in scope. Audited. Refusals: 404 unknown leave; 403 without the right on the employee; 409 `status: NOT_APPROVED`, `kind: CHANGE_OPEN` (one waits already), `kind: NOT_OPEN` (the reader may not send this change now: it is not in `follow_ups`), `pay_run: PAYROLL_LOCKED` (sick leave with a changed day in a locked pay run), `end_date: OVERLAPS`; 400 `return_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | IN_FUTURE, `end_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | SPAN_TOO_LONG | NO_LEAVE_DAYS | ABOVE_MAX_DAYS | ABOVE_YEARLY_LIMIT | INSUFFICIENT_BALANCE (the message tells the days left) | AFTER_EMPLOYMENT_END | PAPER_REQUIRED | MANDATORY_AFTER_BIRTH, `reason` REQUIRED | LENGTH.", body = LeaveChange),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn submit_leave_change(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LeaveRequestPath>,
+    ApiJson(input): ApiJson<LeaveChangeInput>,
+) -> Result<(StatusCode, ApiJson<LeaveChange>), ApiError> {
+    let caller = caller(&state, principal);
+    let sent = leave::changes::submit(
+        &module(&state),
+        &caller,
+        &meta,
+        path.leave_request_id,
+        &input,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, ApiJson(sent)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/leave/requests/{leave_request_id}/changes/preview",
+    tag = "leave",
+    operation_id = "previewLeaveChange",
+    params(LeaveRequestPath),
+    request_body = LeaveChangeInput,
+    responses(
+        (status = 200, description = "What the change would do once approved: days, balance and the pay runs with a changed day. Nothing is written. The same rights and refusals as sending it, except that `reason` is not looked at.", body = LeaveChangePreview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_leave_change(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LeaveRequestPath>,
+    ApiJson(input): ApiJson<LeaveChangeInput>,
+) -> Result<ApiJson<LeaveChangePreview>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::changes::preview(&module(&state), &caller, path.leave_request_id, &input).await?,
     ))
 }

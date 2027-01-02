@@ -591,6 +591,33 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         task_event: None,
         decision: decided("eos.resignation.decided"),
     },
+    // A change of an approved leave (T-0153): cancel, early return, extend, confirm the return. Its own module, so that its
+    // decisions reach its own job and no task rule of an approved leave fires for it.
+    RequestKindDescriptor {
+        code: "leave_change",
+        module: "leave_change",
+        money: false,
+        needs_person: false,
+        person_rejects: false,
+        subject_told: true,
+        reader_right: None,
+        pay_facts: None,
+        share_fact: None,
+        condition_facts: &[
+            "leave_request_id",
+            "kind",
+            "leave_type_code",
+            "days",
+            "start_date",
+            "end_date_before",
+            "end_date_after",
+            "return_date",
+            "pay_may_differ",
+        ],
+        record_type: None,
+        task_event: None,
+        decision: decided("leave.change.decided"),
+    },
 ];
 
 const LOAN_APPROVED: TaskEvent = TaskEvent {
@@ -783,7 +810,7 @@ mod tests {
     #[test]
     fn decision_jobs_hear_the_decisions_once_each() {
         let decisions = decision_jobs();
-        assert_eq!(decisions.len(), 9);
+        assert_eq!(decisions.len(), 10);
         let returned: Vec<&str> = decisions
             .iter()
             .filter(|decision| decision.on_returned)

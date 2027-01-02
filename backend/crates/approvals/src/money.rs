@@ -303,6 +303,7 @@ mod tests {
     const OLD_MONEY_MODULES: &[&str] = &["payroll", "loans", "eos"];
     const OLD_OTHER_BUILTIN_TYPES: &[&str] = &[
         "leave",
+        "leave_change",
         "attendance_correction",
         "short_absence",
         "overtime_request",
@@ -406,6 +407,7 @@ mod tests {
             "loans",
             "eos",
             "leave",
+            "leave_change",
             "time",
             "letters",
             "discipline",

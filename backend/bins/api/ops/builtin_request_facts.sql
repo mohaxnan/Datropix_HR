@@ -24,7 +24,8 @@
 -- Not compared, because the record does not keep them: a loan's installment_share_bp, its band (T-0233b) and warnings
 -- (the values of the request day), the legal entity names of a payroll run and its figures beside the totals (above half,
 -- earlier salaries, outside the run), the legal entity names and the number of
--- people of an attendance sheet review, and the answers to extra form fields (f1, f2 …).
+-- people of an attendance sheet review, whether a changed day of a leave was in a locked pay run when the change was sent
+-- (pay_may_differ), and the answers to extra form fields (f1, f2 …).
 -- A payroll request sent before T-0185 has no gross_total / deduction_total: both are listed for it.
 -- A loan request sent before T-0194 has no first_month, one before T-0279 S3 no monthly_amount (the largest installment of
 -- the schedule as sent): that alone is not listed; a wrong value is.
@@ -123,8 +124,23 @@ WITH record AS (
     UNION ALL
     SELECT 'leave', r.id, r.approval_request_id,
            jsonb_build_object('leave_type_code', CASE WHEN t.private THEN 'private' ELSE r.leave_type_code END,
-                              'days', r.days)
+                              -- T-0153: a leave whose dates were changed since was asked for with the days of its first version.
+                              'days', coalesce((SELECT h.days FROM leave_requests h
+                                                WHERE h.tenant_id = r.tenant_id AND h.history_of_leave_id = r.id
+                                                ORDER BY h.decided_at LIMIT 1), r.days))
     FROM leave_requests r
+    JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id
+    UNION ALL
+    -- T-0153: dates, not hundredths (a half day is one date). Once approved, the row keeps the days that were applied: a holiday confirmed in
+    -- between makes them differ from the request, and the difference is listed.
+    SELECT 'leave_change', c.id, c.approval_request_id,
+           jsonb_strip_nulls(jsonb_build_object(
+               'leave_request_id', c.leave_request_id, 'kind', c.kind,
+               'leave_type_code', CASE WHEN t.private THEN 'private' ELSE r.leave_type_code END,
+               'days', (abs(c.days_change_x100) + 99) / 100, 'start_date', r.start_date,
+               'end_date_before', c.end_date_before, 'end_date_after', c.end_date_after, 'return_date', c.return_date))
+    FROM leave_changes c
+    JOIN leave_requests r ON r.tenant_id = c.tenant_id AND r.id = c.leave_request_id
     JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id
     UNION ALL
     SELECT 'attendance_correction', id, approval_request_id, jsonb_build_object('work_date', work_date)
@@ -193,6 +209,7 @@ WITH record AS (
 ),
 not_compared (type_code, fact_key) AS (
     VALUES ('loan', 'installment_share_bp'), ('loan', 'installment_share_band'), ('loan', 'warnings'),
+           ('leave_change', 'pay_may_differ'),
            ('payroll_run', 'legal_entity_name_ar'), ('payroll_run', 'legal_entity_name_en'),
            ('payroll_run', 'left_out_people'), ('payroll_run', 'paid_net_total'),
            ('payroll_run', 'above_half_count'), ('payroll_run', 'above_half_total'),

@@ -60,6 +60,12 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("first_day", "أول يوم", "First day", Kind::Day),
     ("last_day", "آخر يوم", "Last day", Kind::Day),
     ("days", "عدد الأيام", "Days", Kind::Count),
+    // T-0153: a change of an approved leave.
+    ("start_date", "أول يوم في الإجازة", "First day of the leave", Kind::Day),
+    ("end_date_before", "آخر يوم في الإجازة قبل التعديل", "Last day of the leave before the change", Kind::Day),
+    ("end_date_after", "آخر يوم في الإجازة بعد التعديل", "Last day of the leave after the change", Kind::Day),
+    ("return_date", "أول يوم عمل بعد العودة", "First day back at work", Kind::Day),
+    ("pay_may_differ", "في التعديل يوم من شهر أُقفل مسيره، وقد يختلف راتبه عن الصحيح", "A changed day is in a locked pay run: its pay may be wrong", Kind::YesNo),
     ("allowances", "البدلات المطلوبة", "Allowances asked for", Kind::Code),
     // T-0297: flight tickets.
     ("ticket_year", "سنة التذاكر", "Year of the tickets", Kind::Count),
@@ -147,6 +153,12 @@ const OF_TYPE: &[(&str, &str, &str, &str)] = &[
         "القسط الشهري، أكبر قسط",
         "Monthly installment, the largest one",
     ),
+    (
+        "leave_change",
+        "days",
+        "عدد الأيام المضافة أو الراجعة",
+        "Days added or given back",
+    ),
     // Nothing is corrected on that day: he asks to be away for some hours of it (T-0207).
     (
         "short_absence",
@@ -184,6 +196,7 @@ pub(crate) fn label(
 /// The label of a phone (T-0242 S3) is the app's own model text: shown in the request, not on paper.
 pub(crate) const NOT_PRINTED: &[&str] = &[
     "loan_id",
+    "leave_request_id",
     "violation_code",
     "legal_entity_name_en",
     "pay_group_name_en",
@@ -207,6 +220,10 @@ pub(crate) const CODES: &[(&str, &str, &str, &str)] = &[
     ("kind", "SETTLE", "سداد مبكر", "Early settlement"),
     ("kind", "ISSUE", "طلب عهدة", "Ask for an item"),
     ("kind", "RETURN", "إعادة عهدة", "Give an item back"),
+    ("kind", "CANCEL", "إلغاء الإجازة", "Cancel the leave"),
+    ("kind", "EARLY_RETURN", "عودة مبكرة", "Early return"),
+    ("kind", "EXTEND", "تمديد الإجازة", "Extend the leave"),
+    ("kind", "CONFIRM_RETURN", "تأكيد العودة من الإجازة", "Confirm the return from leave"),
     ("category", "LAPTOP", "حاسب محمول", "Laptop"),
     ("category", "PHONE", "جوال", "Phone"),
     ("category", "VEHICLE", "سيارة", "Vehicle"),

@@ -662,8 +662,8 @@ fn loan_run(
 macro_rules! runs_of_leave {
     () => {
         concat!(
-        "SELECT r.id, r.legal_entity_id, r.period_start, r.period_end, r.status FROM payroll_runs r \
-         WHERE r.tenant_id = $1 AND COALESCE(r.counted_from, r.window_from, r.period_start) <= $5 \
+        "SELECT r.id, r.legal_entity_id, r.period_start, r.period_end, r.status, COALESCE(r.locked_at > now(), false) \
+         FROM payroll_runs r WHERE r.tenant_id = $1 AND COALESCE(r.counted_from, r.window_from, r.period_start) <= $5 \
            AND COALESCE(r.window_to, r.period_end) >= $4 \
            AND (EXISTS (SELECT 1 FROM payroll_payslips p \
                 WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = $2) \
@@ -679,7 +679,9 @@ const RUNS_OF_LEAVE: &str = runs_of_leave!();
 const HOLD_RUNS_OF_LEAVE: &str = concat!(runs_of_leave!(), " FOR SHARE OF r NOWAIT");
 
 /// [`leave::cancel::PayRuns`] (T-0221). Held with `FOR SHARE NOWAIT`, as for a loan change above: a
-/// lock of the run and the cancelling of a leave in it never pass each other.
+/// lock of the run and the cancelling of a leave in it never pass each other. A held run that was locked after this transaction
+/// began is `PAYROLL_BUSY` too (q1176-1): what the transaction writes carries the time of its start, so it would look older than the
+/// lock and the lists of what became known after a lock would not show it.
 impl PayRuns for LockedMonths {
     fn with_days_of<'a>(
         &'a self,
@@ -687,7 +689,7 @@ impl PayRuns for LockedMonths {
         days: LeaveDays<'a>,
         hold: bool,
     ) -> PayRunsFuture<'a> {
-        type Row = (Uuid, Uuid, NaiveDate, NaiveDate, String);
+        type Row = (Uuid, Uuid, NaiveDate, NaiveDate, String, bool);
         Box::pin(async move {
             let read = if hold {
                 sqlx::query_as(HOLD_RUNS_OF_LEAVE)
@@ -709,10 +711,13 @@ impl PayRuns for LockedMonths {
                         query_failed("read the payroll runs of a leave")(error)
                     }
                 })?;
+            if hold && rows.iter().any(|(.., locked_since)| *locked_since) {
+                return Err(busy());
+            }
             Ok(rows
                 .into_iter()
                 .map(
-                    |(run_id, legal_entity_id, start, end, status)| LeavePayRun {
+                    |(run_id, legal_entity_id, start, end, status, _)| LeavePayRun {
                         run_id,
                         legal_entity_id,
                         period_start: CivilDate::from_naive(start),

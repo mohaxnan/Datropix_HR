@@ -355,6 +355,13 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             leave::preview_leave_cancellation,
             leave::cancel_approved_leave
         ))
+        .routes(routes!(leave::list_leave_changes))
+        .routes(routes!(leave::list_leave_not_back))
+        .routes(routes!(
+            leave::get_leave_changes,
+            leave::submit_leave_change
+        ))
+        .routes(routes!(leave::preview_leave_change))
 }
 
 /// The company's own employee fields and their values (T-0238).

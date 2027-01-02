@@ -516,6 +516,30 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                     'عطلة', marker FROM p"
         ),
     },
+    // T-0153: a new leave with its approval request, and the change of it.
+    TenantTable {
+        name: "public.leave_changes",
+        insert: with_params!(
+            employee_cte!(),
+            ", t AS (INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count) \
+                    SELECT tenant_id, 'qa_' || left(tag, 20), DATE '2026-01-01', 'نوع', marker, 'NONE', 'CALENDAR' FROM p \
+                    RETURNING tenant_id, id, code), \
+             r AS (INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, \
+                    end_date, days, pay_breakdown, status, decided_at) \
+                    SELECT e.tenant_id, e.id, t.id, t.code, DATE '2026-02-01', DATE '2026-02-02', 2, '[]', 'APPROVED', now() \
+                    FROM e, t RETURNING tenant_id, id, employee_id), \
+             q AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                    SELECT tenant_id, 'qa_lc_' || tag, 'نوع', marker FROM p RETURNING tenant_id, id), \
+             a AS (INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+                    chain_id, chain_version, steps, current_step, assignee_role_code) \
+                    SELECT q.tenant_id, q.id, p.membership_id, p.membership_id, gen_random_uuid(), 1, '[]', 1, 'owner' \
+                    FROM q, p RETURNING tenant_id, id) \
+             INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, days_change_x100, \
+                    reason, approval_request_id, requested_by_membership_id) \
+             SELECT r.tenant_id, r.id, r.employee_id, 'CANCEL', DATE '2026-02-02', -200, 'Synthetic ' || p.marker, a.id, \
+                    p.membership_id FROM r, a, p"
+        ),
+    },
     TenantTable {
         name: "public.leave_requests",
         insert: with_params!(
@@ -2717,6 +2741,49 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.leave_balances.leave_balances_employee_fk",
         target: FkTarget::Employee,
         statement: "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code) VALUES ($2, $1::uuid, 'annual')",
+    },
+    // T-0153 (0184): each row of A is whole but for one foreign parent.
+    FkProbe {
+        constraint: "public.leave_changes.leave_changes_leave_fk",
+        target: FkTarget::LeaveRequest,
+        statement: "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, \
+                    end_date_after, days_change_x100, approval_request_id, requested_by_membership_id) \
+                    SELECT $2, $1::uuid, e.id, 'EXTEND', DATE '2026-04-01', DATE '2026-04-02', 100, a.id, $3 \
+                    FROM employees e, approval_requests a WHERE e.tenant_id = $2 AND a.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.leave_changes.leave_changes_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, \
+                    end_date_after, days_change_x100, approval_request_id, requested_by_membership_id) \
+                    SELECT $2, r.id, $1::uuid, 'EXTEND', DATE '2026-04-01', DATE '2026-04-02', 100, a.id, $3 \
+                    FROM leave_requests r, approval_requests a WHERE r.tenant_id = $2 AND a.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.leave_changes.leave_changes_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, \
+                    end_date_after, days_change_x100, approval_request_id, requested_by_membership_id) \
+                    SELECT $2, r.id, r.employee_id, 'EXTEND', DATE '2026-04-01', DATE '2026-04-02', 100, $1::uuid, $3 \
+                    FROM leave_requests r WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.leave_changes.leave_changes_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, \
+                    end_date_after, days_change_x100, approval_request_id, requested_by_membership_id) \
+                    SELECT $2, r.id, r.employee_id, 'EXTEND', DATE '2026-04-01', DATE '2026-04-02', 100, a.id, $1::uuid \
+                    FROM leave_requests r, approval_requests a WHERE r.tenant_id = $2 AND a.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.leave_requests.leave_requests_history_of_fk",
+        target: FkTarget::LeaveRequest,
+        statement: "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, \
+                    end_date, days, pay_breakdown, status, decided_at, cancelled_at, cancelled_by_membership_id, \
+                    cancel_reason, history_of_leave_id) \
+                    SELECT $2, e.id, t.id, t.code, DATE '2026-02-01', DATE '2026-02-01', 1, '[]', 'CANCELLED', now(), now(), \
+                    $3, 'Synthetic reason', $1::uuid \
+                    FROM employees e, leave_types t WHERE e.tenant_id = $2 AND t.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.leave_requests.leave_requests_approval_fk",

@@ -165,8 +165,8 @@ mod tests {
         assert_eq!(LeaveMask::PRIVATE, codes::PRIVATE);
     }
 
-    /// D5 (T-0247): the only notice this module sends is LEAVE_CANCELLED, and it carries the first day only. A new
-    /// notice, or a parameter more, must be looked at for the type before this test is changed.
+    /// D5 (T-0247): the notices of this module are LEAVE_CANCELLED, with the first day only, and the two of a changed leave
+    /// (T-0153), with a day and what happened (a kind of change or why it was not applied). A new notice, or a parameter more, must be looked at for the type before this test is changed.
     #[test]
     fn no_notice_of_this_module_carries_a_type() {
         let sources = [
@@ -174,6 +174,8 @@ mod tests {
             include_str!("balances.rs"),
             include_str!("calendar.rs"),
             include_str!("cancel.rs"),
+            include_str!("change_decision.rs"),
+            include_str!("changes.rs"),
             include_str!("decision.rs"),
             include_str!("demo.rs"),
             include_str!("events.rs"),
@@ -184,6 +186,7 @@ mod tests {
             include_str!("payroll.rs"),
             include_str!("reporting.rs"),
             include_str!("requests.rs"),
+            include_str!("returns.rs"),
             include_str!("tiers.rs"),
             include_str!("types.rs"),
         ];
@@ -196,7 +199,17 @@ mod tests {
                     .unwrap_or_default()
             })
             .collect();
-        assert_eq!(kinds, BTreeSet::from(["LeaveCancelled"]));
+        assert_eq!(
+            kinds,
+            BTreeSet::from(["LeaveCancelled", "LeaveChangeNotApplied", "LeaveChanged"])
+        );
+        let given: Vec<&str> = include_str!("change_decision.rs")
+            .split(".with(NotificationParams {")
+            .skip(1)
+            .flat_map(|rest| rest.split("..NotificationParams").next().unwrap().lines())
+            .filter_map(|line| line.trim().split_once(": ").map(|(field, _)| field))
+            .collect();
+        assert_eq!(given, ["due_date", "state", "due_date", "state"]);
         let cancel = include_str!("cancel.rs");
         let tell = &cancel[cancel.find("async fn tell(").unwrap()..];
         let params = &tell[tell.find("NotificationParams {").unwrap()

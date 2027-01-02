@@ -2377,3 +2377,7 @@
   a migration is signed. (b) `alerts::notify` keeps one notice per kind and record: a second event of the same kind needs `.once_per(..)`, or it is
   dropped without an error. (c) A new fact with codes in the approvals catalogue needs its words in `crates/reports/src/request_words.rs`.
   (d) `FOR KEY SHARE` needs an UPDATE right on a column. (e) `uuid` is built with v7 only.
+- 2027-01-02 T-0153 changes of an approved leave (branch `task/T-0153-leave-return-server`, migration 0184, not compiled). Lessons: (1) everything that asks "what was in force then" reads `decided_at` / `cancelled_at`, so keep the old version
+  as a closed row instead of editing dates: sheets, locked runs and the sick year stay right without new code. (2) A new approval kind is registered in many places (kinds, fact catalog, names, money, task brief, reports words and print,
+  worker, routes, ops SQL, matrix, isolation, restore seed): grep an existing kind first. (3) `ensure_setup` must also seed it for companies that already use the module. (4) What a decide guard refuses at the last approval can become true again before the job: the job asks again and holds the rows, and somebody is told when it does not apply.
+  (5) Write a day with the module's clock, never `now()` of the database: a test with a fixed clock sees the difference. NEXT: first CI compile, join with the web branch.

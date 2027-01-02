@@ -646,6 +646,25 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("notice_shortfall_days", Number),
         ],
     ),
+    // A change of an approved leave (T-0153). `days` = the dates the leave grows or shrinks by. `pay_may_differ` = a changed
+    // day was in a locked pay run when the change was sent.
+    (
+        "leave_change",
+        &[
+            fact("leave_request_id", Text),
+            code(
+                "kind",
+                &["CANCEL", "EARLY_RETURN", "EXTEND", "CONFIRM_RETURN"],
+            ),
+            reference("leave_type_code", FactReference::LeaveType),
+            fact("days", Number),
+            fact("start_date", Date),
+            fact("end_date_before", Date),
+            fact("end_date_after", Date),
+            fact("return_date", Date),
+            fact("pay_may_differ", FactValueType::YesNo),
+        ],
+    ),
 ];
 
 /// The engine's own fact on every type: someone other than the person filed the request.

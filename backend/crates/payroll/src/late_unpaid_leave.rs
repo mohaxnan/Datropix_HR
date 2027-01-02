@@ -6,6 +6,11 @@
 //! - **What was taken** is the leave in force when the run was locked, or at the last standing correction that changed the days of it
 //!   ([`attendance::sheet::LeaveTaken`]). So a month that was corrected is off the list, and nothing counts twice.
 //! - **What is right** is the leave that is approved today, on the days the payslip counted.
+//! - **Paid leave** that changed after the lock is here too ([`LateUnpaidLeave::paid_days`], q1176-2). The salary took nothing for it, but it
+//!   may have taken the day as an absence that is leave now, or paid a day as leave on which he was absent. Only live attendance knows, and
+//!   then the amount is that of a correction; a payslip that is right is not listed. In every other month the amount is null and HR looks at
+//!   the payslip: for a day that is no leave any more, for sick leave, and for a day that is leave now when the payslip has a deduction that
+//!   can be for days ([`FOR_DAYS`]). A correction that changed such a deduction is HR's answer.
 //! - **A day with a difference** is not here, whatever HR answered: the difference settles it. A month whose sheet is open, although its run
 //!   was sent without it, is not here either: the sheet will judge those days.
 //! - **The amount** is what a correction would move, never more than the month paid. In a month paid from live attendance a day without a
@@ -26,7 +31,7 @@ use db::TenantTx;
 use kernel::{
     AppError, CivilDate, EmployeeRef, ErrorCode, Money, PageInfo, PageRequest, Timestamp,
 };
-use leave::payroll::UnpaidLeave;
+use leave::payroll::{PaidLeave, UnpaidLeave};
 use ring::digest;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -35,13 +40,17 @@ use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
 use crate::attendance_month::{AttendanceRates, RaisedRates};
-use crate::calc::{DayBasis, DayPrice, LineKind, LineUnit, PayLine, counted, mul_div};
+use crate::calc::{
+    DayBasis, DayPrice, EARLY_LEAVE, LineKind, LineUnit, PayLine, SHORT_HOURS, SICK_LEAVE_REDUCED,
+    WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, counted, mul_div,
+};
 use crate::corrections::{PayslipCorrectionWaitsFor, days_off_moved, month_text, waits_for};
-use crate::item_base::{ItemBase, UNPAID_LEAVE, days_at_their_base};
+use crate::entry_names::PENALTY_BY_HAND;
+use crate::item_base::{ABSENCE, ItemBase, LATE, MISSING_PUNCH, UNPAID_LEAVE, days_at_their_base};
 use crate::open_differences::month_filter;
 use crate::open_payments::{matches, needle};
 use crate::payslips::PayslipFacts;
-use crate::runs::lock_status;
+use crate::runs::{OTHER_DEDUCTION, lock_status};
 use crate::sick_review::days_counted;
 use crate::unconfirmed::leave_taken_in;
 use crate::work_days::Employment;
@@ -75,6 +84,19 @@ pub struct LateUnpaidLeaveDay {
     pub right_x100: i64,
 }
 
+/// A day of a paid leave that changed after the month was locked. 0 then and 100 now: it is leave now, and he may be owed what the salary
+/// took of it. 100 then and 0 now: it is no leave any more, and he may have been paid too much. The same on both sides: another kind of
+/// leave, one of them sick leave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LatePaidLeaveDay {
+    pub date: CivilDate,
+    /// Paid leave of the day when the month was locked, in hundredths: 0, 50 or 100.
+    pub then_x100: i64,
+    /// Paid leave of the day today.
+    pub now_x100: i64,
+}
+
 /// Why HR left a row, who and when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -86,7 +108,8 @@ pub struct LateUnpaidLeaveLeft {
     pub at: Timestamp,
 }
 
-/// A locked payslip that took another unpaid leave than is right today, on days no attendance sheet settles.
+/// A locked payslip that took another unpaid leave than is right today, or whose paid leave changed after the lock, on days no attendance
+/// sheet settles.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct LateUnpaidLeave {
@@ -97,15 +120,18 @@ pub struct LateUnpaidLeave {
     pub month: String,
     pub employee: EmployeeRef,
     pub state: LateUnpaidLeaveState,
-    /// Only the days that differ, oldest first.
+    /// Only the days of unpaid leave that differ, oldest first. Empty for a row about paid leave alone.
     pub days: Vec<LateUnpaidLeaveDay>,
+    /// The days of paid leave that changed after the lock, oldest first; none of them is in `days`. Always sent.
+    pub paid_days: Vec<LatePaidLeaveDay>,
     /// The sum of `taken_x100` of `days`, in hundredths of a day.
     pub taken_days_x100: i64,
     /// The sum of `right_x100` of `days`.
     pub right_days_x100: i64,
     /// What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live
     /// attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right
-    /// name. Null when it cannot be worked out. The preview of the correction has the figures that count.
+    /// name. Null when it cannot be worked out, always with `paid_days` in a month that was not paid from live attendance: HR checks the
+    /// payslip by hand. The preview of the correction has the figures that count.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
     /// Who pays or takes it once the payslip is corrected.
@@ -211,13 +237,14 @@ struct Found {
     month: NaiveDate,
     employee: Uuid,
     days: Vec<LateUnpaidLeaveDay>,
+    paid_days: Vec<LatePaidLeaveDay>,
     amount: Option<i64>,
     check: String,
     left: Option<(String, Uuid, DateTime<Utc>)>,
 }
 
 /// (run, employee, legal entity, month start and end, facts, day basis of the run, what a later correction priced the month from, what HR
-/// left: mark, reason, who, when, gross pay)
+/// left: mark, reason, who, when, gross pay, a deduction that can be for days is or was on it, the last correction that changed one)
 type Row = (
     Uuid,
     Uuid,
@@ -232,26 +259,66 @@ type Row = (
     Option<Uuid>,
     Option<DateTime<Utc>>,
     i64,
+    bool,
+    Option<DateTime<Utc>>,
 );
+
+/// The lines with which days or hours are taken off, by the calculation or by hand.
+const FOR_DAYS: [&str; 12] = [
+    ABSENCE,
+    MISSING_PUNCH,
+    UNPAID_LEAVE,
+    SICK_LEAVE_REDUCED,
+    LATE,
+    EARLY_LEAVE,
+    SHORT_HOURS,
+    WORK_DAYS_DEDUCTED,
+    WORK_DAYS_ADDED,
+    OTHER_DEDUCTION,
+    PENALTY_BY_HAND,
+    "DED_READY_ADJUSTMENT",
+];
+
+/// The lines of `$lines` that are for days: one of `$8`, or a deduction under a name that HR typed.
+macro_rules! for_days {
+    ($lines:literal) => {
+        concat!(
+            "FROM jsonb_array_elements(",
+            $lines,
+            ") AS line WHERE line->>'code' = ANY($8) OR (line->>'kind' = 'DEDUCTION' AND line->>'name_ar' IS NOT NULL)"
+        )
+    };
+}
 
 /// The locked payslips of those whose leave changed after the lock. The window of a run can begin in the month before its own.
 async fn payslips_of_changed(
     tx: &mut TenantTx,
-    leaves: &[UnpaidLeave],
+    leaves: &[&UnpaidLeave],
     scope: Scope,
 ) -> Result<Vec<Row>, AppError> {
     let people: Vec<Uuid> = leaves.iter().map(|leave| leave.employee_id).collect();
     let starts: Vec<NaiveDate> = leaves.iter().map(|leave| leave.start).collect();
     let ends: Vec<NaiveDate> = leaves.iter().map(|leave| leave.end).collect();
-    let changed: Vec<DateTime<Utc>> = leaves.iter().map(UnpaidLeave::changed_at).collect();
-    sqlx::query_as(
+    let changed: Vec<DateTime<Utc>> = leaves.iter().map(|leave| leave.changed_at()).collect();
+    sqlx::query_as(concat!(
         "SELECT p.run_id, p.employee_id, r.legal_entity_id, r.period_start, r.period_end, p.facts, r.day_basis, raised.attendance_rates, \
-                l.facts_digest, l.reason, l.left_by_membership_id, l.left_at, p.gross_amount \
+                l.facts_digest, l.reason, l.left_by_membership_id, l.left_at, p.gross_amount, \
+                EXISTS (SELECT 1 ", for_days!("p.lines"), ") OR COALESCE(corrected.for_days, false), corrected.changed_at \
          FROM payroll_runs r JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id \
          LEFT JOIN LATERAL (SELECT k.attendance_rates FROM payroll_payslip_corrections k \
              WHERE k.tenant_id = p.tenant_id AND k.run_id = p.run_id AND k.employee_id = p.employee_id \
                AND k.attendance_rates IS NOT NULL AND k.cancel_reason IS DISTINCT FROM 'MISTAKE' \
              ORDER BY k.seq DESC LIMIT 1) raised ON true \
+         LEFT JOIN LATERAL (SELECT bool_or(one.fixed IS NOT NULL) AS for_days, \
+                                   max(one.created_at) FILTER (WHERE one.wrong IS DISTINCT FROM one.fixed) AS changed_at \
+             FROM (SELECT k.created_at, \
+                     (SELECT string_agg(concat_ws('/', line->>'code', line->>'name_ar', line->>'amount'), ',' ORDER BY line->>'code', \
+                        line->>'name_ar', line->>'amount') ", for_days!("k.wrong_lines"), ") AS wrong, \
+                     (SELECT string_agg(concat_ws('/', line->>'code', line->>'name_ar', line->>'amount'), ',' ORDER BY line->>'code', \
+                        line->>'name_ar', line->>'amount') ", for_days!("k.right_lines"), ") AS fixed \
+                   FROM payroll_payslip_corrections k \
+                   WHERE k.tenant_id = p.tenant_id AND k.run_id = p.run_id AND k.employee_id = p.employee_id \
+                     AND k.cancel_reason IS DISTINCT FROM 'MISTAKE') one) corrected ON true \
          LEFT JOIN payroll_late_leave_left l ON l.tenant_id = p.tenant_id AND l.run_id = p.run_id AND l.employee_id = p.employee_id \
            AND l.ended_at IS NULL \
          WHERE r.tenant_id = $1 AND r.status = 'LOCKED' AND NOT r.is_trial \
@@ -259,8 +326,8 @@ async fn payslips_of_changed(
            AND EXISTS (SELECT 1 FROM UNNEST($2::uuid[], $3::date[], $4::date[], $5::timestamptz[]) AS c (employee_id, first, last, changed) \
                        WHERE c.employee_id = p.employee_id AND c.changed > r.locked_at AND c.first <= r.period_end \
                          AND c.last >= r.period_start - interval '2 months') \
-         ORDER BY r.period_start, p.employee_code, r.id",
-    )
+         ORDER BY r.period_start, p.employee_code, r.id"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(people)
     .bind(starts)
@@ -268,9 +335,29 @@ async fn payslips_of_changed(
     .bind(changed)
     .bind(scope.entity)
     .bind(scope.before)
+    .bind(&FOR_DAYS[..])
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read locked payslips with a later leave"))
+}
+
+/// (first day, last day, lock) of the locked runs, as [`payslips_of_changed`] reads them.
+async fn locked_runs(
+    tx: &mut TenantTx,
+    scope: Scope,
+) -> Result<Vec<(NaiveDate, NaiveDate, DateTime<Utc>)>, AppError> {
+    sqlx::query_as(
+        "SELECT (r.period_start - interval '2 months')::date, r.period_end, min(r.locked_at) FROM payroll_runs r \
+         WHERE r.tenant_id = $1 AND r.status = 'LOCKED' AND r.locked_at IS NOT NULL AND NOT r.is_trial \
+           AND ($2::uuid IS NULL OR r.legal_entity_id = $2) AND ($3::date IS NULL OR r.period_start < $3) \
+         GROUP BY r.period_start, r.period_end",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(scope.entity)
+    .bind(scope.before)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the locked runs"))
 }
 
 /// The days of `first..=last` on which the leave that counts today is not the one that counted at `taken_at`.
@@ -306,6 +393,42 @@ fn changed_days(
             date: CivilDate::from_naive(date),
             taken_x100,
             right_x100,
+        })
+        .collect()
+}
+
+/// The days of paid leave that changed since `taken_at`, and whether sick leave is part of the change. A day on the list of unpaid leave is not
+/// here too. `took_days`: the payslip has a deduction that can be for days; without one a day that became leave was paid in full and stays so.
+fn changed_paid_days(
+    leaves: &[PaidLeave],
+    span: (NaiveDate, NaiveDate),
+    taken_at: DateTime<Utc>,
+    unpaid: &[LateUnpaidLeaveDay],
+    took_days: bool,
+) -> Vec<LatePaidLeaveDay> {
+    let mut days: BTreeMap<CivilDate, (i64, i64, bool)> = BTreeMap::new();
+    // Apart, so that a day of annual leave that became sick leave is a change.
+    for tiered in [false, true] {
+        let some: Vec<UnpaidLeave> = leaves
+            .iter()
+            .filter(|one| one.tiered == tiered)
+            .map(|one| one.leave.clone())
+            .collect();
+        for one in changed_days(&some, span, taken_at) {
+            let day = days.entry(one.date).or_default();
+            day.0 += one.taken_x100;
+            day.1 += one.right_x100;
+            day.2 |= tiered;
+        }
+    }
+    days.into_iter()
+        .filter(|(date, (then, now, tiered))| {
+            (*tiered || then > now || took_days) && unpaid.iter().all(|one| one.date != *date)
+        })
+        .map(|(date, (then, now, _))| LatePaidLeaveDay {
+            date,
+            then_x100: then.min(DAY_X100),
+            now_x100: now.min(DAY_X100),
         })
         .collect()
 }
@@ -383,8 +506,18 @@ fn most(rates: Option<&AttendanceRates>, employment: Option<&Employment>, gross:
     wage.unwrap_or(gross).min(gross).max(0)
 }
 
-fn mark(days: &[LateUnpaidLeaveDay], amount: Option<i64>) -> Result<String, AppError> {
-    let text = serde_json::to_vec(&(days, amount)).map_err(|_| AppError::internal())?;
+fn mark(
+    days: &[LateUnpaidLeaveDay],
+    paid_days: &[LatePaidLeaveDay],
+    amount: Option<i64>,
+) -> Result<String, AppError> {
+    // Without paid leave the mark is the one that rows were left with before.
+    let text = if paid_days.is_empty() {
+        serde_json::to_vec(&(days, amount))
+    } else {
+        serde_json::to_vec(&(days, paid_days, amount))
+    }
+    .map_err(|_| AppError::internal())?;
     let hash = digest::digest(&digest::SHA256, &text);
     Ok(hash
         .as_ref()
@@ -394,11 +527,20 @@ fn mark(days: &[LateUnpaidLeaveDay], amount: Option<i64>) -> Result<String, AppE
 }
 
 async fn find(module: &Payroll, tx: &mut TenantTx, scope: Scope) -> Result<Vec<Found>, AppError> {
-    let leaves = leave::payroll::unpaid_leaves(tx, scope.employee).await?;
-    if leaves.is_empty() {
+    let locked = locked_runs(tx, scope).await?;
+    if locked.is_empty() {
         return Ok(Vec::new());
     }
-    let rows = payslips_of_changed(tx, &leaves, scope).await?;
+    let leaves = leave::payroll::unpaid_leaves(tx, scope.employee).await?;
+    let paid = leave::payroll::paid_leaves_changed(tx, scope.employee, &locked).await?;
+    if leaves.is_empty() && paid.is_empty() {
+        return Ok(Vec::new());
+    }
+    let all: Vec<&UnpaidLeave> = leaves
+        .iter()
+        .chain(paid.iter().map(|one| &one.leave))
+        .collect();
+    let rows = payslips_of_changed(tx, &all, scope).await?;
     if rows.is_empty() {
         return Ok(Vec::new());
     }
@@ -406,64 +548,89 @@ async fn find(module: &Payroll, tx: &mut TenantTx, scope: Scope) -> Result<Vec<F
     for leave in leaves {
         of_person.entry(leave.employee_id).or_default().push(leave);
     }
+    let mut paid_of_person: HashMap<Uuid, Vec<PaidLeave>> = HashMap::new();
+    for one in paid {
+        let his = paid_of_person.entry(one.leave.employee_id).or_default();
+        his.push(one);
+    }
 
     // When each payslip, or its last correction, took the leave.
     let mut in_run: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
     for row in &rows {
         in_run.entry(row.0).or_default().push(row.1);
     }
-    let mut taken_at: HashMap<(Uuid, Uuid), DateTime<Utc>> = HashMap::new();
+    // The last time it took unpaid leave, and the lock.
+    let mut taken_at: HashMap<(Uuid, Uuid), (DateTime<Utc>, DateTime<Utc>)> = HashMap::new();
     for (run, people) in &in_run {
         for (employee, taken) in leave_taken_in(tx, *run, people).await? {
-            if let Some(at) = taken.unpaid.last() {
-                taken_at.insert((*run, employee), *at);
+            if let Some(moments) = taken.last(None).zip(taken.locked_at()) {
+                taken_at.insert((*run, employee), moments);
             }
         }
     }
 
-    let mut changed: Vec<(Row, Vec<LateUnpaidLeaveDay>)> = Vec::new();
+    let mut changed: Vec<Changed> = Vec::new();
     for row in rows {
-        let Some(at) = taken_at.get(&(row.0, row.1)) else {
+        let Some((at, locked)) = taken_at.get(&(row.0, row.1)) else {
             continue;
         };
         let leaves = of_person.get(&row.1).map_or(&[][..], Vec::as_slice);
-        let days = changed_days(leaves, days_counted(&row.5.0, (row.3, row.4)), *at);
-        if !days.is_empty() {
-            changed.push((row, days));
+        let span = days_counted(&row.5.0, (row.3, row.4));
+        let days = changed_days(leaves, span, *at);
+        // A correction of a month paid from live attendance is calculated again, so the amount says whether it settled the day. In any
+        // other month HR typed it.
+        let since = match row.14 {
+            Some(corrected) if !paid_live(&row.5.0) => corrected.max(*locked),
+            _ => *locked,
+        };
+        let paid = paid_of_person.get(&row.1).map_or(&[][..], Vec::as_slice);
+        let paid_days = changed_paid_days(paid, span, since, &days, row.13);
+        if !(days.is_empty() && paid_days.is_empty()) {
+            changed.push(Changed {
+                row,
+                days,
+                paid_days,
+            });
         }
     }
     let settled = settled_days(tx, &changed).await?;
 
     let mut found = Vec::with_capacity(changed.len());
-    for (
-        (
-            run_id,
-            employee,
-            entity,
-            month,
-            last,
-            facts,
-            day_basis,
-            raised,
-            kept,
-            reason,
-            by,
-            left,
-            gross,
-        ),
-        mut days,
-    ) in changed
-    {
+    for one in changed {
+        let Changed {
+            row:
+                (
+                    run_id,
+                    employee,
+                    entity,
+                    month,
+                    last,
+                    facts,
+                    day_basis,
+                    raised,
+                    kept,
+                    reason,
+                    by,
+                    left,
+                    gross,
+                    ..,
+                ),
+            mut days,
+            mut paid_days,
+        } = one;
         let Some(judged) = settled.judged(&facts.0, month) else {
             continue;
         };
-        days.retain(|one| {
-            let day = (employee, one.date.as_naive());
+        let open = |date: CivilDate| {
+            let day = (employee, date.as_naive());
             !settled.differences.contains(&day) && !judged.iter().any(|days| days.contains(&day))
-        });
-        if days.is_empty() {
+        };
+        days.retain(|one| open(one.date));
+        paid_days.retain(|one| open(one.date));
+        if days.is_empty() && paid_days.is_empty() {
             continue;
         }
+        let live = paid_live(&facts.0);
         let price = DayPrice {
             day_basis: DayBasis::from_db(&day_basis).ok_or_else(AppError::internal)?,
             days_in_month: (last - month).num_days() + 1,
@@ -473,9 +640,6 @@ async fn find(module: &Payroll, tx: &mut TenantTx, scope: Scope) -> Result<Vec<F
             employment,
             ..
         } = facts.0;
-        let live = attendance
-            .as_ref()
-            .is_some_and(|used| used.source == SheetAttendanceSource::Live);
         let rates = attendance.and_then(|used| used.rates);
         let rates = rates.map(|rates| match &raised {
             Some(raised) => rates.at(raised),
@@ -484,12 +648,19 @@ async fn find(module: &Payroll, tx: &mut TenantTx, scope: Scope) -> Result<Vec<F
         let amount = if live {
             // Boxed: it is the reading half of a calculation.
             Box::pin(days_off_moved(module, tx, run_id, employee)).await?
+        } else if !paid_days.is_empty() {
+            // Nobody recorded whether he worked: HR looks at the payslip.
+            None
         } else {
             let paid = most(rates.as_ref(), employment.as_ref(), gross);
             worth(&days, rates.as_ref(), employment.as_ref(), price)
                 .map(|amount| amount.clamp(-paid, paid))
         };
-        let check = mark(&days, amount)?;
+        if days.is_empty() && amount == Some(0) {
+            // The salary is right: it took nothing for these days, and nothing is missing.
+            continue;
+        }
+        let check = mark(&days, &paid_days, amount)?;
         let left = kept
             .filter(|kept| *kept == check)
             .and(reason)
@@ -502,12 +673,25 @@ async fn find(module: &Payroll, tx: &mut TenantTx, scope: Scope) -> Result<Vec<F
             month,
             employee,
             days,
+            paid_days,
             amount,
             check,
             left,
         });
     }
     Ok(found)
+}
+
+/// A locked payslip with the days that changed.
+struct Changed {
+    row: Row,
+    days: Vec<LateUnpaidLeaveDay>,
+    paid_days: Vec<LatePaidLeaveDay>,
+}
+
+fn paid_live(facts: &PayslipFacts) -> bool {
+    let used = facts.attendance.as_ref();
+    used.is_some_and(|used| used.source == SheetAttendanceSource::Live)
 }
 
 /// Employee and day.
@@ -542,18 +726,15 @@ fn sheets_of(facts: &PayslipFacts) -> impl Iterator<Item = SheetOf> + '_ {
         })
 }
 
-async fn settled_days(
-    tx: &mut TenantTx,
-    changed: &[(Row, Vec<LateUnpaidLeaveDay>)],
-) -> Result<Settled, AppError> {
-    let people: BTreeSet<Uuid> = changed.iter().map(|(row, _)| row.1).collect();
+async fn settled_days(tx: &mut TenantTx, changed: &[Changed]) -> Result<Settled, AppError> {
+    let people: BTreeSet<Uuid> = changed.iter().map(|one| one.row.1).collect();
     let people: Vec<Uuid> = people.into_iter().collect();
     let mut settled = Settled {
         differences: days_with_difference(tx, &people).await?,
         sheets: BTreeMap::new(),
     };
     let mut wanted: BTreeMap<(SheetOf, NaiveDate), Vec<Uuid>> = BTreeMap::new();
-    for (row, _) in changed {
+    for Changed { row, .. } in changed {
         for of in sheets_of(&row.5.0) {
             wanted.entry((of, row.3)).or_default().push(row.1);
         }
@@ -599,6 +780,7 @@ async fn shown(
                 taken_days_x100: sum(|day| day.taken_x100),
                 right_days_x100: sum(|day| day.right_x100),
                 days: one.days,
+                paid_days: one.paid_days,
                 amount: one.amount.map(Money::from_halalas),
                 waits_for: waits
                     .get(&one.employee)
@@ -996,8 +1178,52 @@ mod tests {
         // No wage is known.
         assert_eq!(worth(&[day(0, 100)], None, None, price), None);
         assert_ne!(
-            mark(&[day(0, 100)], Some(-20_000)).unwrap(),
-            mark(&[day(0, 50)], Some(-20_000)).unwrap()
+            mark(&[day(0, 100)], &[], Some(-20_000)).unwrap(),
+            mark(&[day(0, 50)], &[], Some(-20_000)).unwrap()
         );
+    }
+
+    /// The lock was at the moment 10. A day that became leave is named only when the payslip took something for days; one that is no leave
+    /// any more and one of sick leave always are; a day of unpaid leave is on its own list.
+    #[test]
+    fn the_days_of_paid_leave_are_those_whose_pay_may_be_wrong() {
+        let whole = (nov(1), nov(30));
+        let paid = |days, decided, taken_back, tiered| PaidLeave {
+            leave: unpaid(days, decided, taken_back),
+            tiered,
+        };
+        let told = |leaves: &[PaidLeave], took_days| -> Vec<(NaiveDate, i64, i64)> {
+            changed_paid_days(leaves, whole, at(10), &[], took_days)
+                .iter()
+                .map(|one| (one.date.as_naive(), one.then_x100, one.now_x100))
+                .collect()
+        };
+        let late = paid((3, 3), 11, None, false);
+        assert!(told(std::slice::from_ref(&late), false).is_empty());
+        assert_eq!(told(std::slice::from_ref(&late), true), [(nov(3), 0, 100)]);
+        let back = paid((4, 4), 9, Some(12), false);
+        assert_eq!(told(std::slice::from_ref(&back), false), [(nov(4), 100, 0)]);
+        assert_eq!(
+            told(&[paid((5, 5), 11, None, true)], false),
+            [(nov(5), 0, 100)]
+        );
+        // His annual leave became sick leave.
+        let sick = paid((4, 4), 12, None, true);
+        assert_eq!(told(&[back.clone(), sick], false), [(nov(4), 100, 100)]);
+        // Shortened: the version before is taken back, and the leave has its new last day.
+        let (before, now) = (
+            paid((8, 10), 9, Some(12), false),
+            paid((8, 8), 12, None, false),
+        );
+        assert_eq!(
+            told(&[before, now], false),
+            [(nov(9), 100, 0), (nov(10), 100, 0)]
+        );
+        let other = LateUnpaidLeaveDay {
+            date: CivilDate::from_naive(nov(4)),
+            taken_x100: 0,
+            right_x100: 100,
+        };
+        assert!(changed_paid_days(&[back], whole, at(10), &[other], true).is_empty());
     }
 }

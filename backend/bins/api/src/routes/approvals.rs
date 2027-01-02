@@ -67,7 +67,7 @@ pub(crate) fn engine(state: &AppState) -> Approvals {
         ),
         Approvals::with_cancel_guard,
     );
-    decide_guards()
+    decide_guards(state)
         .into_iter()
         .fold(engine, Approvals::with_decide_guard)
         .with_stand_in_guard(Arc::new(payroll::stand_in::PreparersGuard))
@@ -80,7 +80,7 @@ pub(crate) fn engine(state: &AppState) -> Approvals {
 }
 
 /// The modules' decide guards of the generic engine.
-fn decide_guards() -> Vec<Arc<dyn approvals::DecideGuard>> {
+fn decide_guards(state: &AppState) -> Vec<Arc<dyn approvals::DecideGuard>> {
     vec![
         discipline::decide_guard(Arc::new(SystemClock)),
         loans::decide_guard(Arc::new(SystemClock)),
@@ -89,6 +89,7 @@ fn decide_guards() -> Vec<Arc<dyn approvals::DecideGuard>> {
         Arc::new(eos::settlement_makers::MakersGuard),
         Arc::new(eos::earlier_months::EarlierMonthsGuard),
         ::leave::approval_check::decide_guard(),
+        ::leave::change_decision::decide_guard(crate::routes::leave::module(state)),
         ::eos::resignations::decide_guard(Arc::new(SystemClock)),
     ]
 }
