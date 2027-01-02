@@ -97,6 +97,21 @@ Files: backend/crates/eos/** · backend/crates/reports (one file) · `people::in
   that makes the sheet a condition. Filters by business unit, employment type and social insurance: row s-d-2.
 - Rows: s-d-1 web: search, filters, columns, button for the file, name of the new right. s-d-2 the filters named above.
 
+## S-H, server: exit cases that close (gaps found by the exit pages, #1074; after S-G part 1, not started)
+
+1. **A case closes.** Nothing writes `COMPLETED` today, so somebody who left and was paid stays among the open cases. When his
+   settlement is recorded as fully paid, the case becomes COMPLETED in the same transaction; when that payment is undone, it is
+   IN_PROGRESS again. Both write a history row (with who did it) and an audit row.
+   - **Needs a migration** (number to be asked): the trigger `exit_cases_check` of 0074 refuses COMPLETED -> IN_PROGRESS, the history
+     knows no kind for the two moves, and the cases that are already paid have to be closed once.
+   - Undoing is refused while the person has another open case (a later exit after a return): one open case per employee stays.
+   - Who reads the open states has to know the closed one too: `access::roles` does not count a leaving owner as the one who keeps the
+     company owned, only while his case is open; and the profile reads the open case only, so it would show nothing after the payment.
+   - To decide: a settlement with nothing to pay (net of 0 or below) has no payment, so its case would never close. Proposed: it
+     closes when that settlement is confirmed.
+2. **The history names who did it** (`events[]`), as the payments do; null = the system. No migration.
+3. **Counts per state** of the cases in the answer of the list, for the filters in force without the state. No migration.
+
 ## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; after S-G, not started)
 - Per pay group the company writes the WHOLE formula of the award, of the leave balance and of the Art. 77 compensation, years and
   fractions included, with the formula engine of the pay items.
