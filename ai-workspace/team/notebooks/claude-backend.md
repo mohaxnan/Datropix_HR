@@ -2276,3 +2276,6 @@
   closed month is a correction of that payslip (T-0203), so who made it, one run at a time, skipped and deleted runs and the final settlement came for free. (2) Every key of a tenant table needs an `FkProbe`
   in `tests/isolation/src/registry.rs`, also one added to an old table. (3) A `check` over what was shown must leave out ids and codes that are made at writing: a preview that rolls back makes others. (4) Money
   that moves to another line is a change for everything that compares lines by code (`changed_codes`): ask each reader. (5) Four slices on top of each other without a compiler cost three CI rounds for three one-line errors.
+- 2027-01-02 T-0288 S1 cut-off day of a pay group (branch `task/T-0288-s1-cutoff-server`, migration 0154). Lessons: (1) "every day counted once" comes from how the days are worked out (the day after the last covered one),
+  not from a check. (2) A ceiling on what attendance takes is set in every place that builds a month of calculation (`within_the_salary`: run, preview, leave lines). (3) "Nothing changes without it" = one stored payslip of everything
+  (`whole_payslip_db.rs`), written by the code before. NEXT: S2 (own sheet of the group, 0163), S2b, S2c, S3.

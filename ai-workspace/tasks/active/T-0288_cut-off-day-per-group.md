@@ -11,7 +11,7 @@
 | Size | XL |
 | Depends on | T-0250 S1, T-0280 S1b, T-0285 (stacked); migration 0154 |
 | Reviewer | claude-qa |
-| Branch | S1: `task/T-0288-s1-cutoff-server` (from #1060's head) |
+| Branch | S1: `task/T-0288-s1-cutoff-server` (on `task/T-0280-joined-0152`) |
 | Created / Started / Done | 2027-01-02 / 2027-01-02 / — |
 | Source | Build sheet of the pay group settings (private, with claude-orch) |
 
@@ -121,6 +121,7 @@ A run that is reopened keeps its windows. A day that changes inside a covered wi
 - A group needs its own source LIVE or NONE for a cut-off or a day by hand: 409 SHEET_IS_MONTHLY. After a cut-off is taken away, the source is fixed until the long month was run.
 - `to` by hand is a day of that month: a window that ended in the month before would leave a month without any day.
 - A month a group did not run is not bridged: its next run begins on the first of its month. Only a trial run and the preview look over such a gap.
+- With both a cut-off day and "a salary change counts from its day" (0151), an absence on a day of the month before is priced as a day of this month, not with the pay in force on that day. Only in the month of a raise; for S3.
 - When the old group of somebody who moved has not opened its month yet, the new one begins after the day on which that run will end. If it ends on another day after all, the check at sending and lock says INPUTS_CHANGED.
 - **Deploy note for the release list (0154).** 1. Replace every api and worker, 2. see that none of the release before runs, 3. only then may a group have a cut-off day. The release before calculates the calendar month, and nothing in the program stops it.
 - Web, after S3: words for ATTENDANCE_DAYS_NOT_COUNTED and ATTENDANCE_OVER_SALARY, the window on the run and the payslip, the setting, the preview, one month by hand.
