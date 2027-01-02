@@ -19,6 +19,7 @@ use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
 use discipline::Discipline;
 use discipline::case::{StatementInput, ViolationEventKind};
+use discipline::categories::{self, ViolationCategoryInput, ViolationCategoryUpdate};
 use discipline::exemptions::{TakenMoney, ViolationExemption, ViolationExemptionInput};
 use discipline::log::{
     ViolationLogCounts, ViolationLogFilter, ViolationLogOrder, ViolationLogPage,
@@ -32,8 +33,8 @@ use discipline::reports::{
 };
 use discipline::rules::{Penalty, PenaltyKind};
 use discipline::types::{
-    self, ViolationRuleSource, ViolationSeverity, ViolationType, ViolationTypeInput,
-    ViolationTypeResetInput, ViolationTypeUpdate,
+    self, ViolationRuleSource, ViolationSeverity, ViolationType, ViolationTypeActiveInput,
+    ViolationTypeInput, ViolationTypeResetInput, ViolationTypeUpdate,
 };
 use discipline::violations::{DeductionStatus, ViolationInput, ViolationStatus};
 use files::{FileAction, FileOwner};
@@ -1928,6 +1929,7 @@ async fn the_log_counts_sorts_and_finds_only_what_its_reader_may_read() {
     let gone = detail(w.hr, exempt, all.clone()).await.unwrap();
     assert!(!gone.can_exempt);
     assert!(gone.exemption.unwrap().reason.is_some());
+    assert!(read(&w, exempt).await.waive_reason.is_some());
 
     // His own are not in his log, and he opens them only on his own page.
     let own = list(w.staff, all.clone()).await.unwrap();
@@ -1990,6 +1992,20 @@ async fn the_log_counts_sorts_and_finds_only_what_its_reader_may_read() {
     .await
     .unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
+
+    // Who records violations does not read why his own penalty was given up.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, w.junior, w.hr2.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    exempted(&w, closed, None).await.unwrap();
+    assert!(read(&w, closed).await.waive_reason.is_some());
+    let himself = discipline::violations::get(&w.discipline, &caller(&w.hr2), closed)
+        .await
+        .unwrap();
+    assert!(himself.waived_at.is_some());
+    assert_eq!(himself.waive_reason, None);
     w.db.drop_database().await;
 }
 
@@ -2709,5 +2725,152 @@ async fn a_rule_has_its_own_steps_people_and_files() {
     let other = source.uses_of(&mut tx, Uuid::from_u128(8)).await.unwrap();
     assert!(other.is_empty());
     tx.rollback().await.unwrap();
+    w.db.drop_database().await;
+}
+
+/// T-0299: the categories are the company's own, with a name in each language; a rule takes only one that is there.
+#[tokio::test]
+async fn a_company_names_its_own_categories() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let codes = |who: Principal| {
+        let w = &w;
+        async move {
+            categories::list(&w.discipline, &caller(&who))
+                .await
+                .map(|list| {
+                    list.items
+                        .into_iter()
+                        .map(|one| one.code)
+                        .collect::<Vec<_>>()
+                })
+        }
+    };
+    let add = |code: Option<&str>, name_ar: &str| {
+        let (w, hr) = (&w, &hr);
+        let input = ViolationCategoryInput {
+            code: code.map(str::to_owned),
+            name_ar: name_ar.to_owned(),
+            name_en: "Vehicles".into(),
+        };
+        async move { categories::create(&w.discipline, hr, &meta(), &input).await }
+    };
+    let delete = |code: String| {
+        let (w, hr) = (&w, &hr);
+        async move { categories::delete(&w.discipline, hr, &meta(), &code).await }
+    };
+    let ready = ["BEHAVIOUR", "WORK_HOURS", "WORK_ORGANISATION"];
+    assert_eq!(codes(w.staff).await.unwrap(), ready);
+
+    let refused = add(None, " ").await.unwrap_err();
+    assert_eq!(first_detail(&refused), ("name_ar", "INVALID_LENGTH"));
+    let refused = add(Some("WORK_HOURS"), "فئة").await.unwrap_err();
+    assert_eq!(first_detail(&refused), ("code", "DUPLICATE"));
+    let own = add(None, " المركبات ").await.unwrap();
+    assert_eq!(own.name_ar, "المركبات");
+    // Also a ready one gets other names.
+    let named = categories::update(
+        &w.discipline,
+        &hr,
+        &meta(),
+        "BEHAVIOUR",
+        &ViolationCategoryUpdate {
+            name_ar: "السلوك".into(),
+            name_en: "Behaviour".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (named.code.as_str(), named.name_en.as_str()),
+        ("BEHAVIOUR", "Behaviour")
+    );
+    let input = ViolationCategoryInput {
+        code: None,
+        name_ar: "فئة".into(),
+        name_en: "Own".into(),
+    };
+    let refused = categories::create(&w.discipline, &caller(&w.staff), &meta(), &input)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+
+    // A rule goes only into a category that is there, and holds it.
+    let rule = types::list(&w.discipline, &hr, None)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|rule| rule.code == "absence_day")
+        .unwrap();
+    let move_to = |category: &str| {
+        let (w, hr) = (&w, &hr);
+        let input = ViolationTypeUpdate {
+            category: category.to_owned(),
+            ..as_saved(&rule)
+        };
+        async move { types::update(&w.discipline, hr, &meta(), "absence_day", &input).await }
+    };
+    let refused = move_to("NOT_THERE").await.unwrap_err();
+    assert_eq!(first_detail(&refused), ("category", "NOT_FOUND"));
+    assert_eq!(move_to(&own.code).await.unwrap().category, own.code);
+    let refused = delete(own.code.clone()).await.unwrap_err();
+    assert_eq!(first_detail(&refused), ("category_code", "IN_USE"));
+    move_to("WORK_HOURS").await.unwrap();
+    delete(own.code.clone()).await.unwrap();
+    assert_eq!(
+        delete(own.code).await.unwrap_err().code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(codes(w.hr).await.unwrap(), ready);
+
+    // A company from before the categories had names: the ready ones, and what its rules hold.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE discipline_violation_types SET category = 'VEHICLES' WHERE code = 'absence_day'",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM discipline_categories WHERE tenant_id = $1")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        codes(w.hr).await.unwrap(),
+        ["BEHAVIOUR", "VEHICLES", "WORK_HOURS", "WORK_ORGANISATION"]
+    );
+
+    // The switch changes nothing else, whatever somebody saved since the page was read.
+    let named = types::update(
+        &w.discipline,
+        &hr,
+        &meta(),
+        "absence_day",
+        &ViolationTypeUpdate {
+            name_en: "Renamed by a colleague".into(),
+            ..as_saved(&rule)
+        },
+    )
+    .await
+    .unwrap();
+    let input = ViolationTypeActiveInput { active: false };
+    let off = types::switch(&w.discipline, &hr, &meta(), "absence_day", input)
+        .await
+        .unwrap();
+    assert!(named.active && !off.active);
+    assert_eq!(off.name_en, "Renamed by a colleague");
+    let refused = types::switch(
+        &w.discipline,
+        &caller(&w.staff),
+        &meta(),
+        "absence_day",
+        input,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
     w.db.drop_database().await;
 }

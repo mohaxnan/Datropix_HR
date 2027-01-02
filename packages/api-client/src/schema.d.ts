@@ -1770,6 +1770,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/discipline/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listViolationCategories"];
+        put?: never;
+        post: operations["createViolationCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/categories/{category_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateViolationCategory"];
+        post?: never;
+        delete: operations["deleteViolationCategory"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/discipline/log": {
         parameters: {
             query?: never;
@@ -1909,6 +1941,22 @@ export interface paths {
         put: operations["updateViolationType"];
         post?: never;
         delete: operations["deleteViolationType"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violation-types/{violation_code}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["switchViolationType"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -32626,7 +32674,7 @@ export interface components {
             violation_code: string;
             violation_name_ar: string | null;
             violation_name_en: string | null;
-            /** @description Why it was given up; stays under RLS, never logged. */
+            /** @description Why it was given up; stays under RLS, never logged. `null` when the violation concerns the caller himself. */
             waive_reason: string | null;
             /**
              * @description The company gave up what was left of the approved money penalty when a skipped payroll month was closed
@@ -32634,6 +32682,32 @@ export interface components {
              */
             waived_at: components["schemas"]["Timestamp"] | null;
             warnings: string[];
+        };
+        /** @description A category of the violation table. */
+        ViolationCategory: {
+            /** @description What `category` of a rule holds. */
+            code: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description A new category. */
+        ViolationCategoryInput: {
+            /** @description Unique in the company. Omitted or null: the server makes one. */
+            code?: string | null;
+            /** @description 1–100 characters. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
+        };
+        ViolationCategoryList: {
+            items: components["schemas"]["ViolationCategory"][];
+        };
+        /** @description The names of a category; its code stays. */
+        ViolationCategoryUpdate: {
+            /** @description 1–100 characters. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
         };
         ViolationEvent: {
             /**
@@ -32961,6 +33035,10 @@ export interface components {
             /** @description For each of `penalties`: is it the law's? */
             step_sources?: components["schemas"]["ViolationRuleSource"][];
             updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description A rule on or off. */
+        ViolationTypeActiveInput: {
+            active: boolean;
         };
         /** @description A new violation type. */
         ViolationTypeInput: {
@@ -37514,6 +37592,132 @@ export interface operations {
             };
         };
     };
+    listViolationCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The categories of the violation table with their names, the oldest first. For who reads, records or reports violations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationCategoryList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createViolationCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationCategoryInput"];
+            };
+        };
+        responses: {
+            /** @description The new category. Needs `discipline.rule.manage`. 409 `code` DUPLICATE; 400 `name_ar` or `name_en` INVALID_LENGTH (both are needed). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationCategory"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateViolationCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationCategoryUpdate"];
+            };
+        };
+        responses: {
+            /** @description The category with its new names; also one that came with the system. Needs `discipline.rule.manage`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationCategory"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteViolationCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted; also one that came with the system. Needs `discipline.rule.manage`. 409 `category_code` IN_USE while a rule is in it, switched off or not. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listViolationLog: {
         parameters: {
             query?: {
@@ -37977,6 +38181,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    switchViolationType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationTypeActiveInput"];
+            };
+        };
+        responses: {
+            /** @description The rule, switched on or off; nothing else of it is written, and `needs_verification` stays. Needs `discipline.rule.manage`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationType"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {

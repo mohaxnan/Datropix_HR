@@ -1971,6 +1971,13 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     TenantTable {
+        name: "public.discipline_categories",
+        insert: with_params!(
+            " INSERT INTO discipline_categories (tenant_id, code, name_ar, name_en) \
+             SELECT tenant_id, 'QA_' || upper(tag), 'فئة', marker FROM p"
+        ),
+    },
+    TenantTable {
         name: "public.discipline_exemptions",
         insert: with_params!(
             employee_cte!(),

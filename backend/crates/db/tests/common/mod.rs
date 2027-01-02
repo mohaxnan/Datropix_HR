@@ -1360,6 +1360,11 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  ON CONFLICT (tenant_id, kind) DO UPDATE SET last_number = c.last_number + 1",
     },
     TenantTable {
+        name: "discipline_categories",
+        insert: "INSERT INTO discipline_categories (tenant_id, code, name_ar, name_en) \
+                 VALUES ($1, 'FX_' || upper(left(md5($2::text), 12)), 'فئة', 'Fixture')",
+    },
+    TenantTable {
         name: "discipline_exemptions",
         insert: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, \
                  discovered_on, prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
@@ -2165,6 +2170,7 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          objection_deadline, answer_due_on) \
          SELECT tenant_id, id, employee_id, $3, 'Seed objection', DATE '2026-12-31', DATE '2027-01-15' \
          FROM discipline_violations WHERE tenant_id = $1",
+        "INSERT INTO discipline_categories (tenant_id, code, name_ar, name_en) VALUES ($1, 'SEED', 'فئة', 'Seed category')",
         // T-0299: an exemption from it, and a report that waits (the counters come from the triggers).
         "INSERT INTO discipline_exemptions (tenant_id, violation_id, employee_id, reason, exempted_by_membership_id, \
          given_up_amount, taken_amount) \
