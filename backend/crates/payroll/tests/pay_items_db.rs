@@ -247,6 +247,7 @@ async fn the_first_use_of_a_ready_allowance_keeps_its_names() {
         reason: "synthetic".into(),
         expected_version: pay.version,
         keep_later_changes: false,
+        check: None,
     };
     payroll::salary::change(&w.module, &by, &meta(), who, &food)
         .await
@@ -610,6 +611,7 @@ async fn an_item_with_an_amount_in_an_open_run_is_not_switched_off() {
         reason: "synthetic".into(),
         expected_version: pay.version,
         keep_later_changes: false,
+        check: None,
     };
     let answer = payroll::salary::change(&w.module, &by, &meta(), w.people[1], &raise).await;
     refused(answer, bad, "allowances[0].name_ar", "NAME_STOPPED");
@@ -800,6 +802,7 @@ async fn the_older_name_of_a_renamed_allowance_makes_a_new_one() {
         reason: "synthetic".into(),
         expected_version: pay.version,
         keep_later_changes: false,
+        check: None,
     };
     payroll::salary::change(&w.module, &by, &meta(), w.people[1], &raise)
         .await

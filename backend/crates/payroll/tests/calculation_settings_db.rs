@@ -17,6 +17,7 @@ use kernel::{AppError, ErrorCode, FakeClock, TenantContext};
 use payroll::Payroll;
 use payroll::calc::{
     DayBasis, DayRules, DaysOfThirty, JoinerDifference, PaidLeaveDifference, Proration,
+    SalaryChangeInMonth,
 };
 use payroll::calculation_settings::{self, CalculationSettings, CalculationSettingsInput};
 use payroll::pay_groups::{PayGroupInput, PayGroupMemberInput, PayGroupRunInput};
@@ -348,6 +349,7 @@ const BUILT_IN: DayRules = DayRules {
     proration: Proration::CalendarDays,
     joiner_difference: JoinerDifference::InPay,
     paid_leave_difference: PaidLeaveDifference::InPay,
+    salary_change_in_month: SalaryChangeInMonth::WholeMonth,
 };
 
 #[tokio::test]
@@ -575,6 +577,7 @@ async fn the_database_keeps_the_settings_of_a_run_and_one_row_per_scope() {
         "UPDATE payroll_runs SET proration = 'DAY_BASIS' WHERE id = $1",
         "UPDATE payroll_runs SET joiner_difference = 'OWN_LINES' WHERE id = $1",
         "UPDATE payroll_runs SET paid_leave_difference = 'OWN_LINES' WHERE id = $1",
+        "UPDATE payroll_runs SET salary_change_in_month = 'FROM_ITS_DAY' WHERE id = $1",
     ] {
         let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
             .await
@@ -628,6 +631,10 @@ async fn the_database_keeps_the_settings_of_a_run_and_one_row_per_scope() {
         ),
         (
             "UPDATE payroll_calculation_settings SET paid_leave_difference = 'HIDDEN' WHERE tenant_id = $1",
+            "23514",
+        ),
+        (
+            "UPDATE payroll_calculation_settings SET salary_change_in_month = 'DAYS' WHERE tenant_id = $1",
             "23514",
         ),
     ] {

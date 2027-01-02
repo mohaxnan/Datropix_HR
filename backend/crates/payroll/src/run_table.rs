@@ -23,7 +23,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::calc::{LineKind, PayLine, is_joiner_difference, is_paid_leave, is_part_of_component};
+use crate::calc::{
+    LineKind, PayLine, is_joiner_difference, is_paid_leave, is_part_of_component, is_salary_change,
+};
 use crate::columns::{Groups, RunColumnGroup, outside_run_of};
 use crate::group_rights::{GroupRight, on_run};
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
@@ -56,10 +58,11 @@ pub enum RunTableColumnName {
     /// Days paid.
     WorkDays,
     /// The line BASIC with the lines that carry a part of it (`is_part_of_component`: JOINER_DIFFERENCE_BASIC,
-    /// PAID_LEAVE_BASIC). One of those that is asked for as an ITEM too is still counted here, as an allowance is in ALLOWANCES.
+    /// PAID_LEAVE_BASIC, SALARY_CHANGE_BASIC). One of those that is asked for as an ITEM too is still
+    /// counted here, as an allowance is in ALLOWANCES.
     Basic,
     /// Every earning that is neither in BASIC nor overtime, with the lines that carry a part of an allowance
-    /// (JOINER_DIFFERENCE_ALLOWANCE, PAID_LEAVE_ALLOWANCE) under the rule of BASIC.
+    /// (JOINER_DIFFERENCE_ALLOWANCE, PAID_LEAVE_ALLOWANCE, SALARY_CHANGE_ALLOWANCE) under the rule of BASIC.
     Allowances,
     Overtime,
     /// Every deduction but the GOSI share.
@@ -313,6 +316,7 @@ async fn prepare(
             let mut notes = notes(&run, &entity, shown.len(), payslips.len(), language);
             notes.extend(joiner_note(&shown, &input.columns, ar));
             notes.extend(leave_note(&shown, &input.columns, ar));
+            notes.extend(change_note(&shown, &input.columns, ar));
             notes.extend(outside_note(&shown, ar));
             notes
         },
@@ -762,6 +766,16 @@ fn leave_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Optio
         "The column of a single item (basic pay or one allowance) is without the paid days of annual leave here; their column is not in this file."
     };
     part_is_missing(shown, columns, is_paid_leave).then(|| text.to_owned())
+}
+
+/// The same of the days before a salary change inside the month (T-0280 S7).
+fn change_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Option<String> {
+    let text = if ar {
+        "عمود البند المفرد هنا (الراتب الأساسي أو بدل بعينه) بالراتب بعد تغييره خلال الشهر، ولا يظهر في هذا الملف عمود فرق الأيام قبل التغيير."
+    } else {
+        "The column of a single item (basic pay or one allowance) is at the pay after the salary change inside the month here; the column with the days before it is not in this file."
+    };
+    part_is_missing(shown, columns, is_salary_change).then(|| text.to_owned())
 }
 
 /// Somebody has a line `is_part` of a component whose ITEM is a column here, and that line has none.
@@ -1604,7 +1618,16 @@ mod tests {
             name(RunTableColumnName::Basic),
             name(RunTableColumnName::Allowances),
         ];
-        for (lines, parts) in [(joiner, 2), (leave, 2), (both, 4)] {
+        // The days before a raise inside the month stand on lines of the same shape.
+        let mut raised = leave.clone();
+        for line in &mut raised {
+            line.code = match line.code.as_str() {
+                "PAID_LEAVE_BASIC" => "SALARY_CHANGE_BASIC".to_owned(),
+                "PAID_LEAVE_ALLOWANCE" => "SALARY_CHANGE_ALLOWANCE".to_owned(),
+                code => code.to_owned(),
+            };
+        }
+        for (lines, parts) in [(joiner, 2), (leave, 2), (both, 4), (raised, 2)] {
             let slip = slip(1, lines);
             let gross = slip.gross_amount.halalas();
             let slips = [slip];
@@ -1615,6 +1638,7 @@ mod tests {
             let shown: Vec<&Payslip> = slips.iter().collect();
             assert_eq!(joiner_note(&shown, &short, true), None);
             assert_eq!(leave_note(&shown, &short, true), None);
+            assert_eq!(change_note(&shown, &short, true), None);
 
             let codes: std::collections::BTreeSet<&str> = slips[0]
                 .lines

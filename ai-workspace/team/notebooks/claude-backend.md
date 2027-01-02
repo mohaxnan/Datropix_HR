@@ -2272,3 +2272,7 @@
 - 2027-01-02 q1034-6: confirming a sheet ends what no longer holds (`end_stale`). "The day has no row" is not "the day changed": a day that is not judged (exempt from punching) keeps its decisions. A test that goes through several states of
   one month finds this; one state at a time does not.
 - 2027-01-02 A database test that never ends with every connection idle: a transaction is still open when `drop_database` closes the pool, which waits for it for ever. `drop(tx)` or commit first.
+- 2027-01-02 T-0280 S7 (leave lines #1054, raise in a closed month #1055 and #1057, raise inside the month #1056). Lessons: (1) before a new table, ask whether an old one is the same thing: what a raise owes for a
+  closed month is a correction of that payslip (T-0203), so who made it, one run at a time, skipped and deleted runs and the final settlement came for free. (2) Every key of a tenant table needs an `FkProbe`
+  in `tests/isolation/src/registry.rs`, also one added to an old table. (3) A `check` over what was shown must leave out ids and codes that are made at writing: a preview that rolls back makes others. (4) Money
+  that moves to another line is a change for everything that compares lines by code (`changed_codes`): ask each reader. (5) Four slices on top of each other without a compiler cost three CI rounds for three one-line errors.

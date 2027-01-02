@@ -630,6 +630,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_employee_pay_history))
         .routes(routes!(payroll_salary::get_employee_salary))
         .routes(routes!(payroll_salary::change_employee_salary))
+        .routes(routes!(payroll_salary::preview_employee_salary_change))
         .routes(routes!(payroll::delete_pay_component))
         .routes(routes!(payroll::suggest_payroll_entry_names))
         .routes(routes!(payroll::list_company_entry_names))

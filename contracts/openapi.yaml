@@ -1538,7 +1538,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences` / `offered_paid_leave_differences`. Needs payroll.component.manage. Audited with the old and the new value."
+          description: "The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences` / `offered_paid_leave_differences` / `offered_salary_changes_in_month`. Needs payroll.component.manage. Audited with the old and the new value."
           content:
             application/json:
               schema:
@@ -1593,7 +1593,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value."
+          description: "The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value."
           content:
             application/json:
               schema:
@@ -14027,11 +14027,43 @@ paths:
       responses:
         "201":
           description: >-
-            The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what was not entered for a later date of the same contract follows this one (`moved_later`); 409 `month` PAYROLL_BUSY (try again). Audited.
+            The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what was not entered for a later date of the same contract follows this one (`moved_later`); 409 `month` PAYROLL_BUSY (try again). With `check` a date in a LOCKED or SKIPPED month is taken: each closed month that owes something gets a correction of its payslip (`differences`), which the next run that pays him pays on lines of its own, once; it is refused as the preview refuses it, with 409 `check` CHANGED when the months owe something else than what was shown, and 409 `effective_from` TOO_MANY_CORRECTIONS. Audited.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/EmployeeSalaryChange"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/employees/{employee_id}/salary-changes/preview:
+    post:
+      tags:
+        - payroll
+      operationId: previewEmployeeSalaryChange
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeSalaryChangeInput"
+        required: true
+      responses:
+        "200":
+          description: >-
+            What a salary change would owe for months that are closed. Nothing is stored. Each month that a LOCKED run of his legal entity paid him in, from `effective_from` on, is worked out at the pay before and at the new pay, from the days and minutes its payslip counted; amounts that somebody typed, loans, penalties and the differences of other months do not move, and social insurance is not in the sum. Before is the pay that is recorded today, not what was paid; a month where the two differ has `paid_differs`. Overtime that was paid by hand is in `outside_run` of its month and in no sum, and HR pays it by hand. A change that starts in a LOCKED or SKIPPED month is saved with the `check` of this answer. Needs what the change needs, and refuses what it refuses, except that `reason` is not read; also 409 `effective_from` MONTH_CLOSED only for a month that is REVIEWED or APPROVED, TOO_MANY_CLOSED_MONTHS (more than 12), LAST_MONTH_CLOSED (he left, and his last month is closed), FORMULA_STOPPED or NOT_IN_RUN (with `closed_month:<YYYY-MM>`), and 409 `salary` LOWERED_IN_CLOSED_MONTH (with `closed_month:<YYYY-MM>` for each month that would be paid less).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeSalaryChangePreview"
         default:
           description: Any error, in the standard error format.
           content:
@@ -16680,7 +16712,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_PAID_BY_HAND (an amount outside it is recorded as paid by hand: take that record back first), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason."
+          description: "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_PAID_BY_HAND (an amount outside it is recorded as paid by hand: take that record back first), RUN_HAS_CORRECTIONS (a payslip of it was corrected; for each salary change that left a difference there also the detail `salary_change:<YYYY-MM-DD>` with UNPAID or SETTLED: an unpaid one can be taken back in the corrections of the payslip), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason."
           content:
             application/json:
               schema:
@@ -25796,6 +25828,17 @@ components:
           items:
             $ref: "#/components/schemas/PaidLeaveDifference"
           description: "The values of `paid_leave_difference` that can be chosen; every other value is refused (400 `paid_leave_difference` NOT_OFFERED). Always sent."
+        salary_change_in_month:
+          $ref: "#/components/schemas/SalaryChangeInMonth"
+          description: "What the runs opened from now on pay for the days before a salary change inside the month (T-0280 S7). Always sent."
+        salary_change_in_month_inherited:
+          type: boolean
+          description: "`salary_change_in_month` is not stated here, as `proration_inherited`. Always sent."
+        offered_salary_changes_in_month:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryChangeInMonth"
+          description: "The values of `salary_change_in_month` that can be chosen; every other value is refused (400 `salary_change_in_month` NOT_OFFERED). Always sent."
     ProrationChoice:
       type: object
       description: "What a proration means for the pay (T-0278 S7), worked out by the calculation itself with the `day_basis` of the answer."
@@ -25869,6 +25912,18 @@ components:
       enum:
         - IN_PAY
         - OWN_LINES
+    SalaryChangeInMonth:
+      type: string
+      description: |-
+        What a salary that changes inside the month pays for the days before the change (T-0280 S7).
+        WHOLE_MONTH = the whole month is paid by what is in force on his last paid day of it (the built-in value);
+        FROM_ITS_DAY = the days before the change are paid at the pay of those days. Each fixed component then shows the new pay,
+        and lines of their own (SALARY_CHANGE_BASIC, SALARY_CHANGE_ALLOWANCE) carry the difference, below zero for a raise and above
+        zero for a cut. Days and minutes taken off are taken from the days of the lower pay first, and overtime is paid at the days that
+        give the most for an hour. Days added by hand are paid at the highest pay of the month. It changes what is paid.
+      enum:
+        - WHOLE_MONTH
+        - FROM_ITS_DAY
     CalculationSettingsInput:
       type: object
       description: |-
@@ -25885,6 +25940,11 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/PaidLeaveDifference"
           description: "One of `offered_paid_leave_differences`, or null (T-0280 S7)."
+        salary_change_in_month:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/SalaryChangeInMonth"
+          description: "One of `offered_salary_changes_in_month`, or null (T-0280 S7)."
         day_basis:
           oneOf:
             - type: "null"
@@ -25923,6 +25983,9 @@ components:
         paid_leave_difference:
           $ref: "#/components/schemas/PaidLeaveDifference"
           description: "How the payslips of the run show the days of annual leave (T-0280 S7). Always sent."
+        salary_change_in_month:
+          $ref: "#/components/schemas/SalaryChangeInMonth"
+          description: "What the run pays for the days before a salary change inside the month (T-0280 S7). Always sent."
         proration:
           $ref: "#/components/schemas/Proration"
     Proration:
@@ -41811,7 +41874,7 @@ components:
           description: |-
             The line codes whose amount differs, sorted. A name that was joined into another one counts as that one, also
             in a month that still carries it. PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE count as the component they are a part
-            of, so leave shown apart changes nothing (T-0280 S7).
+            of, so leave shown apart changes nothing (T-0280 S7). SALARY_CHANGE_BASIC and SALARY_CHANGE_ALLOWANCE too.
         current_gross:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -44658,11 +44721,11 @@ components:
         monthly_basic:
           type: integer
           format: int64
-          description: The basic wage of a full month.
+          description: The basic wage of a full month, of the same days as `monthly_wage`.
         monthly_wage:
           type: integer
           format: int64
-          description: Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280).
+          description: Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280). In a month whose pay changed inside it, of the days that give the most for an hour.
         policy_hours:
           type:
             - integer
@@ -44964,6 +45027,10 @@ components:
           type: string
           description: >-
             `version` of the pay read for the day `effective_from`.
+        check:
+          type: [string, "null"]
+          description: >-
+            Only for a date in a closed month. It is `check` of `…/salary-changes/preview`; saving then also records what the closed months owe him, as it was shown, for the next run to pay. Without it a closed month is refused (MONTH_CLOSED). The preview does not read it.
         housing_allowance:
           $ref: "#/components/schemas/Money"
         keep_later_changes:
@@ -45028,6 +45095,12 @@ components:
         - runs
         - history_event_id
       properties:
+        differences:
+          type: array
+          description: >-
+            What closed months owe him, by month; the next run that pays him pays it. Always sent; empty when nothing is owed.
+          items:
+            $ref: "#/components/schemas/RecordedSalaryDifference"
         history_event_id:
           type: string
           format: uuid
@@ -45052,6 +45125,204 @@ components:
           $ref: "#/components/schemas/EmployeeSalary"
           description: >-
             The new pay, read on its first day.
+    RecordedSalaryDifference:
+      type: object
+      description: >-
+        What a saved salary change owes for one closed month.
+      required:
+        - correction_id
+        - run_id
+        - month
+        - difference
+      properties:
+        correction_id:
+          type: string
+          format: uuid
+          description: >-
+            The correction of the payslip of that month. The corrections of the payslip say what was paid of it; `/v1/payroll/payslip-corrections/{correction_id}/cancel` takes it back while no sent run has it.
+        difference:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            0 when what rose and what fell are the same, or only hours paid by hand move.
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: "`YYYY-MM`."
+        outside_run:
+          $ref: "#/components/schemas/OutsideRunDifference"
+          description: >-
+            His overtime of that month that was paid by hand, as the preview showed it. The correction does not pay it and no run does, HR pays it by hand. Not sent otherwise.
+        run_id:
+          type: string
+          format: uuid
+          description: The closed run.
+    EmployeeSalaryChangePreview:
+      type: object
+      description: >-
+        What a salary change would owe for closed months. Nothing is stored.
+      required:
+        - check
+        - effective_from
+        - months
+        - not_calculated
+        - total
+      properties:
+        check:
+          type: string
+          description: >-
+            Send it back as `check` when the change is saved. What is saved is what is shown here.
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        months:
+          type: array
+          description: >-
+            By month; empty when the date is after his last closed month.
+          items:
+            $ref: "#/components/schemas/SalaryDifferenceMonth"
+        not_calculated:
+          type: array
+          description: >-
+            The months from the date on, up to his last closed one, that are not worked out.
+          items:
+            $ref: "#/components/schemas/NotCalculatedMonth"
+        total:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            The differences of `months` together.
+    SalaryDifferenceMonth:
+      type: object
+      description: >-
+        What one closed month owes him.
+      required:
+        - run_id
+        - month
+        - items
+        - difference
+        - insurable_wage_before
+        - insurable_wage_now
+      properties:
+        difference:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            All items together, 0 or more.
+        insurable_wage_before:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: >-
+            The wage social insurance is counted on in that month, at the pay before. Null without social insurance. No share is taken with the difference: the company reports the new wage by hand.
+        insurable_wage_now:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: >-
+            The same at the new pay.
+        items:
+          type: array
+          description: >-
+            Only the items that move.
+          items:
+            $ref: "#/components/schemas/SalaryDifferenceItem"
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: "`YYYY-MM`."
+        outside_run:
+          $ref: "#/components/schemas/OutsideRunDifference"
+          description: >-
+            His overtime of that month that was paid by hand, when the new pay moves it. It is not in `difference` and in no total. Not sent otherwise.
+        paid_differs:
+          type: boolean
+          description: >-
+            True when the month was paid with other amounts than the pay that is recorded today gives. The raise does not settle that gap, a correction of the payslip does. Always sent.
+        run_id:
+          type: string
+          format: uuid
+    OutsideRunDifference:
+      type: object
+      description: >-
+        Overtime of a closed month that was paid by hand, and follows the new pay too. No payroll run pays this, HR does, by hand.
+      required:
+        - minutes
+        - before
+        - now
+        - difference
+      properties:
+        before:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            At the pay that is recorded before the change.
+        difference:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            What is still to be paid by hand; below zero when these hours are worth less now.
+        minutes:
+          type: integer
+          format: int64
+        now:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            At the new pay.
+    SalaryDifferenceItem:
+      type: object
+      description: >-
+        One item of a closed month that the new pay moves.
+      required:
+        - code
+        - kind
+        - name_ar
+        - name_en
+        - before
+        - now
+        - difference
+      properties:
+        before:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            At the pay that is recorded before the change. `paid_differs` of the month says when that is not what was paid.
+        code:
+          type: string
+          description: >-
+            The earning or the deduction. What belongs to an earning (the days before joining) is counted in it.
+        difference:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            What it means for the employee, above zero in his favour.
+        kind:
+          $ref: "#/components/schemas/LineKind"
+        name_ar:
+          type: string
+          description: >-
+            As the payslip of the month prints it.
+        name_en:
+          type: string
+        now:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            At the new pay.
+    NotCalculatedMonth:
+      type: object
+      description: >-
+        A month that is not worked out. What he is owed for it is paid outside the system.
+      required:
+        - month
+        - reason
+      properties:
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: "`YYYY-MM`."
+        reason:
+          $ref: "#/components/schemas/NotCalculatedReason"
+    NotCalculatedReason:
+      type: string
+      description: >-
+        SKIPPED = the month was skipped; NO_RUN = no run ever paid him in it; NOT_PAID = a locked run without a payslip or without a contract for him; OTHER_LEGAL_ENTITY = a run of another legal entity paid him.
+      enum:
+        - SKIPPED
+        - NO_RUN
+        - NOT_PAID
+        - OTHER_LEGAL_ENTITY
     PayComponentInput:
       type: object
       description: A new recurring component.
@@ -45238,7 +45509,8 @@ components:
           format: int64
           description: |-
             Halalas, ≥ 0 (the kind gives the direction), except JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE,
-            which are ≤ 0: an earning that takes the days before joining off the full month's pay above it.
+            which are ≤ 0: an earning that takes the days before joining off the full month's pay above it. SALARY_CHANGE_BASIC
+            and SALARY_CHANGE_ALLOWANCE are below zero after a raise and above zero after a cut.
         code:
           type: string
           description: |-
@@ -45247,6 +45519,8 @@ components:
             allowance, `of_code` says which; only in a run whose `day_rules.joiner_difference` is OWN_LINES, T-0278 S7),
             PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE (the days of annual leave in the same way, above zero; only in a run whose
             `day_rules.paid_leave_difference` is OWN_LINES, T-0280 S7),
+            SALARY_CHANGE_BASIC, SALARY_CHANGE_ALLOWANCE (the days before a salary change inside the month, in the same way; only in a
+            run whose `day_rules.salary_change_in_month` is FROM_ITS_DAY, T-0280 S7),
             OVERTIME, ABSENCE,
             UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
             that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
@@ -45295,8 +45569,9 @@ components:
             - string
             - "null"
           description: |-
-            Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE (the days before joining, T-0278 S7), and with
-            PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE (the days of annual leave, T-0280 S7). It is the code of the component whose
+            Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE (the days before joining, T-0278 S7), with
+            PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE (the days of annual leave, T-0280 S7), and with SALARY_CHANGE_BASIC and
+            SALARY_CHANGE_ALLOWANCE (the days before a salary change, T-0280 S7). It is the code of the component whose
             days these are, and `quantity` is those days. All lines of one component together are what is paid of it. Not sent
             for any other line.
         overtime:
@@ -46367,9 +46642,10 @@ components:
           type: [integer, "null"]
           format: int64
           description: >-
-            Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a
-            month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280).
-            Not sent otherwise.
+            Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a
+            month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a
+            month whose pay changed inside it, where the days taken off are laid on the days of the lower pay first and this is their
+            average. Not sent otherwise.
     DaysOfThirty:
       type: object
       description: "A month worked in part counted as 30 days (T-0278 S7); the three add up to 30."
@@ -46527,6 +46803,9 @@ components:
         month:
           type: string
           description: "`YYYY-MM`: the month the money belongs to."
+        salary_part:
+          type: [string, "null"]
+          description: "Only when a salary change dated in that closed month left the difference, which is then paid by part (T-0280 S7): the code of the basic salary or of the allowance, or DAYS_AND_HOURS for overtime, added days and whatever else is priced from the wage. Not sent for a correction by hand."
     PayslipCorrectedLine:
       type: object
       description: "The right value of one line; exactly one of `days`, `minutes`, `amount`. 0 = the line should not be there."
@@ -46571,6 +46850,11 @@ components:
         - cancelled_at
         - cancel_reason
       properties:
+        salary_change:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipCorrectionSalaryChange"
+            - type: "null"
+          description: "The salary change dated in this closed month that made the correction (T-0280 S7). Not sent for one made by hand."
         id:
           type: string
           format: uuid
@@ -46627,6 +46911,27 @@ components:
             - $ref: "#/components/schemas/PayslipCorrectionCancelReason"
             - type: "null"
           description: "Null while it is not closed by hand."
+    PayslipCorrectionSalaryChange:
+      type: object
+      description: "The salary change behind a correction (T-0280 S7). Social insurance is in none of its amounts: the wage it is counted on is reported by hand."
+      required:
+        - id
+        - insurable_wage_before
+        - insurable_wage_now
+      properties:
+        id:
+          type: string
+          format: uuid
+        insurable_wage_before:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "The wage social insurance was counted on in that month. Null when he is not registered."
+        insurable_wage_now:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "At the new pay."
     PayslipCorrectionAttendance:
       type: object
       description: "Attendance in a correction (T-0149)."
@@ -46780,6 +47085,14 @@ components:
         right_quantity:
           type: [integer, "null"]
           format: int64
+        wrong_quantity_x100:
+          type: [integer, "null"]
+          format: int64
+          description: "The days of `wrong_quantity` in hundredths when they are not whole (50 = half a day, 350 = three and a half); `wrong_quantity` is then rounded down, as on a payslip line. Not sent for whole days and for minutes."
+        right_quantity_x100:
+          type: [integer, "null"]
+          format: int64
+          description: "The same of `right_quantity`."
         unit:
           oneOf:
             - $ref: "#/components/schemas/LineUnit"
@@ -47476,6 +47789,30 @@ components:
         version_no:
           type: [integer, "null"]
           format: int32
+    WageStretch:
+      type: object
+      description: Days of a month in their order with the pay that was in force on them (T-0280 S7).
+      required:
+        - days
+        - monthly_wage
+        - days_wage
+        - monthly_basic
+      properties:
+        days:
+          type: integer
+          format: int64
+        monthly_wage:
+          type: integer
+          format: int64
+          description: Halalas, the full monthly wage then.
+        days_wage:
+          type: integer
+          format: int64
+          description: Halalas, the monthly wage a day or a minute taken off then is priced from.
+        monthly_basic:
+          type: integer
+          format: int64
+          description: Halalas.
     AttendanceRates:
       type: object
       description: The wages of a full month and the length of the day, as the calculation used them.
@@ -47501,8 +47838,10 @@ components:
             - "null"
           format: int64
           description: |-
-            Halalas: the monthly wage a day or a minute taken off this month is priced from. Only in a month worked in part in which the
-            formula of an allowance pays less for a day than in a full month (T-0280); otherwise it is `monthly_wage`.
+            Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a
+            month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a
+            month whose pay changed inside it, where the days taken off are laid on the days of the lower pay first and this is their
+            average. Not sent otherwise.
         monthly_basic:
           type: integer
           format: int64
@@ -47530,6 +47869,13 @@ components:
           description: |-
             Hours of a day of his hour policy (T-0285): a later difference and a correction of the month price with them. Not sent when
             he had none.
+        stretches:
+          type: array
+          description: >-
+            The days of the month with the pay in force on them, in their order, when the run paid a change of pay from its day
+            (T-0280 S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one.
+          items:
+            $ref: "#/components/schemas/WageStretch"
         switches:
           type: object
           description: |-
@@ -48686,7 +49032,8 @@ components:
         FIXED_PAY = an earning of the contract (BASIC, HOUSING, OTHER) or of a recurring pay component of the
         employee, and what the days before joining take off them (JOINER_DIFFERENCE_BASIC, JOINER_DIFFERENCE_ALLOWANCE,
         last in the group and below zero, so that the total of the group is what is paid; T-0278 S7), and the days of annual
-        leave shown apart from them (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE; T-0280 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
+        leave shown apart from them (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE; T-0280 S7), and what the days before a salary change move (SALARY_CHANGE_BASIC,
+        SALARY_CHANGE_ALLOWANCE; T-0280 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
         months, corrections, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
         PAYMENT = net and how it is paid, never the group of an item.
       enum:
@@ -48709,7 +49056,7 @@ components:
         allowances:
           $ref: "#/components/schemas/Money"
           description: |-
-            `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent.
+            `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC, SALARY_CHANGE_BASIC): the total allowances (T-0278 S10). Always sent.
         cost:
           $ref: "#/components/schemas/Money"
           description: |-
@@ -49650,9 +49997,9 @@ components:
       description: |-
         A column of the salary table. The employee (number and name) always comes first and is not named.
         WORK_DAYS = days paid; BASIC = the basic wage; ALLOWANCES = every earning but the basic wage and overtime. Both hold the
-        lines that carry a part of them (JOINER_DIFFERENCE_BASIC and PAID_LEAVE_BASIC in BASIC, JOINER_DIFFERENCE_ALLOWANCE and
-        PAID_LEAVE_ALLOWANCE in ALLOWANCES), so BASIC, ALLOWANCES and OVERTIME add up to GROSS. Such a line that is asked for
-        as an ITEM too is still counted in its group, as an allowance is. An ITEM of one component (BASIC, HOUSING)
+        lines that carry a part of them (JOINER_DIFFERENCE_BASIC, PAID_LEAVE_BASIC and SALARY_CHANGE_BASIC in BASIC,
+        JOINER_DIFFERENCE_ALLOWANCE, PAID_LEAVE_ALLOWANCE and SALARY_CHANGE_ALLOWANCE in ALLOWANCES), so BASIC, ALLOWANCES
+        and OVERTIME add up to GROSS. Such a line that is asked for as an ITEM too is still counted in its group, as an allowance is. An ITEM of one component (BASIC, HOUSING)
         is without those lines, and the file says so when they have no column in it; DEDUCTIONS = every
         deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
         net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;

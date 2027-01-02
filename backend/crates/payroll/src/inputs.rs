@@ -496,6 +496,7 @@ mod tests {
             employed_days: 30,
             days_before_joining: 0,
             paid_leave_x100: 0,
+            earlier_pay: Vec::new(),
             basic: 1_000_000,
             housing: 250_000,
             other: 0,

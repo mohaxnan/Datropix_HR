@@ -8,7 +8,8 @@
 //!   the WHOLE month gets the new pay. Nothing is split by days.
 //! - **Closed months.** The date must come after the last month whose run pays him and is sent, approved, locked or
 //!   skipped: 409 [`MONTH_CLOSED`]. A skipped month counts as closed, as for a loan ([`crate::time_locks`]): its wages
-//!   were paid outside and are never paid again here.
+//!   were paid outside and are never paid again here. Who looked at what the closed months would owe and sends the `check`
+//!   of that preview may date it there: [`crate::salary_preview`] (T-0280 S7).
 //! - **What is recorded for later** (another change, a renewal, an allowance that starts) stays and wins from its own day:
 //!   409 [`LATER_PAY_EXISTS`] names the dates and the amounts they move until the caller says `keep_later_changes`. An amount of
 //!   the contract that was not entered on the later date follows the new one (`people::pay_changes`); a renewal keeps its own.
@@ -42,6 +43,7 @@ use crate::components::{
 };
 use crate::month_order::hold_month_order;
 use crate::runs::RunStatus;
+use crate::salary_preview::{RecordedSalaryDifference, SalaryMonths};
 use crate::time_locks::{LockedMonths, PersonRun, runs_paying};
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, field_error, query_failed};
 
@@ -240,6 +242,10 @@ pub struct EmployeeSalaryChangeInput {
     /// [`EmployeeSalary::later`] is not empty.
     #[serde(default)]
     pub keep_later_changes: bool,
+    /// Only for a date in a closed month: `check` of `…/salary-changes/preview`. Saving then also records what the closed months
+    /// owe him, as it was shown, for the next run to pay. Without it a closed month is refused (MONTH_CLOSED).
+    #[serde(default)]
+    pub check: Option<String>,
 }
 
 /// An open run that pays him in the month of the change or later.
@@ -276,6 +282,9 @@ pub struct EmployeeSalaryChange {
     pub moved_later: Vec<MovedSalary>,
     /// The open runs to calculate, by month. A trial run that holds him asks for it too and is not named here.
     pub runs: Vec<SalaryChangeRun>,
+    /// What closed months owe him, by month; the next run that pays him pays it. Always sent; empty when nothing is owed.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub differences: Vec<RecordedSalaryDifference>,
     /// Its line in the employment history: the paper of the decision belongs to it (`/v1/files`, owner type
     /// `employment_event_paper`).
     pub history_event_id: Uuid,
@@ -309,7 +318,8 @@ pub async fn salary_on(
 /// (NOT_PAID_THEN, DUPLICATE), `allowances[i].name_ar` (REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME,
 /// NAME_STOPPED, ALREADY_PAID), `salary` NO_CHANGE; 403; 404 unknown person; 409 `employee_id` OWN_RECORD, `effective_from` as
 /// [`salary_on`] and [`MONTH_CLOSED`], `expected_version` STALE_VERSION, `keep_later_changes` [`LATER_PAY_EXISTS`],
-/// `month` PAYROLL_BUSY.
+/// `month` PAYROLL_BUSY. With `check` a date in a closed month is taken or refused as [`crate::salary_preview::preview`] does
+/// it, and 409 `check` CHANGED says that the closed months owe something else than what was shown.
 pub async fn change(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -320,7 +330,7 @@ pub async fn change(
     let mut tx = begin(module, caller).await?;
     let can_change_allowances = may_change_allowances(&mut tx, caller).await?;
     let entity = legal_entity(&mut tx, employee_id).await?;
-    let pay = check_fields(input)?;
+    let pay = check_fields(input, true)?;
     let (reason, from) = (input.reason.trim(), input.effective_from.as_naive());
     let month = month_of(from)?;
     // The order every other writer keeps: the months of the legal entity, the allowance codes, the person, his runs. A
@@ -335,56 +345,31 @@ pub async fn change(
     let runs = runs_paying(&mut tx, employee_id, month, true).await?;
 
     let state = State::read(&mut tx, employee_id, from).await?;
-    refuse_closed(&runs)?;
-    if state.version() != input.expected_version {
-        return Err(stale());
-    }
-    let moves = allowance_moves(&state, &input.allowances, |name_ar, name_en| {
-        let named = components::named(name_ar, name_en, &known)?;
-        // The same new name twice in one change is one allowance.
-        if known.iter().all(|one| one.code != named.code) {
-            known.push(Known {
-                code: named.code.clone(),
-                name_ar: named.name_ar.clone(),
-                name_en: named.name_en.clone(),
-                stopped: named.stopped,
-            });
+    let check = match (last_closed(&runs), &input.check) {
+        (Some(run), None) => return Err(month_closed(run)),
+        (_, check) => check.as_deref(),
+    };
+    let (recorded, differences) = match check {
+        None => {
+            let recorded = write(&mut tx, caller, &state, input, pay, reason, &mut known).await?;
+            (recorded, Vec::new())
         }
-        Ok(named)
-    })?;
-    if pay == state.contract.pay && moves.is_empty() {
-        return Err(AppError::validation(vec![field_error(
-            "salary",
-            "NO_CHANGE",
-        )]));
-    }
-    if !moves.is_empty() {
-        caller.require(&mut tx, COMPONENT_MANAGE).await?;
-    }
-    if !state.later.is_empty() && !input.keep_later_changes {
-        return Err(later_exists(&state.later));
-    }
-
-    let mut noted = Vec::with_capacity(moves.len());
-    for step in &moves {
-        noted.push(step.apply(&mut tx, employee_id, from, &state).await?);
-    }
-    let ended: BTreeMap<String, Option<NaiveDate>> =
-        moves.iter().filter_map(AllowanceMove::taken_away).collect();
-    let recorded = pay_changes::record(
-        &mut tx,
-        &caller.principal,
-        &NewPay {
-            employee_id,
-            contract: &state.contract,
-            effective_from: from,
-            pay,
-            reason,
-            allowances: &noted,
-            ended: &ended,
-        },
-    )
-    .await?;
+        Some(check) => {
+            let months = SalaryMonths {
+                employee_id,
+                entity,
+                runs: &runs,
+            };
+            let change = (input, pay, reason);
+            months
+                .record(module, &mut tx, caller, &state, change, check, &mut known)
+                .await?
+        }
+    };
+    let runs: Vec<PersonRun> = runs
+        .into_iter()
+        .filter(|(_, _, status)| is_open(status))
+        .collect();
     let moved_later: Vec<MovedSalary> = recorded
         .moved
         .iter()
@@ -439,6 +424,7 @@ pub async fn change(
                 after["contract_pay_change_id"] = json!(recorded.id);
                 after["kept_later_changes"] = json!(state.later.len());
                 after["moved_later"] = json!(moved_later);
+                after["owed_for_closed_months"] = json!(differences);
                 after["runs_to_calculate"] =
                     json!(open.iter().map(|run| run.run_id).collect::<Vec<_>>());
                 after
@@ -459,11 +445,74 @@ pub async fn change(
         salary: after.shown(&all_runs, can_change_allowances)?,
         moved_later,
         runs: open,
+        differences,
         history_event_id: recorded.history_event_id,
     })
 }
 
-async fn begin(module: &Payroll, caller: &Caller<'_>) -> Result<TenantTx, AppError> {
+/// Checks the new salary against the one in force on its first day and writes both parts of it, contract and allowances. The
+/// caller holds the person, his contracts and his allowances.
+pub(crate) async fn write(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    state: &State,
+    input: &EmployeeSalaryChangeInput,
+    pay: PayAmounts,
+    reason: &str,
+    known: &mut Vec<Known>,
+) -> Result<pay_changes::Recorded, AppError> {
+    if state.version() != input.expected_version {
+        return Err(stale());
+    }
+    let moves = allowance_moves(state, &input.allowances, |name_ar, name_en| {
+        let named = components::named(name_ar, name_en, known)?;
+        // The same new name twice in one change is one allowance.
+        if known.iter().all(|one| one.code != named.code) {
+            known.push(Known {
+                code: named.code.clone(),
+                name_ar: named.name_ar.clone(),
+                name_en: named.name_en.clone(),
+                stopped: named.stopped,
+            });
+        }
+        Ok(named)
+    })?;
+    if pay == state.contract.pay && moves.is_empty() {
+        return Err(AppError::validation(vec![field_error(
+            "salary",
+            "NO_CHANGE",
+        )]));
+    }
+    if !moves.is_empty() {
+        caller.require(tx, COMPONENT_MANAGE).await?;
+    }
+    if !state.later.is_empty() && !input.keep_later_changes {
+        return Err(later_exists(&state.later));
+    }
+
+    let mut noted = Vec::with_capacity(moves.len());
+    for step in &moves {
+        noted.push(step.apply(tx, state.employee_id, state.on, state).await?);
+    }
+    let ended: BTreeMap<String, Option<NaiveDate>> =
+        moves.iter().filter_map(AllowanceMove::taken_away).collect();
+    pay_changes::record(
+        tx,
+        &caller.principal,
+        &NewPay {
+            employee_id: state.employee_id,
+            contract: &state.contract,
+            effective_from: state.on,
+            pay,
+            reason,
+            allowances: &noted,
+            ended: &ended,
+        },
+    )
+    .await
+}
+
+pub(crate) async fn begin(module: &Payroll, caller: &Caller<'_>) -> Result<TenantTx, AppError> {
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
@@ -484,14 +533,14 @@ pub(crate) async fn may_change_allowances(
     }
 }
 
-async fn legal_entity(tx: &mut TenantTx, employee_id: Uuid) -> Result<Uuid, AppError> {
+pub(crate) async fn legal_entity(tx: &mut TenantTx, employee_id: Uuid) -> Result<Uuid, AppError> {
     people::directory::employee_facts(tx, employee_id)
         .await?
         .map(|facts| facts.legal_entity_id)
         .ok_or_else(AppError::not_found)
 }
 
-async fn hold_allowances(tx: &mut TenantTx, employee_id: Uuid) -> Result<(), AppError> {
+pub(crate) async fn hold_allowances(tx: &mut TenantTx, employee_id: Uuid) -> Result<(), AppError> {
     sqlx::query(
         "SELECT id FROM payroll_pay_components WHERE tenant_id = $1 AND employee_id = $2 ORDER BY id FOR UPDATE",
     )
@@ -505,7 +554,7 @@ async fn hold_allowances(tx: &mut TenantTx, employee_id: Uuid) -> Result<(), App
 
 // --- the pay on a day ----------------------------------------------------------------------------
 
-struct State {
+pub(crate) struct State {
     employee_id: Uuid,
     on: NaiveDate,
     contract: PayingContract,
@@ -520,7 +569,11 @@ struct State {
 }
 
 impl State {
-    async fn read(tx: &mut TenantTx, employee_id: Uuid, on: NaiveDate) -> Result<Self, AppError> {
+    pub(crate) async fn read(
+        tx: &mut TenantTx,
+        employee_id: Uuid,
+        on: NaiveDate,
+    ) -> Result<Self, AppError> {
         let contract = pay_changes::paying_contract_on(tx, employee_id, on).await?;
         let mut components = components::list_of(tx, employee_id).await?;
         components.sort_by(|a, b| {
@@ -723,26 +776,27 @@ fn later_salaries(
 
 // --- checks --------------------------------------------------------------------------------------
 
-fn month_of(day: NaiveDate) -> Result<NaiveDate, AppError> {
+pub(crate) fn month_of(day: NaiveDate) -> Result<NaiveDate, AppError> {
     day.with_day(1).ok_or_else(AppError::internal)
 }
 
-fn month_text(start: NaiveDate) -> String {
+pub(crate) fn month_text(start: NaiveDate) -> String {
     format!("{:04}-{:02}", start.year(), start.month())
 }
 
 /// The last run that takes no change any more. A status this code does not know is closed.
-fn last_closed(runs: &[PersonRun]) -> Option<&PersonRun> {
-    let open = |status: &str| RunStatus::from_db(status).is_some_and(RunStatus::is_open);
+pub(crate) fn last_closed(runs: &[PersonRun]) -> Option<&PersonRun> {
     runs.iter()
-        .filter(|(_, _, status)| !open(status))
+        .filter(|(_, _, status)| !is_open(status))
         .max_by_key(|(id, month, _)| (*month, *id))
 }
 
-fn refuse_closed(runs: &[PersonRun]) -> Result<(), AppError> {
-    let Some((_, month, status)) = last_closed(runs) else {
-        return Ok(());
-    };
+fn is_open(status: &str) -> bool {
+    RunStatus::from_db(status).is_some_and(RunStatus::is_open)
+}
+
+/// 409 [`MONTH_CLOSED`] that names the month and the status of `run`.
+pub(crate) fn month_closed((_, month, status): &PersonRun) -> AppError {
     let mut error = conflict(
         "The payroll of this month was sent, approved, locked or skipped. Choose a date after it.",
         "effective_from",
@@ -752,7 +806,7 @@ fn refuse_closed(runs: &[PersonRun]) -> Result<(), AppError> {
         format!("closed_month:{}", month_text(*month)),
         status,
     ));
-    Err(error)
+    error
 }
 
 fn later_exists(later: &[LaterSalary]) -> AppError {
@@ -792,8 +846,11 @@ fn amount_problem(amount: Money) -> Option<&'static str> {
     }
 }
 
-/// What can be said without reading anything.
-fn check_fields(input: &EmployeeSalaryChangeInput) -> Result<PayAmounts, AppError> {
+/// What can be said without reading anything; a preview needs no reason yet.
+pub(crate) fn check_fields(
+    input: &EmployeeSalaryChangeInput,
+    with_reason: bool,
+) -> Result<PayAmounts, AppError> {
     let mut problems: Vec<FieldError> = [
         ("basic_salary", input.basic_salary),
         ("housing_allowance", input.housing_allowance),
@@ -802,7 +859,7 @@ fn check_fields(input: &EmployeeSalaryChangeInput) -> Result<PayAmounts, AppErro
     .into_iter()
     .filter_map(|(field, amount)| amount_problem(amount).map(|code| field_error(field, code)))
     .collect();
-    if !REASON.contains(&input.reason.trim().chars().count()) {
+    if with_reason && !REASON.contains(&input.reason.trim().chars().count()) {
         problems.push(field_error("reason", "LENGTH"));
     }
     if input.allowances.len() > MAX_ALLOWANCES {
