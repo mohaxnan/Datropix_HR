@@ -295,7 +295,8 @@ async fn allowance_names(
         .collect())
 }
 
-/// How many raises that `run` pays first leave a closed month unpaid, whole or in part: what its approval request says of [`list`].
+/// How many raises that `run` pays first leave an earlier month unpaid, whole or in part: what its approval request says of [`list`].
+/// A month that is open again counts as well (q1140-1): it pays him without the raise, and can be closed like that.
 pub(crate) async fn left_unpaid_count(
     tx: &mut TenantTx,
     run: &PayrollRun,
@@ -306,7 +307,7 @@ pub(crate) async fn left_unpaid_count(
         let unpaid = |month: &RaiseWithoutPastMonth| {
             matches!(
                 month.state,
-                RaiseMonthState::NotPaid | RaiseMonthState::PartlyPaid
+                RaiseMonthState::NotPaid | RaiseMonthState::Open | RaiseMonthState::PartlyPaid
             )
         };
         count += usize::from(months.iter().any(unpaid));

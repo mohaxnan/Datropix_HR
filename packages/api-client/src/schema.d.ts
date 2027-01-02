@@ -26902,7 +26902,10 @@ export interface components {
              * @description Null = what no loan is on record for: an entry typed by hand, or a payslip calculated before the records were kept.
              */
             loan_type_id: string | null;
-            /** @description The name the type has now; of the part without a type, the name of the column. Two types may carry the same name. */
+            /**
+             * @description The name the type has now; of the part without a type, the name of the column and that it is without one. Two types may
+             *     carry the same name.
+             */
             name_ar: string;
             name_en: string;
         };

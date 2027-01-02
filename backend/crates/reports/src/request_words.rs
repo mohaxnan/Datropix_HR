@@ -49,7 +49,7 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("attendance_unconfirmed_people", "موظفون يُصرف لهم بلا حضور لأن كشفهم لم يُعتمد", "Employees paid without attendance: sheet not confirmed", Kind::Count),
     ("attendance_unconfirmed_sheets", "كشوف حضور لم تُعتمد حين صُرف بلا حضورها", "Attendance sheets not confirmed when it was paid without them", Kind::Count),
     ("attendance_unconfirmed_overtime_minutes", "دقائق إضافي في هذه الكشوف لا يصرفها هذا المسير", "Overtime minutes on these sheets that this run does not pay", Kind::Count),
-    ("raises_without_past_count", "زيادات رواتب لم تُدفع عن أشهر أُقفلت قبلها", "Raises not paid for months that were closed before", Kind::Count),
+    ("raises_without_past_count", "زيادات رواتب لا تُدفع عن أشهر سابقة", "Raises not paid for earlier months", Kind::Count),
     ("letter_type", "نوع الخطاب", "Letter type", Kind::Code),
     ("language", "لغة الخطاب", "Letter language", Kind::Code),
     ("leave_type_code", "نوع الإجازة", "Leave type", Kind::LeaveType),

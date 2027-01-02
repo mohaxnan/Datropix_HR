@@ -28,7 +28,7 @@ use crate::calc::{
 };
 use crate::columns::{Groups, OutsideSum, RunColumnGroup};
 use crate::group_rights::{GroupRight, on_run};
-use crate::loan_columns::is_of_loans;
+use crate::loan_columns::{is_of_loans, rest_name};
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
 use crate::payslips::{Payslip, free_names, payslips_of, previous_run_id, words_of};
 use crate::print_table::{Column, Printed, figure};
@@ -117,10 +117,13 @@ impl RunTableColumn {
         }
     }
 
-    /// Where its name is kept: an item by its code, a loan type by its id.
+    /// Where its name is kept: an item by its code, a loan type by its id, the part without one beside the item.
     fn name_key(&self) -> String {
         match self.loan_type_id {
             Some(id) => id.to_string(),
+            None if self.loan_type_rest => {
+                format!("{}:rest", self.code.as_deref().unwrap_or_default())
+            }
             None => self.code.clone().unwrap_or_default(),
         }
     }
@@ -307,6 +310,12 @@ async fn prepare(
         let (name_ar, name_en) = groups.loan_types.name(id).ok_or_else(AppError::internal)?;
         let name = if ar { name_ar } else { name_en };
         items.insert(id.to_string(), name.to_owned());
+    }
+    for column in input.columns.iter().filter(|column| column.loan_type_rest) {
+        let code = column.code.as_deref().unwrap_or_default();
+        let name = items.get(code).map_or(code, String::as_str);
+        let name = rest_name(name, ar);
+        items.insert(column.name_key(), name);
     }
     let names = module
         .attendance

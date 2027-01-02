@@ -24,7 +24,8 @@ pub struct RunColumnLoanType {
     /// Null = what no loan is on record for: an entry typed by hand, or a payslip calculated before the records were kept.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub loan_type_id: Option<Uuid>,
-    /// The name the type has now; of the part without a type, the name of the column. Two types may carry the same name.
+    /// The name the type has now; of the part without a type, the name of the column and that it is without one. Two types may carry
+    /// the same name.
     pub name_ar: String,
     pub name_en: String,
     /// The sum over the run.
@@ -52,6 +53,16 @@ pub(crate) fn is_of_loans(code: &str, kind: LineKind) -> bool {
         LineKind::Earning => code == loans::run_payout::LINE_CODE,
         LineKind::Employer => false,
     }
+}
+
+/// The name of the part without a type of the item `name`: beside the column of a type, the name alone would read as the whole (q1140-2).
+pub(crate) fn rest_name(name: &str, ar: bool) -> String {
+    let without = if ar {
+        "بلا نوع سلفة"
+    } else {
+        "without a loan type"
+    };
+    format!("{name} ({without})")
 }
 
 /// The type of each loan behind some payslips.
@@ -133,12 +144,17 @@ impl LoanTypes {
             if !is_of_loans(&column.code, column.kind) {
                 continue;
             }
-            let own = (column.name_ar.as_str(), column.name_en.as_str());
+            let rest = (
+                rest_name(&column.name_ar, true),
+                rest_name(&column.name_en, false),
+            );
             let mut parts: Vec<RunColumnLoanType> = sums
                 .iter()
                 .filter(|((code, _), _)| *code == column.code)
                 .map(|((_, id), (amount, people))| {
-                    let (name_ar, name_en) = id.and_then(|id| self.name(id)).unwrap_or(own);
+                    let (name_ar, name_en) = id
+                        .and_then(|id| self.name(id))
+                        .unwrap_or((&rest.0, &rest.1));
                     RunColumnLoanType {
                         loan_type_id: *id,
                         name_ar: name_ar.to_owned(),
