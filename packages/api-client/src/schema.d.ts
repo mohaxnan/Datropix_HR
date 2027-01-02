@@ -4684,6 +4684,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/months/of-employee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Which pay group pays an employee in each month, and in which run he is (T-0280). A month with a payslip is that of its run; any other month follows where he is placed. Calculates nothing.
+         *     Needs `payroll.run.read`; a payroll manager of a group sees the months his groups pay. 400 `from`, `to` INVALID_FORMAT, `to` BEFORE_FROM, TOO_LONG (more than 24 months). 404 unknown employee, also of another company.
+         */
+        get: operations["getPayrollMonthsOfEmployee"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/months/overview": {
         parameters: {
             query?: never;
@@ -5260,6 +5280,46 @@ export interface paths {
          *     Audited (month, legal entity, status, number of people, totals).
          */
         delete: operations["deletePayrollRun"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description What was done with the run, by whom and when (T-0280), newest first: opened, calculated, sent, decided, locked, reopened, skipped, and the files that left. Changes of amounts are in the history of each person's entries.
+         *     Needs `payroll.run.read`, or a role in the run's pay group. A reason or comment is null with `reason_withheld` true for a reader who may not read it. 404 unknown run, also of another company.
+         */
+        get: operations["listPayrollRunActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/added-people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Whom the next calculation of an open run pays and the last one did not (T-0280); for a run that was never calculated, who was added or placed in its group since it was opened. Calculates nothing.
+         *     Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run, also of another company.
+         */
+        get: operations["listPayrollRunAddedPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -22321,6 +22381,37 @@ export interface components {
             /** @description `YYYY-MM`: the month of the changed days, as in `waiting_differences` of the run's attendance. */
             month: string;
         };
+        /** @description One month of an employee. */
+        PayrollEmployeeMonth: {
+            /** @description He has a payslip in that run. False also before its first calculation, and when he came after it. */
+            has_payslip: boolean;
+            is_default: boolean;
+            /** @description That run is a trial run. */
+            is_trial: boolean;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            name_ar: string;
+            name_en: string | null;
+            /** Format: uuid */
+            pay_group_id: string;
+            /**
+             * Format: uuid
+             * @description The run of the group in this month; null when there is none.
+             */
+            run_id: string | null;
+            run_status: components["schemas"]["RunStatus"] | null;
+        };
+        /** @description The months of an employee. */
+        PayrollEmployeeMonths: {
+            employee: components["schemas"]["EmployeeRef"];
+            /**
+             * @description The months of the range in which somebody pays him, oldest first. Who may not know of leavers is told nothing after the month
+             *     the group runs next, as in the overview of a month.
+             */
+            items: components["schemas"]["PayrollEmployeeMonth"][];
+        };
         /** @enum {string} */
         PayrollEntryAction: "ADDED" | "CHANGED" | "DELETED";
         /** @description One change of an entry. */
@@ -22432,6 +22523,7 @@ export interface components {
         /** @description A payroll month of one pay group. */
         PayrollMonthGroup: {
             blocked_by: components["schemas"]["PayrollUnclosedMonth"] | null;
+            health?: components["schemas"]["PayrollMonthHealth"] | null;
             is_default: boolean;
             /**
              * Format: int64
@@ -22457,6 +22549,35 @@ export interface components {
              */
             people_count: number | null;
             run: components["schemas"]["PayrollRun"] | null;
+            /**
+             * @description The six steps of the month state for this group: its people, its run and where it takes attendance from (T-0280). The payroll
+             *     managers of the group are among those a step waits for, as far as their role goes. ATTENDANCE is DONE once the sheet of the
+             *     legal entity is confirmed. Empty for a skipped month and for a calculated trial run; a trial run has no SEND, APPROVE and
+             *     LOCK. Always sent.
+             */
+            steps?: components["schemas"]["PayrollMonthStep"][];
+            /**
+             * @description `YYYY-MM`, oldest first: every month up to this one for which somebody is placed in the group and which it never ran (T-0280).
+             *     A skipped month counts as run, a trial run does not. Empty for a group without placed people. Always sent.
+             */
+            unrun_months?: string[];
+        };
+        /**
+         * @description The salaries of a calculated run that are in order, as the check of the month judges them (`stopped_count` there): from the stored
+         *     payslips, with the bank account and identity number on file now. What changed since the calculation is known only to the check.
+         */
+        PayrollMonthHealth: {
+            calculated_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int64
+             * @description People with a payslip.
+             */
+            people_count: number;
+            /**
+             * Format: int64
+             * @description Of these: people with something that stops their salary or the sending of the run.
+             */
+            stopped_count: number;
         };
         /** @description Every active pay group in one month. */
         PayrollMonthOverview: {
@@ -22647,6 +22768,63 @@ export interface components {
              */
             warning_count: number;
             wps_exported_at?: components["schemas"]["Timestamp"] | null;
+        };
+        /** @description The activity log of a run. */
+        PayrollRunActivity: {
+            /** @description Newest first. Empty for a run whose acts were not recorded (demo data). */
+            items: components["schemas"]["PayrollRunActivityItem"][];
+            /** Format: uuid */
+            run_id: string;
+        };
+        /**
+         * @description What was done with a run. OUT_OF_DATE: The sending was refused because the pay of somebody changed since: it asks for a new calculation. SENT: Sent for approval. APPROVED: A step of the approval was approved. RETURNED: The approver sent it back. SEND_CANCELLED: The sending was taken back. REOPENED: By hand (`reason_code` REOPENED_BY_HAND), or a lock that was refused because something changed since. SKIPPED: The month was skipped. BANK_FILE: The bank file was made. SUMMARY_FILE: The report of the run was made.
+         * @enum {string}
+         */
+        PayrollRunActivityAction: "CREATED" | "CALCULATED" | "OUT_OF_DATE" | "SENT" | "APPROVED" | "REJECTED" | "RETURNED" | "SEND_CANCELLED" | "LOCKED" | "REOPENED" | "SKIPPED" | "UNSKIPPED" | "BANK_FILE" | "SUMMARY_FILE";
+        /** @description One thing that was done with a run. */
+        PayrollRunActivityItem: {
+            action: components["schemas"]["PayrollRunActivityAction"];
+            /** @description USER, or SYSTEM / PLATFORM when no member of the company did it (a time limit of the approval). */
+            actor_kind: components["schemas"]["ActorKind"];
+            at: components["schemas"]["Timestamp"];
+            by: components["schemas"]["EmployeeRef"] | null;
+            net_total: components["schemas"]["Money"] | null;
+            /**
+             * Format: int64
+             * @description CALCULATED: people with a payslip.
+             */
+            people_count: number | null;
+            /**
+             * @description What was written: the reason of a skipped month or of a reopening, the comment of a decision. Null when nothing was, and for
+             *     a reader who may not read it. The reason of a reopening is read with `payroll.run.reopen` or `platform.audit.read`, and by
+             *     whoever wrote it; the comment of a decision by whoever took part in the request, and with `approvals.request.read` for the
+             *     whole company.
+             */
+            reason: string | null;
+            /** @description OUT_OF_DATE, REOPENED: why, as a code. */
+            reason_code: string | null;
+            /** @description Something was written, and this reader may not read it. */
+            reason_withheld: boolean;
+            /**
+             * Format: int32
+             * @description APPROVED, REJECTED, RETURNED, SEND_CANCELLED: the step of the approval.
+             */
+            step: number | null;
+        };
+        /** @description Who came to a run since its last calculation. */
+        PayrollRunAddedPeople: {
+            /** @description By employee code. The next calculation pays them. Empty for a run that is LOCKED or SKIPPED. */
+            items: components["schemas"]["PayrollRunAddedPerson"][];
+            /** Format: uuid */
+            run_id: string;
+            /** @description The last calculation, or the opening of a run that was never calculated. */
+            since: components["schemas"]["Timestamp"];
+        };
+        /** @description Somebody the last calculation of a run does not have. */
+        PayrollRunAddedPerson: {
+            employee: components["schemas"]["EmployeeRef"];
+            hire_date: components["schemas"]["CivilDate"];
+            moved_from_group: components["schemas"]["PayslipMovedFrom"] | null;
         };
         /** @description What deleting a run takes away and sets free. */
         PayrollRunDeletion: {
@@ -42214,6 +42392,41 @@ export interface operations {
             };
         };
     };
+    getPayrollMonthsOfEmployee: {
+        parameters: {
+            query: {
+                employee_id: string;
+                /** @description The first month, `YYYY-MM`. */
+                from: string;
+                /** @description The last month, `YYYY-MM`; at most 24 months in all. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The months somebody pays him in, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollEmployeeMonths"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getPayrollMonthOverview: {
         parameters: {
             query: {
@@ -42228,7 +42441,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every active pay group in one month, on one page (T-0278): its people, its run, how many people the last calculation left out, the step to do now and the earlier open month a new run would be refused with. Of every legal entity, or of one; an unknown legal entity has no groups. Calculates nothing. 400 `month` INVALID_FORMAT. Needs payroll.run.read. */
+            /** @description Every active pay group in one month, on one page (T-0278): its people, its run, how many people the last calculation left out, the step to do now and the earlier open month a new run would be refused with. With the six steps and whom each waits for, every month the group never ran, and how many salaries of the last calculation are in order (T-0280). Of every legal entity, or of one; an unknown legal entity has no groups. Calculates nothing. 400 `month` INVALID_FORMAT. Needs payroll.run.read. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -43567,6 +43780,68 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayrollRunActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The activity log, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRunActivity"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayrollRunAddedPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who came since, by employee code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRunAddedPeople"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {

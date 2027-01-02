@@ -1421,3 +1421,14 @@ Branch `task/T-0280-run-approve-send-health-web`, on #1084. Web only.
 **Needed from the server (4): the request names whom the run pays.** The facts of a `payroll_run` request carry the people and the net of the whole run, left-out people included, and the page of the request and the inbox can show nothing else. Needed: the people left out and the net of those who are paid, as they were when the run was sent.
 
 **Repair after the review (q1098-1…-7).** The health card is never good while an attendance sheet is not confirmed and says which; the word and the share say when they are only of what was checked. The decision on the run page shows the legal entity and the month, the people paid, their net and how many are left out, with the wait and the doubt of the sending drawer (approving waits for them, rejecting and returning do not), then court deductions, earlier salaries and amounts outside the run. It closes once the decision is stored and is not asked again; if the run has not followed after about five seconds the page says so. The drawer of sending names the legal entity and the month. After a lost answer the run is read again, and a run that was sent is shown as sent. The report of a reader who gets only sums now says that its net includes the left-out people.
+
+### Months of every group, log of a run, search by employee (claude-backend, 2027-01-02)
+
+Branch `task/T-0280-months-groups-log-server`, on `task/T-0280-joined-0162`. Server only, no migration. It answers "Needed from the server" (2) and (3) above and the points of the months page.
+
+- `getPayrollMonthOverview`, each group: `steps` (the six steps and whom each waits for, with the payroll managers of the group), `unrun_months` (every month never run, q1084-8), `health` (people, stopped, time of the calculation). `getPayrollMonthState` names the managers of the default group too.
+- `getPayrollMonthsOfEmployee`: the group and the run of an employee, month by month, at most 24 months.
+- `listPayrollRunAddedPeople`: who came to an open run since its last calculation, or since it was opened.
+- `listPayrollRunActivity`: opened, calculated, sent, decided, locked, reopened, skipped, files. A written reason only for whoever may read it, else `reason_withheld`.
+
+**Left out.** (a) A check of a month without a run stores no share: that needs a table. (b) No limit on how far ahead a run may be opened: our notes of the reference say only that the months of a group follow one another, which the server does already; to be looked at again in the reference.

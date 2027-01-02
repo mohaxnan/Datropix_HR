@@ -97,7 +97,8 @@ pub use shapes::*;
 pub(crate) use switches::policy_at;
 pub use switches::{SheetSwitches, SwitchesOf};
 pub use waiting::{
-    SheetForPay, SheetReminder, SheetsWaitFor, for_pay, may_confirm, remind, waits_for,
+    SheetForPay, SheetReminder, SheetsWaitFor, for_pay, may_confirm, may_confirm_each, remind,
+    waits_for,
 };
 pub(crate) use write::own_record;
 pub use write::{decide, exclude, include, opinion, team_review, undo};

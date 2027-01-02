@@ -60,7 +60,7 @@ pub const SETTLED_DEDUCTIONS: &str = "RUN_SETTLED_DEDUCTIONS";
 /// 409 `acknowledge_bank_file`: the bank file of this version was exported and the request did not say it knows.
 pub const BANK_FILE_EXPORTED: &str = "BANK_FILE_EXPORTED";
 /// The `reason` code of the audit entry (the other reopenings are refused locks and returned approvals).
-const BY_HAND: &str = "REOPENED_BY_HAND";
+pub(crate) const BY_HAND: &str = "REOPENED_BY_HAND";
 /// A reopening was asked for with `Prefer: respond-async`: who, which operation and the written reason.
 pub const REOPEN_REQUESTED: audit::Action = audit::Action::new("payroll.run.reopen_requested");
 

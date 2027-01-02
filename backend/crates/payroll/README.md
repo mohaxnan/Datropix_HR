@@ -181,6 +181,21 @@ one row for each pay group that is on, for the landing page. `GET /v1/payroll/ru
 - `blocked_by`: `month_order::oldest_unclosed`, the function that refuses a new run with PREVIOUS_UNCLOSED. It does not say
   that a new run would be accepted: EARLIER_THAN_LATEST and MEMBER_MONTH_UNRUN are refusals of their own.
 - A group that is turned off is not listed, also for a month in which it had a run; that run is in the run list.
+- `steps` (T-0280): `month::steps_of` for the group, and `month::say_who` names whom each waits for, the one way of the month state too. The
+  managers of a group stand beside the holders of the company right, as far as their role goes (`group_rights::managers_with`).
+- `unrun_months`: every month of the rule of `oldest_unrun_month`, in one statement for all groups.
+- `health` (src/month_health.rs): what the check of the month counts as stopped, from the stored payslips and the bank facts of today. Nothing is
+  stored for it: a check of a month without a run leaves no share. A new reason that STOPS a salary in `month::check` belongs here too.
+
+## Page of all months and of a run (src/employee_months.rs, run_added_people.rs, run_activity.rs, T-0280)
+- `GET /v1/payroll/months/of-employee`: the group that pays somebody in each month. A month with a payslip is that of its run, whatever his
+  placement says today. Who may not know of leavers is told nothing after the month the group runs next.
+- `GET /v1/payroll/runs/{run_id}/added-people`: `pay_groups::crew` less the payslips; before the first calculation who was recorded or placed
+  since the run was opened.
+- `GET /v1/payroll/runs/{run_id}/activity`: the audit log of the run and the decisions of its approval requests (`approvals::decisions`). A
+  reason leaves the log only for whoever may read it; `reason_withheld` says that there is one. Amounts of a person are never in it. The
+  return of an approval and the reopening it causes are one line.
+- All three answer a payroll manager of a group for his groups only.
 
 ## Attendance of a run (src/attendance_month.rs, attendance_difference.rs, run_attendance.rs, T-0149 part 3)
 `payroll.attendance_source`: `CONFIRMED_SHEET` (default), `LIVE` (as before; this is how a company turns the rule off) or `NONE`.
