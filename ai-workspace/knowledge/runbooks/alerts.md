@@ -45,7 +45,7 @@ Run a manual backup the same day (`aws backup start-backup-job ...`). Two failur
 ## A final settlement keeps answering LEAVE_NOT_APPLIED
 No alert; HR reports it. If the job that applies a decided leave has failed for good, "try again in a moment" does not help: run it again. As `app_user`, in one transaction:
 1. `SELECT set_config('app.tenant_id', '<tenant id>', true);`
-2. `SELECT id, kind, last_error, finished_at FROM jobs WHERE outcome = 'dead' AND kind IN ('leave.request.decided', 'leave.change.decided') ORDER BY finished_at DESC;`
+2. `SELECT id, kind, payload->'event'->>'entity_ref' AS leave_or_change_id, last_error, finished_at FROM jobs WHERE outcome = 'dead' AND kind IN ('leave.request.decided', 'leave.change.decided') ORDER BY finished_at DESC;`
    No row: the worker is behind or stopped, see service-stopped. Else remove the cause in `last_error` first.
 3. `INSERT INTO jobs (tenant_id, kind, payload, max_attempts) SELECT tenant_id, kind, payload, max_attempts FROM jobs WHERE id = '<job id>';` and commit. A leave that is
    already applied is left alone.
