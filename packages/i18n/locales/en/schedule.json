@@ -837,9 +837,7 @@
       "groups": "Chosen groups: {{n}}"
     },
     "fact": {
-      "rate": "Hour rate {{rate}}",
       "timeOff": "Time off allowed instead",
-      "noLimits": "No limits",
       "limit": {
         "daily_minutes": "Daily limit {{value}}",
         "weekly_minutes": "Weekly limit {{value}}",
@@ -849,7 +847,9 @@
       "noCap": "No monthly cap on requests",
       "cap": "Requests a month: {{n}}",
       "noWindow": "No deadline to send",
-      "window": "Days after the work day to send: {{n}}"
+      "window": "Days after the work day to send: {{n}}",
+      "paid": "Paid {{rate}}",
+      "unlimited": "Not limited"
     },
     "reasons": {
       "PERSONAL_AND_WORK": "For personal or work reasons",
@@ -1080,6 +1080,39 @@
       "pay": "Payroll takes the hourly rate when a run is calculated. A run that is not locked yet pays all the overtime of its month at the rate saved by then, also for days worked before the change, and also when the attendance sheet of that month is already confirmed. A locked run is not calculated again while it stays locked.",
       "changes": "This is so for a new policy and for a change to a saved one, such as its rate or the people it covers.",
       "delete": "Deleting has no start date either: payroll runs that are not locked yet pay the overtime of these employees, also for earlier days, at the rate of the next policy that covers them, or at the legal rate if no policy covers them."
+    },
+    "column": {
+      "name": "Name",
+      "covers": "Applies to",
+      "count": "Employees today",
+      "limits": "Limited to",
+      "rate": "Made up for by"
+    },
+    "related": {
+      "title": "Related settings",
+      "approval": {
+        "OVERTIME": "Approval of overtime requests",
+        "EXCUSE": "Approval of short-absence requests"
+      },
+      "approvalText": "Who approves these requests, and in which order.",
+      "pay": "Overtime in the payroll run",
+      "payText": "What an hour of overtime is priced from, and how it is paid."
+    },
+    "formula": {
+      "title": "How overtime is worked out",
+      "rule": "An hour of overtime = an hour’s value by your current setting + (rate − 1) × an hour of the basic wage.",
+      "example": "If an hour is worth {{full}} by your setting and {{basic}} by the basic wage, then at the rate {{rate}} an hour of overtime is {{hour}}.",
+      "amount": "SAR {{amount}}",
+      "reading": "Reading your current setting…",
+      "unknown": "Your current setting could not be read.",
+      "now": "Your current setting: {{setting}}",
+      "base": {
+        "FULL_PACKAGE": "the full wage",
+        "BASIC_SALARY": "the basic wage"
+      },
+      "whole": "The company wrote its own formula for overtime: it is used instead of the one above.",
+      "groups": "A pay group can have a setting of its own.",
+      "open": "Open the setting in a new tab"
     }
   }
 }
