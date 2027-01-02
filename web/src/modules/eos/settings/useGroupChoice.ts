@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
-import { useLocationSearch } from '@/app/router';
 import { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
+import { useSettingsGroup, withGroup } from '@/modules/payroll/paySettings/settingsGroup';
 
 const HOME = '/admin/settings';
 
@@ -9,12 +9,12 @@ const HOME = '/admin/settings';
  * asks first. `mark` is called by each card.
  */
 export function useGroupChoice(tab: 'eos' | 'leave') {
-  const asked = new URLSearchParams(useLocationSearch()).get('group');
+  const { group: asked } = useSettingsGroup();
   const [unsaved, setUnsaved] = useState<readonly string[]>([]);
   const [wanted, setWanted] = useState<string | null>(null);
   const guard = useLeaveGuard(unsaved.length > 0, HOME);
   const mark = useCallback((card: string, dirty: boolean) => setUnsaved((now) => (now.includes(card) === dirty ? now : dirty ? [...now, card] : now.filter((one) => one !== card))), []);
-  const go = (id: string) => guard.goTo(`${HOME}/eos?tab=${tab}&group=${id}`);
+  const go = (id: string) => guard.goTo(withGroup(`${HOME}/eos?tab=${tab}`, id));
   return {
     asked,
     mark,

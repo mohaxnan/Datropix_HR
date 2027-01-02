@@ -50,30 +50,34 @@ function Formulas() {
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={2} />;
   const { formulas, groups, in_effect, may_change } = state.data;
   const group = groupOf(groups, choice.asked);
-  if (!group) return <EmptyState headingLevel={2} title={t('settings.noGroups')} />;
+  if (groups.length === 0) return <EmptyState headingLevel={2} title={t('settings.noGroups')} />;
   return (
     <section aria-label={t('settings.formula.section')} className="flex flex-col gap-4 rounded-card border border-border bg-card p-4 md:p-6">
       <LeaveQuestion guard={choice.question} text={t('settings.leave')} />
-      <GroupSelect groups={groups} value={group.pay_group_id} disabled={saving} onChange={choice.choose} />
-      <InlineMessage>
-        <p>{t('settings.formula.least')}</p>
-        <p className="mt-1">{t('settings.formula.when')}</p>
-      </InlineMessage>
-      {in_effect ? null : <InlineMessage tone="warning">{t('settings.formula.notInEffect')}</InlineMessage>}
-      {may_change ? null : <InlineMessage>{t('settings.readOnly')}</InlineMessage>}
-      {formulas.map((base) => (
-        <FormulaCard
-          key={`${group.pay_group_id}-${base.formula}`}
-          base={base}
-          group={group}
-          mayChange={may_change}
-          disabled={saving}
-          onSaving={setSaving}
-          onDirty={choice.mark}
-          onNow={setData}
-          onGroup={(now) => setData({ ...state.data, groups: groups.map((one) => (one.pay_group_id === now.pay_group_id ? now : one)) })}
-        />
-      ))}
+      <GroupSelect groups={groups} value={group?.pay_group_id ?? ''} disabled={saving} onChange={choice.choose} />
+      {group ? (
+        <>
+          <InlineMessage>
+            <p>{t('settings.formula.least')}</p>
+            <p className="mt-1">{t('settings.formula.when')}</p>
+          </InlineMessage>
+          {in_effect ? null : <InlineMessage tone="warning">{t('settings.formula.notInEffect')}</InlineMessage>}
+          {may_change ? null : <InlineMessage>{t('settings.readOnly')}</InlineMessage>}
+          {formulas.map((base) => (
+            <FormulaCard
+              key={`${group.pay_group_id}-${base.formula}`}
+              base={base}
+              group={group}
+              mayChange={may_change}
+              disabled={saving}
+              onSaving={setSaving}
+              onDirty={choice.mark}
+              onNow={setData}
+              onGroup={(now) => setData({ ...state.data, groups: groups.map((one) => (one.pay_group_id === now.pay_group_id ? now : one)) })}
+            />
+          ))}
+        </>
+      ) : null}
     </section>
   );
 }

@@ -19,6 +19,7 @@ import { AttendanceTab } from './items/AttendanceTab';
 import { mayReadSettings } from './items/companySettings';
 import { LoansTab } from './items/LoansTab';
 import { SettingsHead } from './SettingsHead';
+import { useSettingsGroup } from './settingsGroup';
 
 // The payroll sections of the settings (`/admin/settings/…`) as pages of the payroll settings (T-0280 S1): the pages of
 // before under the head, the names and the places of the approved design.
@@ -35,6 +36,7 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
   const asked = new URLSearchParams(useLocationSearch()).get('tab');
+  const { keep } = useSettingsGroup();
   const mayPay = def.readCodes.some(can);
   const tabs = COMPONENT_TABS.filter((tab) => (tab === 'loans' ? mayReadSettings(can, PERMISSION.loansManage) : mayPay));
   const insurance = asked === 'insurance';
@@ -43,7 +45,7 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
   }, [insurance]);
   const tab: ComponentTab | undefined = tabs.find((one) => one === asked) ?? tabs[0];
   if (insurance) return <LoadingSpinner />;
-  const head = <SettingsHead title={t('paySettings.menu.components')} tab={tab} tabs={tabs.map((key) => ({ key, label: t(`paySettings.items.tab.${key}`), href: `/admin/settings/pay-components?tab=${key}` }))} />;
+  const head = <SettingsHead title={t('paySettings.menu.components')} tab={tab} tabs={tabs.map((key) => ({ key, label: t(`paySettings.items.tab.${key}`), href: keep(`/admin/settings/pay-components?tab=${key}`) }))} />;
   if (tab === 'allowances') return <AllowancesTab head={head} />;
   if (tab === 'loans') return <LoansTab head={head} />;
   if (tab === 'additions' || tab === 'deductions') return <AttendanceTab key={tab} kind={tab === 'additions' ? 'ADDITION' : 'DEDUCTION'} head={head} />;
@@ -96,9 +98,10 @@ const EOS_TABS = ['eos', 'leave'] as const;
 export function EosSettingsPage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
   const tab = new URLSearchParams(useLocationSearch()).get('tab') === 'leave' ? 'leave' : 'eos';
+  const { keep } = useSettingsGroup();
   return (
     <>
-      <SettingsHead title={t('paySettings.menu.eos')} tab={tab} tabs={EOS_TABS.map((key) => ({ key, label: t(`paySettings.calc.${key}`), href: `/admin/settings/eos?tab=${key}` }))} />
+      <SettingsHead title={t('paySettings.menu.eos')} tab={tab} tabs={EOS_TABS.map((key) => ({ key, label: t(`paySettings.calc.${key}`), href: keep(`/admin/settings/eos?tab=${key}`) }))} />
       <div className="mx-auto flex max-w-175 flex-col gap-4">
         {tab === 'leave' ? <LeaveSettlementTab /> : <FinalSettlementTab />}
         <div className="mt-4">
