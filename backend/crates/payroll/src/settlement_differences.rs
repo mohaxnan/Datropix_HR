@@ -6,7 +6,8 @@
 //! - **How much**: the arithmetic of a run ([`attendance_difference::priced`]). The days of one month are priced one after another, so they
 //!   add up to the one line of a run: first those HR had added to a salary, then those nobody decided, for these are measured against all that
 //!   was settled (a run never has both). Settled is what was taken: a day that HR had added to a salary and that this settlement leaves out or
-//!   does not take back counts as nothing, here and for whatever becomes known later (q1142-8). What its month paid as overtime by hand is said beside it and is in no sum.
+//!   does not take back counts as nothing, here and for whatever becomes known later (q1142-8). What its month paid as overtime by hand is said
+//!   beside it and is in no sum.
 //! - **Both directions.** Against him without a consent and without the limit of half a wage, as the loans and the custody of the same
 //!   settlement. Not when the company does not take back differences: HR cannot override that.
 //! - **Once**: `payroll_settlement_differences` keeps what HR chose, and from the sending on the claim. Claimed means: no run takes it, nobody

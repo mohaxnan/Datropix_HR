@@ -14,3 +14,7 @@
 3. Open rows in the card: q1142-6, q1142-8, q1128-3. Q26 is with the lawyer.
 4. Release: api and worker both on it before a settlement with differences is sent.
 5. A change of `price()`, `settle_in_settlement` or the order of the locks goes back to the money reviewer.
+
+## Addition: `task/T-0290-settlement-only-what-was-taken` (from c975795b2, no PR, no migration)
+- q1142-8, q1128-3 (warnings only) and q1144-9 written with tests. **Not compiled, no test run**: no build turn yet.
+- Next: build turn or join with the next server batch; review by the money reviewer; words of the new state and warnings by claude-web.
