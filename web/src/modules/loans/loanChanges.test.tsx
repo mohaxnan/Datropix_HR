@@ -256,4 +256,34 @@ describe('the answer of a change is lost (q1029-1)', () => {
     expect(said.closest('[class*="warning"]')).not.toBeNull();
     expect(api.db.settlements.get(loan.id)).toHaveLength(1);
   });
+
+  it('left without knowing: after closing, and after leaving the page, it starts with looking, and the payment is there once', async () => {
+    let blind = false;
+    const api = mockApi([http.get('*/v1/loans/:id/settlements', () => (blind ? HttpResponse.error() : undefined))], { ...HR, lost: (request) => posts('/settle')(request) && (blind = true) });
+    const loan = api.db.loans[REPAYING]!;
+    const first = open(api, REPAYING);
+    const { user } = first;
+    const LOOK = 'Check whether it was recorded';
+    await user.click(await button('Early settlement'));
+    const dialog = await dialogOf('Settle the loan early');
+    await waitFor(() => expect(dialog.getByLabelText(/^Payment date/)).toBeEnabled());
+    await user.click(dialog.getByRole('radio', { name: 'A part of it' }));
+    await user.type(dialog.getByLabelText(/^Amount in SAR/), '2000');
+    await user.type(dialog.getByLabelText(/^Payment date/), api.db.today);
+    await user.selectOptions(dialog.getByLabelText(/^Payment method/), 'CASH');
+    await user.click(dialog.getByRole('button', { name: 'Record payment' }));
+    await dialog.findByRole('button', { name: LOOK });
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await user.click(await button('Early settlement'));
+    const again = await dialogOf('Settle the loan early');
+    await user.click(again.getByRole('button', { name: LOOK }));
+    expect(await again.findByRole('button', { name: LOOK })).toBeEnabled();
+    first.unmount();
+    blind = false;
+    open(api, REPAYING);
+    await user.click(await button('Early settlement'));
+    await user.click((await dialogOf('Settle the loan early')).getByRole('button', { name: LOOK }));
+    expect(await screen.findByText(/^A payment of 2,000\.00 SAR is recorded/)).toBeInTheDocument();
+    expect(api.db.settlements.get(loan.id)).toHaveLength(1);
+  });
 });

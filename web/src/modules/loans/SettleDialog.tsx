@@ -5,13 +5,14 @@ import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { useKeptInTab } from '@/lib/thisTab';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { sarInputValue } from '@/modules/payroll/payrollModel';
 import { DoubtNote, Refused } from './ChangeFields';
 import { loansApi } from './loansApi';
 import { EMPTY_PAYMENT, type PaymentValues, type SettleValues, closedFor, validatePayment, validateSettle } from './loansModel';
 import { Money } from './loansUi';
-import { type SentPayment, lookForPayment } from './lostAnswer';
+import { type PaymentAttempt, type SentPayment, lookForPayment } from './lostAnswer';
 import type { LoadState } from '@/lib/apiResult';
 import type { EarlySettlement, Loan, LoanChangeRequest } from './loanTypes';
 import { PaymentFields } from './PaymentFields';
@@ -24,7 +25,8 @@ import { useLoansTranslation } from './useLoansTranslation';
  * HR records what the employee paid early, outside payroll. With `answers`, an approved request of the
  * employee: its amount is filled in and the payment closes the request. Without one, nothing is sent
  * until the requests are read (they are read again after a refusal), nor until the payments of before are known: after a
- * lost answer they tell whether this one is recorded (q1029-1). Its file goes up once the payment is recorded.
+ * lost answer they tell whether this one is recorded (q1029-1). What is not known then outlives the dialog and the page: the
+ * next one starts with looking. Its file goes up once the payment is recorded.
  */
 export function SettleDialog({
   loan,
@@ -49,26 +51,32 @@ export function SettleDialog({
   const client = useApiClient();
   const today = useTodayCivilDate();
   const dates = useDateFormatters();
-  const [amounts, setAmounts] = useState<SettleValues>(() => amountsOf(answers));
+  const [{ loanId }] = useState({ loanId: loan.id });
+  const kept = useKeptInTab<PaymentAttempt>(`loan-payment.${loanId}`);
+  /** An earlier dialog was left without knowing: its values stand here again. */
+  const [open] = useState(kept.read);
+  const attempt = useRef(open);
+  const last = open?.sent.at(-1);
+  const [amounts, setAmounts] = useState<SettleValues>(() => amountsOf(last ?? answers));
   // A request that is read while the dialog is open fills its amounts in too.
   const [filled, setFilled] = useState(answers?.id);
   if (answers && answers.id !== filled) {
     setFilled(answers.id);
-    setAmounts(amountsOf(answers));
+    if (!last) setAmounts(amountsOf(answers));
   }
-  const [payment, setPayment] = useState<PaymentValues>(EMPTY_PAYMENT);
+  const [payment, setPayment] = useState<PaymentValues>(() => (last ? { ...EMPTY_PAYMENT, paid_on: last.paid_on, method: last.method, reference: last.reference ?? '' } : EMPTY_PAYMENT));
   const [file, setFile] = useState<File | null>(null);
   const [fileProblem, setFileProblem] = useState<Problem | null>(null);
   const [attaching, setAttaching] = useState(false);
-  const { saving, errors, setErrors, refused, failure, doubt, save } = useLoanSave({ fields: ['amount', 'paid_on', 'method', 'reference', 'note'], onRefused });
+  const { saving, errors, setErrors, refused, failure, doubt, closing, save } = useLoanSave({ fields: ['amount', 'paid_on', 'method', 'reference', 'note'], onRefused, inDoubt: open !== null });
 
-  const [{ loanId }] = useState({ loanId: loan.id });
   /** The payments of before, read once: what is new after a lost answer is not among them. */
   const before = useApiLoad(() => loansApi.settlements(client, loanId), [client, loanId]);
-  const sent = useRef<SentPayment[]>([]);
 
-  const reading = (!answers && requests === 'loading') || before.state.status === 'loading';
-  const unread = (!answers && requests === 'failed') || before.state.status === 'failed';
+  // To look needs neither of them.
+  const looks = doubt === 'unknown';
+  const reading = !looks && ((!answers && requests === 'loading') || before.state.status === 'loading');
+  const unread = !looks && ((!answers && requests === 'failed') || before.state.status === 'failed');
 
   async function pick(chosen: File | null) {
     setFile(chosen);
@@ -77,13 +85,27 @@ export function SettleDialog({
     if (checked && !checked.ok) setFileProblem(checked.problem);
   }
 
+  /** Kept while one of those sent may still be taken. */
+  function remember(next: PaymentAttempt) {
+    attempt.current = next;
+    if (next.sent.length > 0) kept.keep(next);
+    else kept.drop();
+  }
+
+  async function look() {
+    const looked = await lookForPayment(client, loanId, attempt.current!);
+    remember(looked.attempt);
+    return looked.seen;
+  }
+
   async function submit() {
+    if (looks) return save(() => Promise.reject(new Error('nothing is sent in doubt')), (result: EarlySettlement) => void finish(result), look);
     if (before.state.status !== 'ready' || unread) {
       if (before.state.status === 'failed') before.reload();
       if (!answers && requests === 'failed') onReadRequests();
       return false;
     }
-    const known = new Set(before.state.data.items.map(({ id }) => id));
+    const known = before.state.data.items.map(({ id }) => id);
     const what = validateSettle(amounts);
     const paid = validatePayment(payment, today);
     const wrongFile = file ? await checkFile(file) : null;
@@ -92,20 +114,26 @@ export function SettleDialog({
       setErrors({ ...what.errors, ...paid.errors });
       return true;
     }
-    const body = { ...what.body, ...paid.body, schedule_version: loan.schedule_version, change_request_id: answers?.id ?? null };
+    const body = { ...what.body, ...paid.body, schedule_version: attempt.current?.version ?? loan.schedule_version, change_request_id: answers?.id ?? null };
     return save(
       () => {
-        sent.current.push({ ...paid.body!, amount: body.amount ?? loan.outstanding - loan.in_payroll });
+        // Before it is sent: the page may be left before the answer comes.
+        const mine: SentPayment = { amount: body.amount, effect: body.effect, paid_on: body.paid_on, method: body.method, reference: body.reference, schedule_version: body.schedule_version };
+        const now = attempt.current ?? { known, sent: [], version: null, file: false };
+        remember({ ...now, sent: [...now.sent, mine], file: file !== null });
         return loansApi.settle(client, loan.id, body);
       },
       (result) => void finish(result),
-      () => lookForPayment(client, loan.id, known, sent.current),
+      look,
+      () => remember({ ...attempt.current!, sent: attempt.current!.sent.slice(0, -1) }),
     );
   }
 
   /** It is recorded; what happens to its file changes nothing about that. */
   async function finish(result: EarlySettlement) {
-    if (!file || !result.payment_id) return onSettled(result, null);
+    const had = attempt.current?.file ?? false;
+    kept.drop();
+    if (!file || !result.payment_id) return onSettled(result, had && !file ? 'LOST' : null);
     setAttaching(true);
     onSettled(result, await attachToSettlement(client, result.payment_id, file));
   }
@@ -118,7 +146,7 @@ export function SettleDialog({
       savingLabel={attaching ? t('settle.attaching') : undefined}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0 || fileProblem !== null}
-      onClose={onClose}
+      onClose={closing(onClose)}
       onSubmit={submit}
       submitLabel={t(unread ? 'settle.readAll' : doubt === 'unknown' ? 'lost.look' : 'settle.confirm')}
     >
@@ -127,7 +155,7 @@ export function SettleDialog({
           {t('settle.recorded')}
         </InlineMessage>
       ) : (
-        <DoubtNote of={doubt} />
+        <DoubtNote of={doubt} busy={saving} />
       )}
       {answers ? <InlineMessage tone="info">{t('settle.answers', { date: dates.instant(answers.created_at) })}</InlineMessage> : null}
       <BalanceLines loan={loan} />
@@ -148,7 +176,7 @@ export function SettleDialog({
   );
 }
 
-const amountsOf = (answers: LoanChangeRequest | null): SettleValues => ({
+const amountsOf = (answers: Pick<SentPayment, 'amount' | 'effect'> | LoanChangeRequest | null): SettleValues => ({
   part: answers?.amount ? 'part' : 'all',
   amount: answers?.amount ? sarInputValue(answers.amount) : '',
   effect: answers?.effect ?? 'FEWER_INSTALLMENTS',

@@ -408,7 +408,8 @@ function Info({ loan, month, paying, own, children }: { loan: Loan; month: strin
     ...(loan.payout_way ? [{ label: t('runLoans.info.way'), value: tLoans(`payout.way.${loan.payout_way}`) }] : []),
     ...(loan.payout_due_on ? [{ label: tLoans('payout.due'), value: loan.disbursement || (loan.status !== 'PENDING' && loan.status !== 'ACTIVE') ? dates.civil(loan.payout_due_on) : `${dates.civil(loan.payout_due_on)} · ${tLoans('payout.notPaid')}` }] : []),
     { label: t('runLoans.info.repaid'), value: <Sar halalas={loan.repaid} unit /> },
-    { label: t('runLoans.left'), value: <Sar halalas={loan.outstanding} unit /> },
+    // Nothing is owed before it is approved, as the list says too.
+    { label: t('runLoans.left'), value: loan.stage === 'AWAITING_APPROVAL' ? '—' : <Sar halalas={loan.outstanding} unit /> },
     ...(next
       ? [
           {

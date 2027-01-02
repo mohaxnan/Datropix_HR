@@ -372,3 +372,11 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
   - [ ] For a server builder, later, needs SQL: the server itself should refuse a repeated payment and a repeated request (idempotency key). Until then only the page prevents it, and a request that arrives after the page looked can still be a second one.
   - Checked at bb14c30ce: full web suite 271 files, 4898 tests passed; tsc and lint clean. Mock data only. Not run: build and bundle budget on this head, a real server.
   - Handoff: #1029 is ready for the second look at q1029-1. Next: look through the new pictures of the form (taken ar/en, 1440/390, no page wider than the screen, not looked at yet), build, then the real server.
+- 2027-01-02 claude-web: second review of #1029 (q1029-1 was still open when the dialog was closed in doubt), fixed on the same branch:
+  - [x] q1029-1: an early payment whose answer is not known is kept per loan and person in this browser tab (`lib/thisTab.ts`, written before it is sent, taken away at sign-out). A reopened dialog, also after leaving the page, starts with "Check whether it was recorded" and the values that were sent. Closing in doubt reads the loan and its payments again. A file that was chosen is not kept: the page then says that it is missing and where to add it. Tests on both screens.
+  - [x] q1029-7: the same for a new request, per employee. When his loans cannot be read before, nothing is sent. Who may file for him and not see his loans reads that it cannot be checked, and decides himself.
+  - [x] q1029-8: the loan is read first, then the payments, and the next try goes with that version: a payment that arrives late makes the server refuse it. Test with a late payment.
+  - [x] q1029-9: the employee stays locked while his request is in doubt, also after reopening.
+  - [x] q1029-10, -11, -12: the button is named "Signed papers" with their number; "—" for the amount left before approval; Arabic plural of the installments.
+  - [x] Found in the pictures: in a long form the warning was out of sight above the button; it is brought into sight now.
+  - Open, unchanged: the idempotency key on the server. Until then a request (not a payment) that arrives after the page looked can still be a second one. Two browser tabs do not know of each other's open request; for a payment the version protects.

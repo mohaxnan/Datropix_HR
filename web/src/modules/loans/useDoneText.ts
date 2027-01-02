@@ -15,7 +15,7 @@ export function useDoneText() {
     /** `problem`: the payment is recorded, and its file did not get there. `where`: the page shows the payments, or only his file does. */
     settled({ loan: next, settled_amount }: EarlySettlement, problem: FileResult | null, where: 'here' | 'inFile'): string {
       if (problem) {
-        const what = problem === 'MAYBE' ? t('inFile.settlements.fileMaybe') : t('inFile.settlements.fileFailed', { why: tFiles(`problem.${problem}`, { n: 10 }) });
+        const what = problem === 'MAYBE' || problem === 'LOST' ? t(`inFile.settlements.file${problem === 'LOST' ? 'Lost' : 'Maybe'}`) : t('inFile.settlements.fileFailed', { why: tFiles(`problem.${problem}`, { n: 10 }) });
         return `${what} ${t(`inFile.settlements.addFile${where === 'here' ? 'Here' : 'InFile'}`)}`;
       }
       if (next.stage === 'REPAID') return t('settle.done');

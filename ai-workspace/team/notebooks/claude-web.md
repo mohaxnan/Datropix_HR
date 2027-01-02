@@ -9,6 +9,8 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0279 S3, second review: what must outlive a dialog, a page and a reload goes through `useKeptInTab` (`lib/thisTab.ts`): write it BEFORE sending, drop it when the server answered. Look up in this order: the record with its version first,
+  then its rows, and retry with that version. A warning above a long form is out of sight for who presses at the bottom: `InSight`. Mock mode has no service worker: to lose an answer in Playwright, route `mockApiClient.ts`.
 - 2027-01-02, T-0279 S3, PR #1029: loans in the employee's file (`loans/file/`), the drawer of the run opened without a run (`run: null`, `inFile`). Lessons: a file of a settlement is uploaded after the
   payment is recorded, so a failed upload is said as its own problem and the payment is never sent twice; two controls with one name break the tests and the screen reader; guarantors stay out of lists, titles and file names.
 - 2027-01-02, T-0280 S6 and review of #1016: create page with three steps (`payroll/landing/firstChoices.ts`), exempt employees (`payroll/paySettings/exempt/`, `runEach` = one call per person with an

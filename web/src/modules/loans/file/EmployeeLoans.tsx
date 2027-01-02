@@ -92,6 +92,7 @@ export function EmployeeLoans({ person }: { person: FilePerson }) {
           onBehalf={!own}
           ownId={own ? person.id : undefined}
           employee={own ? undefined : person}
+          onDoubt={reload}
           onClose={() => setRequesting(false)}
           onCreated={() => {
             setRequesting(false);

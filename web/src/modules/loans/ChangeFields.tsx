@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { CONSENT_MISSING, REASON_MAX, freeInstallments } from './loansModel';
@@ -43,13 +43,24 @@ export function Choice<K extends string>({
 }
 
 /** What is known after an answer that never came. */
-export function DoubtNote({ of: doubt }: { of: Doubt | null }) {
+export function DoubtNote({ of: doubt, busy }: { of: Doubt | null; busy: boolean }) {
   const { t } = useLoansTranslation();
-  return doubt ? (
-    <InlineMessage tone="warning" role="alert">
-      {t(`lost.${doubt}`)}
-    </InlineMessage>
-  ) : null;
+  return doubt ? <InSight busy={busy}>{t(`lost.${doubt}`)}</InSight> : null;
+}
+
+/** A long form would hide what is known after a lost answer: it is brought into sight, after every look again (`busy` ends). */
+export function InSight({ busy, children }: { busy: boolean; children: ReactNode }) {
+  const note = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!busy) note.current?.scrollIntoView({ block: 'center' });
+  }, [busy, children]);
+  return (
+    <div ref={note}>
+      <InlineMessage tone="warning" role="alert">
+        {children}
+      </InlineMessage>
+    </div>
+  );
 }
 
 /** Why the loan is changed. HR must say it; the employee may. */

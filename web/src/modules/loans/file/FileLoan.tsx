@@ -109,7 +109,7 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
                       title={t('paper.of', { kind: typeName(loan), name })}
                       description={t(own ? 'paper.audienceMine' : 'paper.audience')}
                       field={t('paper.title')}
-                      addLabel={t('inFile.papers')}
+                      label={t('inFile.papers')}
                       onClosed={() => void readAgain()}
                     />
                   ) : null}

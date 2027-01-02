@@ -3,13 +3,14 @@ import { Attachments, UNSENT_OWNER_TYPE, type UnsentFiles, noUnsentFiles, unsent
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, isUnsure, useApiLoad } from '@/lib/apiResult';
+import { useKeptInTab } from '@/lib/thisTab';
 import { Button } from '@/components/ui/button';
 import { useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import type { DirectoryEmployee } from '@/modules/people/employeeDirectory';
 import { monthOf } from '@/modules/leave/leaveModel';
-import { parseSar } from '@/modules/payroll/payrollModel';
+import { parseSar, sarInputValue } from '@/modules/payroll/payrollModel';
 import { EmployeeSelect, useEmployeeDirectory } from '@/modules/time/timeUi';
 import { loansApi } from './loansApi';
 import {
@@ -28,12 +29,12 @@ import {
   validateLoan,
   wayOf,
 } from './loansModel';
-import { Choice } from './ChangeFields';
+import { Choice, InSight } from './ChangeFields';
 import { Money, useMonthLabel } from './loansUi';
-import { type Doubt, type Look, loansOf, lookForRequest } from './lostAnswer';
+import { type RequestAttempt, type RequestDoubt, type SentRequest, loansOf, lookForRequest } from './lostAnswer';
 import { RequestPayout } from './RequestPayout';
 import { ConsentQuestion } from './LoanConsent';
-import type { EligibilityCheck, Loan, LoanInput, LoanPayoutChoice, LoanPreview } from './loanTypes';
+import type { EligibilityCheck, Loan, LoanPayoutChoice, LoanPreview } from './loanTypes';
 import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
 
@@ -76,11 +77,21 @@ const AT_FIELD: Partial<Record<keyof LoanFormValues, Record<string, string>>> = 
 /** The employee stops typing for this long before the server is asked what the request would take. */
 const PREVIEW_DELAY_MS = 500;
 
+type Attempts = Record<string, RequestAttempt>;
+
+/** What was sent, as it is typed. */
+const typedOf = (sent: SentRequest): Partial<LoanFormValues> => ({
+  amount: sarInputValue(sent.principal),
+  first_month: sent.first_month,
+  ...(sent.monthly_amount ? { by: 'amount', monthly: sarInputValue(sent.monthly_amount) } : { installments: String(sent.installment_count ?? '') }),
+});
+
 /**
  * Request a loan of one of the company's types that are offered: amount (SAR), number of monthly installments, first month,
  * note — with the installment plan shown as it is typed. `onBehalf` = HR files for an employee.
  * The request goes to approval at once (PENDING). When it takes more of the wage than the limit, the employee reads how
  * much and may give his consent: it belongs to exactly these values, and only his own request carries it (T-0228).
+ * A request whose answer is not known outlives the dialog and the page: the next one for him starts with looking (q1029-7).
  * Who may decide about the payout also says how it is paid out, and when if by hand (T-0279 S3).
  */
 export function RequestLoanDialog({
@@ -88,6 +99,7 @@ export function RequestLoanDialog({
   ownId,
   employee,
   onClose,
+  onDoubt,
   onCreated,
 }: {
   onBehalf: boolean;
@@ -96,6 +108,8 @@ export function RequestLoanDialog({
   /** Chosen before the dialog opened: the request is for him, shown by name and not changed here. */
   employee?: Pick<DirectoryEmployee, 'id' | 'full_name_ar' | 'full_name_en' | 'employee_code'>;
   onClose: () => void;
+  /** It is closed without knowing whether the request is there: the list is read again. */
+  onDoubt?: () => void;
   onCreated: (loan: Loan) => void;
 }) {
   const { t } = useLoansTranslation();
@@ -107,12 +121,19 @@ export function RequestLoanDialog({
   const pick = usePick();
   const employeeName = employee ? pick(employee.full_name_ar, employee.full_name_en) : '';
   const typeName = useLoanTypeName();
-  const [typed, setTyped] = useState<LoanFormValues>(() => ({ ...EMPTY_LOAN_FORM, first_month: currentMonth, employee_id: employee?.id ?? '' }));
+  const kept = useKeptInTab<Attempts>(onBehalf ? 'loan-requests' : 'my-loan-requests');
+  /** By employee; the latest stands last. */
+  const [attempts, setAttempts] = useState<Attempts>(() => kept.read() ?? {});
+  const [typed, setTyped] = useState<LoanFormValues>(() => {
+    const whose = employee?.id ?? (onBehalf ? (Object.keys(attempts).at(-1) ?? '') : '');
+    const last = attempts[onBehalf ? whose : (ownId ?? '')]?.sent.at(-1);
+    return { ...EMPTY_LOAN_FORM, first_month: currentMonth, employee_id: whose, ...(last ? typedOf(last) : {}) };
+  });
   /** The types are those of his legal entity, which the server knows; '' = nobody is chosen yet. */
   const borrower = onBehalf ? typed.employee_id : ownId;
   const types = useApiLoad(() => loansApi.types(client, { employee_id: borrower }), [client, borrower]);
   /** null = the first type on offer; '' = the chosen one is not taken any more, and he picks again. */
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(() => attempts[borrower ?? '']?.sent.at(-1)?.loan_type_id ?? null);
   const offered = types.state.status === 'ready' ? types.state.data.items.filter((type) => type.offered) : [];
   const type = picked === null ? offered[0] : offered.find(({ id }) => id === picked);
   const values: LoanFormValues = { ...typed, loan_type_id: type?.id ?? '', kind: type?.kind ?? 'LOAN' };
@@ -129,9 +150,19 @@ export function RequestLoanDialog({
   const [payout, setPayout] = useState<{ of: string; choice: LoanPayoutChoice | null } | null>(null);
   const payoutOf = `${borrower ?? ''}|${type?.id ?? ''}`;
   const choice = payout?.of === payoutOf ? payout.choice : null;
-  const [doubt, setDoubt] = useState<Doubt | null>(null);
-  /** The requests whose answer was lost, and the loans there were before them. */
-  const lost = useRef<{ before: readonly Loan[] | null; bodies: LoanInput[] } | null>(null);
+  /** What the last look found out about him; without one, a request that was left open is not known. */
+  const [found, setFound] = useState<{ of: string; kind: RequestDoubt | null } | null>(null);
+  const waits = attempts[borrower ?? ''];
+  const doubt: RequestDoubt | null = found?.of === (borrower ?? '') ? found.kind : !waits ? null : waits.before ? 'unknown' : 'cannotRead';
+
+  /** What is kept about one employee; null = nothing is open any more. */
+  function remember(of: string, attempt: RequestAttempt | null) {
+    const next = Object.fromEntries(Object.entries(kept.read() ?? {}).filter(([id]) => id !== of));
+    if (attempt && attempt.sent.length > 0) next[of] = attempt;
+    if (Object.keys(next).length > 0) kept.keep(next);
+    else kept.drop();
+    setAttempts(next);
+  }
 
   const set = (key: keyof LoanFormValues, value: string) => setTyped((current) => ({ ...current, [key]: value }));
   const amount = parseSar(values.amount);
@@ -173,9 +204,10 @@ export function RequestLoanDialog({
   }, [key]);
 
   async function submit() {
-    if (doubt === 'unknown' && lost.current) {
+    const of = borrower ?? '';
+    if (doubt === 'unknown' && waits) {
       setSaving(true);
-      ended(await look());
+      ended(of, await lookForRequest(client, borrower, waits));
       return false;
     }
     const { errors: next, body: written } = validateLoan(values, { onBehalf, currentMonth });
@@ -191,7 +223,6 @@ export function RequestLoanDialog({
     setFailure(null);
     setConflict(null);
     setRules([]);
-    setDoubt(null);
     let needed = preview?.key === key ? preview.data : null;
     if (!needed) {
       // Never sent before he could read that his consent is asked for, or how the loan would be paid out.
@@ -217,20 +248,36 @@ export function RequestLoanDialog({
       }
     }
     const consent = !onBehalf && needed.consent_required && agreedTo === key ? { consent: true } : {};
-    const before = lost.current ? lost.current.before : await loansOf(client, borrower);
+    let open = waits;
+    if (!open) {
+      // Without them a lost answer could never be looked up, so nothing is sent.
+      const now = await loansOf(client, borrower);
+      if (!now.ok) {
+        setSaving(false);
+        setFailure(now.failure);
+        return false;
+      }
+      open = { before: now.loans?.map(({ id }) => id) ?? null, sent: [] };
+    }
+    const mine: SentRequest = { principal: body.principal, first_month: body.first_month, loan_type_id: body.loan_type_id, installment_count: body.installment_count, monthly_amount: body.monthly_amount };
+    const withMine = { ...open, sent: [...open.sent, mine] };
+    // Before it is sent: the page may be left before the answer comes. In this dialog nothing is in doubt yet.
+    setFound({ of, kind: null });
+    remember(of, withMine);
     const outcome = await callApi(() => loansApi.request(client, { ...body, ...consent, ...(ids.length > 0 ? { file_ids: ids } : {}) }));
     if (outcome.ok) {
       setSaving(false);
+      remember(of, null);
       onCreated(outcome.data);
       return false;
     }
     const unsure = isUnsure(outcome.failure);
-    if (unsure || lost.current) {
+    if (!unsure) remember(of, open);
+    if (unsure || open.sent.length > 0) {
       // It may be there already: sent once more there would be two requests (q1029-1).
-      lost.current = { before, bodies: [...(lost.current?.bodies ?? []), body] };
-      const seen = await look();
-      if (unsure || seen.kind !== 'notSaved') {
-        ended(seen);
+      const seen = await lookForRequest(client, borrower, unsure ? withMine : open);
+      if (unsure || seen.kind === 'saved' || seen.kind === 'unknown') {
+        ended(of, seen);
         return false;
       }
     }
@@ -238,14 +285,12 @@ export function RequestLoanDialog({
     return refused(outcome.failure, needed.checks);
   }
 
-  async function look(): Promise<Look<Loan>> {
-    const { before, bodies } = lost.current!;
-    return lookForRequest(client, borrower, before, bodies);
-  }
-  function ended(seen: Look<Loan>) {
+  function ended(of: string, seen: Awaited<ReturnType<typeof lookForRequest>>) {
     setSaving(false);
-    if (seen.kind === 'saved') onCreated(seen.data);
-    else setDoubt(seen.kind);
+    if (seen.kind === 'saved') {
+      remember(of, null);
+      onCreated(seen.data);
+    } else setFound({ of, kind: seen.kind });
   }
 
   /** The type is not taken any more: the list is read again, and nothing else is picked for him. */
@@ -287,10 +332,13 @@ export function RequestLoanDialog({
       saving={saving}
       failure={failure}
       hasErrors={Object.values(errors).some(Boolean)}
-      onClose={onClose}
+      onClose={() => {
+        if (doubt) onDoubt?.();
+        onClose();
+      }}
       onSubmit={submit}
       submitLabel={t(doubt === 'unknown' ? 'request.lost.look' : 'request.submit')}
-      submitDisabled={types.state.status !== 'ready' || offered.length === 0}
+      submitDisabled={doubt !== 'unknown' && (types.state.status !== 'ready' || offered.length === 0)}
     >
       {onBehalf ? (
         <Field label={t('request.employee')} required error={err('employee_id')}>
@@ -300,6 +348,8 @@ export function RequestLoanDialog({
             ) : (
               <EmployeeSelect
                 control={control}
+                // What was sent is for him: until it is known, the form stays his (q1029-9).
+                disabled={saving || doubt === 'unknown'}
                 employees={directory.list}
                 value={values.employee_id}
                 onChange={(id) => set('employee_id', id)}
@@ -447,9 +497,7 @@ export function RequestLoanDialog({
         </InlineMessage>
       ) : null}
       {doubt ? (
-        <InlineMessage tone="warning" role="alert">
-          {t(`request.lost.${doubt === 'unknown' ? 'unknown' : 'notSaved'}`)}
-        </InlineMessage>
+        <InSight busy={saving}>{t(`request.lost.${doubt === 'moved' ? 'notSaved' : doubt}`)}</InSight>
       ) : null}
       {conflict ? (
         <InlineMessage tone="warning" role="alert">

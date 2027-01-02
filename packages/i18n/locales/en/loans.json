@@ -84,7 +84,8 @@
     "firstMonth": "First month to deduct",
     "note": "Note",
     "noteHint": "Optional, up to {{max}} characters.",
-    "plan": "{{count}} installments from {{from}} to {{to}}, each",
+    "plan_one": "1 installment in {{from}}:",
+    "plan_other": "{{count}} installments from {{from}} to {{to}}, each",
     "planLast": "and the last one",
     "planEmpty": "Enter the amount and the number of installments to see the plan.",
     "error": {
@@ -145,7 +146,8 @@
     "lost": {
       "notSaved": "The server did not answer, and we checked that the request was not sent. You can send it again.",
       "unknown": "The server did not answer, and we do not know whether the request was sent. Look at the employee's loans before a new request: nothing is sent from here until we know.",
-      "look": "Check whether it was sent"
+      "look": "Check whether it was sent",
+      "cannotRead": "The server did not answer, and you may not see this employee's loans, so we cannot check whether the request was sent. Ask whoever manages the loans before you send again: there could be two requests."
     }
   },
   "detail": {
@@ -837,7 +839,7 @@
       "title": "Actions on the loan",
       "first": "Save or discard the changes of the schedule first."
     },
-    "papers": "Add attachment",
+    "papers": "Signed papers",
     "settlements": {
       "add": "Add early payment",
       "emptyTitle": "No early payments",
@@ -858,6 +860,7 @@
       "fileHint": "Optional. A picture or PDF of up to 10 MB.",
       "fileFailed": "The payment was recorded, but the file was not uploaded: {{why}}",
       "fileMaybe": "The payment was recorded, and its file may not have been uploaded.",
+      "fileLost": "The payment was recorded, but its file was not uploaded: the window was closed before we knew.",
       "addFileHere": "If it is not there, add it from the payment itself.",
       "addFileInFile": "Add it in the employee's file: open the loan in the pay tab, then “Early payments”."
     }

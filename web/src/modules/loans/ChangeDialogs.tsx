@@ -70,7 +70,7 @@ export function PostponeDialog({
   const client = useApiClient();
   const [picked, setPicked] = useState<number[]>([]);
   const [reason, setReason] = useState('');
-  const { saving, errors, setErrors, refused, failure, doubt, save } = useLoanSave<ChangeField>({ fields: ['reason', 'installment_seqs'], onRefused });
+  const { saving, errors, setErrors, refused, failure, doubt, closing, save } = useLoanSave<ChangeField>({ fields: ['reason', 'installment_seqs'], onRefused });
   // The loan may have been read again meanwhile: only what is still free is sent.
   const free = freeInstallments(loan).map((item) => item.seq);
   const seqs = picked.filter((seq) => free.includes(seq));
@@ -96,12 +96,12 @@ export function PostponeDialog({
       saving={saving}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0}
-      onClose={onClose}
+      onClose={closing(onClose)}
       onSubmit={submit}
       submitLabel={t(doubt === 'unknown' ? 'lost.look' : 'postpone.confirm')}
       submitDisabled={doubt === 'moved'}
     >
-      <DoubtNote of={doubt} />
+      <DoubtNote of={doubt} busy={saving} />
       <InstallmentPicker loan={loan} value={seqs} error={errors.installment_seqs} onChange={setPicked} />
       <ReasonField value={reason} error={errors.reason} required onChange={setReason} />
       <Refused
@@ -121,7 +121,7 @@ export function RescheduleDialog({ loan, onClose, onSaved, onRefused }: DialogPr
   const client = useApiClient();
   const plan = usePlan(loan);
   const [reason, setReason] = useState('');
-  const { saving, errors, setErrors, refused, failure, doubt, save } = useLoanSave<ChangeField>({
+  const { saving, errors, setErrors, refused, failure, doubt, closing, save } = useLoanSave<ChangeField>({
     fields: ['installment_count', 'monthly_amount', 'from_month', 'reason'],
     onRefused,
   });
@@ -154,13 +154,13 @@ export function RescheduleDialog({ loan, onClose, onSaved, onRefused }: DialogPr
       saving={saving}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0}
-      onClose={onClose}
+      onClose={closing(onClose)}
       onSubmit={submit}
       submitLabel={doubt === 'unknown' ? t('lost.look') : ready ? t('reschedule.confirm') : t('plan.show')}
       submitDisabled={doubt === 'moved'}
       wide
     >
-      <DoubtNote of={doubt} />
+      <DoubtNote of={doubt} busy={saving} />
       <PlanFields plan={plan} errors={errors} />
       {plan.preview ? <PlanPreview preview={plan.preview} /> : null}
       {needsConsent && !refused ? (

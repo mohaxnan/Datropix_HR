@@ -156,7 +156,7 @@ describe('the list in his file', () => {
     const drawer = await open(api, made.id);
     expect(drawer.getByText(/ · لم تُصرف بعد$/)).toBeInTheDocument();
     expect(await drawer.findByRole('button', { name: /ملفات الطلب: / })).toBeInTheDocument();
-    expect(drawer.getByRole('button', { name: /الأوراق الموقّعة: / })).toHaveTextContent('إضافة مرفق');
+    expect(drawer.getByRole('button', { name: /الأوراق الموقّعة: / })).toHaveTextContent(/^الأوراق الموقّعة /);
   });
 
   it('a loan that is paid with the run has no due date', async () => {
@@ -183,6 +183,9 @@ describe('the list in his file', () => {
     await send();
     expect(await screen.findByText('أُرسل طلب السلفة للاعتماد.')).toBeInTheDocument();
     expect(api.loans.loans).toHaveLength(before + 1);
+    // Before it is approved nothing is left to pay, in the list and in the drawer (q1029-11).
+    const drawer = await open(api, api.loans.loans.at(-1)!.id);
+    expect(drawer.getByText('المبلغ المتبقي').nextElementSibling).toHaveTextContent(/^—$/);
   });
 
   it('a request that never arrived says so and is sent again; while it is not known nothing is sent', async () => {
@@ -215,6 +218,78 @@ describe('the list in his file', () => {
     expect(await screen.findByText('أُرسل طلب السلفة للاعتماد.')).toBeInTheDocument();
     expect(tries).toBe(2);
     expect(api.loans.loans).toHaveLength(before + 1);
+  });
+});
+
+describe('a request that is left without knowing whether it was sent (q1029-7)', () => {
+  const LOOK = 'تحقّق هل أُرسل';
+  async function left(codes?: readonly string[]) {
+    const line = { blind: false };
+    const api = await setup({ codes, lost: (request) => posts('/v1/loans')(request) && (line.blind = true), extra: [http.get('*/v1/loans', () => (line.blind ? HttpResponse.error() : undefined))] });
+    const before = api.loans.loans.length;
+    const { form, send } = await request(api);
+    await api.user.type(await form.findByLabelText(/^تاريخ استحقاق الصرف/), '2026-12-20');
+    await send();
+    await form.findByText(/ولا نعرف هل أُرسل الطلب/);
+    return { api, line, form, before };
+  }
+  const openNew = async (api: Awaited<ReturnType<typeof setup>>) => {
+    await api.user.click(await screen.findByRole('button', { name: 'إضافة سلفة' }));
+    return within(await screen.findByRole('dialog'));
+  };
+
+  it('closed and opened again: it starts with looking, and the request is there once', async () => {
+    const { api, line, form, before } = await left();
+    await api.user.click(form.getByRole('button', { name: 'إلغاء' }));
+    const next = await openNew(api);
+    expect(next.queryByRole('button', { name: 'أرسل الطلب' })).toBeNull();
+    await api.user.click(next.getByRole('button', { name: LOOK }));
+    line.blind = false;
+    await api.user.click(await next.findByRole('button', { name: LOOK }));
+    expect(await screen.findByText('أُرسل طلب السلفة للاعتماد.')).toBeInTheDocument();
+    expect(api.loans.loans).toHaveLength(before + 1);
+    expect(Object.keys(window.sessionStorage)).toEqual([]);
+  });
+
+  it('the page is left and opened again', async () => {
+    const { api, line, before } = await left();
+    api.unmount();
+    line.blind = false;
+    renderScreen(<EmployeeLoans person={{ ...api.person, active: true }} />, { client: api.client, permissions: grantedPermissions(ALL) });
+    const next = await openNew(api);
+    await api.user.click(next.getByRole('button', { name: LOOK }));
+    expect(await screen.findByText('أُرسل طلب السلفة للاعتماد.')).toBeInTheDocument();
+    expect(api.loans.loans).toHaveLength(before + 1);
+  });
+
+  it('the loans of before cannot be read: nothing is sent', async () => {
+    let blind = false;
+    let tries = 0;
+    const api = await setup({ extra: [http.post('*/v1/loans', () => void (tries += 1)), http.get('*/v1/loans', () => (blind ? HttpResponse.error() : undefined))] });
+    const { form, send } = await request(api);
+    await api.user.type(await form.findByLabelText(/^تاريخ استحقاق الصرف/), '2026-12-20');
+    blind = true;
+    await send();
+    expect(await form.findByRole('alert')).toBeInTheDocument();
+    expect(tries).toBe(0);
+  });
+
+  it('who may not see his loans reads that nothing can be checked, before he sends again', async () => {
+    const denied = () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'test', request_id: 'r', details: [] } }, { status: 403 });
+    const api = await setup({ codes: [PERMISSION.employeeRead, PERMISSION.loansRequestOnBehalf, PERMISSION.loansDisburse], lost: posts('/v1/loans'), extra: [http.get('*/v1/loans', denied)] });
+    await api.user.click(await screen.findByRole('button', { name: 'إضافة سلفة' }));
+    const form = within(await screen.findByRole('dialog'));
+    await waitFor(() => expect(form.getByRole('combobox', { name: /نوع/ })).toBeEnabled());
+    await api.user.type(form.getByRole('textbox', { name: /المبلغ/ }), '1200');
+    await api.user.type(form.getByRole('textbox', { name: /عدد الأقساط/ }), '12');
+    expect(form.getByText(/^12 قسطًا من /)).toBeInTheDocument();
+    await api.user.type(await form.findByLabelText(/^تاريخ استحقاق الصرف/), '2026-12-20');
+    await api.user.click(form.getByRole('button', { name: 'أرسل الطلب' }));
+    expect(await form.findByText(/ولا تملك صلاحية رؤية سلف هذا الموظف/)).toBeInTheDocument();
+    await api.user.click(form.getByRole('button', { name: 'إلغاء' }));
+    const next = await openNew(api);
+    expect(next.getByText(/ولا تملك صلاحية رؤية سلف هذا الموظف/)).toBeInTheDocument();
+    expect(next.getByRole('button', { name: 'أرسل الطلب' })).toBeInTheDocument();
   });
 });
 
@@ -368,6 +443,103 @@ describe('an early payment whose answer is lost (q1029-1)', () => {
     await save();
     expect(await drawer.findByText('receipt.pdf')).toBeInTheDocument();
     expect(screen.queryByText(/لم يُرفع الملف/)).toBeNull();
+  });
+});
+
+describe('a dialog that is left without knowing whether the payment is recorded (q1029-1)', () => {
+  const payments = (api: Awaited<ReturnType<typeof setup>>) => api.loans.settlements.get(api.long.id) ?? [];
+  const settled = (api: Awaited<ReturnType<typeof setup>>) => api.sent.filter(({ path }) => path === 'settle');
+  const LOOK = 'تحقّق هل سُجّل';
+  const reopened = async () => within(await screen.findByRole('dialog', { name: 'سداد مبكر للسلفة' }));
+  /** The payment is recorded, its answer is lost, and the payments cannot be read either. */
+  async function left() {
+    const line = { blind: false };
+    const api = await setup({
+      lost: (request) => posts('/settle')(request) && (line.blind = true),
+      extra: [http.get('*/v1/loans/:id/settlements', () => (line.blind ? HttpResponse.error() : undefined))],
+    });
+    const { drawer, form, save } = await pay(api);
+    await save();
+    await form.findByText(/ولا نعرف هل سُجّل/);
+    return { api, line, drawer, form };
+  }
+
+  it('closed and opened again: it starts with looking, two presses look twice, and the payment is there once', async () => {
+    const { api, line, drawer, form } = await left();
+    await api.user.click(form.getByRole('button', { name: 'إلغاء' }));
+    await waitFor(() => expect(drawer.getByRole('button', { name: 'إضافة سداد مبكر' })).toBeEnabled());
+    await api.user.click(drawer.getByRole('button', { name: 'إضافة سداد مبكر' }));
+    const next = await reopened();
+    expect(next.queryByRole('button', { name: 'سجّل السداد' })).toBeNull();
+    expect(next.getByRole('textbox', { name: /المبلغ/ })).toHaveValue('1000.00');
+    await api.user.click(next.getByRole('button', { name: LOOK }));
+    line.blind = false;
+    await api.user.click(await next.findByRole('button', { name: LOOK }));
+    expect(await screen.findByText(/^سُجّل السداد، لكن ملفه لم يُرفع/)).toBeInTheDocument();
+    expect(payments(api)).toHaveLength(1);
+    expect(settled(api)).toHaveLength(1);
+    // Nothing is open any more: the next one is a new payment.
+    await api.user.click(drawer.getByRole('button', { name: 'إضافة سداد مبكر' }));
+    expect(await (await reopened()).findByRole('button', { name: 'سجّل السداد' })).toBeInTheDocument();
+  });
+
+  it('closing reads the loan and its payments again', async () => {
+    const { api, line, drawer, form } = await left();
+    line.blind = false;
+    await api.user.click(form.getByRole('button', { name: 'إلغاء' }));
+    expect(await drawer.findByRole('heading', { level: 4 })).toBeInTheDocument();
+  });
+
+  it('the page is left and opened again: it still starts with looking', async () => {
+    const { api, line } = await left();
+    api.unmount();
+    line.blind = false;
+    renderScreen(<EmployeeLoans person={{ ...api.person, active: true }} />, { client: api.client, permissions: grantedPermissions(ALL) });
+    await open(api);
+    await api.user.click(tab('السداد المبكر'));
+    const add = screen.getByRole('button', { name: 'إضافة سداد مبكر' });
+    await waitFor(() => expect(add).toBeEnabled());
+    await api.user.click(add);
+    await api.user.click((await reopened()).getByRole('button', { name: LOOK }));
+    expect(await screen.findByText(/^سُجّل السداد، لكن ملفه لم يُرفع/)).toBeInTheDocument();
+    expect(payments(api)).toHaveLength(1);
+  });
+
+  it('a payment that arrives after the look: the next try is refused, and it is found (q1029-8)', async () => {
+    let held: Parameters<typeof loansApi.settle>[2] | null = null;
+    let through = false;
+    let looked = false;
+    const api: Awaited<ReturnType<typeof setup>> = await setup({
+      extra: [
+        http.post('*/v1/loans/:id/settle', async ({ request }) => {
+          if (through) return undefined;
+          held = (await request.clone().json()) as typeof held;
+          return HttpResponse.error();
+        }),
+        http.get('*/v1/loans/:id/settlements', () => void (looked = held !== null)),
+        http.get('*/v1/loans/:id', async () => {
+          if (!looked || through) return undefined;
+          through = true;
+          await loansApi.settle(api.client, api.long.id, held!);
+          return undefined;
+        }),
+      ],
+    });
+    const { form, save } = await pay(api, null);
+    await save();
+    await form.findByText(/وتأكدنا أن شيئًا لم يُسجَّل/);
+    await waitFor(() => expect(payments(api)).toHaveLength(1));
+    await save();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'سداد مبكر للسلفة' })).toBeNull());
+    expect(payments(api)).toHaveLength(1);
+  });
+
+  it('what the server refused is not kept: the next dialog is a new payment', async () => {
+    const api = await setup({ extra: [http.post('*/v1/loans/:id/settle', () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'test', request_id: 'r', details: [] } }, { status: 403 }))] });
+    const { save } = await pay(api, null);
+    await save();
+    await waitFor(() => expect(settled(api)).toHaveLength(1));
+    await waitFor(() => expect(Object.keys(window.sessionStorage)).toEqual([]));
   });
 });
 
