@@ -2,7 +2,8 @@ import type { Schemas } from '@datropix/api-client';
 
 // Raises that a run pays first and whose closed months before are not paid, on purpose (T-0280 S7, #1108): read by whoever approves it.
 
-export type UnpaidRaise = Schemas['RaiseWithoutPastPay'];
+/** With the names of the allowances in `changes` once the server of T-0280 S7k is there. */
+export type UnpaidRaise = Schemas['RaiseWithoutPastPay'] & { allowance_names?: Schemas['PayComponentName'][] };
 export type UnpaidMonth = UnpaidRaise['months'][number];
 
 /** One raise: two of one day are both in the list. */

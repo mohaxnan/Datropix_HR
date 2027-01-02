@@ -3875,10 +3875,10 @@
       "SKIP": "Do not pay their differences",
       "about": {
         "PAY": "The difference of each month is worked out and shown before you save.",
-        "SKIP": "The raise is paid from {{date}}, and what was paid before stays as it is. Whoever approves the run sees this with the reason."
+        "SKIP": "The raise is paid from {{date}}, and what was paid before stays as it is. An approver of the run sees this with the reason only if they may open the run."
       },
       "reason": "Why are they not paid?",
-      "reasonHint": "Everybody who may read employees sees it in the employment history, and so does whoever reviews the run. 10 to 300 characters.",
+      "reasonHint": "Everybody who may read employees sees it in the employment history, and so does everybody who may open the run. 10 to 300 characters.",
       "reasonLength": "Write the reason in 10 to 300 characters.",
       "fromHint": "The date the raise was agreed from.",
       "moved": "The locked months changed after you opened this window, and nothing was saved. Check the first day the raise is paid from, then save.",
@@ -6079,29 +6079,30 @@
     "entered": "Entered: {{names}}"
   },
   "unpaidRaises": {
-    "title": "Raises not paid for earlier months",
-    "about": "These raises were agreed from a date in locked months, and this is the first run that pays them. The months between were left without the raise on purpose.",
+    "title": "Raises recorded without paying earlier months",
+    "about": "These raises were agreed from a date before the first day they are paid, and this is the first run that pays them. When they were recorded, it was chosen not to pay the earlier months. A later change may cover some or all of them: each month says how it stands.",
     "open": "View",
     "none": "This run has no such raise.",
-    "unread": "We could not find out whether this run has raises that are not paid for earlier months.",
-    "line_one": "One raise that this run pays first is not paid for earlier months it was agreed for. Check the reason.",
-    "line_other": "{{count}} raises that this run pays first are not paid for earlier months they were agreed for. Check the reason.",
+    "unread": "We could not find out whether this run has raises that were recorded without paying earlier months.",
+    "line_one": "One raise that this run pays first was recorded without paying the earlier months it was agreed for. Check the reason.",
+    "line_other": "{{count}} raises that this run pays first were recorded without paying the earlier months they were agreed for. Check the reason.",
     "agreed": "Agreed from {{date}}.",
     "paid": "Paid from {{date}}.",
     "replaced": "Another change was recorded later for the same day, and that one is paid.",
-    "why": "Why the earlier months are not paid",
+    "why": "Why the earlier months were not to be paid",
     "months": "The months between the two dates",
     "onlyRuns": "Only months in which the employee has a payroll run here are listed. Earlier ones are not named.",
     "reason": "Reason of the change",
     "history": "Open the employment history",
     "agreedAmount": "Agreed for a whole month:",
-    "paidAmount": "Paid for a whole month:",
+    "paidAmount": "Covered for a whole month:",
     "state": {
-      "NOT_PAID": "Locked, and paid without the raise.",
+      "NOT_PAID": "Its run was sent for approval or locked, and pays without the raise.",
       "OPEN": "Its run is open and pays without the raise.",
       "SKIPPED": "Skipped: nobody was paid here.",
-      "PAID_BY_LATER_CHANGE": "A later change paid the amount of the raise, or more.",
-      "PARTLY_PAID": "A later change paid a part of it. The rest is not paid."
-    }
+      "PAID_BY_LATER_CHANGE": "A later change covers the amount of the raise, or more.",
+      "PARTLY_PAID": "A later change covers a part of it. The rest is not paid."
+    },
+    "asRecorded": "The amounts are those recorded with this raise. If another change was recorded later for the same day, that one is paid."
   }
 }
