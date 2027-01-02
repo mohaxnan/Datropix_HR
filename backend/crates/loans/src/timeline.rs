@@ -53,6 +53,9 @@ pub enum LoanEventKind {
     /// More guarantors after the request (T-0279 S3).
     GuarantorsAdded,
     DescriptionAdded,
+    /// The company forgave what was left of the loan (T-0279 S4): `amount` of `count` installments from `month` to `to_month`, with
+    /// `reason`.
+    Forgiven,
 }
 
 impl LoanEventKind {
@@ -74,6 +77,7 @@ impl LoanEventKind {
             "PAYOUT_SET_IN_RUN" => Some(LoanEventKind::PayoutSetInRun),
             "PAYOUT_SET_OUTSIDE" => Some(LoanEventKind::PayoutSetOutside),
             "PAYOUT_UNDONE" => Some(LoanEventKind::PayoutUndone),
+            "FORGIVEN" => Some(LoanEventKind::Forgiven),
             "PAYOUT_DUE_CHANGED" => Some(LoanEventKind::PayoutDueChanged),
             _ => None,
         }
@@ -106,7 +110,7 @@ pub struct LoanTimelineEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub amount_before: Option<Money>,
     /// Who did it: every step somebody takes on the loan itself (payout and its correction, way of payout, postpone, reschedule,
-    /// skipped month and its undo, changed amount, settlement, cancel, additions). Not for the request, its decision and the change
+    /// skipped month and its undo, changed amount, settlement, forgiving, cancel, additions). Not for the request, its decision and the change
     /// requests: their people are in the approval. Left out in the employee's view of his own loan, and for a user without an
     /// employee record.
     #[serde(skip_serializing_if = "Option::is_none")]

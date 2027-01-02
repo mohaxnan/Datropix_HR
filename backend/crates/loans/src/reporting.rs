@@ -24,6 +24,8 @@ pub struct LoanPosition {
     pub installment_count: i32,
     /// Installments deducted by payroll or settled (halalas).
     pub repaid: i64,
+    /// Forgiven by the company (halalas), not in `repaid`.
+    pub forgiven: i64,
     /// Installments still SCHEDULED (halalas); 0 while the loan is not paid out.
     pub outstanding: i64,
     /// Not paid out yet: the amount to pay out (halalas), not owed yet.
@@ -49,6 +51,7 @@ pub async fn active_loans(
         i64,
         Option<NaiveDate>,
         bool,
+        i64,
     );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT l.id, l.employee_id, l.kind, l.principal, l.installment_count, \
@@ -56,7 +59,8 @@ pub async fn active_loans(
            COALESCE(sum(i.amount) FILTER (WHERE i.status = 'SCHEDULED'), 0)::bigint, \
            count(i.id) FILTER (WHERE i.status = 'SCHEDULED'), \
            min(i.due_month) FILTER (WHERE i.status = 'SCHEDULED'), \
-           l.payout_required AND l.disbursed_on IS NULL \
+           l.payout_required AND l.disbursed_on IS NULL, \
+           COALESCE(sum(i.amount) FILTER (WHERE i.status = 'FORGIVEN'), 0)::bigint \
          FROM loans l LEFT JOIN loan_installments i ON i.tenant_id = l.tenant_id AND i.loan_id = l.id \
          WHERE l.tenant_id = $1 AND l.employee_id = ANY($2) AND l.status = 'ACTIVE' \
          GROUP BY l.id ORDER BY l.employee_id, l.first_month, l.id",
@@ -81,6 +85,7 @@ pub async fn active_loans(
                 open,
                 next,
                 unpaid,
+                forgiven,
             )| {
                 Ok(LoanPosition {
                     loan_id,
@@ -90,6 +95,7 @@ pub async fn active_loans(
                     principal,
                     installment_count: count,
                     repaid,
+                    forgiven,
                     outstanding: if unpaid { 0 } else { scheduled },
                     awaiting_payout: unpaid.then_some(scheduled),
                     open_installments: i32::try_from(open).unwrap_or(i32::MAX),

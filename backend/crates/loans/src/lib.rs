@@ -41,6 +41,7 @@ pub mod consent_answer;
 pub mod decision;
 pub mod demo;
 pub mod entity_policy;
+pub mod forgive;
 pub mod lifecycle;
 #[allow(clippy::module_inception)]
 pub mod loans;
@@ -85,6 +86,8 @@ pub const LOAN_REQUEST_ON_BEHALF: Permission = Permission::new("loans.loan.reque
 pub const LOAN_MANAGE: Permission = Permission::new("loans.loan.manage");
 /// Record the payment of an approved loan to the employee (card T-0154).
 pub const LOAN_DISBURSE: Permission = Permission::new("loans.loan.disburse");
+/// Forgive what is left of a loan ([`forgive`], T-0279 S4).
+pub const LOAN_FORGIVE: Permission = Permission::new("loans.loan.forgive");
 
 const EVERYONE: &[DefaultRole] = &[
     DefaultRole::HrAdmin,
@@ -120,6 +123,12 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         permission: LOAN_DISBURSE,
         description: "Record the payment of approved loans to employees in scope (never one's own)",
         roles: &[DefaultRole::HrAdmin],
+    },
+    // No ready role: the company owner gives it to whom he wants.
+    PermissionDef {
+        permission: LOAN_FORGIVE,
+        description: "Forgive what is left of a loan for employees in scope, with a written reason (never one's own)",
+        roles: &[],
     },
 ];
 

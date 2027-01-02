@@ -14614,6 +14614,7 @@ paths:
             since, or it was closed elsewhere), IN_RUN (a run that was sent holds it; detail `run_month:<YYYY-MM>`),
             OBJECTION_OPEN (SETTLED_OUTSIDE while his objection waits), PAYROLL_BUSY (try again); for a loan
             installment INSTALLMENT_DEDUCTED (a run deducted it), INSTALLMENT_SETTLED (recorded as paid already),
+            INSTALLMENT_FORGIVEN (the company forgave it),
             INSTALLMENT_CHANGED (its amount changed, so record the skipped amount as an early payment on the loan),
             LOAN_REPLANNED (a new plan replaced it, so the same if it is not recorded yet), LOAN_NOT_ACTIVE,
             SKIP_UNDONE.
@@ -17252,6 +17253,7 @@ paths:
               - AWAITING_PAYOUT
               - REPAYING
               - REPAID
+              - FORGIVEN
               - REJECTED
               - CANCELLED
         - name: kind
@@ -17471,6 +17473,7 @@ paths:
               - AWAITING_PAYOUT
               - REPAYING
               - REPAID
+              - FORGIVEN
               - REJECTED
               - CANCELLED
         - name: kind
@@ -18040,6 +18043,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LoanChangeRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/forgive:
+    post:
+      tags:
+        - loans
+      operationId: forgiveLoan
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForgiveInput"
+        required: true
+      responses:
+        "200":
+          description: "What is left of the loan is forgiven (T-0279): no longer owed and never paid, so it stands in `forgiven` and not in `repaid`. Always everything that is open. A run that is only calculated lets its installment go and asks for a new calculation; what a run holds that was sent, approved or locked, or whose bank file was exported, is still deducted (`left_in_payroll`) and closes the loan then. The loan is COMPLETED (FORGIVEN, stage FORGIVEN) when nothing is left. Needs `loans.loan.forgive` on the employee, which no ready role holds but the company owner; never one's own loan. 400 `reason` LENGTH (10-300 characters), `loan_id` OWN_LOAN; 409 `status` NOT_DISBURSED (not paid out yet: cancel it) / NOT_ACTIVE (closed) / NOTHING_TO_FORGIVE (runs hold every open installment), `schedule_version` STALE, `change_request_id` APPROVED_REQUEST_OPEN (record or close the approved early payment first), `month` PAYROLL_BUSY (try again), `idempotency_key` KEY_REUSED. Audited without the reason; notice LOAN_FORGIVEN."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanForgiving"
         default:
           description: Any error, in the standard error format.
           content:
@@ -40872,6 +40906,7 @@ components:
         - LOAN_SHIFTED
         - LOAN_CARRIED
         - LOAN_COMPLETED
+        - LOAN_FORGIVEN
         - LOAN_CHANGE_DECIDED
         - LOAN_CONSENT_ASKED
         - LOAN_CONSENT_ANSWERED
@@ -49738,11 +49773,12 @@ components:
         - RESIGNATION_TIERS
     CompletedVia:
       type: string
-      description: How a completed loan was closed.
+      description: "How a completed loan was closed. FORGIVEN: a part or all of it was forgiven, whatever closed what was left (T-0279)."
       enum:
         - PAYROLL
         - EARLY_SETTLEMENT
         - EOS
+        - FORGIVEN
     DocumentEmployee:
       type: object
       description: The employee block of the settlement document.
@@ -49973,6 +50009,7 @@ components:
         - SCHEDULED
         - DEDUCTED
         - SETTLED
+        - FORGIVEN
         - CANCELLED
     LoanPayoutWay:
       type: string
@@ -50530,6 +50567,9 @@ components:
         repaid:
           $ref: "#/components/schemas/Money"
           description: Deducted by payroll or settled.
+        forgiven:
+          $ref: "#/components/schemas/Money"
+          description: "Forgiven by the company (T-0279): no longer owed and never paid, so not in `repaid`. 0 when nothing was. Always sent."
         status:
           $ref: "#/components/schemas/LoanStatus"
     LoanConsentState:
@@ -51119,7 +51159,7 @@ components:
       description: >-
         What the schedule shows: SCHEDULED, IN_RUN (held by a calculated payroll run), DEDUCTED, CARRIED (its
         month passed and payroll could not hold it — Art. 93 half-wage cap), POSTPONED (`postponed_from_month`
-        set), SETTLED_EARLY, SETTLED_EOS, CANCELLED (loan rejected / cancelled), RESCHEDULED (replaced by a new
+        set), SETTLED_EARLY, SETTLED_EOS, FORGIVEN (no longer owed, never paid), CANCELLED (loan rejected / cancelled), RESCHEDULED (replaced by a new
         schedule version).
       enum:
         - SCHEDULED
@@ -51129,6 +51169,7 @@ components:
         - POSTPONED
         - SETTLED_EARLY
         - SETTLED_EOS
+        - FORGIVEN
         - CANCELLED
         - RESCHEDULED
     LoanChangeInput:
@@ -51357,6 +51398,46 @@ components:
         - PAYOUT_DUE_CHANGED
         - GUARANTORS_ADDED
         - DESCRIPTION_ADDED
+        - FORGIVEN
+    LoanForgiving:
+      type: object
+      description: What was forgiven, and the loan after it.
+      required:
+        - forgiven_amount
+        - left_in_payroll
+        - loan
+      properties:
+        forgiven_amount:
+          $ref: "#/components/schemas/Money"
+          description: What was forgiven now.
+        left_in_payroll:
+          $ref: "#/components/schemas/Money"
+          description: "What a payroll run holds: not forgiven, that run deducts it."
+        loan:
+          $ref: "#/components/schemas/Loan"
+        repeated:
+          type: boolean
+          description: "True when the `idempotency_key` was used before, so nothing was forgiven again. Left out otherwise."
+    ForgiveInput:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+        - schedule_version
+      properties:
+        reason:
+          type: string
+          description: "10–300 characters. It stands in the history of the loan, where the employee reads it. Never logged."
+        schedule_version:
+          type: integer
+          format: int32
+          description: "The loan's `schedule_version` the caller saw (409 STALE otherwise)."
+        idempotency_key:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "A UUID made once per opened form and sent again with every retry: it is forgiven once, and a repeat by the same person answers with that amount and the loan as it is now, also when `schedule_version` is another one. With another reason or for another loan: 409 `idempotency_key` KEY_REUSED."
     LoanNextInstallment:
       type: object
       required:
@@ -51471,12 +51552,13 @@ components:
           description: The way when the request states none.
     LoanStage:
       type: string
-      description: "The one vocabulary of a loan's life (spec 13 §1): AWAITING_APPROVAL, AWAITING_PAYOUT (approved, payment not recorded), REPAYING, REPAID, REJECTED, CANCELLED."
+      description: "The one vocabulary of a loan's life (spec 13 §1): AWAITING_APPROVAL, AWAITING_PAYOUT (approved, payment not recorded), REPAYING, REPAID, FORGIVEN (closed, and a part or all of it was forgiven: never REPAID), REJECTED, CANCELLED."
       enum:
         - AWAITING_APPROVAL
         - AWAITING_PAYOUT
         - REPAYING
         - REPAID
+        - FORGIVEN
         - REJECTED
         - CANCELLED
     LoanSummary:
@@ -51518,6 +51600,9 @@ components:
           $ref: "#/components/schemas/Money"
         repaid_total:
           $ref: "#/components/schemas/Money"
+        forgiven_total:
+          $ref: "#/components/schemas/Money"
+          description: Forgiven by the company (T-0279), not part of `repaid_total`. Always sent.
         this_month_total:
           $ref: "#/components/schemas/Money"
           description: Open installments of paid-out loans due in the current month.
@@ -56447,6 +56532,9 @@ components:
         repaid:
           $ref: "#/components/schemas/Money"
           description: Deducted by payroll or settled.
+        forgiven:
+          $ref: "#/components/schemas/Money"
+          description: "Forgiven by the company (T-0279) while a payroll run still deducts the rest; not in `repaid`. Always sent."
     LoansReport:
       type: object
       required:

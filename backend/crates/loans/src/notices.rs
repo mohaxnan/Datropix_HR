@@ -63,18 +63,42 @@ pub(crate) fn period(month: chrono::NaiveDate) -> String {
     format!("{:04}-{:02}", month.year(), month.month())
 }
 
-/// LOAN_COMPLETED + `loan.completed` for each of `loans` (id, employee) that was just completed.
-pub(crate) async fn completed(tx: &mut TenantTx, loans: &[(Uuid, Uuid)]) -> Result<(), AppError> {
-    for (loan, employee) in loans {
-        to_employee(
-            tx,
-            NotificationKind::LoanCompleted,
-            *loan,
-            *employee,
-            NotificationParams::default(),
-            None,
-        )
-        .await?;
+/// LOAN_FORGIVEN, once for each `decision`: CLOSED when nothing of the loan is left, PART while a payroll run still deducts some.
+pub(crate) async fn forgiven(
+    tx: &mut TenantTx,
+    loan: Uuid,
+    employee: Uuid,
+    closed: bool,
+) -> Result<(), AppError> {
+    let decision = if closed { "CLOSED" } else { "PART" };
+    let params = NotificationParams {
+        decision: Some(decision.to_owned()),
+        ..NotificationParams::default()
+    };
+    let kind = NotificationKind::LoanForgiven;
+    to_employee(tx, kind, loan, employee, params, Some(decision.to_owned())).await
+}
+
+/// LOAN_COMPLETED, or LOAN_FORGIVEN when it was not all repaid, + `loan.completed` for each of `loans` (id, employee, was a part of
+/// it forgiven) that was just completed.
+pub(crate) async fn completed(
+    tx: &mut TenantTx,
+    loans: &[(Uuid, Uuid, bool)],
+) -> Result<(), AppError> {
+    for (loan, employee, was_forgiven) in loans {
+        if *was_forgiven {
+            forgiven(tx, *loan, *employee, true).await?;
+        } else {
+            to_employee(
+                tx,
+                NotificationKind::LoanCompleted,
+                *loan,
+                *employee,
+                NotificationParams::default(),
+                None,
+            )
+            .await?;
+        }
         publish(tx, crate::LOAN_COMPLETED_EVENT, *loan, *employee, None).await?;
     }
     Ok(())
