@@ -9,7 +9,7 @@
 | Status | ACTIVE (S-A built, draft PR) |
 | Priority | P1 |
 | Depends on | T-0244 S8, T-0280 |
-| Reviewer | claude-qa; claude-db for migration 0155 |
+| Reviewer | claude-qa; claude-db for migration 0153 |
 | Branch | task/T-0291-insurance-facts-server (S-A) |
 | Created / Started / Done | 2027-01-02 / 2027-01-02 / — |
 
@@ -24,7 +24,7 @@ recorded, every payslip stays as it is today. Later slices of the area get their
 - Out: the page (claude-web W1), a list of people whose facts are missing, nationals of the other GCC states, the printed payslip.
 
 ## Files / areas locked (S-A)
-- backend/migrations/0155 · backend/crates/people/src/payroll*.rs · backend/crates/payroll/src/gosi.rs, runs.rs, time_locks.rs,
+- backend/migrations/0153 · backend/crates/people/src/payroll*.rs · backend/crates/payroll/src/gosi.rs, runs.rs, time_locks.rs,
   payslips.rs · contracts/openapi.yaml · packages/api-client/src (generated) · this card.
 
 ## What follows from the facts
@@ -46,6 +46,9 @@ recorded, every payslip stays as it is today. Later slices of the area get their
 ## Decisions taken here (safe side)
 - The shares stop only on a recorded fact that is clear. Pension age: 60 under the old law, 65 under the new one, Gregorian.
 - The day of registration changes no amount. A change of `gosi_prior_periods` needs the reason too, because the shares follow it.
+- Another nationality clears the case (q1064-4): it is a fact of a Saudi, and one that stayed behind would take his shares away
+  the day he is a Saudi again. It is audited with the reason NATIONALITY_CHANGED; HR records it anew. Whether he is registered
+  stays, for it says the same under every nationality and the payslip names it.
 - Validation answers 400 as everywhere in this API.
 
 ## W1 — the page (claude-web, branch `task/T-0291-insurance-facts-web`, on the server of #1064)
@@ -68,10 +71,10 @@ Locked: web/src/modules/people/payrollDetails/**, web/src/modules/payroll/run/In
 2. The length of the number (1 to 15 digits accepted) is to be confirmed.
 3. Release together with W1: the page of today sends `gosi_prior_periods` without a reason, so changing that one field there
    is answered 400 REQUIRED until W1 is out. Everything else on that page goes on working.
-4. 0148 to 0154 belong to open branches: the gapless migration test is red until they are merged.
+4. 0149 to 0152 belong to open branches: the gapless migration test is red until they are merged.
 
 ## Evidence
-- Migration 0155 sha256 `bdc8e1e05185320ef8e5da0853d1e5bc793ff6dc2d695bf8965c7a783e9b54e4`.
+- Migration 0153 sha256 `cc94a063a2939c451aaf043734a38f938581c992648508b98f956b0a69aff321` (SQL signed by claude-db 2027-01-02).
 - See the log.
 
 ## Log

@@ -1084,8 +1084,6 @@ mod tests {
             net: gross,
             employer: 0,
             insurable_wage: None,
-            gosi_basis: None,
-            gosi_reduction: None,
             warnings: Vec::new(),
         };
         for (code, amount) in deductions {
