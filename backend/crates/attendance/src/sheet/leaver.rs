@@ -23,7 +23,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::days::SheetDay;
-use super::places::{Places, on_no_sheet, unknown_to};
+use super::places::{Places, on_no_sheet, under_review, unknown_to};
 use super::read::rows_of_day;
 use super::{
     Scope, SheetItemState, SheetItemType, SheetOf, Stored, last_day, reconcile, records_with,
@@ -77,18 +77,27 @@ pub struct LeaverDays {
     pub over: bool,
 }
 
-/// The days `from..=to` of `person` at `now` that no confirmed monthly sheet has. `hold` keeps them as they are until the transaction
-/// ends: every save of a punch, a correction, a leave or a schedule of his legal entities waits.
+/// The days `from..=to` of `person` at `now` that no confirmed monthly sheet has, without those of `counted` (first and last days).
+/// `hold` keeps them as they are until the transaction ends: every save of a punch, a correction, a leave or a schedule of his legal entities waits.
 pub async fn unreviewed_days(
     (calendar, locks): (&dyn AbsenceCalendar, &dyn PayrollLocks),
     tx: &mut TenantTx,
     person: &EmployeeFacts,
-    (from, to): (NaiveDate, NaiveDate),
+    (mut from, to): (NaiveDate, NaiveDate),
+    counted: &[(NaiveDate, NaiveDate)],
     now: DateTime<Utc>,
     hold: bool,
 ) -> Result<LeaverDays, AppError> {
     let today = approvals::saudi_date(now);
     let over = today > to;
+    let is_counted = |day: NaiveDate| {
+        counted
+            .iter()
+            .any(|(first, last)| (*first..=*last).contains(&day))
+    };
+    while from <= to && is_counted(from) {
+        from = from.succ_opt().ok_or_else(AppError::internal)?;
+    }
     if from > to {
         return Ok(LeaverDays { days: vec![], over });
     }
@@ -129,9 +138,12 @@ pub async fn unreviewed_days(
                 found.extend(days.into_iter().map(|day| (day.work_date.as_naive(), day)));
             }
         }
-        // By legal entity: he may have moved within the month.
+        // What none of those sheets shows. By legal entity: he may have moved within the month.
+        let mut left = on_no_sheet(locks, tx, person.id, month).await?;
+        left.extend(under_review(tx, person.id, month).await?);
+        left.retain(|day| !found.contains_key(day));
         let mut on_none: BTreeMap<Uuid, BTreeSet<NaiveDate>> = BTreeMap::new();
-        for day in on_no_sheet(locks, tx, person.id, month).await? {
+        for day in left {
             on_none.entry(history.on(day)).or_default().insert(day);
         }
         for (entity, his) in on_none {
@@ -161,6 +173,7 @@ pub async fn unreviewed_days(
             .checked_add_months(Months::new(1))
             .ok_or_else(AppError::internal)?;
     }
+    found.retain(|day, _| !is_counted(*day));
     let mut days: Vec<LeaverDay> = found.into_values().collect();
     digest(tx, &mut days).await?;
     Ok(LeaverDays { days, over })
@@ -291,8 +304,8 @@ async fn open_part(
 }
 
 /// Did this version look at him: it stored a day of his, wrote him down with his days, or left him out. Written down without days he
-/// stood on the sheet of a pay group: when he left that group before its sheet was confirmed, nobody looked at them (q1113-8). A sheet without effect of before
-/// 0163 wrote nobody down, and it was about everybody.
+/// stood on the sheet of a pay group: when he left that group before its sheet was confirmed, nobody looked at them (q1113-8). A sheet
+/// without effect of before 0163 wrote nobody down, and it was about everybody.
 async fn knows(
     tx: &mut TenantTx,
     sheet: Uuid,

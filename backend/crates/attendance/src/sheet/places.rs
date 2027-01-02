@@ -408,6 +408,31 @@ pub(super) async fn of_day(
     Ok(SheetKey::of_entity(history.on(date), month))
 }
 
+/// The days of `month` of `employee` on a sheet that waits for its approval: nobody confirmed them yet, and no other sheet shows them, also
+/// when he has left the pay group of that one (q1113-10).
+pub(super) async fn under_review(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+) -> Result<Vec<NaiveDate>, AppError> {
+    sqlx::query_scalar(
+        "SELECT d.work_date FROM time_sheets s \
+         JOIN time_sheet_days d ON d.tenant_id = s.tenant_id AND d.version_id = s.current_version_id \
+         WHERE s.tenant_id = $1 AND s.review_pending AND d.employee_id = $2 AND d.work_date BETWEEN $3 AND $4 \
+         UNION SELECT day::date FROM time_sheets s \
+         JOIN time_sheet_people p ON p.tenant_id = s.tenant_id AND p.version_id = s.current_version_id \
+         CROSS JOIN LATERAL generate_series(GREATEST(p.first_day, $3), LEAST(p.last_day, $4), interval '1 day') AS day \
+         WHERE s.tenant_id = $1 AND s.review_pending AND p.employee_id = $2 AND p.first_day IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(month)
+    .bind(last_day(month))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the days of a person on sheets under review"))
+}
+
 /// The days of `month` of `employee` that stand on no sheet, confirmed or open. A pay group with a cut-off day begins with its first
 /// run, on the first of a month: what its days leave out before that run is on none, and he is not on the sheet of his legal entity.
 pub(super) async fn on_no_sheet(
@@ -442,10 +467,10 @@ pub(super) async fn on_no_sheet(
     let confirmed: Vec<Span> = sqlx::query_as(
         "SELECT d.work_date, d.work_date FROM time_sheets s \
          JOIN time_sheet_days d ON d.tenant_id = s.tenant_id AND d.version_id = s.current_version_id \
-         WHERE s.tenant_id = $1 AND s.month IN ($2, $3) AND d.employee_id = $4 \
+         WHERE s.tenant_id = $1 AND s.month IN ($2, $3) AND NOT s.review_pending AND d.employee_id = $4 \
          UNION SELECT p.first_day, p.last_day FROM time_sheets s \
          JOIN time_sheet_people p ON p.tenant_id = s.tenant_id AND p.version_id = s.current_version_id \
-         WHERE s.tenant_id = $1 AND s.month IN ($2, $3) AND p.employee_id = $4 AND p.first_day IS NOT NULL",
+         WHERE s.tenant_id = $1 AND s.month IN ($2, $3) AND NOT s.review_pending AND p.employee_id = $4 AND p.first_day IS NOT NULL",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(month)
