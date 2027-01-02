@@ -1059,12 +1059,14 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              FROM e, c, p, LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
         ),
     },
+    // LEFT JOIN: without a tenant no trip is visible; the statement still offers a row, so that the policy of this table has to refuse it.
     TenantTable {
         name: "public.time_trip_days",
         insert: with_params!(
             "INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day) \
-             SELECT p.tenant_id, t.employee_id, t.id, t.first_day, t.last_day FROM p, payroll_trips t \
-             WHERE NOT EXISTS (SELECT 1 FROM time_trip_days d WHERE d.trip_id = t.id) ORDER BY t.id LIMIT 1"
+             SELECT p.tenant_id, t.employee_id, t.id, t.first_day, t.last_day FROM p LEFT JOIN LATERAL ( \
+                 SELECT t.employee_id, t.id, t.first_day, t.last_day FROM payroll_trips t \
+                 WHERE NOT EXISTS (SELECT 1 FROM time_trip_days d WHERE d.trip_id = t.id) ORDER BY t.id LIMIT 1) t ON true"
         ),
     },
     TenantTable {

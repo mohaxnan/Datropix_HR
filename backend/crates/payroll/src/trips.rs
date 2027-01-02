@@ -281,17 +281,14 @@ pub struct TripFilter {
 
 /// A trip with its city and its run.
 macro_rules! select_trips {
-    ($rest:literal) => {
-        concat!(
-            "SELECT t.id, t.employee_id, t.city_id, c.name AS city_name, t.first_day, t.last_day, t.purpose, t.accommodation, \
+    () => {
+        "SELECT t.id, t.employee_id, t.city_id, c.name AS city_name, t.first_day, t.last_day, t.purpose, t.accommodation, \
              t.transport, t.food, t.status, t.approval_request_id, t.requested_by_membership_id, t.decided_at, t.terms, t.amount, \
              t.amount_problem, t.pay_run_id, t.pay_way, r.period_start AS pay_month, t.withdrawn_at, t.withdrawn_by_membership_id, \
              t.withdraw_reason, t.created_at \
              FROM payroll_trips t \
              JOIN payroll_trip_cities c ON c.tenant_id = t.tenant_id AND c.id = t.city_id \
-             LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id ",
-            $rest
-        )
+             LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id "
     };
 }
 
@@ -385,16 +382,19 @@ fn stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
 }
 
 async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Stored>, AppError> {
-    sqlx::query(select_trips!("WHERE t.tenant_id = $1 AND t.id = $2"))
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(query_failed("read a business trip"))?
-        .as_ref()
-        .map(stored)
-        .transpose()
-        .map_err(query_failed("decode a business trip"))
+    sqlx::query(concat!(
+        select_trips!(),
+        "WHERE t.tenant_id = $1 AND t.id = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read a business trip"))?
+    .as_ref()
+    .map(stored)
+    .transpose()
+    .map_err(query_failed("decode a business trip"))
 }
 
 /// The trip, locked until the transaction ends.
@@ -890,7 +890,7 @@ pub async fn list(
         .map_err(query_failed("count business trips"))?;
     let (after_day, after_id) = after.unzip();
     let rows = sqlx::query(concat!(
-        select_trips!(""),
+        select_trips!(),
         listed!(),
         "AND ($5::date IS NULL OR (t.first_day, t.id) < ($5, $6)) ORDER BY t.first_day DESC, t.id DESC LIMIT $7"
     ))

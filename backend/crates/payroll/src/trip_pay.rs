@@ -54,6 +54,18 @@ fn entry(run_id: Uuid, row: &Row, way: EntryPaymentWay) -> RunEntry {
     }
 }
 
+/// $2 the run, $3 it was sent, $4 its last day.
+macro_rules! trips_to_pay {
+    () => {
+        "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way FROM payroll_trips \
+         WHERE tenant_id = $1 AND status = 'APPROVED' AND amount > 0 \
+           AND (pay_run_id = $2 OR (pay_run_id IS NULL AND NOT $3 AND first_day <= $4)) \
+         ORDER BY decided_at, id"
+    };
+}
+const READ_TRIPS: &str = trips_to_pay!();
+const HOLD_TRIPS: &str = concat!(trips_to_pay!(), " FOR UPDATE");
+
 /// The trips `run` may carry, as entries of it (their id is the id of the trip), oldest decision first. `sent`: it was sent, so only
 /// those it carries. `kept`: it was sent or was ever locked, so those it carries keep their way. They stay locked until the
 /// transaction ends; a trial run only reads them, and those another run carries are not its own.
@@ -64,17 +76,11 @@ pub(crate) async fn for_run(
     kept: bool,
 ) -> Result<Vec<RunEntry>, AppError> {
     let read = if run.is_trial {
-        "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way FROM payroll_trips \
-         WHERE tenant_id = $1 AND status = 'APPROVED' AND amount > 0 \
-           AND (pay_run_id = $2 OR (pay_run_id IS NULL AND NOT $3 AND first_day <= $4)) \
-         ORDER BY decided_at, id"
+        sqlx::query_as::<_, Row>(READ_TRIPS)
     } else {
-        "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way FROM payroll_trips \
-         WHERE tenant_id = $1 AND status = 'APPROVED' AND amount > 0 \
-           AND (pay_run_id = $2 OR (pay_run_id IS NULL AND NOT $3 AND first_day <= $4)) \
-         ORDER BY decided_at, id FOR UPDATE"
+        sqlx::query_as::<_, Row>(HOLD_TRIPS)
     };
-    let rows: Vec<Row> = sqlx::query_as(read)
+    let rows: Vec<Row> = read
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(run.id)
         .bind(sent)
