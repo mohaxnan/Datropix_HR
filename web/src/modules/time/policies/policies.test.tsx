@@ -98,7 +98,7 @@ describe('the overtime settings page (T-0237)', () => {
     const { user } = open(api, [...MANAGE, ...PAY]);
     await user.click(await screen.findByRole('button', { name: 'New overtime policy' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New overtime policy' }));
-    expect(dialog.getByText(/at the rate 1\.5 an hour of overtime is SAR 31\.25\.$/)).toBeInTheDocument();
+    expect(await dialog.findByText(/at the rate 1\.5 an hour of overtime is SAR 31\.25\.$/)).toBeInTheDocument();
     await user.click(dialog.getByRole('radio', { name: 'Double 2' }));
     expect(dialog.getByText(/at the rate 2 an hour of overtime is SAR 37\.50\.$/)).toBeInTheDocument();
     expect(await dialog.findByText('Your current setting: the full wage')).toBeInTheDocument();
@@ -109,12 +109,25 @@ describe('the overtime settings page (T-0237)', () => {
     expect(dialog.getByText(/at the rate 1\.75 an hour of overtime is SAR 34\.38\.$/)).toBeInTheDocument();
   });
 
+  it('never says less than the law pays: priced from the basic wage, the minimum counts', async () => {
+    const { user } = open(setup([overtimeItem({ base: [{ type: 'VARIABLE', key: 'BASIC_SALARY' }] })]), [...MANAGE, ...PAY]);
+    await user.click(await screen.findByRole('button', { name: 'New overtime policy' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New overtime policy' }));
+    expect(await dialog.findByText('Your current setting: the basic wage')).toBeInTheDocument();
+    expect(dialog.getByText(/^It never pays less than the law: an hour of the full wage and 50% of an hour of the basic wage/)).toBeInTheDocument();
+    expect(dialog.getByText(/at the rate 1\.5, your setting gives SAR 18\.75 and SAR 31\.25 is paid\.$/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('radio', { name: 'Another rate you set' }));
+    await user.type(dialog.getByLabelText(/^Rate/), '3');
+    expect(dialog.getByText(/at the rate 3, your setting gives SAR 37\.50 and SAR 37\.50 is paid\.$/)).toBeInTheDocument();
+  });
+
   it('says so when the company wrote a formula of its own, and nothing of it to who may not read payroll', async () => {
     const own = overtimeItem({ base: [], whole_formula: true });
     const first = open(setup([own]), [...MANAGE, ...PAY]);
     await first.user.click(await screen.findByRole('button', { name: 'New overtime policy' }));
     expect(await screen.findByText('Your current setting: Own formula')).toBeInTheDocument();
-    expect(screen.getByText(/^The company wrote its own formula for overtime/)).toBeInTheDocument();
+    expect(screen.getByText(/^The company wrote its own formula for overtime.*never pays less than that minimum\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/an hour of overtime is SAR/)).not.toBeInTheDocument();
     first.unmount();
     const second = open(setup([own]));
     await second.user.click(await screen.findByRole('button', { name: 'New overtime policy' }));

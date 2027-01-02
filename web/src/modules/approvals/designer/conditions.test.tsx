@@ -108,6 +108,21 @@ describe('conditions by name (T-0236 A2, A2b)', () => {
     expect(api.chain.condition).toEqual(condition);
   });
 
+  it('sends a code that looks like a number as text, also in a row that was stored with another one', async () => {
+    const api = mockApi();
+    Object.assign(api.type, { code: 'discipline_penalty', module: 'discipline' });
+    const list = http.get('*/v1/discipline/violation-types', () =>
+      HttpResponse.json({ items: [{ id: 'v1', code: 'LATE', name_ar: 'تأخر', name_en: 'Late' }, { id: 'v2', code: '101', name_ar: 'غياب', name_en: 'Absence' }] }),
+    );
+    const client = createMockApiClient([list, ...createPeopleHandlers(api.people), ...createApprovalsHandlers(api.db)]);
+    api.chain.condition = { all: [{ field: 'request.violation_code', op: 'eq', value: 'LATE' }] } as never;
+    const { user, dialog, save } = await openChain({ ...api, client });
+    await user.click(dialog.getByRole('button', { name: 'Edit condition 1' }));
+    await user.selectOptions(dialog.getByLabelText('Value'), await dialog.findByRole('option', { name: 'Absence' }));
+    await save();
+    expect(api.chain.condition).toEqual({ all: [{ field: 'request.violation_code', op: 'eq', value: '101' }] });
+  });
+
   it('keeps an untouched row as stored when another one is added', async () => {
     const api = mockApi();
     const old = { field: 'request.minutes', op: 'in', value: [60, 120] };
