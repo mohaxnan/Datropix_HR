@@ -45,4 +45,4 @@ A month paid with the source LIVE or NONE has no sheet, so a late unpaid leave o
 - A payslip whose sheet is still open (sent without a confirmed sheet) is not listed: the sheet will judge its days.
 - Month check: `late_unpaid_leave` (sum of earlier months of the legal entity). Settlement: `late_unpaid_leave` and the warning LATE_UNPAID_LEAVE, in the settlement and its document, not in the list of settlements.
 - Migration 0178, one table. Audit: `payroll.late_unpaid_leave.leave`, `payroll.late_unpaid_leave.take_back`, without the reason.
-- Tests: `payroll/tests/late_leave/mod.rs` (point 10, rights, himself, pages, another company), `eos/tests/settlement_attendance` (one). No test has a sheet that HR left out as a whole.
+- Tests: `payroll/tests/late_leave/mod.rs` (point 10, rights, himself, pages, another company), `eos/tests/settlement_attendance` (one). `payroll/tests/group_sheets_db.rs` (a sheet left out as a whole is listed, an open one is not).

@@ -1794,6 +1794,64 @@ async fn a_late_leave_of_who_was_left_out_of_the_sheet_of_his_group_is_taken_onc
     w.db.drop_database().await;
 }
 
+/// T-0294: a sheet HR left out as a whole opens no difference, so a late leave is on the list of HR. One that is still open is not: it will
+/// judge the day itself.
+#[tokio::test]
+async fn a_late_leave_of_a_sheet_left_out_as_a_whole_is_on_the_list_of_hr() {
+    for whole in [true, false] {
+        let w = world().await;
+        let cut = w.default_group().await;
+        punches(&w, &[]).await;
+        choose(&w, cut, Some(25), Some(ConfirmedSheet))
+            .await
+            .unwrap();
+        let (time, owner, of) = (time(&w), caller(&w.owner), of_group(&w, cut));
+        let run = if whole {
+            let read = sheet::sheet(&time, &owner, of, "2027-02").await.unwrap();
+            let input = SheetConfirmInput {
+                facts_key: read.facts_key.unwrap(),
+                without_effect: false,
+                left_out: true,
+                reason: Some("A synthetic reason".into()),
+            };
+            sheet::confirm(&time, &owner, &meta(), of, "2027-02", &input)
+                .await
+                .unwrap();
+            let run = w.open(cut, "2027-02").await;
+            locked(&w, run).await;
+            run
+        } else {
+            let run = w.open(cut, "2027-02").await;
+            locked_without(&w, run).await;
+            run
+        };
+        let date = day(2, 24);
+        unpaid_leave(&w, 0, date, date).await;
+        leave_changed(&w, 0, date, date).await;
+        assert_eq!(waiting(&w).await, []);
+        let listed = payroll::late_unpaid_leave::list(
+            &w.module,
+            &owner,
+            &payroll::late_unpaid_leave::LateUnpaidLeaveFilter::default(),
+            &kernel::PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap();
+        let rows: Vec<_> = listed
+            .items
+            .iter()
+            .map(|row| (row.run_id, row.employee.id, row.right_days_x100))
+            .collect();
+        let expected = if whole {
+            vec![(run, w.people[0], 100)]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(rows, expected, "{whole}");
+        w.db.drop_database().await;
+    }
+}
+
 /// He changed his legal entity inside the month: the run of the new one pays him, and he stands on a sheet of each. Each sheet knows that it
 /// was paid without, in whatever order they are confirmed, also the one whose own legal entity has no run (q1106-2).
 #[tokio::test]
