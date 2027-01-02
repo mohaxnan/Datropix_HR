@@ -14,7 +14,7 @@ use crate::calc::{AttendanceMinutes, EmployeeMonth, LEGAL_OVERTIME_PREMIUM_BP, L
 use crate::formula::{Part, Variable};
 use crate::item_base::{PENALTY, base_in};
 use crate::item_rules::{self, FormulaStop, RunRules, StatedFormulas};
-use crate::pay_groups::employee_group_at;
+use crate::pay_groups::of_people_on;
 
 /// The housing and the allowances of one employee for a full month, in halalas.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,7 +38,8 @@ pub async fn formulas_set(tx: &mut TenantTx) -> Result<bool, AppError> {
 /// that is earlier. It is what a run of the month adds up as the full wage, also for somebody who worked a part of the month.
 ///
 /// The formulas, and the group that pays him, are those in force now and in the month of `on`: a formula keeps no dates, only a
-/// run that was sent keeps the one it used. Somebody without a contract is left out. No permission check; the caller decides
+/// run that was sent keeps the one it used. `legal_entity_id` of an employee is the one he belonged to on `on`: who moved since is
+/// given with the one he left. Somebody without a contract is left out. No permission check; the caller decides
 /// who may see it.
 pub async fn full_month_pay(
     tx: &mut TenantTx,
@@ -95,18 +96,12 @@ async fn full_months(
     let work_days = attendance::book::work_days_per_week(tx, &facts, on).await?;
     let policy_hours = crate::hour_policies::in_force(tx, &ids).await?;
 
-    // Each legal entity, then each pay group of it, once.
-    let mut by_entity: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
-    for employee in employees {
-        by_entity
-            .entry(employee.legal_entity_id)
-            .or_default()
-            .push(employee.id);
-    }
-    let mut group_of: HashMap<Uuid, Uuid> = HashMap::new();
-    for (entity, people) in &by_entity {
-        group_of.extend(crate::pay_groups::employee_groups_at(tx, *entity, first, people).await?);
-    }
+    let places: Vec<(Uuid, Uuid)> = employees
+        .iter()
+        .map(|employee| (employee.id, employee.legal_entity_id))
+        .collect();
+    let group_of = of_people_on(tx, on, &places).await?;
+    // Each pay group once.
     let mut of_group: HashMap<Option<Uuid>, _> = HashMap::new();
     let mut out = HashMap::new();
     for employee in employees {
@@ -202,10 +197,9 @@ impl discipline::PenaltyWage for PenaltyWages {
             let unknown = if stops.is_empty() {
                 false
             } else {
-                let first = on.with_day(1).unwrap_or(on);
-                let entity = employee.legal_entity_id;
-                let group = employee_group_at(tx, employee.id, entity, first).await?;
-                let whole = item_rules::in_force(&stated, Some(group)).remove(PENALTY);
+                let place = [(employee.id, employee.legal_entity_id)];
+                let group = of_people_on(tx, on, &place).await?.remove(&employee.id);
+                let whole = item_rules::in_force(&stated, group).remove(PENALTY);
                 let full = Variable::FullPackage.key();
                 let names_it = |part: &Part| matches!(part, Part::Variable { key } if key == full);
                 stops.iter().any(|stop| stop.code == PENALTY)
