@@ -1,4 +1,4 @@
-import { InfoIcon, Undo2Icon } from 'lucide-react';
+import { ArrowRightLeftIcon, InfoIcon, Undo2Icon } from 'lucide-react';
 import { useMemo } from 'react';
 import { Link } from '@/app/router';
 import { LoadingState } from '@/components/states';
@@ -45,6 +45,7 @@ export function RunExclusions({
   exclusions,
   outdated,
   onPayAgain,
+  onMove = null,
 }: {
   run: Pick<PayrollRun, 'id'>;
   exclusions: LoadedExclusions;
@@ -52,6 +53,8 @@ export function RunExclusions({
   outdated: boolean;
   /** Ends the hold of a salary; null = not in this run, or not this reader. */
   onPayAgain: ((person: { id: string; name: string }) => void) | null;
+  /** To another pay group from the next month on; null = there is none, or not this reader. */
+  onMove?: ((person: { id: string; code: string; name: string }) => void) | null;
 }) {
   const { t } = usePayrollTranslation();
   const { state, reload } = exclusions;
@@ -90,7 +93,7 @@ export function RunExclusions({
           </thead>
           <tbody>
             {groups.flatMap(({ reason, people }) =>
-              people.map((person) => <PersonRow key={person.employee.employee_id} reason={reason} person={person} runId={run.id} onPayAgain={reason === 'SALARY_HELD' ? onPayAgain : null} />),
+              people.map((person) => <PersonRow key={person.employee.employee_id} reason={reason} person={person} runId={run.id} onPayAgain={reason === 'SALARY_HELD' ? onPayAgain : null} onMove={onMove} />),
             )}
           </tbody>
         </table>
@@ -99,7 +102,7 @@ export function RunExclusions({
   );
 }
 
-function PersonRow({ reason, person, runId, onPayAgain }: { reason: ExclusionReason; person: ExcludedPerson; runId: string; onPayAgain: ((person: { id: string; name: string }) => void) | null }) {
+function PersonRow({ reason, person, runId, onPayAgain, onMove }: { reason: ExclusionReason; person: ExcludedPerson; runId: string; onPayAgain: ((person: { id: string; name: string }) => void) | null; onMove: ((person: { id: string; code: string; name: string }) => void) | null }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const permissions = useRecordRights();
@@ -158,6 +161,12 @@ function PersonRow({ reason, person, runId, onPayAgain }: { reason: ExclusionRea
             {t('exclusions.noWayIn')}
           </p>
         )}
+        {onMove ? (
+          <Button type="button" variant="ghost" size="sm" className="mt-2 max-md:h-11" aria-haspopup="dialog" onClick={() => onMove({ id, code, name })}>
+            <ArrowRightLeftIcon aria-hidden="true" />
+            {t('exclusions.move')} <span className="sr-only">({name})</span>
+          </Button>
+        ) : null}
       </td>
     </tr>
   );

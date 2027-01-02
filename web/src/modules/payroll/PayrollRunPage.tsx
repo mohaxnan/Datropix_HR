@@ -20,6 +20,7 @@ import { type LateChanges, lateDifferences, lateNow } from './lateChanges';
 import { LateChangesPanel } from './LateChangesPanel';
 import { LegalHint, LegalHintsProvider } from './LegalHints';
 import { usePayGroups, useRunOwner } from './payGroups/PayGroupUi';
+import { otherGroups } from './payGroups/payGroupsModel';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { EntryKind, PayrollRun, RunEntry } from './payrollTypes';
@@ -33,6 +34,7 @@ import { readPayslips } from './run/payslips';
 import type { Picking } from './run/picking';
 import { type PageItem, RunActions } from './run/RunActions';
 import { type RunData, useKept, useRunData } from './run/runData';
+import { RunChanged } from './run/RunChanged';
 import { RunDrawer } from './run/RunDrawer';
 import { RunFigures } from './run/RunFigures';
 import { DesignSwitch, LeftOutButton, RunHeader } from './run/RunHeader';
@@ -66,6 +68,8 @@ const ReopenHistory = lazy(() => import('./reopen/ReopenHistory').then((module) 
 const SalaryStop = lazy(() => import('./run/SalaryStop').then((module) => ({ default: module.SalaryStop })));
 /** Only once somebody edits a salary (T-0278 S6): its own chunk. */
 const EditSalary = lazy(() => import('./run/salary/EditSalary').then((module) => ({ default: module.EditSalary })));
+/** Only once somebody is moved to another group (T-0280 S5): its own chunk. */
+const MovePerson = lazy(() => import('./payGroups/MovePerson').then((module) => ({ default: module.MovePerson })));
 /** Only for a skipped run (T-0244 S5): its own chunk. */
 const SkippedRun = lazy(() => import('./skip/SkippedRun').then((module) => ({ default: module.SkippedRun })));
 /** Only for a calculated run and a holder of payroll.run.export (T-0244 S9): its own chunk. */
@@ -122,6 +126,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   /** Somebody is choosing people: the table has its boxes. */
   const [selecting, setSelecting] = useState(false);
   const [salary, setSalary] = useState<{ person: { id: string; name: string }; held: boolean } | null>(null);
+  /** Somebody left out who is to be paid by another group. */
+  const [moving, setMoving] = useState<{ id: string; code: string; name: string } | null>(null);
   const [editingSalary, setEditingSalary] = useState<DrawerPerson | null>(null);
   /** Whose salary was changed here, and after which calculation: the server says only that the run is out of date. */
   const [newSalaries, setNewSalaries] = useState<{ after: string | null; ids: ReadonlySet<string> }>({ after: null, ids: new Set() });
@@ -319,6 +325,9 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each time it is asked for
   }, [missingReport]);
   const editable = open && mayEditAmounts;
+  const ownGroup = payGroups.groups.find(({ id }) => id === run.pay_group_id);
+  // A trial run has nobody of its own; moving somebody is for the whole company only.
+  const mayMove = mayManage && !isTrial(run) && ownGroup !== undefined && otherGroups(payGroups.groups, ownGroup).length > 0;
   const leftOutCount = exclusions.total;
   const readAgain = () => {
     void refreshEntries();
@@ -351,7 +360,18 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     { key: 'notes', icon: InfoIcon, label: t('runPage.notes.title'), onSelect: () => setPanel({ kind: 'notes' }) },
   ];
   // Kept between the pages of a skipped and a restored month.
-  const toast = <RunToast said={said} />;
+  const toast = (
+    <>
+      <RunChanged
+        run={run}
+        onReload={(fresh) => {
+          onRun(fresh);
+          void refreshEntries();
+        }}
+      />
+      <RunToast said={said} />
+    </>
+  );
 
   if (run.status === 'SKIPPED') {
     // A skipped month has no totals, tabs or stages (u831-6): what it is, the notice, and earlier reopenings.
@@ -504,8 +524,23 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       ) : null}
       {panel?.kind === 'leftOut' ? (
         <SideDrawer title={t('runPage.leftOut')} description={leftOutCount === 0 ? undefined : t('exclusions.lead')} onClose={() => setPanel(null)}>
-          <RunExclusions run={run} exclusions={exclusions} outdated={outdated} onPayAgain={month.onSalary && ((person) => month.onSalary?.(person, true))} />
+          <RunExclusions run={run} exclusions={exclusions} outdated={outdated} onPayAgain={month.onSalary && ((person) => month.onSalary?.(person, true))} onMove={mayMove ? setMoving : null} />
         </SideDrawer>
+      ) : null}
+      {moving ? (
+        <Suspense fallback={null}>
+          <MovePerson
+            run={run}
+            person={moving}
+            groups={payGroups.groups}
+            onClose={() => setMoving(null)}
+            onMoved={(message) => {
+              setMoving(null);
+              // The drawer under it says nothing of a later month.
+              saidNow(message);
+            }}
+          />
+        </Suspense>
       ) : null}
       {panel?.kind === 'attendance' ? (
         <RunDrawer title={t('runAttendance.title')} returnTo={panel.returnTo} onClose={() => setPanel(null)}>

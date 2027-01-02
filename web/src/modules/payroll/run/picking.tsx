@@ -73,6 +73,7 @@ export function PersonButton({ name, onOpen, id }: { name: string; onOpen: () =>
     <button
       id={id}
       type="button"
+      data-person-button=""
       aria-haspopup="dialog"
       className="cursor-pointer rounded-input text-start font-semibold underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
       onClick={onOpen}

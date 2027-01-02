@@ -59,7 +59,7 @@ export function AmountDrawer({
   label: string;
   lineLabel: (line: Pick<PayLine, 'code' | 'name_ar' | 'name_en'>) => string;
   changes: UncalculatedChanges;
-  /** The people beside him who have this item, in the order of the table. */
+  /** The people before and after him in the table; null = at its end. */
   before: string | null;
   after: string | null;
   onPerson: (id: string) => void;
@@ -96,8 +96,10 @@ export function AmountDrawer({
   const byHand = source === 'entered' || source === 'sheetAndEntered';
   // What stands here is the last calculation; what was changed since is not in it.
   const gone = entriesOfLine(line, changes.gone.filter((entry) => entry.employee_id === person.id)).length > 0;
+  /** Nothing of this item in this month: no source to name either. */
+  const none = lines.length === 0 && entries.length === 0 && !stopped && !gone && !unread;
   const mayTrail = usePermissions().can(PERMISSION.payrollRunRead);
-  const outdated = byHand && (entries.some(isNew) || gone || (entries.length === 0 && !unread && run.needs_recalculation));
+  const outdated = byHand && (entries.some(isNew) || gone || (entries.length === 0 && !unread && !none && run.needs_recalculation));
   const quantity = lines.length === 1 ? lines[0]! : null;
   // The column stands for every type of loan; his own has its name.
   const title = quantity?.code === 'LOAN_PAYOUT' ? lineLabel(quantity) : label;
@@ -114,7 +116,7 @@ export function AmountDrawer({
         ]
       : []),
     ...(quantity?.rate_bp != null ? [{ label: t('drawer.rate'), value: <bdi dir="ltr">{(quantity.rate_bp / 100).toFixed(2)}%</bdi> }] : []),
-    ...(stopped ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
+    ...(stopped || none ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
   ];
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
   // Of several entries each says its own value; one alone says the calculated amount when it is another.
@@ -132,6 +134,7 @@ export function AmountDrawer({
         </p>
       </div>
       {outdated ? <InlineMessage tone="warning">{t('drawer.outdated')}</InlineMessage> : null}
+      {none ? <p className="text-sm text-muted-foreground">{t('drawer.none')}</p> : null}
       <FactRows facts={facts} />
       <DamageLineNote code={line.code} />
       {line.code === 'LOAN_PAYOUT' ? <InlineMessage>{t(run.is_trial ? 'runLoans.payout.trial' : 'runLoans.payout.about')}</InlineMessage> : null}
