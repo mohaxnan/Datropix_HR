@@ -636,7 +636,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       ...(insured ? { social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer, ...(pays ? { branches: branchesOf(gosiWage, ownShare, employer) } : {}) } } : {}),
       ...heldAmountField(lines),
       lines,
-      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 3, carried_forward: carried, attendance: attended.facts, ...insurance, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}), ...(salaryChanges.length > 0 ? { salary_changes: salaryChanges } : {}), ...(beforeStart.length > 0 ? { employment: { first_day: `${run.month}-${String(late + 1).padStart(2, '0')}`, last_day: run.period_end, monthly_wage: monthly } } : {}) },
+      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 4, carried_forward: carried, attendance: attended.facts, ...insurance, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}), ...(salaryChanges.length > 0 ? { salary_changes: salaryChanges } : {}), ...(beforeStart.length > 0 ? { employment: { first_day: `${run.month}-${String(late + 1).padStart(2, '0')}`, last_day: run.period_end, monthly_wage: monthly } } : {}) },
       work_days: {
         days_in_month: days,
         days_not_paid: notPaid,

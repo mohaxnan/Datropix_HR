@@ -11,7 +11,9 @@ use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
 use eos::Eos;
-use eos::formula_rules::{SettlementFormulaKind as Kind, SettlementFormulaSample};
+use eos::formula_rules::{
+    SettlementFormulaAllowance, SettlementFormulaKind as Kind, SettlementFormulaSample,
+};
 use eos::rules::{EosLineKind, TerminationType};
 use eos::settlement_formulas::{
     self, GroupSettlementFormulas, SettlementFormulaInput, SettlementFormulaPreview,
@@ -79,7 +81,7 @@ async fn world() -> World {
     }
 }
 
-/// `AWARD_WAGE * SERVICE_YEARS`: names are variables, the rest numbers and signs.
+/// `AWARD_WAGE * SERVICE_YEARS`: names are variables, one behind # is an allowance, the rest numbers and signs.
 fn parts(text: &str) -> Vec<Part> {
     text.split_whitespace()
         .map(|word| {
@@ -89,13 +91,14 @@ fn parts(text: &str) -> Vec<Part> {
                 "+" => json!({"type": "OPERATOR", "name": "PLUS"}),
                 "/" => json!({"type": "OPERATOR", "name": "DIVIDED_BY"}),
                 "=" => json!({"type": "OPERATOR", "name": "EQUAL"}),
-                "IF" => json!({"type": "FUNCTION", "name": "IF"}),
+                "IF" | "MIN" | "MAX" => json!({"type": "FUNCTION", "name": word}),
                 "(" => json!({"type": "OPEN"}),
                 "," => json!({"type": "COMMA"}),
                 ")" => json!({"type": "CLOSE"}),
                 number if number.starts_with(|c: char| c.is_ascii_digit()) => {
                     json!({"type": "NUMBER", "value": number})
                 }
+                item if item.starts_with('#') => json!({"type": "ITEM", "code": item[1..]}),
                 key => json!({"type": "VARIABLE", "key": key}),
             };
             serde_json::from_value(value).unwrap()
@@ -353,6 +356,7 @@ async fn an_example_says_both_amounts_and_what_is_paid() {
         leave_days_x100: 3_000,
         fixed_term: false,
         remaining_contract_days: 0,
+        allowances: Vec::new(),
     };
     let leave = Kind::LeaveBalance;
     let good = preview(
@@ -360,7 +364,7 @@ async fn an_example_says_both_amounts_and_what_is_paid() {
         &w.hr,
         leave,
         "LEAVE_WAGE / 25 * LEAVE_DAYS",
-        Some(sample),
+        Some(sample.clone()),
     )
     .await
     .unwrap();
@@ -375,7 +379,7 @@ async fn an_example_says_both_amounts_and_what_is_paid() {
         &w.hr,
         leave,
         "LEAVE_WAGE / 40 * LEAVE_DAYS",
-        Some(sample),
+        Some(sample.clone()),
     )
     .await
     .unwrap();
@@ -386,7 +390,7 @@ async fn an_example_says_both_amounts_and_what_is_paid() {
     // Without leave it divides by zero: the rules stand in for it.
     let none = SettlementFormulaSample {
         leave_days_x100: 0,
-        ..sample
+        ..sample.clone()
     };
     let stopped = preview(&w, &w.hr, leave, "LEAVE_WAGE / LEAVE_DAYS", Some(none))
         .await
@@ -948,5 +952,213 @@ async fn each_pay_group_pays_by_its_own_formula() {
     let left = settle(&w, employee, ended).await;
     assert_eq!(left.award_amount.halalas(), 12_506_301);
     assert_eq!(liabilities(&w).await[0].award, 12_506_301);
+    w.db.drop_database().await;
+}
+
+/// An allowance of the company in use, and one that is off.
+async fn two_allowances(w: &World) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_allowances (tenant_id, code, name_ar, name_en, stopped_at) \
+         VALUES ($1, 'PHONE_X', 'بدل هاتف خاص', 'Own phone', NULL), ($1, 'OLD_X', 'بدل قديم', NULL, now())",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// ML-1206: each of the four formulas offers the allowances in use, and takes them in an example and in a version.
+#[tokio::test]
+async fn the_formulas_offer_the_allowances_in_use() {
+    let w = world().await;
+    two_allowances(&w).await;
+    let seen = get(&w, &w.hr).await.unwrap();
+    for base in &seen.formulas {
+        let of = |code: &str| base.words.items.iter().find(|item| item.code == code);
+        let phone = of("PHONE_X").unwrap();
+        assert_eq!(
+            (phone.name_ar.as_str(), phone.name_en.as_str()),
+            ("بدل هاتف خاص", "Own phone")
+        );
+        assert!(of("HOUSING").is_some() && of("TRANSPORT").is_some());
+        assert!(of("OLD_X").is_none() && of("BASIC").is_none());
+    }
+    let group = seen.groups[0].pay_group_id;
+    for (kind, text) in [
+        (Kind::Award, "AWARD_WAGE * SERVICE_YEARS + #PHONE_X"),
+        (
+            Kind::ResignationAward,
+            "AWARD_WAGE * SERVICE_YEARS + #PHONE_X",
+        ),
+        (
+            Kind::LeaveBalance,
+            "( LEAVE_WAGE + #PHONE_X ) / 30 * LEAVE_DAYS",
+        ),
+        (
+            Kind::Art77,
+            "FULL_PACKAGE * 2 + #PHONE_X + IF ( FIXED_TERM_CONTRACT , FULL_PACKAGE / 30 * REMAINING_CONTRACT_DAYS , \
+             FULL_PACKAGE * SERVICE_YEARS )",
+        ),
+    ] {
+        let shown = preview(&w, &w.hr, kind, text, None).await.unwrap();
+        assert!(shown.valid, "{kind:?}");
+        assert!(shown.sentence.en.contains("Own phone"));
+        // The same with 300 a month of it: only what the formula gives for the allowance is more.
+        let have = SettlementFormulaSample {
+            allowances: vec![SettlementFormulaAllowance {
+                code: "PHONE_X".into(),
+                amount: Money::from_halalas(30_000),
+            }],
+            ..shown.example.as_ref().unwrap().sample.clone()
+        };
+        let with = preview(&w, &w.hr, kind, text, Some(have)).await.unwrap();
+        let amount = |preview: &SettlementFormulaPreview| {
+            let example = preview.example.as_ref().unwrap();
+            example.amount.unwrap().halalas()
+        };
+        let more = amount(&with) - amount(&shown);
+        // 15 days of leave are half a month.
+        let expected = if kind == Kind::LeaveBalance {
+            15_000
+        } else {
+            30_000
+        };
+        assert_eq!(more, expected, "{kind:?}");
+        let saved = save(&w, &w.hr, group, (kind, Some(text)), day(1, 1), None)
+            .await
+            .unwrap();
+        let version = saved.versions.iter().find(|one| one.formula == kind);
+        let stated = version.unwrap().stated.as_ref().unwrap();
+        assert_eq!(stated.sentence, shown.sentence);
+    }
+    for (text, field, code) in [
+        ("AWARD_WAGE * SERVICE_YEARS + #OLD_X", "parts.4", "ITEM_OFF"),
+        (
+            "AWARD_WAGE * SERVICE_YEARS + #NOBODY_X",
+            "parts.4",
+            "UNKNOWN_ITEM",
+        ),
+        // Somebody may have an allowance that is not named: the whole wage is the monthly wage.
+        (
+            "( BASIC_SALARY + #HOUSING + #PHONE_X ) * SERVICE_YEARS",
+            "parts",
+            "BELOW_LEGAL_MINIMUM",
+        ),
+        // Too low only for somebody who has it.
+        (
+            "( AWARD_WAGE - #PHONE_X ) * ( MIN ( SERVICE_YEARS , 5 ) * 0.5 + MAX ( SERVICE_YEARS - 5 , 0 ) )",
+            "parts",
+            "BELOW_LEGAL_MINIMUM",
+        ),
+    ] {
+        let before = get(&w, &w.hr).await.unwrap();
+        let expected = last(&before.groups[0], Kind::Award);
+        let formula = (Kind::Award, Some(text));
+        let refused = save(&w, &w.hr, group, formula, day(1, 1), expected)
+            .await
+            .unwrap_err();
+        assert_eq!(told(&refused), [(field, code)], "{text}");
+    }
+    w.db.drop_database().await;
+}
+
+/// ML-1206: the amount of his last working day counts, 0 when he has none, and still when the allowance is switched off later.
+#[tokio::test]
+async fn an_allowance_of_the_formula_counts_as_on_his_last_working_day() {
+    let w = world().await;
+    let employee = leaver(&w).await;
+    let ended = TerminationType::EmployerTermination;
+    let group = get(&w, &w.hr).await.unwrap().groups[0].pay_group_id;
+    two_allowances(&w).await;
+    let text = "AWARD_WAGE * SERVICE_YEARS + #PHONE_X * 2";
+    let saved = save(&w, &w.hr, group, (Kind::Award, Some(text)), day(1, 1), None)
+        .await
+        .unwrap();
+    // He does not have it.
+    let without = settle(&w, employee, ended).await;
+    assert_eq!(without.award_amount.halalas(), BY_FORMULA);
+    assert!(without.formulas[0].problem.is_none());
+    cancel(&w, without.id).await;
+
+    // 300 a month from December on; 500 from the day after his last one, which does not count.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from, effective_to) \
+         VALUES ($1, $2, 'PHONE_X', 'بدل هاتف خاص', 'Own phone', 30000, DATE '2026-12-01', DATE '2026-12-10'), \
+                ($1, $2, 'PHONE_X', 'بدل هاتف خاص', 'Own phone', 50000, DATE '2026-12-11', NULL)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    // 9,300 x 2536 / 365 + 2 x 300: it counts in the wage as before, and where the formula names it.
+    let due = 6_521_589;
+    let with = settle(&w, employee, ended).await;
+    assert_eq!(with.award_amount.halalas(), due);
+    let said = &with.formulas[0].sentence.en;
+    assert!(said.contains("Own phone"), "{said}");
+    assert_eq!(liabilities(&w).await[0].award, due);
+    cancel(&w, with.id).await;
+
+    assert!(get(&w, &w.hr).await.unwrap().items_off.is_empty());
+
+    // Switched off for new people: he still has it, and the saved formula still counts it. A new version cannot name it.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_allowances SET stopped_at = now() WHERE code = 'PHONE_X'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let off = settle(&w, employee, ended).await;
+    assert_eq!(off.award_amount.halalas(), due);
+    assert!(off.formulas[0].sentence.en.contains("Own phone"));
+    // It is named for who looks at the formula (q1203-2), and no longer offered.
+    let seen = get(&w, &w.hr).await.unwrap();
+    let named: Vec<_> = seen
+        .items_off
+        .iter()
+        .map(|item| (item.code.as_str(), item.name_en.as_str()))
+        .collect();
+    assert_eq!(named, [("PHONE_X", "Own phone")]);
+    let offered = seen.formulas.iter().flat_map(|base| &base.words.items);
+    assert!(offered.into_iter().all(|item| item.code != "PHONE_X"));
+    assert_eq!(liabilities(&w).await[0].award, due);
+    let again = save(
+        &w,
+        &w.hr,
+        group,
+        (Kind::Award, Some(text)),
+        day(6, 1),
+        last(&saved, Kind::Award),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(told(&again), [("parts.4", "ITEM_OFF")]);
+    w.db.drop_database().await;
+}
+
+/// ML-1206: housing and the other allowances of the contract can be named too.
+#[tokio::test]
+async fn a_formula_names_the_housing_of_his_contract() {
+    let w = world().await;
+    let employee = leaver(&w).await;
+    let ended = TerminationType::EmployerTermination;
+    let plain = settle(&w, employee, ended).await;
+    cancel(&w, plain.id).await;
+    let group = get(&w, &w.hr).await.unwrap().groups[0].pay_group_id;
+    let text = "LEAVE_WAGE / 30 * LEAVE_DAYS + #HOUSING + #OTHER * 2";
+    let formula = (Kind::LeaveBalance, Some(text));
+    save(&w, &w.hr, group, formula, day(1, 1), None)
+        .await
+        .unwrap();
+    let draft = settle(&w, employee, ended).await;
+    // 2,000 of housing and twice 1,000.
+    let more = draft.leave_encashment.halalas() - plain.leave_encashment.halalas();
+    assert!((more - 400_000).abs() <= 1, "{more}");
+    assert_eq!(draft.award_amount.halalas(), BY_RULES);
     w.db.drop_database().await;
 }

@@ -388,7 +388,7 @@
     "ADD_READY_SPECIAL_ALLOWANCE": "بدل خاص",
     "ADD_READY_SALES_INCENTIVE": "حوافز المبيعات",
     "ADD_READY_PERFORMANCE": "حوافز أداء",
-    "ADD_READY_KPI": "مكافأة مؤشرات الأداء",
+    "ADD_READY_KPI": "حوافز مؤشرات قياس الأداء الرئيسية (KPIs)",
     "ADD_READY_RETENTION": "منحة الاحتفاظ بالموظف",
     "ADD_READY_RAMADAN": "بدل رمضان",
     "ADD_READY_EID": "بدل العيد",
@@ -6837,6 +6837,7 @@
     "DAMAGE_OR_LOSS": "تلف أو فقدان عهدة",
     "OTHER_DEDUCTION": "خصم آخر"
   },
+  "oldKpiLine": "مكافأة مؤشرات الأداء",
   "outsideRun": {
     "title": "يُصرف يدويًا خارج المسير",
     "note": "لا يدخل في صافي الراتب. يُسجَّل دفعه بعد قفل المسير.",

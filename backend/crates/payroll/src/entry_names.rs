@@ -73,7 +73,11 @@ const READY_ADDITIONS: [ReadyType; 11] = [
         "Sales incentive",
     ),
     ready("ADD_READY_PERFORMANCE", "حوافز أداء", "Performance bonus"),
-    ready("ADD_READY_KPI", "مكافأة مؤشرات الأداء", "KPI bonus"),
+    ready(
+        "ADD_READY_KPI",
+        "حوافز مؤشرات قياس الأداء الرئيسية (KPIs)",
+        "KPI bonus",
+    ),
     ready(
         "ADD_READY_RETENTION",
         "منحة الاحتفاظ بالموظف",

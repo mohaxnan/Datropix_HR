@@ -8,14 +8,16 @@ import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { FormulaField, FormulaNotes, FormulaSentence } from '@/modules/payroll/formula/FormulaField';
-import { type FormulaPart, type Vocabulary, aroundHead, headOf, problemsOf, restOf, sameParts, withNamesApart } from '@/modules/payroll/formula/formulaModel';
+import { type FormulaPart, type Vocabulary, aroundHead, headOf, isolated, problemsOf, restOf, sameParts, withNamesApart } from '@/modules/payroll/formula/formulaModel';
+import { useFormulaNames } from '@/modules/payroll/formula/useFormulaNames';
 import { formatDaysX100 } from '@/modules/leave/leaveModel';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { eosApi } from '../eosApi';
 import { Money } from '../eosUi';
 import { useEosTranslation } from '../useEosTranslation';
+import { ExampleAmounts } from './ExampleAmounts';
 import { type Said, SaidLine } from './SettingParts';
-import { type FormulaKind, type FormulaSample, type FormulaVersion, type GroupFormulas, type SettlementFormulaBase, type SettlementFormulaInput, type SettlementFormulaPreview, type SettlementFormulas, formulaStands, lastOf, nextAfter, saveAndLook, versionOn, versionsOf } from './settingsModel';
+import { type FormulaKind, type FormulaSample, type FormulaVersion, type GroupFormulas, type SettlementFormulaBase, type SettlementFormulaInput, type SettlementFormulaPreview, type SettlementFormulaPreviewInput, type SettlementFormulas, allowancesOf, formulaStands, lastOf, nextAfter, saveAndLook, versionOn, versionsOf } from './settingsModel';
 
 const ASK_AFTER_MS = 600;
 type Way = 'RULES' | 'FORMULA';
@@ -29,6 +31,7 @@ const REFUSED = ['BELOW_LEGAL_MINIMUM', 'CANNOT_BE_WORKED_OUT', 'NOTHING_TO_END'
 export function FormulaCard({
   base,
   group,
+  off,
   mayChange,
   disabled,
   onSaving,
@@ -38,6 +41,8 @@ export function FormulaCard({
 }: {
   base: SettlementFormulaBase;
   group: GroupFormulas;
+  /** The allowances that saved formulas name and that are switched off, with their names. */
+  off: Vocabulary['items'];
   mayChange: boolean;
   /** Something on the page is being saved. */
   disabled: boolean;
@@ -52,6 +57,7 @@ export function FormulaCard({
   const client = useApiClient();
   const dates = useDateFormatters();
   const today = useTodayCivilDate();
+  const pick = usePick();
   const id = useId();
   const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
   const kind = base.formula;
@@ -91,8 +97,10 @@ export function FormulaCard({
   /** Letters were dropped from the field, perhaps by the very press on "save". */
   const dropped = useRef(false);
   const section = useRef<HTMLElement>(null);
+  /** What each allowance is in the example, in halalas; none: 0. */
+  const [amounts, setAmounts] = useState<Readonly<Record<string, number>>>({});
 
-  const known: Vocabulary = { words: base.words, own: null, items: new Map() };
+  const known: Vocabulary = { words: base.words, own: null, items: off };
   const shown = way === 'FORMULA' ? parts : base.rules_formula.parts;
   const changed = way === 'FORMULA' ? !sameParts(parts, stands) : stated !== null;
   /** What stands in the card is what the rules give. */
@@ -110,9 +118,13 @@ export function FormulaCard({
   // The wage must stand by itself: brackets that close what is around it would change the rest.
   const alone = way === 'FORMULA' && head ? problemsOf(head, known) : [];
   const local = way !== 'FORMULA' ? [] : alone.length > 0 ? alone : problemsOf(parts, known).map(inBox);
+  const named = allowancesOf(shown);
+  const sample = named.map((code) => ({ code, amount: amounts[code] ?? 0 }));
   // The rules are shown as they are today, so their example is of today too.
-  const { answer, asking, failed } = usePreview(kind, shown, asRules ? '' : from, local.length === 0);
-  const problems = local.length > 0 ? local : (answer?.problems ?? []).map(({ at, code }) => inBox({ at, code }));
+  const { answer, asking, failed } = usePreview(kind, shown, asRules ? '' : from, sample.length > 0 ? { ...base.sample, allowances: sample } : null, local.length === 0);
+  // What is saved counts for whoever still has the allowance: only a new version cannot name it.
+  const stays = changed ? [] : named.flatMap((code) => off.get(code) ?? []);
+  const problems = local.length > 0 ? local.filter(({ code }) => stays.length === 0 || code !== 'ITEM_OFF') : (answer?.problems ?? []).map(({ at, code }) => inBox({ at, code }));
   const blocked = way === 'FORMULA' && (problems.length > 0 || asking || (answer !== null && !answer.valid));
   const until = nextAfter(versions, from);
   const replaced = versions.some(({ effective_from }) => effective_from === from);
@@ -166,7 +178,13 @@ export function FormulaCard({
   }
 
   const busy = disabled || saving;
-  const preview = problems.length === 0 ? <PreviewText kind={kind} article={base.article} byRules={asRules} answer={answer} asking={asking} /> : null;
+  const preview =
+    local.length > 0 || problems.length > 0 ? null : (
+      <>
+        <PreviewText kind={kind} known={known} named={named} article={base.article} byRules={asRules} answer={answer} asking={asking} />
+        {named.length > 0 ? <ExampleAmounts known={known} codes={named} amounts={amounts} onChange={(code, amount) => setAmounts((before) => ({ ...before, [code]: amount }))} /> : null}
+      </>
+    );
   return (
     <section ref={section} aria-labelledby={id} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 md:px-6">
       <div>
@@ -237,6 +255,7 @@ export function FormulaCard({
           />
         </>
       )}
+      {stays.length > 0 ? <InlineMessage>{t('settings.formula.off.stays', { names: stays.map((one) => pick(one.name_ar, one.name_en)).join(t('settings.formula.sample.and')) })}</InlineMessage> : null}
       {way === 'FORMULA' && mayChange && head ? (
         <Button
           type="button"
@@ -300,10 +319,10 @@ export function FormulaCard({
 }
 
 /** What the server says about these parts and this day, asked once the typing rests. An answer about others is never shown. */
-function usePreview(formula: FormulaKind, parts: readonly FormulaPart[], from: string, ask: boolean) {
+function usePreview(formula: FormulaKind, parts: readonly FormulaPart[], from: string, sample: FormulaSample | null, ask: boolean) {
   const client = useApiClient();
   const [got, setGot] = useState<{ key: string; answer: SettlementFormulaPreview | null } | null>(null);
-  const key = JSON.stringify({ formula, parts, effective_from: from || null });
+  const key = JSON.stringify({ formula, parts, effective_from: from || null, ...(sample ? { sample } : {}) });
   const first = useRef(true);
   const need = ask && got?.key !== key;
   useEffect(() => {
@@ -311,7 +330,7 @@ function usePreview(formula: FormulaKind, parts: readonly FormulaPart[], from: s
     let current = true;
     const timer = setTimeout(
       () => {
-        void callApi(() => eosApi.previewFormula(client, JSON.parse(key) as { formula: FormulaKind; parts: FormulaPart[]; effective_from: string | null })).then((outcome) => {
+        void callApi(() => eosApi.previewFormula(client, JSON.parse(key) as SettlementFormulaPreviewInput)).then((outcome) => {
           if (current) setGot({ key, answer: outcome.ok ? outcome.data : null });
         });
       },
@@ -328,21 +347,24 @@ function usePreview(formula: FormulaKind, parts: readonly FormulaPart[], from: s
 }
 
 /** The numbers of an example or of a case, in words. */
-function useSampleText(kind: FormulaKind) {
+function useSampleText(kind: FormulaKind, known: Vocabulary, named: readonly string[]) {
   const { t } = useEosTranslation();
+  const names = useFormulaNames(known);
   return (sample: FormulaSample) =>
     [
       t('settings.formula.sample.wage', { wage: formatSar(sample.monthly_wage), basic: formatSar(sample.basic_salary) }),
+      // One that the formula names and the case does not have counts 0: often that is why it gives too little.
+      ...named.map((code) => t('settings.formula.sample.allowance', { name: isolated(names.nameOf({ type: 'ITEM', code })), amount: formatSar(sample.allowances?.find((one) => one.code === code)?.amount ?? 0) })),
       t('settings.formula.sample.service', { days: sample.service_days.toLocaleString('en-US') }),
       ...(kind === 'LEAVE_BALANCE' ? [t('settings.formula.sample.leave', { days: formatDaysX100(sample.leave_days_x100 ?? 0) })] : []),
       ...(kind === 'ART_77' ? [sample.fixed_term ? t('settings.formula.sample.fixed', { days: sample.remaining_contract_days ?? 0 }) : t('settings.formula.sample.open')] : []),
     ].join(t('settings.formula.sample.and'));
 }
 
-function PreviewText({ kind, article, byRules, answer, asking }: { kind: FormulaKind; article: string; byRules: boolean; answer: SettlementFormulaPreview | null; asking: boolean }) {
+function PreviewText({ kind, known, named, article, byRules, answer, asking }: { kind: FormulaKind; known: Vocabulary; /** The allowances of the formula. */ named: readonly string[]; article: string; byRules: boolean; answer: SettlementFormulaPreview | null; asking: boolean }) {
   const { t } = useEosTranslation();
   const pick = usePick();
-  const sampleText = useSampleText(kind);
+  const sampleText = useSampleText(kind, known, named);
   if (!answer) return asking ? <p role="status" className="text-sm text-muted-foreground">{t('settings.formula.asking')}</p> : null;
   const { below_law: law, below_rules: rules, example } = answer;
   return (

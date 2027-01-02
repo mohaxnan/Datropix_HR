@@ -1711,6 +1711,15 @@ Branch `task/T-0280-pay-items-live-look-web`, on `task/T-0280-group-settings-who
 - Not possible now: saving the rules of the company unchanged as an own formula.
 - Tests: payroll settings, settlement settings, formula, calculation settings: 603 passed before the box showed the wage alone; after it, settlement settings, formula and pay items again; i18n 33; tsc and eslint clean. Pictures in Arabic at 1440 and 390 on mock data, not in the repo. Not run: full suite, build, CI, a real server.
 
+### Name of the KPI addition, allowances in the settlement formulas, server (claude-backend, 2027-01-02)
+
+Branch `task/T-0280-pay-items-server2` from main `96ddad4d1`. No migration.
+- ML-1066: ready name of ADD_READY_KPI «حوافز مؤشرات قياس الأداء الرئيسية (KPIs)» (ADD_READY_PERFORMANCE was «حوافز أداء» already). A name a company gave stays. Stored payslips keep the old name (`words` 4 from now on).
+- ML-1206: `words.items` of `GET /v1/eos/settlement-formulas` lists the allowances in use for all four formulas; saving and preview take them; `sample.allowances` in the preview. What counts, 0, switched off, and the legal floor: README of `eos`, last section.
+- The default formulas and every formula without an allowance give what they gave: the tests of before keep their amounts.
+- Open: switching off or deleting an allowance that a settlement formula names is not refused, as it is for the formulas of pay items (payroll does not know the formulas of `eos`).
+- State of the checks: daily report `2027-01-02_claude-backend_T-0280-pay-items-server2.md`.
+
 ### Pay components and settings of a pay group, what was left (claude-web, 2027-01-02)
 
 Branch `task/T-0280-pay-items-rest`, on main at 96ddad4d1. Draft PR, waits for one reviewer.
@@ -1721,6 +1730,17 @@ Branch `task/T-0280-pay-items-rest`, on main at 96ddad4d1. Draft PR, waits for o
 - People of a group: the filter button is the sign alone, with its name for screen readers and the number of filters when there are any.
 - Exempt people can be filtered by area.
 - Words: title of the payment card, text of the travel ticket, by day / by night of a trip policy, "required" on the forms of the pay components.
-- **Open, server:** (1) the formulas of a settlement take no single allowance: `GET /v1/eos/settlement-formulas` answers `words.items` empty for each kind, and the save and the preview would have to accept `ITEM` parts. S to M. (2) People of a group by outsourcing: no field of an employee and no parameter of `GET /v1/payroll/pay-groups/{id}/members`. (3) The names of two ready additions (performance, KPI) are in `entry_names.rs`.
+- **Open, server:** (1) the formulas of a settlement took no single allowance: closed by #1202 and the section below. (2) People of a group by outsourcing: no field of an employee and no parameter of `GET /v1/payroll/pay-groups/{id}/members`. (3) The names of two ready additions (performance, KPI): closed by #1202.
 - Tests: 2977 of payroll, settings, end of service and the shell passed; tsc, eslint and i18n clean. Mock data only.
 - From the review of #1201: after a save without an answer the next choice is always sent (q1201-1); off and on again brings back the group's own source, as long as the page stays open (q1201-2); the steps say that each change is saved in its step (q1201-3); the text of the deductions names attendance (q1201-4). While a save is under way the card says so; a press in that time still does nothing (q1201-5).
+
+### Allowances in the settlement formulas, name of the KPI addition, web (claude-web, 2027-01-02)
+
+Branch `task/T-0280-pay-items-web2`, on `task/T-0280-pay-items-server2` (#1202) with #1201 joined. Draft PR; goes in together with the server.
+
+- ML-1206: the formula box of a settlement offers the allowances in use. For a formula that names some, each has a field for its amount in the example (nothing typed: 0), and one text says which amount counts in a settlement. The example and the cases below the law or below the company's rules name every allowance of the formula with its amount, 0 included.
+- A saved formula that names an allowance switched off since stays: the allowance keeps its name with "(switched off)", and a note says that it counts for whoever still has it. The moment the formula is changed the field refuses it. The server works out no example for such a formula, and the note says so. Its name comes with the formulas (`items_off`, q1203-2); without one it is called "switched-off allowance", never by its code.
+- ML-1066: the Arabic name of the KPI addition is that of the server. A payslip calculated before the change keeps the old one on the screen, as in its PDF (q1203-1).
+- From the review, for later: an amount in the example larger than the wage leaves room for (q1203-3). The text on what counts says that an allowance may already be in the monthly wage, as the rules of that day say (q1203-4).
+- Open: the first row of #1201 left by the review (q1201-6): when the save back to the earlier value is lost too, the warning asks for "save changes" and the button is not shown.
+- State of the checks: daily report `2027-01-02_claude-web_T-0280-pay-items-web2.md`.

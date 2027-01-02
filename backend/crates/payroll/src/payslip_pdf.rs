@@ -99,7 +99,8 @@ fn old_label(code: &str, words: u8) -> Option<(&'static str, &'static str)> {
     let named = (words < 2)
         .then(|| find(OLD_NAMES))
         .flatten()
-        .or_else(|| (words < 3).then(|| find(OLD_ITEM_NAMES)).flatten());
+        .or_else(|| (words < 3).then(|| find(OLD_ITEM_NAMES)).flatten())
+        .or_else(|| (words < 4).then(|| find(OLD_KPI_NAME)).flatten());
     let worded = OLD_WORDS
         .iter()
         .find(|(old, _)| words == 0 && *old == code)
@@ -111,9 +112,10 @@ fn old_label(code: &str, words: u8) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// What the item was called until T-0280 S3q renamed it (Arabic, English): such a name still finds it.
+/// What the item was called until it was renamed (T-0280 S3q, ML-1066; Arabic, English): such a name still finds it.
 pub(crate) fn name_before(code: &str) -> Option<(&'static str, &'static str)> {
-    let found = OLD_ITEM_NAMES.iter().find(|(old, _, _)| *old == code);
+    let mut names = OLD_ITEM_NAMES.iter().chain(OLD_KPI_NAME);
+    let found = names.find(|(old, _, _)| *old == code);
     found.map(|(_, ar, en)| (*ar, *en))
 }
 
@@ -127,6 +129,10 @@ pub(crate) fn name_then(code: &str, words: u8, today: (String, String)) -> (Stri
         None => today,
     }
 }
+
+/// What payslips calculated before the name of ML-1066 call the item that was renamed then. Never add to it.
+const OLD_KPI_NAME: &[(&str, &str, &str)] =
+    &[("ADD_READY_KPI", "مكافأة مؤشرات الأداء", "KPI bonus")];
 
 /// What payslips calculated before T-0280 S3q call the items that were renamed then. Never add to it.
 const OLD_ITEM_NAMES: &[(&str, &str, &str)] = &[
@@ -1567,6 +1573,7 @@ mod tests {
         let codes = codes.chain(OLD_WORDS.iter().map(|(code, _)| *code));
         for code in codes
             .chain(OLD_ITEM_NAMES.iter().map(|(code, _, _)| *code))
+            .chain(OLD_KPI_NAME.iter().map(|(code, _, _)| *code))
             .chain(["BONUS"])
         {
             for words in 0..=crate::payslips::PRINTED_WORDS {
@@ -1832,6 +1839,19 @@ mod tests {
             assert_eq!(label_of("LATE", &header, PayslipLanguage::En), late_en);
             let sick = label_of("SICK_LEAVE_REDUCED", &header, PayslipLanguage::En);
             assert_eq!(sick, sick_en);
+        }
+        // ML-1066: one name, later than the others.
+        for (words, kpi) in [
+            (0, "مكافأة مؤشرات الأداء"),
+            (3, "مكافأة مؤشرات الأداء"),
+            (4, "حوافز مؤشرات قياس الأداء الرئيسية (KPIs)"),
+        ] {
+            let header = PayslipHeader { words, ..header() };
+            let of = |code| label_of(code, &header, PayslipLanguage::Ar);
+            assert_eq!(of("ADD_READY_KPI"), kpi, "{words}");
+            if words >= 3 {
+                assert_eq!(of("ADD_READY_PERFORMANCE"), "حوافز أداء");
+            }
         }
     }
 

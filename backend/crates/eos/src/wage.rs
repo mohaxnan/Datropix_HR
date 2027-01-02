@@ -67,6 +67,19 @@ impl LastWage {
         !self.stopped.is_empty()
     }
 
+    /// Code → what each allowance gives him a month on the day, as it counts in the wage: what a formula that names it reads (ML-1206).
+    /// HOUSING and OTHER are those of the contract. One he does not have is not here.
+    pub fn items(&self) -> BTreeMap<String, i64> {
+        let mut items = BTreeMap::from([
+            ("HOUSING".to_owned(), self.wage.housing),
+            ("OTHER".to_owned(), self.wage.other),
+        ]);
+        for allowance in &self.allowances {
+            *items.entry(allowance.code.clone()).or_default() += allowance.amount;
+        }
+        items
+    }
+
     /// Its parts above zero, as entered or as worked out, and those whose formula stopped. Those `in_award` add up to the wage of the award, those
     /// `in_leave` to that of the leave balance.
     pub fn parts(&self, rules: &EosRules) -> Vec<SettlementWagePart> {

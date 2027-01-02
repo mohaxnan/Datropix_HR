@@ -6,7 +6,7 @@ import type { EosDb } from './eosHandlers';
 export function salaryMonth(month: string, patch: Partial<SalaryMonth> = {}): SalaryMonth {
   const basic = { code: 'BASIC', kind: 'EARNING', amount: 400_000, quantity: null, unit: null, rate_bp: null } as const;
   const absence = { code: 'ABSENCE', kind: 'DEDUCTION', amount: 15_000, quantity: 1, unit: 'DAYS', rate_bp: null } as const;
-  return { month, run_id: null, from: `${month}-01`, to: `${month}-20`, state: 'UNPAID', problem: null, decision: null, reason: null, counts: true, paid_days: 20, month_days: 30, attendance: 'MONTHLY_SHEET', attendance_to: `${month}-20`, lines: [basic, absence], held_amount: 0, kept_back: 0, outside_amount: 0, bank_file_exported: false, component_names: [], words: 3, amount: 385_000, ...patch };
+  return { month, run_id: null, from: `${month}-01`, to: `${month}-20`, state: 'UNPAID', problem: null, decision: null, reason: null, counts: true, paid_days: 20, month_days: 30, attendance: 'MONTHLY_SHEET', attendance_to: `${month}-20`, lines: [basic, absence], held_amount: 0, kept_back: 0, outside_amount: 0, bank_file_exported: false, component_names: [], words: 4, amount: 385_000, ...patch };
 }
 
 const open = ({ state }: SalaryMonth) => state === 'UNPAID' || state === 'SKIPPED';

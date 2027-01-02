@@ -9,6 +9,9 @@
 //! - **The law is a floor.** [`compare`] works a formula out for fixed cases and for each against the law and against the
 //!   company's rules. It is a guard for whoever writes the formula, no proof: what protects an employee is the comparison with
 //!   his own case when the settlement is calculated.
+//! - **Allowances** (ML-1206). A formula may also name the allowances of the company: the amount of a month on the last working day, as it
+//!   counts in his wage ([`crate::wage`]); 0 for somebody who does not have it. One that is switched off later stays in the formula and
+//!   counts for whoever still has it. A fixed case tries a formula without any of them, and with all but the basic salary as one of them.
 //! - Money is rounded to the halala once per formula; the rules round each period of service. [`ROUNDING`] is the largest
 //!   difference that makes, and no formula is called lower for it.
 
@@ -18,8 +21,8 @@ use chrono::NaiveDate;
 use kernel::{CivilDate, Money};
 use payroll::components::MAX_AMOUNT;
 use payroll::formula::{
-    Exact, Formula, Function, Limits, LineProblem, Operator, Part, Sentence, Value, Values,
-    Variable, sentence, work_out_line,
+    Exact, Formula, Function, ItemName, Limits, LineProblem, Operator, Part, Sentence, Value,
+    Values, Variable, sentence, work_out_line,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -110,8 +113,19 @@ impl SettlementFormulaKind {
     }
 }
 
+/// An allowance of an example.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SettlementFormulaAllowance {
+    /// `code` of a part ITEM.
+    pub code: String,
+    /// A month, in halalas.
+    pub amount: Money,
+}
+
 /// The numbers a formula is worked out with. Of a contract without an end only that it has none counts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SettlementFormulaSample {
@@ -128,7 +142,23 @@ pub struct SettlementFormulaSample {
     /// From after the last working day to the end of the contract, a whole month as 30 days.
     #[serde(default)]
     pub remaining_contract_days: i32,
+    /// The allowances he has, for a formula that names them: one that is not here counts 0. They are not added to
+    /// `monthly_wage` and not compared with it. Empty when left out.
+    #[serde(default)]
+    pub allowances: Vec<SettlementFormulaAllowance>,
 }
+
+impl SettlementFormulaSample {
+    pub(crate) fn items(&self) -> Items {
+        let allowances = self.allowances.iter();
+        allowances
+            .map(|one| (one.code.clone(), one.amount.halalas()))
+            .collect()
+    }
+}
+
+/// Code of an allowance → halalas a month. One that is not here is one he does not have.
+pub type Items = BTreeMap<String, i64>;
 
 /// One person as his settlement knows him.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,8 +187,13 @@ impl From<&SettlementFormulaSample> for Case {
     }
 }
 
-/// The halalas `formula` gives for `case`, in service years of `days_per_year` days.
-pub fn amount(formula: &Formula, case: &Case, days_per_year: i64) -> Result<i64, LineProblem> {
+/// The halalas `formula` gives for `case` with the allowances `items`, in service years of `days_per_year` days.
+pub fn amount(
+    formula: &Formula,
+    case: &Case,
+    items: &Items,
+    days_per_year: i64,
+) -> Result<i64, LineProblem> {
     let number = |number: Option<Exact>| number.map(Value::Number).ok_or(LineProblem::TooLarge);
     let wage = Value::Number(Exact::from_halalas(case.wage));
     let values = Values {
@@ -198,7 +233,14 @@ pub fn amount(formula: &Formula, case: &Case, days_per_year: i64) -> Result<i64,
             ),
         ]
         .into(),
-        ..Values::default()
+        items: formula
+            .items()
+            .into_iter()
+            .map(|code| {
+                let amount = items.get(code).copied().unwrap_or(0);
+                (code.to_owned(), Exact::from_halalas(amount))
+            })
+            .collect(),
     };
     let (_, halalas) = work_out_line(formula, &values)?;
     if halalas > MAX_AMOUNT {
@@ -285,6 +327,8 @@ impl SettlementFormulaUse {
 pub struct Person<'a> {
     pub termination: TerminationType,
     pub basic: i64,
+    /// His allowances on his last working day ([`crate::wage::LastWage::items`]).
+    pub items: Items,
     pub service_days: i64,
     pub leave_exact: i64,
     /// As [`Case::term_days`].
@@ -310,7 +354,8 @@ impl Person<'_> {
             leave_exact: self.leave_exact,
             term_days: self.term_days,
         };
-        Some(apply(kind, stated, &case, self.days_per_year, by_rules))
+        let person = (&case, &self.items);
+        Some(apply(kind, stated, person, self.days_per_year, by_rules))
     }
 
     /// The formulas of his award and of his leave balance, for what `rules` gave him in `result`.
@@ -347,28 +392,30 @@ pub struct StatedFormula {
     pub version_id: Uuid,
     pub from: NaiveDate,
     pub parts: Vec<Part>,
+    /// The names of the allowances, for its sentence.
+    pub names: BTreeMap<String, ItemName>,
 }
 
-/// `stated` for `case`, whose rules give `by_rules`: the larger of the two. A formula that cannot be worked out for him, or not be
+/// `stated` for `case` with his allowances, whose rules give `by_rules`: the larger of the two. A formula that cannot be worked out for him, or not be
 /// read, changes nothing and says so.
 pub fn apply(
     kind: SettlementFormulaKind,
     stated: &StatedFormula,
-    case: &Case,
+    (case, items): (&Case, &Items),
     days_per_year: i64,
     by_rules: i64,
 ) -> SettlementFormulaUse {
     // It was checked when it was saved: one that cannot be read now names a value that is not there.
     let given = Formula::read(&stated.parts, Limits::WHOLE, None)
         .map_err(|_| LineProblem::ValueMissing)
-        .and_then(|formula| amount(&formula, case, days_per_year));
+        .and_then(|formula| amount(&formula, case, items, days_per_year));
     let texts = given.err().map(LineProblem::texts);
     SettlementFormulaUse {
         formula: kind,
         version_id: stated.version_id,
         effective_from: CivilDate::from_naive(stated.from),
         parts: stated.parts.clone(),
-        sentence: sentence(&stated.parts, "", &BTreeMap::new()),
+        sentence: sentence(&stated.parts, "", &stated.names),
         amount: given.ok().map(Money::from_halalas),
         problem: given.err(),
         problem_ar: texts.map(|(ar, _)| ar.to_owned()),
@@ -380,7 +427,7 @@ pub fn apply(
 }
 
 /// A case in which a formula gives too little, or nothing that can be worked out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TooLow {
     pub sample: SettlementFormulaSample,
     pub formula: Result<i64, LineProblem>,
@@ -388,7 +435,7 @@ pub struct TooLow {
 }
 
 /// The first case of each comparison.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Comparison {
     /// Below the law, or not to be worked out: the formula is refused.
     pub law: Option<TooLow>,
@@ -400,13 +447,20 @@ pub struct Comparison {
 pub fn compare(kind: SettlementFormulaKind, formula: &Formula, rules: &EosRules) -> Comparison {
     let law = default_rules();
     let mut found = Comparison::default();
-    for sample in samples(kind, rules.days_per_year) {
+    let named: Vec<&str> = formula.items().into_iter().collect();
+    let cases = samples(kind, rules.days_per_year)
+        .enumerate()
+        .flat_map(|(at, sample)| {
+            let with = with_one_of(&named, at, &sample);
+            [Some(sample), with].into_iter().flatten()
+        });
+    for sample in cases {
         let case = Case::from(&sample);
-        let given = amount(formula, &case, rules.days_per_year);
+        let given = amount(formula, &case, &sample.items(), rules.days_per_year);
         let low = |least: i64| {
             let enough = given.is_ok_and(|given| given + ROUNDING >= least);
-            (!enough).then_some(TooLow {
-                sample,
+            (!enough).then(|| TooLow {
+                sample: sample.clone(),
                 formula: given,
                 least,
             })
@@ -422,6 +476,25 @@ pub fn compare(kind: SettlementFormulaKind, formula: &Formula, rules: &EosRules)
         }
     }
     found
+}
+
+/// The case `at` once more, with everything but the basic salary as one of the allowances `named`: each in its turn, so that one formula
+/// with many allowances takes twice the time and no more.
+fn with_one_of(
+    named: &[&str],
+    at: usize,
+    sample: &SettlementFormulaSample,
+) -> Option<SettlementFormulaSample> {
+    let rest = sample.monthly_wage.halalas() - sample.basic_salary.halalas();
+    // The wages of one case follow each other: the turn moves with the case and with the wage.
+    let turn = (at / WAGES.len() + at % WAGES.len()).checked_rem(named.len())?;
+    (rest > 0).then(|| SettlementFormulaSample {
+        allowances: vec![SettlementFormulaAllowance {
+            code: named[turn].to_owned(),
+            amount: Money::from_halalas(rest),
+        }],
+        ..sample.clone()
+    })
 }
 
 /// Monthly wage and basic salary, in halalas: all of it basic, half and less, and amounts that are not round.
@@ -495,6 +568,7 @@ fn samples(
             leave_days_x100: leave,
             fixed_term: left.is_some(),
             remaining_contract_days: left.unwrap_or(0),
+            allowances: Vec::new(),
         })
     })
 }
@@ -513,6 +587,7 @@ pub fn example(kind: SettlementFormulaKind) -> SettlementFormulaSample {
         },
         fixed_term: false,
         remaining_contract_days: 0,
+        allowances: Vec::new(),
     }
 }
 
@@ -723,7 +798,8 @@ mod tests {
                 let formula = read(kind, &rules_as_formula(kind, &rules));
                 for sample in samples(kind, rules.days_per_year) {
                     let case = Case::from(&sample);
-                    let given = amount(&formula, &case, rules.days_per_year).unwrap();
+                    let given =
+                        amount(&formula, &case, &Items::new(), rules.days_per_year).unwrap();
                     let due = by_rules(kind, &rules, &case);
                     assert!(
                         (given - due).abs() <= ROUNDING,
@@ -835,7 +911,7 @@ mod tests {
             leave_exact: 0,
             term_days: None,
         };
-        assert_eq!(amount(&formula, &him, 365), Ok(0));
+        assert_eq!(amount(&formula, &him, &Items::new(), 365), Ok(0));
         // 1000 / 365 x half of 10,000.00
         let due = by_rules(Kind::Award, &law, &him);
         assert_eq!(due, 1_369_863);
@@ -844,8 +920,10 @@ mod tests {
             version_id: Uuid::nil(),
             from: NaiveDate::MIN,
             parts,
+            names: BTreeMap::new(),
         };
-        let used = apply(Kind::Award, &stated, &him, 365, due);
+        let none = Items::new();
+        let used = apply(Kind::Award, &stated, (&him, &none), 365, due);
         assert!(used.raised && used.problem.is_none());
         assert_eq!(used.amount, Some(Money::from_halalas(0)));
         assert_eq!(used.calculated, Money::from_halalas(due));
@@ -854,7 +932,7 @@ mod tests {
             ..him
         };
         let due = by_rules(Kind::Award, &law, &other);
-        assert!(!apply(Kind::Award, &stated, &other, 365, due).raised);
+        assert!(!apply(Kind::Award, &stated, (&other, &none), 365, due).raised);
     }
 
     #[test]
@@ -898,6 +976,128 @@ mod tests {
             (1, "0.0001"),
         ] {
             assert_eq!(share(points), Part::Number { value: text.into() });
+        }
+    }
+
+    fn item(code: &str) -> Part {
+        Part::Item {
+            code: code.to_owned(),
+        }
+    }
+
+    fn read_with(kind: Kind, items: &[&str], parts: &[Part]) -> Formula {
+        let known = Vocabulary {
+            variables: kind.variables(),
+            items: items
+                .iter()
+                .map(|code| ((*code).to_owned(), true))
+                .collect(),
+            own: String::new(),
+        };
+        Formula::read(parts, Limits::WHOLE, Some(&known)).unwrap()
+    }
+
+    /// ML-1206: an allowance counts with the amount he has, and with nothing when he has none.
+    #[test]
+    fn an_allowance_counts_what_he_has_of_it() {
+        // (LEAVE_WAGE + PHONE) ÷ 30 × LEAVE_DAYS
+        let parts = [
+            Part::Open,
+            word(Variable::LeaveWage),
+            sign(Operator::Plus),
+            item("PHONE"),
+            Part::Close,
+            sign(Operator::DividedBy),
+            number(30),
+            sign(Operator::Times),
+            word(Variable::LeaveDays),
+        ];
+        let formula = read_with(Kind::LeaveBalance, &["PHONE"], &parts);
+        let him = Case {
+            wage: 900_000,
+            basic: 600_000,
+            service_days: 400,
+            leave_exact: 10 * LEAVE_EXACT_PER_DAY,
+            term_days: None,
+        };
+        let of = |items: Items| amount(&formula, &him, &items, 365);
+        assert_eq!(of(Items::from([("PHONE".into(), 30_000)])), Ok(310_000));
+        assert_eq!(of(Items::new()), Ok(300_000));
+        assert_eq!(of(Items::from([("FOOD".into(), 30_000)])), Ok(300_000));
+        let law = default_rules();
+        assert_eq!(
+            compare(Kind::LeaveBalance, &formula, &law),
+            Comparison::default()
+        );
+    }
+
+    /// The floor of the law stays: it is tried with somebody who has none of the allowances, and with somebody who has one.
+    #[test]
+    fn a_formula_of_allowances_is_held_against_the_law() {
+        let law = default_rules();
+        let all = ["FOOD", "HOUSING", "OTHER", "PHONE", "TRANSPORT"];
+        let sum = |first: Part, then: Operator, codes: &[&str]| {
+            let mut parts = vec![Part::Open, first];
+            for code in codes {
+                parts.extend([sign(then), item(code)]);
+            }
+            parts.extend([
+                Part::Close,
+                sign(Operator::DividedBy),
+                number(30),
+                sign(Operator::Times),
+                word(Variable::LeaveDays),
+            ]);
+            parts
+        };
+        let found = |parts: &[Part]| {
+            let formula = read_with(Kind::LeaveBalance, &all, parts);
+            compare(Kind::LeaveBalance, &formula, &law).law
+        };
+        // Named one by one, an allowance that is not named is left out: too low for who has that one.
+        let named = sum(word(Variable::BasicSalary), Operator::Plus, &all);
+        let low = found(&named).unwrap();
+        assert!(low.sample.allowances.is_empty());
+        // Taken off the wage: found for each of them alone, and only with somebody who has it.
+        for code in all {
+            let less = sum(word(Variable::LeaveWage), Operator::Minus, &[code]);
+            let low = found(&less).unwrap();
+            let [one] = &low.sample.allowances[..] else {
+                panic!("one allowance: {low:?}");
+            };
+            assert_eq!(one.code, code);
+            assert!(low.formula.unwrap() < low.least);
+        }
+        let less = sum(word(Variable::LeaveWage), Operator::Minus, &all);
+        assert!(found(&less).is_some());
+        // Nobody divides by an allowance he may not have.
+        let divided = [
+            word(Variable::LeaveWage),
+            sign(Operator::Times),
+            word(Variable::LeaveDays),
+            sign(Operator::DividedBy),
+            item("FOOD"),
+        ];
+        assert_eq!(
+            found(&divided).unwrap().formula,
+            Err(LineProblem::DividedByZero)
+        );
+    }
+
+    /// Of many allowances every one has its turn with every wage that has a part beside the basic salary.
+    #[test]
+    fn every_allowance_has_its_turn() {
+        let codes: Vec<String> = (0..50).map(|n| format!("PAY_{n}")).collect();
+        let named: Vec<&str> = codes.iter().map(String::as_str).collect();
+        for kind in Kind::ALL {
+            let mut seen = std::collections::BTreeSet::new();
+            for (at, sample) in samples(kind, 365).enumerate() {
+                assert!(with_one_of(&[], at, &sample).is_none());
+                if let Some(with) = with_one_of(&named, at, &sample) {
+                    seen.insert(with.allowances[0].code.clone());
+                }
+            }
+            assert_eq!(seen.len(), named.len(), "{kind:?}");
         }
     }
 }
