@@ -12,6 +12,7 @@ import type { ApprovalRequest } from '@/modules/approvals/approvalsTypes';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { fileColumns } from './amountParts';
+import { totalAmount } from './groupedTable';
 import { PayrollApprovalDetails } from './PayrollApprovalDetails';
 import { OutsideApart } from './OutsideRun';
 import { PayTab } from './PayTab';
@@ -367,8 +368,13 @@ describe('what is paid outside, beside the run', () => {
       const { unmount } = renderScreen(<PayrollApprovalDetails request={request} />, { client: api.client, permissions });
       expect((await screen.findByText('مجموع ما يُصرف خارج المسير، وليس ضمن الصافي')).nextElementSibling).toHaveTextContent(/500\.00/);
       expect(screen.getByText('لهم مبالغ تُصرف يدويًا خارج المسير').nextElementSibling).toHaveTextContent('1');
+      expect(screen.queryByText(/أكثر من المستحق/)).toBeNull();
       unmount();
     }
+    const over = renderScreen(<PayrollApprovalDetails request={{ ...request, facts: { ...request.facts, outside_run_excess_people: 2, outside_run_excess: 5_000 } } as unknown as ApprovalRequest} />, { client: api.client, permissions: HR });
+    expect((await screen.findByText('سُجّل لهم يدويًا أكثر من المستحق')).nextElementSibling).toHaveTextContent('2');
+    expect(screen.getByText(/^مجموع الزيادة المسجلة يدويًا/).nextElementSibling).toHaveTextContent('50.00');
+    over.unmount();
     const none = renderScreen(<PayrollApprovalDetails request={{ ...request, facts: { month, employee_count, net_total } } as unknown as ApprovalRequest} />, { client: api.client, permissions: HR });
     await screen.findByText('صافي الرواتب');
     expect(screen.queryByText(/خارج المسير/)).toBeNull();
@@ -380,12 +386,28 @@ describe('what is paid outside, beside the run', () => {
     const columns = (await api.client.GET('/v1/payroll/runs/{run_id}/columns', { params: { path: { run_id: api.run.id } } })).data!;
     expect(columns.outside_run_left_out).toBe(0);
     expect(columns.items_nobody_has!.map(({ code }) => code)).not.toContain('BONUS');
-    const { unmount } = renderScreen(<OutsideApart total={50_000} items={columns.outside_run} leftOut={0} />, { client: api.client });
+    const { unmount } = renderScreen(<OutsideApart total={50_000} excess={0} items={columns.outside_run} leftOut={0} />, { client: api.client });
     expect(document.querySelector('[data-outside-apart]')).toHaveTextContent(/500\.00/);
     expect(screen.queryByText(/استُبعد/)).toBeNull();
     unmount();
-    renderScreen(<OutsideApart total={50_000} items={columns.outside_run} leftOut={20_000} />, { client: api.client });
+    renderScreen(<OutsideApart total={50_000} excess={0} items={columns.outside_run} leftOut={20_000} />, { client: api.client });
     expect(screen.getByText(/^منها 200\.00 ر\.س لمن استُبعد من المسير/)).toBeInTheDocument();
+  });
+
+  it('two people with one item, one of them with too much: the run owes the whole of the other (s3m4-1)', async () => {
+    const api = await calculated();
+    const slips = api.db.payslips.get(api.run.id)!;
+    const item = { code: 'ATTENDANCE_DIFFERENCE_2026_11', name_ar: 'فرق حضور', name_en: 'Difference' };
+    slips.forEach((slip) => delete slip.facts.outside_run);
+    slips[0]!.facts.outside_run = [{ ...item, amount: 30_000 }];
+    slips[1]!.facts.outside_run = [{ ...item, amount: -5_000 }];
+    const columns = (await api.client.GET('/v1/payroll/runs/{run_id}/columns', { params: { path: { run_id: api.run.id } } })).data!;
+    expect(columns).toMatchObject({ outside_run_total: 30_000, outside_run_excess: 5_000 });
+    expect(columns.outside_run).toEqual([{ ...item, amount: 30_000, employee_count: 1, excess: 5_000, excess_employee_count: 1 }]);
+    expect(totalAmount('outsideRun', slips[1]!, undefined)).toBe(0);
+    api.show();
+    await waitFor(() => expect(document.querySelector('[data-outside-apart]')).toHaveTextContent(/300\.00.*زيادة على المستحق: 50\.00/));
+    expect(document.body.textContent).not.toContain('250.00');
   });
 
   it('no column and no line in a run without any', async () => {

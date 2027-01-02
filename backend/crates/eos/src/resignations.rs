@@ -647,9 +647,13 @@ pub async fn create(
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("check open exit case"))?;
-    if open_case {
+    if open_case
+        || crate::exit_cases::completed_of(&mut tx, employee)
+            .await?
+            .is_some()
+    {
         return Err(conflict(
-            "An exit case is already open for you.",
+            "You already have an exit case.",
             "employee_id",
             "OPEN_CASE",
         ));

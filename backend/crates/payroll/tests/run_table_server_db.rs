@@ -431,7 +431,7 @@ async fn a_damaged_number_does_not_hide_the_payslips() {
 fn insurable(page: &PayslipPage) -> Vec<Option<i64>> {
     page.items
         .iter()
-        .map(|slip| slip.social_insurance.unwrap().insurable_wage)
+        .map(|slip| slip.social_insurance.clone().unwrap().insurable_wage)
         .map(|wage| wage.map(Money::halalas))
         .collect()
 }
@@ -487,7 +487,7 @@ async fn the_insurable_wage_is_the_one_the_shares_were_counted_on() {
     assert_eq!(wages[..2], [Some(600_000), Some(4_500_000)]);
     let part = wages[2].unwrap();
     assert!(part > 0 && part < 450_000, "{part}");
-    let shares = now.items[2].social_insurance.unwrap();
+    let shares = now.items[2].social_insurance.clone().unwrap();
     assert_eq!(
         shares.total,
         shares
@@ -500,7 +500,10 @@ async fn the_insurable_wage_is_the_one_the_shares_were_counted_on() {
     let old = list(&w, &w.hr, run).await;
     assert_eq!(insurable(&old), [Some(600_000), None, None]);
     for (old, now) in old.items.iter().zip(&now.items) {
-        let (old, now) = (old.social_insurance.unwrap(), now.social_insurance.unwrap());
+        let (old, now) = (
+            old.social_insurance.clone().unwrap(),
+            now.social_insurance.clone().unwrap(),
+        );
         assert_eq!(
             (old.employee_share, old.employer_share, old.total),
             (now.employee_share, now.employer_share, now.total)
@@ -657,7 +660,7 @@ async fn every_item_in_use_and_the_totals_are_the_sums_of_the_parts() {
         cost += row.totals.cost.halalas();
 
         // Social insurance: as the lines say, on basic + housing.
-        let insurance = slip.social_insurance.unwrap();
+        let insurance = slip.social_insurance.clone().unwrap();
         let share = sum(|l| l.code == "GOSI_EMPLOYEE");
         assert!(share > 0);
         assert_eq!(insurance.employee_share.halalas(), share);

@@ -59,7 +59,7 @@ digits) decides when two spellings are one name; the first spelling stays. Every
 - Codes and names of lines the calculation writes itself (`SYSTEM_LABELS` + everyday names such as "absence") are refused for
   entries and company components: such a code would count as pay not earned and escape the Art. 93 limit. Exception:
   `ADVANCE_RECOVERY` as a manual deduction (a listed type). Rows saved before the rule stay readable and calculate as before.
-- `GET /v1/payroll/entry-names?kind=&q=` (`payroll.run.edit_amounts`) offers names; `other_kind` = the name exists in the other kind.
+- `GET /v1/payroll/entry-names?kind=&q=` (`payroll.run.edit_amounts`) offers names; `other_kind` = the name exists in the other kind; `overtime_ways` = how overtime is paid in that pay group (s3o-9).
 - The note is for HR only. Names and notes are in no audit row, log or notification (the audit row has the code, and the `reason` when one was given).
 
 **A save that is sent again (q406-1).** `POST …/entries` takes an optional `idempotency_key` (UUID, one per opened form). The same
@@ -472,6 +472,10 @@ way HOUSING is worked out is set here (next section).
   Excel table (column OUTSIDE_RUN and a note). Whether it was paid is recorded apart (next section).
 - **On paper** (s3f-3): the payslip PDF shows them in a box of its own under the net (`payslip_pdf::outside_inputs`), the summary PDF in a section after the items. Both say "on record, to be paid by
   hand", outside every total. The approver of the run reads people and sum in the request (`outside_run_people`, `outside_run_total`), those of left-out people too.
+- **Two figures, never set off** (s3m4-1, `columns::OutsideSum`): what is to be paid (`outside_run_total`, `outside_run` of a row and of the summary, `amount` of an item) counts the amounts above zero;
+  what was recorded too much (`outside_run_excess`, `excess` of an item) stands beside it without its sign. One amount = one person and one code. Both PDFs, the Excel table and the facts of the
+  request take the first; the request says the second apart, only above zero (`outside_run_excess_people`, `outside_run_excess`). Facts of a run sent before keep the figure they were sent with.
+  Papers made anew for a run that was sent before this release show both figures apart, while its request and its stored payslips keep the old one.
 - **The switch per pay group** (`src/entry_switches.rs`, s3a-5): `enabled` of the group's row, for a ready type and an own name, wins over the company both ways; null = follows. Every place that
   refuses or offers a name takes `EntrySwitches`. Off is refused (`IN_OPEN_RUN`) while an open run it reaches has an amount, so no switch moves an amount and no run is marked.
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
@@ -499,6 +503,8 @@ way HOUSING is worked out is set here (next section).
 - **One amount** = one person, one code, one run: the sum of that code in `facts.outside_run` of his payslip, whatever it is for. A new kind of amount
   outside the run is covered as soon as it stands there, with a code of its own. People the run leaves out are included.
 - **No record = due.** Only of a LOCKED run; the day of payment may be earlier. No run, payslip or total changes, and the system sends no money.
+- **Below zero** (q1047-7): a later difference of overtime by hand can be negative. More was then recorded by hand than is due, and NOTHING takes it back by itself: not this
+  run, not a later one, not the end of service. It is listed as NOTHING_TO_PAY, is in no sum and cannot be recorded; the company settles it with him.
 - **Taken back** with a reason: due again, the record stays in the history. A standing record keeps the run locked (409 RUN_PAID_BY_HAND, and a trigger).
 - The right is its own: `payroll.run.pay_outside`, or the role of a pay group with PAY_OUTSIDE. Nobody does it for himself, the account owner excepted.
 - Not built: a list over all months, the employee's own view and the payslip PDF (it says "to be paid by hand", also after it was).
@@ -789,7 +795,15 @@ RECALCULATED. Every file of an operation is removed `KEPT_DAYS` (7) after it was
   at the `NON_SAUDI` rate; everything else, and everybody without a recorded fact = the usual shares. The payslip says
   `facts.gosi_basis` RECORDED or ASSUMED, and `facts.gosi_reduction` when a share is left out. A changed fact calculates nothing:
   the calculated open runs are marked (`time_locks.rs`), locked ones stay. The ages and the early pension are to be confirmed
-  by counsel; until then the usual shares go on.
+  by counsel; until then the usual shares go on. Also ASSUMED: a citizen of another Gulf state, and a registered Saudi of pension
+  age without a recorded case.
+- A fact holds from its month (T-0291 S-A2, 0161): every way to pay reads a person through `people::payroll::employees_for_period`, which
+  answers with the facts of the month asked for, so a correction or a reopening of January counts with those of January. A
+  correction by the data of today says `insurance_fact_changed` when the shares differ and a fact does, not only the wage.
+- The rates by branch (annuities, SANED, hazards): `GosiRate.branches`, for the ready versions from `gosi::ready_branches`, else as
+  entered or null. The payslip keeps them (`facts.gosi_branches`) and `social_insurance.branches` splits the two shares it has:
+  whole halalas rounded down, the branch with the highest rate (the first of equal ones) takes the rest. No share is counted from them.
+- Another nationality, or another birth date of a Saudi, marks the calculated runs (`time_locks::RecordFollows`).
 
 ## Boundaries
 People data only through `people::payroll` (contracts, bank details) and `people::directory`; attendance through

@@ -24,6 +24,14 @@ export const keyOfItem = (item: Pick<OutsidePaymentItem, 'code'> & { employee: {
 export const sumOfItems = (items: readonly OutsidePaymentItem[]) => items.reduce((sum, { amount }) => sum + Math.max(0, amount), 0);
 export const mayOn = (item: OutsidePaymentItem, action: Schemas['OutsidePaymentAction']) => item.allowed_actions.includes(action);
 
+/** What can be done with an amount now. A choice made for something else no longer counts (s3m4-3). */
+export const stateOfItem = ({ allowed_actions, payment }: OutsidePaymentItem) => `${allowed_actions.join()}:${payment?.id ?? ''}`;
+/** Sent to be recorded, and not recorded as paid in the answer: somebody took it back before a save was sent again (s3m4-4). */
+export const notPaidOf = (sent: readonly OutsidePaymentItem[], answer: OutsidePayments): number => {
+  const paid = new Set(answer.items.filter(({ status }) => status === 'PAID').map(keyOfItem));
+  return sent.filter((item) => !paid.has(keyOfItem(item))).length;
+};
+
 export const OUTSIDE_TABS = ['due', 'paid', 'none', 'all'] as const;
 export type OutsideTab = (typeof OUTSIDE_TABS)[number];
 const TAB_OF: Record<OutsidePaymentStatus, Exclude<OutsideTab, 'all'>> = { DUE: 'due', PAID: 'paid', NOTHING_TO_PAY: 'none' };

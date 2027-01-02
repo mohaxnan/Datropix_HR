@@ -4,7 +4,7 @@ import { type ExitCase, type ExitCaseInput, type ExitCasePatch, REASONS, fieldsO
 import type { Schemas } from '@datropix/api-client';
 import type { TerminationType } from '@/modules/eos/eosTypes';
 import { type EosDb, addMockSettlement, giveMockExit } from './eosHandlers';
-import { type ExitPlansDb, runMockExitPlan } from './exitPlansMock';
+import { type ExitPlansDb, countExitCases, runMockExitPlan } from './exitPlansMock';
 import type { LoansDb } from './loansHandlers';
 import { leaves } from './loansRules';
 import type { TaskRulesDb } from './taskRulesMock';
@@ -108,6 +108,7 @@ const TRACKED = ['access_ends', 'rehire_eligible', 'takeover_employee_id', 'noti
 
 function addEvent(db: ExitCasesDb, one: ExitCase, kind: 'CHANGED' | 'CONFIRMED' | 'CANCELLED', changes: object): void {
   db.plans.seq += 1;
+  one.updated_at = new Date().toISOString();
   one.events = [...one.events, { id: `7e310000-0000-4000-8000-${String(db.plans.seq).padStart(12, '0')}`, kind, changes: changes as Record<string, never>, actor_membership_id: '7e320000-0000-4000-8000-000000000001', created_at: new Date().toISOString() }];
 }
 
@@ -141,6 +142,7 @@ export function addMockExitCase(db: ExitCasesDb, input: ExitCaseInput): ExitCase
     confirmed_at: null,
     cancelled_at: null,
     created_at: at,
+    updated_at: at,
     events: [{ id: `7e310000-0000-4000-8000-${String(db.plans.seq).padStart(12, '0')}`, kind: 'CREATED', changes: {}, actor_membership_id: '7e320000-0000-4000-8000-000000000001', created_at: at }],
   } as unknown as ExitCase;
   db.plans.cases.unshift(one);
@@ -185,11 +187,13 @@ export function createExitCasesHandlers(db: ExitCasesDb): RequestHandler[] {
       const query = new URL(request.url).searchParams;
       const limit = Number(query.get('limit') ?? 50);
       const from = Number(query.get('cursor') ?? 0);
-      const all = plans.cases.filter((one) => (!query.get('status') || one.status === query.get('status')) && (!query.get('employee_id') || one.employee_id === query.get('employee_id')));
+      const his = plans.cases.filter((one) => !query.get('employee_id') || one.employee_id === query.get('employee_id'));
+      // The counts are those of every other filter: the state never changes them.
+      const all = his.filter((one) => !query.get('status') || one.status === query.get('status'));
       // A list never carries the private reason nor the history.
       const items = all.slice(from, from + limit).map((one) => ({ ...view(db, one), internal_reason: null, events: [] }));
       const more = from + limit < all.length;
-      return HttpResponse.json({ items, page: { has_more: more, next_cursor: more ? String(from + limit) : null } });
+      return HttpResponse.json({ items, total: all.length, counts: countExitCases(his, db.today), page: { has_more: more, next_cursor: more ? String(from + limit) : null } } satisfies Schemas['ExitCasePage']);
     }),
     http.patch('*/v1/eos/exit-cases/:id', async ({ params, request }) => {
       const one = find(params.id);

@@ -1,7 +1,7 @@
 //! T-0288, condition of S1: the payslip of a group without a cut-off day is the one it was before. `whole_payslip/march_2027.json`
 //! was written by the commit before the cut-off day (51cc20d7f) from the same month: absence, lateness, unpaid and reduced sick
 //! leave, an entry, and a joiner. Everything of the payslip is compared; only ids are left out. Synthetic data only.
-//! Changed by hand since: `words` is 3, the names of T-0280 S3q.
+//! Changed by hand since: `gosi_basis` ASSUMED (T-0291) and `words` 3, the names of T-0280 S3q; no amount.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod group_world;
