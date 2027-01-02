@@ -1394,7 +1394,10 @@ pub(crate) async fn gate(
             let (from, to) = run.attendance_window.days();
             // Nor one with a day of somebody this run pays before the first one it counts of him: it was confirmed while an earlier month
             // was not expected, and the day would be taken by a payslip that does not say so (q1103-1, q1103-3).
-            let early = begins_early(tx, run, *version).await?;
+            // Nor while the sheet of the month before is confirmed without a run and ends earlier: the days between stand on no sheet.
+            let month = run.period_start.as_naive();
+            let early = begins_early(tx, run, *version).await?
+                || crate::windows::unpaid_gap(tx, run.pay_group_id, month, from).await?;
             if first > from || last != to || early {
                 return Err(other_days(tx, run, (from, to), early).await?);
             }
@@ -1431,9 +1434,10 @@ async fn begins_early(
 }
 
 /// 409 `run` [`ATTENDANCE_CHANGED`] for a sheet with other days than `run`, with `days:<from>/<to>` of the run. When the sheet begins too
-/// `early` and an earlier month of the pay group has a confirmed sheet and no run, `unpaid_month:<YYYY-MM>` names the first one: paying it
-/// is the way that loses no day (q1103-4). One before the latest run of the group is not named: no run can be opened for it any more
-/// (q1103-7). With another last day only, confirming the sheet again is enough, and no month is named (q1106-15).
+/// `early`, or days before it stand on none, and an earlier month of the pay group has a confirmed sheet and no run,
+/// `unpaid_month:<YYYY-MM>` names the first one: paying it is the way that loses no day (q1103-4). One before the latest run of the group is
+/// not named: no run can be opened for it any more (q1103-7). With another last day only, confirming the sheet again is enough, and no month
+/// is named (q1106-15).
 async fn other_days(
     tx: &mut TenantTx,
     run: &PayrollRun,

@@ -909,7 +909,7 @@ async fn a_sheet_with_other_days_than_its_run_is_confirmed_again_first() {
     w.db.drop_database().await;
 }
 
-/// February is confirmed and has no run, but the sheet of March differs from its run by the last day only: confirming it again is enough,
+/// January is confirmed and has no run, but the sheet of March differs from its run by the last day only: confirming it again is enough,
 /// and nobody is told to delete the run (q1106-15). The day is changed in the stored run, because no screen changes it once a sheet is
 /// confirmed.
 #[tokio::test]
@@ -921,7 +921,7 @@ async fn another_last_day_alone_names_no_unpaid_month() {
         .await
         .unwrap();
     confirm(&w, of_group(&w, cut), "2027-03").await;
-    confirm(&w, of_group(&w, cut), "2027-02").await;
+    confirm(&w, of_group(&w, cut), "2027-01").await;
     let march = w.open(cut, "2027-03").await;
     let shorter =
         "UPDATE payroll_runs SET window_to = '2027-03-20' WHERE tenant_id = $1 AND id = $2";
@@ -932,6 +932,55 @@ async fn another_last_day_alone_names_no_unpaid_month() {
         .unwrap_err();
     let named: Vec<&str> = error.details.iter().map(|one| one.field.as_str()).collect();
     assert_eq!(named, ["run", "days:2027-03-01/2027-03-20"]);
+    w.db.drop_database().await;
+}
+
+/// The first and the last day of a sheet.
+async fn sheet_days(w: &World, of: SheetOf, month: &str) -> (NaiveDate, NaiveDate) {
+    let read = sheet::sheet(&time(w), &caller(&w.owner), of, month)
+        .await
+        .unwrap();
+    (read.from.as_naive(), read.to.as_naive())
+}
+
+/// The group is paid here from February on. Until its run is open January can still be paid to the 25th; with it no run can count January
+/// any more, so the sheet of January goes to its last day: an absence on the 28th is seen, and every day stands on one sheet. A sheet of
+/// January confirmed to the 25th before that stops the run of February, which would leave the days after it on none.
+#[tokio::test]
+async fn the_days_before_the_first_run_of_a_group_stand_on_its_sheet() {
+    let w = world().await;
+    let cut = w.default_group().await;
+    punches(&w, &[(0, day(1, 28))]).await;
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    let of = of_group(&w, cut);
+    assert_eq!(sheet_days(&w, of, "2027-01").await, (day(1, 1), day(1, 25)));
+    confirm(&w, of, "2027-02").await;
+    confirm(&w, of, "2027-01").await;
+    let run = w.open(cut, "2027-02").await;
+    w.calculate(run).await;
+    let error = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap_err();
+    let named: Vec<&str> = error.details.iter().map(|one| one.field.as_str()).collect();
+    assert_eq!(
+        named,
+        ["run", "days:2027-02-01/2027-02-25", "unpaid_month:2027-01"]
+    );
+
+    reopen(&w, of, "2027-01").await;
+    assert_eq!(sheet_days(&w, of, "2027-01").await, (day(1, 1), day(1, 31)));
+    confirm(&w, of, "2027-01").await;
+    assert_eq!(
+        confirmed_days(&w, 0).await,
+        [
+            (day(1, 1), true, day(1, 1), day(1, 31)),
+            (day(2, 1), true, day(2, 1), day(2, 25)),
+        ]
+    );
+    locked(&w, run).await;
+    assert_eq!(days(&slip(&w, run, 0).await), (0, 0), "no run takes it");
     w.db.drop_database().await;
 }
 
@@ -949,11 +998,9 @@ async fn who_came_from_a_calendar_month_has_no_day_in_two_runs() {
         .await
         .unwrap();
     placed(&w, 1, calendar, "2027-02").await;
-    // February first, so its sheet begins on the first and not after the one of January.
-    for month in ["2027-02", "2027-01"] {
-        confirm(&w, of_group(&w, main), month).await;
-    }
+    confirm(&w, of_group(&w, main), "2027-02").await;
     locked(&w, w.open(main, "2027-02").await).await;
+    confirm(&w, of_group(&w, main), "2027-01").await;
     choose(&w, main, None, Some(ConfirmedSheet)).await.unwrap();
     placed(&w, 1, main, "2027-03").await;
     confirm(&w, of_group(&w, main), "2027-03").await;
