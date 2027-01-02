@@ -28,7 +28,7 @@ use crate::loan_columns::{LoanTypes, RunColumnLoanType, RunRowLoanType};
 use crate::one_calculation::Calculation;
 use crate::pay_items::{PayItem, PayItemKind};
 use crate::payslip_pdf::SYSTEM_LABELS;
-use crate::payslips::{PayComponentName, Payslip, free_names, words_of};
+use crate::payslips::{PayComponentName, Payslip, column_names, words_of};
 use crate::reporting::printed_names;
 
 /// Where an item of a run stands on the run page and in its Excel file (T-0235).
@@ -321,7 +321,7 @@ pub(crate) async fn columns_with(
     let codes: BTreeSet<String> = columns.iter().map(|c| c.code.clone()).collect();
     let codes: Vec<String> = codes.into_iter().collect();
     let names: HashMap<String, PayComponentName> =
-        printed_names(tx, &codes, &free_names(payslips), words_of(payslips))
+        printed_names(tx, &codes, &column_names(payslips), words_of(payslips))
             .await?
             .into_iter()
             .map(|name| (name.code.clone(), name))

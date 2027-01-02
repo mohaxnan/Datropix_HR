@@ -255,12 +255,14 @@ describe('reading the refusal', () => {
         { field: 'employee:B', code: 'EMPLOYEE_ADDED' },
         { field: 'employee:A', code: 'LOAN_CHANGED' },
         { field: 'employee:C', code: 'SOMETHING_NEW' },
+        { field: 'employee:D', code: 'SETTLED_BY_HAND' },
       ]),
     );
     expect(people).toEqual([
       { code: 'A', reasons: ['WAGE_CHANGED', 'LOAN_CHANGED'] },
       { code: 'B', reasons: ['EMPLOYEE_ADDED'] },
       { code: 'C', reasons: ['PAY_CHANGED'] },
+      { code: 'D', reasons: ['SETTLED_BY_HAND'] },
     ]);
   });
 

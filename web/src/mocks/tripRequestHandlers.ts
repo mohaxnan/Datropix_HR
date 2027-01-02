@@ -88,6 +88,8 @@ function shown(db: TripRequestsDb, row: Trip, single = false): Trip {
     // While it waits: what it would pay if it were approved now.
     amount: !amounts ? null : row.status === 'PENDING' ? (now.problem ? null : 0) : row.amount,
     payment: amounts ? row.payment : null,
+    // Never said to himself: a settlement can be prepared before he knows.
+    in_settlement: row.in_settlement && !own && db.may.amounts,
     may_withdraw: row.status === 'APPROVED' && (own ? db.may.request && row.first_day > db.today : db.may.manage),
   };
 }
@@ -209,6 +211,7 @@ export function storeTrip(db: TripRequestsDb, employee: Employee, input: Omit<Tr
     terms: null,
     amount: null,
     payment: null,
+    in_settlement: false,
     may_withdraw: false,
     approval_request_id: approval.id,
     requested_by: mockPersonOf(requester),

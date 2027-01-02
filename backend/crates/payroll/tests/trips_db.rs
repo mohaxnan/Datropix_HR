@@ -6,12 +6,15 @@
 
 mod group_world;
 
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use access::testing::{member_with_role, tenant_with_roles};
 use access::{DefaultRole, Principal};
 use approvals::chain::{OnTimeout, StepActor, StepSpec};
 use approvals::requests::{CancelInput, Decision, DecisionInput};
+use chrono::NaiveDate;
+use db::TenantTx;
 use group_world::{
     REGISTRY, World, caller, drain, forbidden, locked, member, meta, refused, world,
 };
@@ -658,7 +661,208 @@ async fn a_closed_month_leaves_the_trip_to_the_next_open_run_and_a_run_that_goes
     w.db.drop_database().await;
 }
 
+/// The settlements with the trip item, as eos would tell them: whose, and up to which last working day.
+#[derive(Default)]
+struct Settlements(Mutex<HashMap<Uuid, NaiveDate>>);
+
+impl payroll::Leavers for Settlements {
+    fn among<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: &'a [Uuid],
+    ) -> loans::MonthsFuture<'a, HashSet<Uuid>> {
+        Box::pin(async { Ok(HashSet::new()) })
+    }
+
+    fn settled_to<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: &'a [Uuid],
+    ) -> loans::MonthsFuture<'a, HashMap<Uuid, NaiveDate>> {
+        Box::pin(async { Ok(HashMap::new()) })
+    }
+
+    fn settled_by_hand<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: &'a [Uuid],
+        code: &'a str,
+    ) -> loans::MonthsFuture<'a, HashMap<Uuid, NaiveDate>> {
+        Box::pin(async move {
+            assert_eq!(code, TRIP);
+            Ok(self.0.lock().unwrap().clone())
+        })
+    }
+}
+
+/// q1150-1: a trip that a settlement pays by hand is in no run, also not in one that is reopened afterwards. One that began after the last
+/// working day is, and so is each of them once the settlement no longer has the item.
+#[tokio::test]
+async fn a_trip_settled_by_hand_is_in_no_run() {
+    let mut w = world().await;
+    let settlements = Arc::new(Settlements::default());
+    w.module = w.module.clone().with_leavers(settlements.clone());
+    let says = |settled: &[(Uuid, CivilDate)]| {
+        *settlements.0.lock().unwrap() = settled
+            .iter()
+            .map(|(who, to)| (*who, to.as_naive()))
+            .collect();
+    };
+    let (_, city) = policy(&w, &w.people, [50_000, 20_000, 10_000]).await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    let both = [(w.people[0], day(1, 15)), (w.people[1], day(1, 31))];
+
+    // A run that was never locked lets it go, and takes it back.
+    let open = approved(&w, 1, city, (day(1, 5), day(1, 6)), 9_000).await;
+    for (settled, carried) in [(&both[..0], Some(run)), (&both, None), (&[], Some(run))] {
+        says(settled);
+        w.calculate(run).await;
+        assert_eq!(carrier(&w, open).await, carried);
+    }
+    says(&both);
+    w.calculate(run).await;
+    locked(&w, run).await;
+
+    let first = approved(&w, 0, city, (day(1, 10), day(1, 12)), 30_000).await;
+    let later = approved(&w, 0, city, (day(1, 20), day(1, 21)), 5_000).await;
+    let input = payroll::reopen::PayrollRunReopenInput {
+        reason: "Synthetic reason".into(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: false,
+    };
+    payroll::reopen::reopen(&w.module, &caller(&w.owner), &meta(), run, &input)
+        .await
+        .unwrap();
+    w.calculate(run).await;
+    for (trip, carried) in [(open, None), (first, None), (later, Some(run))] {
+        assert_eq!(carrier(&w, trip).await, carried);
+    }
+    // What a run that was locked before carries stays on it: it may have been paid.
+    for settled in [&both[..0], &both] {
+        says(settled);
+        w.calculate(run).await;
+        for trip in [open, first, later] {
+            assert_eq!(carrier(&w, trip).await, Some(run));
+        }
+    }
+    w.db.drop_database().await;
+}
+
+/// A run that carries a trip is neither sent nor locked once a settlement pays that trip by hand; calculated again it is. One that comes
+/// back from its approver lets the trip go too.
+#[tokio::test]
+async fn a_run_with_a_trip_settled_meanwhile_is_calculated_again_first() {
+    let mut w = world().await;
+    let settlements = Arc::new(Settlements::default());
+    w.module = w.module.clone().with_leavers(settlements.clone());
+    let him = w.people[1];
+    let settle = |on: bool| {
+        let to = on.then(|| (him, day(1, 31).as_naive()));
+        *settlements.0.lock().unwrap() = to.into_iter().collect();
+    };
+    let (_, city) = policy(&w, &w.people, [50_000, 20_000, 10_000]).await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    let trip = approved(&w, 1, city, (day(1, 5), day(1, 6)), 9_000).await;
+    let code = |slip: Payslip| format!("employee:{}", slip.employee_code);
+    let calculated_with_it = async || {
+        settle(false);
+        w.calculate(run).await;
+        assert_eq!(carrier(&w, trip).await, Some(run));
+    };
+    let hr = caller(&w.hr);
+    let send = async || payroll::runs::review(&w.module, &hr, &meta(), run).await;
+    let stopped = async |answer: Result<payroll::runs::PayrollRun, AppError>| {
+        let error = answer.unwrap_err();
+        let details: Vec<(&str, &str)> = error
+            .details
+            .iter()
+            .map(|one| (one.field.as_str(), one.code.as_str()))
+            .collect();
+        let his = code(payslip(&w, run, 1).await);
+        assert_eq!(
+            details,
+            [("run", "INPUTS_CHANGED"), (his.as_str(), "SETTLED_BY_HAND")]
+        );
+        assert!(w.run(run).await.needs_recalculation);
+        w.calculate(run).await;
+        assert_eq!(carrier(&w, trip).await, None);
+    };
+
+    // Typed after the calculation: the run is not sent.
+    calculated_with_it().await;
+    settle(true);
+    stopped(send().await).await;
+
+    // HR reads where it is paid. He does not: the settlement may be a draft he knows nothing of.
+    let himself = member(&w, DefaultRole::Employee).await;
+    w.link(him, &himself).await;
+    assert!(read(&w, trip).await.in_settlement);
+    let his = trips::get(&w.module, &caller(&himself), trip)
+        .await
+        .unwrap();
+    assert!(his.amount.is_some() && !his.in_settlement);
+
+    // Typed while it waits for its approver, who returns it.
+    calculated_with_it().await;
+    let sent = send().await.unwrap().approval_request_id.unwrap();
+    settle(true);
+    let (engine, owner) = (&w.module.attendance.approvals, caller(&w.owner));
+    let seen = approvals::requests::get(engine, &owner, sent)
+        .await
+        .unwrap();
+    let back = DecisionInput {
+        decision: Decision::Return,
+        activation: seen.request.activation,
+        comment: Some(WHY.to_owned()),
+    };
+    approvals::requests::decide(engine, &owner, &meta(), sent, &back)
+        .await
+        .unwrap();
+    drain(&w).await;
+    w.calculate(run).await;
+    assert_eq!(carrier(&w, trip).await, None);
+
+    // Typed while it waits, and approved: it is not locked, comes back, and is locked without the trip.
+    calculated_with_it().await;
+    send().await.unwrap();
+    settle(true);
+    group_world::approve(&w, run).await;
+    stopped(payroll::runs::lock(&w.module, &hr, &meta(), run).await).await;
+    locked(&w, run).await;
+    assert_eq!(carrier(&w, trip).await, None);
+    w.db.drop_database().await;
+}
+
 /// On or off for the company, or for one pay group (None: as the company).
+/// Whoever runs the payroll he is in himself reads that his pay changed, not that a settlement pays his trip: it may be a draft he knows
+/// nothing of. His colleague reads why.
+#[tokio::test]
+async fn a_refused_run_does_not_tell_its_sender_of_his_own_settlement() {
+    let mut w = world().await;
+    let settlements = Arc::new(Settlements::default());
+    w.module = w.module.clone().with_leavers(settlements.clone());
+    let (_, city) = policy(&w, &w.people, [50_000, 20_000, 10_000]).await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    approved(&w, 1, city, (day(1, 5), day(1, 6)), 9_000).await;
+    let himself = member(&w, DefaultRole::HrAdmin).await;
+    w.link(w.people[1], &himself).await;
+    for (who, why) in [(&himself, "PAY_CHANGED"), (&w.hr, "SETTLED_BY_HAND")] {
+        let settle = |settled| *settlements.0.lock().unwrap() = settled;
+        settle(HashMap::new());
+        w.calculate(run).await;
+        settle([(w.people[1], day(1, 31).as_naive())].into());
+        let sent = payroll::runs::review(&w.module, &caller(who), &meta(), run).await;
+        let codes: Vec<String> = sent
+            .unwrap_err()
+            .details
+            .into_iter()
+            .map(|one| one.code)
+            .collect();
+        assert_eq!(codes, ["INPUTS_CHANGED", why]);
+    }
+    w.db.drop_database().await;
+}
+
 async fn switch(w: &World, group: Option<Uuid>, on: Option<bool>) -> Result<(), AppError> {
     let (by, kind) = (caller(&w.hr), PayItemKind::Addition);
     let now = item_settings::get(&w.module, &by, kind, TRIP, group)
