@@ -68,6 +68,9 @@ export function reopenRefusal(failure: ApiFailure | null): ReopenRefusal | null 
   return null;
 }
 
+/** One of the corrections is the difference of a salary change that no sent run has: it can be taken back (T-0280 S7). */
+export const raiseUnpaid = (failure: ApiFailure | null): boolean => !!failure?.details.some(({ field, code }) => field.startsWith('salary_change:') && code === 'UNPAID');
+
 /** The body: the count as it was read (`expected_reopen_count`), the trimmed reason, and the acknowledgement once asked. */
 export function reopenInput(run: Pick<PayrollRun, 'reopen_count'>, reason: string, acknowledgeBankFile: boolean): Schemas['PayrollRunReopenInput'] {
   return {

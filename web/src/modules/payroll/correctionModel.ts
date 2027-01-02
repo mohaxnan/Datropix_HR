@@ -117,8 +117,22 @@ const has = (failure: ApiFailure, ...codes: string[]) => failure.details.some(({
 export function refusalOf(failure: ApiFailure | null): string | null {
   if (!failure) return null;
   const known = ['OWN_PAYSLIP', 'NOT_LOCKED', 'NOT_IN_RUN', 'NO_CONTRACT', 'FORMULA_STOPPED', 'WAGE_UNKNOWN', 'USE_SHEET', 'NO_DIFFERENCE', 'TOO_MANY', 'IN_SENT_RUN', 'LATER_CORRECTION', 'NOT_LEFT', 'NOTHING_OWED', 'PAYMENT_WAY_NOT_ALLOWED'];
+  if (has(failure, 'DAY_IN_SENT_RUN')) return 'DAY_IN_SENT_RUN';
+  if (has(failure, 'DAY_PRICED')) return 'DAY_PRICED';
   return known.find((code) => has(failure, code)) ?? (has(failure, 'CANCELLED') ? 'CLOSED' : null);
 }
+
+/** The run that a refusal names, by its month and where it stands. */
+export function runInTheWay(failure: ApiFailure | null): { month: string; status: string } | null {
+  for (const { field, code } of failure?.details ?? []) {
+    const month = /^(?:sent|priced)_month:(\d{4}-\d{2})$/.exec(field)?.[1];
+    if (month) return { month, status: code };
+  }
+  return null;
+}
+
+/** Something of it is open although no run owes money: overtime that is paid by hand. */
+export const onlyByHand = (one: Pick<PayslipCorrection, 'salary_change' | 'still_owed'>): boolean => one.still_owed === 0 && !!one.salary_change?.outside_run;
 
 /** The other start helps with these. */
 export const OTHER_START: Readonly<Record<string, PayslipCorrectionStart>> = { NOT_IN_RUN: 'PAID', NO_CONTRACT: 'PAID', FORMULA_STOPPED: 'PAID', WAGE_UNKNOWN: 'DATA' };
@@ -138,5 +152,5 @@ export function waysToClose(one: PayslipCorrection, all: readonly PayslipCorrect
   const sent = one.settlements.some(({ run_status }) => run_status === 'REVIEWED' || run_status === 'APPROVED');
   const locked = one.settlements.some(({ run_status }) => run_status === 'LOCKED');
   const later = all.some((other) => other.run_id === one.run_id && other.employee.id === one.employee.id && other.seq > one.seq && stands(other));
-  return { mistake: !sent && !locked && !later, settled: !sent && one.waits_for === 'FINAL_SETTLEMENT' && one.still_owed > 0 };
+  return { mistake: !sent && !locked && !later, settled: !sent && one.waits_for === 'FINAL_SETTLEMENT' && (one.still_owed > 0 || onlyByHand(one)) };
 }

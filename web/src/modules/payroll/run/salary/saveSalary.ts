@@ -2,7 +2,8 @@ import type { ApiClient } from '@datropix/api-client';
 import { type ApiFailure, type CallOutcome, callApi } from '@/lib/apiResult';
 import type { PayrollRun } from '../../payrollTypes';
 import { isOurs } from '../loans/saveLoan';
-import { type Salary, type SalaryChange, type SalaryChangeInput, salaryApi } from './salaryApi';
+import { figuresChanged } from './pastModel';
+import { type Salary, type SalaryChange, type SalaryChangeInput, type SalaryPreview, salaryApi } from './salaryApi';
 import { type Terms, paysWhatWasSent, refusalOf } from './salaryModel';
 
 /** What was sent, for which nobody knows yet whether it was saved. */
@@ -11,6 +12,8 @@ export interface Lost {
   sent: SalaryChangeInput;
   /** The run the form was opened from pays something of it. */
   counts: boolean;
+  /** What was shown of the closed months, for a date in one of them. */
+  shown: SalaryPreview | null;
 }
 
 export type SaveResult =
@@ -20,13 +23,15 @@ export type SaveResult =
   | { kind: 'stale'; failure: ApiFailure; now: Salary | null; /** After a try without an answer: it is not known that nothing was saved. */ afterLost: boolean }
   /** No answer. `now` = his pay without the change, so far; null = it could not be read either. */
   | { kind: 'unknown'; now: Salary | null }
+  /** The closed months owe something else now than what was shown: nothing was saved. */
+  | { kind: 'changed' }
   | { kind: 'refused'; failure: ApiFailure };
 
 /** Our server failed on its own: nothing refused it, so his pay is looked at. */
 const hasFailed = ({ kind, code, details }: ApiFailure) => kind === 'error' && details.length === 0 && ['INTERNAL', 'SERVICE_UNAVAILABLE'].includes(code);
 
 /** Looks in his pay for a change whose answer was lost. */
-export async function lookFor(client: ApiClient, employeeId: string, { before, sent }: Pick<Lost, 'before' | 'sent'>): Promise<SaveResult> {
+export async function lookFor(client: ApiClient, employeeId: string, { before, sent }: Pick<Lost, 'before' | 'sent'>): Promise<Settled> {
   const fresh = await callApi(() => salaryApi.on(client, employeeId, sent.effective_from));
   if (!fresh.ok) return { kind: 'unknown', now: null };
   if (paysWhatWasSent(before, sent, fresh.data)) return { kind: 'saved', change: null, now: fresh.data };
@@ -52,12 +57,28 @@ export async function saveSalary(client: ApiClient, employeeId: string, before: 
     const seen = await lookFor(client, employeeId, { before, sent });
     return seen.kind === 'unknown' && seen.now && answered ? { kind: 'refused', failure } : seen;
   }
+  if (figuresChanged(failure)) return { kind: 'changed' };
   if (!refusalOf(failure)?.reread) return { kind: 'refused', failure };
   const fresh = await callApi(() => salaryApi.on(client, employeeId, sent.effective_from));
   if (!fresh.ok) return { kind: 'stale', failure, now: null, afterLost: lost };
   // The version is gone because the earlier try was saved after all.
   if (lost && paysWhatWasSent(before, sent, fresh.data)) return { kind: 'saved', change: null, now: fresh.data };
   return { kind: 'stale', failure, now: fresh.data, afterLost: lost };
+}
+
+/** Anything but other figures for the closed months: those are shown before anything else is said. */
+export type Settled = Exclude<SaveResult, { kind: 'changed' }>;
+
+export type PreviewResult = { kind: 'shown'; preview: SalaryPreview } | { kind: 'stale'; failure: ApiFailure; now: Salary | null; afterLost: false } | { kind: 'refused'; failure: ApiFailure };
+
+/** What the change would owe for closed months. It stores nothing, so a lost answer is only asked for again. */
+export async function previewSalary(client: ApiClient, employeeId: string, input: SalaryChangeInput): Promise<PreviewResult> {
+  const outcome = await callApi(() => salaryApi.preview(client, employeeId, input));
+  if (outcome.ok) return { kind: 'shown', preview: outcome.data };
+  const { failure } = outcome;
+  if (!refusalOf(failure)?.reread) return { kind: 'refused', failure };
+  const fresh = await callApi(() => salaryApi.on(client, employeeId, input.effective_from));
+  return { kind: 'stale', failure, now: fresh.ok ? fresh.data : null, afterLost: false };
 }
 
 const NOT_THE_SAME: ApiFailure = { kind: 'error', code: 'CONFLICT', requestId: null, details: [{ field: 'expected_version', code: 'STALE_VERSION' }] };

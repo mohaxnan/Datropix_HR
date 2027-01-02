@@ -1276,7 +1276,8 @@
       "added_one": "The difference of 1 day was added to a salary already. Don't enter it here again.",
       "added_other": "The difference of {{count}} days was added to a salary already. Don't enter it here again.",
       "open": "Open the attendance sheet of this month",
-      "line": "Corrected on the attendance sheet"
+      "line": "Corrected on the attendance sheet",
+      "settledOutside": "Days whose change was settled outside payroll: {{days}}. Their difference is not in this correction."
     },
     "col": {
       "line": "Item",
@@ -1373,7 +1374,9 @@
       "NOT_LEFT": "The employee has not left: the next payroll run settles the difference.",
       "NOTHING_OWED": "Nothing is left to settle.",
       "CLOSED": "This correction was closed already.",
-      "PAYMENT_WAY_NOT_ALLOWED": "All overtime of this month is paid by hand outside the run, so it cannot be typed here. A correction is only for what was paid with the salary."
+      "PAYMENT_WAY_NOT_ALLOWED": "All overtime of this month is paid by hand outside the run, so it cannot be typed here. A correction is only for what was paid with the salary.",
+      "DAY_IN_SENT_RUN": "The attendance of a day of this month changed, and its difference is in the {{month}} run, which was {{status}} and is not locked. Lock that run or send it back first, then correct.",
+      "DAY_PRICED": "A changed day of this month was priced at the salary of this correction and is in the {{month}} run, which was {{status}}. Send that run back if it is not locked, or record a new correction."
     },
     "sectionTitle": "Correct this payslip",
     "sectionHelp": "Found a mistake after the lock? What is right is kept beside the payslip, and the difference goes into a later run.",
@@ -1406,7 +1409,8 @@
       "title": "Record that the difference is in the final settlement",
       "text": "Did you enter SAR {{amount}} in the final settlement? After this no payroll run pays or deducts it.",
       "confirm": "Yes, it is in the settlement",
-      "done": "Recorded: the difference was settled in the final settlement."
+      "done": "Recorded: the difference was settled in the final settlement.",
+      "textHand": "Did you settle the overtime paid by hand in the final settlement? After this it appears in no run."
     },
     "mistake": {
       "button": "Cancel the correction",
@@ -1434,7 +1438,14 @@
       "typeRest": "If you type the hours of overtime here, type only those paid with the salary.",
       "changed": "By the data of today the hours paid by hand, or their amount, are not those of the payslip. This correction does not settle that difference."
     },
-    "wholeDays": "It is {{days}} now. Only whole days can be entered here."
+    "wholeDays": "It is {{days}} now. Only whole days can be entered here.",
+    "raise": {
+      "title": "Because of a salary change that starts in a locked month",
+      "kept": "Taking this correction back does not take the new salary back: it stays recorded.",
+      "insured": "Wage for social insurance: was SAR {{was}}, is now SAR {{now}}. Change it at GOSI yourself.",
+      "hand": "Overtime to pay by hand: SAR {{amount}}. No run pays it; it is listed with the amounts paid by hand of the run that takes this correction.",
+      "handLess": "Overtime paid by hand above its new worth: SAR {{amount}}. No run takes it back."
+    }
   },
   "hist": {
     "title": "Previous salaries",
@@ -2761,7 +2772,8 @@
       "caption": "Payslips of locked version {{n}} (SAR)",
       "employee": "Employee",
       "close": "Close"
-    }
+    },
+    "raiseUnpaid": "One of these corrections is the unpaid difference of a salary change: take it back in the corrections of the payslip, then try again."
   },
   "skip": {
     "button": "Skip this month",
@@ -3665,7 +3677,7 @@
   "editSalary": {
     "title": "Edit salary",
     "from": "Starts on",
-    "fromHint": "Earliest possible date: {{date}}. A month whose run was sent, approved or locked does not change.",
+    "fromHint": "From {{date}} on, the new salary enters the open runs. If you choose an earlier date in a locked month, the difference of each month is calculated and shown before you save.",
     "reading": "Loading the pay on this date…",
     "onDay": "This is the monthly pay on {{date}}. Change what is different.",
     "endsOn": "Ends on {{date}}; the new amount ends with it.",
@@ -3719,7 +3731,8 @@
       "fromDay": "In this run the days before the date are paid at the old salary, and the rest at the new one.",
       "notThis": "This {{run}} run does not change.",
       "draft": "The new salary enters when the run is calculated.",
-      "calculate": "The run must be calculated again to include the new salary."
+      "calculate": "The run must be calculated again to include the new salary.",
+      "past": "Locked months: the first run that includes him pays their difference, and their payslips do not change."
     },
     "later": {
       "title": "Recorded from a later date, and it stays",
@@ -3736,14 +3749,21 @@
       "confirm": "Confirm that what is recorded from a later date stays, then save."
     },
     "date": {
-      "early": "Choose {{date}} or later. Before it, payroll is closed or the contract had not started.",
-      "closed": "The {{month}} run was {{status}}, so it does not change. Choose a date after that month.",
-      "closedSomewhere": "Payroll of this month or a later one is closed. Choose a later date.",
+      "closed": "The {{month}} run was {{status}}. Calculate the locked months first and then save, or choose a date after that month.",
+      "closedSomewhere": "Payroll of this month or a later one is closed. Calculate the locked months first and then save, or choose a later date.",
       "NO_CONTRACT": "This employee has no contract. Add one in the employee file first.",
       "BEFORE_CONTRACT_START": "This date is before the contract starts.",
       "CONTRACT_ENDED": "The contract ended before this date.",
       "AFTER_LAST_WORKING_DAY": "This date is after the last working day.",
-      "invalid": "Enter a valid date."
+      "invalid": "Enter a valid date.",
+      "sent": "The {{month}} run was {{status}} and is not locked yet. Lock it or send it back first, or choose a date after that month.",
+      "TOO_MANY_CLOSED_MONTHS": "The difference of at most 12 locked months is calculated. Choose a later date, and pay what is before it outside the system.",
+      "LAST_MONTH_CLOSED": "The last month of this employee is locked, so no later run can pay the difference. Enter it in the final settlement.",
+      "FORMULA_STOPPED": "The formula of one of the allowances cannot be calculated for {{month}}. Correct the data, or choose a date after that month.",
+      "NOT_IN_RUN": "By today’s data the employee no longer belongs to the {{month}} run, so the difference is not calculated. Choose a date after that month.",
+      "CHANGED_DAY_UNKNOWN": "In {{month}} the attendance of a day changed and a later salary settled it, and its worth at the new salary is not known. Choose a date after that month, and pay what is before it by hand.",
+      "TOO_MANY_CORRECTIONS": "The {{month}} payslip was corrected too many times and takes no further correction. Choose a date after that month.",
+      "cannotCount": "The locked months cannot be calculated from this date. Choose a later date."
     },
     "closed": {
       "REVIEWED": "sent for approval",
@@ -3754,7 +3774,9 @@
     "refused": {
       "own": "You can't edit your own salary. Somebody else with the right has to do it.",
       "notFound": "This employee can no longer be found, and the change was not saved.",
-      "busy": "Somebody else is working on the payroll of this company now, and the change was not saved. Try again shortly; what you typed is still here."
+      "busy": "Somebody else is working on the payroll of this company now, and the change was not saved. Try again shortly; what you typed is still here.",
+      "lowered": "A salary is not lowered in a locked month: {{months}}. Nothing was saved. If the month was paid too much, correct its payslip, or choose a date after it.",
+      "correct": "Correct the {{month}} payslip"
     },
     "stale": {
       "text": "The recorded pay changed after you opened this window, and your change was not saved. What you typed is still here: check it, then save again.",
@@ -3788,6 +3810,53 @@
       "same": "The new salary was saved, from {{date}}. The amounts of this run do not change, but it has to be calculated again.",
       "sameDraft": "The new salary was saved, from {{date}}. The amounts of this run do not change.",
       "notHere": "The new salary was saved, from {{date}}. This run does not change."
+    },
+    "showPast": "Calculate the locked months",
+    "showPastAgain": "Calculate the difference again",
+    "savePast": "Save the change and the differences",
+    "counting": "Calculating the locked months…",
+    "past": {
+      "ask": "This date is in a locked month. First calculate what each month owes, then check it and save. No locked payslip changes.",
+      "outdated": "What you typed changed after the difference was calculated. Calculate it again before saving.",
+      "title": "Difference of the locked months",
+      "text": "This amount is paid in the first run that includes the employee after saving. The locked payslips stay as they are.",
+      "noneInRun": "No run pays anything for these months, but something in them is paid by hand or has to be checked. See below.",
+      "nothing": "Nothing is owed for the locked months. Saving records the new salary from this date.",
+      "changed": "Something in these months changed after you saw them, and the change was not saved. These are the new amounts: check them, then save.",
+      "col": {
+        "item": "Item",
+        "was": "Was",
+        "now": "Is now",
+        "difference": "Difference"
+      },
+      "deduction": "Deduction",
+      "nothingMoves": "No item of this month changes.",
+      "hand": {
+        "title": "Overtime to pay by hand",
+        "less": "Overtime paid by hand above its new worth",
+        "wasNow": "Was SAR {{was}}, is now SAR {{now}}",
+        "text": "This is not in the difference above and no run pays it, because these hours were paid by hand. After saving it is listed with the amounts paid by hand of the run that pays this difference.",
+        "saved": "No run pays it. It is listed with the amounts paid by hand of the run that pays the difference of this month."
+      },
+      "settledOutside": "Days whose attendance change was settled outside payroll: {{days}}. What these days are worth more at the new salary is not in this amount, and is settled outside payroll too.",
+      "insured": "Wage for social insurance: was SAR {{was}}, is now SAR {{now}}",
+      "insurance": "No social insurance share is taken from this difference. Change the wage at GOSI yourself.",
+      "paidDiffers": "This month was paid with other amounts than the salary recorded today. This difference does not settle that: correct the payslip of the month.",
+      "openPayslip": "Open the payslip",
+      "notCalculated": {
+        "title": "Months that are not calculated",
+        "SKIPPED": "This month was skipped.",
+        "NO_RUN": "No run paid him in this month.",
+        "NOT_PAID": "The run of this month has no payslip or no contract for him.",
+        "OTHER_LEGAL_ENTITY": "Another legal entity paid him.",
+        "byHand": "If something is owed for them, pay it outside the system."
+      },
+      "savedTitle": "Recorded for the locked months",
+      "savedText": "A correction was recorded for the payslip of each month. The first run that includes him pays it.",
+      "savedFound": "No answer came to the save. These are the amounts as you saw them before it; open each month to check its correction.",
+      "zero": "No run pays anything for this month.",
+      "openCorrection": "Correction of the {{month}} payslip",
+      "takeBack": "The correction of a month can be taken back from its payslip until a run that has it is sent. The new salary stays recorded after that."
     }
   },
   "drawer": {

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
-import { useTodayCivilDate } from '@/lib/date';
+import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { usePermissions } from '@/lib/permissions';
 import { useIsWide } from '@/lib/useIsWide';
 import { cn } from '@/lib/utils';
@@ -30,6 +30,7 @@ import {
   mayCorrect,
   parseValue,
   refusalOf,
+  runInTheWay,
   standing,
   toBody,
   unitOf,
@@ -69,6 +70,7 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
   const client = useApiClient();
   const pick = usePick();
   const monthLabel = useMonthLabel();
+  const dates = useDateFormatters();
   const directory = useEmployeeDirectory();
   const today = useTodayCivilDate();
   // The preview needs the managing right only; storing needs the amounts right too (T-0244 S3).
@@ -97,6 +99,7 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
   const name = person ? pick(person.full_name_ar, person.full_name_en) : t('common.unknownEmployee');
   const previous = standing(before);
   const refused = refusalOf(failed) ?? refusalOf(failure);
+  const inTheWay = runInTheWay(failed) ?? runInTheWay(failure);
   const otherStart = refused ? OTHER_START[refused] : undefined;
 
   function change(next: Draft) {
@@ -206,7 +209,7 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
 
         {refused ? (
           <InlineMessage tone="danger" role="alert">
-            <p>{t(`fix.refused.${refused}`)}</p>
+            <p>{t(`fix.refused.${refused}`, { month: inTheWay ? monthLabel(inTheWay.month) : '', status: inTheWay ? t(`editSalary.closed.${inTheWay.status}`, { defaultValue: '' }) : '' })}</p>
             {otherStart && otherStart !== draft.start ? (
               <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => change(withStart(draft, otherStart))}>
                 {t(`fix.start.${otherStart}`)}
@@ -230,6 +233,7 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
               </Link>
             </p>
             <SheetNote preview={shown} run={run} />
+            {(shown.attendance.days_settled_outside ?? []).length > 0 ? <InlineMessage>{t('fix.sheet.settledOutside', { days: shown.attendance.days_settled_outside!.map((day) => dates.civil(day)).join(t('common.comma')) })}</InlineMessage> : null}
             <ByHandNote preview={shown} />
             {shown.late_minutes_changed ? <InlineMessage tone="warning">{t('fix.lateChanged')}</InlineMessage> : null}
             <Values

@@ -247,9 +247,9 @@ describe('before it is saved', () => {
     await raise(user, form);
     at(form, addDays(api.run.period_start, -1));
     await form.findByLabelText(/^الراتب الأساسي/);
-    await waitFor(() => expect(form.getByRole('button', { name: SAVE })).toBeEnabled());
-    await save(user, form);
-    expect(await form.findByText(/^اختر .+ أو بعده/)).toBeInTheDocument();
+    // What the closed months owe is shown first (`pastMonths.test.tsx`).
+    await waitFor(() => expect(form.getByRole('button', { name: 'احسب فرق الأشهر المقفلة' })).toBeEnabled());
+    expect(form.queryByRole('button', { name: SAVE })).toBeNull();
     expect(api.sent()).toEqual([]);
     at(form, '');
     expect(form.queryByLabelText(/^الراتب الأساسي/)).toBeNull();

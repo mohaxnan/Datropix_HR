@@ -3,6 +3,7 @@ import type { ApiFailure } from '@/lib/apiResult';
 import { readUnits } from '@/lib/numbers';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { PayrollRun } from '../../payrollTypes';
+import { closedMonths } from './pastModel';
 import type { LaterSalary, Salary, SalaryChangeInput } from './salaryApi';
 
 // What HR types about a salary and what the server will do with it (T-0278 S6). Whole halalas only; the rule of a month,
@@ -246,6 +247,8 @@ export interface Said {
   key: string;
   month?: string;
   status?: string;
+  /** Several of them, each with its way to the correction of the payslip. */
+  months?: string[];
 }
 
 export interface Refusal {
@@ -256,6 +259,10 @@ export interface Refusal {
 }
 
 const DATE_CODES: readonly string[] = ['NO_CONTRACT', 'BEFORE_CONTRACT_START', 'CONTRACT_ENDED', 'AFTER_LAST_WORKING_DAY'];
+/** Why what closed months owe is not worked out. */
+const PAST_CODES: readonly string[] = ['TOO_MANY_CLOSED_MONTHS', 'LAST_MONTH_CLOSED', 'FORMULA_STOPPED', 'NOT_IN_RUN', 'CHANGED_DAY_UNKNOWN', 'TOO_MANY_CORRECTIONS'];
+/** Sent, but not locked yet: its month can neither be paid again nor corrected. */
+const SENT: readonly string[] = ['REVIEWED', 'APPROVED'];
 const OWN_AMOUNTS: readonly string[] = ['basic_salary', 'housing_allowance', 'other_allowances'];
 
 /** Why the server refused a date or a change, in our words; null = nothing we know, the general message says it. */
@@ -268,7 +275,12 @@ export function refusalOf(failure: ApiFailure, sent: readonly PartKey[] = []): R
     const at = /^allowances\[(\d+)\]\.(\w+)$/.exec(field);
     if (field === 'effective_from' && code === 'MONTH_CLOSED') {
       const closed = failure.details.find((detail) => detail.field.startsWith('closed_month:'));
-      fields.effective_from = closed ? { key: 'date.closed', month: closed.field.slice('closed_month:'.length), status: closed.code } : { key: 'date.closedSomewhere' };
+      fields.effective_from = closed ? { key: SENT.includes(closed.code) ? 'date.sent' : 'date.closed', month: closed.field.slice('closed_month:'.length), status: closed.code } : { key: 'date.closedSomewhere' };
+    } else if (field === 'effective_from' && PAST_CODES.includes(code)) {
+      const month = closedMonths(failure)[0];
+      // A sentence about a month needs the month.
+      const named = !['TOO_MANY_CLOSED_MONTHS', 'LAST_MONTH_CLOSED'].includes(code);
+      fields.effective_from = named && !month ? { key: 'date.cannotCount' } : { key: `date.${code}`, month };
     } else if (field === 'effective_from') fields.effective_from = { key: DATE_CODES.includes(code) ? `date.${code}` : 'date.invalid' };
     else if (field === 'reason') fields.reason = { key: 'reasonLength' };
     else if (OWN_AMOUNTS.includes(field)) fields[field as PartKey] = { key: 'amount' };
@@ -277,7 +289,8 @@ export function refusalOf(failure: ApiFailure, sent: readonly PartKey[] = []): R
     else if (field === 'keep_later_changes') {
       fields.keep_later_changes = { key: 'later.confirm' };
       reread = true;
-    } else if (field === 'salary') message = { key: 'unchanged' };
+    } else if (field === 'salary' && code === 'LOWERED_IN_CLOSED_MONTH') message = { key: 'refused.lowered', months: closedMonths(failure) };
+    else if (field === 'salary') message = { key: 'unchanged' };
     else if (field === 'employee_id' && code === 'OWN_RECORD') message = { key: 'refused.own' };
     else if (code === 'PAYROLL_BUSY') message = { key: 'refused.busy' };
   }

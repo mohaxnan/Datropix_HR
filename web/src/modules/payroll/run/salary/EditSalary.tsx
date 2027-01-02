@@ -15,7 +15,9 @@ import { usePayrollTranslation } from '../../usePayrollTranslation';
 import type { DrawerPerson } from '../AmountDrawer';
 import { DrawerForm, PersonHead, SideDrawer } from '../SideDrawer';
 import { BeforeAfter, Effects, LaterPay, Saved, usePartName } from './salaryParts';
-import { type Salary, type SalaryChange, salaryApi } from './salaryApi';
+import { LoweredMonths, PastMonths } from './PastMonths';
+import { shownFor, startsInClosedMonth } from './pastModel';
+import { type Salary, type SalaryChange, type SalaryPreview, salaryApi } from './salaryApi';
 import {
   type FieldKey,
   type Moved,
@@ -36,7 +38,7 @@ import {
   sameLater,
   toInput,
 } from './salaryModel';
-import { type Lost, type SaveResult, lookFor, readFirst, readTerms, saveSalary } from './saveSalary';
+import { type Lost, type PreviewResult, type Settled, lookFor, previewSalary, readFirst, readTerms, saveSalary } from './saveSalary';
 
 /** The answer to the last press on "save", when it was not saved. */
 type Problem =
@@ -84,7 +86,10 @@ export function EditSalary({
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [lost, setLost] = useState<Lost | null>(null);
-  const [done, setDone] = useState<{ change: SalaryChange | null; now: Salary; counts: boolean } | null>(null);
+  const [done, setDone] = useState<{ change: SalaryChange | null; now: Salary; counts: boolean; shown: SalaryPreview | null } | null>(null);
+  /** What the closed months owe, and for which figures it was worked out. `changed`: others than those shown before. */
+  const [past, setPast] = useState<{ key: string; preview: SalaryPreview; changed: boolean } | null>(null);
+  const differences = useRef<HTMLDivElement>(null);
   const [terms, setTerms] = useState<Terms | null | undefined>(undefined);
   /** An answer for a date that was left meanwhile is dropped. */
   const turn = useRef(0);
@@ -96,11 +101,14 @@ export function EditSalary({
   useEffect(() => {
     if (problem) answer.current?.scrollIntoView?.({ block: 'nearest' });
   }, [problem]);
+  useEffect(() => {
+    if (past) differences.current?.scrollIntoView?.({ block: 'start' });
+  }, [past]);
   /** The names of what was typed for, also on a date it is not paid. */
   const names = useRef(new Map<PartKey, string>());
 
-  const say = ({ key, month, status }: Said) =>
-    t(`editSalary.${key}`, { month: month ? monthLabel(month) : '', status: status ? t(`editSalary.closed.${status}`, { defaultValue: '' }) : '' });
+  const say = ({ key, month, status, months = [] }: Said) =>
+    t(`editSalary.${key}`, { months: months.map(monthLabel).join(t('common.comma')), month: month ? monthLabel(month) : '', status: status ? t(`editSalary.closed.${status}`, { defaultValue: '' }) : '' });
   const clear = (...keys: FieldKey[]) => setErrors((prev) => ({ ...prev, ...Object.fromEntries(keys.map((key) => [key, undefined])) }));
 
   function show(next: Salary) {
@@ -166,19 +174,23 @@ export function EditSalary({
   const notPaidThen = salary && !reading ? (Object.keys(typed) as PartKey[]).filter((key) => typed[key] !== undefined && !parts.some((part) => part.key === key)) : [];
   const own = me.state.status === 'ready' && me.state.data.employee_id === person.id;
 
+  const inPast = !!salary && !reading && salary.on === day && startsInClosedMonth(salary);
+  const ready = parts.every(({ next }) => next !== null);
+  const current = inPast && salary && past !== null && ready && past.key === shownFor(toInput(salary, parts, '', keep)) ? past : null;
+
   /** The form shows the pay of the date in its field, never of another one: after a lost answer the date may have been changed. */
   function refresh(now: Salary) {
     if (now.on === day) show(now);
     else void read(day);
   }
 
-  function settle(result: SaveResult, sent: Lost) {
+  function settle(result: Settled, sent: Lost) {
     if (result.kind === 'saved') {
       setLost(null);
       const { change, now } = result;
       const elsewhere = change?.runs.some(({ run_id }) => run_id !== run.id) ?? true;
-      if (change && change.moved_later.length === 0 && !elsewhere) finish(change, now, sent.counts);
-      else setDone({ change, now, counts: sent.counts });
+      if (change && change.moved_later.length === 0 && !elsewhere && !sent.shown) finish(change, now, sent.counts);
+      else setDone({ change, now, counts: sent.counts, shown: sent.shown });
       return;
     }
     if (result.kind === 'unknown') {
@@ -206,6 +218,29 @@ export function EditSalary({
     setProblem(refusal ? (refusal.message ? { kind: 'said', said: refusal.message } : null) : { kind: 'failed', failure: result.failure });
   }
 
+  /** What the closed months owe with what is typed now; `changed`: after a save that was refused because of it. */
+  async function showPast(from: Salary, changed: boolean): Promise<boolean> {
+    const input = toInput(from, parts, reason, keep);
+    busy.current = true;
+    setSaving(true);
+    const result: PreviewResult = await previewSalary(client, person.id, input);
+    busy.current = false;
+    setSaving(false);
+    if (result.kind === 'shown') {
+      setPast({ key: shownFor(input), preview: result.preview, changed });
+      return false;
+    }
+    setPast(null);
+    if (result.kind === 'stale') {
+      settle(result, { before: from, sent: input, counts: false, shown: null });
+      return true;
+    }
+    const refusal = refusalOf(result.failure, parts.flatMap(({ allowance, key }) => (allowance ? [key] : [])));
+    if (refusal) setErrors(refusal.fields);
+    setProblem(refusal ? (refusal.message ? { kind: 'said', said: refusal.message } : null) : { kind: 'failed', failure: result.failure });
+    return true;
+  }
+
   async function submit(): Promise<boolean> {
     if (!salary || reading || busy.current) return !!errors.effective_from;
     // The pay on the screen is of another date: it is read for the one in the field, and nothing is sent.
@@ -214,21 +249,24 @@ export function EditSalary({
       return false;
     }
     const wrong: Partial<Record<FieldKey, Said>> = {};
-    if (day < salary.earliest_change) wrong.effective_from = { key: 'date.early' };
     for (const { key, next } of parts) if (next === null) wrong[key] = { key: 'amount' };
     const unclear = reasonError(reason, 'edit');
-    if (unclear) wrong.reason = { key: unclear === 'reason.error.length' ? 'reasonLength' : 'reasonMissing' };
+    // The differences are shown before the reason is asked for.
+    if (unclear && (!inPast || current)) wrong.reason = { key: unclear === 'reason.error.length' ? 'reasonLength' : 'reasonMissing' };
     if (mustKeep && !keep) wrong.keep_later_changes = { key: 'later.confirm' };
     const nothing = Object.keys(wrong).length === 0 && !isChanged(parts);
     setErrors(wrong);
     setProblem(nothing ? { kind: 'said', said: { key: 'unchanged' } } : null);
     if (nothing || Object.keys(wrong).length > 0) return !nothing;
-    const sent: Lost = { before: salary, sent: toInput(salary, parts, reason, keep), counts: countsInRun(salary, parts, run, terms) };
+    if (inPast && !current) return showPast(salary, false);
+    const shown = current?.preview ?? null;
+    const sent: Lost = { before: salary, sent: { ...toInput(salary, parts, reason, keep), ...(shown ? { check: shown.check } : {}) }, counts: countsInRun(salary, parts, run, terms), shown };
     busy.current = true;
     setSaving(true);
     const result = await saveSalary(client, person.id, salary, sent.sent, lost !== null);
     busy.current = false;
     setSaving(false);
+    if (result.kind === 'changed') return showPast(salary, true);
     settle(result, sent);
     return result.kind === 'refused' || result.kind === 'stale';
   }
@@ -264,7 +302,7 @@ export function EditSalary({
     return (
       <SideDrawer title={t('editSalary.title')} onClose={() => finish(done.change, done.now, done.counts)}>
         {whose}
-        <Saved change={done.change} now={done.now} />
+        <Saved change={done.change} now={done.now} shown={done.shown} employeeId={person.id} />
       </SideDrawer>
     );
   }
@@ -286,7 +324,7 @@ export function EditSalary({
   const errorOf = (key: FieldKey) => {
     const said = errors[key];
     if (!said) return undefined;
-    return said.key === 'date.early' && salary ? t('editSalary.date.early', { date: dates.civil(salary.earliest_change) }) : say(said);
+    return say(said);
   };
   return (
     <DrawerForm
@@ -295,7 +333,8 @@ export function EditSalary({
       failure={null}
       onClose={() => onClose(lost !== null)}
       onSubmit={submit}
-      submitLabel={t('edit.save')}
+      submitLabel={t(!inPast ? 'edit.save' : current ? 'editSalary.savePast' : past ? 'editSalary.showPastAgain' : 'editSalary.showPast')}
+      savingLabel={inPast && !current ? t('editSalary.counting') : undefined}
       submitDisabled={!salary || reading}
       unsaved={!!reason.trim() || Object.values(typed).some((text) => text !== undefined)}
     >
@@ -375,7 +414,7 @@ export function EditSalary({
             {reading ? null : (
               <>
                 <BeforeAfter parts={parts} was={salary.monthly_total} on={salary.on} />
-                <Effects salary={salary} parts={parts} run={run} terms={terms} />
+                <Effects salary={salary} parts={parts} run={run} terms={terms} past={inPast} />
                 {mustKeep ? (
                   <LaterPay
                     later={later}
@@ -392,12 +431,18 @@ export function EditSalary({
           </>
         ) : null}
       </fieldset>
+      {inPast ? (
+        <div ref={differences} role="status" className="flex flex-col gap-3">
+          {current ? <PastMonths preview={current.preview} employeeId={person.id} changed={current.changed} /> : <InlineMessage>{t(past ? 'editSalary.past.outdated' : 'editSalary.past.ask')}</InlineMessage>}
+        </div>
+      ) : null}
       {problem ? (
         <div ref={answer} tabIndex={-1} className="outline-none">
           {problem?.kind === 'failed' ? <SaveFailureMessage failure={problem.failure} denied={t('editSalary.denied')} /> : null}
           {problem?.kind === 'said' ? (
             <InlineMessage tone="danger" role="alert">
               {say(problem.said)}
+              {problem.said.months ? <LoweredMonths months={problem.said.months} employeeId={person.id} /> : null}
             </InlineMessage>
           ) : null}
           {problem?.kind === 'stale' ? (

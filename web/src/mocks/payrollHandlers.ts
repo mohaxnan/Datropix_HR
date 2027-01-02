@@ -37,7 +37,7 @@ import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandle
 import type { OpenDifference } from '@/modules/payroll/waiting/waitingModel';
 import { type AttendanceMock, attendanceOf, attendanceRefusal, createAttendanceMock, markOutdated, paidTwice, runAttendanceHandlers, sheetMoved } from './runAttendanceMock';
 import { type MockEntryName, companyNameHandlers, legalWarnings } from './companyNameHandlers';
-import { type StoredCorrection, correctionLines, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
+import { type StoredCorrection, correctionLines, correctionsByHand, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
 import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
 import { type OutsideMock, createOutsideMock, outsidePaymentHandlers } from './outsidePaymentsMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
@@ -495,6 +495,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     for (const { month, by_hand } of attended.facts.differences) {
       if (by_hand) outside.push({ code: `ATTENDANCE_DIFFERENCE_${month.replace('-', '_')}`, name_ar: `فرق حضور ${month}`, name_en: `Attendance difference, ${month}`, amount: by_hand });
     }
+    outside.push(...correctionsByHand(db, run, employee.id));
     if (sheetByHand && attended.minutes > 0) attended.facts.rates = { monthly_basic: contract.basic_salary, monthly_wage: monthly, overtime_by_hand: true, overtime_day: 'EIGHT_OR_CONTRACT', weekly_hours: 48, work_days_per_week: 6 };
     lines.push(...attended.lines, ...correctionLines(db, run, employee.id));
     // The amounts of other modules, each with its record (T-0278 S3).
