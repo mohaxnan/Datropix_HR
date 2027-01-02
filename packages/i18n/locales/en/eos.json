@@ -151,7 +151,9 @@
     "GROUP_FORMULA_STOPPED": "The formula of the pay group cannot be worked out for this employee, so the calculated amount is what the company's rules give.",
     "PAID_WITHOUT_SHEET": "A payroll run with this employee was sent before the attendance sheet of its month was confirmed, and the sheet is still open. What it will show is not known yet, and this net has no amount for it:",
     "differencesNow": "Attendance differences of this employee are in no payroll run, and not in this net amount.",
-    "differencesAfterConfirmed": "When this settlement was last calculated, attendance differences of this employee were in no payroll run, and they are not in this net amount. They may have been settled since: the list of open differences shows what is left, so check it before paying or deducting anything."
+    "differencesAfterConfirmed": "When this settlement was last calculated, attendance differences of this employee were in no payroll run, and they are not in this net amount. They may have been settled since: the list of open differences shows what is left, so check it before paying or deducting anything.",
+    "BUSINESS_TRIPS_UNPAID": "This employee has approved business trips that no payroll run has paid or will pay. This settlement does not count them by itself.",
+    "BUSINESS_TRIP_BY_HAND": "This settlement has an addition named as a business trip, and an approved trip of this employee is not paid yet. Check that the trip is not paid twice."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -1547,7 +1549,10 @@
     "nothingYet": "Days that changed: {{number}}. They have no amount now.",
     "overtime": "If overtime of these days waits for a decision, it is in none of the amounts here.",
     "inDraft": "Those that wait for an answer stand under \"Attendance differences\" on this page. Those that appeared after the last calculation come in when you recalculate.",
-    "overtimeWaiting": "Overtime of these days that waits for a decision, in none of the amounts here: {{time}}."
+    "overtimeWaiting": "Overtime of these days that waits for a decision, in none of the amounts here: {{time}}.",
+    "trips": "Trips: {{number}}. Together:",
+    "tripsDraft": "To pay them, add their amount here or pay them outside the settlement. This note stays after you add it.",
+    "tripsOutside": "HR pays them outside this settlement, unless an addition here already holds them."
   },
   "differences": {
     "title": "Attendance differences",

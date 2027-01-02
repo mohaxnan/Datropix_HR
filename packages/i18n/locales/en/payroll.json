@@ -2286,6 +2286,7 @@
       "CONSENT_MISSING": "Against the employee, waiting for his written consent: record its date in the run of {{runMonth}}",
       "OVER_LIMIT": "Against the employee, and it did not fit the deduction limit in {{runMonth}}: the next run tries again",
       "FINAL_SETTLEMENT": "He left and no run covers him: his final settlement takes it by itself, so do not enter it there by hand",
+      "AFTER_SETTLEMENT": "He left and his settlement was approved without this day. If you really paid it or took it back by hand, record it as settled outside payroll; if not, leave it as it is",
       "IN_RUN": "Calculated in the run of {{runMonth}}; settled once it is locked",
       "NOT_PRICED": "Cannot be priced automatically: settle it by hand",
       "other": "Waits for a step this version of the screen does not know"
@@ -2298,6 +2299,7 @@
       "CONSENT_MISSING": "Waiting for consent",
       "OVER_LIMIT": "Above the deduction limit",
       "FINAL_SETTLEMENT": "Left: final settlement",
+      "AFTER_SETTLEMENT": "Left: after his settlement",
       "IN_RUN": "Calculated in a run",
       "NOT_PRICED": "Not priced automatically"
     },

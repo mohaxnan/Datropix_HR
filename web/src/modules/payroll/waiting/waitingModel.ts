@@ -24,6 +24,7 @@ export const DIFFERENCE_STATES: readonly OpenDifferenceState[] = [
   'CONSENT_MISSING',
   'OVER_LIMIT',
   'FINAL_SETTLEMENT',
+  'AFTER_SETTLEMENT',
   'IN_RUN',
   'NOT_PRICED',
 ];
@@ -79,6 +80,7 @@ export interface Step {
 export function stepOf(item: OpenDifference): Step | null {
   switch (item.state) {
     case 'UNDECIDED':
+    case 'AFTER_SETTLEMENT': // Left as it is, or recorded there as settled when it really was.
       return { href: TIME_PATHS.sheet(item.legal_entity_id, item.month), label: 'sheet', needs: [PERMISSION.timeSheetManage] };
     case 'NO_RUN':
       return item.salary_month
