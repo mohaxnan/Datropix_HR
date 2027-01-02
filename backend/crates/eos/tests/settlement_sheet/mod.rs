@@ -727,6 +727,8 @@ async fn a_pay_group_with_a_cut_off_day_loses_no_day() {
         )),
     );
     let worker = employee(&w, "S941", "INDEFINITE").await;
+    // q1113-12: his payslip says nothing of attendance, so the days of the run are his.
+    let silent = employee(&w, "S944", "INDEFINITE").await;
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let t = *w.tenant.tenant_id.as_uuid();
     let paid: Uuid = sqlx::query_scalar(
@@ -739,18 +741,28 @@ async fn a_pay_group_with_a_cut_off_day_loses_no_day() {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
-    sqlx::query(
-        "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, gross_amount, \
-         deduction_amount, net_amount, employer_contribution, lines, facts) \
-         VALUES ($1, $2, $3, 'S941', 31, 31, 100, 0, 100, 0, '[]', \
-                 '{\"attendance\": {\"window\": {\"from\": \"2026-12-01\", \"to\": \"2026-12-25\"}}}')",
-    )
-    .bind(t)
-    .bind(paid)
-    .bind(worker)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    for (employee, code, facts) in [
+        (
+            worker,
+            "S941",
+            serde_json::json!({ "attendance": { "window": { "from": "2026-12-01", "to": "2026-12-25" } } }),
+        ),
+        (silent, "S944", serde_json::json!({})),
+    ] {
+        sqlx::query(
+            "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, gross_amount, \
+             deduction_amount, net_amount, employer_contribution, lines, facts) \
+             VALUES ($1, $2, $3, $4, 31, 31, 100, 0, 100, 0, '[]', $5)",
+        )
+        .bind(t)
+        .bind(paid)
+        .bind(employee)
+        .bind(code)
+        .bind(facts)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
     for step in [
         "UPDATE payroll_runs SET window_from = DATE '2026-12-01', window_to = DATE '2026-12-25' WHERE id = $1",
         "UPDATE payroll_runs SET status = 'CALCULATED' WHERE id = $1",
@@ -765,19 +777,46 @@ async fn a_pay_group_with_a_cut_off_day_loses_no_day() {
             .unwrap();
     }
     tx.commit().await.unwrap();
-    let input = SettlementInput {
-        employee_id: worker,
-        termination_type: TerminationType::ContractEnd,
-        last_working_day: day(2026, 12, 28),
-        note: None,
-    };
-    let id = settlements::create(&w.eos, &caller(&w.hr), &meta(), &input)
-        .await
-        .unwrap()
-        .id;
     let mut wanted = every_day(day(2026, 11, 1), day(2026, 11, 30));
     wanted.extend(every_day(day(2026, 12, 26), day(2026, 12, 28)));
-    assert_eq!(dates(&read(&w, &w.hr, id).await.unwrap()), wanted);
+    for employee_id in [worker, silent] {
+        let input = SettlementInput {
+            employee_id,
+            termination_type: TerminationType::ContractEnd,
+            last_working_day: day(2026, 12, 28),
+            note: None,
+        };
+        let id = settlements::create(&w.eos, &caller(&w.hr), &meta(), &input)
+            .await
+            .unwrap()
+            .id;
+        assert_eq!(dates(&read(&w, &w.hr, id).await.unwrap()), wanted);
+    }
+}
+
+/// q1113-11: the sheet was confirmed to the 20th and its other days were judged later. He belongs to another sheet since; they stay looked at.
+#[tokio::test]
+async fn days_judged_after_the_closing_day_are_not_reviewed_again() {
+    let w = world().await;
+    let worker = employee(&w, "S945", "INDEFINITE").await;
+    let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    let closed = (day(2026, 11, 1), day(2026, 11, 20));
+    let sheet = sheet_of(&w, closed, None, &[(worker, true)]).await;
+    run(
+        &w,
+        "UPDATE time_sheets SET later_days_version_id = current_version_id WHERE tenant_id = $1 AND id = $2",
+        sheet,
+    )
+    .await;
+    let december = every_day(day(2026, 12, 1), day(2026, 12, 10));
+    assert_eq!(dates(&read(&w, &w.hr, id).await.unwrap()), december);
+    run(
+        &w,
+        "UPDATE payroll_pay_groups SET cutoff_day = 25 WHERE tenant_id = $1 AND $2::uuid IS NOT NULL",
+        id,
+    )
+    .await;
+    assert_eq!(dates(&read(&w, &w.hr, id).await.unwrap()), december);
 }
 
 /// q1113-10: his days stand on a sheet that waits for its approval, and he belongs to another one meanwhile. Nobody confirmed them.
