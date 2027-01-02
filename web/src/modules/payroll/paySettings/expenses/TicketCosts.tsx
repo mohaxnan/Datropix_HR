@@ -217,7 +217,7 @@ function CostForm({ policy, onPolicy, onTyped, nationality, name, onClose, onSav
       </div>
       {error ? (
         <p id={`${id}-error`} role="alert" className="text-xs font-medium text-danger-fg">
-          {t(error === 'required' ? 'form.required' : 'paySettings.expenses.cost.invalid')}
+          {t(error === 'required' ? 'paySettings.items.required' : 'paySettings.expenses.cost.invalid')}
         </p>
       ) : null}
       {notice ? (

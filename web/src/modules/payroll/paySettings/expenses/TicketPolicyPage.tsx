@@ -124,7 +124,7 @@ function PolicyForm({ policy, onPolicy, onTyped }: PartProps) {
   }
 
   const label = (field: PolicyField) => t(`paySettings.expenses.ticket.${field}`);
-  const error = (field: PolicyField) => (errors[field] ? (errors[field] === 'required' ? t('form.required') : t(`paySettings.expenses.ticket.${errors[field]}`, { max: MAX_MEMBERS })) : undefined);
+  const error = (field: PolicyField) => (errors[field] ? (errors[field] === 'required' ? t('paySettings.items.required') : t(`paySettings.expenses.ticket.${errors[field]}`, { max: MAX_MEMBERS })) : undefined);
 
   return (
     <form ref={form} noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">

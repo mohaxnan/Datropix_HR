@@ -41,7 +41,7 @@ interface Props {
 
 const NEW: TypeValues = { name_ar: '', name_en: '', description: '', payout_ways: ['IN_RUN'], default_payout: 'IN_RUN' };
 type Errors = Partial<Record<TypeField, string>>;
-const NAME_ERRORS: Record<string, string> = { NAME_TAKEN: 'paySettings.loans.types.taken', REQUIRED: 'form.required', TOO_LONG: 'form.tooLong', INVALID_VALUE: 'entries.error.nameSymbols' };
+const NAME_ERRORS: Record<string, string> = { NAME_TAKEN: 'paySettings.loans.types.taken', REQUIRED: 'paySettings.items.required', TOO_LONG: 'form.tooLong', INVALID_VALUE: 'entries.error.nameSymbols' };
 
 /** The answer of the server at its field; codes of no field are left out. */
 function serverErrors(failure: ApiFailure): Errors {

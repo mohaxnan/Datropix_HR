@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { Link } from '@/app/router';
 import { mayListRoute } from '@/app/routePermissions';
 import { InlineMessage, Select, focusRingClasses } from '@/components/ui/field';
@@ -86,6 +86,8 @@ export function AttendanceCard({ settings, editing }: { settings: GroupSettings;
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
   const company = settings.company_attendance_source;
+  /** What the switch took away: turned on again it comes back. */
+  const [before, setBefore] = useState<{ source: AttendanceSource | null } | null>(null);
   const say = (source: AttendanceSource | null) => (source ? t(`paySettings.sheet.value.${source}`) : t('paySettings.sheet.company', { value: t(`paySettings.sheet.value.${company}`) }));
   const title = t('paySettings.sheet.title');
   if (!settings.may_change) {
@@ -95,18 +97,23 @@ export function AttendanceCard({ settings, editing }: { settings: GroupSettings;
       </SettingsCard>
     );
   }
-  const { value, saving, change } = editing;
+  const { value } = editing;
+  // While it is saved they stay as they are and take nothing new: a locked one would lose the focus.
+  const put = (next: AttendanceSource | null) => void editing.put(next);
   return (
     <SettingsCard id="pay-group-attendance" title={title}>
       <SwitchRow
         label={t('paySettings.sheet.include')}
         hint={t('paySettings.sheet.includeHint')}
         checked={(value ?? company) !== 'NONE'}
-        disabled={saving}
-        // Turned on it follows the company, unless the company itself takes nothing.
-        onChange={(on) => change(on ? (company === 'NONE' ? 'CONFIRMED_SHEET' : null) : 'NONE')}
+        disabled={false}
+        // Turned on it has its choice of before; where that is not known it follows the company, unless the company itself takes nothing.
+        onChange={(on) => {
+          if (!on) setBefore({ source: value });
+          put(!on ? 'NONE' : before && (before.source ?? company) !== 'NONE' ? before.source : company === 'NONE' ? 'CONFIRMED_SHEET' : null);
+        }}
       />
-      <ChoiceRow label={t('paySettings.sheet.source')} value={value ?? ''} disabled={saving} onChange={(next) => change((next || null) as AttendanceSource | null)}>
+      <ChoiceRow label={t('paySettings.sheet.source')} value={value ?? ''} disabled={false} onChange={(next) => put((next || null) as AttendanceSource | null)}>
         <option value="">{say(null)}</option>
         {SOURCES.map((source) => (
           <option key={source} value={source}>
@@ -122,8 +129,13 @@ export function AttendanceCard({ settings, editing }: { settings: GroupSettings;
           </Link>
         ) : null}
       </p>
-      {editing.dirty ? <InlineMessage tone="info">{t('paySettings.sheet.from')}</InlineMessage> : null}
-      <SaveLine editing={editing} of="setting" onSave={() => void editing.save()} now={<p>{say(editing.saved)}</p>} />
+      <p className="text-sm text-muted-foreground">{t('paySettings.sheet.from')}</p>
+      {editing.saving ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t('paySettings.team.saving')}
+        </p>
+      ) : null}
+      <SaveLine editing={editing} of="setting" atOnce onSave={() => void editing.save()} now={<p>{say(editing.saved)}</p>} />
     </SettingsCard>
   );
 }
