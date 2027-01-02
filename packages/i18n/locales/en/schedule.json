@@ -711,7 +711,7 @@
   },
   "special": {
     "title": "Special cases",
-    "subtitle": "Employees exempt from punching, or on reduced Ramadan hours.",
+    "subtitle": "Employees exempt from punching or from attendance deductions, or on reduced Ramadan hours.",
     "add": "Add case",
     "addTitle": "New special case",
     "editTitle": "Edit {{name}}'s case",

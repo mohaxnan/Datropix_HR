@@ -8,6 +8,8 @@ export const itemsHref = (kind: PayItemKind) => `/admin/settings/pay-components?
 export const ATTENDANCE_ITEMS = ['OVERTIME', 'UNPAID_LEAVE', 'SICK_LEAVE_REDUCED', 'MISSING_PUNCH', 'LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'ABSENCE', 'DISCIPLINARY_DEDUCTION'] as const;
 export type AttendanceCode = (typeof ATTENDANCE_ITEMS)[number];
 export const isAttendanceItem = (code: string | null): code is AttendanceCode => ATTENDANCE_ITEMS.some((one) => one === code);
+/** Its description in the list is short; the whole rule is a text of its own. */
+export const hasLongRule = (code: AttendanceCode): code is 'OVERTIME' | 'MISSING_PUNCH' => code === 'OVERTIME' || code === 'MISSING_PUNCH';
 /** The tab it stands on: overtime adds to the pay, the others take from it. */
 export type AttendanceKind = 'ADDITION' | 'DEDUCTION';
 export const attendanceKind = (code: AttendanceCode): AttendanceKind => (code === 'OVERTIME' ? 'ADDITION' : 'DEDUCTION');
