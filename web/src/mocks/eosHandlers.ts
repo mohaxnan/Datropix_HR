@@ -700,10 +700,10 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       if (db.outdatedConfirmation.has(settlement.id)) return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'CONFIRMATION_OUTDATED' }]);
       const owed = monthsStop(db, settlement, 'send');
       if (owed.length > 0) return error(409, 'CONFLICT', owed);
-      const leaves = db.openLeaves?.get(settlement.id) ?? [];
-      if (leaves.some(({ decided }) => decided)) return conflict('open_leaves', 'LEAVE_NOT_APPLIED');
-      if (holdsBalance(leaves)) return conflict('open_leaves', 'OPEN_LEAVES_HOLD_BALANCE');
-      if (leaves.some(({ id }) => !seen.includes(id))) return conflict('open_leaves', 'OPEN_LEAVES_UNSEEN');
+      const open = db.openLeaves?.get(settlement.id) ?? [];
+      if (open.some(({ decided }) => decided)) return conflict('open_leaves', 'LEAVE_NOT_APPLIED');
+      if (holdsBalance(open)) return conflict('open_leaves', 'OPEN_LEAVES_HOLD_BALANCE');
+      if (open.some(({ id }) => !seen.includes(id))) return conflict('open_leaves', 'OPEN_LEAVES_UNSEEN');
       const sheet = sheetStops(db, settlement);
       if (sheet) return conflict('attendance_sheet', sheet);
       db.frozen.set(settlement.id, outstandingCustody(db, settlement.employee_id).map((item) => item.id));
