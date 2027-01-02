@@ -234,7 +234,11 @@
       "OVERDUE": "Past the last day to pay"
     },
     "total_one": "1 settlement",
-    "total_other": "{{count}} settlements"
+    "total_other": "{{count}} settlements",
+    "notPaidHint": "Drafts, cancelled settlements and those with a net of zero or less are found too. To come closer to what is waiting to be paid, choose the status Confirmed as well.",
+    "byNumber": "Sort by employee number",
+    "earlier": "The file was downloaded, but the filters or the order changed while it was being prepared: it holds what you had chosen before. Download it again for what you see now.",
+    "net": "Net:"
   },
   "detail": {
     "back": "Back to settlements",

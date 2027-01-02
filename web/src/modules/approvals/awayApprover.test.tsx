@@ -195,9 +195,10 @@ describe('the approver is away (T-0206, slice 3)', () => {
     const { db, request, view } = open();
     Object.assign(request, { assignee_membership_id: MOCK_ME, request_type_code: 'loan', entity_ref: 'a0000000-0000-4000-8000-000000000001' });
     request.steps = request.steps.slice(0, 1);
-    db.lastApproval = () => ({ field: 'consent', code: 'CONSENT_REFUSED' });
     const { user } = view();
     await user.click(await button('Approve'));
+    // He says no while the window is open; before that the page would not offer the approval.
+    db.lastApproval = () => ({ field: 'consent', code: 'CONSENT_REFUSED' });
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'Approve' }));
     expect(await dialog.findByText(/the employee said no to its deduction.*reject it, then a new one with a smaller installment/)).toBeInTheDocument();

@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { renderScreen } from '@/test/fakeApi';
@@ -25,7 +26,7 @@ describe('a step that waits for somebody who may not approve it (q1092-3)', () =
     expect(await screen.findByText(/whoever prepared a settlement does not approve it\. Another approver of this step can approve it\./)).toBeInTheDocument();
     expect(screen.getByText('You can still reject it or return it for changes.')).toBeInTheDocument();
     const group = screen.getByRole('group', { name: 'Your decision' });
-    expect(within(group).getAllByRole('button').map((one) => one.textContent)).toEqual(['Return', 'Reject']);
+    expect(within(group).getAllByRole('button').map((one) => one.textContent)).toEqual(['Return for changes', 'Reject']);
   });
 
   it.each([
@@ -37,6 +38,14 @@ describe('a step that waits for somebody who may not approve it (q1092-3)', () =
     expect(await screen.findByText('The ledger is closed.')).toHaveAttribute('lang', 'en');
     expect(screen.getByText(sentence)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'اعتماد' })).toBeNull();
+  });
+
+  it('the consent of the employee is missing: says what helps and leads to the paper', async () => {
+    const { client, request } = world({ field: 'consent', code: 'CONSENT_REQUIRED', message: 'x', next: 'REASON_FIRST' });
+    Object.assign(request, { request_type_code: 'loan', entity_ref: 'a0000000-0000-4000-8000-000000000001' });
+    renderScreen(<RequestDetailPage id={request.id} />, { client, permissions: grantedPermissions([PERMISSION.loansRead]), locale: 'en' });
+    expect(await screen.findByText(/a paper they signed is attached to the loan\. Nobody can approve it while this is so\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the loan at the signed paper' })).toBeInTheDocument();
   });
 
   it('in the list of what waits for him: that row alone has no approve button', async () => {

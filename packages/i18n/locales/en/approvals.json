@@ -375,8 +375,8 @@
       "PREPARED_THE_RUN": "You took part in preparing this payroll run, and whoever prepared a run does not approve it.",
       "DECIDES_TWICE": "You approved another step of this request or gave it away, and one person never decides two.",
       "LATER_STEP": "A later step of this request waits for you alone, and one person never decides two.",
-      "CONSENT_REQUIRED": "The deduction of this loan is above the limit from which the employee's consent is asked for, and it has not been recorded yet.",
-      "CONSENT_REFUSED": "The employee did not agree to the deduction of this loan.",
+      "CONSENT_REQUIRED": "The deduction of this loan is above the limit from which the employee's consent is asked for, and it has not been recorded yet. The employee answers from their own account, or a paper they signed is attached to the loan.",
+      "CONSENT_REFUSED": "The employee did not agree to the deduction of this loan, and a paper attached now does not change that. Reject it, then a new request with a smaller installment is sent.",
       "INSUFFICIENT_BALANCE": "The employee's balance no longer covers the days of this request.",
       "STATEMENT_WINDOW_OPEN": "The time for the employee's statement is still running, and no statement has arrived.",
       "INACTIVE": "The employee is no longer active."

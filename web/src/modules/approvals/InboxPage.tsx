@@ -168,7 +168,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
             {t(`decide.${key}`)}
           </Button>
         ))}
-        {request.approve_refusal ? <ApproveRefused of={request.approve_refusal} mayReturn compact /> : null}
+        <ApproveRefused request={request} mayReturn compact />
       </div>
     );
   };

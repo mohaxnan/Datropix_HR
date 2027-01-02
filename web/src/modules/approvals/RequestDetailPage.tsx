@@ -385,7 +385,7 @@ function Actions({
     <div className="mt-6 flex flex-wrap items-center gap-2 empty:hidden">
       {detail.can_decide && !detail.can_approve && request.approve_refusal ? (
         <div className="basis-full">
-          <ApproveRefused of={request.approve_refusal} mayReturn={detail.can_return === true} />
+          <ApproveRefused request={request} mayReturn={detail.can_return === true} />
         </div>
       ) : null}
       {aboutMe && request.status === 'IN_APPROVAL' ? <p className="text-sm text-muted-foreground">{t('detail.aboutYou')}</p> : null}

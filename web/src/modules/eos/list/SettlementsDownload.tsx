@@ -1,5 +1,5 @@
 import { DownloadIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -18,7 +18,12 @@ export function useSettlementsDownload(query: ListQuery) {
   const today = useTodayCivilDate();
   const [busy, setBusy] = useState(false);
   const asked = JSON.stringify(query);
-  const [result, setResult] = useState<{ asked: string; failure: ApiFailure | null } | null>(null);
+  const now = useRef(asked);
+  useEffect(() => {
+    now.current = asked;
+  }, [asked]);
+  /** `earlier`: the filters changed while the file was prepared, so it holds what was asked before. */
+  const [result, setResult] = useState<{ asked: string; failure: ApiFailure | null; earlier?: boolean } | null>(null);
   // A message about another list would be wrong now.
   const shown = result?.asked === asked ? result : null;
   const tooMany = shown?.failure?.details.some((detail) => detail.code === 'TOO_MANY_ROWS');
@@ -30,7 +35,8 @@ export function useSettlementsDownload(query: ListQuery) {
     const outcome = await callApi<unknown>(() => eosApi.download(client, query));
     setBusy(false);
     if (outcome.ok) saveBlob(`settlements-${today}.xlsx`, outcome.data as Blob);
-    setResult({ asked, failure: outcome.ok ? null : outcome.failure });
+    // A failure for the earlier filters says nothing about the list of now.
+    setResult(outcome.ok ? { asked: now.current, failure: null, earlier: now.current !== asked } : { asked, failure: outcome.failure });
   }
   return {
     button: (
@@ -42,7 +48,7 @@ export function useSettlementsDownload(query: ListQuery) {
     message: (
       <div className="mb-2 flex flex-col gap-2 text-sm empty:hidden">
         <p role="status" className="empty:hidden">
-          {busy ? t('list.downloading') : shown && !shown.failure ? t('list.downloaded') : null}
+          {busy ? t('list.downloading') : shown && !shown.failure ? t(shown.earlier ? 'list.earlier' : 'list.downloaded') : null}
         </p>
         {shown?.failure ? (
           tooMany ? (

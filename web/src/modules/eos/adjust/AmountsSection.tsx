@@ -130,7 +130,9 @@ function AmountDialog({ settlement, part, onRead, onRecalculated, onDone, onClos
   const notes = useRef<HTMLDivElement>(null);
   // The button that was pressed is gone: on to what is checked next, the amount or the choice to go back.
   useEffect(() => {
-    if (recalculation === 'done' || recalculation === 'looked') notes.current?.closest('form')?.querySelector<HTMLElement>('input[name="amount"], input[name="what"]:checked')?.focus();
+    if (recalculation !== 'done' && recalculation !== 'looked') return;
+    const form = notes.current?.closest('form');
+    (form?.querySelector<HTMLElement>('input[name="amount"]') ?? form?.querySelector<HTMLElement>('input[name="what"]:checked'))?.focus();
   }, [recalculation]);
   // The amount somebody else saved meanwhile, once it was read.
   const present = partOf(settlement, part);
