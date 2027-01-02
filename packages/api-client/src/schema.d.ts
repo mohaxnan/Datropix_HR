@@ -22461,7 +22461,7 @@ export interface components {
         /** @description Attendance in a correction (T-0149). */
         PayslipCorrectionAttendance: {
             /** @description The days of this month whose change HR settled outside payroll, when a correction from the data of today moves what the days and hours of the month are priced from. It does not price them again, and what they are worth more or less is settled outside payroll too. Else empty. Always sent. */
-            days_settled_outside?: string[];
+            days_settled_outside?: components["schemas"]["CivilDate"][];
             /**
              * Format: int64
              * @description Changed days HR added to a salary already.
@@ -23853,7 +23853,7 @@ export interface components {
              */
             correction_id: string;
             /** @description The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent. */
-            days_settled_outside?: string[];
+            days_settled_outside?: components["schemas"]["CivilDate"][];
             /** @description 0 when what rose and what fell are the same, or only hours paid by hand move. */
             difference: components["schemas"]["Money"];
             /** @description `YYYY-MM`. */
@@ -25856,7 +25856,7 @@ export interface components {
         /** @description What one closed month owes him. */
         SalaryDifferenceMonth: {
             /** @description The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent. */
-            days_settled_outside?: string[];
+            days_settled_outside?: components["schemas"]["CivilDate"][];
             /** @description All items together, 0 or more. */
             difference: components["schemas"]["Money"];
             /** @description The wage social insurance is counted on in that month, at the pay before. Null without social insurance. No share is taken with the difference: the company reports the new wage by hand. */

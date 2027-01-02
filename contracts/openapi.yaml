@@ -45339,8 +45339,7 @@ components:
           description: >-
             The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent.
           items:
-            type: string
-            format: date
+            $ref: "#/components/schemas/CivilDate"
         difference:
           $ref: "#/components/schemas/Money"
           description: >-
@@ -45409,8 +45408,7 @@ components:
           description: >-
             The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent.
           items:
-            type: string
-            format: date
+            $ref: "#/components/schemas/CivilDate"
         difference:
           $ref: "#/components/schemas/Money"
           description: >-
@@ -47181,8 +47179,7 @@ components:
           description: >-
             The days of this month whose change HR settled outside payroll, when a correction from the data of today moves what the days and hours of the month are priced from. It does not price them again, and what they are worth more or less is settled outside payroll too. Else empty. Always sent.
           items:
-            type: string
-            format: date
+            $ref: "#/components/schemas/CivilDate"
     PayslipCorrectionCancelInput:
       type: object
       description: "Why a correction is closed without a run."
