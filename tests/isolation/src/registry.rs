@@ -3316,6 +3316,14 @@ pub const FK_PROBES: &[FkProbe] = &[
                     SELECT $2, r.id, $1::uuid, DATE '2025-02-01', DATE '2025-12-01', DATE '2025-02-01', 'PAY', 1, '[]', 1, $3 FROM payroll_runs r WHERE r.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
+        constraint: "public.payroll_late_joiners.payroll_late_joiners_settlement_fk",
+        target: FkTarget::EosSettlement,
+        statement: "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, \
+                    employed_days, reason, settlement_id, settlement_entry_id, decided_by_membership_id) \
+                    SELECT $2, r.id, e.id, DATE '2025-04-01', DATE '2025-12-01', DATE '2025-04-01', 'IN_SETTLEMENT', 1, '[]', 1, 'Synthetic reason', $1::uuid, \
+                    gen_random_uuid(), $3 FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
         constraint: "public.payroll_late_joiners.payroll_late_joiners_decided_by_fk",
         target: FkTarget::Membership,
         statement: "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, \

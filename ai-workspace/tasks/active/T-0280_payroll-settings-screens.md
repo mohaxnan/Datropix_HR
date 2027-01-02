@@ -1227,6 +1227,13 @@ written contract against the server. Row q0167-1 (claude-db, small): a decision 
 | q1086-4 | Taking back needs an open run of his pay group, with a test |
 | q1086-5 | Words: every month since he joined, at most 12 back |
 | q1086-6, later | The locked runs are read group by group when many people are proposed: read `months_of` once for each closed run |
+| q1086-1, the settlement | Branch `task/T-0280-s7-owed-months-settlement`, merged together with this one: sending is refused while a month is undecided; confirming and paying also while a run is to pay it and no sent run did; one test for each step. 0167 changed for it and is signed anew |
+| q1086-7 | The settlement answers a month itself, with a reason: paid outside, or one of its additions pays it (IN_SETTLEMENT). Payroll keeps who and when. Without the addition, or when the settlement is cancelled, the month is open again |
+| q1086-8 | A month of any age is named and answered there. Open: for a month nobody decided about, the settlement shows no amount; the list of an open run does |
+| q1111-1 | The payment waits until the run that pays the month is locked (EARLIER_MONTH_RUN_NOT_LOCKED) |
+| q1111-2 | Once the settlement is sent, a month its addition pays is not changed to paid outside (409 NOT_DRAFT) |
+| q1111-3 | Both amounts are shown; EARLIER_MONTH_PAID_LESS when the addition is lower; the approval request says it and how many months were answered either way |
+| q1111-4 | That he was paid outside, answered in a cancelled settlement, is shown by the next one and can be answered anew |
 | q1093 B1 | Each part of the pay has its own author (`recorded`); a part that no salary change entered has none |
 | q1093 B2 | Only what was recorded before the calculation counts, not before the lock |
 | q1093-1 | `days_without_contract` between two contracts |

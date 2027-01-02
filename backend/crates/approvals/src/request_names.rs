@@ -115,6 +115,9 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "leave_edited",
             "settlement_additions",
             "settlement_deductions",
+            "earlier_months_paid_less",
+            "earlier_months_in_settlement",
+            "earlier_months_paid_outside",
         ],
     ),
     (
