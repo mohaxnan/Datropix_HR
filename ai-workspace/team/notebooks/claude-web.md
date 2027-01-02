@@ -2466,3 +2466,5 @@
 - A new lazy i18n namespace is listed in the i18n test as well.
 - Two calendars make a range too long for a table cell: `TripDayLines` puts from, to and the count on lines of their own.
 - 2027-01-02: controls of the payroll settings (`task/T-0280-pay-settings-looks-web`). Their look comes from `useControlLook()` in `lib/themeScope.tsx`, set by the shell; `Select` is then a box with the control inside, so `className` sizes the box.
+- 2027-01-02: stage options (`task/T-0236-stage-options-web`). What a step may say comes from `stepRules(type, fields)` and `silenceRefused(choice, noPersonAfter(steps, i), rules)` in `approvalsTypes.ts`; screen and mock both use them. The mock stores paths without `people` (`StoredChain`) and adds them in `chainView`.
+- Heavy checks go through `~/dev/web-check.sh <command>`; vitest with `--maxWorkers=2`.

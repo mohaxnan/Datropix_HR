@@ -86,6 +86,26 @@ describe('employee groups list (T-0172)', () => {
     expect(api.people.groups.groups.map((group) => group.id)).toEqual([operations!.id]);
   });
 
+  it('says in words that a leave type or an attendance policy names it, and opens the page where it is changed', async () => {
+    const api = mockApi();
+    const id = '70000000-0000-4000-8000-0000000000a1';
+    const use = { id, name_ar: 'سياسة' } as const;
+    api.people.groups.usesOf = () => [
+      { ...use, kind: 'LEAVE_TYPE_AUDIENCE', name_en: 'Study leave', code: null },
+      { ...use, kind: 'TIME_POLICY_TARGET', name_en: 'Field hours', code: 'OVERTIME' },
+      { ...use, kind: 'TIME_POLICY_TARGET', id: `${id.slice(0, -1)}2`, name_en: 'Field places', code: 'PUNCH_LOCATION' },
+    ];
+    const { user } = render(<GroupsPage />, api);
+    await user.click(await screen.findByRole('button', { name: 'Delete Safety committee' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText(/^Who can ask for the leave/)).toBeInTheDocument();
+    expect(dialog.getAllByText(/^Whom an attendance policy covers/)).toHaveLength(2);
+    const to = (name: string) => dialog.getByRole('link', { name }).getAttribute('href');
+    expect(to('Study leave')).toBe('/admin/leave');
+    expect(to('Field hours')).toMatch(/\?kind=OVERTIME$/);
+    expect(to('Field places')).toMatch(/policies/);
+  });
+
   it('a group named by a setting after the dialog opened: the server refusal (409 IN_USE) shows the uses', async () => {
     const api = mockApi();
     const safety = api.people.groups.groups[1]!;

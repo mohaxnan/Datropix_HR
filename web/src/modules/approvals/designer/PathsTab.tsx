@@ -14,9 +14,12 @@ import {
   type StepSpec,
   approvesWithoutPerson,
   isAutomaticActor,
-  isMoneyType,
+  noPersonAfter,
+  silenceRefused,
+  stepRules,
+  timeoutInForce,
 } from '../approvalsTypes';
-import { Badge, TableRegion, tdClasses, thClasses, useChainName, useStepActorLabel } from '../approvalsUi';
+import { Badge, StepRulesNote, TableRegion, tdClasses, thClasses, useChainName, usePersonLabel, useStepActorLabel } from '../approvalsUi';
 import { ChainDialog } from '../ChainDialog';
 import { useDirectory } from '../pickers';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
@@ -44,7 +47,9 @@ export function PathsTab({ context }: { context: DesignerContext }) {
   const { type, chains, form, setChains, reloadChains, notify } = context;
   const { roles } = useDirectory();
   const actor = useStepActorLabel(roles);
+  const rules = stepRules(type, form?.fields ?? []);
   const chainName = useChainName();
+  const person = usePersonLabel();
   const fields = conditionFields(form?.fields ?? []);
   const catalogue = useConditionCatalogue(type, fields);
   const names = useConditionNames(catalogue, chains.flatMap((chain) => rowsOfModel(conditionModel(chain.condition as Record<string, unknown> | null, { lists: true }))));
@@ -62,7 +67,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
   const binding = type.code === DEVICE_BINDING_TYPE_CODE;
   const bindingAuto = binding && chains.some((chain) => chain.active && approvesWithoutPerson(chain.steps));
 
-  const stepLine = (step: StepSpec) =>
+  const stepLine = (step: StepSpec, chain: Chain, index: number) =>
     isAutomaticActor(step.actor)
       ? t('chains.automatic.short')
       : step.sla_days > 0
@@ -70,10 +75,21 @@ export function PathsTab({ context }: { context: DesignerContext }) {
             count: step.sla_days,
             action:
               step.on_timeout === 'REASSIGN'
-                ? t('chains.reassignNamed', { name: actor({ ...step, actor: 'PERSON', membership_id: step.reassign_to_membership_id }) })
-                : t(`timeout.${step.on_timeout}`),
+                ? t('chains.reassignNamed', { name: actor({ ...step, actor: 'PERSON', membership_id: step.reassign_to_membership_id }, chain.people) })
+                : t(`timeout.${timeoutInForce(step.on_timeout, noPersonAfter(chain.steps, index), rules)}`),
           })
         : t('detail.stepNoSla');
+
+  /** What of a step no longer stands: a time limit that would pass it, or somebody who has left. */
+  const stepWarnings = (step: StepSpec, chain: Chain, index: number): string[] => {
+    const refused = isAutomaticActor(step.actor) || step.sla_days === 0 ? null : silenceRefused(step.on_timeout, noPersonAfter(chain.steps, index), rules);
+    const named = [step.actor === 'PERSON' ? step.membership_id : null, step.on_timeout === 'REASSIGN' ? step.reassign_to_membership_id : null];
+    const left = chain.people.filter((one) => !one.active && named.includes(one.membership_id));
+    return [
+      ...(refused ? [t('chains.silence.list', { choice: t(`timeout.${step.on_timeout}`), why: t(`chains.silence.why.${refused}`) })] : []),
+      ...left.map((one) => (one.person ? t('chains.left.named', { name: person(one.person) }) : t('chains.left.unnamed'))),
+    ];
+  };
 
   /** One place earlier or later: the saves run one after the other; the list follows each answer of the server. */
   async function move(chain: Chain, delta: -1 | 1) {
@@ -90,7 +106,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
     for (const change of plan) {
       const saved = current.find((candidate) => candidate.id === change.id)!;
       // The version this screen read (q569-1): a path someone else changed meanwhile is never overwritten.
-      const outcome = await callApi(() => approvalsApi.updateChain(client, saved.id, chainInputOf(saved, change.priority), saved.version));
+      const outcome = await callApi(() => approvalsApi.updateChain(client, saved.id, chainInputOf(saved, change.priority, rules), saved.version));
       if (!outcome.ok) {
         setMoveFailure(isStale(outcome.failure) ? 'stale' : outcome.failure);
         failed = true;
@@ -124,7 +140,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
         </Button>
       </div>
       {headPaths.length > 0 ? <DepartmentHeadNotice paths={headPaths} /> : null}
-      {isMoneyType(type) ? <InlineMessage tone="info">{t('chains.moneyNote')}</InlineMessage> : null}
+      <StepRulesNote rules={rules} />
       {bindingAuto ? <InlineMessage tone="warning">{t('chains.bindingAutoPaths')}</InlineMessage> : null}
       {fields.length > 0 ? <p className="text-xs text-muted-foreground">{t('rd.paths.fields_hint')}</p> : null}
       {shadowed.size > 0 ? <InlineMessage tone="warning">{t('chains.order.shadowed', { count: shadowed.size })}</InlineMessage> : null}
@@ -198,13 +214,18 @@ export function PathsTab({ context }: { context: DesignerContext }) {
                   {shadowed.has(chain.id) ? <span className="block text-xs font-normal text-warning-fg">{t('chains.order.neverApplies')}</span> : null}
                 </th>
                 <td className={`${tdClasses} max-w-xs`}>{catalogue.status === 'loading' && chain.condition ? t('common.loadingMore') : sentence(chain.condition)}</td>
-                <td className={tdClasses}>
+                <td className={`${tdClasses} min-w-48`}>
                   <ol className="flex list-inside list-decimal flex-col gap-1">
                     {chain.steps.map((step, stepIndex) => (
                       <li key={stepIndex}>
                         {isAutomaticActor(step.actor) ? <BotIcon className="me-1 inline size-3.5 align-text-bottom" aria-hidden="true" /> : null}
-                        {actor(step)}
-                        <span className="block text-xs text-muted-foreground">{stepLine(step)}</span>
+                        {actor(step, chain.people)}
+                        <span className="block text-xs text-muted-foreground">{stepLine(step, chain, stepIndex)}</span>
+                        {stepWarnings(step, chain, stepIndex).map((warning) => (
+                          <span key={warning} className="block text-xs text-warning-fg">
+                            {warning}
+                          </span>
+                        ))}
                       </li>
                     ))}
                   </ol>
@@ -248,7 +269,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
           chain={editing === 'new' ? null : editing}
           existing={chains}
           catalogue={catalogue}
-          money={isMoneyType(type)}
+          rules={rules}
           binding={binding}
           onClose={() => setEditing(null)}
           onSaved={(chain) => saved(chain, editing === 'new')}

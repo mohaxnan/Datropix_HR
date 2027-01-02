@@ -8,10 +8,11 @@ import type {
   RequestType,
   RequestTypeInput,
   StepActor,
+  StepRules,
   StepSpec,
   SubmitMode,
 } from './approvalsTypes';
-import { MAX_MANAGER_LEVEL, asApiObject, isAutomaticActor } from './approvalsTypes';
+import { FREE_STEPS, MAX_MANAGER_LEVEL, actorChoices, asApiObject, isAutomaticActor, noPersonAfter, timeoutInForce } from './approvalsTypes';
 
 /**
  * Form models and checks for the approvals screens. They mirror the server's rules (T-0113:
@@ -360,12 +361,15 @@ function intIn(text: string, min: number, max: number): number | null {
 
 const ROLE_PATTERN = /^[a-z][a-z0-9_.]{0,62}$/;
 
-/** `money`: the type moves money (T-0160), so the system may not approve a step of it (T-0236). */
-export function validateStep(step: StepValues, { money = false }: { money?: boolean } = {}): StepErrors {
+/** Why the system may not decide a step of the type. */
+export const actorRefused = (rules: StepRules): string => (rules.silence === 'money' ? 'approvals:chains.moneyNoAutoApprove' : 'approvals:chains.personDecides');
+
+/** `rules`: what the steps of the type may not say (money and the like). */
+export function validateStep(step: StepValues, { rules = FREE_STEPS }: { rules?: StepRules } = {}): StepErrors {
   const errors: StepErrors = {};
   // The system decides at once: nothing else to fill in (the screen hides the time limit and the rules).
   if (isAutomaticActor(step.actor)) {
-    if (money && step.actor === 'AUTO_APPROVE') errors.actor = 'approvals:chains.moneyNoAutoApprove';
+    if (!actorChoices(rules).includes(step.actor)) errors.actor = actorRefused(rules);
     return errors;
   }
   if (step.actor === 'PERSON') {
@@ -386,14 +390,17 @@ export function validateStep(step: StepValues, { money = false }: { money?: bool
   return errors;
 }
 
-/** Only the fields that belong to the actor are sent (the server refuses the others). */
-export function toStepSpec(step: StepValues): StepSpec {
+/**
+ * Only the fields that belong to the actor are sent (the server refuses the others). A time limit that no longer stands
+ * on this step is sent as what the server does instead; the form says so at the step. `last`: `noPersonAfter`.
+ */
+export function toStepSpec(step: StepValues, { last = false, rules = FREE_STEPS }: { last?: boolean; rules?: StepRules } = {}): StepSpec {
   // A step the system decides names nobody, never waits and has no "if nobody" rule (server: NOT_FOR_AUTOMATIC_STEP).
   if (isAutomaticActor(step.actor)) return { actor: step.actor, sla_days: 0, on_timeout: 'ESCALATE' };
   const spec: StepSpec = {
     actor: step.actor,
     sla_days: intIn(step.sla_days, 0, MAX_SLA_DAYS) ?? 0,
-    on_timeout: step.on_timeout,
+    on_timeout: timeoutInForce(step.on_timeout, last, rules),
   };
   if (step.actor === 'PERSON') spec.membership_id = step.membership_id.trim().toLowerCase();
   if (step.actor === 'ROLE') spec.role_code = step.role_code.trim();
@@ -509,9 +516,10 @@ export function reorderPlan(chains: readonly Chain[], id: string, delta: -1 | 1)
   return moving.active ? swap.reverse() : swap;
 }
 
-/** A saved path sent back unchanged except for its place in the order. */
-export function chainInputOf(chain: Chain, priority: number): ChainInput {
-  return { name: chain.name, priority, active: chain.active, condition: chain.condition ?? null, steps: chain.steps };
+/** A saved path sent back with only its place changed, and a time limit that no longer stands: the server refuses that one. */
+export function chainInputOf(chain: Chain, priority: number, rules: StepRules = FREE_STEPS): ChainInput {
+  const steps = chain.steps.map((step, index) => ({ ...step, on_timeout: timeoutInForce(step.on_timeout, noPersonAfter(chain.steps, index), rules) }));
+  return { name: chain.name, priority, active: chain.active, condition: chain.condition ?? null, steps };
 }
 
 /** An active path without a condition catches every request: active paths after it never apply. */
@@ -532,7 +540,7 @@ export function chainHasErrors(errors: ChainErrors): boolean {
 }
 
 /** `saved`: the stored path that is edited; what is unchanged in its condition is sent back as stored. */
-export function validateChain(values: ChainValues, { money = false, saved }: { money?: boolean; saved?: Chain | null } = {}): { errors: ChainErrors; input: ChainInput | null } {
+export function validateChain(values: ChainValues, { rules = FREE_STEPS, saved }: { rules?: StepRules; saved?: Chain | null } = {}): { errors: ChainErrors; input: ChainInput | null } {
   const errors: ChainErrors = { conditionRows: [], stepErrors: [] };
   const name = nameError(values.name);
   if (name) errors.name = name;
@@ -542,7 +550,7 @@ export function validateChain(values: ChainValues, { money = false, saved }: { m
   else if (values.steps.length > MAX_STEPS) errors.steps = 'approvals:chains.tooManySteps';
   const condition = toCondition(values.condition, { saved: saved?.condition });
   errors.conditionRows = condition.errors;
-  errors.stepErrors = values.steps.map((step) => validateStep(step, { money }));
+  errors.stepErrors = values.steps.map((step) => validateStep(step, { rules }));
   if (chainHasErrors(errors) || priority === null) return { errors, input: null };
   return {
     errors,
@@ -551,7 +559,7 @@ export function validateChain(values: ChainValues, { money = false, saved }: { m
       priority,
       active: values.active,
       condition: condition.condition ? asApiObject(condition.condition) : null,
-      steps: values.steps.map(toStepSpec),
+      steps: values.steps.map((step, index) => toStepSpec(step, { last: noPersonAfter(values.steps, index), rules })),
     },
   };
 }

@@ -209,6 +209,7 @@ export function storeTrip(db: TripRequestsDb, employee: Employee, input: Omit<Tr
     terms: null,
     amount: null,
     payment: null,
+    in_settlement: false,
     may_withdraw: false,
     approval_request_id: approval.id,
     requested_by: mockPersonOf(requester),

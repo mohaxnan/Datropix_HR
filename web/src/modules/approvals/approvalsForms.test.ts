@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Chain, approvesWithoutPerson } from './approvalsTypes';
+import { type Chain, approvesWithoutPerson, noPersonAfter, silenceRefused, stepRules, timeoutChoices } from './approvalsTypes';
 import {
   chainInputOf,
   chainOrder,
@@ -185,7 +185,7 @@ describe('steps and chains', () => {
     ];
     const values = { ...chainValues(null), name: 'x', steps };
     expect(validateChain(values).input).not.toBeNull();
-    const money = validateChain(values, { money: true });
+    const money = validateChain(values, { rules: stepRules({ code: 'loan' }) });
     expect(money.input).toBeNull();
     expect(money.errors.stepErrors).toEqual([{}, { actor: 'approvals:chains.moneyNoAutoApprove' }]);
   });
@@ -282,16 +282,56 @@ describe('approvesWithoutPerson (T-0242 S3-10)', () => {
   const step = (actor: string, sla_days: number | string = 0, on_timeout = 'ESCALATE') =>
     ({ actor, sla_days, on_timeout }) as Parameters<typeof approvesWithoutPerson>[0][number];
 
-  it('a system approval, an approval when overdue, or a skipped last step', () => {
+  it('a step the system approves', () => {
     expect(approvesWithoutPerson([step('DIRECT_MANAGER'), step('AUTO_APPROVE')])).toBe(true);
-    expect(approvesWithoutPerson([step('ROLE', 3, 'AUTO_APPROVE'), step('PERSON')])).toBe(true);
-    expect(approvesWithoutPerson([step('ROLE'), step('PERSON', '2', 'AUTO_SKIP')])).toBe(true);
   });
 
-  it('not when a person decides: a skip before the last step, a limit without days, an automatic rejection', () => {
+  it('not when a person decides: no time limit approves a request, and a stored one on the last step escalates', () => {
     expect(approvesWithoutPerson([step('ROLE', 2, 'AUTO_SKIP'), step('PERSON')])).toBe(false);
-    expect(approvesWithoutPerson([step('ROLE', 0, 'AUTO_APPROVE')])).toBe(false);
+    expect(approvesWithoutPerson([step('ROLE', 3, 'AUTO_APPROVE')])).toBe(false);
+    expect(approvesWithoutPerson([step('ROLE'), step('PERSON', '2', 'AUTO_SKIP')])).toBe(false);
     expect(approvesWithoutPerson([step('AUTO_REJECT')])).toBe(false);
     expect(approvesWithoutPerson([])).toBe(false);
+  });
+});
+
+describe('what the time limit of a step may do (T-0236)', () => {
+  const PASS = ['AUTO_SKIP', 'AUTO_APPROVE'] as const;
+  const people = (...actors: string[]) => actors.map((actor) => ({ actor })) as Parameters<typeof noPersonAfter>[0];
+
+  it('a step without a person after it is the last one, also before automatic steps', () => {
+    expect(noPersonAfter(people('ROLE', 'PERSON'), 0)).toBe(false);
+    expect(noPersonAfter(people('ROLE', 'PERSON'), 1)).toBe(true);
+    expect(noPersonAfter(people('ROLE', 'AUTO_APPROVE', 'AUTO_REJECT'), 0)).toBe(true);
+  });
+
+  it.each([
+    [{ code: 'loan' }, [], 'money'],
+    [{ code: 'overtime_request' }, [], 'money'],
+    [{ code: 'x', module: 'payroll' }, [], 'money'],
+    [{ code: 'attendance_review' }, [], 'person'],
+    [{ code: 'discipline_penalty' }, [], 'person'],
+    [{ code: 'general' }, [{ field_type: 'AMOUNT' }], 'amount'],
+  ] as const)('%o passes no step by silence', (type, fields, why) => {
+    const rules = stepRules(type, fields);
+    for (const last of [true, false]) {
+      for (const choice of PASS) expect(silenceRefused(choice, last, rules)).toBe(why);
+      expect(timeoutChoices(rules, last)).toEqual(['ESCALATE', 'DELEGATE', 'REASSIGN']);
+    }
+  });
+
+  it('a free type: only the last step is refused; handing on is allowed everywhere', () => {
+    const rules = stepRules({ code: 'general' }, [{ field_type: 'NUMBER' }]);
+    expect(timeoutChoices(rules, false)).toEqual(['ESCALATE', 'AUTO_SKIP', 'DELEGATE', 'REASSIGN', 'AUTO_APPROVE']);
+    expect(timeoutChoices(rules, true)).toEqual(['ESCALATE', 'DELEGATE', 'REASSIGN']);
+    expect(silenceRefused('AUTO_SKIP', true, rules)).toBe('last');
+    expect(silenceRefused('REASSIGN', true, rules)).toBeNull();
+  });
+
+  it('only a resignation refuses an automatic rejection', () => {
+    expect(stepRules({ code: 'resignation' })).toMatchObject({ person: true, rejects: true });
+    expect(stepRules({ code: 'attendance_review' })).toMatchObject({ person: true, rejects: false });
+    // An amount in the form still lets the system approve a step.
+    expect(stepRules({ code: 'general' }, [{ field_type: 'AMOUNT' }])).toMatchObject({ person: false, rejects: false });
   });
 });

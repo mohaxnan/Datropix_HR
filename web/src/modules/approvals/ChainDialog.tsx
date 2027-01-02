@@ -19,23 +19,30 @@ import {
   placeItem,
   serverFieldErrors,
   stepErrorPath,
+  actorRefused,
   validateChain,
 } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
 import {
   type Chain,
+  FREE_STEPS,
   MANAGER_LEVELS,
   type OnTimeout,
   type StepActor,
+  type StepRules,
   actorChoices,
   approvesWithoutPerson,
   isAutomaticActor,
+  namedHead,
+  noPersonAfter,
+  silenceRefused,
   timeoutChoices,
+  timeoutInForce,
 } from './approvalsTypes';
 import { ConditionsEditor } from './designer/ConditionsEditor';
 import type { ConditionCatalogue } from './designer/conditionNames';
 import { DepartmentHeadNotice } from './designer/DepartmentHeadNotice';
-import { FormDialog, useChainName } from './approvalsUi';
+import { FormDialog, StepRulesNote, useChainName, usePersonLabel } from './approvalsUi';
 import { MemberField, RoleField, useDirectory } from './pickers';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -47,7 +54,7 @@ export function ChainDialog({
   chain,
   existing,
   catalogue,
-  money = false,
+  rules = FREE_STEPS,
   binding = false,
   onClose,
   onSaved,
@@ -58,8 +65,8 @@ export function ChainDialog({
   existing: readonly Chain[];
   /** What the conditions may ask about, by name. */
   catalogue: ConditionCatalogue;
-  /** Payroll, loans, end of service (T-0160): no step choice that lets the clock approve. */
-  money?: boolean;
+  /** What the steps of the type may not say (money, an amount in the form, a decision of a person). */
+  rules?: StepRules;
   /** The new-phone request (T-0242 S3-10): warn while the path lets the system approve it. */
   binding?: boolean;
   onClose: () => void;
@@ -85,7 +92,7 @@ export function ChainDialog({
   async function submit(): Promise<boolean> {
     setFailure(null);
     setStale(false);
-    const { errors: found, input } = validateChain(values, { money, saved: chain });
+    const { errors: found, input } = validateChain(values, { rules, saved: chain });
     setErrors(found);
     if (!input) return true;
     setSaving(true);
@@ -123,14 +130,20 @@ export function ChainDialog({
       const target = key ?? (step.actor === 'ROLE' ? 'role_code' : step.actor === 'DIRECT_MANAGER' ? 'manager_level' : 'membership_id');
       stepErrors[at.index]![target] =
         detail.code === 'NOT_FOUND'
-          ? 'approvals:form.notFound'
+          ? target === 'membership_id' || target === 'reassign_to'
+            ? 'approvals:chains.left.unnamed'
+            : 'approvals:form.notFound'
           : detail.code === 'FIELDS_DO_NOT_MATCH_ACTOR'
             ? 'approvals:chains.actorMismatch'
             : detail.code === 'NOT_ALLOWED_FOR_MONEY'
               ? target === 'actor'
-                ? 'approvals:chains.moneyNoAutoApprove'
-                : 'approvals:chains.moneyNotAllowed'
-              : 'approvals:form.invalid';
+                ? actorRefused(rules)
+                : target === 'on_timeout'
+                  ? 'approvals:chains.silence.refusedAny'
+                  : 'approvals:chains.moneyNotAllowed'
+              : detail.code === 'NOT_ON_LAST_STEP'
+                ? 'approvals:chains.silence.refusedLast'
+                : 'approvals:form.invalid';
     }
     // A conflict on priority comes back as 409 with the field.
     const next: ChainErrors = { ...top, conditionRows: conditionRowErrors(values, outcome.failure.details), stepErrors };
@@ -183,7 +196,7 @@ export function ChainDialog({
 
       <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4">
         <legend className="px-1 text-sm font-semibold">{t('chains.steps')}</legend>
-        {money ? <InlineMessage tone="info">{t('chains.moneyNote')}</InlineMessage> : null}
+        <StepRulesNote rules={rules} />
         {binding && approvesWithoutPerson(values.steps) ? <InlineMessage tone="warning">{t('chains.bindingAuto')}</InlineMessage> : null}
         {errors.steps ? (
           <p className="text-xs font-medium text-danger-fg" role="alert">
@@ -217,7 +230,9 @@ export function ChainDialog({
                 n={index + 1}
                 step={step}
                 total={values.steps.length}
-                money={money}
+                rules={rules}
+                silent={noPersonAfter(values.steps, index)}
+                people={chain?.people ?? []}
                 errors={errors.stepErrors[index]}
                 members={members}
                 roles={roles}
@@ -285,7 +300,9 @@ function StepEditor({
   n,
   step,
   total,
-  money,
+  rules,
+  silent,
+  people,
   errors,
   members,
   roles,
@@ -298,7 +315,11 @@ function StepEditor({
   n: number;
   step: StepValues;
   total: number;
-  money: boolean;
+  rules: StepRules;
+  /** No person decides after this step. */
+  silent: boolean;
+  /** Whom the stored path names. */
+  people: Chain['people'];
   errors?: ChainErrors['stepErrors'][number];
   members: Parameters<typeof MemberField>[0]['members'];
   roles: Parameters<typeof RoleField>[0]['roles'];
@@ -312,13 +333,22 @@ function StepEditor({
   const error = (field: keyof NonNullable<typeof errors>) => (errors?.[field] ? t(errors[field]!) : undefined);
   const last = n === total;
   const automatic = isAutomaticActor(step.actor);
-  // A stored choice that is no longer offered stays visible (the server then names it), never silently changed.
-  const allowed = timeoutChoices(money, last);
-  const timeouts = allowed.includes(step.on_timeout) ? allowed : [...allowed, step.on_timeout];
-  const offered = actorChoices(money);
+  // A time limit that does nothing on this step is shown as what happens instead, and says so; the choice itself is kept,
+  // so a step that is moved back has it again.
+  const refused = silenceRefused(step.on_timeout, silent, rules);
+  const timeout = timeoutInForce(step.on_timeout, silent, rules);
+  // A stored step kind that is no longer offered stays visible (the server then names it), never silently changed.
+  const offered = actorChoices(rules);
   const actors = offered.includes(step.actor) ? offered : [...offered, step.actor];
-  // T-0236: the two new head kinds explain whom they mean and what happens when there is nobody.
-  const headKind = step.actor === 'MAIN_DEPARTMENT_HEAD' || step.actor === 'BRANCH_MANAGER' ? step.actor : null;
+  // T-0236: each head kind explains whom it means and what happens when there is nobody.
+  const headKind = namedHead(step.actor);
+  const person = usePersonLabel();
+  /** He can take no step any more: another one has to be chosen before the path is saved. */
+  const left = (membershipId: string) => {
+    const known = people.find((one) => one.membership_id === membershipId);
+    if (!known || known.active) return undefined;
+    return known.person ? t('chains.left.named', { name: person(known.person) }) : t('chains.left.unnamed');
+  };
   return (
     <fieldset className="flex flex-col gap-3 rounded-input border border-border p-3">
       <legend className="px-1 text-sm font-medium">{t('chains.step', { n })}</legend>
@@ -352,7 +382,7 @@ function StepEditor({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field
           label={t('chains.stepActor')}
-          hint={headKind ? t(`chains.actorHint.${headKind}`) : money ? t('chains.moneyNoAutoApproveHint') : undefined}
+          hint={headKind ? t(`chains.actorHint.${headKind}`) : rules.silence === 'money' ? t('chains.moneyNoAutoApproveHint') : rules.person ? t(rules.rejects ? 'chains.personDecidesHint' : 'chains.personApprovesHint') : undefined}
           error={error('actor')}
         >
           {(control) => (
@@ -387,7 +417,7 @@ function StepEditor({
             onChange={(membership_id) => onChange({ membership_id })}
             members={members}
             required
-            error={error('membership_id')}
+            error={error('membership_id') ?? left(step.membership_id)}
           />
         ) : (
           <div />
@@ -405,17 +435,22 @@ function StepEditor({
                 <Input {...control} name={`step-sla-${n}`} inputMode="numeric" dir="ltr" value={step.sla_days} onChange={(e) => onChange({ sla_days: e.target.value })} />
               )}
             </Field>
-            <Field label={t('chains.onTimeout')} error={error('on_timeout')}>
+            <Field label={t('chains.onTimeout')} hint={silent && !rules.silence ? t('chains.silence.lastHint') : undefined} error={error('on_timeout')}>
               {(control) => (
-                <Select {...control} name={`step-timeout-${n}`} value={step.on_timeout} onChange={(e) => onChange({ on_timeout: e.target.value as OnTimeout })}>
-                  {timeouts.map((timeout) => (
-                    <option key={timeout} value={timeout}>
-                      {t(`timeout.${timeout}`)}
+                <Select {...control} name={`step-timeout-${n}`} value={timeout} onChange={(e) => onChange({ on_timeout: e.target.value as OnTimeout })}>
+                  {timeoutChoices(rules, silent).map((choice) => (
+                    <option key={choice} value={choice}>
+                      {t(`timeout.${choice}`)}
                     </option>
                   ))}
                 </Select>
               )}
             </Field>
+            {refused ? (
+              <InlineMessage tone="warning" className="sm:col-span-2">
+                {t('chains.silence.was', { choice: t(`timeout.${step.on_timeout}`), why: t(`chains.silence.why.${refused}`) })}
+              </InlineMessage>
+            ) : null}
             {step.on_timeout === 'REASSIGN' ? (
               <MemberField
                 name={`step-reassign-${n}`}
@@ -425,7 +460,7 @@ function StepEditor({
                 onChange={(reassign_to) => onChange({ reassign_to })}
                 members={members}
                 required
-                error={error('reassign_to')}
+                error={error('reassign_to') ?? left(step.reassign_to)}
               />
             ) : null}
             {/* The last step is never skipped (the server escalates it), so the choice is offered on the others only. */}

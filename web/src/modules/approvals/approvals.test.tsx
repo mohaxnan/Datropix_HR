@@ -326,8 +326,8 @@ describe('Admin: request types and approval paths', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Add step' }));
     const step1 = within(dialog).getByRole('group', { name: 'Step 1' });
-    // An earlier step may skip on timeout but never approve; it may skip when nobody can decide it.
-    expect(options(within(step1).getByLabelText('If overdue'))).toEqual(['ESCALATE', 'AUTO_SKIP', 'DELEGATE', 'REASSIGN']);
+    // No step of a money type passes because its time is over; an earlier one may skip when nobody can decide it.
+    expect(options(within(step1).getByLabelText('If overdue'))).toEqual(['ESCALATE', 'DELEGATE', 'REASSIGN']);
     await user.selectOptions(within(step1).getByLabelText('If no approver is found'), 'SKIP');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

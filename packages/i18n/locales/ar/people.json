@@ -1774,7 +1774,9 @@
       "appliesNow": "أي تعديل تحفظه يسري هناك فوراً.",
       "kind": {
         "REQUEST_TYPE_AUDIENCE": "من يحق له تقديم الطلب",
-        "APPROVAL_PATH_CONDITION": "شرط في مسار موافقة"
+        "APPROVAL_PATH_CONDITION": "شرط في مسار موافقة",
+        "LEAVE_TYPE_AUDIENCE": "من يحق له طلب الإجازة",
+        "TIME_POLICY_TARGET": "من تشمله سياسة حضور"
       }
     },
     "delete": {

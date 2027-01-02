@@ -62,7 +62,7 @@ describe('what attendance still holds about a leaver (#1127)', () => {
   });
 
   it('trips no run pays: how many and how much, and an addition only while it is a draft', async () => {
-    const patch = { warnings: ['BUSINESS_TRIPS_UNPAID', 'BUSINESS_TRIP_BY_HAND'], unpaid_trips: { count: 2, amount: 90_000 } };
+    const patch = { warnings: ['BUSINESS_TRIPS_UNPAID', 'BUSINESS_TRIP_BY_HAND'], unpaid_trips: { count: 2, amount: 90_000, by_hand: 0, trips: [] } };
     const draft = show({ ...patch, status: 'DRAFT' });
     expect(await screen.findByText(/Trips: 2\. Together:/)).toHaveTextContent('900.00');
     expect(screen.getByText(/add their amount here or pay them outside/)).toHaveTextContent('This note stays after you add it.');
