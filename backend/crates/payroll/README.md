@@ -581,7 +581,7 @@ cost per nationality (`payroll_ticket_costs`).
   deleted or its month skipped. First open run that does not end before the trip begins. The database refuses a change once the run was sent.
 - **Cancelling** takes it off an open run (`needs_recalculation`); 409 IN_PAYROLL in a sent, approved or locked one.
 - **Its item** (src/trip_switch.rs) is switched like the others, for the company or a pay group. Off: no new trip (`TRIPS_STOPPED`). It stays
-  on while trips it reaches wait for a decision or a run (`IN_OPEN_TRIPS`) or an open run carries one (`IN_OPEN_RUN`).
+  on while trips it reaches wait for a decision or a run (`IN_OPEN_TRIPS`) or an open run carries one (`IN_OPEN_RUN`). An approved trip is always paid, also in a group where the item is off.
 - **Its days** are `time_trip_days` of attendance: no punch is asked for from the approval on; a confirmed sheet gets a difference (`BUSINESS_TRIP`).
 - Not covered: somebody who leaves and is in no later run keeps an unpaid trip, the final settlement does not know it. The answer of a run deletion does not count released trips.
 

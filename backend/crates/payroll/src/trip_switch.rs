@@ -2,7 +2,9 @@
 //!
 //! - **Off**, for the company or for the pay group of the employee: no new trip can be asked for (409 [`TRIPS_STOPPED`]).
 //! - It **stays on** while an open run carries a trip (409 `IN_OPEN_RUN`, as for an entered amount), and while a trip it reaches waits
-//!   for its decision, or is approved with an amount that no run carries yet (409 [`IN_OPEN_TRIPS`]): off, nothing would pay them.
+//!   for its decision, or is approved with an amount that no run carries yet (409 [`IN_OPEN_TRIPS`]).
+//! - It **never stops a payment**: an approved trip is paid by the next open run of the group the employee is in, also when he was moved
+//!   into a group where the item is off.
 //! - The **pay group** of a trip is the one that pays him in the month of its first day, or in this month when that is later.
 //!
 //! Lock order: the open runs, then the switch of trips. A request holds the switch shared and waits for no run.

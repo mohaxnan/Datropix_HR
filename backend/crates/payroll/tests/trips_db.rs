@@ -750,6 +750,43 @@ async fn the_item_stays_on_while_trips_need_it_and_off_nobody_asks_for_one() {
     w.db.drop_database().await;
 }
 
+/// An approved trip is a promise: the switch stops new requests, not its payment.
+#[tokio::test]
+async fn a_trip_is_paid_by_the_group_he_was_moved_into_also_where_the_item_is_off() {
+    let w = world().await;
+    let (_, city) = policy(&w, &w.people, [50_000, 20_000, 10_000]).await;
+    let a = group_world::group(&w, "مجموعة أ").await;
+    switch(&w, Some(a), Some(false)).await.unwrap();
+    let trip = approved(&w, 1, city, (day(1, 10), day(1, 10)), 30_000).await;
+    let placed = PayGroupMemberInput {
+        employee_id: w.people[1],
+        from_month: "2027-01".into(),
+        expected_pay_group_id: None,
+    };
+    payroll::pay_groups::place(&w.module, &caller(&w.hr), &meta(), a, &placed)
+        .await
+        .unwrap();
+    refused(
+        ask(
+            &w,
+            &w.hr,
+            &form(Some(w.people[1]), city, day(3, 2), day(3, 2)),
+        )
+        .await,
+        ErrorCode::Conflict,
+        "employee_id",
+        "TRIPS_STOPPED",
+    );
+    let run = w.open(a, "2027-01").await;
+    w.calculate(run).await;
+    assert_eq!(
+        trip_amounts(&payslip(&w, run, 1).await),
+        (vec![], vec![30_000])
+    );
+    assert_eq!(carrier(&w, trip).await, Some(run));
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn everybody_sees_his_own_and_hr_everybodys() {
     let w = world().await;

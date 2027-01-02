@@ -10,7 +10,7 @@
 //! **Which month.** The first open run that is calculated after the approval and does not end before the trip begins: the month of
 //! the trip, and a later one when that month is closed.
 //!
-//! An item that is off takes no new trip; the trips wait.
+//! The switch of the item stops new requests ([`crate::trip_switch`]), never the payment of an approved trip.
 
 use std::collections::HashMap;
 
@@ -19,7 +19,6 @@ use db::TenantTx;
 use kernel::{AppError, CivilDate, Money, Timestamp};
 use uuid::Uuid;
 
-use crate::entry_switches::EntrySwitches;
 use crate::entry_ways::{EntryPaymentWay, Ways};
 use crate::runs::{EntryKind, PayrollRun, RunEntry, RunStatus};
 use crate::trips::IN_PAYROLL;
@@ -96,14 +95,7 @@ pub(crate) async fn for_run(
         .await?
         .of(kind, BUSINESS_TRIP)
         .default;
-    let company = crate::entry_names::stopped_types(tx)
-        .await?
-        .contains(&(kind.db_value().to_owned(), BUSINESS_TRIP.to_owned()));
-    let off = EntrySwitches::read(tx, Some(run.pay_group_id))
-        .await?
-        .is_off(kind, BUSINESS_TRIP, company);
     rows.iter()
-        .filter(|row| row.4.is_some() || !off)
         .map(|row| {
             let stored = row
                 .5
