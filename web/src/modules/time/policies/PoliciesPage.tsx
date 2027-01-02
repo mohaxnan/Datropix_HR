@@ -1,5 +1,5 @@
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PencilIcon, PlusIcon, ScaleIcon, Trash2Icon } from 'lucide-react';
-import { type KeyboardEvent, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
@@ -19,6 +19,7 @@ import { PolicyDialog } from './PolicyDialog';
 import { policiesApi } from './policiesApi';
 import { POLICY_KINDS, type TimePolicy, type TimePolicyKind, limitsOf, movedIds, multiplierText, placedIds } from './policyModel';
 import { DeletePolicyDialog, NoStartDateNotice, PolicyRefusal } from './policyUi';
+import { RelatedSettings } from './RelatedSettings';
 import { TimeOffDays } from './TimeOffDays';
 
 export const policiesPath = (kind: TimePolicyKind) => (kind === 'OVERTIME' ? TIME_PATHS.policies : `${TIME_PATHS.policies}?kind=${kind}`);
@@ -42,6 +43,7 @@ export function PoliciesPage() {
   const { t } = useScheduleTranslation();
   const kind = readPolicyKind(useLocationSearch());
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
+  const { counts, onCount } = usePolicyCounts(kind);
 
   function onTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const step = { ArrowLeft: 1, ArrowRight: -1, Home: -index, End: POLICY_KINDS.length - 1 - index }[event.key];
@@ -75,19 +77,44 @@ export function PoliciesPage() {
             onClick={() => navigate(policiesPath(tab))}
             className="-mb-px min-h-(--control-height) border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-selected:border-primary aria-selected:text-foreground"
           >
-            {t(`policies.kind.${TAB_KEY[tab]}`)}
+            {t(`policies.kind.${TAB_KEY[tab]}`)}{' '}
+            {counts[tab] === undefined ? null : (
+              <span className="ms-2 inline-flex min-w-6 justify-center rounded-badge border border-border bg-muted px-1.5 text-xs tabular-nums text-muted-foreground">{counts[tab]}</span>
+            )}
           </button>
         ))}
       </div>
       <div role="tabpanel" id="policies-panel" aria-labelledby={`policies-tab-${kind}`}>
-        <PolicyList key={kind} kind={kind} />
+        <PolicyList key={kind} kind={kind} onCount={onCount} />
+        {kind === 'OVERTIME' || kind === 'EXCUSE' ? <RelatedSettings kind={kind} /> : null}
       </div>
     </>
   );
 }
 
+/** How many policies each tab holds: the open one tells its own, the others are read once. Unknown: no number. */
+function usePolicyCounts(open: TimePolicyKind) {
+  const client = useApiClient();
+  const [counts, setCounts] = useState<Partial<Record<TimePolicyKind, number>>>({});
+  const onCount = useCallback((kind: TimePolicyKind, count: number) => setCounts((prev) => (prev[kind] === count ? prev : { ...prev, [kind]: count })), []);
+  const [first] = useState(open);
+  useEffect(() => {
+    let current = true;
+    for (const kind of POLICY_KINDS) {
+      if (kind === first) continue;
+      void callApi(() => policiesApi.list(client, kind)).then((outcome) => {
+        if (current && outcome.ok) onCount(kind, outcome.data.items.length);
+      });
+    }
+    return () => {
+      current = false;
+    };
+  }, [client, first, onCount]);
+  return { counts, onCount };
+}
+
 /** One kind's policies in order, with add / edit / order / delete for `time.shift.manage` (also the punch places page). */
-export function PolicyList({ kind }: { kind: TimePolicyKind }) {
+export function PolicyList({ kind, onCount }: { kind: TimePolicyKind; onCount?: (kind: TimePolicyKind, count: number) => void }) {
   const { t } = useScheduleTranslation();
   const client = useApiClient();
   const permissions = usePermissions();
@@ -100,6 +127,10 @@ export function PolicyList({ kind }: { kind: TimePolicyKind }) {
   const [ordering, setOrdering] = useState(false);
   const [dragged, setDragged] = useState<string | null>(null);
   const word = TAB_KEY[kind];
+  const count = list.state.status === 'ready' ? list.state.data.items.length : null;
+  useEffect(() => {
+    if (count !== null) onCount?.(kind, count);
+  }, [kind, count, onCount]);
 
   async function saveOrder(ids: string[], moved: TimePolicy) {
     setOrdering(true);
@@ -156,74 +187,77 @@ export function PolicyList({ kind }: { kind: TimePolicyKind }) {
       {items.length === 0 ? (
         <EmptyState icon={ScaleIcon} title={t('policies.emptyTitle')} description={t('policies.empty')} action={add} />
       ) : (
-        <ol aria-label={t(`policies.list.${word}`)} aria-busy={ordering} className="flex flex-col divide-y divide-border rounded-card border border-border bg-card">
-          {items.map((policy, index) => (
-            <li
-              key={policy.id}
-              aria-label={policy.name}
-              draggable={canManage && !ordering}
-              onDragStart={(event) => {
-                event.dataTransfer.effectAllowed = 'move';
-                event.dataTransfer.setData('text/plain', policy.id);
-                setDragged(policy.id);
-              }}
-              onDragEnd={() => setDragged(null)}
-              onDragOver={(event) => {
-                if (dragged) event.preventDefault();
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                const moved = items.find((item) => item.id === dragged);
-                setDragged(null);
-                if (!moved || moved.id === policy.id) return;
-                void saveOrder(placedIds(ids, moved.id, index), moved);
-              }}
-              className={cn('flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:gap-4', dragged === policy.id && 'opacity-60')}
-            >
-              <div className="flex items-center gap-2 sm:w-8">
-                {canManage ? <GripVerticalIcon aria-hidden="true" className="hidden size-4 cursor-grab text-muted-foreground sm:block" /> : null}
-                <span className="font-mono tabular-nums text-muted-foreground">{index + 1}</span>
-              </div>
-              <PolicySummary policy={policy} />
-              {canManage ? (
-                <div className="flex flex-wrap gap-1 sm:ms-auto">
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    disabled={ordering || index === 0}
-                    aria-label={t('policies.up', { name: policy.name })}
-                    onClick={() => {
-                      const next = movedIds(ids, policy.id, -1);
-                      if (next) void saveOrder(next, policy);
-                    }}
-                  >
-                    <ArrowUpIcon aria-hidden="true" />
-                  </Button>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    disabled={ordering || index === items.length - 1}
-                    aria-label={t('policies.down', { name: policy.name })}
-                    onClick={() => {
-                      const next = movedIds(ids, policy.id, 1);
-                      if (next) void saveOrder(next, policy);
-                    }}
-                  >
-                    <ArrowDownIcon aria-hidden="true" />
-                  </Button>
-                  <Button type="button" size="icon" variant="ghost" aria-label={t('policies.edit', { name: policy.name })} onClick={() => setEditing(policy)}>
-                    <PencilIcon aria-hidden="true" />
-                  </Button>
-                  <Button type="button" size="icon" variant="ghost" aria-label={t('policies.delete', { name: policy.name })} onClick={() => setRemoving(policy)}>
-                    <Trash2Icon aria-hidden="true" />
-                  </Button>
+        <div className="rounded-card border border-border bg-card">
+          {kind === 'OVERTIME' ? <OvertimeHeader actions={canManage} /> : null}
+          <ol aria-label={t(`policies.list.${word}`)} aria-busy={ordering} className="flex flex-col divide-y divide-border">
+            {items.map((policy, index) => (
+              <li
+                key={policy.id}
+                aria-label={policy.name}
+                draggable={canManage && !ordering}
+                onDragStart={(event) => {
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', policy.id);
+                  setDragged(policy.id);
+                }}
+                onDragEnd={() => setDragged(null)}
+                onDragOver={(event) => {
+                  if (dragged) event.preventDefault();
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const moved = items.find((item) => item.id === dragged);
+                  setDragged(null);
+                  if (!moved || moved.id === policy.id) return;
+                  void saveOrder(placedIds(ids, moved.id, index), moved);
+                }}
+                className={cn('flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:gap-4', dragged === policy.id && 'opacity-60')}
+              >
+                <div className="flex items-center gap-2 sm:w-8">
+                  {canManage ? <GripVerticalIcon aria-hidden="true" className="hidden size-4 cursor-grab text-muted-foreground sm:block" /> : null}
+                  <span className="font-mono tabular-nums text-muted-foreground">{index + 1}</span>
                 </div>
-              ) : null}
-            </li>
-          ))}
-        </ol>
+                {policy.overtime ? <OvertimeColumns policy={policy} overtime={policy.overtime} /> : <PolicySummary policy={policy} />}
+                {canManage ? (
+                  <div className={cn('flex flex-wrap gap-1 sm:ms-auto', kind === 'OVERTIME' && 'sm:w-44 sm:shrink-0')}>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      disabled={ordering || index === 0}
+                      aria-label={t('policies.up', { name: policy.name })}
+                      onClick={() => {
+                        const next = movedIds(ids, policy.id, -1);
+                        if (next) void saveOrder(next, policy);
+                      }}
+                    >
+                      <ArrowUpIcon aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      disabled={ordering || index === items.length - 1}
+                      aria-label={t('policies.down', { name: policy.name })}
+                      onClick={() => {
+                        const next = movedIds(ids, policy.id, 1);
+                        if (next) void saveOrder(next, policy);
+                      }}
+                    >
+                      <ArrowDownIcon aria-hidden="true" />
+                    </Button>
+                    <Button type="button" size="icon" variant="ghost" aria-label={t('policies.edit', { name: policy.name })} onClick={() => setEditing(policy)}>
+                      <PencilIcon aria-hidden="true" />
+                    </Button>
+                    <Button type="button" size="icon" variant="ghost" aria-label={t('policies.delete', { name: policy.name })} onClick={() => setRemoving(policy)}>
+                      <Trash2Icon aria-hidden="true" />
+                    </Button>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        </div>
       )}
       {conflicts ? (
         <div className="mt-4">
@@ -273,31 +307,74 @@ export function PolicyList({ kind }: { kind: TimePolicyKind }) {
   );
 }
 
+const COLUMNS = 'sm:grid-cols-5';
+
+/** The names of the columns above the overtime policies; each cell carries its own for a reader that does not see them. */
+function OvertimeHeader({ actions }: { actions: boolean }) {
+  const { t } = useScheduleTranslation();
+  return (
+    <div aria-hidden="true" className="hidden items-center gap-4 border-b border-border bg-muted px-4 py-2 text-xs font-medium text-muted-foreground sm:flex">
+      <span className="w-8 shrink-0" />
+      <div className={cn('grid min-w-0 flex-1 gap-4', COLUMNS)}>
+        {(['name', 'covers', 'count', 'limits', 'rate'] as const).map((column) => (
+          <span key={column}>{t(`policies.column.${column}`)}</span>
+        ))}
+      </div>
+      {actions ? <span className="w-44 shrink-0" /> : null}
+    </div>
+  );
+}
+
+function OvertimeColumns({ policy, overtime }: { policy: TimePolicy; overtime: NonNullable<TimePolicy['overtime']> }) {
+  const { t } = useScheduleTranslation();
+  const duration = useDuration();
+  const covers = useCovers();
+  const { money, time_off_enabled: timeOff } = overtime;
+  const limits = limitsOf(overtime);
+  const ways = [
+    money.enabled ? t('policies.fact.paid', { rate: multiplierText(money.multiplier_bp ?? 15_000) }) : null,
+    timeOff ? t('policies.fact.timeOff') : null,
+  ].filter((way) => way !== null);
+  const cell = (column: 'covers' | 'count' | 'limits' | 'rate', value: ReactNode) => (
+    <div className="flex min-w-0 flex-wrap gap-x-2 sm:block">
+      <dt className="text-muted-foreground sm:sr-only">{t(`policies.column.${column}`)}</dt>
+      <dd className="min-w-0 break-words">{value}</dd>
+    </div>
+  );
+  const lines = (values: readonly string[]) => values.map((value) => <span key={value} className="block">{value}</span>);
+  return (
+    <div className={cn('grid min-w-0 flex-1 grid-cols-1 gap-1 sm:items-center sm:gap-4', COLUMNS)}>
+      <p className="min-w-0 font-medium break-words text-foreground">{policy.name}</p>
+      <dl className="contents">
+        {cell('covers', covers(policy))}
+        {cell('count', policy.employee_count_hidden ? t('policies.countHidden') : policy.employee_count)}
+        {cell('limits', limits.length === 0 ? t('policies.fact.unlimited') : lines(limits.map(({ period, minutes }) => t(`policies.fact.limit.${period}`, { value: duration(minutes) }))))}
+        {cell('rate', lines(ways))}
+      </dl>
+    </div>
+  );
+}
+
+/** Whom a policy names, in words. */
+function useCovers() {
+  const { t } = useScheduleTranslation();
+  return (policy: TimePolicy): string =>
+    policy.applies_to_all
+      ? t('policies.covers.all')
+      : [
+          policy.org_unit_ids.length > 0 ? t('policies.covers.units', { n: policy.org_unit_ids.length }) : null,
+          (policy.group_ids?.length ?? 0) > 0 ? t('policies.covers.groups', { n: policy.group_ids?.length }) : null,
+          policy.employee_ids.length > 0 ? t('policies.covers.people', { n: policy.employee_ids.length }) : null,
+        ]
+          .filter(Boolean)
+          .join(t('common.list'));
+}
+
 /** One line of the list: name, whom it covers, how many it wins for today, and its main rules. */
 function PolicySummary({ policy }: { policy: TimePolicy }) {
   const { t } = useScheduleTranslation();
-  const duration = useDuration();
-  const covers = policy.applies_to_all
-    ? t('policies.covers.all')
-    : [
-        policy.org_unit_ids.length > 0 ? t('policies.covers.units', { n: policy.org_unit_ids.length }) : null,
-        (policy.group_ids?.length ?? 0) > 0 ? t('policies.covers.groups', { n: policy.group_ids?.length }) : null,
-        policy.employee_ids.length > 0 ? t('policies.covers.people', { n: policy.employee_ids.length }) : null,
-      ]
-        .filter(Boolean)
-        .join(t('common.list'));
+  const covers = useCovers()(policy);
   const facts: string[] = [];
-  if (policy.overtime) {
-    const { money, time_off_enabled: timeOff } = policy.overtime;
-    if (money.enabled) facts.push(t('policies.fact.rate', { rate: multiplierText(money.multiplier_bp ?? 15_000) }));
-    if (timeOff) facts.push(t('policies.fact.timeOff'));
-    const limits = limitsOf(policy.overtime);
-    facts.push(
-      limits.length === 0
-        ? t('policies.fact.noLimits')
-        : limits.map(({ period, minutes }) => t(`policies.fact.limit.${period}`, { value: duration(minutes) })).join(t('common.list')),
-    );
-  }
   if (policy.excuse) {
     facts.push(t('policies.fact.kinds', { n: policy.excuse.kinds.length }));
     facts.push(t(`policies.reasons.${policy.excuse.reasons}`));

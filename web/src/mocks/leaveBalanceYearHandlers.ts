@@ -1,16 +1,18 @@
 import { isMonthDay, todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import type { BalanceYear, EmployeeBalanceYear, EmployeeBalanceYearInput, LeaveYearEndLine } from '@/modules/leave/leaveTypes';
+import type { BalanceYear, EmployeeBalanceYear, EmployeeBalanceYearInput, LeaveYearEndCorrectionInput, LeaveYearEndLine } from '@/modules/leave/leaveTypes';
 import type { Employee } from '@/modules/people/peopleTypes';
 
 /**
  * MSW handlers for the T-0252 S3 leave-year routes (same paths and shapes as `contracts/openapi.yaml`): an employee's
  * year (the company's, setting `leave.balance_year`, or his own), the year he is in today, and the year ends the daily
  * job wrote (newest first; the server leaves out lines of a private type outside the reader's circle, so the mock
- * never holds any). Synthetic data only.
+ * never holds any). A correction of a year end is added to its line, newest first. Synthetic data only.
  */
 
 const REQUEST_ID = '0b8e6f5c-1d2a-4c3b-9e8f-7a6b5c4d3e30';
+/** Who corrects a year end in the mock. */
+const MOCK_HR_MEMBERSHIP = '5d0c2a7e-4b1f-4e69-9a33-1f2e3d4c5b6a';
 
 export interface BalanceYearDb {
   employees: Employee[];
@@ -23,6 +25,8 @@ export interface BalanceYearDb {
   next: { status: number; code: string; details?: Array<{ field: string; code: string }> } | null;
   /** Every PUT body, in order. */
   sent: EmployeeBalanceYearInput[];
+  /** Every correction body, in order. */
+  corrected: LeaveYearEndCorrectionInput[];
   today: string;
 }
 
@@ -37,7 +41,7 @@ export function createBalanceYearDb({
   today?: string;
   company?: BalanceYear;
 }): BalanceYearDb {
-  return { employees, company, own: new Map(), lines: new Map(), me, next: null, sent: [], today };
+  return { employees, company, own: new Map(), lines: new Map(), me, next: null, sent: [], corrected: [], today };
 }
 
 /** A written year end (tests and the demo): `held` and `cap` in days; what is above the cap lapses. */
@@ -134,6 +138,39 @@ export function createBalanceYearHandlers(db: BalanceYearDb): RequestHandler[] {
         if (person.id === db.me) throw new MockError(400, 'VALIDATION_FAILED', [{ field: 'employee_id', code: 'OWN_BALANCE_YEAR' }]);
         if (own) db.own.set(person.id, own);
         else db.own.delete(person.id);
+        return HttpResponse.json(viewOf(person));
+      }),
+    ),
+    http.post('*/v1/leave/employees/:id/year-end-corrections', ({ params, request }) =>
+      guard(async () => {
+        const body = (await request.json()) as LeaveYearEndCorrectionInput;
+        db.corrected.push(body);
+        const forced = db.next;
+        if (forced) {
+          db.next = null;
+          throw new MockError(forced.status, forced.code, forced.details);
+        }
+        const refuse = (field: string, code: string) => new MockError(400, 'VALIDATION_FAILED', [{ field, code }]);
+        const reason = body.reason.trim();
+        if ([...reason].length < 3 || [...reason].length > 300) throw refuse('reason', 'INVALID_VALUE');
+        const person = employee(params.id);
+        if (person.id === db.me) throw refuse('employee_id', 'OWN_BALANCE_YEAR');
+        const lines = db.lines.get(person.id) ?? [];
+        const line = lines.find((one) => one.leave_type_code === body.leave_type_code && one.year_end === body.year_end);
+        if (!line) throw refuse('year_end', 'NOT_FOUND');
+        if (body.lapsed_x100 < 0 || body.lapsed_x100 > Math.max(0, line.held_x100)) throw refuse('lapsed_x100', 'OUT_OF_RANGE');
+        const correction = {
+          lapsed_x100: body.lapsed_x100,
+          kept_x100: line.held_x100 - body.lapsed_x100,
+          reason,
+          corrected_by_membership_id: MOCK_HR_MEMBERSHIP,
+          leave_request_id: null,
+          corrected_at: `${db.today}T09:00:00Z`,
+        };
+        db.lines.set(
+          person.id,
+          lines.map((one) => (one === line ? { ...one, corrections: [correction, ...one.corrections] } : one)),
+        );
         return HttpResponse.json(viewOf(person));
       }),
     ),

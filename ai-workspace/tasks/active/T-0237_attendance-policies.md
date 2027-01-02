@@ -358,4 +358,6 @@ Run locally on the Mac against a throwaway PostgreSQL 17, own target folder:
 - Left: the parts of the day a policy DOES allow are in no answer the request form gets (u878-1, second half: needs the server);
   a change of order moves the overtime rate the same way and has no dialog to say it in; `types.floor.paper_after` and
   `sickPaper.done.AFTER` still take a bare number of days.
-
+- 2027-01-02 claude-web: overtime page on `task/T-0236-conditions-by-name`: number of policies on each tab, columns with "limited to", links to the
+  approval of the requests and to the overtime pay item, and how an hour is worked out in the form. Reading the three counts makes the server
+  write the default policy of each kind at the first visit (before: when its tab was opened). Mocks only.

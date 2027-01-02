@@ -5794,10 +5794,10 @@
       "about": "A policy says how many hours a work day has, and for whom. This hour rate prices overtime, and what is taken off for lateness, early leave and short hours.",
       "add": "Add a new hour rate",
       "addTitle": "Add a new hour rate",
-      "editTitle": "Edit the hour rate policy",
+      "editTitle": "Edit hour rate",
       "name": "Name",
-      "nameAr": "Name in Arabic",
-      "nameEn": "Name in English",
+      "nameAr": "Policy name in Arabic",
+      "nameEn": "Policy name in English",
       "hours": "Working hours",
       "hoursHint": "3 to 12. Each number belongs to one policy.",
       "choose": "Choose",
@@ -5805,7 +5805,7 @@
       "people": "Employees",
       "actions": "Actions",
       "default": "Default",
-      "isDefault": "Make it the default policy",
+      "isDefault": "Set as default",
       "defaultAbout": "It holds for everybody who is not placed in a policy.",
       "defaultTaken": "It holds for everybody who is not placed in a policy, in place of “{{policy}}”.",
       "defaultOff": "No policy is the default then: for whoever is not placed in one, the contract decides.",
@@ -5857,7 +5857,6 @@
         "other": "In the policy “{{policy}}”, hours a day: {{n}}. If you choose him he leaves it."
       },
       "example": {
-        "title": "Example: an employee with a full wage of SAR {{amount}} and {{hours}} working hours",
         "group": "Pay group",
         "rule": "The rate of an hour = the full wage ÷ the days of the month as calculated ÷ the working hours.",
         "basis": "Salary calculation method: {{basis}}.",
@@ -5871,8 +5870,17 @@
         "limits": "Whatever the hours of the policy, the run keeps to two limits:",
         "reading": "Reading the salary calculation method…",
         "failed": "The salary calculation method could not be read, so there is no example of an hour rate.",
-        "again": "Read it again"
-      }
+        "again": "Read it again",
+        "label": "Example of an hour rate",
+        "short": "An employee with a salary of SAR {{wage}} who works {{hours}} hours a day has an hour rate of SAR {{amount}} (salary ÷ {{days}} ÷ working hours).",
+        "shortVaries": "An employee has a salary of SAR {{wage}} and works {{hours}} hours a day. The hour rate is the salary ÷ the days of the month in the calculation ÷ the working hours; the details have the numbers.",
+        "inGroup": "Example in the pay group “{{name}}”:",
+        "todo": "You only set the working hours and put the employees in the policy.",
+        "more": "Details: the days of the month in the calculation, and the limits",
+        "start": "Example:"
+      },
+      "hoursADay": "Working hours / day",
+      "update": "Update"
     },
     "insuranceAbout": "The rates taken from the employee and those the company pays, and from which date they hold.",
     "insurance": {
@@ -6045,7 +6053,8 @@
         "LATER_MONTH_OPENED": "The group has a run of a later month, so the days of this month do not change.",
         "NEXT_MONTH_COUNTED": "The next month of one of its people was counted in a run of another group from a different day. Choose a last day that leaves no days between the two periods and repeats none."
       }
-    }
+    },
+    "companyRules": "The company's rules and their versions"
   },
   "unread": {
     "done": "I have read this",

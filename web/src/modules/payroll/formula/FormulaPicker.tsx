@@ -1,4 +1,4 @@
-import { ChevronDownIcon, SearchIcon } from 'lucide-react';
+import { ChevronDownIcon, PlusIcon, SearchIcon } from 'lucide-react';
 import { Popover } from 'radix-ui';
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -37,6 +37,7 @@ export function FormulaPicker({ label, search, empty, choices, disabled, onOpen,
     >
       <Popover.Trigger asChild>
         <Button type="button" variant="outline" size="sm" className="max-md:h-11" disabled={disabled}>
+          <PlusIcon aria-hidden="true" />
           {label}
           <ChevronDownIcon aria-hidden="true" />
         </Button>

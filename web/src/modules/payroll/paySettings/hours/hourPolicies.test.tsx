@@ -45,9 +45,9 @@ function open({ extra = [], locale, people = PEOPLE, prepare, rights = ['payroll
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const edit = (name = 'ست ساعات') => screen.findByRole('button', { name: `تعديل السياسة: ${name}` });
-const nameField = () => screen.getByRole('textbox', { name: /الاسم بالعربية/ });
+const nameField = () => screen.getByRole('textbox', { name: /اسم السياسة بالعربية/ });
 const hoursField = () => screen.getByRole('combobox', { name: /ساعات العمل/ });
-const save = () => button('حفظ');
+const save = () => screen.getByRole('button', { name: /^(تحديث|حفظ)$/ });
 const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 const row = (name: RegExp) => screen.findByRole('row', { name });
 
@@ -116,7 +116,7 @@ describe('adding', () => {
     expect(form.getByText(/يسري على كامل كل شهر لم يُرسل مسيره بعد/)).toBeInTheDocument();
     expect(within(hoursField()).getByRole('option', { name: /^9 \(/ })).toBeDisabled();
     expect(within(hoursField()).getAllByRole('option')).toHaveLength(11);
-    await user.type(screen.getByRole('textbox', { name: /الاسم بالإنجليزية/ }), 'Seven');
+    await user.type(screen.getByRole('textbox', { name: /اسم السياسة بالإنجليزية/ }), 'Seven');
     await user.click(save());
     expect(nameField()).toBeInvalid();
     expect(hoursField()).toBeInvalid();
@@ -151,7 +151,7 @@ describe('adding', () => {
     await user.type(nameField(), 'للجميع');
     await user.selectOptions(hoursField(), '8');
     await user.click(screen.getByRole('radio', { name: 'كل الموظفين' }));
-    await user.click(screen.getByRole('checkbox', { name: 'اجعلها السياسة الافتراضية' }));
+    await user.click(screen.getByRole('checkbox', { name: 'تعيين كافتراضي' }));
     await user.click(save());
     await closed();
     expect(sent[0]![1]).toEqual({ name_ar: 'للجميع', name_en: null, hours: 8, is_default: true, all_employees: true });
@@ -229,7 +229,7 @@ describe('editing', () => {
   it('back to the contract: the default is taken off', async () => {
     const { user } = open({ prepare: (db) => void db.policies.push(policy('h-6', 'ست ساعات', 6, true)) });
     await user.click(await edit());
-    await user.click(screen.getByRole('checkbox', { name: 'اجعلها السياسة الافتراضية' }));
+    await user.click(screen.getByRole('checkbox', { name: 'تعيين كافتراضي' }));
     expect(screen.getByText(/لن تبقى سياسة افتراضية/)).toBeInTheDocument();
     await user.click(save());
     await closed();
@@ -326,8 +326,8 @@ describe('editing', () => {
   // Mine is not in it: another value is, and nothing of mine is left to save. A default alone has no third value, so it comes with the hours.
   it.each([
     ['ساعات العمل', { hours: 7 }],
-    ['الاسم بالعربية', { name_ar: 'اسم غيري' }],
-    ['ساعات العمل، اجعلها السياسة الافتراضية', { hours: 7, is_default: true }],
+    ['اسم السياسة بالعربية', { name_ar: 'اسم غيري' }],
+    ['ساعات العمل، تعيين كافتراضي', { hours: 7, is_default: true }],
   ])('another value of somebody else is named, and never said to be as I wanted: %s', async (names, theirs) => {
     const { user, db } = open({ prepare: two });
     await user.click(await edit());

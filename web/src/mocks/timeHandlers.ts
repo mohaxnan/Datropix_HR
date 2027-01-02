@@ -22,6 +22,7 @@ import { type ApprovalsDb, MOCK_ME, MOCK_TYPE_DEFAULTS, submitMockRequest } from
 import { type OvertimeRequestDb, addOvertimeRequestType, createOvertimeRequestDb, createOvertimeRequestHandlers } from './overtimeRequestHandlers';
 import { createPeopleDb, employeeId } from './peopleData';
 import { type ShortAbsenceDb, addShortAbsenceType, coveredMinutes, createShortAbsenceDb, createShortAbsenceHandlers } from './shortAbsenceHandlers';
+import { type OutsideMark, countsOn, createOutsidePunchHandlers } from './outsidePunchHandlers';
 import { type PoliciesDb, correctionPolicyCheck, createPoliciesDb, createTimePoliciesHandlers } from './timePoliciesHandlers';
 
 /**
@@ -45,6 +46,8 @@ export interface TimeDb {
   shifts: Shift[];
   assignments: ShiftAssignment[];
   punches: PunchRecord[];
+  /** Punches outside every window, by punch id (T-0255). */
+  outside: Map<string, OutsideMark>;
   corrections: AttendanceCorrection[];
   /** Short absences and the company's limit (T-0207). */
   short: ShortAbsenceDb;
@@ -95,6 +98,7 @@ export function createTimeDb({
     ],
     assignments: [],
     punches: [],
+    outside: new Map(),
     corrections: [],
     short: createShortAbsenceDb(),
     overtime: createOvertimeRequestDb(),
@@ -266,7 +270,7 @@ export function computeDay(db: TimeDb, employee: Employee, date: string): Attend
   const current = shiftFor(db, employee, date);
   if (!current) return base;
   if (!current.work_days.includes(isoWeekday(date))) return { ...base, status: 'WEEKEND', shift_id: current.id };
-  const punches = db.punches.filter((p) => p.employee_id === employee.id && saudiDateOf(p.punched_at) === date);
+  const punches = db.punches.filter((p) => p.employee_id === employee.id && countsOn(db, p) === date);
   let checkIn = punches.find((p) => p.direction === 'IN')?.punched_at ?? null;
   let checkOut = [...punches].reverse().find((p) => p.direction === 'OUT')?.punched_at ?? null;
   db.corrections.forEach((c) => syncCorrection(db, c));
@@ -411,6 +415,7 @@ export function createTimeHandlers(db: TimeDb = createTimeDb()): RequestHandler[
       (person, date) => computeDay(db, person, date),
     ),
     ...createTimePoliciesHandlers(db.policies, () => db.employees),
+    ...createOutsidePunchHandlers(db),
     http.get('*/v1/time/shifts', () => HttpResponse.json({ items: [...db.shifts].sort((a, b) => a.code.localeCompare(b.code)) })),
     http.post('*/v1/time/shifts', ({ request }) =>
       guard(async () => {

@@ -137,19 +137,124 @@ describe('a formula', () => {
     const leave = await card(LEAVE);
     expect(await leave.findByText(/مثال: أجر شهري 10,000.00/)).toHaveTextContent('5,000.00');
     expect(leave.getByRole('button', { name: 'حفظ' })).toBeDisabled();
-    await user.selectOptions(leave.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
-    await waitFor(() => expect(leave.getByRole('button', { name: 'حفظ' })).toBeEnabled());
+    await user.click(leave.getByLabelText(/^المعادلة/));
+    await user.keyboard('{End}+0{Enter}');
+    await waitFor(() => expect(leave.getByRole('button', { name: 'حفظ' })).toBeEnabled(), { timeout: 4000 });
     await user.click(leave.getByRole('button', { name: 'حفظ' }));
     expect(await leave.findByText(/حُفظت المعادلة/)).toBeInTheDocument();
     expect(leave.getByText('نسخة واحدة')).toBeInTheDocument();
-    expect(db.versions.get(A)).toMatchObject([{ formula: 'LEAVE_BALANCE', stated: { parts: partsOf('LEAVE_WAGE / 30 * LEAVE_DAYS') } }]);
+    expect(db.versions.get(A)).toMatchObject([{ formula: 'LEAVE_BALANCE', stated: { parts: partsOf('( LEAVE_WAGE + 0 ) / 30 * LEAVE_DAYS') } }]);
+    expect(leave.getByRole('button', { name: 'حفظ' })).toBeDisabled();
+  });
+
+  it('opens on a formula of its own with what the rules give, says what is in force today, and changes nothing', async () => {
+    const sent: string[] = [];
+    const spy = ['put', 'post'] as const;
+    const { db, user } = open('eos', {}, { extra: () => spy.map((method) => http[method]('*/v1/eos/settlement-formulas/groups/:id', ({ request }) => void sent.push(request.url))) });
+    addFormulaVersion(db, B, { formula: 'AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
+    const award = await card(AWARD);
+    expect(award.getByLabelText(/يُحسب بناء على/)).toHaveValue('FORMULA');
+    expect(award.getByText('المعمول به اليوم:').parentElement).toHaveTextContent('قواعد الشركة');
+    expect(award.getByText('المعمول به اليوم:').parentElement).toHaveTextContent('لا يُحفظ شيء حتى تغيّرها');
+    expect(document.querySelector('[data-part="0"]')).toHaveTextContent('الأجر الشهري للمكافأة');
+    expect(award.getByRole('button', { name: 'حفظ' })).toBeDisabled();
+    // The rules, or back from them: still nothing to save, and no question on the way to another group.
+    await user.selectOptions(award.getByLabelText(/يُحسب بناء على/), 'RULES');
+    expect(award.getByRole('button', { name: 'حفظ' })).toBeDisabled();
+    await user.selectOptions(award.getByLabelText(/يُحسب بناء على/), 'FORMULA');
+    expect(award.getByRole('button', { name: 'حفظ' })).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText('مجموعة الرواتب'), B);
+    await waitFor(async () => expect((await card(AWARD)).getByText('المعمول به اليوم:').parentElement).toHaveTextContent(/معادلة محفوظة، تسري من/));
+    expect(sent).toEqual([]);
+  });
+
+  it('shows the wage in the box and the rest in the sentence; what is saved is the whole formula, and brackets of its own stay as they are', async () => {
+    const own = partsOf('( LEAVE_WAGE ) / 30 * LEAVE_DAYS');
+    const versions = new Map();
+    const start = createSettlementSettingsDb({ groups: () => GROUPS, versions });
+    addFormulaVersion(start, A, { formula: 'LEAVE_BALANCE', effective_from: '2026-01-01', parts: own });
+    const { user } = open('eos', { versions, seq: 1 });
+    const leave = await card(LEAVE);
+    const chips = () => [...leave.getByLabelText(/^المعادلة/).parentElement!.querySelectorAll('[data-part]')].map((one) => one.textContent);
+    const save = () => leave.getByRole('button', { name: 'حفظ' });
+    expect(chips()).toEqual(['الأجر الشهري لرصيد الإجازات']);
+    expect(document.getElementById(leave.getByLabelText(/^المعادلة/).id + '-sentence')!.textContent!.replace(/[\u2066-\u2069]/g, '')).toBe('الأجر الشهري لرصيد الإجازات ÷ 30 × أيام الإجازة المتبقية');
+    expect(save()).toBeDisabled();
+    // Written and taken away again: the stored one, byte for byte, so there is nothing to save.
+    await user.click(leave.getByLabelText(/^المعادلة/));
+    await user.keyboard('{End}+1{Enter}');
+    await waitFor(() => expect(save()).toBeEnabled(), { timeout: 4000 });
+    await user.keyboard('{Backspace}{Backspace}');
+    expect(save()).toBeDisabled();
+    // Opened whole it has every part that is stored.
+    await user.click(leave.getByRole('button', { name: 'تعديل المعادلة كاملة' }));
+    expect(chips()).toHaveLength(own.length);
+    expect(save()).toBeDisabled();
+    expect(versions.get(A)).toMatchObject([{ stated: { parts: own } }]);
+  });
+
+  it('of a later day: the line says what is in force today, and from when the shown one counts (q1167-1, q1167-2)', async () => {
+    const versions = new Map();
+    addFormulaVersion(createSettlementSettingsDb({ groups: () => GROUPS, versions }), A, { formula: 'LEAVE_BALANCE', effective_from: '2090-05-01', parts: partsOf('LEAVE_WAGE / 30 * LEAVE_DAYS + 5') });
+    const { user } = open('eos', { versions, seq: 1 });
+    const leave = await card(LEAVE);
+    const line = () => leave.getByText('المعمول به اليوم:').parentElement!;
+    expect(line()).toHaveTextContent(/قواعد الشركة تراها هنا مكتوبة كمعادلة.*وتسري نسخة أخرى محفوظة من .*2090/);
+    fireEvent.change(leave.getByLabelText(/تسري لمن كان آخر يوم عمل له من/), { target: { value: '2090-06-01' } });
+    await waitFor(() => expect(line()).toHaveTextContent(/قواعد الشركة المعروض هنا يسري من .*2090/));
+    expect(line()).not.toHaveTextContent('تراها هنا');
+    await user.click(leave.getByLabelText(/^المعادلة/));
+    await user.keyboard('{End}+1{Enter}');
+    expect(line()).toHaveTextContent(/^المعمول به اليوم: قواعد الشركة$/);
+  });
+
+  it('of another shape stands in the box whole', async () => {
+    const own = partsOf('LEAVE_WAGE / 30 * LEAVE_DAYS + 5');
+    const versions = new Map();
+    addFormulaVersion(createSettlementSettingsDb({ groups: () => GROUPS, versions }), A, { formula: 'LEAVE_BALANCE', effective_from: '2026-01-01', parts: own });
+    open('eos', { versions, seq: 1 });
+    const leave = await card(LEAVE);
+    expect(leave.getByLabelText(/^المعادلة/).parentElement!.querySelectorAll('[data-part]')).toHaveLength(own.length);
+    expect(leave.queryByRole('button', { name: 'تعديل المعادلة كاملة' })).toBeNull();
+  });
+
+  it('brackets that would close those around the wage are refused in the box', async () => {
+    const { user } = open('eos');
+    const leave = await card(LEAVE);
+    await user.click(leave.getByLabelText(/^المعادلة/));
+    await user.keyboard('{End})+(1{Enter}');
+    await user.click(document.body);
+    await waitFor(() => expect(leave.getByLabelText(/^المعادلة/)).toHaveAttribute('aria-invalid', 'true'));
+    expect(leave.getByRole('button', { name: 'حفظ' })).toBeDisabled();
+  });
+
+  it('the formula of a resignation stands closed, and says when one of its own is in force', async () => {
+    const versions = new Map();
+    const db = createSettlementSettingsDb({ groups: () => GROUPS, versions });
+    addFormulaVersion(db, A, { formula: 'RESIGNATION_AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
+    open('eos', { versions, seq: 1 });
+    const mark = await screen.findByText('(فيها معادلة سارية اليوم)');
+    expect(mark.closest('details')).not.toHaveAttribute('open');
+  });
+
+  it('what somebody else saved meanwhile is taken over by the cards nothing was written in', async () => {
+    const { db, user } = open('eos');
+    const award = await card(AWARD);
+    const leave = await card(LEAVE);
+    addFormulaVersion(db, A, { formula: 'LEAVE_BALANCE', effective_from: '2026-01-01', parts: partsOf('LEAVE_WAGE / 30 * LEAVE_DAYS + 5') });
+    addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
+    await user.click(award.getByLabelText(/^المعادلة/));
+    await user.keyboard('{End}+0{Enter}');
+    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled(), { timeout: 4000 });
+    await user.click(award.getByRole('button', { name: 'حفظ' }));
+    expect(await award.findByText(/حُفظت نسخة أخرى من هذه المعادلة/)).toBeInTheDocument();
+    expect(leave.getByText('المعمول به اليوم:').parentElement).toHaveTextContent(/معادلة محفوظة/);
     expect(leave.getByRole('button', { name: 'حفظ' })).toBeDisabled();
   });
 
   it('below the law cannot be saved, and the case is told', async () => {
     const { db, user } = open('eos');
     const leave = await card(LEAVE);
-    await user.selectOptions(leave.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
     await user.click(leave.getByLabelText(/^المعادلة/));
     await user.keyboard('{End}/2{Enter}');
     expect(await leave.findByRole('alert', {}, { timeout: 4000 })).toHaveTextContent(/أقل من الحد النظامي \(المادة 111.*بدل/);
@@ -169,8 +274,9 @@ describe('a formula', () => {
   it('whose answer is lost is one version, and is said to be saved', async () => {
     const { db, user } = open('eos', {}, { extra: (now) => [lostOnce('post', '*/v1/eos/settlement-formulas/groups/:id', now)] });
     const award = await card(AWARD);
-    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
-    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled());
+    await user.click(award.getByLabelText(/^المعادلة/));
+    await user.keyboard('{End}+0{Enter}');
+    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled(), { timeout: 4000 });
     await user.click(award.getByRole('button', { name: 'حفظ' }));
     expect(await award.findByText(/حُفظت المعادلة/)).toBeInTheDocument();
     expect(db.versions.get(A)).toHaveLength(1);
@@ -179,7 +285,6 @@ describe('a formula', () => {
   it('somebody else saved meanwhile: what was typed stays, and nothing is stored over theirs', async () => {
     const { db, user } = open('eos');
     const award = await card(AWARD);
-    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
     await user.click(award.getByLabelText(/^المعادلة/));
     await user.keyboard('{End}*2{Enter}');
     await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled(), { timeout: 4000 });
@@ -208,7 +313,7 @@ describe('a formula', () => {
     fireEvent.change(day, { target: { value: '2020-02-01' } });
     await waitFor(() => expect(save()).toBeDisabled());
     // Changed first, then the day: what it takes the place of is said.
-    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'RULES');
+    await user.selectOptions(award.getByLabelText(/يُحسب بناء على/), 'RULES');
     expect(await award.findByText(/المعمول به الآن لمن كان آخر يوم عمل له/)).toBeInTheDocument();
     fireEvent.change(day, { target: { value: '2020-06-01' } });
     expect(award.getByText(/تبدأ نسخة محفوظة في/)).toBeInTheDocument();
@@ -219,8 +324,9 @@ describe('a formula', () => {
     let broken = false;
     const { db, user } = open('eos', {}, { extra: () => [http.get('*/v1/eos/settlement-formulas', () => (broken ? HttpResponse.error() : undefined))] });
     const award = await card(AWARD);
-    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
-    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled());
+    await user.click(award.getByLabelText(/^المعادلة/));
+    await user.keyboard('{End}+0{Enter}');
+    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled(), { timeout: 4000 });
     addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
     broken = true;
     await user.click(award.getByRole('button', { name: 'حفظ' }));
@@ -238,13 +344,15 @@ describe('a formula', () => {
       })],
     });
     const award = await card(AWARD);
-    const fold = award.getByRole('button', { name: /قواعد الشركة السارية اليوم مكتوبة كمعادلة/ });
-    expect(fold).toHaveAttribute('aria-expanded', 'false');
-    await user.click(fold);
+    const fold = award.getByRole('button', { name: /العبارة النهائية ستكون/ });
+    // Open at first: the box holds the wage alone.
     expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await user.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
     await waitFor(() => expect(asked).toEqual([null]));
-    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
-    await waitFor(() => expect(asked.at(-1)).not.toBeNull());
+    await user.click(award.getByLabelText(/^المعادلة/));
+    await user.keyboard('{End}+0{Enter}');
+    await waitFor(() => expect(asked.at(-1)).not.toBeNull(), { timeout: 4000 });
   });
 
   it('is ended by the rules of the company, from a day on', async () => {
@@ -253,7 +361,7 @@ describe('a formula', () => {
     addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
     const { user } = open('eos', { versions, seq: 1 });
     const award = await card(AWARD);
-    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'RULES');
+    await user.selectOptions(award.getByLabelText(/يُحسب بناء على/), 'RULES');
     await user.click(award.getByRole('button', { name: 'حفظ' }));
     expect(await award.findByText(/تُحسب هذه المجموعة بقواعد الشركة\./)).toBeInTheDocument();
     expect(versions.get(A)).toMatchObject([{}, { stated: null }]);
@@ -262,7 +370,8 @@ describe('a formula', () => {
   it('typed and not saved: another group asks first', async () => {
     const { user } = open('eos');
     const award = await card(AWARD);
-    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
+    await user.click(award.getByLabelText(/^المعادلة/));
+    await user.keyboard('{End}+0{Enter}');
     await user.selectOptions(screen.getByLabelText('مجموعة الرواتب'), B);
     expect(await screen.findByText('كتبت هنا ما لم تحفظه. إن خرجت ضاع.')).toBeInTheDocument();
     expect(screen.getByLabelText('مجموعة الرواتب')).toHaveValue(A);

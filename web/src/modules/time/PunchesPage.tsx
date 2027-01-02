@@ -1,5 +1,6 @@
 import { FileUpIcon, FingerprintIcon, PlusIcon, UploadIcon } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useState } from 'react';
+import { useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,8 @@ import {
   toSaudiInstant,
   validatePunchForm,
 } from './timeModel';
+import { OutsidePunchesView } from './OutsidePunches';
+import { readPunchesQuery } from './paths';
 import { timeApi } from './timeApi';
 import type { PunchImportResult, PunchRecord } from './timeTypes';
 import { Clock, EmployeeSelect, timeTdClasses, timeThClasses, useEmployeeDirectory } from './timeUi';
@@ -30,14 +33,17 @@ import { PositionButton, PunchPlaceFacts, PunchPositionDialog } from './punchPla
 import { PUNCH_FILTERS, type PunchFilter, matchesPunchFilter, outsideByDay } from './punchPlaces/punchFactsModel';
 import { useTimeTranslation } from './useTimeTranslation';
 
-type View = 'list' | 'import';
+type View = 'list' | 'outside' | 'import';
 
-/** `/time/punches` — an employee's punches (with "Add punch" by hand) and the biometric file import. */
+/** `/time/punches` — an employee's punches (with "Add punch" by hand), the punches outside the windows and the biometric file import. */
 export function PunchesPage() {
   const { t } = useTimeTranslation();
   const permissions = usePermissions();
-  const [view, setView] = useState<View>('list');
+  const link = readPunchesQuery(useLocationSearch());
   const canImport = permissions.can(PERMISSION.timePunchManage);
+  const canReadOutside = canImport && permissions.can(PERMISSION.timeAttendanceRead);
+  const [chosen, setView] = useState<View>(link.outside ? 'outside' : 'list');
+  const view = chosen === 'outside' && !canReadOutside ? 'list' : chosen;
   return (
     <>
       <PageHeader title={t('punches.title')} subtitle={t('punches.subtitle')} />
@@ -48,11 +54,12 @@ export function PunchesPage() {
           onChange={setView}
           tabs={[
             { key: 'list', label: t('punches.tab.list') },
+            ...(canReadOutside ? [{ key: 'outside' as const, label: t('outsideWindow.tab') }] : []),
             { key: 'import', label: t('punches.tab.import') },
           ]}
         />
       ) : null}
-      {view === 'list' || !canImport ? <PunchListView /> : <ImportView />}
+      {view === 'outside' ? <OutsidePunchesView employee={link.employee} days={link.days} /> : view === 'list' || !canImport ? <PunchListView /> : <ImportView />}
     </>
   );
 }

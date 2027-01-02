@@ -8,7 +8,7 @@ import { usePeopleSearch } from '../usePeopleSearch';
 import { usePeopleTranslation } from '../usePeopleTranslation';
 import type { GroupUse } from './groupsApi';
 
-/** Where a group is named; each request type opens its audience tab. */
+/** Where a group is named; a request type opens on the tab that names it. */
 export function GroupUsesList({ uses }: { uses: readonly GroupUse[] }) {
   const { t } = usePeopleTranslation();
   const { pick } = useBilingual();
@@ -17,7 +17,7 @@ export function GroupUsesList({ uses }: { uses: readonly GroupUse[] }) {
       {uses.map((use) => (
         <li key={`${use.kind}-${use.id}`}>
           {t(`groups.uses.kind.${use.kind}`)}:{' '}
-          <Link href={`/admin/request-types/${encodeURIComponent(use.id)}?tab=audience`} className="font-medium underline underline-offset-4">
+          <Link href={`/admin/request-types/${encodeURIComponent(use.id)}?tab=${use.kind === 'APPROVAL_PATH_CONDITION' ? 'paths' : 'audience'}`} className="font-medium underline underline-offset-4">
             {pick(use.name_ar, use.name_en)}
           </Link>
           {use.code ? (

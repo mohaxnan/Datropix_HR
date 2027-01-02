@@ -20,6 +20,7 @@ import type {
   SubmitInput,
 } from '@/modules/approvals/approvalsTypes';
 import { asApiObject, isAutomaticActor, isMoneyType } from '@/modules/approvals/approvalsTypes';
+import { conditionFacts, conditionProblems } from './conditionFactsMock';
 import type { MockHead } from './departmentHeads';
 import { type FilesDb, takeFiles } from './filesHandlers';
 import {
@@ -924,6 +925,13 @@ function dryRunSteps(db: ApprovalsDb, steps: readonly StepSpec[], subjectRef: st
   });
 }
 
+/** A new or changed path condition is held against the facts of its type (T-0236 A2). */
+function checkCondition(db: ApprovalsDb, typeId: string, condition: unknown) {
+  const type = db.types.find((candidate) => candidate.id === typeId);
+  const problems = type ? conditionProblems(type, condition) : [];
+  if (problems.length > 0) throw new MockError(400, 'VALIDATION_FAILED', problems);
+}
+
 /** `approvals::money::step_problems` for the step kind (T-0236): the system may not approve a step of a money type. */
 function moneyStepProblems(type: RequestType | undefined, steps: readonly StepSpec[]) {
   if (!type || !isMoneyType(type)) return [];
@@ -1243,12 +1251,21 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         return HttpResponse.json({ items, page: { has_more: false, next_cursor: null } });
       }),
     ),
+    http.get('*/v1/approvals/request-types/:id/condition-facts', ({ params }) =>
+      guard(() => {
+        const type = db.types.find((candidate) => candidate.id === params.id);
+        if (!type) throw new MockError(404, 'NOT_FOUND');
+        const forms = db.forms[type.id];
+        return HttpResponse.json(conditionFacts(type, forms?.draft ?? forms?.published.at(-1)?.fields ?? []));
+      }),
+    ),
     http.post('*/v1/approvals/request-types/:id/chains', async ({ request, params }) =>
       guard(async () => {
         const input = (await request.json()) as ChainInput;
         const typeId = params.id as string;
         const refused = moneyStepProblems(db.types.find((type) => type.id === typeId), input.steps);
         if (refused.length > 0) throw new MockError(400, 'VALIDATION_FAILED', refused);
+        checkCondition(db, typeId, input.condition);
         if (input.active && db.chains.some((c) => c.request_type_id === typeId && c.active && c.priority === input.priority)) {
           throw new MockError(409, 'CONFLICT', [{ field: 'priority', code: 'DUPLICATE' }]);
         }
@@ -1278,6 +1295,8 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         }
         const refused = moneyStepProblems(db.types.find((type) => type.id === chain.request_type_id), input.steps);
         if (refused.length > 0) throw new MockError(400, 'VALIDATION_FAILED', refused);
+        // A stored condition sent back as it was is not judged again.
+        if (JSON.stringify(input.condition ?? null) !== JSON.stringify(chain.condition ?? null)) checkCondition(db, chain.request_type_id, input.condition);
         if (
           input.active &&
           db.chains.some((c) => c.id !== chain.id && c.request_type_id === chain.request_type_id && c.active && c.priority === input.priority)

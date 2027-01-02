@@ -7,7 +7,7 @@ import { InlineMessage, Input } from '@/components/ui/field';
 import type { ChangeOutcome } from '../calcSettings/calcSettingsApi';
 import { isUnsure } from '../correctionModel';
 import { type Band, type BandColumns, EXTRA_BAND, inBandOf, isPayInfo } from '../groupedTable';
-import { type ColumnId, DEFAULT_VIEW, type ExtraColumn, type ItemColumn, type TableLayout, type TableView, extraOf, isFactColumn, isItemColumn, withoutLostSort } from '../tableView';
+import { type ColumnId, DEFAULT_VIEW, type ExtraColumn, type ItemColumn, type TableLayout, type TableView, extraOf, hidesEmpty, isFactColumn, isItemColumn, withoutLostSort } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { CheckRow, DrawerSection } from './drawerParts';
 import { SideDrawer } from './SideDrawer';
@@ -15,8 +15,8 @@ import { SplitSection, useSplitChoice } from './SplitChoice';
 
 /** What the drawer changes; the rest of the view (its look, its order) is set elsewhere. */
 type Draft = Pick<TableView, 'layout' | 'columns' | 'extra' | 'hidden' | 'hideEmpty' | 'dense'>;
-/** `extra` = what stands beside the items in the look on screen; the other look keeps its own. */
-const draftOf = (view: TableView): Draft => ({ layout: view.layout, columns: view.columns, extra: extraOf(view), hidden: view.hidden, hideEmpty: view.hideEmpty, dense: view.dense });
+/** `extra` and `hideEmpty` are those of the look on screen; the other look keeps its own. */
+const draftOf = (view: TableView): Draft => ({ layout: view.layout, columns: view.columns, extra: extraOf(view), hidden: view.hidden, hideEmpty: hidesEmpty(view), dense: view.dense });
 /** The same choice, whatever the order of what is hidden. */
 const marked = (draft: Draft) => JSON.stringify({ ...draft, hidden: [...draft.hidden].sort() });
 
@@ -78,8 +78,8 @@ export function CustomiseDrawer({
   };
   const save = (next: Draft, dropped = split.changed, lost = split.lost) => {
     if (dropped && !lost) onSaid(t('tools.customise.splitDropped'));
-    const { extra, ...rest } = next;
-    onView(withoutLostSort({ ...view, ...rest, ...(view.design === 'old' ? { extraOld: extra } : { extra }) }));
+    const { extra, hideEmpty, ...rest } = next;
+    onView(withoutLostSort({ ...view, ...rest, ...(view.design === 'old' ? { extraOld: extra, hideEmptyOld: hideEmpty } : { extra, hideEmpty }) }));
     leave(lost);
   };
   /** The setting of the group first: without it the drawer stays, with everything chosen in it. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Draft, type FormulaPart, type Vocabulary, commit, insert, insertFunction, isLoose, isolated, moveTo, offeredVariables, partText, problemsOf, remove, sameParts, sentenceOf, step, type, withNamesApart } from './formulaModel';
+import { type Draft, type FormulaPart, type Vocabulary, commit, headOf, insert, insertFunction, isLoose, isolated, moveTo, offeredVariables, partText, problemsOf, remove, restOf, sameParts, sentenceOf, step, type, withNamesApart } from './formulaModel';
 
 const variable = (key: string, texts: unknown[] = []) => ({ key, name_ar: key, name_en: key, texts }) as Vocabulary['words']['variables'][number];
 const known: Vocabulary = {
@@ -137,4 +137,29 @@ it('offers only what its signs can use, and tells two formulas apart by what the
   expect(offeredVariables(known.words).map(({ key }) => key)).toEqual(['DAYS', 'FIXED_AMOUNT']);
   expect(sameParts([{ type: 'ITEM', code: 'A' }], [{ code: 'A', type: 'ITEM' }])).toBe(true);
   expect(sameParts(parts('5 + 2'), parts('5 - 2'))).toBe(false);
+});
+
+describe('the wage in front of a fixed rest', () => {
+  const v = (key: string): FormulaPart => ({ type: 'VARIABLE', key });
+  const op = (name: 'PLUS' | 'TIMES' | 'DIVIDED_BY'): FormulaPart => ({ type: 'OPERATOR', name });
+  const open: FormulaPart = { type: 'OPEN' };
+  const close: FormulaPart = { type: 'CLOSE' };
+  const standard = [v('LEAVE_WAGE'), op('DIVIDED_BY'), v('DAYS'), op('TIMES'), v('LEAVE_DAYS')];
+  const rest = restOf(standard)!;
+
+  it('is found alone or between brackets that hold all of it, and nowhere else', () => {
+    const sum = [v('BASIC_SALARY'), op('PLUS'), v('FULL_PACKAGE')];
+    expect(headOf(standard, rest)).toEqual([v('LEAVE_WAGE')]);
+    expect(headOf([open, ...sum, close, ...rest], rest)).toEqual(sum);
+    // The rest counts for the last of them alone.
+    expect(headOf([...sum, ...rest], rest)).toBeNull();
+    expect(headOf([open, v('BASIC_SALARY'), close, op('PLUS'), open, v('FULL_PACKAGE'), close, ...rest], rest)).toBeNull();
+    expect(headOf([...standard, op('PLUS'), v('DAYS')], rest)).toBeNull();
+  });
+
+  it('there is no such rest when the wage comes again, or the formula starts otherwise', () => {
+    expect(restOf([...standard, op('PLUS'), v('LEAVE_WAGE')])).toBeNull();
+    expect(restOf([v('LEAVE_WAGE'), op('PLUS'), v('DAYS')])).toBeNull();
+    expect(restOf([{ type: 'FUNCTION', name: 'MAX' }, open, ...standard, close])).toBeNull();
+  });
 });

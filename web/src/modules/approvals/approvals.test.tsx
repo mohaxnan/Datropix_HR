@@ -279,8 +279,10 @@ describe('Admin: request types and approval paths', () => {
     await user.type(within(dialog).getByLabelText(/^Path name/), 'Big amounts');
 
     await user.click(within(dialog).getByRole('button', { name: 'Add condition' }));
-    await user.clear(within(dialog).getByLabelText('Field'));
-    await user.type(within(dialog).getByLabelText('Field'), 'request.amount');
+    // A type without a form takes whatever its requests carry: only then can a name be typed.
+    await user.selectOptions(await within(dialog).findByLabelText('Field'), 'Another field (type its name)');
+    await user.clear(within(dialog).getByLabelText('Field name'));
+    await user.type(within(dialog).getByLabelText('Field name'), 'request.amount');
     await user.selectOptions(within(dialog).getByLabelText('Operator'), 'gte');
     await user.type(within(dialog).getByLabelText('Value'), '500000');
 
@@ -319,13 +321,13 @@ describe('Admin: request types and approval paths', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Edit المسار العام' });
     const options = (select: HTMLElement) => within(select).getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
     // One step = the last: no automatic approval, no skip, and no "no approver: skip".
-    expect(options(within(dialog).getByLabelText('If overdue'))).toEqual(['ESCALATE', 'DELEGATE']);
+    expect(options(within(dialog).getByLabelText('If overdue'))).toEqual(['ESCALATE', 'DELEGATE', 'REASSIGN']);
     expect(within(dialog).queryByLabelText('If no approver is found')).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole('button', { name: 'Add step' }));
     const step1 = within(dialog).getByRole('group', { name: 'Step 1' });
     // An earlier step may skip on timeout but never approve; it may skip when nobody can decide it.
-    expect(options(within(step1).getByLabelText('If overdue'))).toEqual(['ESCALATE', 'AUTO_SKIP', 'DELEGATE']);
+    expect(options(within(step1).getByLabelText('If overdue'))).toEqual(['ESCALATE', 'AUTO_SKIP', 'DELEGATE', 'REASSIGN']);
     await user.selectOptions(within(step1).getByLabelText('If no approver is found'), 'SKIP');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

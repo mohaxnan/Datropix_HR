@@ -1,0 +1,46 @@
+{
+  "joiner": {
+    "total": "Total new joiner proration",
+    "ofColumn": "Of this in the column you opened:",
+    "joined": "Start date",
+    "days": "Days before the start date",
+    "month": "Month",
+    "monthly": "Full monthly pay",
+    "table": "What is not paid of each item for the days before the start date",
+    "item": "Item",
+    "amount": "Amount",
+    "sum": "Total",
+    "how": "How it is calculated",
+    "stepMonthly": "Full monthly pay, the basic salary with the monthly allowances: {{monthly}}",
+    "stepDay_one": "The pay of a day is the full monthly pay ÷ {{count}} day.",
+    "stepDay_other": "The pay of a day is the full monthly pay ÷ {{count}} days.",
+    "stepAmount": "Not paid = the pay of a day × the days before the start date: {{monthly}} ÷ {{of}} × {{days}} = {{amount}}",
+    "split": "Each item is worked out by itself in the same way, then rounded to the halala."
+  },
+  "timeline": {
+    "close": "Close",
+    "cutoff": "Cut-off date {{date}}",
+    "counted": "Absence, lateness, overtime and unpaid leave up to {{date}} go into the run of {{month}}; later days go into the next run. The salary itself is for the whole calendar month.",
+    "sheetDenied": "You do not have the right to open the attendance sheet.",
+    "sheetEarly": "The attendance sheet opens once the days of this period begin.",
+    "people": {
+      "title": "Employees of {{group}} in {{month}}",
+      "about": "The people of the group in this month, as it stands now. Whom the run does not pay appears in the left-out list after the first calculation.",
+      "name": "Employee name",
+      "code": "Employee number",
+      "unit": "Department",
+      "none": "Nobody is in this group in this month.",
+      "notFound": "Nobody has this name or number.",
+      "count": "Number: {{n}}",
+      "more": "Show more",
+      "moreLoading": "Loading…",
+      "moreFailed": "The rest could not be loaded. Try again."
+    },
+    "leftOutLater": "Who the run leaves out is not known before the first calculation. Start the run and calculate it; then everybody left out is shown here with the reason.",
+    "countedIf": "If the run takes attendance, absence, lateness, overtime and unpaid leave up to {{date}} go into the run of {{month}}; later days go into the next run. The salary itself is for the whole calendar month.",
+    "windows": {
+      "failed": "The attendance days of these groups could not be loaded, so the timeline does not show them: {{names}}",
+      "retry": "Try again"
+    }
+  }
+}

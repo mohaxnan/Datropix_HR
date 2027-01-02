@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import type { PayrollRun } from '../payrollTypes';
-import { GROUP_STATES, NO_FILTER, type StepPeople, alertOf, barOf, currentMonthOf, daysOf, daysToPay, employeesIn, employeesOf, filterRuns, hasState, isPutOff, mayBeLate, storedHealth, isWeekend, monthSteps, monthStepsOf, monthsOver, nextStartOf, putOff, readGroupState, rowOf, rowsOf, startOf, statusOf, stepPeopleOf } from './landingModel';
+import { GROUP_STATES, NO_FILTER, type StepPeople, alertOf, barOf, currentMonthOf, daysAfter, daysOf, daysToPay, employeesIn, employeesOf, filterRuns, hasState, isPutOff, mayBeLate, storedHealth, isWeekend, monthSteps, monthStepsOf, monthsOver, nextStartOf, putOff, readGroupState, rowOf, rowsOf, startOf, statusOf, stepPeopleOf } from './landingModel';
 
 const TODAY = '2026-12-29';
 const group = (id: string, active = true) => ({ id, legal_entity_id: 'e', name_ar: id, name_en: null, is_default: false, active }) as PayGroup;
@@ -83,18 +83,24 @@ it('the word of a run follows its status and its payment', () => {
 });
 
 describe('the days', () => {
-  it('four weeks around today, or around the end of another month', () => {
+  it('about six weeks with today in the middle, or another month whole', () => {
     const days = daysOf('2026-12', TODAY);
-    expect(days).toHaveLength(28);
-    expect([days[0], days[7]]).toEqual(['2026-12-22', TODAY]);
-    expect(daysOf('2026-02', TODAY)[7]).toBe('2026-02-28');
-    expect(days.filter(isWeekend).slice(0, 2)).toEqual(['2026-12-25', '2026-12-26']);
+    expect(days).toHaveLength(43);
+    expect([days[0], days[21], days[42]]).toEqual(['2026-12-08', TODAY, '2027-01-19']);
+    expect(daysOf('2026-02', TODAY)[12]).toBe('2026-02-01');
+    // The longest month is whole in them too.
+    expect(daysOf('2026-01', TODAY)).toEqual(expect.arrayContaining(['2026-01-01', '2026-01-31']));
+    expect(days.filter(isWeekend).slice(0, 2)).toEqual(['2026-12-11', '2026-12-12']);
   });
 
   it('the bar is cut where the days end, and says so', () => {
     const days = daysOf('2026-12', TODAY);
-    expect(barOf(days, '2026-12-01', '2026-12-31')).toEqual({ start: 1, end: 11, starts: false, ends: true });
-    expect(barOf(days, '2026-12-23', '2027-03-01')).toEqual({ start: 2, end: 29, starts: true, ends: false });
+    expect(barOf(days, '2026-12-01', '2026-12-31')).toEqual({ start: 1, end: 25, starts: false, ends: true });
+    expect(barOf(days, '2026-12-23', '2027-03-01')).toEqual({ start: 16, end: 44, starts: true, ends: false });
+    // What comes after a period begins the next day and has no end in sight; nothing where the period reaches over the days.
+    const after = daysAfter(days, '2026-12-31')!;
+    expect(barOf(days, after.from, after.to)).toEqual({ start: 25, end: 44, starts: true, ends: false });
+    expect(daysAfter(days, '2027-01-19')).toBeNull();
   });
 });
 

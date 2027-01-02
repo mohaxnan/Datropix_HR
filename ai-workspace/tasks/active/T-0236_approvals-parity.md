@@ -409,3 +409,6 @@ my notebook, my daily report.
 - 2027-01-02 claude-backend: review of #1155 and #1157 (approved) settled on top of task/T-0298-list-additions: q1155-1, q1157-1 to q1157-5.
   A stored path of overtime or of a penalty that breaks the new rule goes on for running requests (a person decides) and is refused at
   the next save.
+- 2027-01-02 claude-web: slice 6 A2 / A2b web on `task/T-0236-conditions-by-name`, no PR: the conditions of a path are built by name
+  (`designer/{ConditionsEditor.tsx,conditionNames.ts,conditionFacts.ts}`), a stored condition nobody changed is sent back as it was, server
+  refusals stand at their row, REASSIGN with its person, steps dragged into place. The same branch has the overtime page of T-0237. Mocks only. Card stays ACTIVE.

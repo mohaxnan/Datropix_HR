@@ -26,26 +26,48 @@ export function HourExample() {
 
   if (groups.loading) return <Reading />;
   if (groups.failed) return <NotRead again={groups.reload} />;
+  const several = groups.everyGroup.length > 1;
   return (
-    <section aria-labelledby="hour-example" className="flex flex-col gap-3 rounded-input bg-muted px-3.5 py-3 text-sm">
-      <h3 id="hour-example" className="font-semibold">
-        <RiyalText>{t('paySettings.hours.example.title', { amount: formatSar(EXAMPLE_WAGE), hours: EXAMPLE_HOURS })}</RiyalText>
-      </h3>
-      {groups.everyGroup.length > 1 ? (
-        <Field label={t('paySettings.hours.example.group')} className="max-w-xs">
-          {(control) => (
-            <Select {...control} className="max-md:h-11" value={group?.id} onChange={({ target }) => setChosen(target.value)}>
-              {groups.everyGroup.map(({ id }) => (
-                <option key={id} value={id}>
-                  {groups.nameOf(id)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-      ) : null}
-      <Rates key={group?.id} group={group?.id ?? null} />
+    <section aria-label={t('paySettings.hours.example.label')} className="flex flex-col gap-2 text-sm">
+      <Short key={`short ${group?.id}`} group={group?.id ?? null} name={several ? (groups.nameOf(group?.id ?? '') ?? null) : null} />
+      <details>
+        <summary className="cursor-pointer text-muted-foreground max-md:py-3">{t('paySettings.hours.example.more')}</summary>
+        <div className="mt-2 flex flex-col gap-3 rounded-input bg-muted px-3.5 py-3">
+          {several ? (
+            <Field label={t('paySettings.hours.example.group')} className="max-w-xs">
+              {(control) => (
+                <Select {...control} className="max-md:h-11" value={group?.id} onChange={({ target }) => setChosen(target.value)}>
+                  {groups.everyGroup.map(({ id }) => (
+                    <option key={id} value={id}>
+                      {groups.nameOf(id)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          ) : null}
+          <Rates key={group?.id} group={group?.id ?? null} />
+        </div>
+      </details>
     </section>
+  );
+}
+
+/** The whole of it in one sentence, with the days of the group: never with another number than its runs use. */
+function Short({ group, name }: { group: string | null; /** Only where there are several groups. */ name: string | null }) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const { state } = useApiLoad(() => calcSettingsApi.read(client, group), [client, group]);
+  // What cannot be read is said in the part under it.
+  const [only, ...more] = state.status === 'ready' ? hourExample(state.data) : [];
+  const facts = { wage: formatSar(EXAMPLE_WAGE), hours: EXAMPLE_HOURS };
+  const one = only && more.length === 0 && only.takenOff.divisor === only.added.divisor ? only.added : null;
+  return (
+    <p>
+      {t(name ? 'paySettings.hours.example.inGroup' : 'paySettings.hours.example.start', { name })}{' '}
+      <RiyalText>{one ? t('paySettings.hours.example.short', { ...facts, days: one.divisor, amount: formatSar(one.amount) }) : t('paySettings.hours.example.shortVaries', facts)}</RiyalText>{' '}
+      {t('paySettings.hours.example.todo')}
+    </p>
   );
 }
 

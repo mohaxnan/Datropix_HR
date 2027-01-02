@@ -8,6 +8,10 @@ export type ShiftAssignment = Schemas['ShiftAssignment'];
 export type ShiftAssignmentInput = Schemas['ShiftAssignmentInput'];
 export type PunchRecord = Schemas['PunchRecord'];
 export type PunchInput = Schemas['PunchInput'];
+/** A punch outside every punch window (T-0255): kept, and counted only after HR accepts it for a day. */
+export type OutsidePunch = Schemas['OutsidePunch'];
+export type OutsidePunchReason = Schemas['OutsidePunchReason'];
+export type OutsidePunchState = Schemas['OutsidePunchState'];
 export type PunchDirection = Schemas['PunchDirection'];
 export type PunchImportResult = Schemas['PunchImportResult'];
 export type AttendanceDay = Schemas['AttendanceDay'];

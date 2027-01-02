@@ -424,6 +424,11 @@ export function isBuiltInType(typeCode: string): boolean {
   return Object.hasOwn(SPECS, typeCode);
 }
 
+/** The label (`fact.label.…`) of one fact of a built-in type, as its request page names it. */
+export function factLabelOf(typeCode: string, key: string): FactLabel | null {
+  return (Object.hasOwn(SPECS, typeCode) ? SPECS[typeCode]! : []).find((spec) => spec.key === key)?.label ?? null;
+}
+
 export interface FactRow {
   key: string;
   label: FactLabel;

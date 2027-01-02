@@ -218,12 +218,17 @@ function problemsOf(people: PeopleDb, input: Schemas['GroupInput'] | Schemas['Gr
 }
 
 /** Request types offered to a group are its uses; the approvals mock refuses an audience naming an unknown group. */
-export function linkGroupsToApprovals(groups: GroupsDb, approvals: Pick<ApprovalsDb, 'types' | 'groupIds'>) {
+export function linkGroupsToApprovals(groups: GroupsDb, approvals: Pick<ApprovalsDb, 'types' | 'chains' | 'groupIds'>) {
   approvals.groupIds = () => groups.groups.map((group) => group.id);
-  groups.usesOf = (id) =>
-    approvals.types
-      .filter((type) => type.audience?.group_ids?.includes(id))
-      .map((type) => ({ kind: 'REQUEST_TYPE_AUDIENCE' as const, id: type.id, code: type.code ?? null, name_ar: type.name_ar, name_en: type.name_en }));
+  groups.usesOf = (id) => {
+    const inPath = (type: { id: string }) => approvals.chains.some((chain) => chain.request_type_id === type.id && JSON.stringify(chain.condition ?? null).includes(id));
+    const uses = (kind: 'REQUEST_TYPE_AUDIENCE' | 'APPROVAL_PATH_CONDITION', types: typeof approvals.types) =>
+      types.map((type) => ({ kind, id: type.id, code: type.code ?? null, name_ar: type.name_ar, name_en: type.name_en }));
+    return [
+      ...uses('REQUEST_TYPE_AUDIENCE', approvals.types.filter((type) => type.audience?.group_ids?.includes(id))),
+      ...uses('APPROVAL_PATH_CONDITION', approvals.types.filter(inPath)),
+    ];
+  };
 }
 
 export function createGroupsHandlers(people: PeopleDb): RequestHandler[] {
