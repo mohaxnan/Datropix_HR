@@ -119,6 +119,8 @@ export interface RunEntry {
   file_count: number;
   /** Files nobody can open: harmful, or their check could not be done (T-0222). Not in `file_count`. */
   unusable_file_count?: number;
+  /** What the system takes or pays by itself as well, by its code; on an addition: an approved trip that is not paid yet. */
+  also_taken_by_system?: string | null;
   created_at: string;
 }
 

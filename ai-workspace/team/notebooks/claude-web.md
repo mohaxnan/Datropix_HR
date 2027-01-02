@@ -2456,3 +2456,9 @@
   salary calculation method of a group is on the first part of its page (`PAYROLL_PATHS.payGroup(id)`), not on `calc`.
 - 2027-01-02: months page (`task/T-0280-months-log-web`). What the server says of the groups of a month comes from `useGroupPeople` (`landing/landingData.ts`), one read. An empty `unrun_months` is not "no month missing", a payslip is not a payment, and a placed person may have left: never call a month unpaid.
 - 2027-01-02: run table (`task/T-0280-run-table-names-web`). A column may be a part of an item: `DEDUCTION:LOAN_INSTALLMENT:<type id|rest>`; use `wholeItem(id)` of `tableView.ts` wherever the lines of a payslip are meant. Parts exist only in the grouped table.
+
+## 2027-01-02 — T-0270: trip request (branch `task/T-0270-s1-trip-request-web`)
+- `modules/trips/`. The problem of a trip comes from `problem` and `open_allowances` of the trip; `approve_refusal` of the request carries one code only and never the names of the allowances.
+- A new request kind needs: `ownScreen.ts`, `requestFacts.ts`, `requestFactsUi.tsx`, `resubmitFacts.tsx`, `ApproveRefused.tsx`, `standIn.ts`, the notifications model, `conditionSources.ts`, and both languages.
+- A new lazy i18n namespace is listed in the i18n test as well.
+- Two calendars make a range too long for a table cell: `TripDayLines` puts from, to and the count on lines of their own.

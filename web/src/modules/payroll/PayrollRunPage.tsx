@@ -22,7 +22,7 @@ import { RunExclusions } from './holds/RunExclusions';
 import { type LateChanges, lateDifferences, lateNow } from './lateChanges';
 import { LateChangesPanel } from './LateChangesPanel';
 import { LateJoiners, LateJoinersLine, useLateJoiners } from './lateJoiners/LateJoiners';
-import { LegalHint, LegalHintsProvider } from './LegalHints';
+import { LegalHint, LegalHintsProvider, TripTwiceHint } from './LegalHints';
 import { usePayGroups, useRunOwner } from './payGroups/PayGroupUi';
 import { otherGroups } from './payGroups/payGroupsModel';
 import { PAYROLL_PATHS } from './paths';
@@ -941,6 +941,7 @@ function EntriesPanel({ month, onUpload }: { month: RunMonth; onUpload: () => vo
                     {lineLabel(entry)} <OutsideMark entry={entry} />
                     {isNew(entry) ? null : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}
                     <LegalHint entry={entry} />
+                    <TripTwiceHint entry={entry} />
                   </td>
                   <td className={moneyClasses}>
                     {entry.kind === 'DEDUCTION' && entry.amount !== null ? <Sar halalas={-entry.amount} unit /> : <EntryValue entry={entry} />}

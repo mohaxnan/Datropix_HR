@@ -51,6 +51,28 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+describe('a trip amount typed by hand', () => {
+  const ENTRIES = '*/v1/payroll/runs/:runId/entries';
+  const TWICE = /^للموظف رحلة عمل معتمدة لم تُصرف بعد، ويدخل مبلغها المسير دون إدخال/;
+
+  it.each([true, false])('says so when an approved trip of his comes by itself: %s', async (trip) => {
+    const api = setup([
+      http.get(ENTRIES, () => HttpResponse.json({ items: api.db.entries.filter(({ run_id }) => run_id === api.run.id).map((entry) => ({ ...entry, ...(trip ? { also_taken_by_system: 'ADD_READY_BUSINESS_TRIP' } : {}) })), legal_warnings: [] })),
+    ]);
+    await api.calculate();
+    await api.add({ kind: 'ADDITION', code: 'ADD_READY_BUSINESS_TRIP', amount: 90_000 });
+    const { user } = api.show();
+    await user.click(await screen.findByRole('button', { name: new RegExp(`عدّل أو احذف.*${api.name}`) }));
+    const list = within(await screen.findByRole('dialog'));
+    expect((await list.findAllByText('رحلة عمل')).length).toBeGreaterThan(0);
+    if (!trip) return void expect(list.queryByText(TWICE)).toBeNull();
+    expect(list.getByText(TWICE)).toBeInTheDocument();
+    await user.click(list.getByRole('button', { name: /^تعديل/ }));
+    const amount = await screen.findByRole('textbox', { name: /المبلغ/ });
+    expect(within(amount.closest<HTMLElement>('[role="dialog"]')!).getByText(TWICE)).toBeInTheDocument();
+  });
+});
+
 describe('taking a wrong entry back from the table', () => {
   it('5000 instead of 500, not calculated yet: the mark opens it, one confirmation deletes it, "+" is next', async () => {
     const api = setup();
