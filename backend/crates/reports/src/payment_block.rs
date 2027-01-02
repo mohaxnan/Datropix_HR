@@ -80,7 +80,7 @@ pub async fn export(
 }
 
 fn date(day: Option<CivilDate>) -> Cell {
-    Cell::opt_date(day.map(CivilDate::as_naive))
+    Cell::opt_date(day.map(|day| day.as_naive()))
 }
 
 /// Account, bank and identity number.

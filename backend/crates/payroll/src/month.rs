@@ -372,6 +372,7 @@ async fn salary_reasons(
                 // Only after the lock, or only from the payslip lines; [`skip_reasons`] never says them.
                 SkipReason::AlreadyPaid
                 | SkipReason::WithLaterSalary
+                | SkipReason::InTransfer
                 | SkipReason::SplitMismatch => None,
                 // Without a contract there is nothing to pay anyway.
                 SkipReason::NetNotPositive => has_contract

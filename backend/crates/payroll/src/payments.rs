@@ -100,7 +100,7 @@ impl SalaryReceiptVia {
 
 impl SalaryPaymentStatus {
     /// `state` = the open place of the amount, if it has one.
-    fn of(payable: bool, state: Option<&str>) -> Result<Self, sqlx::Error> {
+    pub(crate) fn of(payable: bool, state: Option<&str>) -> Result<Self, sqlx::Error> {
         match state {
             Some("HANDED_OVER") => Ok(SalaryPaymentStatus::HandedOver),
             Some("RECEIVED") => Ok(SalaryPaymentStatus::Received),

@@ -165,6 +165,7 @@ pub mod summary;
 pub mod summary_pdf;
 pub mod ticket_policy;
 pub mod time_locks;
+pub mod transfers;
 pub mod trial;
 pub mod trip_amount;
 pub mod trip_pay;

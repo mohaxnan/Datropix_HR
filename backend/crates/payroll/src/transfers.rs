@@ -496,7 +496,10 @@ fn actions(transfer: &Stored, rights: &Rights) -> Vec<PayrollTransferAction> {
             pays && !transfer.has_own && !transfer.has_received && transfer.people > 0,
         )],
         PayrollTransferState::Prepared => vec![
-            (Pay, pays && transfer.has_others && (!in_cash || rights.cash)),
+            (
+                Pay,
+                pays && transfer.has_others && (!in_cash || rights.cash),
+            ),
             (Cancel, pays),
             (ChangeDay, pays),
             (Export, exports && !in_cash),
@@ -529,13 +532,14 @@ async fn show(
         .map(|(id, name_ar, name_en)| (id, (name_ar, name_en)))
         .collect();
     let by = |who: Option<(Uuid, DateTime<Utc>)>| who.and_then(|(id, _)| names.get(&id).cloned());
-    let at =
-        |who: Option<(Uuid, DateTime<Utc>)>| who.map(|(_, at)| Timestamp::from_datetime(at));
+    let at = |who: Option<(Uuid, DateTime<Utc>)>| who.map(|(_, at)| Timestamp::from_datetime(at));
     Ok(stored
         .into_iter()
         .map(|t| {
-            let (legal_entity_name_ar, legal_entity_name_en) =
-                entities.get(&t.legal_entity_id).cloned().unwrap_or_default();
+            let (legal_entity_name_ar, legal_entity_name_en) = entities
+                .get(&t.legal_entity_id)
+                .cloned()
+                .unwrap_or_default();
             PayrollTransfer {
                 allowed_actions: actions(&t, rights),
                 id: t.id,
@@ -628,8 +632,8 @@ pub async fn list(
         month,
         way: filter.way,
         state: filter.state,
-        from: filter.from.map(CivilDate::as_naive),
-        to: filter.to.map(CivilDate::as_naive),
+        from: filter.from.map(|day| day.as_naive()),
+        to: filter.to.map(|day| day.as_naive()),
         before,
         limit: Some(i64::from(page.limit) + 1),
         ..Wanted::default()
@@ -679,14 +683,13 @@ async fn may(
     right: GroupRight,
     transfer_id: Uuid,
 ) -> Result<Uuid, AppError> {
-    let run: Option<Uuid> = sqlx::query_scalar(
-        "SELECT run_id FROM payroll_transfers WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(transfer_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(query_failed("find the run of a transfer"))?;
+    let run: Option<Uuid> =
+        sqlx::query_scalar("SELECT run_id FROM payroll_transfers WHERE tenant_id = $1 AND id = $2")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(transfer_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(query_failed("find the run of a transfer"))?;
     // No such transfer: the answer of an unknown run, and the same refusal for who may not look.
     let run = run.unwrap_or(transfer_id);
     on_run(tx, caller, right, run).await?;
@@ -783,11 +786,13 @@ async fn insert(
 ) -> Result<Uuid, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     // One number after the other; held until the end of the transaction.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('payroll_transfers:' || $1::text, 0))")
-        .bind(tenant)
-        .execute(&mut **tx)
-        .await
-        .map_err(query_failed("lock the numbers of transfers"))?;
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('payroll_transfers:' || $1::text, 0))",
+    )
+    .bind(tenant)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("lock the numbers of transfers"))?;
     let (fields, reason) = new.paid.unzip();
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO payroll_transfers \
@@ -1042,7 +1047,9 @@ fn check_paid(
 /// From the first day of the run's month to a year after its end.
 fn check_planned(planned_on: Option<NaiveDate>, run: &PayrollRun) -> Result<(), AppError> {
     let end = run.period_end.as_naive();
-    let last = end.with_year(end.year() + 1).unwrap_or(end + chrono::Days::new(366));
+    let last = end
+        .with_year(end.year() + 1)
+        .unwrap_or(end + chrono::Days::new(366));
     let in_range = |day: NaiveDate| (run.period_start.as_naive()..=last).contains(&day);
     if planned_on.is_none_or(in_range) {
         Ok(())
@@ -1066,7 +1073,11 @@ fn hash_of(run_id: Uuid, input: &PayrollTransferInput) -> Vec<u8> {
         .map(|target| (target.payslip_id, target.expected_version))
         .collect();
     let paid = input.paid.as_ref().map(|paid| {
-        json!([paid.paid_on, paid.reason.trim(), trimmed(paid.reference.as_deref())])
+        json!([
+            paid.paid_on,
+            paid.reason.trim(),
+            trimmed(paid.reference.as_deref())
+        ])
     });
     let asked = json!([run_id, input.way, payslips, input.planned_on, paid]).to_string();
     ring::digest::digest(&ring::digest::SHA256, asked.as_bytes())
@@ -1075,11 +1086,7 @@ fn hash_of(run_id: Uuid, input: &PayrollTransferInput) -> Vec<u8> {
 }
 
 /// The transfer this form made before, if it did; 409 KEY_REUSED when its key was used for something else.
-async fn made_before(
-    tx: &mut TenantTx,
-    key: Uuid,
-    hash: &[u8],
-) -> Result<Option<Uuid>, AppError> {
+async fn made_before(tx: &mut TenantTx, key: Uuid, hash: &[u8]) -> Result<Option<Uuid>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let made: Option<(Uuid, Vec<u8>)> = sqlx::query_as(
         "SELECT id, request_hash FROM payroll_transfers WHERE tenant_id = $1 AND idempotency_key = $2",
@@ -1192,7 +1199,7 @@ pub async fn create(
         return answer(tx, caller, &run, made, himself).await;
     }
     let month_start = run.period_start.as_naive();
-    let planned_on = input.planned_on.map(CivilDate::as_naive);
+    let planned_on = input.planned_on.map(|day| day.as_naive());
     check_planned(planned_on, &run)?;
     let paid = input
         .paid
@@ -1216,7 +1223,17 @@ pub async fn create(
     if let Some((fields, _)) = paid {
         let key = Some(input.idempotency_key);
         let who = (caller, meta);
-        pay_all(&mut tx, who, module.today(), &run, id, &amounts, fields, key).await?;
+        pay_all(
+            &mut tx,
+            who,
+            module.today(),
+            &run,
+            id,
+            &amounts,
+            fields,
+            key,
+        )
+        .await?;
     }
     answer(tx, caller, &run, id, himself).await
 }
@@ -1430,7 +1447,17 @@ pub async fn pay(
     let steps = (Some(&before), &after);
     audit_step(&mut tx, (caller, meta), TRANSFER_PAID, steps).await?;
     let (who, today) = ((caller, meta), module.today());
-    pay_all(&mut tx, who, today, &run, transfer_id, &others, fields, None).await?;
+    pay_all(
+        &mut tx,
+        who,
+        today,
+        &run,
+        transfer_id,
+        &others,
+        fields,
+        None,
+    )
+    .await?;
     answer(tx, caller, &run, transfer_id, himself).await
 }
 
@@ -1512,8 +1539,7 @@ pub async fn cancel(
             reason: Some(reason.to_owned()),
             ..Save::new(run.id, SalaryPaymentEventKind::Undone, payslips)
         };
-        let repaid =
-            payments::take_back(&mut tx, (caller, meta), &save, None, &amounts).await?;
+        let repaid = payments::take_back(&mut tx, (caller, meta), &save, None, &amounts).await?;
         if !repaid.is_empty() {
             let refused = repaid.into_iter().map(|one| person(one, LOAN_REPAID));
             return Err(refused_people(refused.collect()));
@@ -1540,7 +1566,7 @@ pub async fn change_day(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let (run, transfer) = hold(&mut tx, caller, transfer_id).await?;
-    let planned_on = input.planned_on.map(CivilDate::as_naive);
+    let planned_on = input.planned_on.map(|day| day.as_naive());
     check_planned(planned_on, &run)?;
     require_prepared(&transfer)?;
     if transfer.version != input.expected_version {
@@ -1686,7 +1712,10 @@ mod tests {
             one,
             hash_of(run, &form(vec![target(2), target(1)], "Another reason"))
         );
-        assert_ne!(one, hash_of(run, &form(vec![target(1)], "Synthetic reason")));
+        assert_ne!(
+            one,
+            hash_of(run, &form(vec![target(1)], "Synthetic reason"))
+        );
     }
 
     #[test]

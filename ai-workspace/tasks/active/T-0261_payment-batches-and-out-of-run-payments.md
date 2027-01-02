@@ -6,7 +6,7 @@
 | Deliverable | A run's payments grouped into batches with a status; one amount paid outside the monthly run with its own record |
 | Role | claude-db → claude-backend → claude-web |
 | Owner | S1 server: claude-backend; S1 web: claude-web |
-| Status | ACTIVE (S1 server built, not compiled; S2 not started) |
+| Status | ACTIVE (S1 server in review; S2 not started) |
 | Priority | P1 |
 | Size | M (2 slices) |
 | Depends on | T-0244 S8 (payment methods), T-0150 (pay month and proof), T-0203 (after the pay month); T-0250 S1 if pay groups are live |
@@ -67,7 +67,7 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server.
 
 ## Evidence (filled by owner before moving to review/)
-- S1 server (2027-01-02): written and formatted, NOT compiled and no test run yet; it waits for the build queue, then CI.
+- S1 server (2027-01-02): `cargo clippy --workspace --all-targets --all-features -D warnings` clean on the joined batch (3ba196780). No test has run; they run in CI.
 - Test command + result: pending. Tests written: `crates/payroll/tests/payment_transfers` (8, with the sum of the blocks against the net of the
   run, with and without carried, earlier and negative salaries), `crates/eos/tests/loan_payout` (a repaid loan refuses the cancel), unit tests of
   `transfers.rs`, `payment_blocks.rs`, `payments.rs`, the isolation registry (2 tables, 8 foreign keys) and 6 cases of the permission matrix.
