@@ -106,6 +106,8 @@ pub struct Tenant {
     /// T-0152 S2: a CONFIRMED settlement of this tenant, one of three without a payment (payment fixtures and
     /// FK probes; the table fixture pays the first by id).
     pub eos_settlement: Uuid,
+    /// T-0290 (0181): an addition of that settlement (request FK probe).
+    pub eos_settlement_entry: Uuid,
     /// T-0290 (0160): a version of the end-of-service rules of this tenant (correction FK probe).
     pub eos_rules: Uuid,
     pub eos_settlement_payment: Uuid,
@@ -642,6 +644,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         punch_location_group: Uuid::nil(),
         exit_case: Uuid::nil(),
         eos_settlement: Uuid::nil(),
+        eos_settlement_entry: Uuid::nil(),
         eos_rules: Uuid::nil(),
         eos_settlement_payment: Uuid::nil(),
         eos_settlement_payment_reversal: Uuid::nil(),
@@ -999,6 +1002,19 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_all(&mut *tx)
     .await
     .expect("settlements to pay");
+    // T-0290 (0181): while it is a draft; the amount is in no sum, the database does not check that.
+    tenant.eos_settlement_entry = sqlx::query_scalar(
+        "INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, \
+           created_by_membership_id) \
+         VALUES ($1, $2, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, left($3, 300), gen_random_uuid(), $4) RETURNING id",
+    )
+    .bind(id)
+    .bind(settlements.iter().max().expect("a settlement"))
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("settlement entry");
     for status in ["PENDING_APPROVAL", "CONFIRMED"] {
         sqlx::query("UPDATE eos_settlements SET status = $3, confirmed_at = CASE WHEN $3 = 'CONFIRMED' THEN now() END \
              WHERE tenant_id = $1 AND id = ANY($2)",

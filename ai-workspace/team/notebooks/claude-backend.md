@@ -40,6 +40,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+
+### T-0290: a settlement pays approved trips and tickets by name (2027-01-02, migration 0181)
+- `eos/settlement_requests.rs` writes the addition and its link; `payroll/trip_pay.rs::take` checks and holds. Order: settlement, carrying runs, requests.
+- `trip_pay::settled` is the one question "does a settlement pay this request" (named, or the item typed by hand); runs, lists and the switch ask it.
+- The trip and ticket items are paid outside by default, so a taken one is not in the net until HR or the company says so.
+- A test double of `Leavers` needs every method: `payroll/tests/trips_db.rs`, `tickets_db.rs`.
 - 2027-01-02 T-0280 S7 kinds of a pay change (#1108, migration 0171) and telling people of one (#1119). A raise can leave its closed months unpaid on purpose
   (`contract_pay_changes.agreed_from`): it is stored from the first open day, so no closed month ever reads it. Traps: whether a month is paid after all is read from what the run
   really pays (calculated after the change, or a standing correction), never from the change alone; differences are taken back last first; a skipped run pays nobody, so the

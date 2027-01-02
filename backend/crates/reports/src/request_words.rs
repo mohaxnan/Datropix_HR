@@ -111,6 +111,7 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("compensation_raised_to_rules", "رُفع التعويض إلى الحد النظامي", "The compensation was raised to the legal amount", Kind::Money),
     ("formulas_not_worked_out", "عدد معادلات مجموعة الرواتب التي تعذر حسابها، فاحتُسب المبلغ بقواعد الشركة", "Formulas of the pay group that could not be worked out, paid by the company's rules", Kind::Count),
     ("settlement_additions", "إضافات على المخالصة", "Additions to the settlement", Kind::Money),
+    ("settlement_additions_outside", "إضافات تُصرف يدويًا خارج المخالصة", "Additions paid by hand outside the settlement", Kind::Money),
     ("settlement_deductions", "خصومات على المخالصة", "Deductions from the settlement", Kind::Money),
     // T-0290: the changed attendance days of closed months.
     ("attendance_to_pay", "فروق حضور أشهر سابقة تُصرف في التسوية", "Attendance differences of closed months paid in the settlement", Kind::Money),

@@ -2504,6 +2504,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlements/{settlement_id}/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addEosSettlementRequests"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements/{settlement_id}/salary-months/{month}": {
         parameters: {
             query?: never;
@@ -6697,7 +6713,8 @@ export interface paths {
          *     then asks for a new calculation, and the year is free for another request. Sent again: the same answer. He is told when somebody
          *     else did it. A request that waits is cancelled in its approval request.
          *     409 `status` NOT_APPROVED, IN_PAYROLL (a run that was sent, approved or locked carries the amount), BANK_FILE_EXPORTED (the run was
-         *     reopened after its bank file was exported); 400 `reason` INVALID_LENGTH.
+         *     reopened after its bank file was exported), IN_SETTLEMENT (his settlement pays it: its addition is deleted or the settlement
+         *     cancelled first; he himself gets 403 `ticket_id` OWN_RECORD instead); 400 `reason` INVALID_LENGTH.
          */
         post: operations["withdrawPayrollTicket"];
         delete?: never;
@@ -6897,7 +6914,8 @@ export interface paths {
          *     difference. Sent again: the same answer. He is told when somebody else did it. A trip that waits is cancelled in its approval
          *     request.
          *     403 `trip_id` OWN_RECORD for your own from its first day on; 409 `status` NOT_APPROVED, IN_PAYROLL (a run that was sent, approved
-         *     or locked carries the amount), BANK_FILE_EXPORTED (the run was reopened after its bank file was exported); 400 `reason`
+         *     or locked carries the amount), BANK_FILE_EXPORTED (the run was reopened after its bank file was exported), IN_SETTLEMENT (his
+         *     settlement pays it: its addition is deleted or the settlement cancelled first; he himself gets 403 OWN_RECORD instead); 400 `reason`
          *     INVALID_LENGTH.
          */
         post: operations["withdrawPayrollTrip"];
@@ -14241,7 +14259,7 @@ export interface components {
             answer: components["schemas"]["EarlierMonthAnswer"];
             /**
              * Format: uuid
-             * @description Of IN_SETTLEMENT: an ADDITION of this settlement (400 REQUIRED, NOT_FOUND, NOT_AN_ADDITION). With PAID_OUTSIDE: 400 NOT_ALLOWED.
+             * @description Of IN_SETTLEMENT: an ADDITION of this settlement (400 REQUIRED, NOT_FOUND, NOT_AN_ADDITION, PAYS_A_REQUEST: it has the amount of a trip or ticket request). With PAID_OUTSIDE: 400 NOT_ALLOWED.
              */
             entry_id?: string | null;
             /** @description 10–300 characters after trimming (400 LENGTH). */
@@ -24219,7 +24237,7 @@ export interface components {
             hire_date: components["schemas"]["CivilDate"];
             /** Format: uuid */
             id: string;
-            /** @description A settlement of his that is not cancelled has the item of flight tickets, so no payroll run takes this request while `payment` is null: it is paid there. Said only to who holds `payroll.run.read` on him and is not he himself: a settlement can be prepared before he knows. Otherwise false. */
+            /** @description A settlement of his that is not cancelled pays it, by an addition for this request or by the item typed by hand, so no payroll run takes this request while `payment` is null: it is paid there. Said only to who holds `payroll.run.read` on him and is not he himself: a settlement can be prepared before he knows. Otherwise false. */
             in_settlement: boolean;
             /** @description APPROVED and the caller has the right to cancel it. The run that carries its amount can still refuse it. */
             may_withdraw: boolean;
@@ -24373,7 +24391,7 @@ export interface components {
             first_day: components["schemas"]["CivilDate"];
             /** Format: uuid */
             id: string;
-            /** @description A settlement of his that is not cancelled has the item of business trips, so no payroll run takes this trip while `payment` is null: it is paid there. Said only to who holds `payroll.run.read` on him and is not he himself: a settlement can be prepared before he knows. Otherwise false. */
+            /** @description A settlement of his that is not cancelled pays it, by an addition for this trip or by the item typed by hand, so no payroll run takes this trip while `payment` is null: it is paid there. Said only to who holds `payroll.run.read` on him and is not he himself: a settlement can be prepared before he knows. Otherwise false. */
             in_settlement: boolean;
             last_day: components["schemas"]["CivilDate"];
             /** @description The caller has the right to use `setPayrollTripAmount` on this trip as it is now. */
@@ -29023,7 +29041,9 @@ export interface components {
         };
         /** @description A settlement. */
         Settlement: {
-            /** @description Sum of the ADDITION `entries`, paid by this settlement. Always sent. */
+            /** @description Sum of the ADDITION `entries` that are paid by hand outside it (`payment_way` OUTSIDE_RUN): in no other amount here. Always sent. */
+            additions_outside_total?: components["schemas"]["Money"];
+            /** @description Sum of the ADDITION `entries` that are paid by this settlement. Always sent. */
             additions_total?: components["schemas"]["Money"];
             /** @description The months that were answered in this settlement, oldest first, and those a cancelled one of his answered. Filled where `owed_months` is. Always sent. */
             answered_months?: components["schemas"]["AnsweredEarlierMonth"][];
@@ -29125,7 +29145,7 @@ export interface components {
             leave_encashment: components["schemas"]["Money"];
             /**
              * @description The calculated lines. With an edited amount AWARD_EDITED / LEAVE_EDITED (EARNING or DEDUCTION) carry the difference to the
-             *     calculated one. The lines and `entries` together are the net.
+             *     calculated one. The lines and `entries` together are the net, without the entries that are paid outside.
              */
             lines: components["schemas"]["EosLine"][];
             /**
@@ -29221,9 +29241,9 @@ export interface components {
             termination_type: components["schemas"]["TerminationType"];
             /** @description Monthly sheets that are still open although a run was sent without them (warning PAID_WITHOUT_SHEET), oldest first. What they will say about him is not known yet. Filled where `attendance_differences` is. Always sent. */
             unconfirmed_sheets?: components["schemas"]["UnconfirmedSheet"][];
-            /** @description The same for his approved flight tickets and their item (ADD_READY_FLIGHT_TICKET, warning FLIGHT_TICKETS_UNPAID): with that addition no run takes the tickets he asked for up to the last working day. Always sent. */
+            /** @description The same for his approved flight tickets and their item (ADD_READY_FLIGHT_TICKET, warning FLIGHT_TICKETS_UNPAID). Always sent. */
             unpaid_tickets?: components["schemas"]["SettlementUnpaidTickets"] | null;
-            /** @description Approved business trips of his that no payroll run has or will have, each with its days, and their sum. They are in no amount of this settlement by themselves: add the item of business trips (ADD_READY_BUSINESS_TRIP) to it. From then on no run takes a trip that began up to the last working day, until the addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while the additions with that item are not exactly the sum of the trips. Null when there is none. Filled where `attendance_differences` is. Always sent. */
+            /** @description Approved business trips of his that no payroll run has or will have, each with its days, and their sum. As soon as one of `salary_months` counts: every one that began up to the last working day, also one that the open run of such a month carries, for the months never pay a trip. They are in no amount of this settlement until somebody takes them into it (`POST …/requests`): each is an addition of its own then, no longer here, and no run takes it until that addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while there is one. The item of business trips (ADD_READY_BUSINESS_TRIP) typed by hand still stands for every trip that began up to the last working day: no run takes them, and the warning is silent only when it is exactly their sum. Null when there is none. Filled where `attendance_differences` is. Always sent. */
             unpaid_trips?: components["schemas"]["SettlementUnpaidTrips"] | null;
             /**
              * @description Monthly wage the award is based on: the rules' `wage_components` of the last contract and every recurring
@@ -29241,10 +29261,11 @@ export interface components {
              *     to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
              *     used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
              *     amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
-             *     BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more, and the additions with that item are not exactly
-             *     their sum; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips
+             *     BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more and this settlement does not
+             *     either; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition typed by hand is the item of business trips
              *     while a run that is not locked, or was locked after it was added, carries a trip of his, or those additions are more than his
-             *     unpaid trips: see that he is not paid twice. A run that was
+             *     unpaid trips; or that item was typed into the run of one of `salary_months` that counts, while a trip is unpaid: see that he is
+             *     not paid twice. A run that was
              *     never locked can be neither sent nor locked with it, 409 `run` INPUTS_CHANGED with SETTLED_BY_HAND, and lets it go when it is
              *     calculated again; one that was locked before keeps it. It stops nothing here; not in the list),
              *     FLIGHT_TICKETS_UNPAID (`unpaid_tickets`) and FLIGHT_TICKET_BY_HAND: the same two for approved flight tickets and their item,
@@ -29506,6 +29527,10 @@ export interface components {
             /** @description Null: no English name, show the Arabic one. */
             name_en: string | null;
             note: string | null;
+            /** @description Of an ADDITION. IN_RUN: paid with this settlement. OUTSIDE_RUN: by hand outside it: recorded, in `additions_outside_total` and not in `net_amount`. Null for a deduction. Always sent. */
+            payment_way?: components["schemas"]["EntryPaymentWay"] | null;
+            /** @description The approved trip or ticket request it pays (`POST …/requests`): its amount cannot be changed here. Null for what somebody typed. Always sent. */
+            request?: components["schemas"]["SettlementEntryRequest"] | null;
             /**
              * Format: int64
              * @description Files that nobody can open: refused as harmful, or the check could not be done. Not in `file_count`.
@@ -29532,10 +29557,24 @@ export interface components {
             kind: components["schemas"]["EntryKind"];
             /** @description Up to 500 characters (TOO_LONG). */
             note?: string | null;
+            /** @description Of an ADDITION (a deduction: NOT_ALLOWED): IN_RUN = with this settlement, OUTSIDE_RUN = by hand outside it, in no total. Both are free to choose. Null or absent = as the item says in his pay group. */
+            payment_way?: components["schemas"]["EntryPaymentWay"] | null;
         };
-        /** @description Replaces the amount and the note of an entry. Its item stays: delete it and add another one. */
+        /** @description The approved request an addition pays. */
+        SettlementEntryRequest: {
+            /** @description The days of the trip, or of the year of the tickets. */
+            first_day: components["schemas"]["CivilDate"];
+            kind: components["schemas"]["SettlementRequestKind"];
+            last_day: components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description The id of the trip or of the ticket request.
+             */
+            request_id: string;
+        };
+        /** @description Replaces the amount, the note and the payout way of an entry. Its item stays: delete it and add another one. */
         SettlementEntryUpdate: {
-            /** @description Halalas 1 – 100 000 000 000 (OUT_OF_RANGE). */
+            /** @description Halalas 1 – 100 000 000 000 (OUT_OF_RANGE). With a `request` it stays as it is: another one is 409 FROM_REQUEST. */
             amount: components["schemas"]["Money"];
             /**
              * Format: int32
@@ -29544,6 +29583,8 @@ export interface components {
             expected_version: number;
             /** @description Up to 500 characters (TOO_LONG); null or absent = no note. */
             note?: string | null;
+            /** @description As in the input; null or absent = it stays. */
+            payment_way?: components["schemas"]["EntryPaymentWay"] | null;
         };
         /** @description What the settlement keeps of its exit case, frozen with the amounts. */
         SettlementExit: {
@@ -29918,6 +29959,24 @@ export interface components {
              */
             expected_version: number;
         };
+        /** @description Which approved request the settlement pays. */
+        SettlementRequestInput: {
+            kind: components["schemas"]["SettlementRequestKind"];
+            /**
+             * Format: uuid
+             * @description `trip_id` of `unpaid_trips`, or `ticket_request_id` of `unpaid_tickets`.
+             */
+            request_id: string;
+        };
+        /**
+         * @description What an addition of a settlement pays: an approved business trip or an approved ticket request.
+         * @enum {string}
+         */
+        SettlementRequestKind: "BUSINESS_TRIP" | "FLIGHT_TICKET";
+        SettlementRequestsInput: {
+            /** @description 1–50 (REQUIRED, TOO_MANY). One that this settlement has already changes nothing. */
+            requests: components["schemas"]["SettlementRequestInput"][];
+        };
         /**
          * @description Where the attendance of the month comes from. MONTHLY_SHEET: the confirmed monthly sheet. SETTLEMENT_SHEET: the confirmed sheet of this settlement. RECORDS: what is recorded, for a pay group that takes it without a sheet. NOT_REVIEWED: nobody confirmed the days, so nothing is added or taken off for attendance. NOT_USED: his pay group takes nothing from attendance. Unpaid leave counts in every case.
          * @enum {string}
@@ -29997,7 +30056,7 @@ export interface components {
          */
         SettlementSalaryMonthState: "UNPAID" | "SKIPPED" | "RUN_NOT_LOCKED" | "PAID_TOO_LONG";
         /**
-         * @description NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month was sent or locked without him. OVER_LIMIT: the deductions entered for him are above what may be taken of a month, or need his consent; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month, a business trip, flight tickets or a given-back penalty waits for him in the month, which only a run can pay. NOT_CALCULATED: the payroll calculation refuses the month; a run of it would be refused as well.
+         * @description NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month was sent or locked without him. OVER_LIMIT: the deductions entered for him are above what may be taken of a month, or need his consent; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month or a given-back penalty waits for him in the month, which only a run can pay. NOT_CALCULATED: the payroll calculation refuses the month; a run of it would be refused as well.
          * @enum {string}
          */
         SettlementSalaryProblem: "NO_CONTRACT" | "FORMULA_STOPPED" | "OTHER_LEGAL_ENTITY" | "RUN_CLOSED" | "OVER_LIMIT" | "OTHER_AMOUNTS" | "NOT_CALCULATED";
@@ -30112,11 +30171,11 @@ export interface components {
              */
             year: number;
         };
-        /** @description Approved ticket requests that no payroll run pays any more. */
+        /** @description Approved ticket requests that neither a payroll run nor this settlement pays. */
         SettlementUnpaidTickets: {
             /** @description Their sum. */
             amount: components["schemas"]["Money"];
-            /** @description Sum of the additions of this settlement that are the item of flight tickets. Another sum than `amount`: FLIGHT_TICKETS_UNPAID; more: FLIGHT_TICKET_BY_HAND too. 0 = none. */
+            /** @description Sum of the additions with the item of flight tickets that were typed by hand, for no request by name. Another sum than `amount`: FLIGHT_TICKETS_UNPAID; more: FLIGHT_TICKET_BY_HAND too. 0 = none. */
             by_hand: components["schemas"]["Money"];
             /**
              * Format: int64
@@ -30134,11 +30193,11 @@ export interface components {
             /** Format: uuid */
             trip_id: string;
         };
-        /** @description Approved business trips that no payroll run pays any more. */
+        /** @description Approved business trips that neither a payroll run nor this settlement pays. */
         SettlementUnpaidTrips: {
             /** @description Their sum. */
             amount: components["schemas"]["Money"];
-            /** @description Sum of the additions of this settlement that are the item of business trips. Another sum than `amount`: BUSINESS_TRIPS_UNPAID; more: BUSINESS_TRIP_BY_HAND too. 0 = none. */
+            /** @description Sum of the additions with the item of business trips that were typed by hand, for no trip by name. Another sum than `amount`: BUSINESS_TRIPS_UNPAID; more: BUSINESS_TRIP_BY_HAND too. 0 = none. */
             by_hand: components["schemas"]["Money"];
             /**
              * Format: int64
@@ -39118,7 +39177,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The DRAFT recalculated with the addition or deduction: paid or taken with this settlement only, no part of any wage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `code` NOT_FOUND / NAME_STOPPED / RESERVED_CODE, `kind` NOT_ALLOWED, `amount` OUT_OF_RANGE, `note` TOO_LONG, `entries` TOO_MANY (50); 404 unknown; 409 `status` NOT_DRAFT, `idempotency_key` KEY_REUSED. The same key and content again changes nothing. */
+            /** @description The DRAFT recalculated with the addition or deduction: paid or taken with this settlement only, no part of any wage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `code` NOT_FOUND / NAME_STOPPED / RESERVED_CODE, `kind` NOT_ALLOWED, `amount` OUT_OF_RANGE, `note` TOO_LONG, `entries` TOO_MANY (50); 404 unknown; 409 `status` NOT_DRAFT, `idempotency_key` KEY_REUSED; 400 `payment_way` NOT_ALLOWED (a deduction). The same key and content again changes nothing. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39154,7 +39213,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The DRAFT recalculated with the changed amount and note. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `amount` OUT_OF_RANGE, `note` TOO_LONG; 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
+            /** @description The DRAFT recalculated with the changed amount, note and payout way. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `amount` OUT_OF_RANGE, `note` TOO_LONG, `payment_way` NOT_ALLOWED (a deduction); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION, `amount` FROM_REQUEST (it pays an approved request). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39189,7 +39248,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The DRAFT recalculated without it. Its files go with it. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
+            /** @description The DRAFT recalculated without it. Its files go with it, and the request it paid is free again. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39472,6 +39531,41 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The DRAFT without the remark. Its files go with it. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    addEosSettlementRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementRequestsInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT recalculated, with an addition for each of these approved trips and ticket requests of his (`unpaid_trips`, `unpaid_tickets`): its amount, the payout way of its item, and `request`. All or none; one that it has already changes nothing. From now on no payroll run takes them and nobody cancels them, until the addition is deleted or the settlement cancelled. Needs eos.settlement.manage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `requests` REQUIRED / TOO_MANY (50), `entries` TOO_MANY (50), `requests.<request_id>` NOT_FOUND (unknown, or not his); 404 unknown; 409 `status` NOT_DRAFT, `requests.<request_id>` NOT_APPROVED, NO_AMOUNT, AFTER_LAST_DAY (it began after the last working day), IN_PAYROLL (its run is locked, or was: it may be paid), IN_SETTLEMENT (another settlement has it), CHANGED (a run took it at this moment: try again). */
             200: {
                 headers: {
                     [name: string]: unknown;

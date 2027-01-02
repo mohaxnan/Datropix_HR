@@ -609,7 +609,14 @@ pub(crate) async fn update_in(
             refuse_in_contracts(tx).await?;
         }
         refuse_in_open_run(tx, &before, None).await?;
-        trip_switch::refuse_in_open_trips(tx, &before, Reach::Company, module.today()).await?;
+        trip_switch::refuse_in_open_trips(
+            tx,
+            module.leavers.as_deref(),
+            &before,
+            Reach::Company,
+            module.today(),
+        )
+        .await?;
         refuse_in_formula(tx, &before, "stopped").await?;
     }
     let ready_type = before.source == PayItemSource::Ready && kind != PayItemKind::Allowance;
@@ -669,7 +676,14 @@ pub async fn delete(
     if before.use_count > 0 || uses != Uses::default() {
         return Err(used(&before, uses));
     }
-    trip_switch::refuse_in_open_trips(&mut tx, &before, Reach::Everybody, module.today()).await?;
+    trip_switch::refuse_in_open_trips(
+        &mut tx,
+        module.leavers.as_deref(),
+        &before,
+        Reach::Everybody,
+        module.today(),
+    )
+    .await?;
     refuse_in_formula(&mut tx, &before, "code").await?;
     let id = if before.source == PayItemSource::Ready {
         take_off_the_list(&mut tx, caller, &before).await?

@@ -13,11 +13,17 @@ use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
 use eos::Eos;
 use eos::last_salary::{CHANGED, IN_SENT_RUN, NOT_CALCULATED, PAID_TOO_LONG, decide};
+use eos::open_attendance::{TICKETS_UNPAID, TRIP_BY_HAND, TRIPS_UNPAID};
 use eos::rules::TerminationType;
+use eos::settlement_amounts::{self, SettlementEntryUpdate};
+use eos::settlement_requests::{
+    self, SettlementRequestInput, SettlementRequestKind, SettlementRequestsInput,
+};
 use eos::settlements::{self, RecalculateInput, Settlement, SettlementInput, SettlementStatus};
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, TenantContext};
 use payroll::Payroll;
+use payroll::entry_ways::EntryPaymentWay;
 use payroll::holds::{SalaryHoldDebtKind, SalaryHoldInput, SalaryHoldReasonCode};
 use payroll::last_salary::{
     SettlementSalaryDecision, SettlementSalaryMonth, SettlementSalaryMonthInput,
@@ -871,62 +877,166 @@ async fn a_month_with_a_problem_is_not_sent() {
     w.db.drop_database().await;
 }
 
-/// An approved trip or ticket waits for a run, which pays it and holds it: the settlement does not pay it with the month (q1138-9). Once
-/// somebody typed its item into the settlement, no run takes it and the month is paid.
+/// An approved trip of somebody in February 2027, worth 300.00.
+const TRIP: &str = "WITH c AS (INSERT INTO payroll_trip_cities (tenant_id, name, name_key) VALUES ($1, 'Synthetic', 'synthetic') RETURNING id) \
+     INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, transport, food, \
+       requested_by_membership_id, status, decided_at, terms, amount) \
+     SELECT $1, $2, c.id, DATE '2027-02-02', DATE '2027-02-03', 'synthetic', true, true, true, m.id, 'APPROVED', now(), '{}'::jsonb, 30000 \
+     FROM c, (SELECT id FROM user_memberships WHERE tenant_id = $1 LIMIT 1) m";
+/// An approved ticket request of 2027, worth 300.00.
+const TICKET: &str = "INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id, \
+       created_at, status, decided_at, terms, amount) \
+     SELECT $1, $2, 2027, 0, id, '2027-02-01T09:00:00Z', 'APPROVED', now(), '{}'::jsonb, 30000 FROM user_memberships WHERE tenant_id = $1 LIMIT 1";
+/// How many of his trips, and of his ticket requests, a run carries.
+const TRIPS_ON_A_RUN: &str =
+    "SELECT count(*) FROM payroll_trips WHERE employee_id = $1 AND pay_run_id IS NOT NULL";
+const TICKETS_ON_A_RUN: &str = "SELECT count(*) FROM payroll_ticket_requests WHERE employee_id = $1 AND pay_run_id IS NOT NULL";
+
+async fn approved(w: &World, employee: Uuid, request: &'static str) {
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(request)
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(employee)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The unpaid trips that `s` names: how many, and their sum.
+fn trips_named(s: &Settlement) -> Option<(i64, i64)> {
+    let trips = s.unpaid_trips.as_ref()?;
+    Some((trips.count, trips.amount.halalas()))
+}
+
+/// An approved trip is not in the month: the month is paid all the same, the settlement names the trip and HR takes it, also out of the open
+/// run that carries it already. It is paid once (q1138-9).
 #[tokio::test]
-async fn a_trip_or_a_ticket_is_not_paid_with_the_month() {
+async fn a_trip_beside_the_salary_is_named_and_taken_once() {
     let w = world().await;
-    open(&w, "2027-02").await;
-    const TRIP: &str = "WITH c AS (INSERT INTO payroll_trip_cities (tenant_id, name, name_key) VALUES ($1, 'Synthetic', 'synthetic') RETURNING id) \
-         INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, transport, food, \
-           requested_by_membership_id, status, decided_at, terms, amount) \
-         SELECT $1, $2, c.id, DATE '2027-02-02', DATE '2027-02-03', 'synthetic', true, true, true, m.id, 'APPROVED', now(), '{}'::jsonb, 30000 \
-         FROM c, (SELECT id FROM user_memberships WHERE tenant_id = $1 LIMIT 1) m";
-    const TICKET: &str = "INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id, \
-           created_at, status, decided_at, terms, amount) \
-         SELECT $1, $2, 2027, 0, id, '2027-02-01T09:00:00Z', 'APPROVED', now(), '{}'::jsonb, 30000 FROM user_memberships WHERE tenant_id = $1 LIMIT 1";
-    let waits = [
-        (w.people[0], TRIP, payroll::trip_pay::BUSINESS_TRIP),
-        (w.people[1], TICKET, payroll::trip_pay::FLIGHT_TICKET),
-    ];
-    for (who, request, item) in waits {
-        let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
-            .await
-            .unwrap();
-        sqlx::query(request)
-            .bind(w.tenant.tenant_id.as_uuid())
-            .bind(who)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        let s = draft(&w, who, day(2, 10)).await;
+    let one = w.people[0];
+    let february = open(&w, "2027-02").await;
+    let s = draft(&w, one, day(2, 10)).await;
+    let salary = month(&s, "2027-02").amount;
+    assert!(salary > 0);
+    approved(&w, one, TRIP).await;
+    for calculated in [false, true] {
+        if calculated {
+            calculate(&w, february).await;
+            assert_eq!(number(&w, TRIPS_ON_A_RUN, one).await, 1);
+        }
+        again(&w, s.id).await;
+        let s = read(&w, s.id).await;
         let feb = month(&s, "2027-02");
-        assert_eq!(
-            (feb.problem, feb.counts),
-            (Some(Problem::OtherAmounts), false),
-            "{item}"
-        );
-        refused(
-            submit(&w, s.id).await,
-            ErrorCode::Conflict,
-            "salary_months",
-            NOT_CALCULATED,
-        );
-        let typed = eos::settlement_amounts::SettlementEntryInput {
-            kind: EntryKind::Addition,
-            code: item.to_owned(),
-            amount: Money::from_halalas(30_000),
-            note: None,
-            idempotency_key: Uuid::now_v7(),
-        };
-        eos::settlement_amounts::add_entry(&w.eos, &caller(&w.hr), &meta(), s.id, &typed)
-            .await
-            .unwrap();
-        let s = again(&w, s.id).await;
-        let feb = month(&s, "2027-02");
-        assert_eq!((feb.problem, feb.counts), (None, true), "{item}");
+        assert_eq!((feb.problem, feb.counts, feb.amount), (None, true, salary));
+        assert_eq!(trips_named(&s), Some((1, 30_000)), "{calculated}");
+        assert!(says(&s, TRIPS_UNPAID) && !says(&s, TRIP_BY_HAND));
     }
+    let named = read(&w, s.id).await;
+    let input = SettlementRequestsInput {
+        requests: vec![SettlementRequestInput {
+            kind: SettlementRequestKind::BusinessTrip,
+            request_id: named.unpaid_trips.unwrap().trips[0].trip_id,
+        }],
+    };
+    let hr = caller(&w.hr);
+    let taken = settlement_requests::add(&w.eos, &hr, &meta(), s.id, &input)
+        .await
+        .unwrap();
+    let addition = taken.entries[0].clone();
+    let with_it = SettlementEntryUpdate {
+        amount: addition.amount,
+        note: None,
+        payment_way: Some(EntryPaymentWay::InRun),
+        expected_version: addition.version,
+    };
+    let place = (s.id, addition.id);
+    let taken = settlement_amounts::change_entry(&w.eos, &hr, &meta(), place, &with_it)
+        .await
+        .unwrap();
+    assert_eq!(paid(&taken), (salary, 0));
+    assert_eq!(
+        taken.net_amount.halalas(),
+        named.net_amount.halalas() + 30_000,
+        "the salary and the trip, each once"
+    );
+    let sent = submit(&w, s.id).await.unwrap();
+    assert_eq!(trips_named(&sent), None);
+    assert_eq!(number(&w, TRIPS_ON_A_RUN, one).await, 0, "free at once");
+    answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+    let done = read(&w, s.id).await;
+    assert_eq!(done.status, SettlementStatus::Confirmed);
+    assert_eq!(done.net_amount, taken.net_amount);
+    calculate(&w, february).await;
+    assert_eq!(payslip(&w, february, one).await, None);
+    w.db.drop_database().await;
+}
+
+/// Tickets that nobody took stay named, also once the settlement is sent and confirmed, and no run has them. A month that is left out gives
+/// its trip back to the run.
+#[tokio::test]
+async fn what_nobody_took_stays_named() {
+    let w = world().await;
+    let [one, two] = [w.people[1], w.people[2]];
+    approved(&w, one, TICKET).await;
+    approved(&w, two, TRIP).await;
+    let february = open(&w, "2027-02").await;
+    calculate(&w, february).await;
+    assert_eq!(number(&w, TICKETS_ON_A_RUN, one).await, 1);
+
+    let tickets = |s: &Settlement| s.unpaid_tickets.as_ref().map(|found| found.count);
+    let s = draft(&w, one, day(2, 10)).await;
+    assert_eq!(tickets(&read(&w, s.id).await), Some(1));
+    let sent = submit(&w, s.id).await.unwrap();
+    assert_eq!(tickets(&sent), Some(1));
+    assert_eq!(number(&w, TICKETS_ON_A_RUN, one).await, 0);
+    answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+    let done = read(&w, s.id).await;
+    assert_eq!(
+        (done.status, tickets(&done)),
+        (SettlementStatus::Confirmed, Some(1))
+    );
+    assert!(says(&done, TICKETS_UNPAID));
+
+    let s = draft(&w, two, day(2, 10)).await;
+    assert_eq!(trips_named(&read(&w, s.id).await), Some((1, 30_000)));
+    let out = saying(
+        SettlementSalaryDecision::LeaveOut,
+        month(&s, "2027-02").amount,
+    );
+    decide(&w.eos, &caller(&w.hr), &meta(), (s.id, "2027-02"), &out)
+        .await
+        .unwrap();
+    assert_eq!(trips_named(&read(&w, s.id).await), None);
+    submit(&w, s.id).await.unwrap();
+    assert_eq!(number(&w, TRIPS_ON_A_RUN, two).await, 1, "the run pays it");
+    w.db.drop_database().await;
+}
+
+/// The item of trips typed by hand into the open run is an entry like any other: paid with the month. The settlement warns, for it may be the
+/// approved trip that it names.
+#[tokio::test]
+async fn a_trip_item_typed_into_the_run_is_warned_of() {
+    let w = world().await;
+    let one = w.people[0];
+    let february = open(&w, "2027-02").await;
+    entry(
+        &w,
+        (february, one),
+        (EntryKind::Addition, payroll::trip_pay::BUSINESS_TRIP),
+        20_000,
+    )
+    .await;
+    let s = draft(&w, one, day(2, 10)).await;
+    let feb = month(&s, "2027-02");
+    assert_eq!((feb.problem, feb.counts), (None, true));
+    assert!(!says(&read(&w, s.id).await, TRIP_BY_HAND));
+    approved(&w, one, TRIP).await;
+    let now = read(&w, s.id).await;
+    assert_eq!(trips_named(&now), Some((1, 30_000)));
+    assert!(says(&now, TRIP_BY_HAND) && says(&now, TRIPS_UNPAID));
     w.db.drop_database().await;
 }
 

@@ -55,6 +55,7 @@ pub mod settlement_list;
 pub mod settlement_makers;
 pub mod settlement_payments;
 pub mod settlement_remarks;
+pub mod settlement_requests;
 pub mod settlement_settings;
 pub mod settlement_sheets;
 pub mod settlements;

@@ -588,6 +588,10 @@ FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id)
 SELECT s.tenant_id, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, 'Synthetic', gen_random_uuid(), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
 FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
+-- T-0290 (migration 0181): the approved request each of them pays.
+INSERT INTO eos_settlement_requests (tenant_id, settlement_id, entry_id, request_kind, request_id, first_day, last_day)
+SELECT e.tenant_id, e.settlement_id, e.id, 'BUSINESS_TRIP', gen_random_uuid(), DATE '2026-12-01', DATE '2026-12-02'
+FROM eos_settlement_entries AS e WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO eos_settlement_edits (tenant_id, settlement_id, part, calculated, amount, reason, edited_by_membership_id)
 SELECT s.tenant_id, s.id, 'AWARD', 100, 90, left('Synthetic reason ' || 'Synthetic', 300), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
 FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;

@@ -155,6 +155,7 @@ async fn added(w: &World, settlement: Uuid, kind: EntryKind, amount: i64) -> Uui
         code: offered.items[0].code.clone(),
         amount: Money::from_halalas(amount),
         note: None,
+        payment_way: None,
         idempotency_key: Uuid::now_v7(),
     };
     let after = amounts::add_entry(&w.eos, &hr, &meta(), settlement, &input)
@@ -408,6 +409,7 @@ async fn an_addition_below_what_was_known_is_said_and_stays_once_it_is_sent() {
     let less = SettlementEntryUpdate {
         amount: Money::from_halalas(850_000),
         note: None,
+        payment_way: None,
         expected_version: 1,
     };
     amounts::change_entry(&w.eos, &hr, &meta(), (draft.id, bonus), &less)

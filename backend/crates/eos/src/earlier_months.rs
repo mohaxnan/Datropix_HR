@@ -86,7 +86,8 @@ pub struct AnsweredEarlierMonth {
 #[serde(deny_unknown_fields)]
 pub struct EarlierMonthAnswerInput {
     pub answer: EarlierMonthAnswer,
-    /// Of IN_SETTLEMENT: an ADDITION of this settlement (400 REQUIRED, NOT_FOUND, NOT_AN_ADDITION). With PAID_OUTSIDE: 400 NOT_ALLOWED.
+    /// Of IN_SETTLEMENT: an ADDITION of this settlement (400 REQUIRED, NOT_FOUND, NOT_AN_ADDITION, PAYS_A_REQUEST: it has the
+    /// amount of a trip or ticket request). With PAID_OUTSIDE: 400 NOT_ALLOWED.
     pub entry_id: Option<Uuid>,
     /// 10–300 characters after trimming (400 LENGTH).
     pub reason: String,
@@ -409,6 +410,9 @@ fn paid_by(
                 entry_in(settlement, entry_id).ok_or_else(|| invalid("entry_id", "NOT_FOUND"))?;
             if entry.kind != EntryKind::Addition {
                 return Err(invalid("entry_id", "NOT_AN_ADDITION"));
+            }
+            if entry.request.is_some() {
+                return Err(invalid("entry_id", "PAYS_A_REQUEST"));
             }
             Ok(Some((entry.id, entry.amount)))
         }

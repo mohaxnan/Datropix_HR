@@ -2577,14 +2577,19 @@ pub(crate) async fn calculate_up_to(
     }
     use_current_names(tx, entries.iter_mut()).await?;
     // The approved business trips (T-0270) and flight tickets (T-0297) it pays, as additions; which of them it really carries is said at the end.
-    let trips = crate::trip_pay::for_run(
-        tx,
-        module.leavers.as_deref(),
-        &run,
-        basis.sent_at.is_some(),
-        basis.keep_rules || run.reopen_count > 0,
-    )
-    .await?;
+    // A month for a settlement has none: HR takes each of them into the settlement by name (q1138-9).
+    let trips = if basis.leaver.is_some() {
+        Vec::new()
+    } else {
+        crate::trip_pay::for_run(
+            tx,
+            module.leavers.as_deref(),
+            &run,
+            basis.sent_at.is_some(),
+            basis.keep_rules || run.reopen_count > 0,
+        )
+        .await?
+    };
     entries.extend(trips.iter().cloned());
     let free_names = free_names_of(&entries);
     let allowance_names = crate::components::current_names(tx).await?;

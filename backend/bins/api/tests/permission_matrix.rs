@@ -4215,6 +4215,14 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
+        // It has this trip already: nothing changes.
+        case(
+            "POST",
+            "/v1/eos/settlements/{settlement_id}/requests",
+            format!("/v1/eos/settlements/{draft}/requests"),
+            Some(json!({"requests": [{"kind": "BUSINESS_TRIP", "request_id": TAKEN_TRIP}]})),
+            ADMINS,
+        ),
         case(
             "PUT",
             "/v1/eos/settlements/{settlement_id}/entries/{entry_id}",
@@ -4696,6 +4704,9 @@ async fn loan_months(db: &TestDb, tenant: TenantContext, entity: Uuid) -> (Uuid,
     (loan, skip)
 }
 
+/// A trip that the draft settlement of the fixture pays.
+const TAKEN_TRIP: &str = "01900000-0000-7000-8000-000000000181";
+
 async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: Uuid) -> EosIds {
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
     let t = *tenant.tenant_id.as_uuid();
@@ -4837,6 +4848,21 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
     .bind(t)
     .bind(draft)
     .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // T-0290 (0181): an addition that pays a trip.
+    sqlx::query(
+        "WITH n AS (INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, payment_way, \
+           idempotency_key, created_by_membership_id) \
+         SELECT $1, $2, 'ADDITION', 'ADD_READY_BUSINESS_TRIP', 'رحلة عمل', 100, 'OUTSIDE_RUN', gen_random_uuid(), m.id \
+         FROM user_memberships m WHERE m.tenant_id = $1 ORDER BY m.id LIMIT 1 RETURNING id) \
+         INSERT INTO eos_settlement_requests (tenant_id, settlement_id, entry_id, request_kind, request_id, first_day, last_day) \
+         SELECT $1, $2, n.id, 'BUSINESS_TRIP', $3::uuid, DATE '2026-12-01', DATE '2026-12-02' FROM n",
+    )
+    .bind(t)
+    .bind(draft)
+    .bind(TAKEN_TRIP)
+    .execute(&mut *tx)
     .await
     .unwrap();
     let remark: Uuid = sqlx::query_scalar(

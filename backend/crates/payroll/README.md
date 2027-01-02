@@ -276,8 +276,10 @@ to lock a run that names one. Lock order: settlement, sheets of the legal entity
 **The last salary in a final settlement (src/last_salary.rs, T-0290 S-F1, migration 0176).** The months up to the last working day that no
 sent or locked run has are paid by the settlement. There is no second arithmetic: each month is really calculated by `calculate_up_to`, for him
 alone and as if he had left, in a savepoint that is undone. A rule added to a run is therefore in the settlement too. What a run settles besides
-its own month (a correction, an earlier month, a trip, flight tickets, a given-back penalty) must be added to `only_a_run_pays`, else the settlement pays it and
-the run pays it again. From the sending on the days stand in `payroll_settled_days`: `pay_groups::crew` leaves him out of their months and the
+its own month (a correction, an earlier month, a given-back penalty) must be added to `only_a_run_pays`, else the settlement pays it and
+the run pays it again. Approved trips and flight tickets are not offered to that calculation at all: the settlement names them and HR takes each in
+(`trip_pay::take`, q1138-9), and the sending frees those the open runs of its months carry (`trip_pay::let_go`). Their item typed by hand into the
+open run is paid with the month as any entry, and the settlement warns while a request is left. From the sending on the days stand in `payroll_settled_days`: `pay_groups::crew` leaves him out of their months and the
 database refuses to lock a run that has him. Lock order: settlement, sheets, open runs (`FOR UPDATE NOWAIT`), loans, payslips, claim.
 
 ## What the law asks for before a salary is cut (src/deduction_limit.rs, src/sending.rs, T-0229, migration 0060)
@@ -660,7 +662,7 @@ cost per nationality (`payroll_ticket_costs`).
 - **Its item** (src/trip_switch.rs) is switched like the others, for the company or a pay group. Off: no new trip (`TRIPS_STOPPED`). It stays
   on while trips it reaches wait for a decision or a run (`IN_OPEN_TRIPS`) or an open run carries one (`IN_OPEN_RUN`). An approved trip is always paid, also in a group where the item is off.
 - **Its days** are `time_trip_days` of attendance: no punch is asked for from the approval on; a confirmed sheet gets a difference (`BUSINESS_TRIP`).
-- Somebody who leaves and is in no later run: his final settlement names the trip, and its trip item pays it. No run takes it then (`Leavers::settled_by_hand`, q1150-1): one that carries it is neither sent nor locked (INPUTS_CHANGED, SETTLED_BY_HAND) until it is calculated again. Only a run that was locked before keeps it, and the settlement warns.
+- Somebody who leaves and is in no later run: his final settlement pays the trip, by an addition that names it or by the trip item typed by hand. No run takes it then (`trip_pay::settled`, q1150-1, q1150-3), nobody cancels one that is named there, and it no longer keeps the item switched on: one that carries it is neither sent nor locked (INPUTS_CHANGED, SETTLED_BY_HAND) until it is calculated again. Only a run that was locked before keeps it, and the settlement warns.
 - Not covered: the answer of a run deletion does not count released trips.
 
 ## The company's names, put in order (src/company_names.rs, T-0170, migration 0044)

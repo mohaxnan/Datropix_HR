@@ -602,9 +602,10 @@ async fn a_ticket_of_last_year_paid_this_year_is_not_this_years() {
     w.db.drop_database().await;
 }
 
-/// The settlements with the ticket item, as eos would tell them: whose, and up to which last working day.
+/// The settlements with the ticket item, as eos would tell them: whose, and up to which last working day; and the requests that an
+/// addition names.
 #[derive(Default)]
-struct Settlements(Mutex<HashMap<Uuid, NaiveDate>>);
+struct Settlements(Mutex<HashMap<Uuid, NaiveDate>>, Mutex<HashSet<Uuid>>);
 
 impl payroll::Leavers for Settlements {
     fn among<'a>(
@@ -632,6 +633,23 @@ impl payroll::Leavers for Settlements {
         Box::pin(async move {
             assert_eq!(code, TICKET);
             Ok(self.0.lock().unwrap().clone())
+        })
+    }
+
+    fn requests_in_settlement<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        code: &'a str,
+        requests: &'a [Uuid],
+    ) -> loans::MonthsFuture<'a, HashSet<Uuid>> {
+        Box::pin(async move {
+            assert_eq!(code, TICKET);
+            let taken = self.1.lock().unwrap();
+            Ok(requests
+                .iter()
+                .copied()
+                .filter(|id| taken.contains(id))
+                .collect())
         })
     }
 }

@@ -409,14 +409,16 @@ pub struct Settlement {
     /// about him is not known yet. Filled where `attendance_differences` is. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub unconfirmed_sheets: Vec<UnconfirmedSheet>,
-    /// Approved business trips of his that no payroll run has or will have, each with its days, and their sum. They are in no amount of this
-    /// settlement by themselves: add the item of business trips (ADD_READY_BUSINESS_TRIP) to it. From then on no run takes a trip that began up
-    /// to the last working day, until the addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while the additions
-    /// with that item are not exactly the sum of the trips. Null when there is none. Filled where `attendance_differences` is. Always sent.
+    /// Approved business trips of his that no payroll run has or will have, each with its days, and their sum. As soon as one of `salary_months`
+    /// counts: every one that began up to the last working day, also one that the open run of such a month carries, for the months never pay a
+    /// trip. They are in no amount of this
+    /// settlement until somebody takes them into it (`POST …/requests`): each is an addition of its own then, no longer here, and no run takes
+    /// it until that addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while there is one. The item of business
+    /// trips (ADD_READY_BUSINESS_TRIP) typed by hand still stands for every trip that began up to the last working day: no run takes them,
+    /// and the warning is silent only when it is exactly their sum. Null when there is none. Filled where `attendance_differences` is. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub unpaid_trips: Option<SettlementUnpaidTrips>,
-    /// The same for his approved flight tickets and their item (ADD_READY_FLIGHT_TICKET, warning FLIGHT_TICKETS_UNPAID): with that addition no
-    /// run takes the tickets he asked for up to the last working day. Always sent.
+    /// The same for his approved flight tickets and their item (ADD_READY_FLIGHT_TICKET, warning FLIGHT_TICKETS_UNPAID). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub unpaid_tickets: Option<SettlementUnpaidTickets>,
     /// The salary up to the last working day (T-0290), oldest month first: each month no sent or locked payroll run has paid, calculated as a run
@@ -434,9 +436,12 @@ pub struct Settlement {
     /// `salary_months` with the records behind them.
     #[serde(skip)]
     pub(crate) salary_kept: Vec<KeptSalaryMonth>,
-    /// Sum of the ADDITION `entries`, paid by this settlement. Always sent.
+    /// Sum of the ADDITION `entries` that are paid by this settlement. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub additions_total: Money,
+    /// Sum of the ADDITION `entries` that are paid by hand outside it (`payment_way` OUTSIDE_RUN): in no other amount here. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub additions_outside_total: Money,
     /// Sum of the DEDUCTION `entries`, deducted by this settlement. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub deductions_total: Money,
@@ -448,7 +453,8 @@ pub struct Settlement {
     pub(crate) exit_case_id: Option<Uuid>,
     /// The calculated lines. AWARD_BY_FORMULA and LEAVE_BY_FORMULA are what a formula of his pay group gives above the lines of the
     /// rules (`formulas`). With an edited amount AWARD_EDITED / LEAVE_EDITED (EARNING or DEDUCTION) carry the difference to the
-    /// calculated one. The lines and `entries` together are the net.
+    /// calculated one. The lines and `entries` together are the net,
+    /// without the entries that are paid outside.
     pub lines: Vec<EosLine>,
     /// The rules version used.
     pub rules_effective_from: CivilDate,
@@ -471,10 +477,9 @@ pub struct Settlement {
     /// to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
     /// used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
     /// amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
-    /// BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more, and the additions with that item are not exactly their
-    /// sum; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips while a run
-    /// that is not locked, or was locked after it was added, carries a trip of his, or those additions are more than his unpaid trips: see
-    /// that he is not paid twice. A run that was never locked can be
+    /// BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more and this settlement does not either; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition typed by hand is the item of business trips while a run
+    /// that is not locked, or was locked after it was added, carries a trip of his, or those additions are more than his unpaid trips; or
+    /// that item was typed into the run of one of `salary_months` that counts, while a trip is unpaid: see that he is not paid twice. A run that was never locked can be
     /// neither sent nor locked with it, 409 `run` INPUTS_CHANGED with SETTLED_BY_HAND, and lets it go when it is calculated again; one that
     /// was locked before keeps it. It stops nothing here; not in the list),
     /// FLIGHT_TICKETS_UNPAID (`unpaid_tickets`) and FLIGHT_TICKET_BY_HAND: the same two for approved flight tickets and their item,
@@ -2446,6 +2451,8 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
         unpaid_trips: None,
         unpaid_tickets: None,
         additions_total: money("additions_total")?,
+        // Summed when the entries are read.
+        additions_outside_total: Money::from_halalas(0),
         deductions_total: money("deductions_total")?,
         net_amount,
         exit_case_id: row.try_get("exit_case_id")?,
