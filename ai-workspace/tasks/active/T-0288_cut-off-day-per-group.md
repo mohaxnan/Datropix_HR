@@ -110,7 +110,7 @@ A run that is reopened keeps its windows. A day that changes inside a covered wi
     opening again, chain, decisions and exclusions as today, each group by itself, the page names who still has to confirm which sheet, and the run says which days are missing; (5) a change of a confirmed day is a difference and goes into the
     next open sheet of the group that pays him; (6) 409 for a change of the cut-off or a day by hand while that sheet is confirmed; days already confirmed stay where they are. Tests: a move inside the window, a joiner, a leaver,
     a cut-off set or removed between two months.
-  - **S2b** (migration 0169) a named reviewer per group, one person who can be changed. He confirms besides those who hold the right.
+  - **S2b** (migration 0168) a named reviewer per group, one person who can be changed. He confirms besides those who hold the right.
   - **S2c** a whole sheet can be left out: the run then takes nothing from attendance, and says so, to its approver too.
   - Later, once it is known what it does to an open run: changing the cut-off while a run is open, with no day twice or lost.
   - Two conditions for S1: a group without a cut-off day calculates exactly as before (`whole_payslip_db.rs`), and the contract says which days no run counts yet (`cutoff_day` of the settings, the two PUTs).
