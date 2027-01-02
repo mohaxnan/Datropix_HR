@@ -125,6 +125,13 @@ describe('months since joining that no run paid', () => {
     expect(panel.queryByText(/أدخلها في هذا المسير/)).toBeNull();
   });
 
+  it('decided to be paid, and he left before a run took it: both sentences name the settlement', async () => {
+    const { panel } = await open(await setup({ decision: decided('PAY'), left_on: '2026-11-30' }), 'عرض');
+    expect(panel.getByText(/^لم يدخل قسيمة، وانتهت خدمته قبل شهر هذا المسير/)).toBeInTheDocument();
+    expect(panel.getByText(/تُدخل في مخالصته النهائية\.$/)).toBeInTheDocument();
+    expect(panel.queryByText(/أول مسير يُحسب|أدخلها في هذا المسير/)).toBeNull();
+  });
+
   it('a decision whose facts changed waits again: only taking it back is offered', async () => {
     const { panel } = await open(await setup({ decision: decided('PAY', { changed: true }) }));
     expect(panel.getByText(/فلن يصرفه أي مسير/)).toBeInTheDocument();
@@ -214,15 +221,21 @@ describe('the rules of the answer', () => {
     expect(waits({ decision: decided('PAY') } as LateJoiner)).toBe(false);
   });
   it('what is entered by hand: in the run while it is open and can pay the month, in the settlement of a leaver, else nowhere', () => {
-    const one = (problem: LateJoiner['problem'], decision: LateJoiner['decision'] = null) => ({ problem, decision });
-    expect(byHandIn(one(null), true)).toBe('run');
-    expect(byHandIn(one(null, decided('PAY')), true)).toBe('run');
-    expect(byHandIn(one(null), false)).toBeNull();
-    expect(byHandIn(one(null, decided('PAID_OTHERWISE')), true)).toBeNull();
-    expect(byHandIn(one('OTHER_LEGAL_ENTITY'), true)).toBeNull();
-    expect(byHandIn(one('LEFT'), true)).toBe('settlement');
-    expect(byHandIn(one('LEFT', decided('PAID_OTHERWISE')), true)).toBeNull();
-    expect(byHandIn(one(null, decided('IN_SETTLEMENT')), false)).toBe('settlement');
+    const one = (problem: LateJoiner['problem'], decision: LateJoiner['decision'] = null, left_on: string | null = null) => ({ problem, decision, left_on });
+    const [open, locked] = [{ status: 'CALCULATED', month: '2026-12' }, { status: 'LOCKED', month: '2026-12' }] as const;
+    expect(byHandIn(one(null), open)).toBe('run');
+    expect(byHandIn(one(null, decided('PAY')), open)).toBe('run');
+    expect(byHandIn(one(null, decided('PAY')), locked)).toBe('nowhere');
+    expect(byHandIn(one(null), locked)).toBeNull();
+    expect(byHandIn(one(null, decided('PAID_OTHERWISE')), open)).toBeNull();
+    expect(byHandIn(one('OTHER_LEGAL_ENTITY'), open)).toBeNull();
+    expect(byHandIn(one('LEFT'), open)).toBe('settlement');
+    expect(byHandIn(one('LEFT', decided('PAID_OTHERWISE')), open)).toBeNull();
+    expect(byHandIn(one(null, decided('IN_SETTLEMENT')), locked)).toBe('settlement');
+    // He left before the month of this run, or inside it, or a run paid him already.
+    expect(byHandIn(one(null, decided('PAY'), '2026-11-30'), open)).toBe('settlement');
+    expect(byHandIn(one(null, decided('PAY'), '2026-12-10'), open)).toBe('run');
+    expect(byHandIn(one(null, decided('PAY', { paid_in_run_id: 'r' }), '2026-11-30'), open)).toBe('run');
   });
   it('a lost answer: a month that left the list is not taken for one whose decision was taken back', () => {
     const item = { employee: { id: 'a' }, month: '2026-11', decision: decided('PAY') } as LateJoiner;

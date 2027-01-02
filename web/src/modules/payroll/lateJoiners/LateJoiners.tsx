@@ -9,14 +9,13 @@ import { useDateFormatters } from '@/lib/date';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import { ReasonField } from '@/modules/people/reviews/ReasonField';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { isOpenRun } from '../entryMonth';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { LineButton, RunLine } from '../run/RunLine';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { LATE_REASON, type LateJoiner, type RunDecision, byHandIn, keyOf, lateRefusal, reasonFits, waits, wasDone } from './lateJoinersModel';
+import { LATE_REASON, type LateJoiner, type RunDecision, byHandIn, keyOf, lateRefusal, leftUnpaid, reasonFits, waits, wasDone } from './lateJoinersModel';
 
 export type LoadedLateJoiners = ReturnType<typeof useLateJoiners>;
 
@@ -103,6 +102,8 @@ export function LateJoiners({ run, late, editable, onChanged }: { run: PayrollRu
   );
 }
 
+const BY_HAND = { run: 'lateJoiners.byHand', settlement: 'lateJoiners.byHandSettlement', nowhere: 'lateJoiners.byHandNowhere' } as const;
+
 function Row({ run, item, onAsk }: { run: PayrollRun; item: LateJoiner; onAsk: ((kind: Asked['kind']) => void) | null }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
@@ -113,7 +114,7 @@ function Row({ run, item, onAsk }: { run: PayrollRun; item: LateJoiner; onAsk: (
   const month = monthLabel(item.month);
   const about = <span className="sr-only">({`${name}, ${month}`})</span>;
   const worked = item.items.length > 0;
-  const byHand = byHandIn(item, isOpenRun(run));
+  const byHand = byHandIn(item, run);
   return (
     <li className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 text-sm" data-late-joiner={keyOf(item)}>
       <div>
@@ -157,7 +158,7 @@ function Row({ run, item, onAsk }: { run: PayrollRun; item: LateJoiner; onAsk: (
           </dl>
           <ul className="flex list-disc flex-col gap-1 ps-5 text-muted-foreground">
             {item.attendance ? <li>{t(`lateJoiners.attendance.${item.attendance}`)}</li> : null}
-            {byHand ? <li>{t(byHand === 'run' ? 'lateJoiners.byHand' : 'lateJoiners.byHandSettlement')}</li> : null}
+            {byHand ? <li>{t(BY_HAND[byHand])}</li> : null}
             {item.insurable_wage === null ? null : (
               <li>
                 {t('lateJoiners.insurance')} <Sar halalas={item.insurable_wage} unit />
@@ -179,7 +180,7 @@ function Row({ run, item, onAsk }: { run: PayrollRun; item: LateJoiner; onAsk: (
                   {t('lateJoiners.paidThere')}
                 </Link>
               ) : (
-                t('lateJoiners.notYetPaid')
+                t(leftUnpaid(item, run) ? 'lateJoiners.leftUnpaid' : 'lateJoiners.notYetPaid')
               )}
             </p>
           ) : null}
