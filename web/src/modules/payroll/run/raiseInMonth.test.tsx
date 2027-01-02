@@ -11,7 +11,7 @@ import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { PayslipPage } from '../PayslipPage';
-import { comparedCode, formatSar, isBasicPay, pricedAfterChange } from '../payrollModel';
+import { comparedCode, formatSar, isBasicPay, itemGroupOf, pricedAfterChange } from '../payrollModel';
 import type { PayLine, RunColumn } from '../payrollTypes';
 import { columnRule } from './columnRules';
 import { inPayOrder } from './runPageModel';
@@ -118,6 +118,9 @@ describe('its lines in the model', () => {
   const line = (code: string, of_code: string | null = null, over: Partial<PayLine> = {}): PayLine => ({ code, kind: 'EARNING', amount: -1, quantity: 1, unit: 'DAYS', rate_bp: null, of_code, ...over });
   it('belong to their component: in the totals, in the comparison and in the order', () => {
     expect([isBasicPay(line('SALARY_CHANGE_BASIC', 'BASIC')), isBasicPay(line('SALARY_CHANGE_ALLOWANCE', 'HOUSING'))]).toEqual([true, false]);
+    // As a column of the run, which has no `of_code`: not among the allowances (q1080-2).
+    expect(itemGroupOf({ code: 'SALARY_CHANGE_BASIC', kind: 'EARNING' })).toBeNull();
+    expect(itemGroupOf({ code: 'SALARY_CHANGE_ALLOWANCE', kind: 'EARNING' })).toBe('allowances');
     expect([comparedCode(line('SALARY_CHANGE_BASIC', 'BASIC')), comparedCode(line('SALARY_CHANGE_ALLOWANCE', 'HOUSING'))]).toEqual(['BASIC', 'HOUSING']);
     const order = inPayOrder(['SALARY_CHANGE_ALLOWANCE', 'FUEL', 'SALARY_CHANGE_BASIC', 'PAID_LEAVE_BASIC', 'HOUSING', 'BASIC'].map((code) => ({ code, kind: 'EARNING', group: 'FIXED_PAY', name_ar: code, name_en: code }) as RunColumn));
     expect(order.map(({ code }) => code)).toEqual(['BASIC', 'PAID_LEAVE_BASIC', 'SALARY_CHANGE_BASIC', 'HOUSING', 'FUEL', 'SALARY_CHANGE_ALLOWANCE']);
