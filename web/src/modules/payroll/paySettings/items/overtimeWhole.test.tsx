@@ -262,6 +262,23 @@ describe('what the review of #1046 found', () => {
     expect(api.writes).toHaveLength(1);
   });
 
+  it('whose message is gone because he went on with a list: saved at once (q1046-6)', async () => {
+    const api = setup();
+    await turn(api, true);
+    await put(api, { expected_version: 0, formula: TWENTY });
+    const { user } = open(api);
+    await way();
+    await user.click(box());
+    await user.keyboard('{End}+5+ma');
+    await user.tab();
+    expect(screen.getAllByText(/لأنه ليس اسم دالة/).length).toBeGreaterThan(0);
+    await pick(user, 'متغير', 'عدد الساعات');
+    expect(screen.queryByText(/لأنه ليس اسم دالة/)).toBeNull();
+    await user.click(press('حفظ التغييرات'));
+    await screen.findByText(/^حُفظ «العمل الإضافي»/);
+    expect(api.writes).toHaveLength(1);
+  });
+
   it('nothing is said of the formula of the company while it could not be read (q1046-2)', async () => {
     let down = false;
     const api = setup([http.get('*/v1/payroll/attendance-items', ({ request }) => (down && !new URL(request.url).searchParams.get('pay_group_id') ? HttpResponse.error() : undefined))]);

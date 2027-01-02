@@ -18,7 +18,7 @@ const UNFINISHED: ReadonlySet<string> = new Set(['EMPTY', 'ENDS_WITH_OPERATOR', 
  * Digits and signs are typed, names come from the lists. The field decides nothing: `problems` comes from who holds the value.
  * `whole`: functions, conditions and comparisons too, from a third list or typed by their English names (T-0280 S3n).
  */
-export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, frame, sentence: ofServer, whole = false, onDropped, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; /** Fixed parts around what is written here: the sentence says the whole. */ frame?: Frame | null; /** The whole formula in words as the server says it, where the fixed part is not known here; null: not known yet. */ sentence?: string | null; whole?: boolean; /** Letters were dropped as the cursor left them (true), or he types on (false): what he typed is not all in the value. */ onDropped?: (dropped: boolean) => void; onChange: (parts: readonly FormulaPart[]) => void }) {
+export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, frame, sentence: ofServer, whole = false, onDropped, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; /** Fixed parts around what is written here: the sentence says the whole. */ frame?: Frame | null; /** The whole formula in words as the server says it, where the fixed part is not known here; null: not known yet. */ sentence?: string | null; whole?: boolean; /** True while the field says that letters were dropped: what he typed is not all in the value. */ onDropped?: (dropped: boolean) => void; onChange: (parts: readonly FormulaPart[]) => void }) {
   const { t } = usePayrollTranslation();
   const forwardKey = Direction.useDirection() === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
   const names = useFormulaNames(known);
@@ -51,7 +51,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
   function leaving() {
     const loose = isLoose(draft);
     setDropped(loose ? typed : '');
-    if (loose) onDropped?.(true);
+    onDropped?.(loose);
   }
 
   function take(side: 'before' | 'after') {
@@ -167,6 +167,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
   const signs: PickerChoice[] = [...OFFERED_SIGNS, ...(whole ? OFFERED_MORE_SIGNS : [])].map(({ key, part }) => ({ key, part, name: names.spoken(part), sign: signText(part) ?? t('formula.comma'), also: key }));
   function choose({ part }: PickerChoice) {
     setDropped('');
+    onDropped?.(false);
     apply(part.type === 'FUNCTION' ? insertFunction(draft, part) : insert(draft, part), t('formula.added', { name: names.spoken(part) }));
   }
   const focus = () => input.current?.focus();
