@@ -95,6 +95,8 @@ pub struct SettlementEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SettlementEdit {
+    /// Sent back as `expected_edit_id` with the next one.
+    pub id: Uuid,
     /// What is paid.
     pub amount: Money,
     /// What was calculated when it was saved.
@@ -299,6 +301,7 @@ async fn entries_of(
 }
 
 struct EditRow {
+    id: Uuid,
     part: SettlementAmountPart,
     calculated: i64,
     amount: Option<i64>,
@@ -312,6 +315,7 @@ fn to_edit(row: &PgRow) -> Result<(Uuid, EditRow), sqlx::Error> {
     Ok((
         row.try_get("settlement_id")?,
         EditRow {
+            id: row.try_get("id")?,
             part: SettlementAmountPart::from_db(&part)
                 .ok_or_else(|| sqlx::Error::Decode("unknown settlement part".into()))?,
             calculated: row.try_get("calculated")?,
@@ -329,7 +333,7 @@ async fn edits_in_force(
     settlements: &[Uuid],
 ) -> Result<Vec<(Uuid, EditRow)>, AppError> {
     sqlx::query(
-        "SELECT DISTINCT ON (settlement_id, part) settlement_id, part, calculated, amount, reason, edited_by_membership_id, \
+        "SELECT DISTINCT ON (settlement_id, part) settlement_id, id, part, calculated, amount, reason, edited_by_membership_id, \
                 edited_at \
          FROM eos_settlement_edits WHERE tenant_id = $1 AND settlement_id = ANY($2) \
          ORDER BY settlement_id, part, edited_at DESC, id DESC",
@@ -380,6 +384,7 @@ pub(crate) async fn fill(
             continue;
         };
         *place = Some(SettlementEdit {
+            id: row.id,
             amount: paid,
             made_for: Money::from_halalas(row.calculated),
             outdated: row.calculated != calculated.halalas(),
@@ -472,7 +477,7 @@ pub async fn history(
         .await?
         .ok_or_else(AppError::not_found)?;
     let rows: Vec<EditRow> = sqlx::query(
-        "SELECT settlement_id, part, calculated, amount, reason, edited_by_membership_id, edited_at \
+        "SELECT settlement_id, id, part, calculated, amount, reason, edited_by_membership_id, edited_at \
          FROM eos_settlement_edits WHERE tenant_id = $1 AND settlement_id = $2 ORDER BY part, edited_at, id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -859,13 +864,19 @@ pub struct SettlementAmountInput {
     /// `award_calculated` / `leave_calculated` the caller saw: 409 AMOUNTS_CHANGED when it is not today's. Nothing is stored then:
     /// recalculate and look again.
     pub seen_calculated: Money,
+    /// `id` of the `award_edit` / `leave_edit` the caller saw, null when there was none. 409 STALE_VERSION when another one stands now:
+    /// somebody saved an amount or took it back meanwhile. Nothing is stored then: read the settlement again and show his amount first.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    #[serde(deserialize_with = "crate::settlement_settings::stated")]
+    pub expected_edit_id: Option<Uuid>,
     /// The amount is below the calculated one and the caller was told by how much. Without it: 409 `amount` BELOW_CALCULATED.
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(default = false))]
     pub accept_below_calculated: bool,
 }
 
-/// Needs `eos.settlement.manage`. 404 unknown; 409 NOT_DRAFT, `seen_calculated` AMOUNTS_CHANGED, `amount` BELOW_CALCULATED; 400
+/// Needs `eos.settlement.manage`. 404 unknown; 409 NOT_DRAFT, `seen_calculated` AMOUNTS_CHANGED, `expected_edit_id` STALE_VERSION
+/// (q1092-6), `amount` BELOW_CALCULATED; 400
 /// `settlement_id` OWN_SETTLEMENT, `amount` NOTHING_TO_UNDO (back to the calculated amount, and nobody had set another one) and those
 /// of [`SettlementAmountInput`]. Recalculates. The same amount and reason again change nothing. Audited without the reason.
 pub async fn set_amount(
@@ -908,14 +919,23 @@ pub async fn set_amount(
         ));
     }
     let amount = input.amount.filter(|amount| *amount != calculated);
-    match (amount, standing) {
-        (None, None) => return Err(invalid("amount", "NOTHING_TO_UNDO")),
-        (Some(amount), Some(edit))
-            if edit.amount == amount && !edit.outdated && edit.reason == reason =>
-        {
-            return Ok(before);
-        }
-        _ => {}
+    // Sent twice: it stands already, whatever id was seen.
+    if let (Some(amount), Some(edit)) = (amount, standing)
+        && edit.amount == amount
+        && !edit.outdated
+        && edit.reason == reason
+    {
+        return Ok(before);
+    }
+    if standing.map(|edit| edit.id) != input.expected_edit_id {
+        return Err(conflict(
+            "Somebody else saved an amount here since it was read, or took it back. Read the settlement again and look at it first.",
+            "expected_edit_id",
+            "STALE_VERSION",
+        ));
+    }
+    if amount.is_none() && standing.is_none() {
+        return Err(invalid("amount", "NOTHING_TO_UNDO"));
     }
     if amount.is_some_and(|amount| amount < calculated) && !input.accept_below_calculated {
         return Err(conflict(

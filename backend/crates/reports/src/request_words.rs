@@ -68,8 +68,8 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("penalty_kind", "الجزاء", "Penalty", Kind::Code),
     ("deduction_amount", "مبلغ الخصم", "Deduction", Kind::Money),
     // T-0290 S-G: amounts somebody set by hand on a settlement. The first two before everything else of it, and never as the legal amount.
-    ("award_below_calculated", "مكافأة نهاية الخدمة أقل من المبلغ النظامي المحسوب بمقدار", "The end-of-service award is below the calculated legal amount by", Kind::Money),
-    ("leave_below_calculated", "بدل رصيد الإجازات أقل من المبلغ النظامي المحسوب بمقدار", "The pay of the leave balance is below the calculated legal amount by", Kind::Money),
+    ("award_below_calculated", "مكافأة نهاية الخدمة أقل من المبلغ المحسوب بمقدار", "The end-of-service award is below the calculated amount by", Kind::Money),
+    ("leave_below_calculated", "بدل رصيد الإجازات أقل من المبلغ المحسوب بمقدار", "The pay of the leave balance is below the calculated amount by", Kind::Money),
     ("termination_type", "سبب انتهاء الخدمة", "Reason for leaving", Kind::Code),
     ("service_days", "مدة الخدمة بالأيام", "Service in days", Kind::Count),
     ("award_calculated", "مكافأة نهاية الخدمة المحسوبة", "Calculated end-of-service award", Kind::Money),

@@ -77,6 +77,11 @@ ask the same questions as the services, so what is not offered is refused; a mod
 consent) is still judged when the decision is sent, with its reason. There is no comment on its own: a comment goes with a decision, a
 cancel or a resubmit.
 
+**Who may decide and not approve** (q1092-3). `can_decide`: the step is his. `can_approve`: he may also approve it. When not,
+`request.approve_refusal` says why and how it goes on, and he may still reject it or send it back. The same guards answer the decision,
+the request and the reminders. The list of what waits for somebody asks only guards that judge people (`DecideGuard::judges_people`).
+A reminder goes to those who can approve; when nobody can, to all of them.
+
 **The approver is away** (`stand_in`, T-0206): `hand_over` gives the waiting step to another person, `decide_for` decides it in the
 approver's place, both with a reason and the right `approvals.request.act_for` (owner, HR admin). Never on one's own request, never a
 second step of the same round for one person (checked when the step is taken and again when he approves; giving a step away counts like

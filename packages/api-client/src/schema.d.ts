@@ -10756,6 +10756,11 @@ export interface components {
              * @description Send it back with a decision (stale-decision guard).
              */
             activation: number;
+            /**
+             * @description It waits for you and you may not approve it: why, and how it goes on. Only in the list of what waits for you (there the rules
+             *     about people alone) and in the request you open (every rule). Left out otherwise (q1092-3).
+             */
+            approve_refusal?: components["schemas"]["ApproveRefusal"] | null;
             /** @description The assigned person's employee record; null when a role is assigned or he has none. */
             assignee: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
@@ -10810,6 +10815,22 @@ export interface components {
              *     when it counts no more. The approval itself stays APPROVED. Left out otherwise (T-0230).
              */
             taken_back_at?: null | components["schemas"]["Timestamp"];
+        };
+        /**
+         * @description How a step goes on that you may not approve. ANOTHER_APPROVER: somebody else it waits for can approve it. HAND_OVER: nobody it
+         *     waits for can; whoever holds `approvals.request.act_for` gives it to another person or decides it in their place. REASON_FIRST:
+         *     nobody can approve it now, whoever he is; first what the reason names has to change.
+         * @enum {string}
+         */
+        ApproveNext: "ANOTHER_APPROVER" | "HAND_OVER" | "REASON_FIRST";
+        /** @description Why you may not approve the step that waits for you: what the decision APPROVE would answer with 409 (q1092-3). */
+        ApproveRefusal: {
+            /** @description E.g. PREPARED_THE_SETTLEMENT, DECIDES_TWICE, STATEMENT_WINDOW_OPEN. An unknown one: show `message`. */
+            code: string;
+            field: string;
+            /** @description In English, for whoever does not know `code`. */
+            message: string;
+            next: components["schemas"]["ApproveNext"];
         };
         /** @description An area of the company, above its work locations (T-0249 S2). */
         Area: {
@@ -24456,6 +24477,12 @@ export interface components {
              */
             can_act_for?: boolean;
             /**
+             * @description You may also approve it. False while `can_decide` is true: you may still reject it or send it back, and
+             *     `request.approve_refusal` says why you cannot approve it and how it goes on (q1092-3).
+             * @default false
+             */
+            can_approve: boolean;
+            /**
              * @description You may cancel it now (`cancelRequest`): you sent it and its type lets you, or
              *     `approvals.request.cancel_any` covers the subject; the owning module agrees (T-0236).
              */
@@ -27106,6 +27133,13 @@ export interface components {
              *     null.
              */
             amount?: components["schemas"]["Money"] | null;
+            /**
+             * Format: uuid
+             * @description `id` of the `award_edit` / `leave_edit` the caller saw, null when there was none. 409 STALE_VERSION when another one stands now:
+             *     somebody saved an amount or took it back meanwhile. Nothing is stored then: read the settlement again and show his amount
+             *     first.
+             */
+            expected_edit_id: string | null;
             /** @description AWARD or LEAVE (COMPENSATION: NOT_ALLOWED, it is typed on the exit lines). */
             part: components["schemas"]["SettlementAmountPart"];
             /** @description 10–500 characters (LENGTH). */
@@ -27153,6 +27187,11 @@ export interface components {
             edited_at: components["schemas"]["Timestamp"];
             /** @description Null for a user without an employee record. */
             edited_by: components["schemas"]["EmployeeRef"] | null;
+            /**
+             * Format: uuid
+             * @description Sent back as `expected_edit_id` with the next one.
+             */
+            id: string;
             /** @description What was calculated when it was saved. */
             made_for: components["schemas"]["Money"];
             /** @description The calculated amount is another one now (warning EDIT_OUTDATED, blocks sending): save an amount again. */
@@ -35892,7 +35931,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The DRAFT recalculated with the amount set for the award or the leave balance, or with the calculated one again (`amount` null). It may be below the calculated legal amount: say so before sending it, with the difference, and send `accept_below_calculated`. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `reason` LENGTH (10 to 500), `amount` OUT_OF_RANGE / NOTHING_TO_UNDO, `part` NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT, `seen_calculated` AMOUNTS_CHANGED, `amount` BELOW_CALCULATED (nothing is stored). */
+            /** @description The DRAFT recalculated with the amount set for the award or the leave balance, or with the calculated one again (`amount` null). It may be below the calculated amount: say so before sending it, with the difference, and send `accept_below_calculated`. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `reason` LENGTH (10 to 500), `amount` OUT_OF_RANGE / NOTHING_TO_UNDO, `part` NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT, `seen_calculated` AMOUNTS_CHANGED, `expected_edit_id` STALE_VERSION (somebody else saved an amount here or took it back: read the settlement again and show his first), `amount` BELOW_CALCULATED (nothing is stored). */
             200: {
                 headers: {
                     [name: string]: unknown;

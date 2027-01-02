@@ -93,7 +93,11 @@ impl Audience {
 }
 
 /// One scan for the transaction's tenant at `now` (see the module docs).
-pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppError> {
+pub async fn scan(
+    tx: &mut TenantTx,
+    guards: &[std::sync::Arc<dyn approvals::DecideGuard>],
+    now: DateTime<Utc>,
+) -> Result<Scanned, AppError> {
     let today = approvals::saudi_date(now);
     let settings = alerts::settings::current(tx).await?;
     let lead_days = settings.lead_days.clone();
@@ -241,7 +245,7 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
         .await?
         .approval_remind_before_days;
     let org = people::directory::PeopleDirectory;
-    let reminded = approvals::remind::before_limit(tx, &org, now, days).await?;
+    let reminded = approvals::remind::before_limit(tx, &org, guards, now, days).await?;
     scanned.alerts += reminded.requests;
     scanned.created += reminded.notices;
     // Objections past their answer deadline: marked unanswered once, deciders + employee alerted

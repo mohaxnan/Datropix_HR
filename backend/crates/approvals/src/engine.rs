@@ -408,6 +408,17 @@ pub(crate) async fn module_allows(
     engine: &Approvals,
     tx: &mut TenantTx,
     of: PathOf<'_>,
+    decision: (Decision, Option<Uuid>),
+    last: bool,
+) -> Result<bool, AppError> {
+    guards_allow(&engine.decide_guards, tx, of, decision, last).await
+}
+
+/// [`module_allows`] with the guards alone, for the daily scan, which has no engine.
+pub(crate) async fn guards_allow(
+    guards: &[std::sync::Arc<dyn crate::DecideGuard>],
+    tx: &mut TenantTx,
+    of: PathOf<'_>,
     (decision, decider): (Decision, Option<Uuid>),
     last: bool,
 ) -> Result<bool, AppError> {
@@ -419,7 +430,7 @@ pub(crate) async fn module_allows(
         last_step: last,
         decider,
     };
-    match engine.check_decide(tx, attempt).await {
+    match crate::ask_decide_guards(guards, tx, attempt).await {
         Ok(()) => Ok(true),
         Err(error) if error.is_server_error() => Err(error),
         Err(_) => Ok(false),
