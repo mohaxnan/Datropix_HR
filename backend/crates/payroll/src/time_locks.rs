@@ -3,7 +3,7 @@
 
 use attendance::sheet::{DifferenceHolder, SheetPayRunState, SwitchesOf};
 use attendance::{CalendarFuture, PayrollLocks};
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
 use leave::cancel::{LeaveDays, LeavePayRun, LeavePayRunStatus, PayRuns, PayRunsFuture};
@@ -152,6 +152,60 @@ impl PayrollLocks for LockedMonths {
                 .await
                 .map_err(query_failed("find the payslip that holds a difference"))?;
             Ok(holder_of(&statuses))
+        })
+    }
+
+    /// T-0284. Never waits and never fails a statement: a batch goes on with the next employee. The trial runs with his payslip
+    /// too, unless somebody works on one right now: nothing is paid from it.
+    fn attendance_changed<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: Uuid,
+        from: NaiveDate,
+        to: Option<NaiveDate>,
+    ) -> CalendarFuture<'a, ()> {
+        Box::pin(async move {
+            let month = from.with_day(1).unwrap_or(from);
+            let open: Vec<Uuid> = runs_of_person(tx, false, employee, month, &[])
+                .await?
+                .into_iter()
+                .filter(|(_, start, status, ..)| {
+                    to.is_none_or(|to| *start <= to)
+                        && matches!(status.as_str(), "DRAFT" | "CALCULATED")
+                })
+                .map(|(id, ..)| id)
+                .collect();
+            let tenant = *tx.tenant().tenant_id.as_uuid();
+            let held: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE SKIP LOCKED",
+            )
+            .bind(tenant)
+            .bind(&open)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("hold the payroll runs of a changed day"))?;
+            if held.len() < open.len() {
+                return Err(busy());
+            }
+            sqlx::query(
+                "UPDATE payroll_runs SET needs_recalculation = true \
+                 WHERE tenant_id = $1 AND status = 'CALCULATED' AND NOT needs_recalculation \
+                   AND (id = ANY($2) OR id IN ( \
+                        SELECT r.id FROM payroll_runs r WHERE r.tenant_id = $1 AND r.is_trial AND r.period_end >= $4 \
+                          AND ($5::date IS NULL OR r.period_start <= $5) \
+                          AND EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id \
+                                      AND p.run_id = r.id AND p.employee_id = $3) \
+                        FOR UPDATE OF r SKIP LOCKED))",
+            )
+            .bind(tenant)
+            .bind(&held)
+            .bind(employee)
+            .bind(from)
+            .bind(to)
+            .execute(&mut **tx)
+            .await
+            .map_err(query_failed("mark the runs of a changed day"))?;
+            Ok(())
         })
     }
 }

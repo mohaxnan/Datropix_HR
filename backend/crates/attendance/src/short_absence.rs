@@ -695,7 +695,8 @@ async fn usage(
 fn figures(day: &ComputedDay, policy: &tenancy::settings::SheetPolicy) -> ShortAbsenceDayFigures {
     let result = day.settled();
     let counted = |rule: tenancy::settings::SheetDeductionRule, minutes: i64| {
-        if rule == tenancy::settings::SheetDeductionRule::MinuteRate {
+        // Nothing is deducted for an exempt day (T-0284).
+        if rule == tenancy::settings::SheetDeductionRule::MinuteRate && !day.deduction_exempt {
             minutes
         } else {
             0

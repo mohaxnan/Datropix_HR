@@ -869,3 +869,37 @@ async fn a_switched_off_deduction_is_found_and_not_taken() {
     assert_eq!(amount(&now, "ABSENCE"), Some(DAY));
     w.db.drop_database().await;
 }
+
+/// q1032-5: an unpaid first half, and he did not come for the other half of a day exempt from attendance deductions. The leave
+/// is taken, for its half only; the absence is not.
+#[tokio::test]
+async fn an_exempt_absence_beside_an_unpaid_half_costs_the_half_of_the_leave() {
+    let w = world().await;
+    let he = employee(&w, "BOTH", None).await;
+    leave_on_the_16th(&w, he, "unpaid", Some(FIRST)).await;
+    let run = calculated(&w).await;
+    let before = payslip_of(&w, run, he).await;
+    assert!(days_line(&before, "ABSENCE").is_some());
+    let leave = days_line(&before, "UNPAID_LEAVE");
+    assert_eq!(leave.and_then(|(_, _, x100)| x100), Some(50));
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, deduction_exempt, ramadan_reduced, \
+         effective_from, reason_code) VALUES ($1, $2, false, true, false, DATE '2026-11-01', 'FIELD')",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .bind(he)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    recalculate(&w, run).await;
+    let slip = payslip_of(&w, run, he).await;
+    assert_eq!(days_line(&slip, "ABSENCE"), None);
+    let (amount, _, x100) = days_line(&slip, "UNPAID_LEAVE").unwrap();
+    assert_eq!((amount, x100), (HALF, Some(50)));
+    let found = slip.facts.attendance.unwrap().exempt.unwrap();
+    assert_eq!((found.days, found.absent_x100), (1, 50));
+    w.db.drop_database().await;
+}

@@ -76,6 +76,9 @@ pub struct AttendanceDay {
     pub over_cap_minutes: Option<i64>,
     /// T-0144: exempt from punching on this day (status NOT_SCHEDULED, never judged).
     pub exempt: Option<bool>,
+    /// T-0284: exempt from attendance deductions on this day: judged as every day, and nothing is deducted for it. Always
+    /// sent.
+    pub deduction_exempt: Option<bool>,
     /// T-0207: how many of the late, early-leave and short minutes above an approved short absence
     /// covers; the monthly sheet does not count them. Always sent.
     pub excused_minutes: Option<i64>,
@@ -352,6 +355,8 @@ pub struct ComputedDay {
     /// The overtime minutes an approved request asks for (T-0207). It changes no number of the day: the monthly
     /// sheet offers them to HR.
     pub overtime_requested_minutes: Option<i64>,
+    /// Attendance deducts nothing on this day (T-0284). It changes no number of the day.
+    pub deduction_exempt: bool,
 }
 
 impl ComputedDay {
@@ -411,6 +416,7 @@ impl ComputedDay {
             unapproved_overtime_minutes: Some(self.result.unapproved_overtime_minutes),
             over_cap_minutes: Some(self.result.over_cap_minutes),
             exempt: Some(self.result.exempt),
+            deduction_exempt: Some(self.deduction_exempt),
             excused_minutes: Some(
                 self.with_absence
                     .map_or(0, |judged| judged.result.excused_minutes),
@@ -568,7 +574,8 @@ async fn compute_days_inner(
         let mut days = Vec::new();
         let mut weeks: Vec<OpenWeek> = Vec::new();
         // b415-2: the hours of a whole week are not expected of a week with a day of leave, a holiday, an
-        // exempt day or a day outside his service, so it is never short.
+        // exempt day or a day outside his service, so it is never short. Nor is a week of which attendance may deduct some
+        // days and not others (T-0284): its minutes belong to all of them.
         let mut part_weeks: BTreeSet<NaiveDate> = BTreeSet::new();
         // All seven days of the first week were his and on an hours-per-week pattern; otherwise a
         // week that began before the range is not judged (it never was).
@@ -627,7 +634,9 @@ async fn compute_days_inner(
                 Some(PlanKind::Open(open)) if open.mode == OpenMode::Weekly => Some(open),
                 _ => None,
             };
+            let deduction_exempt = book.deduction_exempt(employee.id, date);
             if result.exempt
+                || deduction_exempt != book.deduction_exempt(employee.id, week_start(date))
                 || matches!(
                     result.status,
                     DayStatus::NotEmployed | DayStatus::OnLeave | DayStatus::Holiday
@@ -670,6 +679,7 @@ async fn compute_days_inner(
                     result,
                     with_absence,
                     overtime_requested_minutes: overtime.get(&(employee.id, date)).copied(),
+                    deduction_exempt,
                 },
                 half_leave: leave.half,
             });

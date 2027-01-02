@@ -461,7 +461,13 @@
     "waiting": "Overtime not paid (hours)",
     "noAmount": "The attendance difference of {{month}} is in this salary and does not change the amount.",
     "differenceDays_one": "The 1 day of the difference of {{month}}: what it was, what it is, and why",
-    "differenceDays_other": "The {{count}} days of the difference of {{month}}: what they were, what they are, and why"
+    "differenceDays_other": "The {{count}} days of the difference of {{month}}: what they were, what they are, and why",
+    "missing": "Days with a missing punch",
+    "exempt": {
+      "title": "Exempt days: nothing deducted for attendance",
+      "days_one": "Found on one of the exempt days:",
+      "days_other": "Found on {{count}} of the exempt days:"
+    }
   },
   "warning": {
     "NO_IBAN": "No IBAN: the employee won't be in the WPS file.",
@@ -5183,7 +5189,13 @@
     },
     "exempt": {
       "title": "Exempt employees",
-      "about": "The days of an exempt employee are not judged: nothing is deducted for lateness, early leave, absence or a missing punch, and no overtime is counted, except for work on a public holiday when his schedule counts overtime.",
+      "about": "Whose salary is not reduced because of attendance. There are two kinds of exemption:",
+      "kind": "Kind of exemption",
+      "allKinds": "All kinds",
+      "kindAbout": {
+        "DEDUCTION_EXEMPT": "Attendance is recorded and overtime counts as for everybody, and nothing is deducted for lateness, early leave, short hours, absence or a missing punch. Unpaid leave is deducted as usual.",
+        "PUNCH_EXEMPT": "The days are not judged: nothing is deducted for lateness, early leave, short hours, absence or a missing punch, and no overtime is counted, except for work on a public holiday when the schedule counts overtime. Unpaid leave is deducted as usual."
+      },
       "more": "Change dates, reasons and reduced Ramadan hours in",
       "moreLink": "Special cases",
       "add": "Add employees",
@@ -5205,7 +5217,7 @@
       "unknown": "An employee whose details you cannot see",
       "noneChosen": "Choose at least one employee.",
       "addTitle": "Exempt employees from deductions",
-      "addAbout": "Whoever is exempt now, or will be from a later day, is not in this list.",
+      "addAbout": "Whoever is exempt now, or will be from a later day, is not in this list. To change the kind, remove the employee from exemption and add him again with the other kind.",
       "from": "From",
       "to": "To",
       "toHint": "Leave it empty to keep the exemption until you remove it.",
@@ -5216,17 +5228,23 @@
       "saving": "Saving: {{at}} of {{of}}",
       "nobody": "There is no employee to add.",
       "removeTitle": "Remove from exemption",
-      "removeAbout": "Their attendance is judged from today on, so deductions and overtime come back. Their earlier days stay as they are.",
+      "removeAbout": "Attendance affects their pay again from today: deductions for everybody, and overtime for whoever was exempt from punching. Their earlier days stay as they are. Every exemption named under an employee ends.",
       "removeList": "Who is removed from exemption",
       "err": {
         "from": "Choose the first day.",
         "to": "The last day is before the first one.",
         "reasonText": "Write the reason in 200 characters or fewer.",
-        "PAST_DATE": "The change touches past days, which needs the right to change them.",
+        "PAST_NOT_ALLOWED": "The change touches past days, which needs the right to change them.",
         "PAYROLL_LOCKED": "The change touches a month whose payroll run is locked.",
         "SHEET_CONFIRMED": "The change touches days of a confirmed attendance sheet.",
         "FORBIDDEN": "You have no right on this employee.",
-        "OTHER": "The server refused this change."
+        "PAYROLL_BUSY": "A payroll run with this employee is being calculated now. Try again in a moment.",
+        "EXEMPTION_TWICE": "The employee has an exemption of the other kind on some of these days. End that one or change the dates.",
+        "OWN_RECORD": "Nobody exempts himself or ends his own exemption. A colleague with the right, or the account owner, does it.",
+        "OUT_OF_REACH": "This employee is outside what you may manage.",
+        "NOT_FOUND": "This employee is no longer there.",
+        "OTHER": "The server refused this change.",
+        "OVERLAPS": "There is already an exemption of this kind on some of these days, with other dates. Look at it in Special cases."
       },
       "result": {
         "refused": "Not changed:",
@@ -5238,11 +5256,7 @@
       "added_one": "One employee was added to the exemption.",
       "added_other": "{{count}} employees were added to the exemption.",
       "removed_one": "One employee was removed from exemption.",
-      "removed_other": "{{count}} employees were removed from exemption.",
-      "endErr": {
-        "PAYROLL_LOCKED": "This exemption began before or in a month whose payroll run is locked, and the system cannot end it yet.",
-        "PAST_DATE": "This exemption began before today, and the system cannot end it yet without the right to change past days."
-      }
+      "removed_other": "{{count}} employees were removed from exemption."
     }
   },
   "unread": {

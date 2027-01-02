@@ -443,6 +443,8 @@ way HOUSING is worked out is set here (next section).
 - **In a run.** `SpokenRules::apply` works out the monthly base of each person into `EmployeeMonth::bases`; `calc::calculate` writes every line at the full wage as always, then
   `at_its_base` prices it from the base and takes the LOWER of the two (`LineFormula::lowered_to`). So no base can take more than today, sick days never more than Art. 117 leaves unpaid.
 - In a month worked in part an allowance counts in a base with what its paid days give, like `days_wage`.
+- A day exempt from attendance deductions (T-0284) is in none of the amounts and numbers of a payslip; `facts.attendance.exempt` says what was
+  found on such days. Overtime and unpaid leave are untouched. Run, trial run and differences read it in one place, `attendance_month`.
 - **Kept.** Formulas in `payroll_runs.item_rules`, the result per person in `facts.attendance.rates.bases`: later attendance differences, corrections that start from what was paid and the
   review of sick days read it there. A second correction of a month whose wage was read anew does not know the base: WAGE_UNKNOWN, start from the data.
 - Below zero or a division by zero: FORMULA_STOPPED, only for who has such a line.

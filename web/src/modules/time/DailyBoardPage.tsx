@@ -15,7 +15,7 @@ import { BOARD_BUCKETS, type BoardBucket, boardBucket, countBuckets, saudiTimeOf
 import { TIME_PATHS } from './paths';
 import { timeApi } from './timeApi';
 import type { AttendanceDay, PunchRecord } from './timeTypes';
-import { BUCKET_LOOK, Clock, DayStatusBadge, Minutes, timeTdClasses, timeThClasses, useEmployeeDirectory } from './timeUi';
+import { BUCKET_LOOK, Clock, DayStatusBadge, Minutes, NoDeductionNote, timeTdClasses, timeThClasses, useEmployeeDirectory } from './timeUi';
 import { isMocked, isOutside } from './punchPlaces/punchFactsModel';
 import { type BatchItem, useBatchLoad } from './useBatchLoad';
 import { useTimeTranslation } from './useTimeTranslation';
@@ -228,6 +228,7 @@ function DayBoard({ employees, date }: { employees: readonly DirectoryEmployee[]
                         <td className={timeTdClasses}>
                           <DayStatusBadge day={day} />
                           {day.missing_punch ? <span className="block text-xs text-muted-foreground">{t('day.missingPunch')}</span> : null}
+                          <NoDeductionNote day={day} />
                         </td>
                         <td className={timeTdClasses}>
                           <Clock instant={day.check_in} />

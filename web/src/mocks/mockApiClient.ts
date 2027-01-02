@@ -1,4 +1,5 @@
 import { type ApiClient, type Schemas, createApiClient } from '@datropix/api-client';
+import { addDays } from '@datropix/date-utils';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
 import {
   cancelByModuleMock,
@@ -229,6 +230,14 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   if (people.employees[0]) balanceYears.lines.set(people.employees[0].id, [yearEndLine('2026-03-01', 34, 'CARRY_UP_TO', 30)]);
   // Publishing the roster ends the attendance mock's waiting requests on days that lose their shift (T-0262 S3).
   const schedule = createScheduleDb({ people });
+  // One employee keeps his overtime and nothing is deducted from him (T-0284): the sheet and the salary say what was found.
+  const freed = people.employees[2];
+  if (freed) {
+    const from = `${addDays(`${time.today.slice(0, 7)}-01`, -1).slice(0, 7)}-01`;
+    schedule.rules.push({ id: '5c4e0000-0000-4000-8000-0000000002f4', employee_id: freed.id, punch_exempt: false, deduction_exempt: true, ramadan_reduced: false, effective_from: from, effective_to: null, reason_code: 'SENIOR', reason_text: null });
+    payroll.attendance.exempt.set(freed.id, { days: 3, absent_x100: 100, late_minutes: 35, early_leave_minutes: 0, short_minutes: 0, missing_punch_days: 1 });
+  }
+  time.deductionExempt = (id, date) => schedule.rules.some((rule) => rule.deduction_exempt && rule.employee_id === id && rule.effective_from <= date && (!rule.effective_to || date <= rule.effective_to));
   schedule.requests = {
     rows: () => [
       ...time.overtime.rows.map((row) => ({ kind: 'OVERTIME' as const, row })),
