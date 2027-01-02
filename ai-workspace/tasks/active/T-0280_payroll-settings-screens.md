@@ -1501,3 +1501,6 @@ Branch `task/T-0280-months-groups-log-server`, on `task/T-0280-joined-0162`. Ser
 ## Names in the files of a run (#1148, claude-backend, 2027-01-02)
 - PDF, Excel and `/columns` name the difference lines with the words of #1145, on old runs too. A loan payout in the file always says «صرف …» (q1145-4). A run is sent for «موافقة»; «اعتماد المسير», «معتمد» and the lock right stay.
 - **Release note.** The approval request type of a run is called «الموافقة على مسير رواتب» at companies created from this release on. Existing companies keep «اعتماد مسير رواتب», because the name is a row of theirs that they may have changed. They can rename it in the approvals settings.
+- q1145-2, the difference of a salary cut: above zero, so it is called «تسوية تغيير الراتب» / "Salary change adjustment" on the payslip PDF (by the line), in the heads of the run file, its note, `/columns`, the payroll report and corrections (by the code, when anybody in them has a cut). The rule is `calc::is_salary_cut`.
+- q1148-1: the list of settlements and the discipline report keep «بانتظار الاعتماد»; they are not about a pay run.
+
