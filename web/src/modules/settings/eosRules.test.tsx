@@ -6,14 +6,14 @@ import { grantedPermissions, PERMISSION } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createSettingsHandlers } from '@/mocks/settingsHandlers';
 import { renderScreen } from '@/test/fakeApi';
-import { type EosRules, type EosRulesVersion, LAW, belowLaw, policiesOf, readRules, startFrom, versionOn } from './eosRulesModel';
+import { type EosRules, type EosRulesVersion, LAW, belowLaw, isSaved, policiesOf, readRules, replacedBy, standing, startFrom, usedOn, versionOn } from './eosRulesModel';
 import { SECTIONS } from './settingsSections';
 import { EosRulesPage } from './SettingsViewPages';
 
 vi.setConfig({ testTimeout: 20_000 });
 
 const def = SECTIONS.find(({ href }) => href === '/admin/settings/eos')!;
-const version = (id: string, effective_from: string, patch: Partial<EosRules> = {}): EosRulesVersion => ({ id, effective_from, rules: { ...LAW, ...patch }, below_law: [], needs_verification: false, created_at: '2026-01-01T00:00:00Z' });
+const version = (id: string, effective_from: string, patch: Partial<EosRules> = {}): EosRulesVersion => ({ id, effective_from, rules: { ...LAW, ...patch }, below_law: [], used_by: { drafts: 0, sent: 0, confirmed: 0, paid: 0 }, needs_verification: false, created_at: '2026-01-01T00:00:00Z' });
 
 describe('a version of the end-of-service rules (T-0290)', () => {
   it('finds what is below the law as the server does', () => {
@@ -24,6 +24,12 @@ describe('a version of the end-of-service rules (T-0290)', () => {
     expect(below({ first_years: 0, first_rate_bp: 0 })).toEqual([]);
     expect(below({ first_years: 6 })).toEqual(['first_years']);
     expect(below({ first_years: 6, first_rate_bp: 6000 })).toEqual([]);
+    // A shorter year of the company counts in the employee's favour (q1059-4), and a low rate over too many years names both (q1059-8).
+    expect(below({ days_per_year: 360, first_rate_bp: 4932, after_rate_bp: 9864 })).toEqual([]);
+    expect(below({ days_per_year: 360, first_rate_bp: 4931, after_rate_bp: 9863 })).toEqual(['first_rate_bp', 'after_rate_bp']);
+    expect(below({ first_years: 10, first_rate_bp: 4000 })).toEqual(['first_years', 'first_rate_bp']);
+    expect(below({ first_years: 5, first_rate_bp: 4000 })).toEqual(['first_rate_bp']);
+    expect(below({ days_per_year: 360, resignation_tiers: [LAW.resignation_tiers[0]!, { ...LAW.resignation_tiers[1]!, min_years: 3 }, ...LAW.resignation_tiers.slice(2)] })).toEqual(['resignation_tiers']);
     expect(below({ wage_components: ['BASIC', 'HOUSING'], leave_wage_components: ['BASIC'] })).toEqual(['wage_components', 'leave_wage_components']);
     const [none, third, twoThirds, whole] = LAW.resignation_tiers as [Schemas['ResignationTier'], Schemas['ResignationTier'], Schemas['ResignationTier'], Schemas['ResignationTier']];
     expect(below({ resignation_tiers: [none, third, whole] })).toEqual(['resignation_tiers']);
@@ -40,6 +46,25 @@ describe('a version of the end-of-service rules (T-0290)', () => {
     expect(raised).toEqual(['first_rate_bp']);
     expect(values).toMatchObject({ first_rate_bp: '50', days_per_year: '360' });
     expect(readRules(values).input).toMatchObject({ effective_from: '2025-06-01', rules: { ...LAW, days_per_year: 360 } });
+  });
+
+  it('a corrected version only stays readable: the newest of its day counts, and the uses are added up (0166)', () => {
+    const use = (drafts: number, paid: number) => ({ drafts, sent: 0, confirmed: 0, paid });
+    const first = { ...version('a', '2026-01-01'), replaced_by_id: 'b', used_by: use(1, 2) };
+    const second = { ...version('b', '2026-01-01', { first_rate_bp: 6000 }), replaces_id: 'a', correction_reason: 'the first rate', replaced_by_id: 'c', used_by: use(1, 0) };
+    const third = { ...version('c', '2026-01-01', { first_rate_bp: 7000 }), replaces_id: 'b', correction_reason: 'once again', used_by: use(0, 1) };
+    const all = [first, second, third, version('d', '2026-06-01')];
+    expect(standing(all).map(({ id }) => id)).toEqual(['c', 'd']);
+    expect([versionOn(all, '2026-02-01')?.id, versionOn(all, '2020-01-01')?.id]).toEqual(['c', 'c']);
+    expect(replacedBy(all, third).map(({ id }) => id)).toEqual(['b', 'a']);
+    expect(usedOn(all, third)).toEqual({ drafts: 2, sent: 0, confirmed: 0, paid: 3 });
+    const { values } = startFrom(third, '2026-01-01');
+    expect(readRules({ ...values, reason: ' short ' }, third).errors).toEqual({ correction_reason: 'reason' });
+    const sent = readRules({ ...values, first_rate_bp: '80', reason: ' the rate was wrong ' }, third).input!;
+    expect(sent).toMatchObject({ replaces_id: 'c', correction_reason: 'the rate was wrong', effective_from: '2026-01-01' });
+    expect(isSaved(all, sent)).toBe(false);
+    const saved = { ...version('e', '2026-01-01', { first_rate_bp: 8000 }), replaces_id: 'c', correction_reason: 'the rate was wrong' };
+    expect([isSaved([...all, saved], sent), isSaved([...all, { ...saved, correction_reason: 'another reason' }], sent)]).toEqual([true, false]);
   });
 
   it('says what cannot be read before it speaks of the law', () => {
@@ -69,7 +94,7 @@ describe('adding a version on the settings page (T-0290)', () => {
 
   it('without the right: who adds one, and no button', async () => {
     show([PERMISSION.eosRead]);
-    expect(await screen.findByText(/added by whoever has the permission/)).toBeInTheDocument();
+    expect(await screen.findByText(/added and corrected by whoever has the permission/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add a version' })).toBeNull();
   });
 
@@ -77,7 +102,7 @@ describe('adding a version on the settings page (T-0290)', () => {
     const { user } = show(RIGHTS);
     const dialog = await open(user);
     expect(dialog.getByText(/whose last working day is .*01 Mar 2027 or later/)).toBeInTheDocument();
-    expect(dialog.getByText('Legal minimum: 50%, half a month (Article 84).')).toBeInTheDocument();
+    expect(dialog.getByText('Legal minimum: 50%, half a month, for a year of 365 days (Article 84).')).toBeInTheDocument();
     await type(user, dialog.getByLabelText(rate), '40');
     await user.click(dialog.getByRole('button', { name: 'Save the version' }));
     expect(await dialog.findByText('This value gives less than the legal minimum.')).toBeInTheDocument();
@@ -95,7 +120,7 @@ describe('adding a version on the settings page (T-0290)', () => {
     const dialog = await open(user, '2005-01-01');
     await type(user, dialog.getByLabelText(rate), '60');
     await user.click(dialog.getByRole('button', { name: 'Save the version' }));
-    expect(await dialog.findByText(/There is a version from that day with other values/)).toBeInTheDocument();
+    expect(await dialog.findByText(/There is a version from that day with other values than yours/)).toBeInTheDocument();
     below = true;
     await user.click(dialog.getByRole('button', { name: 'Save the version' }));
     expect(await dialog.findByText('This value gives less than the legal minimum.')).toBeInTheDocument();
@@ -122,5 +147,66 @@ describe('adding a version on the settings page (T-0290)', () => {
     expect(await screen.findByText(/is saved. Recalculate the draft settlements/)).toBeInTheDocument();
     expect(sent).toBe(2);
     expect((await server.GET('/v1/eos/rules')).data!.items).toHaveLength(2);
+  });
+
+  const correct = async (user: User) => {
+    await user.click(await screen.findByRole('button', { name: /^Correct this version, in force from/ }));
+    return within(await screen.findByRole('dialog'));
+  };
+  const save = (dialog: ReturnType<typeof within>) => dialog.getByRole('button', { name: 'Save the correction' });
+
+  it('corrects a version for its own day: what it touches is said before, the reason is asked, the old one stays readable', async () => {
+    const { user } = show(RIGHTS);
+    const dialog = await correct(user);
+    expect(dialog.queryByLabelText(/In force from/)).toBeNull();
+    expect(dialog.getByText('Drafts:').closest('dt')).toHaveTextContent('Drafts: 2');
+    expect(dialog.getAllByText('They keep their amounts.')).toHaveLength(2);
+    await user.click(save(dialog));
+    expect(await dialog.findByText('This field is required.')).toBeInTheDocument();
+    await user.type(dialog.getByLabelText(/Reason for the correction/), 'the first rate was wrong');
+    await user.click(save(dialog));
+    expect(await dialog.findByText(/Nothing differs from the version/)).toBeInTheDocument();
+    await type(user, dialog.getByLabelText(rate), '75');
+    await user.click(save(dialog));
+    expect(await screen.findByText(/is corrected. Recalculate the draft settlements/)).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 3, name: /^Version from/ })).toHaveLength(1);
+    expect(screen.getByText('the first rate was wrong')).toBeInTheDocument();
+    expect(screen.getByText('What this correction replaced (1 version)')).toBeInTheDocument();
+  });
+
+  it('a day that is taken offers the correction, and keeps what was typed', async () => {
+    const { user } = show(RIGHTS);
+    const dialog = await open(user, '2005-01-01');
+    await type(user, dialog.getByLabelText(rate), '60');
+    await user.click(dialog.getByRole('button', { name: 'Correct that version' }));
+    expect(dialog.getByLabelText(/Reason for the correction/)).toHaveFocus();
+    expect(dialog.getByLabelText(rate)).toHaveValue('60');
+  });
+
+  it('a correction whose answer was lost is found; one of somebody else is not taken for his own', async () => {
+    const server = createMockApiClient(createSettingsHandlers());
+    let other = false;
+    const { user } = show(RIGHTS, [
+      http.get('*/v1/eos/rules', async () => HttpResponse.json((await server.GET('/v1/eos/rules')).data)),
+      http.post('*/v1/eos/rules', async ({ request }) => {
+        const body = (await request.json()) as Schemas['EosRulesInput'];
+        if (other) await server.POST('/v1/eos/rules', { body: { ...body, rules: { ...body.rules, first_rate_bp: 9000 } } });
+        const { error, response } = await server.POST('/v1/eos/rules', { body });
+        return other ? HttpResponse.json(error, { status: response.status }) : HttpResponse.error();
+      }),
+    ]);
+    const fill = async (share: string) => {
+      const dialog = await correct(user);
+      await type(user, dialog.getByLabelText(rate), share);
+      await user.type(dialog.getByLabelText(/Reason for the correction/), 'the first rate was wrong');
+      await user.click(save(dialog));
+      return dialog;
+    };
+    await fill('75');
+    expect(await screen.findByText(/is corrected. Recalculate the draft settlements/)).toBeInTheDocument();
+    other = true;
+    const dialog = await fill('80');
+    expect(await dialog.findByText(/was corrected while this form was open/)).toBeInTheDocument();
+    expect((await server.GET('/v1/eos/rules')).data!.items).toHaveLength(3);
   });
 });

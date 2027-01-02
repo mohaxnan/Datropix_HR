@@ -1,5 +1,5 @@
 import type { Schemas } from '@datropix/api-client';
-import { belowLaw } from '@/modules/settings/eosRulesModel';
+import { LAW, belowLaw } from '@/modules/settings/eosRulesModel';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { LoanEntitiesMock } from './loanEntityHandlers';
 import { PUNCH_REMINDER_KEYS } from '@/modules/settings/settingsModel';
@@ -107,31 +107,8 @@ const SECTIONS: Schemas['SettingsSection'][] = [
   'ALERTS', 'AUDIT',
 ];
 
-const EOS_RULES: Schemas['EosRules'] = {
-  days_per_year: 365,
-  first_years: 5,
-  first_rate_bp: 5000,
-  after_rate_bp: 10000,
-  wage_components: ['BASIC', 'HOUSING', 'OTHER'],
-  leave_wage_components: ['BASIC', 'HOUSING', 'OTHER'],
-  leave_days_per_month: 30,
-  resignation_tiers: [
-    { min_years: 0, numerator: 0, denominator: 1, exceeding: false },
-    { min_years: 2, numerator: 1, denominator: 3, exceeding: false },
-    { min_years: 5, numerator: 2, denominator: 3, exceeding: true },
-    { min_years: 10, numerator: 1, denominator: 1, exceeding: false },
-  ],
-  awards: {
-    CONTRACT_END: 'FULL',
-    EMPLOYER_TERMINATION: 'FULL',
-    ART_80_DISMISSAL: 'NONE',
-    ART_81_EMPLOYEE_EXIT: 'FULL',
-    RESIGNATION: 'RESIGNATION_TIERS',
-    RETIREMENT: 'FULL',
-    DEATH: 'FULL',
-    FORCE_MAJEURE: 'FULL',
-  } as Schemas['EosRules']['awards'],
-};
+/** The server completes the reasons of leaving of an older version when it reads it: always all of them. */
+const EOS_RULES: Schemas['EosRules'] = LAW;
 
 const WINDOW_KEYS = new Set(['leave.request_max_past_days', 'leave.request_max_future_days']);
 
@@ -143,7 +120,7 @@ const HALF_DAY_ATTENDANCE_READY: boolean = false;
 
 /** Settings hub, setup checklist, company settings, GOSI rates and EOS rules (T-0146w). */
 export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan policy of these settings. */ loans?: { advanceEnabled: boolean; entities: LoanEntitiesMock }; /** Told whether whole formulas of overtime can be written. */ payItems?: { wholeFormula: boolean } } = {}): RequestHandler[] {
-  let eosRules: Schemas['EosRulesVersion'][] = [{ id: '00000000-0000-4000-8000-0000000000e0', effective_from: '2005-01-01', rules: EOS_RULES, below_law: [], needs_verification: true, created_at: '2026-01-01T00:00:00Z' }];
+  let eosRules: Schemas['EosRulesVersion'][] = [{ id: '00000000-0000-4000-8000-0000000000e0', effective_from: '2005-01-01', rules: EOS_RULES, below_law: [], used_by: { drafts: 2, sent: 1, confirmed: 0, paid: 3 }, needs_verification: true, created_at: '2026-01-01T00:00:00Z' }];
   let settings = defaults();
   const tellOthers = () => {
     const value = (key: string) => settings.find((s) => s.key === key)?.value;
@@ -267,8 +244,21 @@ export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan
       const refuse = (status: number, code: string, details: Array<{ field: string; code: string }>) => HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock', details } }, { status });
       const below = belowLaw(input.rules);
       if (below.length > 0) return refuse(400, 'VALIDATION_FAILED', below.map((field) => ({ field: `rules.${field}`, code: 'BELOW_LEGAL_MINIMUM' })));
+      const reason = input.correction_reason?.trim();
+      const added = { effective_from: input.effective_from, rules: input.rules, id: crypto.randomUUID(), below_law: [], used_by: { drafts: 0, sent: 0, confirmed: 0, paid: 0 }, needs_verification: false, created_at: new Date().toISOString() };
+      if (input.replaces_id) {
+        const old = eosRules.find((one) => one.id === input.replaces_id);
+        if (!old) return refuse(400, 'VALIDATION_FAILED', [{ field: 'replaces_id', code: 'NOT_FOUND' }]);
+        if (!reason || reason.length < 10 || reason.length > 500) return refuse(400, 'VALIDATION_FAILED', [{ field: 'correction_reason', code: reason ? 'LENGTH' : 'REQUIRED' }]);
+        if (old.effective_from !== input.effective_from) return refuse(400, 'VALIDATION_FAILED', [{ field: 'effective_from', code: 'DAY_MISMATCH' }]);
+        if (old.replaced_by_id) return refuse(409, 'CONFLICT', [{ field: 'replaces_id', code: 'REPLACED' }]);
+        const correction: Schemas['EosRulesVersion'] = { ...added, replaces_id: old.id, correction_reason: reason };
+        eosRules = eosRules.flatMap((one) => (one.id === old.id ? [{ ...one, replaced_by_id: correction.id }, correction] : [one]));
+        return HttpResponse.json(correction, { status: 201 });
+      }
+      if (reason) return refuse(400, 'VALIDATION_FAILED', [{ field: 'correction_reason', code: 'NOT_ALLOWED' }]);
       if (eosRules.some((one) => one.effective_from === input.effective_from)) return refuse(409, 'CONFLICT', [{ field: 'effective_from', code: 'DUPLICATE' }]);
-      const created: Schemas['EosRulesVersion'] = { ...input, id: crypto.randomUUID(), below_law: [], needs_verification: false, created_at: new Date().toISOString() };
+      const created: Schemas['EosRulesVersion'] = added;
       eosRules = [...eosRules, created].sort((a, b) => a.effective_from.localeCompare(b.effective_from));
       return HttpResponse.json(created, { status: 201 });
     }),

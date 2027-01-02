@@ -337,8 +337,9 @@ const CLOSED_FACTS: readonly string[] = ['CUSTODY_WAIVED', 'LOANS_IN_PAYROLL', '
 /** What is still to be done once it is confirmed: agree how the employee pays the rest, and look after his open differences. */
 const LEFT_TO_DO: readonly string[] = ['NET_NEGATIVE', 'ATTENDANCE_DIFFERENCES_OPEN'];
 
-/** The warnings to show: a confirmed or cancelled settlement says nothing of what was to be done before. */
+/** The warnings to show: a draft whose rules were below the law and corrected since says both in one. A confirmed or cancelled settlement says nothing of what was to be done before. */
 export function shownWarnings(s: Pick<Settlement, 'status' | 'warnings' | 'notice_and_compensation_confirmed'>): string[] {
+  if (s.status === 'DRAFT' && s.warnings.includes('RULES_BELOW_LAW')) return s.warnings.filter((code) => code !== 'RULES_CORRECTED');
   if (s.status === 'DRAFT' || s.status === 'PENDING_APPROVAL') return s.warnings;
   return s.warnings.filter((code) => CLOSED_FACTS.includes(code) || (s.status === 'CONFIRMED' && LEFT_TO_DO.includes(code)) || (code === 'NOTICE_AND_COMPENSATION_BOTH' && s.notice_and_compensation_confirmed));
 }
@@ -347,11 +348,14 @@ export function shownWarnings(s: Pick<Settlement, 'status' | 'warnings' | 'notic
 export const isRulesBelowLaw = (failure: Refusal): boolean => failure.details.some((detail) => detail.code === 'RULES_BELOW_LAW');
 
 /**
- * From which day a corrected version would have to start. `stuck`: the version starts on the last working day itself. Two
- * versions never start on the same day, and an earlier one does not count for that day.
+ * What puts rules below the law right for this settlement. `sent`: it waits for a decision, and the rules stop nothing any
+ * more. `corrected`: done already, only calculate again. Else the version is corrected for its own day, or a new one starts
+ * in time; on the last working day itself (`same`) only the correction can.
  */
-export function correctedRules(s: Pick<Settlement, 'rules_effective_from' | 'last_working_day'>): 'between' | 'before' | 'stuck' {
-  if (s.rules_effective_from === s.last_working_day) return 'stuck';
+export function correctedRules(s: Pick<Settlement, 'rules_effective_from' | 'last_working_day' | 'status' | 'warnings'>): 'sent' | 'corrected' | 'between' | 'before' | 'same' {
+  if (s.status === 'PENDING_APPROVAL') return 'sent';
+  if (s.warnings.includes('RULES_CORRECTED')) return 'corrected';
+  if (s.rules_effective_from === s.last_working_day) return 'same';
   return s.rules_effective_from < s.last_working_day ? 'between' : 'before';
 }
 

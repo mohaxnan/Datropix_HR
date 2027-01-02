@@ -100,7 +100,7 @@ describe('the list of exit cases (T-0290 W7)', () => {
     const search = await screen.findByRole('searchbox', { name: 'Search by employee name or number' });
     await user.type(search, w.staff[1]!.employee_code);
     expect(rows()).toHaveLength(1);
-    expect(screen.getByText('Cases shown: 1 of 2')).toHaveAttribute('role', 'status');
+    expect(screen.getByText('Cases matching: 1 of 2')).toHaveAttribute('role', 'status');
     await user.clear(search);
     await press(user, 'Filters');
     const panel = within(await screen.findByRole('dialog'));

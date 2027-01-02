@@ -7,8 +7,8 @@ import { useEosTranslation } from './useEosTranslation';
 import { useRuleValueName } from './useRuleValueName';
 
 /**
- * The warning RULES_BELOW_LAW: which values of the rules version are below the legal minimum, and what has to happen before
- * the settlement can be sent. It speaks of the rules only: this settlement itself may well pay enough.
+ * The warning RULES_BELOW_LAW: which values of the rules version are below the legal minimum and what puts it
+ * right. It speaks of the rules only: this settlement itself may well pay enough.
  */
 export function RulesBelowLaw({ settlement: s }: { settlement: Settlement }) {
   const { t } = useEosTranslation();
@@ -16,6 +16,7 @@ export function RulesBelowLaw({ settlement: s }: { settlement: Settlement }) {
   const { can } = usePermissions();
   const days = { from: dates.civil(s.rules_effective_from), last: dates.civil(s.last_working_day) };
   const name = useRuleValueName();
+  const next = correctedRules(s);
   return (
     <>
       <p>{t('rulesBelowLaw.title', days)}</p>
@@ -26,7 +27,8 @@ export function RulesBelowLaw({ settlement: s }: { settlement: Settlement }) {
           ))}
         </ul>
       ) : null}
-      <p>{t(`rulesBelowLaw.next.${correctedRules(s)}`, days)}</p>
+      <p>{t(`rulesBelowLaw.next.${next}`, days)}</p>
+      {next === 'sent' || next === 'corrected' ? null : (
       <p>
         {t('rulesBelowLaw.who')}
         {can(PERMISSION.eosRuleManage) ? (
@@ -38,6 +40,7 @@ export function RulesBelowLaw({ settlement: s }: { settlement: Settlement }) {
           </>
         ) : null}
       </p>
+      )}
     </>
   );
 }

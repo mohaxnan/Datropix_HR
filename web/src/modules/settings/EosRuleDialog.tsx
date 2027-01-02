@@ -1,29 +1,34 @@
 import { PlusIcon, Trash2Icon } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
+import { controlClasses, Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, isUnsure } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
+import { cn } from '@/lib/utils';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { useEosTranslation } from '@/modules/eos/useEosTranslation';
 import { useRuleValueName } from '@/modules/eos/useRuleValueName';
-import { type AwardPolicy, type EosRulesInput, type EosRulesVersion, LAW, type RuleErrors, type RuleValues, SHARES, isSaved, nextAfter, policiesOf, readRules, refusedRules, startFrom, versionOn } from './eosRulesModel';
+import { type AwardPolicy, type EosRulesInput, type EosRulesVersion, LAW, type RuleErrors, type RuleValues, SHARES, USES, isSaved, nextAfter, policiesOf, readRules, refusedRules, sameRules, standing, startFrom, usedOn, versionOn } from './eosRulesModel';
 
 /**
  * A new version of the end-of-service rules (`POST /v1/eos/rules`), with the legal minimum beside every value. Versions are
- * never changed or deleted. One version starts on a day: after a lost answer the list tells whether it is there.
+ * never changed or deleted. One version starts on a day; one that is wrong is corrected for its own day, with a reason, and
+ * stays readable. After a lost answer the list tells whether it is there.
  */
 export function EosRuleDialog({
   versions,
   today,
+  correct,
   onClose,
   onFresh,
   onSaved,
 }: {
   versions: readonly EosRulesVersion[];
   today: string;
+  /** The version to correct; none = a new version. */
+  correct?: EosRulesVersion;
   onClose: () => void;
   /** The list of now, when nothing was saved. */
   onFresh: (versions: EosRulesVersion[]) => void;
@@ -34,13 +39,15 @@ export function EosRuleDialog({
   const client = useApiClient();
   const dates = useDateFormatters();
   const nameOf = useRuleValueName();
-  const [start, setStart] = useState(() => startFrom(versionOn(versions, today), ''));
+  const [corrected, setCorrected] = useState(correct);
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
+  const [start, setStart] = useState(() => (correct ? startFrom(correct, correct.effective_from) : startFrom(versionOn(versions, today), '')));
   const [values, setValues] = useState<RuleValues>(start.values);
   const [touched, setTouched] = useState(false);
   const [errors, setErrors] = useState<RuleErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
-  const [notice, setNotice] = useState<'notSaved' | 'unknown' | null>(null);
+  const [notice, setNotice] = useState<'notSaved' | 'unknown' | 'unchanged' | 'replaced' | 'replacedUnread' | null>(null);
 
   function forget(keep: (key: string) => boolean) {
     setErrors((now) => Object.fromEntries(Object.entries(now).filter(([key]) => keep(key))));
@@ -56,6 +63,10 @@ export function EosRuleDialog({
     } else setValues((now) => ({ ...now, effective_from: day }));
     forget((key) => key !== 'effective_from');
   }
+  // The button that turns the form into a correction goes away with it: the focus goes to what is asked next.
+  useEffect(() => {
+    if (corrected && !correct) reasonRef.current?.focus();
+  }, [corrected, correct]);
   function set(change: Partial<RuleValues>) {
     setTouched(true);
     setValues((now) => ({ ...now, ...change }));
@@ -65,11 +76,15 @@ export function EosRuleDialog({
   const setTier = (index: number, change: Partial<RuleValues['tiers'][number]>) => set({ tiers: values.tiers.map((tier, at) => (at === index ? { ...tier, ...change } : tier)) });
 
   async function submit(): Promise<boolean> {
-    const { input, errors: wrong } = readRules(values);
+    const { input, errors: wrong } = readRules(values, corrected);
     setErrors(wrong);
     setFailure(null);
     setNotice(null);
     if (!input) return true;
+    if (corrected && sameRules(input.rules, corrected.rules)) {
+      setNotice('unchanged');
+      return false;
+    }
     setSaving(true);
     const sent = await callApi(() => client.POST('/v1/eos/rules', { body: input }));
     const list = await callApi(() => client.GET('/v1/eos/rules'));
@@ -80,14 +95,19 @@ export function EosRuleDialog({
     }
     const lost = isUnsure(sent.failure);
     const duplicate = sent.failure.details.some(({ code }) => code === 'DUPLICATE');
-    // "There is one from that day" can be his own, which arrived after an answer that was lost.
-    if ((lost || duplicate) && list.ok && isSaved(list.data.items, input)) {
+    const replaced = sent.failure.details.some(({ code }) => code === 'REPLACED');
+    // "There is one from that day" or "corrected already" can be his own, which arrived after an answer that was lost.
+    if ((lost || duplicate || replaced) && list.ok && isSaved(list.data.items, input)) {
       onSaved(list.data.items, input);
       return false;
     }
     if (list.ok) onFresh(list.data.items);
     if (lost) {
       setNotice(list.ok ? 'notSaved' : 'unknown');
+      return false;
+    }
+    if (replaced) {
+      setNotice(list.ok ? 'replaced' : 'replacedUnread');
       return false;
     }
     const refused = refusedRules(sent.failure.details);
@@ -104,32 +124,103 @@ export function EosRuleDialog({
     </Field>
   );
   const day = values.effective_from;
+  const taken = corrected ? undefined : standing(versions).find((one) => one.effective_from === day);
+  const used = corrected ? usedOn(versions, corrected) : null;
   const next = day ? nextAfter(versions, day) : null;
   const shareText = (share: string) => (share === '0/1' ? t('hub.eos.add.nothing') : share === '1/1' ? t('hub.eos.add.whole') : share);
   const open = Object.keys(LAW.awards).filter((type) => policiesOf(type).length > 1);
 
   return (
-    <FormDialog wide stickyActions title={t('hub.eos.add.title')} description={t('hub.eos.add.about')} saving={saving} failure={failure} hasErrors={Object.keys(errors).length > 0} onClose={onClose} onSubmit={submit} submitLabel={t('hub.eos.add.save')}>
+    <FormDialog wide stickyActions title={corrected ? t('hub.eos.correct.title', { date: dates.civil(day) }) : t('hub.eos.add.title')} description={t(corrected ? 'hub.eos.correct.about' : 'hub.eos.add.about')} saving={saving} failure={failure} hasErrors={Object.keys(errors).length > 0} onClose={onClose} onSubmit={submit} submitLabel={t(corrected ? 'hub.eos.correct.save' : 'hub.eos.add.save')}>
       {notice ? (
         <InlineMessage tone="warning" role="alert">
-          {t(`hub.eos.add.${notice}`)}
+          {t(`hub.eos.${notice === 'notSaved' || notice === 'unknown' ? 'add' : 'correct'}.${notice}`)}
         </InlineMessage>
       ) : null}
-      <InlineMessage tone="warning">{t('hub.eos.add.final')}</InlineMessage>
-      <Field label={t('hub.eos.add.from')} error={error('effective_from')} required>
-        {(control) => <Input {...control} name="effective_from" type="date" value={day} disabled={saving} onChange={({ target }) => chooseDay(target.value)} />}
-      </Field>
+      {corrected ? (
+        <>
+          <Field label={t('hub.eos.correct.reason')} hint={t('hub.eos.correct.reasonHint')} error={error('correction_reason')} required>
+            {(control) => (
+              <textarea
+                {...control}
+                ref={reasonRef}
+                name="correction_reason"
+                rows={2}
+                maxLength={500}
+                className={cn(controlClasses, 'h-auto py-2')}
+                value={values.reason}
+                disabled={saving}
+                onChange={({ target }) => {
+                  setValues((now) => ({ ...now, reason: target.value }));
+                  forget((key) => key !== 'correction_reason');
+                }}
+              />
+            )}
+          </Field>
+          {errors.effective_from ? (
+            <InlineMessage tone="danger" role="alert">
+              {error('effective_from')}
+            </InlineMessage>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <InlineMessage tone="warning">{t('hub.eos.add.final')}</InlineMessage>
+          <Field label={t('hub.eos.add.from')} error={error('effective_from')} required>
+            {(control) => <Input {...control} name="effective_from" type="date" value={day} disabled={saving} onChange={({ target }) => chooseDay(target.value)} />}
+          </Field>
+        </>
+      )}
       <div role="status" aria-live="polite" className="empty:hidden">
         {day ? (
           <InlineMessage tone="info">
             <p>{next ? t('hub.eos.add.countsUntil', { from: dates.civil(day), next: dates.civil(next) }) : t('hub.eos.add.counts', { from: dates.civil(day) })}</p>
-            <p>{t('hub.eos.add.drafts')}</p>
+            {used ? null : <p>{t('hub.eos.add.drafts')}</p>}
           </InlineMessage>
         ) : null}
       </div>
+      {taken ? (
+        <InlineMessage tone="warning">
+          <p>{t('hub.eos.correct.taken')}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-2 max-md:h-11"
+            disabled={saving}
+            onClick={() => {
+              setCorrected(taken);
+              forget(() => false);
+            }}
+          >
+            {t('hub.eos.correct.instead')}
+          </Button>
+        </InlineMessage>
+      ) : null}
+      {used ? (
+        <section aria-labelledby="eos-used" className="rounded-card border border-border p-4 text-sm">
+          <h3 id="eos-used" className="mb-2 font-semibold">
+            {t('hub.eos.correct.used')}
+          </h3>
+          {USES.some((key) => used[key] > 0) ? (
+            <dl className="flex flex-col gap-2">
+              {USES.filter((key) => used[key] > 0).map((key) => (
+                <div key={key} className="grid grid-cols-2 gap-x-3 sm:grid-cols-3">
+                  <dt className="font-medium">
+                    {t(`hub.eos.correct.use.${key}`)} <span className="tabular-nums">{used[key]}</span>
+                  </dt>
+                  <dd className="text-muted-foreground sm:col-span-2">{t(key === 'drafts' ? 'hub.eos.correct.takes' : 'hub.eos.correct.keeps')}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="text-muted-foreground">{t('hub.eos.correct.unused')}</p>
+          )}
+        </section>
+      ) : null}
       {start.raised.length > 0 ? (
         <InlineMessage tone="warning">
-          <p>{t('hub.eos.add.raised')}</p>
+          <p>{t(corrected ? 'hub.eos.correct.raised' : 'hub.eos.add.raised')}</p>
           <ul className="list-disc ps-5">
             {start.raised.map((field) => (
               <li key={field}>{nameOf(field)}</li>
