@@ -1270,7 +1270,8 @@ async fn approved_trips_that_no_run_pays_are_named() {
     assert_eq!(trips_of(&w, draft.id).await, (unpaid, true, false));
     let again = recalculated(&w, draft.id).await;
     assert_eq!(again.net_amount, draft.net_amount);
-    let named = again.unpaid_trips.unwrap();
+    // Only a settlement that is read says them, not the answer of a change.
+    let named = read(&w, draft.id).await.unpaid_trips.unwrap();
     assert_eq!(named.by_hand, Money::from_halalas(0));
     for one in &named.trips {
         assert_eq!(

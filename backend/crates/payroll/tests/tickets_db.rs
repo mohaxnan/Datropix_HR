@@ -288,10 +288,10 @@ async fn the_policy_and_his_file_say_what_can_be_asked_for() {
     assert_eq!(ticket.amount, Some(Money::from_halalas(270_000)));
     assert_eq!(ticket.terms.as_ref().unwrap().nationality, "SAU");
     assert_eq!(ticket.paid_in_month, None);
-    assert_eq!(
-        (ticket.hire_date, ticket.service_months),
-        (offered.hire_date, offered.service_months)
-    );
+    // The form counts to today, which is April 2027 here; the request to the moment the database stored it.
+    assert_eq!(ticket.hire_date, offered.hire_date);
+    assert_eq!(offered.service_months, 87);
+    assert!(ticket.service_months >= 84);
     assert!(
         !ticket.may_withdraw,
         "one that waits is cancelled in its request"
