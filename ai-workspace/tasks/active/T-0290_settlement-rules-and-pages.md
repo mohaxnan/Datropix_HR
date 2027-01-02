@@ -189,7 +189,7 @@ Open rows:
 5. Later, a slice of its own: documents of the case, and undoing a completed case beyond the undone payment.
 6. Waits for T-0152 S4: a filter by the state of his access, because no case closes the access yet.
 
-## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; after S-G, not started)
+## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; built in two parts, see the end of this section)
 - Per pay group the company writes the WHOLE formula of the award, of the leave balance and of the Art. 77 compensation, years and
   fractions included, with the formula engine of the pay items.
 - **Law, twice.** At saving: refused when sample cases already show less than the law, with field and article. At calculation: nobody
@@ -214,6 +214,20 @@ Open rows:
   - Several versions for one day: the newest counts, as in 0160.
   - An amount typed from the contract for Art. 77 stands before the formula, its legal minimum checked as today.
 
+**Built (claude-backend, 2027-01-02).** Two branches on top of each other, both on the joined tree.
+
+| Part | Branch | What |
+|---|---|---|
+| S-B1 | `task/T-0290-settlement-formulas-server`, migration 0166 (signed) | Four formulas per pay group (award, award after a resignation, leave balance, Art. 77), saved as versions with a day. Checked on saving: known items, can be worked out, not below the law in fixed cases. Preview with an example |
+| S-B2 | `task/T-0290-settlement-formulas-pay`, no migration | A settlement is calculated with the version of his pay group on his last working day; the liability report too |
+
+- **Wage word**: each formula knows exactly one monthly wage, and the contract and the word itself say which: `AWARD_WAGE`, `LEAVE_WAGE`, `FULL_PACKAGE` (Art. 77).
+- **Floor**: the check on saving is a guard only. At every calculation the larger of formula and rules is paid. When the formula is lower, the settlement says it (`raised`, warning `GROUP_FORMULA_RAISED`) and the approver reads both amounts.
+- **Several versions of one day**: the newest counts.
+- **Art. 77**: an amount typed from the contract stands before the formula; its legal minimum is checked against the law's amount as before.
+- **Lines**: the lines of the rules stay, and one line more says what the formula gives above them, so the lines are the net.
+- A settlement that was sent keeps what it used (`formulas`); a draft takes a new version at its next calculation.
+
 ## S-SHEET, server: the attendance sheet of a settlement (from claude-orch, 2027-01-02; after S-B, not started)
 - Somebody asks for a sheet of one leaver, up to his last working day; the reviewer confirms it or dismisses it with a reason. After a
   dismissal it can be asked for again.
@@ -226,3 +240,4 @@ Open rows:
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
 - 2027-01-02 claude-backend: S-C written (settings, stored only). Not built yet; tests come from the CI.
 - 2027-01-02 claude-backend: S-D written (list, filters, Excel file, names and payment ways). Not built yet; tests come from the CI.
+- 2027-01-02 claude-backend: S-B1 and S-B2 written with tests. Not compiled when this line was written; results go to the pull requests.
