@@ -32,6 +32,7 @@ use crate::calc::{
     SalaryChangeInMonth, SickReduction, calculate, deduction_budget, manual_deductions,
     monthly_penalty_cap,
 };
+use crate::columns::OutsideSum;
 use crate::company_names::{self, EntryLegalWarning};
 use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differences};
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
@@ -3033,12 +3034,21 @@ async fn review_once(
         facts["above_half_total"] = json!(above_total);
     }
     // Additions to pay by hand outside the run are in none of the totals above (T-0280, q1017-5): the approver is told, also of
-    // those of people the run leaves out, as `RunColumns::outside_run_total`.
-    let outside = payslips.iter().map(crate::columns::outside_run_of);
-    let outside: Vec<i64> = outside.filter(|amount| *amount > 0).collect();
-    if !outside.is_empty() {
-        facts["outside_run_people"] = json!(outside.len());
-        facts["outside_run_total"] = json!(outside.iter().sum::<i64>());
+    // those of people the run leaves out. What was recorded too much is taken off nothing, so it is told apart (s3m4-1).
+    let (due, excess): (Vec<i64>, Vec<i64>) = payslips
+        .iter()
+        .map(|slip| OutsideSum::of(&slip.facts.outside_run))
+        .map(|sum| (sum.due, sum.excess))
+        .unzip();
+    for (people, total, mut amounts) in [
+        ("outside_run_people", "outside_run_total", due),
+        ("outside_run_excess_people", "outside_run_excess", excess),
+    ] {
+        amounts.retain(|amount| *amount > 0);
+        if !amounts.is_empty() {
+            facts[people] = json!(amounts.len());
+            facts[total] = json!(amounts.iter().sum::<i64>());
+        }
     }
     let engine = &module.attendance.approvals;
     let request = SubmitInput {

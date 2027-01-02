@@ -366,9 +366,10 @@ impl Paper<'_> {
 }
 
 /// What was recorded in the run and is to be paid by hand outside it (T-0280, s3f-3), after the items and in none of the
-/// totals; `None` when there is none. Nothing says that it was handed over.
+/// totals; `None` when there is none. Nothing says that it was handed over. What was recorded too much has rows of its own, and is not
+/// taken off the total.
 fn outside_section(summary: &RunSummary, ar: bool) -> Option<Value> {
-    // By the rows: an amount below zero can bring the sum to nothing or below it.
+    // By the rows: the total is 0 when there is only an excess.
     if summary.outside_run_items.is_empty() {
         return None;
     }
@@ -376,19 +377,34 @@ fn outside_section(summary: &RunSummary, ar: bool) -> Option<Value> {
     let mut rows: Vec<Value> = summary
         .outside_run_items
         .iter()
-        .map(|item| {
+        .flat_map(|item| {
             let name = if ar { &item.name_ar } else { &item.name_en };
-            let less = item.amount.halalas() < 0;
-            let less = if less { too_much_by_hand(ar) } else { "" };
-            json!([
-                format!("{name}{less}"),
-                item.employee_count.to_string(),
-                money(item.amount),
-            ])
+            let row = |words: &str, people: i64, amount: Money| {
+                (amount.halalas() != 0)
+                    .then(|| json!([format!("{name}{words}"), people.to_string(), money(amount)]))
+            };
+            let less = Money::from_halalas(-item.excess.halalas());
+            [
+                row("", item.employee_count, item.amount),
+                row(too_much_by_hand(ar), item.excess_employee_count, less),
+            ]
         })
+        .flatten()
         .collect();
     let mut sum = |label: String, amount: Money| rows.push(json!([label, "", money(amount)]));
-    sum(pick(ar, "المجموع", "Total"), total);
+    let excess = summary
+        .outside_run_excess
+        .is_some_and(|sum| sum.halalas() > 0);
+    let label = if excess {
+        pick(
+            ar,
+            "المجموع دون المبالغ السالبة",
+            "Total, without the amounts below zero",
+        )
+    } else {
+        pick(ar, "المجموع", "Total")
+    };
+    sum(label, total);
     if let Some(left_out) = summary
         .outside_run_left_out
         .filter(|sum| sum.halalas() != 0)
@@ -535,6 +551,7 @@ mod tests {
             in_run: Some(totals(1_000_000, 100_000)),
             net_plus_employer: Some(halalas(1_020_000)),
             outside_run: Some(halalas(0)),
+            outside_run_excess: Some(halalas(0)),
             outside_run_items: Vec::new(),
             outside_run_left_out: Some(halalas(0)),
             by_item: vec![
@@ -698,6 +715,8 @@ mod tests {
             name_en: "Bonus".to_owned(),
             amount: halalas(70_001),
             employee_count: 2,
+            excess: halalas(0),
+            excess_employee_count: 0,
         }];
         let run = run(RunStatus::Locked, false);
         let paper = inputs(&run, &found, PayslipLanguage::En);
@@ -717,17 +736,19 @@ mod tests {
         let without = inputs(&run, &summary(false), PayslipLanguage::En);
         assert_eq!(json!(others), without["sections"]);
 
-        // Two amounts that cancel out are two rows all the same, and the one below zero says why.
+        // What was recorded too much is a row that says why, and is not taken off the total (s3m4-1).
         let mut evened = found.clone();
-        evened.outside_run = Some(halalas(0));
+        evened.outside_run_excess = Some(halalas(70_001));
         evened
             .outside_run_items
             .push(crate::columns::RunOutsideItem {
                 code: "ATTENDANCE_DIFFERENCE_2026_11".to_owned(),
                 name_ar: "فرق العمل الإضافي".to_owned(),
                 name_en: "Overtime difference".to_owned(),
-                amount: halalas(-70_001),
-                employee_count: 1,
+                amount: halalas(0),
+                employee_count: 0,
+                excess: halalas(70_001),
+                excess_employee_count: 1,
             });
         let paper = inputs(&run, &evened, PayslipLanguage::En);
         assert_eq!(
@@ -739,7 +760,7 @@ mod tests {
                     "1",
                     "\u{2066}-700.01\u{2069}"
                 ],
-                ["Total", "", "\u{2066}0.00\u{2069}"]
+                ["Total, without the amounts below zero", "", amount]
             ])
         );
 

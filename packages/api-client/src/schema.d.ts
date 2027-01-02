@@ -14884,6 +14884,11 @@ export interface components {
              */
             items: components["schemas"]["EntryName"][];
             other_kind: components["schemas"]["EntryName"] | null;
+            /**
+             * @description How overtime is paid, in the pay group that was asked for, else as the company states it: for the form that enters hours, also
+             *     by somebody with rights in one pay group only. The same for every `kind`. Always sent.
+             */
+            overtime_ways?: components["schemas"]["EntryWays"];
         };
         /** @description What was joined. */
         EntryNamesJoined: {
@@ -14934,6 +14939,12 @@ export interface components {
             overtime_minutes: number | null;
             /** @description OUTSIDE_RUN: paid by hand (T-0280). Always sent. */
             payment_way?: components["schemas"]["EntryPaymentWay"];
+        };
+        /** @description The ways an entry can take. */
+        EntryWays: {
+            /** @description The way it takes when none is sent. */
+            default_payment_way: components["schemas"]["EntryPaymentWay"];
+            payment_way: components["schemas"]["PaymentWay"];
         };
         EosLiabilityReport: {
             as_of: components["schemas"]["CivilDate"];
@@ -25257,11 +25268,16 @@ export interface components {
              */
             outside_run?: components["schemas"]["RunOutsideItem"][];
             /**
+             * @description What was recorded too much by hand: the sum of `excess` of `outside_run`, never below zero. It is not taken off
+             *     `outside_run_total`, and nothing takes it back by itself. Always sent.
+             */
+            outside_run_excess?: components["schemas"]["Money"];
+            /**
              * @description Of `outside_run_total`, what belongs to the people the run leaves out (the `rows` with `left_out`). Leaving
              *     somebody out stops his salary only: these amounts are outside the run, so nothing here holds them back. Always sent.
              */
             outside_run_left_out?: components["schemas"]["Money"];
-            /** @description The sum of `outside_run`. Always sent. */
+            /** @description What is to be paid by hand: the sum of `amount` of `outside_run`. Always sent. */
             outside_run_total?: components["schemas"]["Money"];
             /**
              * @description The sums of the groups of each payslip, by employee code (T-0235); match them to a payslip by
@@ -25588,14 +25604,24 @@ export interface components {
          *     no total, cost or net has it.
          */
         RunOutsideItem: {
-            /** @description Below zero when a later change took more overtime back than it gave (T-0280). */
+            /** @description What is to be paid by hand: the amounts above zero, one per person. */
             amount: components["schemas"]["Money"];
             code: string;
             /**
              * Format: int64
-             * @description The people who have it.
+             * @description The people `amount` is for.
              */
             employee_count: number;
+            /**
+             * @description What was recorded too much by hand, when a later change took more overtime back than it gave: the amounts below
+             *     zero, without their sign. Not taken off `amount`, and nothing takes it back by itself. Always sent.
+             */
+            excess?: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description The people `excess` is of. Always sent.
+             */
+            excess_employee_count?: number;
             name_ar: string;
             /** @description The Arabic name when there is no English one. */
             name_en: string;
@@ -25712,8 +25738,13 @@ export interface components {
              * @description The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
              */
             note_count?: number;
-            /** @description His additions paid by hand outside the run (T-0280): in none of `totals`. Always sent. */
+            /** @description What he gets by hand outside the run (T-0280), the amounts above zero: in none of `totals`. Always sent. */
             outside_run?: components["schemas"]["Money"];
+            /**
+             * @description What was recorded too much for him by hand (T-0280), never below zero: not taken off `outside_run`, and nothing
+             *     takes it back by itself. Always sent.
+             */
+            outside_run_excess?: components["schemas"]["Money"];
             totals: components["schemas"]["RunGroupTotals"];
         };
         /** @enum {string} */
@@ -25760,10 +25791,15 @@ export interface components {
              */
             net_plus_employer?: components["schemas"]["Money"] | null;
             /**
-             * @description Additions recorded in the run and paid by hand outside it (T-0280): in no other figure of this answer. Null when
-             *     `breakdown_withheld`. Always sent.
+             * @description What was recorded in the run and is to be paid by hand outside it (T-0280), the amounts above zero: in no other
+             *     figure of this answer. Null when `breakdown_withheld`. Always sent.
              */
             outside_run?: components["schemas"]["Money"] | null;
+            /**
+             * @description What was recorded too much by hand, never below zero: as `outside_run_excess` of the run's columns. Null when
+             *     `breakdown_withheld`. Always sent.
+             */
+            outside_run_excess?: components["schemas"]["Money"] | null;
             /** @description The items of `outside_run`, by code. Empty when there is none and when `breakdown_withheld`. Always sent. */
             outside_run_items?: components["schemas"]["RunOutsideItem"][];
             /**
@@ -41284,7 +41320,7 @@ export interface operations {
             query: {
                 /** @description ADDITION or DEDUCTION; OVERTIME has no names (`kind` NOT_ALLOWED). */
                 kind: "ADDITION" | "DEDUCTION" | "OVERTIME";
-                /** @description The pay group of the run: the names in use and the `payment_way` of each are then those of this group. Omit for the company's. */
+                /** @description The pay group of the run: the names in use, the `payment_way` of each and `overtime_ways` are then those of this group. 404 for a group that is unknown, or that the caller has no such role in when his right is that of pay groups. Omit for the company's. */
                 pay_group_id?: string;
                 /** @description The letters typed so far (at most 60 characters); spelling variants find the same names. Omit for all. */
                 q?: string;
@@ -41295,7 +41331,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts. */
+            /** @description What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts, or a role that changes amounts in one pay group. */
             200: {
                 headers: {
                     [name: string]: unknown;
