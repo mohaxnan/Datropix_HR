@@ -20950,7 +20950,7 @@ export interface components {
         OpenAttendanceDifference: {
             /** @description What it is worth now; below zero = to be taken from the employee. Null while the month of the day has no payslip from its attendance sheet, and always with NOT_PRICED. */
             amount: components["schemas"]["Money"] | null;
-            /** @description The part for overtime when the month of the day paid it by hand (T-0280), in neither `amount` nor a sum; below zero = he got more by hand than is right now. Not sent when there is none. */
+            /** @description The part for overtime when the month of the day paid it by hand (T-0280): not in `amount`; in the `by_hand_` sums; below zero = he got more by hand than is right now. Not sent when there is none. */
             by_hand?: components["schemas"]["Money"] | null;
             /**
              * Format: int64
@@ -21003,6 +21003,10 @@ export interface components {
         OpenDifferenceState: "UNDECIDED" | "NO_RUN" | "NOT_IN_RUN" | "PASSED" | "CONSENT_MISSING" | "OVER_LIMIT" | "FINAL_SETTLEMENT" | "IN_RUN" | "NOT_PRICED";
         /** @description How many differences, and their amounts on both sides. */
         OpenDifferenceSum: {
+            /** @description Overtime in favour of employees that the month of the day paid by hand, above 0: HR hands it over, no run pays it. Not in `to_pay`. Not sent when there is none. */
+            by_hand_to_pay?: components["schemas"]["Money"];
+            /** @description The same where he got more by hand than is right now, below 0. Not in `to_take`. Not sent when there is none. */
+            by_hand_to_take?: components["schemas"]["Money"];
             /** Format: int64 */
             count: number;
             /** @description In favour of employees, 0 or above. */

@@ -434,15 +434,17 @@ pub(super) async fn under_review(
 }
 
 /// The days of `month` after the closing day of a confirmed sheet of a legal entity that knows `employee`, once they were judged: they are
-/// not stored in its version, and nobody has to look at them again, whichever sheet he belongs to since (q1113-11).
+/// not stored in its version, and nobody has to look at them again, whichever sheet he belongs to since (q1113-11). With each the legal
+/// entity: the days of another one that employed him then were not judged there (q1127-2).
 pub(super) async fn judged_later(
     tx: &mut TenantTx,
     employee: Uuid,
     month: NaiveDate,
-) -> Result<Vec<Span>, AppError> {
+) -> Result<Vec<(Uuid, NaiveDate)>, AppError> {
     sqlx::query_as(
-        "SELECT v.closed_through + 1, $4::date FROM time_sheets s \
+        "SELECT s.legal_entity_id, day::date FROM time_sheets s \
          JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
+         CROSS JOIN LATERAL generate_series(v.closed_through + 1, $4::date, interval '1 day') AS day \
          WHERE s.tenant_id = $1 AND s.month = $2 AND s.pay_group_id IS NULL AND NOT s.review_pending \
            AND s.later_days_version_id = s.current_version_id AND ( \
              EXISTS (SELECT 1 FROM time_sheet_days d WHERE d.tenant_id = $1 AND d.version_id = v.id AND d.employee_id = $3) \
