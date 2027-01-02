@@ -31,7 +31,7 @@ use crate::attendance_month::{
     AttendanceRates, RaisedRates, deducted_minutes, late_rule_of, within_the_day,
 };
 use crate::calc::{
-    DayBasis, DayPrice, DayRules, EARLY_LEAVE, EmployeeMonth, PayLine, SHORT_HOURS,
+    DayBasis, DayPrice, DayRules, EARLY_LEAVE, EmployeeMonth, LateRule, PayLine, SHORT_HOURS,
     SICK_LEAVE_REDUCED, SickReduction, WHOLE_DAY_BP, calculate,
 };
 use crate::entry_ways::OutsideRunAmount;
@@ -572,6 +572,14 @@ impl Taken {
         rates: &AttendanceRates,
         price: DayPrice,
     ) -> EmployeeMonth {
+        EmployeeMonth {
+            late_rule: late_rule_of(policy),
+            ..self.days_of(rates, price)
+        }
+    }
+
+    /// [`Self::month`] before it is said how late minutes are taken.
+    fn days_of(&self, rates: &AttendanceRates, price: DayPrice) -> EmployeeMonth {
         let (late_minutes, minutes) =
             within_the_day(&self.minutes, rates.weekly_hours, rates.work_days_per_week);
         // A month whose pay changed inside it: its days as they were, so that a day costs here what it cost there.
@@ -625,7 +633,7 @@ impl Taken {
             additions: Vec::new(),
             deductions: Vec::new(),
             gosi: None,
-            late_rule: late_rule_of(policy),
+            late_rule: LateRule::default(),
             overtime_day: rates.overtime_day,
             overtime_premium_bp: rates.overtime_premium_bp,
             minutes,
@@ -637,6 +645,26 @@ impl Taken {
             within_the_salary: false,
         }
     }
+}
+
+/// What his sick days took more as `was` than as `is` (days by the share of the wage they lose) in a month priced from `rates`, beside
+/// `beside` other days without pay: in a month whose pay changed inside it each day at the pay of its own days (q1085-5).
+pub(crate) fn sick_days_given_back(
+    rates: &AttendanceRates,
+    price: DayPrice,
+    beside: i64,
+    was: BTreeMap<i32, i64>,
+    is: BTreeMap<i32, i64>,
+) -> i64 {
+    let pays = |sick: BTreeMap<i32, i64>| {
+        let taken = Taken {
+            sick,
+            beside,
+            ..Taken::default()
+        };
+        calculate(&taken.days_of(rates, price)).net
+    };
+    pays(is) - pays(was)
 }
 
 fn is_unpaid(day: &SheetDayValue, unpaid_types: &HashSet<String>) -> bool {
@@ -1249,7 +1277,7 @@ mod tests {
                     beside: 15,
                     ..Taken::default()
                 };
-                taken.pay(&policy, &kept)
+                taken.pay(&policy, &kept, DayPrice::default())
             };
             assert_eq!(beside(0) - beside(1), 30_000);
         }
