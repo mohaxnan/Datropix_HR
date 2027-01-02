@@ -5,13 +5,15 @@ import { Button } from '@/components/ui/button';
 import { focusRingClasses } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { ownDaysOf } from '../payGroups/cutoffModel';
 import { PAYROLL_PATHS } from '../paths';
 import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { AttendanceBar, CutoffChip } from './AttendanceDays';
 import { GroupMenu } from './GroupMenu';
-import { type GroupRow, type StepPeople, alertOf, barOf, byEntity, daysOf, employeesOf, isWeekend, periodOf, startOf, statusOf, stepPeopleOf } from './landingModel';
-import { MonthAlert, PayDate, PayDayChip, RunFacts, StartButton, StatusChips, StepAvatar, textLinkClasses, usePeriod } from './parts';
+import { type GroupRow, type MonthSteps, type StepPeople, alertOf, barOf, byEntity, daysOf, daysToPay, employeesOf, isWeekend, monthStepsOf, monthsOver, periodOf, startOf, statusOf, stepPeopleOf } from './landingModel';
+import { MonthAlert, PayDate, PayDayChip, RunFacts, StartButton, StatusChips, StepAvatar, StepName, UnskipButton, textLinkClasses, usePeriod } from './parts';
 import type { GroupTasks } from './useGroupTasks';
 
 declare module 'react' {
@@ -25,7 +27,7 @@ declare module 'react' {
 type RowName = { name: string; beside: string | null };
 
 /** The groups of a month over four weeks: how each stands, the days it pays, and what comes next. On a phone the days are left out. */
-export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, people, payDates, tasks }: { rows: readonly GroupRow[]; month: string; today: string; nameOf: (row: GroupRow) => RowName; entityName: (id: string) => string; stepPeople: ReadonlyMap<string, StepPeople>; /** The people of each group; null = not known. */ people: ReadonlyMap<string, number> | null; /** The day each group pays. */ payDates: ReadonlyMap<string, string>; tasks: GroupTasks }) {
+export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, steps, people, payDates, withoutSheet, tasks }: { withoutSheet: ReadonlySet<string>;  rows: readonly GroupRow[]; month: string; today: string; nameOf: (row: GroupRow) => RowName; entityName: (id: string) => string; stepPeople: ReadonlyMap<string, StepPeople>; /** How the month stands in a group, as the server says it. */ steps: ReadonlyMap<string, MonthSteps>; /** The people of each group; null = not known. */ people: ReadonlyMap<string, number> | null; /** The day each group pays. */ payDates: ReadonlyMap<string, string>; tasks: GroupTasks }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const period = usePeriod();
@@ -36,6 +38,12 @@ export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, p
         <div aria-hidden="true" className="flex border-b border-border max-md:hidden">
           <div className="w-50 shrink-0 border-e border-border" />
           <div className="grid min-w-0 flex-1 grid-cols-28">
+            {monthsOver(days).map(({ month: over, start, end }) => (
+              // A month of a day or two has no room for its name: it is cut, the days still say where they are.
+              <div key={over} style={{ '--from': `${start}`, '--to': `${end}` }} className={cn('col-start-(--from) col-end-(--to) row-start-1 flex h-7 min-w-0 items-center border-b border-border px-2 text-xs font-semibold', start > 1 ? 'border-s' : undefined)}>
+                <span className="truncate">{monthLabel(over)}</span>
+              </div>
+            ))}
             {days.map((day) => (
               <div key={day} className={cn('flex h-12 flex-col items-center justify-center gap-0.5 overflow-hidden', day === today ? 'rounded-input bg-primary text-primary-foreground' : undefined)}>
                 <span className={cn('scale-75 text-xs leading-none whitespace-nowrap', day === today ? undefined : 'text-muted-foreground')}>{period.weekday(day)}</span>
@@ -50,7 +58,7 @@ export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, p
             {entityName(entity) === '—' ? null : <h3 className="border-b border-border bg-muted px-3.5 py-2 text-control font-semibold">{entityName(entity)}</h3>}
             <ul className="divide-y divide-border">
               {own.map((row) => (
-                <TimelineRow key={row.group.id} row={row} name={nameOf(row).name} beside={row.group.is_default ? nameOf(row).beside : null} month={month} today={today} days={days} payDate={row.run?.pay_date ?? payDates.get(row.group.id) ?? null} employees={employeesOf(row, people)} step={stepPeopleOf(row, month, today, stepPeople)} tasks={tasks} />
+                <TimelineRow key={row.group.id} row={row} name={nameOf(row).name} beside={row.group.is_default ? nameOf(row).beside : null} month={month} today={today} days={days} payDate={row.run?.pay_date ?? payDates.get(row.group.id) ?? null} employees={employeesOf(row, people)} step={stepPeopleOf(row, month, today, stepPeople)} steps={monthStepsOf(row, steps)} withoutSheet={withoutSheet.has(row.group.id)} tasks={tasks} />
               ))}
             </ul>
           </section>
@@ -60,7 +68,7 @@ export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, p
   );
 }
 
-function TimelineRow({ row, name, beside, month, today, days, payDate, employees, step, tasks }: { row: GroupRow; month: string; today: string; days: readonly string[]; payDate: string | null; employees: number | null; /** Whom the step waits for. */ step: StepPeople | null; tasks: GroupTasks } & RowName) {
+function TimelineRow({ row, name, beside, month, today, days, payDate, employees, step, steps, withoutSheet, tasks }: { row: GroupRow; month: string; today: string; days: readonly string[]; payDate: string | null; employees: number | null; /** Whom the step waits for. */ step: StepPeople | null; steps: MonthSteps | null; withoutSheet: boolean; tasks: GroupTasks } & RowName) {
   const { t } = usePayrollTranslation();
   const alertId = useId();
   const { group, run } = row;
@@ -84,6 +92,7 @@ function TimelineRow({ row, name, beside, month, today, days, payDate, employees
           {beside ? <span className="block text-xs font-normal text-muted-foreground">{beside}</span> : null}
         </h4>
         {run ? <RunLinks run={run} group={name} name={name} tasks={tasks} /> : null}
+        <CutoffChip run={run} group={group} name={name} tasks={tasks} />
         <p className="text-control">
           <span className="sr-only">{t('landing.net')}: </span>
           {run?.calculated_at ? <Sar halalas={run.net_total} unit /> : <span className="text-xs text-muted-foreground">{t('landing.noNet')}</span>}
@@ -91,22 +100,23 @@ function TimelineRow({ row, name, beside, month, today, days, payDate, employees
         <PayDate date={payDate} />
       </div>
       <div className="relative flex min-w-0 flex-1 flex-col justify-end">
-        <Track days={days} row={row} month={month} text={t(`landing.bar.${status}`)} />
-        {alert ? <MonthAlert id={alertId} alert={alert} group={group} name={name} month={month} tasks={tasks} className="relative m-1.5 max-md:mx-3.5 md:mt-14" /> : null}
+        <Track days={days} row={row} month={month} daysLeft={daysToPay(row, payDate, month, today, employees)} text={t(steps?.collected && !run?.calculated_at && (status === 'none' || status === 'preparing') ? 'landing.bar.collected' : `landing.bar.${status}`)} />
+        {run ? <AttendanceBar days={days} run={run} group={group} name={name} today={today} steps={steps} tasks={tasks} /> : null}
+        {alert ? <MonthAlert id={alertId} alert={alert} group={group} name={name} month={month} tasks={tasks} className={cn('relative m-1.5 max-md:mx-3.5', ownDaysOf(run) ? 'md:mt-22' : 'md:mt-14')} /> : null}
       </div>
       <div className="flex w-45 shrink-0 flex-col items-center gap-2 border-border px-3 py-3.5 text-center max-md:w-full max-md:items-stretch md:border-s">
-        <GroupMenu group={group} name={name} month={month} tasks={tasks} trial={start === 'open'} className="absolute end-2 top-2.5 border border-border" />
+        <GroupMenu group={group} name={name} month={month} tasks={tasks} trial={start === 'open'} run={run} later={row.later} decides={step?.decides} className="absolute end-2 top-2.5 border border-border" />
         {stepName ? (
           <div className="flex flex-col items-center gap-1.5 max-md:hidden">
             <StepAvatar step={step} group={name} />
-            <p className="text-sm font-medium">{stepName}</p>
+            <StepName row={row} text={stepName} steps={steps} group={name} />
           </div>
         ) : (
           // The rest keeps clear of the menu in the corner.
           <div className="h-9 max-md:hidden" />
         )}
         <PayDayChip row={row} payDate={payDate} month={month} today={today} employees={employees} />
-        {run ? <RunFacts run={run} className="md:items-center" /> : null}
+        {run ? <RunFacts run={run} withoutSheet={withoutSheet} className="md:items-center" /> : null}
         {run && status === 'toPay' ? (
           // Locked: what is left is to pay it; its calculation is only read.
           <>
@@ -114,7 +124,10 @@ function TimelineRow({ row, name, beside, month, today, days, payDate, employees
             <StepLink href={PAYROLL_PATHS.run(run.id)} text={t('landing.calculation')} name={name} second />
           </>
         ) : run ? (
-          <StepLink href={PAYROLL_PATHS.run(run.id)} text={t('landing.open')} name={name} />
+          <>
+            <StepLink href={PAYROLL_PATHS.run(run.id)} text={t('landing.open')} name={name} />
+            <UnskipButton run={run} later={row.later} group={group} name={name} tasks={tasks} />
+          </>
         ) : (
           <StartButton row={row} name={name} month={month} today={today} alertId={alertId} tasks={tasks} />
         )}
@@ -160,11 +173,21 @@ export function RunLinks({ run, group, name, tasks, count = false }: { run: Payr
   );
 }
 
+const TRACK = {
+  late: { edge: 'border-danger-border', fill: 'bg-chip-danger' },
+  near: { edge: 'border-warning-border', fill: 'bg-chip-warning/70' },
+  open: { edge: 'border-info-border', fill: 'bg-chip-info' },
+  still: { edge: 'border-border', fill: 'bg-chip-neutral' },
+} as const;
+
 /** The bar of the days the run pays, over the days shown; a phone has no room for them and gets the words alone. */
-function Track({ days, row, month, text }: { days: readonly string[]; row: GroupRow; month: string; text: string }) {
+function Track({ days, row, month, text, daysLeft }: { /** Days to the pay day; null = not near, or nothing to say. */ daysLeft: number | null; days: readonly string[]; row: GroupRow; month: string; text: string }) {
   const { t } = usePayrollTranslation();
   const period = usePeriod();
   const span = periodOf(row.run, month);
+  const status = statusOf(row.run, row.later);
+  // Its colour says how late it is, and blue that it is being worked on.
+  const tone = daysLeft !== null && daysLeft < 0 ? 'late' : daysLeft !== null ? 'near' : status === 'preparing' || status === 'review' ? 'open' : 'still';
   const { start, end, starts, ends } = barOf(days, span.from, span.to);
   return (
     <>
@@ -180,12 +203,13 @@ function Track({ days, row, month, text }: { days: readonly string[]; row: Group
         <div
           style={{ '--from': `${start}`, '--to': `${end}` }}
           className={cn(
-            'col-start-(--from) col-end-(--to) flex h-6.5 min-w-0 items-center justify-center overflow-hidden border-y border-warning-border bg-card text-xs text-foreground',
+            'col-start-(--from) col-end-(--to) flex h-6.5 min-w-0 items-center justify-center overflow-hidden border-y bg-card text-xs text-foreground',
+            TRACK[tone].edge,
             starts ? 'rounded-s-badge border-s' : undefined,
             ends ? 'rounded-e-badge border-e' : undefined,
           )}
         >
-          <span className="flex size-full items-center justify-center bg-chip-warning/70 px-2">
+          <span className={cn('flex size-full items-center justify-center px-2', TRACK[tone].fill)}>
             <span className="truncate">{text}</span>
           </span>
         </div>

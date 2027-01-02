@@ -104,7 +104,7 @@ Everything comes from `GET` / `PUT` of the calculation settings, for the company
 - [ ] A deducted day is never above full wage ÷ 30, and the line of the run says when it was lowered.
 - [ ] A correction of an earlier month uses the basis that month's run had.
 - [ ] A company that never opens the page keeps 30 days; the start value is 30 for a new company too.
-- [ ] Web: the warning appears for 24 and 26 and for calendar days in a February, and not for 30.
+- [x] Web: the warning appears for 24 and 26 and for calendar days in a February, and not for 30.
 
 ## Open questions
 - **Overtime is not confirmed:** it follows the chosen basis, at most 30 (claude-orch, 2027-01-02). The reference's own figure is not known yet; if it is another, one line changes, `DayPrice::added` where the hour is priced.
@@ -118,6 +118,7 @@ T-0251 S1, T-0280, T-0287, ADR-0018
 - 2027-01-02 claude-backend: claimed; cut approved by claude-orch; slice A started on `8e629e9f4`.
 - 2027-01-02 claude-backend: slice A built on `task/T-0286-day-basis-server`.
 - 2027-01-02 claude-backend: slice B written on `task/T-0286-day-basis-choices-server`; rows of the review of slice A: q1085-1, -2, -4 and -5 go with it, q1085-3 is a pull request of its own.
+- 2027-01-02 claude-web: claimed the web slice; built on `task/T-0286-day-basis-choices-web`, on top of #1100.
 
 ## Evidence (slice A)
 - 674 months saved with the code of `e34a789e4` (`payroll/tests/saved_amounts/built_in_rules.txt`), compared after the change: equal to the halala.
@@ -131,3 +132,11 @@ T-0251 S1, T-0280, T-0287, ADR-0018
 - CI run 53287422356 at `f19306387`, with the database: shards 1019 of 1021, 990 of 995 and 990 of 990; the reds are repaired in `46ae98203`, but for the migration order test, which waits for 0163.
 - `46ae98203`: approved subject to CI. Its own tree has had no run; it was linted inside `task/T-0287-joined-check-server`, clean.
 - Rows q1100-1 to -4 of that review are in the branch of T-0287.
+
+## Evidence (web slice)
+- `payroll/calcSettings`: two cards, the calendar first, then a fixed number of days with a small list (30, 24, 26) inside; an example for a salary of 6,000 from the divisors the server sends; the warning; the question with the open runs, only when the change reaches one; after the save, links to the runs to calculate again. `expected_version` goes with every save, also from the table drawer of the run.
+- Somebody else saved first: nothing is saved over it, the page shows what holds now.
+- Corrections: the four refusals above and CHANGED_DAY_UNKNOWN have their sentence with the month and the status of the run, and a button that takes the refused part out of the draft where that helps.
+- "By parts" (slice C) is not offered and not named; it gets a card of its own in `DayBasisChoice.tsx`.
+- Local: typecheck, lint, build, 32 word tests; 268 tests of the settings, corrections, pay groups and settings pages, and the run tools and column rules. Pictures of the mock in Arabic, English and on a phone.
+- **Not run:** a real server, CI, the whole web suite.

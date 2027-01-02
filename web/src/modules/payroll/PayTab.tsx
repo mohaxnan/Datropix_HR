@@ -1,5 +1,5 @@
-import { PlusIcon, Trash2Icon, WalletIcon } from 'lucide-react';
-import { useState } from 'react';
+import { PencilIcon, PlusIcon, Trash2Icon, WalletIcon } from 'lucide-react';
+import { Suspense, lazy, useState } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,8 @@ import { useClearedErrors } from './useClearedErrors';
 import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
+const EditSalary = lazy(() => import('./run/salary/EditSalary').then((module) => ({ default: module.EditSalary })));
+
 /**
  * The employee profile's "Pay" tab: the current month, the items entered by hand and the previous
  * salaries (T-0168), then what he is paid every month: contract components (basic, housing, other —
@@ -31,6 +33,7 @@ export function PayTab({ employee }: { employee: PayEmployee }) {
   const client = useApiClient();
   const permissions = usePermissions();
   const pay = useApiLoad(() => payrollApi.employeePay(client, employee.id), [client, employee.id]);
+  const [changes, setChanges] = useState(0);
   // Every part needs the same right, so a refusal is said once for the whole tab.
   if (pay.state.status === 'failed' && pay.state.failure.kind === 'denied') return <ApiFailureState failure={pay.state.failure} />;
   return (
@@ -40,9 +43,10 @@ export function PayTab({ employee }: { employee: PayEmployee }) {
           key={employee.id}
           employee={employee}
           noContract={pay.state.status === 'ready' && pay.state.data.contract === null}
+          changes={changes}
         />
       ) : null}
-      <MonthlyPay employeeId={employee.id} pay={pay} />
+      <MonthlyPay employee={employee} pay={pay} onChanged={() => setChanges((n) => n + 1)} />
       {permissions.can(PERMISSION.payrollRunRead) ? <CourtDecisionsSection key={`court-${employee.id}`} employeeId={employee.id} name={employee.name} /> : null}
       {permissions.can(PERMISSION.payrollRunRead) ? <SalaryHoldsSection key={`holds-${employee.id}`} employeeId={employee.id} name={employee.name} /> : null}
     </div>
@@ -50,7 +54,9 @@ export function PayTab({ employee }: { employee: PayEmployee }) {
 }
 
 /** Contract components + recurring allowances + the monthly total. */
-function MonthlyPay({ employeeId, pay }: { employeeId: string; pay: ReturnType<typeof useApiLoad<EmployeePay>> }) {
+function MonthlyPay({ employee, pay, onChanged }: { employee: PayEmployee; pay: ReturnType<typeof useApiLoad<EmployeePay>>; onChanged: () => void }) {
+  const employeeId = employee.id;
+  const client = useApiClient();
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const dates = useDateFormatters();
@@ -58,7 +64,16 @@ function MonthlyPay({ employeeId, pay }: { employeeId: string; pay: ReturnType<t
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<PayComponent | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const mayManage = permissions.can(PERMISSION.payrollComponentManage);
+  // The same rights as in the row of a run.
+  const mayEditSalary = permissions.can(PERMISSION.employeeWrite) && permissions.can(PERMISSION.payrollRunRead);
+
+  /** Without the loading lines, so that the button which opened the drawer stays and gets the focus back. */
+  function readAgain() {
+    onChanged();
+    void callApi(() => payrollApi.employeePay(client, employeeId)).then((outcome) => (outcome.ok ? pay.setData(outcome.data) : pay.reload()));
+  }
 
   if (pay.state.status === 'loading') return <LoadingState lines={5} />;
   if (pay.state.status === 'failed') return <ApiFailureState failure={pay.state.failure} onRetry={pay.reload} />;
@@ -75,9 +90,17 @@ function MonthlyPay({ employeeId, pay }: { employeeId: string; pay: ReturnType<t
     <div className="flex flex-col gap-6">
       <Notice text={notice} />
       <section aria-labelledby="pay-contract">
-        <h2 id="pay-contract" className="mb-2 text-base font-semibold">
-          {t('pay.contractTitle')}
-        </h2>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h2 id="pay-contract" className="text-base font-semibold">
+            {t('pay.contractTitle')}
+          </h2>
+          {mayEditSalary && data.contract ? (
+            <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => setEditing(true)}>
+              <PencilIcon aria-hidden="true" />
+              {t('editSalary.title')}
+            </Button>
+          ) : null}
+        </div>
         {data.contract ? (
           <TableRegion label={t('pay.contractTitle')}>
             <table className="w-full text-sm">
@@ -100,7 +123,7 @@ function MonthlyPay({ employeeId, pay }: { employeeId: string; pay: ReturnType<t
         ) : (
           <EmptyState icon={WalletIcon} title={t('pay.noContractTitle')} description={t('pay.noContract')} headingLevel={3} />
         )}
-        {data.contract ? <p className="mt-2 text-xs text-muted-foreground">{t('pay.contractHint')}</p> : null}
+        {data.contract ? <p className="mt-2 text-xs text-muted-foreground">{t(mayEditSalary ? 'pay.salaryHint' : 'pay.contractHint')}</p> : null}
       </section>
 
       <section aria-labelledby="pay-recurring">
@@ -169,6 +192,24 @@ function MonthlyPay({ employeeId, pay }: { employeeId: string; pay: ReturnType<t
             pay.reload();
           }}
         />
+      ) : null}
+      {editing ? (
+        <Suspense fallback={null}>
+          <EditSalary
+            person={{ id: employee.id, name: employee.name, code: employee.code, job: null }}
+            run={null}
+            onClose={(unsure) => {
+              setEditing(false);
+              if (unsure) readAgain();
+            }}
+            onSaved={(message) => {
+              setEditing(false);
+              setNotice(message);
+              readAgain();
+            }}
+            onStale={onChanged}
+          />
+        </Suspense>
       ) : null}
       {removing ? (
         <RemoveDialog

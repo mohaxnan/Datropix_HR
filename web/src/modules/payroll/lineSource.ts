@@ -3,7 +3,7 @@ import { ENTRY_TYPES } from './payrollModel';
 import type { PayLine, Payslip, RunEntry } from './payrollTypes';
 
 /** Where an amount of a payslip comes from: the place to look when it is wrong. */
-export type LineSource = 'contract' | 'formula' | 'component' | 'attendance' | 'leave' | 'loan' | 'penalty' | 'custody' | 'hold' | 'gosi' | 'entered' | 'sheet' | 'sheetAndEntered' | 'difference' | 'correction';
+export type LineSource = 'contract' | 'formula' | 'component' | 'attendance' | 'leave' | 'loan' | 'penalty' | 'custody' | 'hold' | 'gosi' | 'entered' | 'sheet' | 'sheetAndEntered' | 'difference' | 'correction' | 'earlierMonth';
 
 const BY_CODE: Readonly<Record<string, LineSource>> = {
   BASIC: 'contract',
@@ -29,8 +29,8 @@ const BY_CODE: Readonly<Record<string, LineSource>> = {
   GOSI_EMPLOYER: 'gosi',
 };
 
-/** A part of a component that the run shows on a line of its own: the days before joining, and those of annual leave. */
-const PARTS: ReadonlySet<string> = new Set(['JOINER_DIFFERENCE_BASIC', 'JOINER_DIFFERENCE_ALLOWANCE', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE']);
+/** A part of a component that the run shows on a line of its own: the days before joining, those of annual leave, and those before a salary change. */
+const PARTS: ReadonlySet<string> = new Set(['JOINER_DIFFERENCE_BASIC', 'JOINER_DIFFERENCE_ALLOWANCE', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE', 'SALARY_CHANGE_BASIC', 'SALARY_CHANGE_ALLOWANCE']);
 export const isPartOfComponent = (code: string): boolean => PARTS.has(code);
 
 /** Codes only an entry of the month can have, also after that entry was deleted. */
@@ -60,6 +60,8 @@ export function lineSource(line: Line, entries: readonly RunEntry[], facts?: Pay
   // One line per earlier month, with the month in its code and its name (P7 of the card).
   if (line.code.startsWith('ATTENDANCE_DIFFERENCE')) return 'difference';
   if (line.code === 'CORRECTION_ADDED' || line.code === 'CORRECTION_DEDUCTED') return 'correction';
+  // It has the month in its name, and nobody typed it.
+  if (line.code === 'EARLIER_MONTH_PAY') return 'earlierMonth';
   // It has the name of the type of loan, and nobody typed it.
   if (line.code === 'LOAN_PAYOUT') return 'loan';
   // First: an advance taken back by hand has the code of the loans module.

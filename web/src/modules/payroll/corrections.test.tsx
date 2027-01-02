@@ -7,7 +7,7 @@ import { calculate, createPayrollDb, createPayrollHandlers } from '@/mocks/payro
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
-import { EMPTY_DRAFT, addable, parseValue, unitOf, waysToClose, withKept, withStart, withTyped } from './correctionModel';
+import { EMPTY_DRAFT, addable, parseValue, runInTheWay, unitOf, waysToClose, withKept, withStart, withTyped, withoutRefused } from './correctionModel';
 import { CorrectPayslipPage } from './CorrectPayslipPage';
 import { CorrectionsPage } from './CorrectionsPage';
 import { PAYROLL_PATHS, readCorrectPath } from './paths';
@@ -70,6 +70,20 @@ const SAVE = 'احفظ التصحيح';
 const typeReason = (user: ReturnType<typeof renderScreen>['user']) => user.type(screen.getByLabelText(/سبب التصحيح/), REASON);
 
 describe('correcting a locked payslip (T-0203)', () => {
+  it.each([true, false])('says when his insurance facts of that month have changed: %s (T-0291)', async (insurance_fact_changed) => {
+    const inner = setup();
+    const api = setup([
+      http.post('*/v1/payroll/runs/:run/payslips/:employee/corrections/preview', async ({ request }) => {
+        const body = (await request.clone().json()) as Parameters<typeof payrollApi.previewCorrection>[3];
+        const answer = await payrollApi.previewCorrection(inner.client, inner.locked.id, inner.person.id, body);
+        return HttpResponse.json({ ...answer.data, insurance_fact_changed });
+      }),
+    ]);
+    api.form();
+    await screen.findByRole('heading', { name: 'ما في القسيمة والصحيح' });
+    expect(screen.queryAllByText(/^بيانات الموظف في التأمينات لهذا الشهر غير التي/)).toHaveLength(insurance_fact_changed ? 1 : 0);
+  });
+
   it('offers to start from the payslip when a formula cannot be worked out with the data of today', async () => {
     const api = setup();
     api.repair();
@@ -123,6 +137,18 @@ describe('correcting a locked payslip (T-0203)', () => {
     const { user } = api.form();
     await user.click(await screen.findByRole('button', { name: 'أبقِه كما في القسيمة: بدل الاتصال' }));
     expect(await screen.findByText(/القسيمة صحيحة/)).toBeInTheDocument();
+  });
+
+  it('half a day is shown as it is, and is not typed over as a whole one (q1066-4)', async () => {
+    const api = setup();
+    api.slip.lines.push({ code: 'ABSENCE', kind: 'DEDUCTION', amount: 35_000, quantity: 3, quantity_x100: 350, unit: 'DAYS', rate_bp: null });
+    const { user } = api.form();
+    await user.click(await screen.findByRole('radio', { name: /ابدأ من القسيمة/ }));
+    expect((await screen.findAllByText('3.5 يوم')).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: /^اكتب الصحيح: غياب/ }));
+    const field = within(await screen.findByRole('dialog')).getByLabelText(/الأيام الصحيحة/);
+    expect(field).toHaveValue('');
+    expect(field).toHaveAccessibleDescription(/المسجّل الآن 3\.5 يوم\. هنا تُكتب الأيام الكاملة فقط/);
   });
 
   it('on a phone every line is a card with its buttons', async () => {
@@ -232,6 +258,49 @@ describe('correcting a locked payslip (T-0203)', () => {
     await user.click(await screen.findByRole('button', { name: 'ابدأ من القسيمة واكتب الصحيح بنفسك' }));
     expect(await screen.findByRole('button', { name: 'أضف بندًا ليس في القسيمة' })).toBeInTheDocument();
     expect(screen.queryByText(/لا يوجد اليوم عقد/)).toBeNull();
+  });
+});
+
+describe('a day of the month that a later run settled (T-0286)', () => {
+  type Detail = { field: string; code: string };
+  /** The preview is refused with these details while the draft has what they are about. */
+  const refusing = (status: 400 | 409, details: Detail[], about: (draft: { start_from: string; keep?: string[]; lines?: Array<{ days?: number }> }) => boolean) =>
+    setup([
+      http.post('*/v1/payroll/runs/:run/payslips/:employee/corrections/preview', async ({ request }) => {
+        const body = (await request.clone().json()) as { draft?: never } & Parameters<typeof about>[0];
+        return about(body.draft ?? body) ? HttpResponse.json({ error: { code: status === 400 ? 'VALIDATION_FAILED' : 'CONFLICT', message: 'x', request_id: 'r', details } }, { status }) : undefined;
+      }),
+    ]);
+
+  it.each([
+    ['draft.start_from', 'DAY_IN_SENT_RUN', { field: 'sent_month:2026-12', code: 'APPROVED' }, /دخل فرقه في مسير ديسمبر 2026 \(حالته: معتمد\)/],
+    ['status', 'DAY_PRICED', { field: 'priced_month:2026-12', code: 'CALCULATED' }, /ودخل في مسير ديسمبر 2026 \(حالته: محسوب\)/],
+  ])('%s %s names the run and where it stands', async (field, code, run, text) => {
+    refusing(409, [{ field, code }, run], () => true).form();
+    const said = await screen.findByRole('alert');
+    expect(said).toHaveTextContent(text);
+    expect(said).not.toHaveTextContent(/[A-Z]{3}|\{\{/);
+  });
+
+  it('a day of it cannot be worked out again: starts from the payslip in place of it', async () => {
+    const { user } = refusing(409, [{ field: 'draft.start_from', code: 'CHANGED_DAY_UNKNOWN' }], ({ start_from }) => start_from === 'DATA').form();
+    await user.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'ابدأ من القسيمة واكتب الصحيح بنفسك' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
+  it('what was refused can be taken out of the draft, and nothing else of it', () => {
+    const failure = (code: string, field: string, ...more: Detail[]) => ({ kind: 'error' as const, code: 'CONFLICT', requestId: null, details: [{ field, code }, ...more] });
+    const settled = { field: 'settled_month:2026-12', code: 'LOCKED' };
+    const days = withTyped(withTyped(EMPTY_DRAFT, { code: 'WORK_DAYS_DEDUCTED', unit: 'DAYS', value: 2 }), { code: 'ABSENCE', unit: 'DAYS', value: 1 });
+    const beside = failure('DAYS_BESIDE_SETTLED_DAY', 'draft.lines', settled);
+    expect(runInTheWay(beside)).toEqual({ month: '2026-12', status: 'LOCKED' });
+    // The other days are not the reason: they stay as they were typed.
+    expect(withoutRefused(days, beside)?.typed.map(({ code }) => code)).toEqual(['ABSENCE']);
+    expect(withoutRefused(EMPTY_DRAFT, beside)).toBeNull();
+    const kept = withKept(withKept(EMPTY_DRAFT, 'LATE', true), 'ABSENCE', true);
+    expect(withoutRefused(kept, failure('MOVES_WITH_DAYS_BY_HAND', 'draft.keep[1]'))?.keep).toEqual(['LATE']);
+    expect(withoutRefused(kept, failure('TOO_MANY', 'draft.keep'))).toBeNull();
+    expect(runInTheWay(failure('TOO_MANY', 'draft.keep'))).toBeNull();
   });
 });
 

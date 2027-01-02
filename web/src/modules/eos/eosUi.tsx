@@ -12,6 +12,9 @@ import { formatSar } from '@/modules/payroll/payrollModel';
 import { articleOf, formatYears, fractionKey, rateBp, shownWarnings, wagePartsOf, yearsX1000 } from './eosModel';
 import type { Settlement, SettlementStatus, SettlementWagePart } from './eosTypes';
 import { entriesOf, partOf } from './adjust/adjustModel';
+import { SHEET_WARNINGS } from './attendance/attendanceModel';
+import { OpenDifferences, OpenSheets } from './attendance/OpenAttendance';
+import { MONTH_WARNINGS } from './months/monthsModel';
 import { RulesBelowLaw } from './RulesBelowLaw';
 import { useEosTranslation } from './useEosTranslation';
 
@@ -110,7 +113,8 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
   const negative = s.net_amount < 0;
   const partName = usePartName();
   const wage = wagePartsOf(s);
-  const warnings = shownWarnings(s);
+  // Those about the last days and about earlier months stand on their own cards.
+  const warnings = shownWarnings(s).filter((code) => !SHEET_WARNINGS.includes(code) && !MONTH_WARNINGS.includes(code));
   const custody = useCustodyTranslation();
   const pick = usePick();
   const award = partOf(s, 'AWARD');
@@ -119,6 +123,13 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
   const entries = [...entriesOf(s)].sort((a, b) => Number(a.kind === 'DEDUCTION') - Number(b.kind === 'DEDUCTION'));
   const charged = s.custody.filter((item) => item.charge !== null);
   const waivedCount = s.custody.length - charged.length;
+  // What a formula of the pay group gives above the company's rules (T-0290 S-B): a part of the calculated amount.
+  const byFormula = (code: string) =>
+    s.lines.filter((line) => line.code === code).map((line) => (
+      <Row key={code} label={t(`line.${code}`)}>
+        <Money halalas={line.amount} />
+      </Row>
+    ));
 
   return (
     <div className="flex flex-col gap-6 text-sm">
@@ -198,6 +209,7 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
           <Row label={t('breakdown.share')}>
             {share === 'OTHER' ? <bdi dir="ltr">{s.award_fraction}</bdi> : t(`share.${share}`)}
           </Row>
+          {byFormula('AWARD_BY_FORMULA')}
           {award.edit ? <EditedRows calculated={award.calculated} paid={award.paid} /> : null}
           <Row label={t(award.edit ? 'breakdown.awardSet' : 'breakdown.awardDue')} strong><Money halalas={s.award_amount} unit /></Row>
         </dl>
@@ -206,6 +218,7 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
       <section aria-labelledby="eos-other" className="break-inside-avoid">
         <h2 id="eos-other" className="mb-2 text-base font-semibold">{t('breakdown.others')}</h2>
         <dl className="divide-y divide-border">
+          {byFormula('LEAVE_BY_FORMULA')}
           {leave.edit ? <EditedRows calculated={leave.calculated} paid={leave.paid} days={formatDaysX100(s.leave_days_x100)} /> : null}
           <Row label={t(leave.edit ? 'breakdown.leaveSet' : 'breakdown.leave', { days: formatDaysX100(s.leave_days_x100) })}>
             <Money halalas={s.leave_encashment} />
@@ -301,8 +314,11 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                     ? t('warning.wageChangedSent')
                     : warning === 'RULES_CORRECTED' && s.status === 'PENDING_APPROVAL'
                       ? t('warning.rulesCorrectedSent')
+                    : warning === 'ATTENDANCE_DIFFERENCES_OPEN' && !s.attendance_differences
+                      ? // Kept from the last calculation: once it is paid, and right after a change, nobody looked whether they are still open.
+                        t('warning.differencesAfterConfirmed')
                     : warning === 'ATTENDANCE_DIFFERENCES_OPEN' && s.status === 'CONFIRMED'
-                      ? t('warning.differencesAfterConfirmed')
+                      ? t('warning.differencesNow')
                       : t(`warning.${warning}`, { defaultValue: warning })}
                 {/* Who may act for approvers hands the step to another person there. */}
                 {warning === 'NO_FREE_APPROVER' && s.approval_request_id ? (
@@ -313,6 +329,8 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                     </Link>
                   </>
                 ) : null}
+                {warning === 'ATTENDANCE_DIFFERENCES_OPEN' ? <OpenDifferences settlement={s} /> : null}
+                {warning === 'PAID_WITHOUT_SHEET' ? <OpenSheets settlement={s} /> : null}
                 {/* The changed days themselves are in payroll's list, for whoever may read payroll (T-0231). */}
                 {warning === 'ATTENDANCE_DIFFERENCES_OPEN' && can(PERMISSION.payrollRunRead) ? (
                   <>

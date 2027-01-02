@@ -3,7 +3,8 @@ import { addDays, isCivilDate, todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Contract } from '@/modules/people/peopleTypes';
-import type { PayComponent } from '@/modules/payroll/payrollTypes';
+import type { PayComponent, PayLine } from '@/modules/payroll/payrollTypes';
+import { printedName } from './entryNames';
 import type { PayrollDb } from './payrollHandlers';
 import type { PeopleDb } from './peopleData';
 
@@ -17,6 +18,8 @@ type Salary = Schemas['EmployeeSalary'];
 type Input = Schemas['EmployeeSalaryChangeInput'];
 type Change = Schemas['EmployeeSalaryChange'];
 type Later = Schemas['LaterSalary'];
+type Preview = Schemas['EmployeeSalaryChangePreview'];
+type Month = Schemas['SalaryDifferenceMonth'];
 
 const PARTS = ['basic_salary', 'housing_allowance', 'other_allowances'] as const;
 const PART_CODES = { basic_salary: 'BASIC_SALARY', housing_allowance: 'HOUSING_ALLOWANCE', other_allowances: 'OTHER_ALLOWANCES' } as const;
@@ -39,6 +42,12 @@ interface Store {
   mayChangeAllowances: boolean;
   /** Every body that was sent, for tests. */
   sent: Input[];
+  /** By month: days whose change was settled outside payroll. */
+  settledOutside: Map<string, string[]>;
+  /** Months paid with other amounts than the pay recorded today. */
+  paidDiffers: Set<string>;
+  /** Months whose days and hours cannot be worked out again, with the code that says why. */
+  cannot: Map<string, string>;
 }
 
 const stores = new WeakMap<PeopleDb, Store>();
@@ -46,7 +55,7 @@ const stores = new WeakMap<PeopleDb, Store>();
 export function salariesOf(people: PeopleDb): Store {
   let store = stores.get(people);
   if (!store) {
-    store = { rows: new Map(), first: new Map(), seq: 0, mayChangeAllowances: true, sent: [] };
+    store = { rows: new Map(), first: new Map(), seq: 0, mayChangeAllowances: true, sent: [], settledOutside: new Map(), paidDiffers: new Set(), cannot: new Map() };
     stores.set(people, store);
   }
   return store;
@@ -172,19 +181,153 @@ export function salaryOn(db: PayrollDb, employeeId: string, on: string): Salary 
   };
 }
 
+const overtimeOf = (wage: number, basic: number, minutes: number) => Math.round(((wage * 2 + basic) * minutes) / (2 * 240 * 60));
+const isSent = (status: string) => status === 'REVIEWED' || status === 'APPROVED';
+/** The lines of a closed payslip after its corrections. */
+export const paidLines = (db: PayrollDb, runId: string, employeeId: string): PayLine[] =>
+  db.fixes.findLast((one) => one.run_id === runId && one.employee_id === employeeId && one.cancel_reason !== 'MISTAKE')?.rightLines ??
+  (db.payslips.get(runId) ?? []).find((slip) => slip.employee_id === employeeId)?.lines ??
+  [];
+
+/**
+ * What a change owes for closed months (`salary_preview.rs`). Simplified: the fixed items, overtime and added days; a month is whole at
+ * the pay of its last day, and an allowance that a formula gives does not move.
+ */
+function pastOf(db: PayrollDb, employeeId: string, input: Input, before: Salary): { preview: Preview; corrected: Map<string, PayLine[]> } {
+  const store = salariesOf(db.people);
+  const from = input.effective_from;
+  const runs = runsOf(db, employeeId, monthOf(from));
+  const sent = runs.find(({ status }) => isSent(status));
+  if (sent) refuse('effective_from', 'MONTH_CLOSED', 409, [{ field: `closed_month:${sent.month}`, code: sent.status }]);
+  const person = db.people.employees.find((one) => one.id === employeeId) as { end_date?: string | null };
+  const last = lastClosed(runs);
+  if (last && person.end_date && person.end_date < `${shiftMonth(last.month, 1)}-01`) refuse('effective_from', 'LAST_MONTH_CLOSED');
+  const contract = payingContract(db, employeeId, from);
+  const later = laterRows(db.people, contract, from);
+  const mine = db.components.filter((one) => one.employee_id === employeeId);
+  const months: Month[] = [];
+  const not_calculated: Preview['not_calculated'] = [];
+  const corrected = new Map<string, PayLine[]>();
+  for (let month = monthOf(from); last && month <= last.month; month = shiftMonth(month, 1)) {
+    const run = runs.find((one) => one.month === month);
+    const slip = run && (db.payslips.get(run.id) ?? []).find((one) => one.employee_id === employeeId);
+    if (!run || run.status !== 'LOCKED' || !slip) {
+      not_calculated.push({ month, reason: !run ? 'NO_RUN' : run.status === 'SKIPPED' ? 'SKIPPED' : 'NOT_PAID' });
+      continue;
+    }
+    if (store.cannot.has(month)) refuse('effective_from', store.cannot.get(month)!, 409, [{ field: `closed_month:${month}`, code: 'LOCKED' }]);
+    if (months.length === 12) refuse('effective_from', 'TOO_MANY_CLOSED_MONTHS');
+    const was = payOn(db.people, contract, run.period_end);
+    const now = later.filter((row) => row.from <= run.period_end).reduce<Pay>((pay, row) => ({ ...pay, ...row.entered }), amountsOf(input));
+    const moves = new Map<string, number>([['BASIC', now.basic_salary - was.basic_salary], ['HOUSING', now.housing_allowance - was.housing_allowance], ['OTHER', now.other_allowances - was.other_allowances]]);
+    for (const one of before.allowances) {
+      const amount = input.allowances.find(({ id }) => id === one.id)?.amount ?? one.amount;
+      if (mine.some(({ id, effective_to }) => id === one.id && (!effective_to || effective_to >= run.period_end))) moves.set(one.code, amount - one.amount);
+    }
+    const wageBefore = PARTS.reduce((sum, part) => sum + was[part], 0) + mine.filter((one) => validOn(one, run.period_end)).reduce((sum, one) => sum + one.amount, 0);
+    const wageNow = wageBefore + [...moves.values()].reduce((sum, one) => sum + one, 0);
+    const paid = paidLines(db, run.id, employeeId);
+    const next = [...moves].filter(([code, moved]) => moved > 0 && !paid.some((line) => line.code === code)).map(([code]): PayLine => ({ code, kind: 'EARNING', amount: 0, quantity: null, unit: null, rate_bp: null }));
+    const lines = [...paid, ...next].map((line): PayLine => {
+      if (line.formula) return line;
+      if (moves.has(line.code)) return { ...line, amount: line.amount + moves.get(line.code)! };
+      const minutes = line.unit === 'MINUTES' ? (line.quantity ?? 0) : 0;
+      if (line.code === 'OVERTIME') return { ...line, amount: line.amount + overtimeOf(wageNow, now.basic_salary, minutes) - overtimeOf(wageBefore, was.basic_salary, minutes) };
+      const days = ['ABSENCE', 'WORK_DAYS_ADDED', 'WORK_DAYS_DEDUCTED'].includes(line.code) ? (line.quantity ?? 0) : 0;
+      return { ...line, amount: line.amount + Math.round((wageNow * days) / 30) - Math.round((wageBefore * days) / 30) };
+    });
+    const items = lines.flatMap((line, at): Month['items'] => {
+      const old = paid[at]?.amount ?? 0;
+      if (old === line.amount) return [];
+      const named = printedName(line.code);
+      return [{ code: line.code, kind: line.kind, name_ar: line.name_ar ?? named.name_ar, name_en: line.name_en ?? named.name_en ?? named.name_ar, before: old, now: line.amount, difference: line.kind === 'DEDUCTION' ? old - line.amount : line.amount - old }];
+    });
+    const hand = slip.facts.outside_run?.find(({ code }) => code === 'OVERTIME');
+    const handNow = hand ? hand.amount + overtimeOf(wageNow, now.basic_salary, hand.minutes ?? 0) - overtimeOf(wageBefore, was.basic_salary, hand.minutes ?? 0) : 0;
+    const insured = slip.social_insurance?.insurable_wage ?? null;
+    months.push({
+      run_id: run.id,
+      month,
+      items,
+      difference: items.reduce((sum, { difference }) => sum + difference, 0),
+      ...(hand && handNow !== hand.amount ? { outside_run: { minutes: hand.minutes ?? 0, before: hand.amount, now: handNow, difference: handNow - hand.amount } } : {}),
+      paid_differs: store.paidDiffers.has(month),
+      days_settled_outside: store.settledOutside.get(month) ?? [],
+      insurable_wage_before: insured,
+      insurable_wage_now: insured === null ? null : insured + moves.get('BASIC')! + moves.get('HOUSING')!,
+    });
+    corrected.set(run.id, lines);
+  }
+  const lowered = months.filter(({ difference }) => difference < 0);
+  if (lowered.length > 0) refuse('salary', 'LOWERED_IN_CLOSED_MONTH', 409, lowered.map(({ month }) => ({ field: `closed_month:${month}`, code: 'LOCKED' })));
+  const { basic_salary, housing_allowance, other_allowances, allowances } = input;
+  const text = JSON.stringify([from, basic_salary, housing_allowance, other_allowances, allowances, months, not_calculated]);
+  let hash = 0x811c9dc5;
+  for (const char of text) hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0;
+  return { preview: { check: hash.toString(16), effective_from: from, months, not_calculated, total: months.reduce((sum, { difference }) => sum + difference, 0) }, corrected };
+}
+
+/** What `salary_kinds::check` refuses of a correction and of a raise whose closed months are not paid. */
+function checkKind(db: PayrollDb, employeeId: string, { kind, past_not_paid: past, effective_from: from, check }: Input) {
+  if (kind === 'CORRECTION') {
+    const closed = lastClosed(runsOf(db, employeeId, monthOf(from)));
+    if (closed) refuse('effective_from', 'MONTH_CLOSED', 409, [{ field: `closed_month:${closed.month}`, code: closed.status }]);
+    const now = monthOf(todayCivilDate());
+    if (monthOf(from) > (lastClosed(runsOf(db, employeeId, now)) ? shiftMonth(now, 1) : now)) refuse('effective_from', 'CORRECTION_SCHEDULED');
+  }
+  if (!past) return;
+  if (kind !== 'RAISE') refuse('past_not_paid', 'NOT_ALLOWED', 400);
+  if (check != null) refuse('check', 'NOT_ALLOWED', 400);
+  const length = [...past.reason.trim()].length;
+  if (length < 10 || length > 300) refuse('past_not_paid.reason', 'LENGTH', 400);
+  if (past.agreed_from >= from) refuse('past_not_paid.agreed_from', 'NOT_BEFORE', 400);
+  const last = lastClosed(runsOf(db, employeeId, monthOf(past.agreed_from)));
+  if (!last) refuse('past_not_paid', 'NO_CLOSED_MONTH');
+  if (from !== `${shiftMonth(last!.month, 1)}-01`) refuse('effective_from', 'NOT_FIRST_OPEN_DAY');
+}
+
+/** The raises that `run` pays first and whose closed months are not paid (`salary_kinds::list`), from the history. Simplified: paid in the month they start in. */
+function unpaidRaisesOf(db: PayrollDb, run: PayrollDb['runs'][number]): Schemas['RaiseWithoutPastPay'][] {
+  if (run.status === 'SKIPPED') return [];
+  return db.people.employees.flatMap((person) =>
+    person.legal_entity_id !== run.legal_entity_id ? [] : (db.people.events.get(person.id) ?? []).flatMap((event) => {
+      const past = event.past_not_paid;
+      if (!past || monthOf(event.effective_date) !== run.month) return [];
+      const runs = runsOf(db, person.id, monthOf(past.agreed_from)).filter(({ month }) => month < run.month);
+      return [{
+        employee: { id: person.id, employee_code: person.employee_code, full_name_ar: person.full_name_ar, full_name_en: person.full_name_en },
+        agreed_from: past.agreed_from,
+        effective_from: event.effective_date,
+        months: db.unpaidMonths ?? runs.map(({ month, status }) => ({ month, state: status === 'SKIPPED' ? 'SKIPPED' as const : isOpen(status) ? 'OPEN' as const : 'NOT_PAID' as const, agreed_amount: null, paid_amount: null })).sort((a, b) => a.month.localeCompare(b.month)),
+        not_paid_reason: past.reason,
+        reason: event.reason ?? null,
+        changes: event.changes,
+        allowance_names: [],
+        recorded_by: null,
+        recorded_at: event.created_at,
+        history_event_id: event.id,
+      }];
+    }),
+  );
+}
+
 /** Records a change as the server does; a refusal is thrown. Tests use it for what somebody else saves meanwhile. */
-export function changeSalary(db: PayrollDb, employeeId: string, input: Input): Change {
+export function changeSalary(db: PayrollDb, employeeId: string, input: Input): Change;
+/** `onlyShown`: what the preview answers, and nothing is recorded. */
+export function changeSalary(db: PayrollDb, employeeId: string, input: Input, onlyShown: true): Preview;
+export function changeSalary(db: PayrollDb, employeeId: string, input: Input, onlyShown = false): Change | Preview {
   const store = salariesOf(db.people);
   const wrong: Problem[] = PARTS.filter((part) => input[part] < 0).map((field) => ({ field, code: 'NEGATIVE' }));
   const length = [...input.reason.trim()].length;
-  if (length < 3 || length > 300) wrong.push({ field: 'reason', code: 'LENGTH' });
+  if (!onlyShown && (length < 3 || length > 300)) wrong.push({ field: 'reason', code: 'LENGTH' });
   if (wrong.length > 0) throw new Refusal(400, wrong);
   if (db.myEmployeeId === employeeId) refuse('employee_id', 'OWN_RECORD');
   const from = input.effective_from;
   const before = salaryOn(db, employeeId, from);
+  checkKind(db, employeeId, input);
   const runs = runsOf(db, employeeId, monthOf(from));
   const closed = lastClosed(runs);
-  if (closed) refuse('effective_from', 'MONTH_CLOSED', 409, [{ field: `closed_month:${closed.month}`, code: closed.status }]);
+  if (closed && !onlyShown && input.check == null) refuse('effective_from', 'MONTH_CLOSED', 409, [{ field: `closed_month:${closed.month}`, code: closed.status }]);
   if (before.version !== input.expected_version) refuse('expected_version', 'STALE_VERSION');
   const strange = input.allowances.flatMap((one, index) => (before.allowances.some(({ id }) => id === one.id) ? [] : [{ field: `allowances[${index}].id`, code: 'NOT_PAID_THEN' }]));
   const missing = before.allowances.filter(({ id }) => !input.allowances.some((one) => one.id === id));
@@ -205,6 +348,9 @@ export function changeSalary(db: PayrollDb, employeeId: string, input: Input): C
     ]));
   }
 
+  const past = onlyShown || closed ? pastOf(db, employeeId, input, before) : null;
+  if (onlyShown) return past!.preview;
+  if (past && past.preview.check !== input.check) refuse('check', 'CHANGED');
   const contract = payingContract(db, employeeId, from);
   const later = laterRows(db.people, contract, from);
   if (!store.first.has(contract.id)) store.first.set(contract.id, amountsOf(contract));
@@ -246,15 +392,38 @@ export function changeSalary(db: PayrollDb, employeeId: string, input: Input): C
       effective_date: from,
       changes: Object.entries(entered).map(([field, after]) => ({ field, before: String(old[field as keyof Pay]), after: String(after) })),
       reason: input.reason.trim(),
+      ...(input.kind ? { salary_change_kind: input.kind } : {}),
+      ...(input.past_not_paid ? { past_not_paid: input.past_not_paid } : {}),
       created_at: new Date().toISOString(),
     },
     ...(db.people.events.get(employeeId) ?? []),
   ]);
+  const differences = (past?.preview.months ?? []).flatMap((month): NonNullable<Change['differences']> => {
+    if (month.items.length === 0 && !month.outside_run) return [];
+    const correction_id = `96000000-0000-4000-8000-${String(++db.seq).padStart(12, '0')}`;
+    db.fixes.push({
+      id: correction_id,
+      run_id: month.run_id,
+      employee_id: employeeId,
+      seq: db.fixes.filter((one) => one.run_id === month.run_id && one.employee_id === employeeId).length + 1,
+      wrongLines: paidLines(db, month.run_id, employeeId),
+      rightLines: past!.corrected.get(month.run_id)!,
+      byHand: [],
+      reason: input.reason.trim(),
+      consent_on: null,
+      created_at: new Date().toISOString(),
+      cancelled_at: null,
+      cancel_reason: null,
+      salary_change: { id, insurable_wage_before: month.insurable_wage_before, insurable_wage_now: month.insurable_wage_now, ...(month.outside_run ? { outside_run: month.outside_run } : {}) },
+    });
+    return [{ correction_id, run_id: month.run_id, month: month.month, difference: month.difference, ...(month.outside_run ? { outside_run: month.outside_run } : {}), days_settled_outside: month.days_settled_outside ?? [] }];
+  });
   return {
     id,
+    differences,
     history_event_id: line,
     moved_later: moved,
-    runs: runs.map((run) => ({ run_id: run.id, month: run.month, status: run.status, needs_recalculation: run.status === 'CALCULATED' })),
+    runs: runs.filter(({ status }) => isOpen(status)).map((run) => ({ run_id: run.id, month: run.month, status: run.status, needs_recalculation: run.status === 'CALCULATED' })),
     salary: salaryOn(db, employeeId, from),
   };
 }
@@ -271,9 +440,17 @@ function answer(run: () => object, status = 200) {
 
 export function createSalaryChangeHandlers(db: PayrollDb): RequestHandler[] {
   return [
+    http.get('*/v1/payroll/runs/:run/raises-without-past-pay', ({ params }) => {
+      const run = db.runs.find(({ id }) => id === params.run);
+      return answer(() => (run ? { items: unpaidRaisesOf(db, run) } : refuse('run_id', 'NOT_FOUND', 404)));
+    }),
     http.get('*/v1/payroll/employees/:employeeId/salary', ({ params, request }) => {
       const on = new URL(request.url).searchParams.get('on');
       return answer(() => salaryOn(db, String(params.employeeId), on && isCivilDate(on) ? on : todayCivilDate()));
+    }),
+    http.post('*/v1/payroll/employees/:employeeId/salary-changes/preview', async ({ params, request }) => {
+      const input = (await request.json()) as Input;
+      return answer(() => changeSalary(db, String(params.employeeId), input, true));
     }),
     http.post('*/v1/payroll/employees/:employeeId/salary-changes', async ({ params, request }) => {
       const input = (await request.json()) as Input;

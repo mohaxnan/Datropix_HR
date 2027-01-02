@@ -178,9 +178,13 @@ pub struct Trip {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
     /// Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first
-    /// month or a later one.
+    /// month or a later one, unless a settlement pays it (`in_settlement`).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub payment: Option<TripPayment>,
+    /// A settlement of his that is not cancelled has the item of business trips, so no payroll run takes this trip while `payment` is null:
+    /// it is paid there. Said only to who holds `payroll.run.read` on him and is not he himself: a settlement can be prepared before he
+    /// knows. Otherwise false.
+    pub in_settlement: bool,
     /// APPROVED and the caller has the right to cancel it today. The run that carries its amount can still refuse it.
     pub may_withdraw: bool,
     /// The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
@@ -427,6 +431,15 @@ impl Stored {
     }
 }
 
+impl Stored {
+    /// Approved with an amount, and no run carries it.
+    fn waits_for_a_run(&self) -> bool {
+        self.status == TripStatus::Approved
+            && self.payment.is_none()
+            && self.amount.is_some_and(|amount| amount > 0)
+    }
+}
+
 // --- who sees and may do what ---------------------------------------------------------------------------------------------
 
 /// Needs `permission` on the employee. 404 for an unknown one.
@@ -547,12 +560,31 @@ async fn shown(
     let policies = of_employees(tx, &waiting).await?;
     let viewer = Viewer::of(tx, caller).await?;
     let today = module.today();
+    let free: Vec<Uuid> = trips
+        .iter()
+        .filter(|trip| trip.waits_for_a_run())
+        .map(|trip| trip.employee_id)
+        .collect();
+    let settled = match &module.leavers {
+        Some(leavers) if !free.is_empty() => {
+            let item = crate::trip_pay::BUSINESS_TRIP;
+            leavers.settled_by_hand(tx, &free, item).await?
+        }
+        _ => HashMap::new(),
+    };
     trips
         .into_iter()
         .map(|trip| {
             let subject = subjects.get(&trip.employee_id);
             let amounts_shown = decides || viewer.sees_amounts(caller, trip.employee_id, subject);
             let may_withdraw = viewer.may_withdraw(caller, &trip, subject, today);
+            // Never to himself: a draft says that he leaves.
+            let in_settlement = trip.waits_for_a_run()
+                && viewer.own != Some(trip.employee_id)
+                && Viewer::covers(&viewer.payroll, caller, subject)
+                && settled
+                    .get(&trip.employee_id)
+                    .is_some_and(|to| trip.days.first.as_naive() <= *to);
             let (problem, open_allowances, terms, amount) = match trip.status {
                 TripStatus::Pending => {
                     let offer = trip.offer(policies.get(&trip.employee_id));
@@ -589,6 +621,7 @@ async fn shown(
                 terms: terms.filter(|_| amounts_shown),
                 amount: amount.filter(|_| amounts_shown).map(Money::from_halalas),
                 payment: trip.payment.filter(|_| amounts_shown),
+                in_settlement,
                 may_withdraw,
                 approval_request_id: trip.approval_request_id,
                 requested_by: refs.get(&trip.requested_by).cloned(),

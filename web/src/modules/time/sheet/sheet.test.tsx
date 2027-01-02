@@ -106,7 +106,7 @@ describe('the page', () => {
     expect(screen.getByRole('heading', { level: 2, name: heading(MONTH) })).toBeInTheDocument();
     first.unmount();
     window.history.replaceState(null, '', `/time/sheet?entity=${ENTITY}`);
-    const last = await sheetApi.get(setUp().client, { entity: ENTITY, month: MONTH });
+    const last = await sheetApi.get(setUp().client, { entity: ENTITY, month: MONTH, group: null });
     const confirmed = http.get(`*/v1/time/sheets/:entity/${MONTH}`, () => HttpResponse.json({ ...last.data!, status: 'CONFIRMED' }));
     await open(setUp({ extra: [confirmed] }));
     expect(await screen.findByRole('heading', { level: 2, name: heading(shiftMonth(MONTH, 1)) })).toBeInTheDocument();

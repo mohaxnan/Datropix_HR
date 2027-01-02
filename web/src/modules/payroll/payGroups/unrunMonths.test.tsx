@@ -248,7 +248,7 @@ describe('the month page names the groups with a month never run', () => {
     const block = within(await screen.findByRole('region', { name: TITLE_ONE }));
     expect(block.getByText(FACTORY)).toBeInTheDocument();
     expect(block.queryByRole('link')).toBeNull();
-    expect(block.getByText('إنشاء المسير يحتاج صلاحية «إعداد مسير الرواتب واحتسابه وإرساله للاعتماد». أبلغ من يُعدّ الرواتب.')).toBeInTheDocument();
+    expect(block.getByText('إنشاء المسير يحتاج صلاحية «إعداد مسير الرواتب واحتسابه وإرساله للموافقة». أبلغ من يُعدّ الرواتب.')).toBeInTheDocument();
   });
 
   it('renders in English', async () => {

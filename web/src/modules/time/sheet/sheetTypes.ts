@@ -20,11 +20,13 @@ export type SheetOpinionCode = Schemas['SheetOpinionCode'];
 export type SheetOpinion = Schemas['SheetOpinion'];
 export type SheetOpinionInput = Schemas['SheetOpinionInput'];
 
-/** Which sheet: the same key as a payroll run. */
+/** Which sheet: of a legal entity, or of one of its pay groups that counts other days than the month (T-0288). */
 export interface SheetKey {
   readonly entity: string;
   /** `YYYY-MM`. */
   readonly month: string;
+  /** Null = the sheet of the legal entity. */
+  readonly group: string | null;
 }
 
 // --- part 2b: confirming, the history, differences, the employee's own month ---
