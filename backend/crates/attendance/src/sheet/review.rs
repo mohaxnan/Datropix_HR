@@ -42,7 +42,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::confirm::{confirmed_notice, difference_settled, open_again};
-use super::{Scope, SheetOf, month_text, reconcile};
+use super::{Scope, SheetOf, month_text, reconcile, stored_sheet, unpaid};
 use crate::decision::DecisionHandler;
 use crate::{Attendance, MODULE, PayrollLocks, query_failed};
 
@@ -269,7 +269,13 @@ pub async fn apply(
                     "a difference of an attendance sheet in review was settled; the sheet stays out of pay"
                 );
                 ReviewApplied::Held
-            } else if run.closed() {
+            } else if run.closed()
+                && !locks
+                    .paid_without(&mut tx, SheetOf { entity, group }, month)
+                    .await
+                    .map_err(retry("who was paid without a reviewed sheet was not read"))?
+                    .nothing_taken
+            {
                 ReviewApplied::Held
             } else {
                 open_again(&mut tx, sheet, version, sent_by, reason)
@@ -288,6 +294,18 @@ pub async fn apply(
         .execute(&mut *tx)
         .await
         .map_err(|error| JobFailure::from(db::DbError::from(error)))?;
+        // Whose run was sent before this approval was paid without the sheet (T-0288 S2d).
+        let of = SheetOf { entity, group };
+        let stored = stored_sheet(&mut tx, of, month)
+            .await
+            .map_err(retry("a reviewed sheet was not read"))?;
+        if let Some(version) = stored.and_then(|stored| stored.version) {
+            unpaid::settle(locks, &mut tx, (of, month), &version)
+                .await
+                .map_err(retry(
+                    "who was paid without a reviewed sheet was not stored",
+                ))?;
+        }
         // The people the sheet counts are told that their month is confirmed, as after a confirmation
         // without a chain.
         let members = counted_members(&mut tx, version)

@@ -111,7 +111,7 @@ macro_rules! run_columns {
          needs_recalculation, calculated_at, \
          reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial, pay_group_id, \
          day_basis, proration, joiner_difference, paid_leave_difference, salary_change_in_month, attendance_source, \
-         pay_date, payslips_shared_from, window_from, window_to"
+         pay_date, payslips_shared_from, window_from, window_to, attendance_accepted_check"
     };
 }
 
@@ -266,6 +266,10 @@ pub struct PayrollRun {
     /// ([`crate::attendance_month::source_of_run`]). The answer is `source` of the run's attendance.
     #[serde(skip)]
     pub attendance_source: Option<tenancy::settings::SheetAttendanceSource>,
+    /// The mark of the people whose sheets are not confirmed and whom it pays without attendance (T-0288 S2d,
+    /// [`crate::unconfirmed`]); None = it waits for the confirmation. The answer is `attendance_accepted` of the run's attendance.
+    #[serde(skip)]
+    pub unconfirmed_accepted: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -899,6 +903,7 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         payslips_shared_from: row.try_get("payslips_shared_from")?,
         last_entry_file: None,
         attendance_source: crate::pay_group_settings::source_from(attendance_source.as_deref())?,
+        unconfirmed_accepted: row.try_get("attendance_accepted_check")?,
     })
 }
 
@@ -1997,6 +2002,19 @@ pub async fn calculate_run(
     meta: &RequestMeta,
     run_id: Uuid,
 ) -> Result<PayrollRun, AppError> {
+    calculate_run_with(module, caller, meta, run_id, None).await
+}
+
+/// [`calculate_run`]; with `accept_unconfirmed`, the mark of the people on sheets that are not confirmed, it pays them without attendance
+/// and can be sent (T-0288 S2d, [`crate::unconfirmed`]): 409 `accept_unconfirmed` CHANGED when they are others now. Without it the run
+/// waits for the confirmation, also when an earlier calculation did not.
+pub async fn calculate_run_with(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    accept_unconfirmed: Option<&str>,
+) -> Result<PayrollRun, AppError> {
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
@@ -2005,7 +2023,10 @@ pub async fn calculate_run(
     crate::trial::refuse_calculation(&mut tx, run_id).await?;
     reopen_returned(&mut tx, caller, meta, run_id).await?;
     crate::name_join::follow(&mut tx, caller, meta, run_id).await?;
+    let by = caller.principal.membership_id;
+    crate::unconfirmed::choose(&mut tx, run_id, accept_unconfirmed, by).await?;
     let run = calculate_in(module, &mut tx, run_id).await?;
+    let unconfirmed = crate::unconfirmed::check(&mut tx, &run, accept_unconfirmed).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -2020,6 +2041,8 @@ pub async fn calculate_run(
                 "deduction_total": run.deduction_total, "net_total": run.net_total,
                 "employer_contribution_total": run.employer_contribution_total,
                 "warning_count": run.warning_count,
+                "attendance_unconfirmed_people": unconfirmed.as_ref().map(|one| one.people.len()),
+                "attendance_unconfirmed_sheets": unconfirmed.as_ref().map(|one| one.sheets),
             })),
         },
     )
@@ -3035,7 +3058,16 @@ pub async fn review(
     meta: &RequestMeta,
     run_id: Uuid,
 ) -> Result<PayrollRun, AppError> {
-    review_with(module, caller, meta, run_id, None).await
+    review_with(module, caller, meta, run_id, Accepts::default()).await
+}
+
+/// What whoever sends a run saw and found right: the marks of what would stop it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Accepts<'a> {
+    /// Who may be paid twice ([`attendance_month::repeats_check`]).
+    pub repeats: Option<&'a str>,
+    /// Who is paid without attendance, as his sheet is not confirmed (T-0288 S2d).
+    pub unconfirmed: Option<&'a str>,
 }
 
 /// Needs `payroll.run.manage` (and the approvals submit permission). 409 unless CALCULATED; 409 `run:
@@ -3046,6 +3078,8 @@ pub async fn review(
 /// calculation reads would change the pay now ([`crate::inputs`], T-0217): the run is then marked
 /// `needs_recalculation`, and that is committed and audited. 409 `run: MAY_PAY_TWICE` while entries by hand
 /// may pay what the attendance sheet pays too, unless HR accepts exactly that list (`accept_repeats` = its mark, audited). 409
+/// `run: ATTENDANCE_NOT_CONFIRMED` too for a run that pays people of an open sheet without attendance, unless `accept_unconfirmed` is the
+/// mark it was calculated with (T-0288 S2d, [`crate::unconfirmed`]). 409
 /// `run: SENDING_STOPPED` with one `employee:<code>` detail per reason of [`crate::sending`] (T-0229). Moves
 /// the run to REVIEWED and submits the approvals request (`payroll_run`, entity = the run) in ONE
 /// transaction. Audited. A change saved while this works starts it again; 409 `run: PAYROLL_BUSY` when
@@ -3055,13 +3089,11 @@ pub async fn review_with(
     caller: &Caller<'_>,
     meta: &RequestMeta,
     run_id: Uuid,
-    accept_repeats: Option<&str>,
+    accepts: Accepts<'_>,
 ) -> Result<PayrollRun, AppError> {
     for _ in 0..CHECK_ATTEMPTS {
         // Boxed: it holds a whole calculation.
-        if let Some(run) =
-            Box::pin(review_once(module, caller, meta, run_id, accept_repeats)).await?
-        {
+        if let Some(run) = Box::pin(review_once(module, caller, meta, run_id, accepts)).await? {
             return Ok(run);
         }
     }
@@ -3074,7 +3106,7 @@ async fn review_once(
     caller: &Caller<'_>,
     meta: &RequestMeta,
     run_id: Uuid,
-    accept_repeats: Option<&str>,
+    accepts: Accepts<'_>,
 ) -> Result<Option<PayrollRun>, AppError> {
     let mut tx = module
         .database()
@@ -3091,12 +3123,12 @@ async fn review_once(
     }
     crate::trial::refuse_sending(&run)?;
     let mark = audit::trail::mark(&mut tx).await?;
-    attendance_month::gate(&mut tx, &run).await?;
+    let unconfirmed = attendance_month::gate(&mut tx, &run, accepts.unconfirmed).await?;
     if run.needs_recalculation {
         return Err(entries_changed());
     }
     let repeats_accepted =
-        attendance_month::refuse_paying_twice(&mut tx, &run, accept_repeats).await?;
+        attendance_month::refuse_paying_twice(&mut tx, &run, accepts.repeats).await?;
     let changed = crate::inputs::changed_since_calculation(module, &mut tx, &run).await?;
     if !changed.is_empty() {
         mark_stale(&mut tx, &run).await?;
@@ -3172,6 +3204,11 @@ async fn review_once(
         facts["attendance_left_out_people"] = json!(people);
         facts["attendance_left_out_days"] = json!(days);
     }
+    // People of sheets nobody confirmed are paid without attendance (T-0288 S2d).
+    if let Some(unconfirmed) = &unconfirmed {
+        facts["attendance_unconfirmed_people"] = json!(unconfirmed.people.len());
+        facts["attendance_unconfirmed_sheets"] = json!(unconfirmed.sheets);
+    }
     let engine = &module.attendance.approvals;
     let request = SubmitInput {
         request_type_code: APPROVAL_TYPE_CODE.to_owned(),
@@ -3208,6 +3245,8 @@ async fn review_once(
             after: Some(json!({
                 "status": RunStatus::Reviewed, "approval_request_id": approval.id,
                 "net_total": run.net_total, "accept_repeats": repeats_accepted,
+                "attendance_unconfirmed_people": unconfirmed.as_ref().map(|one| one.people.len()),
+                "attendance_unconfirmed_sheets": unconfirmed.as_ref().map(|one| one.sheets),
             })),
         },
     )

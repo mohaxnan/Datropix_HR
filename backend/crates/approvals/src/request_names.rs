@@ -124,6 +124,8 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "outside_run_total",
             "attendance_left_out_people",
             "attendance_left_out_days",
+            "attendance_unconfirmed_people",
+            "attendance_unconfirmed_sheets",
         ],
     ),
 ];

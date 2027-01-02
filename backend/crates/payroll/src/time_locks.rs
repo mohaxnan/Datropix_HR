@@ -1,7 +1,9 @@
 //! [`attendance::PayrollLocks`] (card T-0144 D4): a schedule change never reaches a day inside a
 //! LOCKED payroll run of the employee's legal entity. Read in the caller's tenant transaction.
 
-use attendance::sheet::{DifferenceHolder, SheetOf, SheetPayRunState, SheetPlaces, SwitchesOf};
+use attendance::sheet::{
+    DifferenceHolder, PaidWithout, SheetOf, SheetPayRunState, SheetPlaces, SwitchesOf,
+};
 use attendance::{CalendarFuture, PayrollLocks};
 use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
@@ -32,7 +34,7 @@ macro_rules! runs_of_sheet {
 }
 const RUNS_OF_SHEET: &str = runs_of_sheet!("");
 /// The same, held until the transaction ends.
-const HOLD_RUNS_OF_SHEET: &str = runs_of_sheet!(" FOR SHARE NOWAIT");
+pub(crate) const HOLD_RUNS_OF_SHEET: &str = runs_of_sheet!(" FOR SHARE NOWAIT");
 
 /// The payroll module's locked months.
 #[derive(Debug, Clone, Copy, Default)]
@@ -174,6 +176,16 @@ impl PayrollLocks for LockedMonths {
         month: NaiveDate,
     ) -> CalendarFuture<'a, SheetPlaces> {
         Box::pin(crate::sheet_places::of_month(tx, month))
+    }
+
+    /// T-0288 S2d.
+    fn paid_without<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        of: SheetOf,
+        month: NaiveDate,
+    ) -> CalendarFuture<'a, PaidWithout> {
+        Box::pin(crate::unconfirmed::paid_without(tx, of, month))
     }
 
     /// T-0288 S2b.
@@ -621,7 +633,7 @@ fn leave_state(status: &str) -> LeavePayRunStatus {
 }
 
 /// SQLSTATE 55P03 `lock_not_available`: a `NOWAIT` lock met a concurrent holder.
-fn is_lock_not_available(error: &sqlx::Error) -> bool {
+pub(crate) fn is_lock_not_available(error: &sqlx::Error) -> bool {
     error
         .as_database_error()
         .and_then(|db| db.code())
@@ -629,7 +641,7 @@ fn is_lock_not_available(error: &sqlx::Error) -> bool {
 }
 
 /// 409 `PAYROLL_BUSY` (field `month`): a payroll run of that month is being processed right now.
-fn busy() -> AppError {
+pub(crate) fn busy() -> AppError {
     conflict(
         "A payroll run of this month is being processed right now; try again in a moment.",
         "month",

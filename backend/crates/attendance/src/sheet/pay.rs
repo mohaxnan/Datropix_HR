@@ -7,7 +7,7 @@
 //! confirmed for pay: it is read with its stored days but without a version, so a run calculated from it is a
 //! trial and is not sent.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
@@ -22,7 +22,9 @@ use uuid::Uuid;
 use super::days::SheetDay;
 use super::switches::{self, SheetSwitches};
 use super::waiting::{SheetForPay, for_pay};
-use super::{SheetDayValue, SheetKey, SheetOf, last_day, reconcile, records_with, scope_of};
+use super::{
+    SheetDayValue, SheetKey, SheetOf, last_day, reconcile, records_with, scope_of, unpaid,
+};
 use crate::compute::DayStatus;
 use crate::{Attendance, query_failed};
 
@@ -62,7 +64,8 @@ pub struct PayDays {
     pub days: Vec<(NaiveDate, SheetDayValue)>,
     /// What his pay group stated when the sheet was confirmed (T-0280). None: an open sheet, or one confirmed before 0140.
     pub switches: Option<SheetSwitches>,
-    /// HR left him or the whole sheet out, or the confirmed sheet does not know him (recorded after the confirmation).
+    /// HR left him or the whole sheet out, the confirmed sheet does not know him (recorded after the confirmation), or his run was sent
+    /// before it was confirmed (S2d).
     pub left_out: bool,
 }
 
@@ -130,8 +133,14 @@ pub async fn pay_month(
             without_effect: version.without_effect,
             left_out: version.left_out,
         });
+        // His run was sent before this confirmation: his days are differences of a later month (S2d).
+        let unpaid = match version {
+            Some(version) => unpaid::people_of(tx, version.id).await?,
+            None => HashSet::new(),
+        };
         for person in &here {
-            let mut left_out = records.exclusions.contains_key(&person.id);
+            let mut left_out =
+                records.exclusions.contains_key(&person.id) || unpaid.contains(&person.id);
             let days: Vec<(NaiveDate, SheetDayValue)> = records
                 .days
                 .get(&person.id)
@@ -498,7 +507,12 @@ pub async fn corrected_month(
     let read = |_: serde_json::Error| AppError::internal();
     let policy: SheetPolicy = serde_json::from_value(policy).map_err(read)?;
     let own: Option<SheetSwitches> = own.map(switches::read).transpose()?;
-    let known = reconcile::confirmed_days(tx, version, employee).await?;
+    // Paid before the sheet was confirmed: in full, whatever HR found on it later (S2d).
+    let known = if unpaid::people_of(tx, version).await?.contains(&employee) {
+        HashMap::new()
+    } else {
+        reconcile::confirmed_days(tx, version, employee).await?
+    };
     let rows: Vec<(Uuid, NaiveDate, Value)> = sqlx::query_as(
         "SELECT id, work_date, day_after FROM time_sheet_differences \
          WHERE tenant_id = $1 AND version_id = $2 AND employee_id = $3 \

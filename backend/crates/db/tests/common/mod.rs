@@ -1383,6 +1383,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT v.tenant_id, v.id, e.id, v.closed_through, v.closed_through FROM v, employees e LIMIT 1"
         ),
     },
+    // T-0288 S2d: somebody paid before the version was confirmed.
+    TenantTable {
+        name: "time_sheet_unpaid_people",
+        insert: concat!(
+            sheet_version_cte!(),
+            " INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id) \
+             SELECT v.tenant_id, v.id, e.id FROM v, employees e LIMIT 1"
+        ),
+    },
     TenantTable {
         name: "time_sheet_versions",
         insert: concat!(
@@ -2065,6 +2074,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0288 S2: somebody whose days stand there from the 2nd on.
         "INSERT INTO time_sheet_people (tenant_id, version_id, employee_id, first_day, last_day) \
          SELECT $1, v.id, e.id, DATE '2026-03-02', DATE '2026-03-31' \
+         FROM time_sheet_versions v JOIN employees e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = $1",
+        // T-0288 S2d: and he was paid before it was confirmed.
+        "INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id) \
+         SELECT $1, v.id, e.id \
          FROM time_sheet_versions v JOIN employees e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = $1",
         "UPDATE time_sheets SET current_version_id = \
          (SELECT id FROM time_sheet_versions WHERE tenant_id = $1) WHERE tenant_id = $1",

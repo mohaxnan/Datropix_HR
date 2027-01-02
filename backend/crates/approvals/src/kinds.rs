@@ -268,6 +268,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
             "outside_run_total",
             "attendance_left_out_people",
             "attendance_left_out_days",
+            "attendance_unconfirmed_people",
+            "attendance_unconfirmed_sheets",
         ],
         record_type: Some("PAYROLL_RUN"),
         task_event: None,

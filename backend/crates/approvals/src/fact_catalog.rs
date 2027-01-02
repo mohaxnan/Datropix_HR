@@ -437,6 +437,8 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("outside_run_total", Amount),
             fact("attendance_left_out_people", Number),
             fact("attendance_left_out_days", Number),
+            fact("attendance_unconfirmed_people", Number),
+            fact("attendance_unconfirmed_sheets", Number),
         ],
     ),
     (

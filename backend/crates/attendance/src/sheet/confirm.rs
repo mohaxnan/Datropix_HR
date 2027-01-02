@@ -22,6 +22,7 @@ use super::days::{SheetDay, check_text};
 use super::read::{counts_of, lines_of};
 use super::reconcile::{self, Judged};
 use super::review;
+use super::unpaid;
 use super::write::{lock_scope, record};
 use super::{
     Person, Records, Scope, SheetChange, SheetConfirmInput, SheetDifferenceCause, SheetEvent,
@@ -240,6 +241,10 @@ pub async fn confirm(
             cause: SheetDifferenceCause::Exclusion,
         };
         reconcile::judge_whole(calendar, &mut tx, &version, &judged).await?;
+    }
+    if review.is_none() {
+        let locks = module.payroll_locks.as_ref();
+        unpaid::settle(locks, &mut tx, (of, scope.month), &version).await?;
     }
     if of.group.is_none() && last_day(scope.month) < module.today() {
         reconcile::judge_later_days(calendar, &mut tx, sheet).await?;
@@ -689,7 +694,14 @@ pub async fn reopen(
         .payroll_locks
         .sheet_run_state(&mut tx, of, scope.month, true)
         .await?;
-    if run.closed() {
+    // A run that was sent before the sheet was confirmed took nothing from it: its people get their days as differences (T-0288 S2d).
+    let locks = module.payroll_locks.as_ref();
+    if run.closed()
+        && !locks
+            .paid_without(&mut tx, of, scope.month)
+            .await?
+            .nothing_taken
+    {
         return Err(conflict(
             "month",
             "PAYROLL_SENT",

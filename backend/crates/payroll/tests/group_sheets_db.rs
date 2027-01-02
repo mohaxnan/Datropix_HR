@@ -1114,3 +1114,124 @@ async fn a_group_has_a_sheet_in_its_own_legal_entity_only() {
     assert_eq!(own.unwrap().status, SheetStatus::Open);
     w.db.drop_database().await;
 }
+
+/// S2d: the sheet is not confirmed when salaries are due. One yes pays its people without attendance; what the sheet says about them when
+/// it is confirmed later is a difference of a later month, and the run is locked as it was sent.
+#[tokio::test]
+async fn a_run_is_sent_without_the_sheet_nobody_confirmed() {
+    let w = world().await;
+    let cut = w.default_group().await;
+    w.link(w.people[0], &w.owner).await;
+    punches(&w, &[(0, day(2, 24)), (1, day(2, 28))]).await;
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    let (hr, owner) = (caller(&w.hr), caller(&w.owner));
+    let run = w.open(cut, "2027-02").await;
+    w.calculate(run).await;
+    assert_eq!(days(&slip(&w, run, 0).await), (1, 0), "a trial");
+
+    let error = payroll::runs::review(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap_err();
+    let mark = error
+        .details
+        .iter()
+        .find_map(|one| one.field.strip_prefix("unconfirmed_check:"))
+        .unwrap();
+    let named = |field: &str| error.details.iter().any(|one| one.field == field);
+    assert!(named("unconfirmed_people:3") && named("days:2027-02-01/2027-02-25"));
+    let calculate = async |mark: Option<&str>| {
+        payroll::runs::calculate_run_with(&w.module, &hr, &meta(), run, mark).await
+    };
+    let send = async |unconfirmed: Option<&str>| {
+        let accepts = payroll::runs::Accepts {
+            repeats: None,
+            unconfirmed,
+        };
+        payroll::runs::review_with(&w.module, &hr, &meta(), run, accepts).await
+    };
+    let not_confirmed = payroll::attendance_month::ATTENDANCE_NOT_CONFIRMED;
+    let waits = |answer| refused(answer, ErrorCode::Conflict, "run", not_confirmed);
+    let other = |answer| {
+        refused(answer, ErrorCode::Conflict, "accept_unconfirmed", "CHANGED");
+    };
+    // The yes belongs to the calculation: sending alone does not give it, and a calculation without it takes it back.
+    other(calculate(Some("another list")).await);
+    waits(send(Some(mark)).await);
+    calculate(Some(mark)).await.unwrap();
+    waits(send(None).await);
+    other(send(Some("another list")).await);
+    calculate(None).await.unwrap();
+    waits(send(Some(mark)).await);
+    calculate(Some(mark)).await.unwrap();
+    let his = slip(&w, run, 0).await;
+    assert_eq!(days(&his), (0, 0));
+    assert!(his.warnings.iter().any(|one| one == not_confirmed));
+    assert_eq!(his.facts.attendance_computed_to, None);
+    let sent = send(Some(mark)).await.unwrap();
+    let request = sent.approval_request_id.unwrap();
+    let engine = &w.module.attendance.approvals;
+    let request = approvals::requests::get(engine, &owner, request)
+        .await
+        .unwrap();
+    let facts = &request.request.facts;
+    assert_eq!(facts["attendance_unconfirmed_people"], 3);
+    assert_eq!(facts["attendance_unconfirmed_sheets"], 1);
+    let read = run_attendance::of_run(&w.module, &owner, run)
+        .await
+        .unwrap();
+    assert_eq!(read.state, RunAttendanceState::Open);
+    assert_eq!(read.sheets[0].status, SheetStatus::Open);
+    assert_eq!(read.unconfirmed.unwrap().people, 3);
+    let yes = read.attendance_accepted.unwrap();
+    assert_eq!((yes.people, yes.check.as_str()), (3, mark));
+
+    // Confirmed between sending and the lock: the lock does not mind, and his absence waits for a later month.
+    let confirmed = async || confirm(&w, of_group(&w, cut), "2027-02").await;
+    confirmed().await;
+    group_world::approve(&w, run).await;
+    payroll::runs::lock(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap();
+    assert_eq!(days(&slip(&w, run, 0).await), (0, 0));
+    let read = run_attendance::of_run(&w.module, &owner, run)
+        .await
+        .unwrap();
+    assert_eq!(read.state, RunAttendanceState::Used);
+    assert_eq!(read.unconfirmed, None);
+    let found = waiting(&w).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].work_date, CivilDate::from_naive(day(2, 24)));
+    assert_eq!(found[0].cause, sheet::SheetDifferenceCause::PaidBefore);
+
+    // Nothing of it was paid, so it can be opened again although the run is locked.
+    reopen(&w, of_group(&w, cut), "2027-02").await;
+    assert_eq!(waiting(&w).await, []);
+    confirmed().await;
+    let found = waiting(&w).await;
+    assert_eq!(found.len(), 1);
+    let input = SheetDifferenceInput {
+        action: SheetDifferenceAction::Add,
+        accepted_minutes: None,
+        reason: None,
+        facts_key: found[0].facts_key.clone(),
+        salary_month: None,
+    };
+    sheet::decide_difference(&time(&w), &owner, &meta(), found[0].id, &input)
+        .await
+        .unwrap();
+    confirm(&w, of_group(&w, cut), "2027-03").await;
+    let march = w.open(cut, "2027-03").await;
+    w.calculate(march).await;
+    // The sheet of March has its own days only.
+    assert_eq!(days(&slip(&w, march, 0).await), (0, 0));
+    assert_eq!(days(&slip(&w, march, 1).await), (1, 0));
+    let read = run_attendance::of_run(&w.module, &owner, march)
+        .await
+        .unwrap();
+    // One day of 6 000.00 over 30; taken only with his written consent, as every difference against him.
+    let waits: Vec<i64> = read.waiting_differences.iter().map(|d| d.amount).collect();
+    assert_eq!(waits, [-20_000]);
+    w.db.drop_database().await;
+}

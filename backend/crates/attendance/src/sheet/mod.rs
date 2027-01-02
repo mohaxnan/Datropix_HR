@@ -51,6 +51,7 @@ mod reconcile;
 mod review;
 mod shapes;
 mod switches;
+mod unpaid;
 mod value;
 mod waiting;
 mod write;
@@ -98,6 +99,7 @@ pub use review::{
 pub use shapes::*;
 pub(crate) use switches::policy_at;
 pub use switches::{SheetSwitches, SwitchesOf};
+pub use unpaid::PaidWithout;
 pub use waiting::{
     SheetForPay, SheetReminder, SheetsWaitFor, confirmed_from, days_of, for_pay, may_confirm,
     remind, waits_for,

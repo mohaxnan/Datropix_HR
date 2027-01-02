@@ -246,6 +246,7 @@ const fn cause_ar(cause: SheetDifferenceCause) -> &'static str {
         SheetDifferenceCause::Employment => "تغيّر مدة الخدمة",
         SheetDifferenceCause::ShortAbsence => "استئذان",
         SheetDifferenceCause::OvertimeRequest => "طلب عمل إضافي",
+        SheetDifferenceCause::PaidBefore => "اعتُمد الكشف بعد إرسال المسير",
     }
 }
 

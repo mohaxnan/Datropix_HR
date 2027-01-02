@@ -712,7 +712,10 @@ async fn rates_of(
                  ORDER BY c.seq DESC LIMIT 1) \
          FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.period_start = $3 \
-           AND p.facts->'attendance'->'sheets' @> $4 AND p.facts->'attendance'->'rates' IS NOT NULL \
+           AND (p.facts->'attendance'->'sheets' @> $4 \
+                OR (r.attendance_accepted_at IS NOT NULL AND EXISTS (SELECT 1 FROM time_sheet_unpaid_people u \
+                    WHERE u.tenant_id = p.tenant_id AND u.version_id = $6 AND u.employee_id = p.employee_id))) \
+           AND p.facts->'attendance'->'rates' IS NOT NULL \
          ORDER BY r.created_at LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -720,6 +723,7 @@ async fn rates_of(
     .bind(month)
     .bind(serde_json::json!([{ "version_id": version }]))
     .bind(differences.iter().map(Uuid::to_string).collect::<Vec<_>>())
+    .bind(version)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read the wages of an earlier payslip"))?;

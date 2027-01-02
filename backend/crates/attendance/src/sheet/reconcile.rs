@@ -32,6 +32,7 @@ use uuid::Uuid;
 
 use super::days::SheetDay;
 use super::switches;
+use super::unpaid;
 use super::value::{Effect, with_short};
 use super::{
     Places, SheetDayValue, SheetDifferenceCause, Stored, Version, last_day, members_of, refusal,
@@ -204,11 +205,19 @@ struct Known {
     /// What HR left as it is after that.
     ignored: Option<SheetDayValue>,
     pending: Option<(Uuid, SheetDayValue)>,
+    /// His run was sent before the sheet was confirmed: `confirmed` is what HR found, not what was paid (T-0288 S2d).
+    unpaid: bool,
 }
 
 impl Known {
     /// What was paid for the day; none when attendance had no effect on it.
     fn paid(&self) -> Option<&SheetDayValue> {
+        let confirmed = self.confirmed.as_ref().filter(|_| !self.unpaid);
+        self.settled.as_ref().or(confirmed)
+    }
+
+    /// The day whose answers still hold.
+    fn answered(&self) -> Option<&SheetDayValue> {
         self.settled.as_ref().or(self.confirmed.as_ref())
     }
 }
@@ -223,6 +232,7 @@ async fn known_days(
 ) -> Result<HashMap<Day, Known>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let mut known: HashMap<Day, Known> = HashMap::new();
+    let unpaid = unpaid::people_of(tx, version).await?;
     let rows = sqlx::query(concat!(
         "SELECT employee_id, work_date, ",
         value_columns!(),
@@ -243,7 +253,9 @@ async fn known_days(
             row.try_get("employee_id").map_err(read())?,
             row.try_get("work_date").map_err(read())?,
         );
-        known.entry(day).or_default().confirmed = Some(to_value(row)?);
+        let entry = known.entry(day).or_default();
+        entry.confirmed = Some(to_value(row)?);
+        entry.unpaid = unpaid.contains(&day.0);
     }
     type Line = (Uuid, Uuid, NaiveDate, String, serde_json::Value);
     let rows: Vec<Line> = sqlx::query_as(
@@ -294,9 +306,10 @@ fn verdict(now: &SheetDay, version: &Version, known: &Known, whole: bool) -> Ver
     if version.left_out {
         return pending.map_or(Verdict::Nothing, |(id, _)| Verdict::Void(*id));
     }
-    let after = match pending.map(|(_, value)| value).or(before) {
+    let answered = known.answered();
+    let after = match pending.map(|(_, value)| value).or(answered) {
         Some(stored) if !whole => with_short(stored, now.short_minutes),
-        _ => now.value_after(&version.policy, before),
+        _ => now.value_after(&version.policy, answered),
     };
     let effect = after.effect(&version.policy);
     // With nothing stored the day was paid in full. Payroll deducts a leave from the leave module, so
@@ -409,21 +422,13 @@ async fn store(
         )
         .bind(tenant)
         .bind(id),
-        Verdict::Open(after) => sqlx::query(
-            "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, \
-             day_before, day_after) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        )
-        .bind(tenant)
-        .bind(version.id)
-        .bind(employee)
-        .bind(date)
-        .bind(cause.db_value())
-        .bind(known.paid().map(wire).transpose()?)
-        .bind(wire(&after)?),
+        Verdict::Open(after) => {
+            return insert(tx, version.id, (employee, date), (known.paid(), &after), cause).await;
+        }
         // A day nobody judged before stays one, whatever changed in it since.
         Verdict::Change(id, after) => sqlx::query(
             "UPDATE time_sheet_differences SET day_after = $3, \
-             cause = CASE WHEN cause IN ('AFTER_CLOSE', 'EXCLUSION') THEN cause ELSE $4 END \
+             cause = CASE WHEN cause IN ('AFTER_CLOSE', 'EXCLUSION', 'PAID_BEFORE') THEN cause ELSE $4 END \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(tenant)
@@ -436,6 +441,41 @@ async fn store(
         .await
         .map(|_| ())
         .map_err(query_failed("store attendance difference"))
+}
+
+async fn insert(
+    tx: &mut TenantTx,
+    version: Uuid,
+    (employee, date): Day,
+    (before, after): (Option<&SheetDayValue>, &SheetDayValue),
+    cause: SheetDifferenceCause,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, \
+         day_before, day_after) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(version)
+    .bind(employee)
+    .bind(date)
+    .bind(cause.db_value())
+    .bind(before.map(wire).transpose()?)
+    .bind(wire(after)?)
+    .execute(&mut **tx)
+    .await
+    .map(|_| ())
+    .map_err(query_failed("store attendance difference"))
+}
+
+/// A difference of a day that was paid in full and is `day`.
+pub(super) async fn open(
+    tx: &mut TenantTx,
+    version: Uuid,
+    of: Day,
+    day: &SheetDayValue,
+    cause: SheetDifferenceCause,
+) -> Result<(), AppError> {
+    insert(tx, version, of, (None, day), cause).await
 }
 
 /// [`judge`] for days that nobody judged yet: all of each day counts.
@@ -922,6 +962,29 @@ mod tests {
         let id = Uuid::from_u128(7);
         stored.pending = Some((id, late.value()));
         assert_eq!(verdict(&late, &v, &stored, true), Verdict::Void(id));
+    }
+
+    /// T-0288 S2d: what HR confirmed after his run was sent is not what was paid, but the answers on it hold.
+    #[test]
+    fn a_day_that_was_paid_before_it_was_confirmed_is_measured_against_the_full_pay() {
+        let v = version(false);
+        let mut absent = known(&day(DayStatus::Absent, 0, 0));
+        absent.unpaid = true;
+        let found = verdict(&day(DayStatus::Absent, 0, 0), &v, &absent, true);
+        assert!(matches!(found, Verdict::Open(_)), "{found:?}");
+        // He was there after all: nothing is left of it.
+        let id = Uuid::from_u128(7);
+        absent.pending = Some((id, day(DayStatus::Absent, 0, 0).value()));
+        let present = day(DayStatus::Present, 0, 0);
+        assert_eq!(verdict(&present, &v, &absent, true), Verdict::Void(id));
+        // HR excused the day when it confirmed the sheet.
+        let mut excused = known(&day(DayStatus::Absent, 0, 0));
+        excused.unpaid = true;
+        if let Some(day) = excused.confirmed.as_mut() {
+            day.absence_excused = true;
+        }
+        let found = verdict(&day(DayStatus::Absent, 0, 0), &v, &excused, true);
+        assert_eq!(found, Verdict::Nothing);
     }
 
     #[test]

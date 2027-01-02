@@ -41,7 +41,8 @@ pub enum RunAttendanceState {
     Live,
     /// By company setting attendance does not affect pay.
     None,
-    /// A sheet is open: calculating is a trial, sending is refused.
+    /// A sheet is open: calculating is a trial, sending is refused, unless the run was calculated without the attendance of the people on
+    /// it (`attendance_accepted`, T-0288). Of a run that was sent this way: the sheet is still open.
     Open,
     /// The sheet is confirmed and the run is not calculated yet.
     Ready,
@@ -93,6 +94,34 @@ pub struct RunSheetLeftOut {
     pub people_with_punches: i64,
     /// Their days with a punch, those of everybody together.
     pub days_with_punches: i64,
+}
+
+/// The people of a run who stand on a sheet that is not confirmed, as it was last calculated (T-0288).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunUnconfirmedAttendance {
+    /// How many.
+    pub people: i64,
+    /// By employee code, at most 10 of them.
+    pub employees: Vec<EmployeeRef>,
+    /// The mark of exactly these people and sheets: sent as `accept_unconfirmed` to calculate the run without their attendance, and again
+    /// to send it.
+    pub check: String,
+    /// Overtime of theirs that the sheets show until now, accepted or not: a run that is sent this way does not pay it.
+    pub overtime_minutes: i64,
+}
+
+/// Somebody chose to pay the people of open sheets without attendance (T-0288).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunAttendanceAccepted {
+    pub people: i64,
+    /// The mark it was said about.
+    pub check: String,
+    pub at: Timestamp,
+    /// Null for a user without an employee record.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub by: Option<EmployeeRef>,
 }
 
 /// Overtime of one person in the last calculation.
@@ -180,6 +209,14 @@ pub struct RunAttendance {
     /// Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub reminded_at: Option<Timestamp>,
+    /// Whose sheets are not confirmed (T-0288): of the last calculation while the run is open, and of a run that was sent without them as
+    /// long as one of these sheets is open. Null when there is nobody. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub unconfirmed: Option<RunUnconfirmedAttendance>,
+    /// Set when the last calculation took and paid nothing of attendance for them, because somebody said so (T-0288). What the sheet says
+    /// about them when it is confirmed later becomes differences. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub attendance_accepted: Option<RunAttendanceAccepted>,
 }
 
 /// The reminder to confirm the attendance sheet of a run (T-0278).
@@ -220,11 +257,14 @@ pub async fn of_run(
     let mut wanted: BTreeSet<SheetKey> = used.sheets.keys().copied().collect();
     wanted.insert(sheet_of_run(&run));
     // One read says which sheets pay may use and whom the others wait for.
-    let sheets_now = if open {
-        attendance::sheet::for_pay(&mut tx, &wanted).await?
+    // Of a run that was sent without them: the sheets it waits for no more, as they are now (T-0288 S2d).
+    let without = if run.unconfirmed_accepted.is_some() {
+        crate::unconfirmed::open_sheets(&used)
     } else {
-        HashMap::new()
+        BTreeSet::new()
     };
+    let asked = if open { &wanted } else { &without };
+    let sheets_now = attendance::sheet::for_pay(&mut tx, asked).await?;
     let in_force: HashMap<SheetKey, Uuid> = if open {
         let now = sheets_now.iter();
         now.filter_map(|(sheet, now)| Some((*sheet, now.in_force?)))
@@ -232,11 +272,20 @@ pub async fn of_run(
     } else {
         // What it used stays what it shows.
         let used = used.sheets.iter();
-        used.filter_map(|(sheet, version)| Some((*sheet, (*version)?)))
+        let used = used.filter_map(|(sheet, version)| Some((*sheet, (*version)?)));
+        let since = sheets_now.iter();
+        used.chain(since.filter_map(|(sheet, now)| Some((*sheet, now.in_force?))))
             .collect()
     };
-    let state = state_of(source, &used, &wanted, &in_force);
-    let waits = if open && state == RunAttendanceState::Open {
+    let state = if open {
+        state_of(source, &used, &wanted, &in_force)
+    } else {
+        // A sheet confirmed after it was sent changes nothing in it.
+        let mut used = used.clone();
+        used.sheets.retain(|sheet, _| !without.contains(sheet));
+        state_of(source, &used, &wanted, &in_force)
+    };
+    let waits = if state == RunAttendanceState::Open {
         attendance::sheet::waits_for(&module.attendance, &mut tx, &sheets_now).await?
     } else {
         SheetsWaitFor::default()
@@ -252,6 +301,15 @@ pub async fn of_run(
                 || !kept.waiting.is_empty()
         })
         .collect();
+    let still = (open || state == RunAttendanceState::Open).then_some(&payslips[..]);
+    let unconfirmed = crate::unconfirmed::of_payslips(still.unwrap_or_default())?;
+    let accepted = crate::unconfirmed::accepted_of(&mut tx, run_id).await?;
+    let named_ids = |found: &crate::unconfirmed::Unconfirmed| {
+        let mut first = found.people.clone();
+        first.truncate(MAX_NAMED);
+        first
+    };
+    let unconfirmed_named = unconfirmed.as_ref().map(named_ids).unwrap_or_default();
     let versions: Vec<Uuid> = in_force.values().copied().collect();
     let confirmations = attendance::sheet::confirmations(&mut tx, &versions).await?;
     let people: Vec<Uuid> = kept
@@ -259,6 +317,8 @@ pub async fn of_run(
         .map(|(payslip, _)| payslip.employee_id)
         .chain(confirmations.values().map(|version| version.confirmed_by))
         .chain(waits.members.iter().copied())
+        .chain(unconfirmed_named.iter().copied())
+        .chain(accepted.iter().map(|(_, by, _, _)| *by))
         .collect();
     let days =
         attendance::sheet::days_of(&module.attendance, &mut tx, wanted.iter().copied()).await?;
@@ -321,6 +381,21 @@ pub async fn of_run(
         waits_for_count: i64::try_from(waits.members.len()).unwrap_or(i64::MAX),
         waits_for_you: waits.members.contains(&caller.principal.membership_id),
         reminded_at: waits.reminded_at.map(Timestamp::from_datetime),
+        unconfirmed: unconfirmed.map(|found| RunUnconfirmedAttendance {
+            people: i64::try_from(found.people.len()).unwrap_or(i64::MAX),
+            employees: unconfirmed_named
+                .iter()
+                .filter_map(|employee| names.get(employee).cloned())
+                .collect(),
+            check: found.check,
+            overtime_minutes: found.overtime_minutes,
+        }),
+        attendance_accepted: accepted.map(|(at, by, people, check)| RunAttendanceAccepted {
+            people: i64::from(people),
+            check,
+            at: Timestamp::from_datetime(at),
+            by: names.get(&by).cloned(),
+        }),
     };
     for (payslip, kept) in kept {
         let employee = names
@@ -358,7 +433,7 @@ pub async fn of_run(
 }
 
 /// Tells whoever the open sheets of a run wait for, except the caller (T-0278). Needs `payroll.run.manage`. 404
-/// unknown run; 409 `status` RUN_NOT_OPEN; `sheet` SHEET_NOT_USED (the company does not pay from the confirmed
+/// unknown run; 409 `status` RUN_NOT_OPEN (not for a run that was sent without the sheet, T-0288); `sheet` SHEET_NOT_USED (the company does not pay from the confirmed
 /// sheet) or SHEET_CONFIRMED; `reminder` REMINDED_RECENTLY (once a Saudi day for a sheet, whoever presses and from
 /// whichever run); `month` NOT_OVER; `reminder` NOBODY_TO_REMIND. Audited; it changes nothing on the run.
 pub async fn remind(
@@ -375,7 +450,8 @@ pub async fn remind(
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    if !run.status.is_open() {
+    // A run that was sent without the sheet still names it until somebody confirms it (T-0288 S2d).
+    if !run.status.is_open() && run.unconfirmed_accepted.is_none() {
         return Err(not_open());
     }
     if source_of_run(&mut tx, &run).await? != SheetAttendanceSource::ConfirmedSheet {

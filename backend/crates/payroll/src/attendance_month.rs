@@ -39,6 +39,7 @@ use crate::item_base::{ItemBase, LATE, UNPAID_LEAVE};
 use crate::item_switches::Switches;
 use crate::payslips::{CarriedLine, CarryReason, Payslip, payslips_of};
 use crate::runs::PayrollRun;
+use crate::unconfirmed::Unconfirmed;
 use crate::windows::{PayslipWindow, PeopleWindows, Span};
 use crate::{Payroll, conflict, field_error, query_failed};
 
@@ -376,6 +377,8 @@ pub(crate) struct Attended {
     confirmed: Vec<ConfirmedDay>,
     /// What is stated over the policy of his sheets; None: as for the whole run.
     switches: Option<Switches>,
+    /// A sheet of his is not confirmed and the run pays him without it (T-0288 S2d).
+    unconfirmed: bool,
 }
 
 /// The minutes of all days, those of one day together counted up to the length of his day: the minutes
@@ -608,6 +611,7 @@ pub(crate) async fn read(
         Reading::From(SheetAttendanceSource::None) => {}
         Reading::From(SheetAttendanceSource::ConfirmedSheet) => {
             let SheetKey { of, month: first } = sheet_of_run(run);
+            let accepted = run.unconfirmed_accepted.is_some();
             let sheets =
                 attendance::sheet::pay_month(&module.attendance, tx, of, first, people).await?;
             let own = sheets.sheets.iter().find(|sheet| sheet.sheet == of);
@@ -616,20 +620,23 @@ pub(crate) async fn read(
             month.unrecorded = match own_version {
                 // Left out on purpose: everybody has ATTENDANCE_LEFT_OUT instead.
                 Some(version) => version.without_effect && !version.left_out,
+                // Paid without attendance, punched or not: each payslip says so.
+                None if accepted => false,
                 None => last >= from && !attendance::punches::any_punch(tx, crew, from, to).await?,
             };
             // After an early closing day the rest of the month becomes differences of the next one.
-            month.partial = own_version.is_none() && last < to;
-            let counted = !month.unrecorded && !own_version.is_some_and(|one| one.left_out);
+            month.partial = own_version.is_none() && last < to && !accepted;
+            let counted =
+                !month.unrecorded && own_version.map_or(!accepted, |version| !version.left_out);
             month.computed_to = (last >= from && counted).then_some(last);
-            if sheets.sheets.iter().any(|sheet| sheet.version.is_none()) {
+            if !accepted && sheets.sheets.iter().any(|sheet| sheet.version.is_none()) {
                 month.month_warnings.push(ATTENDANCE_NOT_CONFIRMED);
             }
             let silent = month.unrecorded && own_version.is_none();
-            month.people = from_sheets(&sheets, silent, &month.switches, None);
+            month.people = from_sheets(&sheets, (silent, accepted), &month.switches, None);
             month.before = before
                 .iter()
-                .map(|of| from_sheets(&sheets, silent, &month.switches, Some(of)))
+                .map(|of| from_sheets(&sheets, (silent, accepted), &month.switches, Some(of)))
                 .collect();
         }
     }
@@ -749,10 +756,10 @@ fn live(
 }
 
 /// The days of the sheets. `silent` = an open sheet of a month without any punch: no day counts. `stated`: by payroll, now or
-/// for a run that was sent; a sheet that kept what his pay group stated counts by that. `only`: these people and days alone.
+/// for a run that was sent; `accepted`: nothing of an open sheet counts (T-0288 S2d); a sheet that kept what his pay group stated counts by that. `only`: these people and days alone.
 fn from_sheets(
     month: &PayMonth,
-    silent: bool,
+    (silent, accepted): (bool, bool),
     stated: &Switches,
     only: Option<&DaysOf>,
 ) -> HashMap<Uuid, Attended> {
@@ -788,7 +795,13 @@ fn from_sheets(
                     (None, Some(_)) => before_0140.clone(),
                     (None, None) => stated.clone(),
                 };
-                if !silent {
+                if accepted && sheet.version.is_none() {
+                    found.unconfirmed = true;
+                    let overtime = part.days.iter().map(|(_, day)| {
+                        day.overtime_accepted_minutes + day.overtime_waiting_minutes
+                    });
+                    found.waiting += overtime.sum::<i64>();
+                } else if !silent {
                     found.add(sheet, &part, &own.over(sheet.policy));
                 }
                 // Differences read it for a sheet that kept none, so such a sheet says it.
@@ -893,6 +906,7 @@ impl RunMonth {
             let mut warnings = self.month_warnings.clone();
             for (found, code) in [
                 (found.left_out, ATTENDANCE_LEFT_OUT),
+                (found.unconfirmed, ATTENDANCE_NOT_CONFIRMED),
                 (effect.not_paid, attendance_difference::NOT_PAID),
                 (
                     entered.overtime_minutes > 0 && (found.overtime_minutes > 0 || effect.overtime),
@@ -1184,7 +1198,7 @@ pub(crate) fn sheet_of_run(run: &PayrollRun) -> SheetKey {
 }
 
 /// What the payslips of a run were calculated from.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Used {
     pub sources: Vec<SheetAttendanceSource>,
     /// The version of each sheet; None = it was open.
@@ -1301,8 +1315,14 @@ fn changed() -> AppError {
 
 /// Before a calculated run is sent: with the source CONFIRMED_SHEET its sheets are confirmed (409 `run`
 /// ATTENDANCE_NOT_CONFIRMED), and it was calculated with exactly these numbers (409 `run`
-/// ATTENDANCE_CHANGED). Under the run's row lock, which a reopening meets too.
-pub(crate) async fn gate(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
+/// ATTENDANCE_CHANGED). Under the run's row lock, which a reopening meets too. A run that was calculated without the attendance of the
+/// people on open sheets is sent when `accepted` repeats their mark ([`crate::unconfirmed`], T-0288 S2d): then they are returned.
+pub(crate) async fn gate(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    accepted: Option<&str>,
+) -> Result<Option<Unconfirmed>, AppError> {
+    let mut unconfirmed = None;
     let source = source_of_run(tx, run).await?;
     let used = used_by_run(tx, run.id).await?;
     if source == SheetAttendanceSource::ConfirmedSheet {
@@ -1311,17 +1331,7 @@ pub(crate) async fn gate(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppE
         sheets.insert(own);
         let in_force = attendance::sheet::versions_in_force(tx, &sheets).await?;
         if sheets.iter().any(|sheet| !in_force.contains_key(sheet)) {
-            let mut error = conflict(
-                "The attendance sheet of this month is not confirmed. Confirm it, calculate the run again, then send it.",
-                "run",
-                ATTENDANCE_NOT_CONFIRMED,
-            );
-            if own.of.group.is_some() && !in_force.contains_key(&own) {
-                let (from, to) = run.attendance_window.days();
-                let days = field_error(format!("days:{from}/{to}"), ATTENDANCE_NOT_CONFIRMED);
-                error.details.push(days);
-            }
-            return Err(error);
+            unconfirmed = Some(crate::unconfirmed::allowed(tx, run, accepted).await?);
         }
         if used.moved(&in_force) {
             return Err(changed());
@@ -1344,19 +1354,23 @@ pub(crate) async fn gate(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppE
         }
     }
     if used.only(source) {
-        Ok(())
+        Ok(unconfirmed)
     } else {
         Err(changed())
     }
 }
 
 /// Before an approved run is locked: the sheets it was calculated from are still the confirmed ones, else
-/// the 409. What the company chose since does not matter.
+/// the 409. What the company chose since does not matter, and neither does a sheet confirmed since that it was sent without
+/// (T-0288 S2d): its days become differences.
 pub(crate) async fn moved_since_sent(
     tx: &mut TenantTx,
     run: &PayrollRun,
 ) -> Result<Option<AppError>, AppError> {
-    let used = used_by_run(tx, run.id).await?;
+    let mut used = used_by_run(tx, run.id).await?;
+    if run.unconfirmed_accepted.is_some() {
+        used.sheets.retain(|_, version| version.is_some());
+    }
     let sheets: BTreeSet<SheetKey> = used.sheets.keys().copied().collect();
     let in_force = attendance::sheet::versions_in_force(tx, &sheets).await?;
     Ok(used.moved(&in_force).then(changed))
@@ -1530,7 +1544,7 @@ pub(crate) mod tests {
                 }],
             )]),
         };
-        from_sheets(&month, false, stated)
+        from_sheets(&month, (false, false), stated)
             .remove(&Uuid::nil())
             .unwrap()
     }

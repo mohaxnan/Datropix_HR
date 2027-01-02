@@ -1249,6 +1249,7 @@ mod tests {
             payslips_shared_from: None,
             last_entry_file: None,
             attendance_source: None,
+            unconfirmed_accepted: None,
         }
     }
 

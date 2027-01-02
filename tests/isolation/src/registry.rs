@@ -907,6 +907,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT v.tenant_id, v.id, e.id, DATE '2026-02-02', DATE '2026-02-28' FROM v, e"
         ),
     },
+    // T-0288 S2d (0172): somebody paid before the version was confirmed.
+    TenantTable {
+        name: "public.time_sheet_unpaid_people",
+        insert: with_params!(
+            sheet_version_cte!(),
+            " INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id) \
+             SELECT v.tenant_id, v.id, e.id FROM v, e"
+        ),
+    },
     TenantTable {
         name: "public.time_sheet_versions",
         insert: with_params!(
@@ -2801,6 +2810,24 @@ pub const FK_PROBES: &[FkProbe] = &[
         ),
     },
     FkProbe {
+        constraint: "public.time_sheet_unpaid_people.time_sheet_unpaid_people_version_fk",
+        target: FkTarget::TimeSheetVersion,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id) SELECT $2, $1::uuid, e.id FROM e"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_unpaid_people.time_sheet_unpaid_people_employee_fk",
+        target: FkTarget::Employee,
+        statement: concat!(
+            sheet_probe_cte!(),
+            ", v AS (INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id) \
+             SELECT $2, s.id, 1, DATE '2031-01-31', '{}', $3 FROM s RETURNING id) ",
+            "INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id) SELECT $2, v.id, $1::uuid FROM v"
+        ),
+    },
+    FkProbe {
         constraint: "public.time_sheets.time_sheets_current_version_fk",
         target: FkTarget::TimeSheetVersion,
         statement: "UPDATE time_sheets SET current_version_id = $1::uuid WHERE id = (SELECT id FROM time_sheets \
@@ -3206,6 +3233,13 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.payroll_runs.payroll_runs_locked_by_fk",
         target: FkTarget::Membership,
         statement: "UPDATE payroll_runs SET locked_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_runs WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_runs.payroll_runs_attendance_accepted_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_runs SET attendance_accepted_by_membership_id = $1::uuid, attendance_accepted_at = now(), \
+                    attendance_accepted_people = 1, attendance_accepted_check = 'probe' WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM payroll_runs WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
     },
     FkProbe {

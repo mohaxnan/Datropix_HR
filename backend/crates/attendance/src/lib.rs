@@ -538,6 +538,18 @@ pub trait PayrollLocks: Send + Sync {
         self.run_state(tx, of.entity, month, hold)
     }
 
+    /// Who was paid without the attendance of the sheet `of`: his run was sent before it was confirmed (T-0288 S2d). The runs that read
+    /// it are held until the transaction ends, so none is sent meanwhile; 409 `PAYROLL_BUSY` (field `month`) while one is being
+    /// processed. Nobody unless the implementation knows runs.
+    fn paid_without<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _of: sheet::SheetOf,
+        _month: NaiveDate,
+    ) -> CalendarFuture<'a, sheet::PaidWithout> {
+        Box::pin(async { Ok(sheet::PaidWithout::default()) })
+    }
+
     /// The pay groups with a sheet of their own for the month that starts on `month`, and who stands where because of them (T-0288
     /// S2). Empty unless the implementation knows pay groups: then everybody stands on the sheet of his legal entity.
     fn sheet_places<'a>(
