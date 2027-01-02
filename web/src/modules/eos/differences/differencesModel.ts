@@ -20,7 +20,7 @@ export const linesOf = (s: Settlement): SettlementDifferenceLine[] => s.attendan
 export const takenOf = (s: Settlement): SettlementDifferenceLine[] => linesOf(s).filter(({ state }) => state === 'TAKEN');
 
 /**
- * What is or may be in his favour and is not in the net: the paper he signs names it. `amount` null: not calculated. Nothing about what
+ * What is or may be in his favour and is not counted as a difference: the paper he signs names it. `amount` null: not calculated. Nothing about what
  * is against him, which he is not asked for here.
  */
 export const outsideOf = (s: Settlement): { line: SettlementDifferenceLine; amount: number | null; byHand: number; waiting: number }[] =>

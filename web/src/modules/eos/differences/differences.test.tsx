@@ -232,7 +232,7 @@ describe('the changed attendance days of a leaver (T-0290)', () => {
     world([differenceLine('2026-01-12', { choice }), overtime({ state: 'LEFT_OUT', choice: { ...choice, choice: 'LEAVE_OUT', accepted_minutes: null, reason: 'Paid cash in March' } })]).show();
     const section = await card();
     expect(section).not.toHaveTextContent('Overtime minutes accepted');
-    expect(section).toHaveTextContent(/Overtime that waits for an answer: 1.*30/);
+    expect(section).toHaveTextContent(/Overtime nobody accepted: 1.*30/);
   });
 
   it('the paper names what is or may be in his favour and is not in the net, and nothing that is against him (q1144-7)', async () => {
@@ -245,7 +245,10 @@ describe('the changed attendance days of a leaver (T-0290)', () => {
       overtime(),
     ]).show();
     expect(within(await card()).getByText(/above what is right/)).not.toHaveTextContent('HR settles it by hand');
-    const block = screen.getByRole('region', { name: 'Not in this settlement' });
+    // His amount may be in the net by an addition, or paid another way: the paper must not deny it (q1144-8).
+    const block = screen.getByRole('region', { name: 'Days not counted as attendance differences' });
+    expect(block).toHaveTextContent('may have been paid in another way or be among the additions above');
+    expect(block).not.toHaveTextContent(/not in the net/);
     expect(within(block).getAllByRole('term')).toHaveLength(3);
     expect(block).toHaveTextContent('123.00');
     expect(block).toHaveTextContent('Counted in a run that was sent before the sheet was confirmed');

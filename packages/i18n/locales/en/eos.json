@@ -106,8 +106,8 @@
     "setByHand": "Difference set by hand",
     "attendanceToPay": "Attendance differences in favour of the employee",
     "attendanceToTake": "Attendance differences against the employee",
-    "outside": "Not in this settlement",
-    "outsideHint": "Days whose attendance changed in favour of the employee, or whose amount is not calculated yet. What stands here is not in the net amount above.",
+    "outside": "Days not counted as attendance differences",
+    "outsideHint": "Days whose attendance changed in favour of the employee, or whose amount is not calculated. They are not counted here as attendance differences; their amount may have been paid in another way or be among the additions above.",
     "outsideUnknown": "No amount calculated"
   },
   "col": {
@@ -1599,6 +1599,6 @@
       "ATTENDANCE_LINES_CHANGED": "The settlement was not sent: more is now deducted for attendance differences than at the last calculation. Recalculate, check the days, then send it.",
       "PAYROLL_BUSY": "The settlement was not sent: a payroll run with these days is being processed. Wait a moment, then send it again."
     },
-    "waiting": "Overtime that waits for an answer: {{time}}."
+    "waiting": "Overtime nobody accepted: {{time}}."
   }
 }
