@@ -1,6 +1,6 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { HttpResponse, http } from 'msw';
+import { type HttpHandler, HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -22,13 +22,14 @@ vi.setConfig({ testTimeout: 40_000 });
 const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const READER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]);
 
-function setup() {
+function setup(first: HttpHandler[] = []) {
   const people = createPeopleDb({ count: 5 });
   const db = createPayrollDb({ people });
   const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
   calculate(db, run);
   const pdf = vi.fn();
   const client = createMockApiClient([
+    ...first,
     http.get('*/v1/payroll/runs/:run/payslips/:employee/pdf', ({ params }) => {
       pdf(params.employee);
       return HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 });
@@ -144,8 +145,8 @@ describe('a run that changed meanwhile', () => {
 });
 
 describe('the move of a left-out person', () => {
-  function withGroup() {
-    const api = setup();
+  function withGroup(first: HttpHandler[] = []) {
+    const api = setup(first);
     const target = addPayGroup(api.db, { legal_entity_id: api.run.legal_entity_id, name_ar: 'مجموعة المشاريع', name_en: 'Projects' });
     Object.assign(api.run, runGroupFields(api.db, api.run.legal_entity_id));
     const him = api.slips()[2]!.employee_id;
@@ -172,6 +173,54 @@ describe('the move of a left-out person', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /^نقل إلى مجموعة أخرى/ })).toHaveFocus());
     // The run itself keeps its people.
     expect(groupOfEmployee(api.db, api.him, api.run.legal_entity_id, api.run.month)).toBe(api.run.pay_group_id);
+  });
+
+  const openMove = async (user: ReturnType<ReturnType<typeof setup>['show']>['user'], target: string) => {
+    await table();
+    await openLeftOut(user);
+    await user.click(await screen.findByRole('button', { name: /^نقل إلى مجموعة أخرى/ }));
+    await user.selectOptions(await screen.findByRole('combobox', { name: /المجموعة/ }), target);
+    const dialog = within(screen.getAllByRole('dialog').at(-1)!);
+    return { dialog, send: async () => user.click(await dialog.findByRole('button', { name: /^نقل/ })) };
+  };
+
+  it('offers the month after the latest run of his group, not after this one', async () => {
+    const api = withGroup();
+    const later = shiftMonth(api.run.month, 2);
+    api.db.runs.push({ ...api.run, id: '90000000-0000-4000-8000-0000000000aa', month: later, status: 'DRAFT' });
+    const { user } = api.show();
+    const { dialog } = await openMove(user, api.target.id);
+    expect(dialog.getByDisplayValue(shiftMonth(later, 1))).toBeInTheDocument();
+  });
+
+  it('that the server refuses says why in the form, and nobody is moved', async () => {
+    const api = withGroup();
+    const next = shiftMonth(api.run.month, 1);
+    const { user } = api.show();
+    const { dialog, send } = await openMove(user, api.target.id);
+    // Somebody opened that month of the other group meanwhile.
+    api.db.runs.push({ ...api.run, id: '90000000-0000-4000-8000-0000000000ab', month: shiftMonth(next, 1), ...{ pay_group_id: api.target.id } });
+    await send();
+    expect(await dialog.findByText('لم يُنقل هؤلاء:', { exact: false })).toBeVisible();
+    expect(groupOfEmployee(api.db, api.him, api.run.legal_entity_id, next)).toBe(api.run.pay_group_id);
+    await user.click(dialog.getAllByRole('button', { name: 'إغلاق' })[0]!);
+    expect(document.querySelector('[data-run-toast]')).toBeNull();
+  });
+
+  it('whose answer was lost is a warning that stays over the list, not a message of success', async () => {
+    const api = withGroup([http.post('*/v1/payroll/pay-groups/:id/members', () => HttpResponse.error())]);
+    const { user } = api.show();
+    const { dialog, send } = await openMove(user, api.target.id);
+    await send();
+    expect(await dialog.findByRole('alert')).toHaveTextContent(/لم يصل رد الخادم/);
+    await user.click(dialog.getAllByRole('button', { name: 'إغلاق' })[0]!);
+    const list = within(await screen.findByRole('dialog', { name: 'الموظفون المستبعدون' }));
+    const warning = await list.findByText(/لم يصل/);
+    expect(document.querySelector('[data-run-toast]')).toBeNull();
+    await waitFor(() => expect(warning.closest('[role="status"]')).toHaveFocus());
+    // The next try takes it away.
+    await user.click(list.getByRole('button', { name: /^نقل إلى مجموعة أخرى/ }));
+    await waitFor(() => expect(screen.queryByText(/لم يصل/)).toBeNull());
   });
 
   it('is not offered to a reader, nor without another group', async () => {
@@ -214,4 +263,72 @@ it('a cell of 0.00 opens and says that there is nothing; the arrow keys lead to 
   expect(drawer.queryByText('أُدخل يدويًا في المسير')).toBeNull();
   await user.click(drawer.getByRole('button', { name: 'الموظف التالي' }));
   expect(drawer.queryByText('لا شيء من هذا البند في راتبه لهذا الشهر.')).toBeNull();
+});
+
+describe('an item somebody has no line of', () => {
+  const LINE = { quantity: null, unit: null, rate_bp: null, name_ar: null, name_en: null };
+  const ABOUT_LOAN = 'هذا مبلغ سلفة يُصرف للموظف، لا أجر: لا يدخل في أجر التأمينات ولا في حدود الخصم. يُسترد بالأقساط بعد شهر هذا المسير.';
+
+  it('a 0.00 of a loan paid out says nothing of a loan, also when he is stepped to from somebody who has one', async () => {
+    const api = setup();
+    const [first, second] = api.slips();
+    first!.lines.push({ ...LINE, code: 'LOAN_PAYOUT', kind: 'EARNING', amount: 300_000 });
+    const { user } = api.show();
+    await table();
+    await user.click(within(cellOf(second!.employee_id, 'EARNING:LOAN_PAYOUT')).getByRole('button'));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getByText('لا شيء من هذا البند في راتبه لهذا الشهر.')).toBeVisible();
+    expect(drawer.queryByText(ABOUT_LOAN)).toBeNull();
+    await user.click(drawer.getByRole('button', { name: 'الموظف السابق' }));
+    expect(drawer.getByText(ABOUT_LOAN)).toBeVisible();
+    await user.click(drawer.getByRole('button', { name: 'الموظف التالي' }));
+    expect(drawer.queryByText(ABOUT_LOAN)).toBeNull();
+  });
+
+  it('a 0.00 of a custody charge has no note on the charge', async () => {
+    const api = setup();
+    const [first, second] = api.slips();
+    first!.lines.push({ ...LINE, code: 'CUSTODY_DAMAGE', kind: 'DEDUCTION', amount: 20_000 });
+    const { user } = api.show();
+    await table();
+    await user.click(within(cellOf(first!.employee_id, 'DEDUCTION:CUSTODY_DAMAGE')).getByRole('button'));
+    const drawer = within(await screen.findByRole('dialog'));
+    const note = drawer.getByText('مبلغ قُرّر على الموظف عن عهدة تلفت أو فُقدت أو نقصت. لا يُخصم منه في الشهر أكثر من أجر خمسة أيام.');
+    expect(note).toBeVisible();
+    await user.click(drawer.getByRole('button', { name: 'الموظف التالي' }));
+    expect(drawer.getByText(api.person(second!.employee_id).full_name_ar)).toBeVisible();
+    expect(drawer.queryByText('مبلغ قُرّر على الموظف عن عهدة تلفت أو فُقدت أو نقصت. لا يُخصم منه في الشهر أكثر من أجر خمسة أيام.')).toBeNull();
+  });
+
+  it('a deduction that the legal limit moved on as a whole is said as moved, not as nothing', async () => {
+    const api = setup();
+    const [first, second] = api.slips();
+    first!.lines.push({ ...LINE, code: 'LOAN_INSTALLMENT', kind: 'DEDUCTION', amount: 20_000 });
+    second!.facts.carried_forward = [{ code: 'LOAN_INSTALLMENT', amount: 45_000, reason: 'ART_93_HALF_WAGE_CAP' }];
+    const { user } = api.show();
+    await table();
+    await user.click(within(cellOf(second!.employee_id, 'DEDUCTION:LOAN_INSTALLMENT')).getByRole('button'));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(within(drawer.getByRole('region', { name: 'مبالغ مُرحَّلة إلى الشهر القادم' })).getAllByText(formatSar(45_000)).length).toBeGreaterThan(0);
+    expect(drawer.queryByText('لا شيء من هذا البند في راتبه لهذا الشهر.')).toBeNull();
+    expect(drawer.queryByText('أُدخل يدويًا في المسير')).toBeNull();
+  });
+
+  it('lines that were not sent are not known: no 0.00 in the drawer, and the payslip says it', async () => {
+    const api = setup();
+    const [first, second] = api.slips();
+    second!.lines = [];
+    const { user } = api.show();
+    await table();
+    await user.click(within(cellOf(first!.employee_id, 'EARNING:HOUSING')).getByRole('button'));
+    const drawer = within(await screen.findByRole('dialog', { name: 'بدل سكن' }));
+    await user.click(drawer.getByRole('button', { name: 'الموظف التالي' }));
+    expect(drawer.getByText(/^لم يُرسل الخادم بنود راتبه/)).toBeVisible();
+    expect(drawer.getAllByText('غير معروف').length).toBe(2);
+    expect(drawer.queryByText(/0\.00/)).toBeNull();
+    expect(drawer.queryByText('لا شيء من هذا البند في راتبه لهذا الشهر.')).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(within(cellOf(second!.employee_id, 'payslip')).getByRole('button'));
+    expect(within(await screen.findByRole('dialog', { name: 'قسيمة الراتب' })).getByText(/^لم يُرسل الخادم بنود هذه القسيمة/)).toBeVisible();
+  });
 });

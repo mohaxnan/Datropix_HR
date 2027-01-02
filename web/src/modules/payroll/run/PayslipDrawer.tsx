@@ -11,6 +11,7 @@ import { saveBlob } from '@/modules/letters/lettersModel';
 import { usePdfLanguage } from '@/modules/me/meUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { EarlierSalaries } from '../payments/paymentsUi';
+import { isWithheld } from '../groupedTable';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
 import { linesOfKind } from '../payrollModel';
@@ -73,6 +74,7 @@ export function PayslipDrawer({
           {t('person.leftOut')} {leftOut}
         </InlineMessage>
       ) : null}
+      {isWithheld(payslip) ? <InlineMessage tone="warning">{t('payslipDrawer.withheld')}</InlineMessage> : null}
       <Side title={t('payslip.earnings')} lines={linesOfKind(payslip.lines, 'EARNING')} total={payslip.gross_amount} lineLabel={lineLabel} />
       <Side title={t('payslip.deductions')} lines={linesOfKind(payslip.lines, 'DEDUCTION')} total={payslip.deduction_amount} lineLabel={lineLabel} />
       <p className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-muted px-4 py-3.5 font-semibold" data-payslip-net="">
