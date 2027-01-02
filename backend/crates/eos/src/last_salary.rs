@@ -30,6 +30,8 @@ pub const IN_SENT_RUN: &str = "SALARY_IN_SENT_RUN";
 pub const NOT_CALCULATED: &str = "SALARY_NOT_CALCULATED";
 /// Warning: a run paid days after the last working day. It stops nothing.
 pub const PAID_TOO_LONG: &str = "SALARY_PAID_TOO_LONG";
+/// Warning: a run that was sent or approved has days after the last working day. Nothing is paid yet: return it. It stops nothing.
+pub const SENT_RUN_TOO_LONG: &str = "SALARY_SENT_RUN_TOO_LONG";
 /// Warning: a part of a month that is paid here is paid by hand, and no run lists it any more. It stops nothing.
 pub const PART_BY_HAND: &str = "SALARY_PART_BY_HAND";
 /// Warning: penalties or custody charges found no room in a month that is paid here; they stay open. It stops nothing.
@@ -71,6 +73,10 @@ pub(crate) fn warnings_of(months: &[KeptSalaryMonth]) -> Vec<&'static str> {
             NOT_CALCULATED,
         ),
         (any(SettlementSalaryMonthState::PaidTooLong), PAID_TOO_LONG),
+        (
+            any(SettlementSalaryMonthState::SentRunTooLong),
+            SENT_RUN_TOO_LONG,
+        ),
         (
             counting().any(|one| one.outside_amount.halalas() > 0),
             PART_BY_HAND,
@@ -134,11 +140,15 @@ pub(crate) fn facts_of(s: &Settlement) -> Vec<(&'static str, i64)> {
         .salary_kept
         .iter()
         .filter(|one| one.month.decision == Some(SettlementSalaryDecision::LeaveOut));
-    let count = i64::try_from(left_out.count()).unwrap_or(i64::MAX);
+    let skipped = s.salary_kept.iter().filter(|one| {
+        one.month.state == SettlementSalaryMonthState::Skipped && one.month.decision.is_none()
+    });
+    let number = |count: usize| i64::try_from(count).unwrap_or(i64::MAX);
     let mut facts = vec![
         ("salary_to_pay", s.salary_to_pay.halalas()),
         ("salary_to_take", s.salary_to_take.halalas()),
-        ("salary_months_left_out", count),
+        ("salary_months_left_out", number(left_out.count())),
+        ("salary_months_skipped", number(skipped.count())),
     ];
     facts.retain(|(_, value)| *value != 0);
     facts

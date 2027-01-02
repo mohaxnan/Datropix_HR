@@ -12,7 +12,9 @@ use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
 use eos::Eos;
-use eos::last_salary::{CHANGED, IN_SENT_RUN, NOT_CALCULATED, PAID_TOO_LONG, decide};
+use eos::last_salary::{
+    CHANGED, IN_SENT_RUN, NOT_CALCULATED, PAID_TOO_LONG, SENT_RUN_TOO_LONG, decide,
+};
 use eos::rules::TerminationType;
 use eos::settlements::{self, RecalculateInput, Settlement, SettlementInput, SettlementStatus};
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
@@ -271,6 +273,15 @@ async fn number(w: &World, statement: &'static str, id: Uuid) -> i64 {
         .fetch_one(&mut *tx)
         .await
         .unwrap()
+}
+
+/// The facts of every request are those of its record.
+async fn facts_agree(w: &World) {
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let differs = sqlx::query(FACT_CHECK).fetch_all(&mut *tx).await.unwrap();
+    assert!(differs.is_empty(), "the facts are those of the record");
 }
 
 /// The days that `settlement` holds now.
@@ -720,11 +731,10 @@ async fn a_month_is_paid_once() {
 
     let sent = submit(&w, s.id).await.unwrap();
     assert_eq!(held_days(&w, s.id).await, 20);
+    facts_agree(&w).await;
     let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
         .await
         .unwrap();
-    let differs = sqlx::query(FACT_CHECK).fetch_all(&mut *tx).await.unwrap();
-    assert!(differs.is_empty(), "the facts are those of the record");
     let fact: Option<i64> = sqlx::query_scalar(
         "SELECT (facts ->> 'salary_to_pay')::bigint FROM approval_requests WHERE id = $1",
     )
@@ -851,13 +861,22 @@ async fn a_skipped_month_before_an_open_run_is_settled() {
     let feb = month(&s, "2027-02");
     assert_eq!((feb.state, feb.problem), (State::Skipped, None));
     assert!(feb.amount > 0);
+    // Nobody decided: the approver reads that the month is not paid (q1163-4).
+    let unsaid = submit(&w, s.id).await.unwrap();
+    let request = unsaid.approval_request_id.unwrap();
+    const SKIPS: &str = "SELECT coalesce((facts ->> 'salary_months_skipped')::bigint, 0) FROM approval_requests WHERE id = $1";
+    assert_eq!(number(&w, SKIPS, request).await, 1);
+    facts_agree(&w).await;
+    answer(&w, request, Decision::Reject).await;
     let pay = saying(SettlementSalaryDecision::Pay, feb.amount);
     let s = decide(&w.eos, &hr, &meta(), (s.id, "2027-02"), &pay)
         .await
         .unwrap();
     assert!(month(&s, "2027-02").counts && month(&s, "2027-03").counts);
     let sent = submit(&w, s.id).await.unwrap();
-    answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+    let request = sent.approval_request_id.unwrap();
+    assert_eq!(number(&w, SKIPS, request).await, 0);
+    answer(&w, request, Decision::Approve).await;
     let done = read(&w, s.id).await;
     assert_eq!(
         done.status,
@@ -903,6 +922,39 @@ async fn a_sent_run_keeps_its_month() {
     );
     assert!(says(&early, PAID_TOO_LONG));
     assert_eq!(paid(&early), (0, 0));
+    w.db.drop_database().await;
+}
+
+/// q1163-3: a run that is only sent has paid nobody. It is named with the days after his last one, and only once it is locked it paid too long.
+#[tokio::test]
+async fn a_sent_run_did_not_pay_too_long() {
+    let w = world().await;
+    let february = open(&w, "2027-02").await;
+    let sent = send(&w, february).await;
+    let s = draft(&w, w.people[0], day(2, 20)).await;
+    let days = |s: &Settlement| {
+        let one = month(s, "2027-02");
+        (one.state, one.from.as_naive(), one.to.as_naive())
+    };
+    assert_eq!(days(&s), (State::SentRunTooLong, day(2, 21), day(2, 28)));
+    assert!(says(&s, SENT_RUN_TOO_LONG) && !says(&s, PAID_TOO_LONG));
+    assert_eq!(paid(&s), (0, 0));
+    // A whole month after it.
+    let early = draft(&w, w.people[1], day(1, 31)).await;
+    assert_eq!(days(&early), (State::SentRunTooLong, day(2, 1), day(2, 28)));
+    assert!(!says(&early, PAID_TOO_LONG));
+
+    answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+    assert!(
+        !says(&again(&w, s.id).await, PAID_TOO_LONG),
+        "approved only"
+    );
+    payroll::runs::lock(&w.payroll, &caller(&w.hr), &meta(), february)
+        .await
+        .unwrap();
+    let s = again(&w, s.id).await;
+    assert_eq!(days(&s), (State::PaidTooLong, day(2, 21), day(2, 28)));
+    assert!(says(&s, PAID_TOO_LONG) && !says(&s, SENT_RUN_TOO_LONG));
     w.db.drop_database().await;
 }
 

@@ -431,6 +431,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
             "salary_to_pay",
             "salary_to_take",
             "salary_months_left_out",
+            "salary_months_skipped",
             "award_by_formula",
             "award_raised_to_rules",
             "leave_by_formula",

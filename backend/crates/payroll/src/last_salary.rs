@@ -59,6 +59,8 @@ pub enum SettlementSalaryMonthState {
     RunNotLocked,
     /// A run paid days after the last working day: only said, nothing is taken back.
     PaidTooLong,
+    /// The same of a run that was sent or approved and is not locked: nothing is paid yet, and the run can be returned (q1163-3).
+    SentRunTooLong,
 }
 
 /// Why the settlement cannot pay a month as it stands.
@@ -118,9 +120,9 @@ pub struct SettlementSalaryMonth {
     /// The run of that month of his pay group; null when none was opened.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub run_id: Option<Uuid>,
-    /// The first day of his employment in the month. With PAID_TOO_LONG the day after the last working day.
+    /// The first day of his employment in the month. With PAID_TOO_LONG and SENT_RUN_TOO_LONG the day after the last working day.
     pub from: CivilDate,
-    /// The last day that is paid. With PAID_TOO_LONG the last day of the month the run paid.
+    /// The last day that is paid. With PAID_TOO_LONG and SENT_RUN_TOO_LONG the last day of the month the run paid.
     pub to: CivilDate,
     pub state: SettlementSalaryMonthState,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -385,16 +387,21 @@ pub async fn months(
             run.period_start.max(person.hire_date),
             run.period_end.min(last_day),
         );
-        if run.status != RunStatus::Locked.db_value() && run.period_start <= last {
-            let state = SettlementSalaryMonthState::RunNotLocked;
-            found.push(without_amount(days, Some(run.id), state, None));
-        } else if run.paid_to > last_day {
+        let is_locked = run.status == RunStatus::Locked.db_value();
+        if run.paid_to > last_day {
             let from = last_day
                 .succ_opt()
                 .unwrap_or(last_day)
                 .max(run.period_start);
             let days = (run.period_start, from, run.paid_to);
-            let state = SettlementSalaryMonthState::PaidTooLong;
+            let state = if is_locked {
+                SettlementSalaryMonthState::PaidTooLong
+            } else {
+                SettlementSalaryMonthState::SentRunTooLong
+            };
+            found.push(without_amount(days, Some(run.id), state, None));
+        } else if !is_locked {
+            let state = SettlementSalaryMonthState::RunNotLocked;
             found.push(without_amount(days, Some(run.id), state, None));
         }
     }

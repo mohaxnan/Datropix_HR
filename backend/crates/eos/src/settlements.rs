@@ -501,7 +501,8 @@ pub struct Settlement {
     /// is left; said where `owed_months` is filled, and by one that came back to DRAFT because of it), EARLIER_MONTH_PAID_LESS (an
     /// addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`; said there too),
     /// SALARY_IN_SENT_RUN (`salary_months`, RUN_NOT_LOCKED: that run pays the month, this settlement does not), SALARY_NOT_CALCULATED (a month
-    /// that is not left out has a `problem`: blocks sending), SALARY_PAID_TOO_LONG (`salary_months`, PAID_TOO_LONG: nothing is taken back by
+    /// that is not left out has a `problem`: blocks sending), SALARY_SENT_RUN_TOO_LONG (`salary_months`, SENT_RUN_TOO_LONG: nothing is
+    /// paid yet, the run can be returned), SALARY_PAID_TOO_LONG (`salary_months`, PAID_TOO_LONG: nothing is taken back by
     /// itself; enter it as a deduction), SALARY_CHANGED (a month was worth something else when it was approved, so it went back to DRAFT:
     /// recalculate; the same code refuses the sending), SALARY_PART_BY_HAND (`outside_amount` of a month this settlement pays: HR pays it by
     /// hand, for no run lists it any more), SALARY_DEDUCTIONS_LEFT (`kept_back` of such a month: penalties or custody charges stay open, and no

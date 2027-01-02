@@ -97,3 +97,5 @@ company sees nothing · lock of a run and sending at the same moment on two conn
   Whoever joins #1151: its flight ticket line belongs in `payroll::last_salary::only_a_run_pays` (q1138-9).
   Or, as agreed for `task/T-0290-settlement-pays-requests` (0181): a salary month has no trip and no ticket of a request at all, the settlement names
   and takes the requests itself. Until one of the two is done, a trip or a ticket in the month must not be paid here.
+- 2027-01-02: two rows of the web review. q1163-3: days after the last one in a run that is only sent have a state of their own (SENT_RUN_TOO_LONG,
+  SALARY_SENT_RUN_TOO_LONG). q1163-4: the approval request counts the skipped months nobody decided about (`salary_months_skipped`). One test each.

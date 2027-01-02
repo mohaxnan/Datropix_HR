@@ -28952,7 +28952,8 @@ export interface components {
              *     (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one is left), EARLIER_MONTH_PAID_LESS (an
              *     addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`),
              *     SALARY_IN_SENT_RUN (`salary_months`, RUN_NOT_LOCKED: that run pays the month, this settlement does not), SALARY_NOT_CALCULATED (a month
-             *     that is not left out has a `problem`: blocks sending), SALARY_PAID_TOO_LONG (`salary_months`, PAID_TOO_LONG: nothing is taken back by itself;
+             *     that is not left out has a `problem`: blocks sending), SALARY_SENT_RUN_TOO_LONG (`salary_months`, SENT_RUN_TOO_LONG:
+             *     nothing is paid yet, the run can be returned), SALARY_PAID_TOO_LONG (`salary_months`, PAID_TOO_LONG: nothing is taken back by itself;
              *     enter it as a deduction), SALARY_CHANGED (a month was worth something else when it was approved, so it went back to
              *     DRAFT: read the months and send it again), SALARY_PART_BY_HAND (`outside_amount` of a month this settlement pays: HR pays it by hand, for
              *     no run lists it any more), SALARY_DEDUCTIONS_LEFT (`kept_back` of such a month: penalties or custody charges stay open, and no later
@@ -29621,7 +29622,7 @@ export interface components {
             counts: boolean;
             /** @description What somebody decided; null when nobody did. */
             decision: components["schemas"]["SettlementSalaryDecision"] | null;
-            /** @description The first day of his employment in the month. With PAID_TOO_LONG the day after the last working day. */
+            /** @description The first day of his employment in the month. With PAID_TOO_LONG and SENT_RUN_TOO_LONG the day after the last working day. */
             from: components["schemas"]["CivilDate"];
             /** @description What a court hold keeps of this month; it is a line of `lines`. */
             held_amount: components["schemas"]["Money"];
@@ -29657,7 +29658,7 @@ export interface components {
              */
             run_id: string | null;
             state: components["schemas"]["SettlementSalaryMonthState"];
-            /** @description The last day that is paid, at most the last working day. With PAID_TOO_LONG the last day of the month the run paid. */
+            /** @description The last day that is paid, at most the last working day. With PAID_TOO_LONG and SENT_RUN_TOO_LONG the last day of the month that is in the run. */
             to: components["schemas"]["CivilDate"];
             /**
              * Format: int32
@@ -29677,10 +29678,10 @@ export interface components {
             seen_amount: number;
         };
         /**
-         * @description UNPAID: no run paid it, the settlement does. SKIPPED: the month was skipped; it is paid here only after PAY. RUN_NOT_LOCKED: a run that was sent or approved has him and pays it; the settlement does not. PAID_TOO_LONG: a run paid days after the last working day; only said, nothing is taken back.
+         * @description UNPAID: no run paid it, the settlement does. SKIPPED: the month was skipped; it is paid here only after PAY. RUN_NOT_LOCKED: a run that was sent or approved has him and pays it; the settlement does not. PAID_TOO_LONG: a locked run paid days after the last working day; only said, nothing is taken back. SENT_RUN_TOO_LONG: a run that was sent or approved, and is not locked, has days after the last working day, and the days of that month before it as well. Nothing is paid yet, so nothing is to be deducted: return the run and calculate it again.
          * @enum {string}
          */
-        SettlementSalaryMonthState: "UNPAID" | "SKIPPED" | "RUN_NOT_LOCKED" | "PAID_TOO_LONG";
+        SettlementSalaryMonthState: "UNPAID" | "SKIPPED" | "RUN_NOT_LOCKED" | "PAID_TOO_LONG" | "SENT_RUN_TOO_LONG";
         /**
          * @description NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month was sent or locked without him. OVER_LIMIT: the deductions entered for him are above what may be taken of a month, or need his consent; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month, a business trip or a given-back penalty waits for him in the month, which only a run can pay; a trip is free of it once its item is added to this settlement (`unpaid_trips`). NOT_CALCULATED: the payroll calculation refuses the month; a run of it would be refused as well.
          * @enum {string}
