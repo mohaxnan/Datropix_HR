@@ -330,3 +330,13 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
     </div>
   );
 }
+
+/** Both calendars, one under the other: a table of this many columns has no room for them in one line. */
+export function TwoDates({ day }: { day: string }) {
+  const text = useDateFormatters().civil(day);
+  return text.split(' · ').map((part) => (
+    <span key={part} className="block whitespace-nowrap">
+      {part}{' '}
+    </span>
+  ));
+}
