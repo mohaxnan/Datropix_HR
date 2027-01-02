@@ -325,6 +325,9 @@ export function isBothLinesUnconfirmed(failure: Refusal): boolean {
   return failure.details.some((detail) => detail.code === 'NOTICE_AND_COMPENSATION_BOTH');
 }
 
+/** An amount set by hand was made for another calculated amount (409 `award` / `leave`, T-0290 S-G). Nothing of the recalculation is stored then. */
+export const isEditOutdated = (failure: Refusal): boolean => failure.details.some((detail) => detail.code === 'EDIT_OUTDATED');
+
 /** A salary that is not paid yet pays him a loan (409 `loans`, T-0279 S5): what he owes is not final. */
 export const isLoanPayoutInPayroll = (failure: Refusal): boolean => failure.details.some((detail) => detail.code === 'LOAN_PAYOUT_IN_PAYROLL');
 
