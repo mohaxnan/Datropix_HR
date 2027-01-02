@@ -1089,6 +1089,8 @@ async fn with_housing(w: &World, who: Uuid, on: CivilDate, housing: i64) -> Resu
         expected_version: pay.version,
         keep_later_changes: false,
         check: None,
+        kind: None,
+        past_not_paid: None,
     };
     payroll::salary::change(&w.module, &by, &meta(), who, &input)
         .await

@@ -1527,6 +1527,39 @@ async fn the_list_names_the_places_and_orders_by_name_and_progress() {
     assert_ne!(default, group);
     assert_eq!(of(resigned).pay_group.as_ref().unwrap().id, default);
 
+    // He moved to another legal entity after his last working day: the group of that day stays.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة أخرى', 'Synthetic Two') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // As `people::employees::update` writes a move.
+    sqlx::query(
+        "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date, changes) \
+         VALUES ($1, $2, 'TRANSFER', DATE '2026-12-05', jsonb_build_array(jsonb_build_object('field', \
+         'legal_entity_id', 'before', $3::uuid, 'after', $4::uuid)))",
+    )
+    .bind(t)
+    .bind(people[0])
+    .bind(w.entity)
+    .bind(other)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE employees SET legal_entity_id = $2 WHERE id = $1")
+        .bind(people[0])
+        .bind(other)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let moved = list(&w.eos, &hr, &none(), &page).await.unwrap();
+    let moved = moved.items.iter().find(|case| case.id == late).unwrap();
+    assert_eq!(moved.pay_group.as_ref().unwrap().id, default);
+
     let by_group = |id| ExitCaseFilter {
         pay_group_id: Some(id),
         ..none()
