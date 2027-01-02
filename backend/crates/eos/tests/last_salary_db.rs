@@ -16,7 +16,7 @@ use eos::last_salary::{
     CHANGED, IN_SENT_RUN, NOT_CALCULATED, PAID_TOO_LONG, RUN_CLOSED, SENT_RUN_TOO_LONG, decide,
 };
 use eos::open_attendance::{TICKETS_UNPAID, TRIP_BY_HAND, TRIPS_UNPAID};
-use eos::open_leaves::{BALANCE_CHANGED, LEAVE_WAITING, SettlementSubmitInput};
+use eos::open_leaves::{BALANCE_CHANGED, LEAVE_WAITING};
 use eos::rules::TerminationType;
 use eos::settlement_amounts::{self, SettlementEntryUpdate};
 use eos::settlement_requests::{
@@ -1320,15 +1320,29 @@ const APPROVED_IN_CHAIN: &str = "UPDATE approval_requests SET status = 'APPROVED
 
 const REFUSED_IN_CHAIN: &str = "UPDATE approval_requests SET status = 'REJECTED', current_step = NULL, \
      assignee_role_code = NULL, decided_at = now() WHERE tenant_id = $1 AND id = $2";
-const APPROVED: &str = "UPDATE leave_requests SET status = 'APPROVED', decided_at = now() WHERE tenant_id = $1 AND id = $2";
+/// An annual leave is approved and its days are used, as its job does it.
+const APPROVED: &str = "WITH r AS (UPDATE leave_requests SET status = 'APPROVED', decided_at = now() \
+       WHERE tenant_id = $1 AND id = $2 RETURNING tenant_id, employee_id, leave_type_code, days_x100) \
+     INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, used_x100) \
+     SELECT tenant_id, employee_id, leave_type_code, days_x100 FROM r \
+     ON CONFLICT (tenant_id, employee_id, leave_type_code) \
+     DO UPDATE SET used_x100 = leave_balances.used_x100 + EXCLUDED.used_x100";
 const REFUSED: &str = "UPDATE leave_requests SET status = 'REJECTED', decided_at = now() WHERE tenant_id = $1 AND id = $2";
 
-/// A leave that waits is named, and the settlement is sent only by who names it (q1190-5). One that holds days of the balance is
-/// decided first, whoever names it (q1190-9).
+async fn refuses(w: &World, settlement: Uuid, code: &str) {
+    refused(
+        submit(w, settlement).await,
+        ErrorCode::Conflict,
+        "open_leaves",
+        code,
+    );
+}
+
+/// A leave that waits is named and stops the sending, whatever its type (q1190-5, q1190-9).
 #[tokio::test]
-async fn a_waiting_leave_is_named_before_the_settlement_is_sent() {
+async fn a_waiting_leave_is_decided_before_the_settlement_is_sent() {
     let w = world().await;
-    let (one, hr) = (w.people[0], caller(&w.hr));
+    let one = w.people[0];
     let free = draft(&w, one, day(2, 20)).await;
     assert!(free.open_leaves.is_empty() && !says(&free, LEAVE_WAITING));
     let (leave, request) = waiting_leave(&w, one, "unpaid", day(2, 3), day(2, 4)).await;
@@ -1338,20 +1352,9 @@ async fn a_waiting_leave_is_named_before_the_settlement_is_sent() {
     let named: Vec<_> = s
         .open_leaves
         .iter()
-        .map(|open| {
-            (
-                open.id,
-                open.leave_request_id,
-                open.days_x100,
-                open.held_x100,
-                open.moves_x100,
-            )
-        })
+        .map(|open| (open.id, open.days_x100, open.held_x100, open.moves_x100))
         .collect();
-    assert_eq!(
-        named,
-        [(leave, leave, 200, 0, 0), (holds, holds, 200, 200, -200)]
-    );
+    assert_eq!(named, [(leave, 200, 0, 0), (holds, 200, 200, -200)]);
     assert_eq!(s.open_leaves[0].approval_request_id, Some(request));
     assert!(
         s.open_leaves
@@ -1361,72 +1364,32 @@ async fn a_waiting_leave_is_named_before_the_settlement_is_sent() {
     assert!(says(&s, LEAVE_WAITING) && says(&read(&w, s.id).await, LEAVE_WAITING));
     assert_eq!(free.leave_days_x100 - s.leave_days_x100, 200);
 
-    let send = async |seen: Vec<Uuid>| {
-        let input = SettlementSubmitInput {
-            seen_open_leaves: seen,
-        };
-        settlements::submit_with(&w.eos, &hr, &meta(), s.id, &input).await
-    };
-    for seen in [Vec::new(), vec![leave, holds]] {
-        refused(
-            send(seen).await,
-            ErrorCode::Conflict,
-            "open_leaves",
-            "OPEN_LEAVES_HOLD_BALANCE",
-        );
-    }
+    refuses(&w, s.id, "OPEN_LEAVES_WAITING").await;
     write(&w, REFUSED_IN_CHAIN, of_holds).await;
-    refused(
-        send(vec![leave, holds]).await,
-        ErrorCode::Conflict,
-        "open_leaves",
-        "LEAVE_NOT_APPLIED",
-    );
+    refuses(&w, s.id, "LEAVE_NOT_APPLIED").await;
     write(&w, REFUSED, holds).await;
-    // The refusal gave the days back: the settlement is calculated again before it is sent.
     assert!(says(&read(&w, s.id).await, BALANCE_CHANGED));
-    let s = again(&w, s.id).await;
-    assert_eq!(s.leave_days_x100, free.leave_days_x100);
-    for seen in [Vec::new(), vec![request]] {
-        refused(
-            send(seen).await,
-            ErrorCode::Conflict,
-            "open_leaves",
-            "OPEN_LEAVES_UNSEEN",
-        );
-    }
-    let sent = send(vec![leave]).await.unwrap();
-    assert_eq!(sent.status, SettlementStatus::PendingApproval);
-    assert_eq!(sent.open_leaves, s.open_leaves);
-    let kept = number(
-        &w,
-        "SELECT count(*) FROM audit_events WHERE entity_id = $1 \
-         AND action = 'eos.settlement.submit' AND jsonb_array_length(after_data -> 'open_leaves') = 1",
-        s.id,
-    )
-    .await;
-    assert_eq!(kept, 1);
+    // The one without an earned balance stops it as well.
+    refuses(&w, s.id, "OPEN_LEAVES_WAITING").await;
+    write(&w, REFUSED_IN_CHAIN, request).await;
+    write(&w, REFUSED, leave).await;
+    // The sending calculates again: the days that came back are paid.
+    let sent = submit(&w, s.id).await.unwrap();
+    assert!(sent.open_leaves.is_empty() && !says(&sent, LEAVE_WAITING));
+    assert_eq!(sent.leave_days_x100, free.leave_days_x100);
     w.db.drop_database().await;
 }
 
-/// Approved and not applied yet: the settlement waits for it, whatever its sender saw (q1190-6).
+/// Approved and not applied yet: the settlement waits for it (q1190-6).
 #[tokio::test]
 async fn an_approved_leave_is_applied_before_the_settlement_is_sent() {
     let w = world().await;
-    let (one, hr) = (w.people[0], caller(&w.hr));
+    let one = w.people[0];
     let s = draft(&w, one, day(2, 20)).await;
     let (leave, request) = waiting_leave(&w, one, "annual", day(3, 1), day(3, 2)).await;
     write(&w, APPROVED_IN_CHAIN, request).await;
     assert!(read(&w, s.id).await.open_leaves[0].decided);
-    let seen = SettlementSubmitInput {
-        seen_open_leaves: vec![leave],
-    };
-    refused(
-        settlements::submit_with(&w.eos, &hr, &meta(), s.id, &seen).await,
-        ErrorCode::Conflict,
-        "open_leaves",
-        "LEAVE_NOT_APPLIED",
-    );
+    refuses(&w, s.id, "LEAVE_NOT_APPLIED").await;
     write(&w, APPROVED, leave).await;
     let sent = submit(&w, s.id).await.unwrap();
     assert!(sent.open_leaves.is_empty());
@@ -1434,19 +1397,22 @@ async fn an_approved_leave_is_applied_before_the_settlement_is_sent() {
 }
 
 const CHANGE_REFUSED: &str = "UPDATE leave_changes SET status = 'REJECTED', decided_at = now() WHERE tenant_id = $1 AND id = $2";
-/// The cancellation is approved and its leave taken back.
+/// The cancellation is approved: its leave is taken back and the days are no longer used.
 const TAKEN_BACK: &str = "WITH c AS (UPDATE leave_changes SET status = 'APPROVED', decided_at = now() \
-       WHERE tenant_id = $1 AND id = $2 RETURNING leave_request_id, requested_by_membership_id, reason) \
-     UPDATE leave_requests r SET status = 'CANCELLED', cancelled_at = now(), \
+       WHERE tenant_id = $1 AND id = $2 RETURNING leave_request_id, requested_by_membership_id, reason), \
+     r AS (UPDATE leave_requests r SET status = 'CANCELLED', cancelled_at = now(), \
        cancelled_by_membership_id = c.requested_by_membership_id, cancel_reason = c.reason \
-     FROM c WHERE r.tenant_id = $1 AND r.id = c.leave_request_id";
+       FROM c WHERE r.tenant_id = $1 AND r.id = c.leave_request_id \
+       RETURNING r.employee_id, r.leave_type_code, r.days_x100) \
+     UPDATE leave_balances b SET used_x100 = b.used_x100 - r.days_x100 \
+     FROM r WHERE b.tenant_id = $1 AND b.employee_id = r.employee_id AND b.leave_type_code = r.leave_type_code";
 
-/// A cancellation or an early return that waits holds nothing, but its approval gives days back. So it is decided first, whoever
-/// names it: after the sending it could only be refused (q1190-9).
+/// A cancellation or an early return that waits holds nothing, but its approval gives days back. So it is decided first: after the
+/// sending it could only be refused (q1190-9).
 #[tokio::test]
 async fn a_waiting_cancellation_is_decided_before_the_settlement_is_sent() {
     let w = world().await;
-    let (one, hr) = (w.people[0], caller(&w.hr));
+    let one = w.people[0];
     let free = draft(&w, one, day(2, 20)).await;
     let (leave, request) = waiting_leave(&w, one, "annual", day(3, 1), day(3, 2)).await;
     // Asked for after the calculation: off the balance already, and off the settlement from its next one.
@@ -1470,27 +1436,14 @@ async fn a_waiting_cancellation_is_decided_before_the_settlement_is_sent() {
             (-days, 0, days)
         );
         assert_eq!(free.leave_days_x100 - s.leave_days_x100, 200);
-        let seen = SettlementSubmitInput {
-            seen_open_leaves: vec![change],
-        };
         let (answered, applied) = if kind == "CANCEL" {
             (APPROVED_IN_CHAIN, TAKEN_BACK)
         } else {
             (REFUSED_IN_CHAIN, CHANGE_REFUSED)
         };
-        refused(
-            settlements::submit_with(&w.eos, &hr, &meta(), s.id, &seen).await,
-            ErrorCode::Conflict,
-            "open_leaves",
-            "OPEN_LEAVES_HOLD_BALANCE",
-        );
+        refuses(&w, s.id, "OPEN_LEAVES_WAITING").await;
         write(&w, answered, of_change).await;
-        refused(
-            settlements::submit_with(&w.eos, &hr, &meta(), s.id, &seen).await,
-            ErrorCode::Conflict,
-            "open_leaves",
-            "LEAVE_NOT_APPLIED",
-        );
+        refuses(&w, s.id, "LEAVE_NOT_APPLIED").await;
         write(&w, applied, change).await;
     }
     // The sending calculates again: the days that came back are paid.
@@ -1505,13 +1458,12 @@ const TWO_DAYS_MORE: &str = "INSERT INTO leave_balances (tenant_id, employee_id,
      VALUES ($1, $2, 'annual', 200) ON CONFLICT (tenant_id, employee_id, leave_type_code) \
      DO UPDATE SET adjustment_x100 = leave_balances.adjustment_x100 + 200";
 
-/// The balance was corrected between the sending and the approval: the settlement comes back, and the next one pays the days. With
-/// nothing moved it is confirmed, also while a leave that holds no days still waits (q1190-7).
+/// The balance was corrected between the sending and the approval: the settlement comes back, and the next one pays the days
+/// (q1190-7).
 #[tokio::test]
 async fn a_moved_leave_balance_brings_the_settlement_back() {
     let w = world().await;
-    let hr = caller(&w.hr);
-    let (one, two) = (w.people[0], w.people[1]);
+    let one = w.people[0];
     let s = draft(&w, one, day(2, 20)).await;
     let sent = submit(&w, s.id).await.unwrap();
     assert!(!says(&sent, BALANCE_CHANGED));
@@ -1527,46 +1479,26 @@ async fn a_moved_leave_balance_brings_the_settlement_back() {
     let sent = submit(&w, s.id).await.unwrap();
     answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
     assert_eq!(read(&w, s.id).await.status, SettlementStatus::Confirmed);
-
-    let (leave, _) = waiting_leave(&w, two, "unpaid", day(2, 3), day(2, 4)).await;
-    let s = draft(&w, two, day(2, 20)).await;
-    let seen = SettlementSubmitInput {
-        seen_open_leaves: vec![leave],
-    };
-    let sent = settlements::submit_with(&w.eos, &hr, &meta(), s.id, &seen)
-        .await
-        .unwrap();
-    answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
-    let after = read(&w, s.id).await;
-    assert_eq!(after.status, SettlementStatus::Confirmed);
-    assert!(!says(&after, BALANCE_CHANGED));
     w.db.drop_database().await;
 }
 
-/// Sent before the rule about leaves that can move the balance: one that still waits at the approval brings the settlement back,
-/// although the balance is the same (q1190-9).
+/// Sent before open leaves stopped the sending: one that is still open at the approval brings the settlement back. It says so for as
+/// long as the leave is open (q1190-9).
 #[tokio::test]
-async fn a_leave_that_can_move_the_balance_stops_the_approval() {
+async fn an_open_leave_stops_the_approval() {
     let w = world().await;
-    let (asks, cancels) = (w.people[0], w.people[1]);
-    let (leave, request) = waiting_leave(&w, cancels, "annual", day(3, 1), day(3, 2)).await;
-    write(&w, APPROVED_IN_CHAIN, request).await;
-    write(&w, APPROVED, leave).await;
-    for one in [asks, cancels] {
-        let s = draft(&w, one, day(2, 20)).await;
-        let sent = submit(&w, s.id).await.unwrap();
-        if one == asks {
-            waiting_leave(&w, one, "annual", day(3, 1), day(3, 2)).await;
-            write(&w, TWO_DAYS_MORE, one).await;
-        } else {
-            waiting_change(&w, leave, "CANCEL").await;
-        }
-        assert!(!says(&read(&w, s.id).await, BALANCE_CHANGED));
-        answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
-        let back = read(&w, s.id).await;
-        assert_eq!(back.status, SettlementStatus::Draft);
-        assert!(says(&back, BALANCE_CHANGED), "{:?}", back.warnings);
-    }
+    let one = w.people[0];
+    let s = draft(&w, one, day(2, 20)).await;
+    let sent = submit(&w, s.id).await.unwrap();
+    let (leave, _) = waiting_leave(&w, one, "unpaid", day(2, 3), day(2, 4)).await;
+    answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+    let back = read(&w, s.id).await;
+    assert_eq!(back.status, SettlementStatus::Draft);
+    let said = back.warnings.iter().filter(|w| *w == LEAVE_WAITING).count();
+    assert_eq!(said, 1, "{:?}", back.warnings);
+    assert!(!says(&back, BALANCE_CHANGED));
+    write(&w, REFUSED, leave).await;
+    assert!(!says(&read(&w, s.id).await, LEAVE_WAITING));
     w.db.drop_database().await;
 }
 

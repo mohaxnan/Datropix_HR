@@ -17,4 +17,4 @@
 - `task/T-0153-leave-after-settlement`: a leave that a sent or confirmed settlement counted is neither added nor changed; 0184 without `id` in its grants, signed again (`618f3936`). In #1190.
 - `task/T-0153-settlement-and-open-leave`: open leaves are named before a settlement is sent, a decided one is applied first, one lock for both. No migration.
 
-HANDOFF: nothing of the second branch was compiled. Next: its first CI run, the money review, the web field (`open_leaves`, `seen_open_leaves`) (card T-0153). A waiting leave that holds days of the balance is decided before the settlement is sent (OPEN_LEAVES_HOLD_BALANCE). Built since: a settlement whose leave balance moved comes back to draft (LEAVE_BALANCE_CHANGED).
+HANDOFF: nothing of the second branch was compiled. Next: its first CI run, the money review, the web field (`open_leaves`) (card T-0153). Every open leave is decided before the settlement is sent (OPEN_LEAVES_WAITING, LEAVE_NOT_APPLIED). Built since: a settlement whose leave balance moved comes back to draft (LEAVE_BALANCE_CHANGED).
