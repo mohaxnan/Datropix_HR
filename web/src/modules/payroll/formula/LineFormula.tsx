@@ -18,13 +18,13 @@ export function LineFormulaRow({ line, columns }: { line: PayLine; columns: numb
   return (
     <tr className="border-b border-border">
       <td colSpan={columns} className="pb-2">
-        <LineFormula basis={line.formula} />
+        <LineFormula basis={line.formula} code={line.code} />
       </td>
     </tr>
   );
 }
 
-export function LineFormula({ basis }: { basis: Basis }) {
+export function LineFormula({ basis, code }: { basis: Basis; code: string }) {
   const { t, i18n } = usePayrollTranslation();
   const pick = usePick();
   const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
@@ -52,7 +52,7 @@ export function LineFormula({ basis }: { basis: Basis }) {
       ) : null}
       {limited !== null ? (
         <p className="mt-1.5 font-medium text-foreground" data-limited="">
-          {t(basis.raised_to != null ? 'formula.line.raised' : 'formula.line.lowered')} <Sar halalas={limited} unit />
+          {t(basis.raised_to == null ? 'formula.line.lowered' : code === 'OVERTIME' ? 'formula.line.raisedOvertime' : 'formula.line.raised')} <Sar halalas={limited} unit />
         </p>
       ) : null}
     </div>
@@ -85,4 +85,32 @@ export function StoppedNote({ payslip, code }: { payslip: Pick<Payslip, 'facts'>
   const pick = usePick();
   const stop = payslip.facts.formula_stops?.find((one) => one.code === code);
   return stop ? <InlineMessage tone="warning">{pick(stop.text_ar, stop.text_en)}</InlineMessage> : null;
+}
+
+/**
+ * What a day or an hour of an item is priced from, where the formula gives nothing for this employee and the month has no such day:
+ * a change of his attendance after the lock is not priced (`ItemBase.problem`). With such a day it is a stop, and said there.
+ */
+export function BaseProblems({ payslip, locked }: { payslip: Pick<Payslip, 'facts'>; /** The run is locked: a later difference keeps the rates of this payslip, so correcting the formula no longer helps this month. */ locked: boolean }) {
+  const { t, i18n } = usePayrollTranslation();
+  const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
+  const stopped = new Set(payslip.facts.formula_stops?.map(({ code }) => code));
+  const bases = Object.entries(payslip.facts.attendance?.rates?.bases ?? {}).filter(([code, { problem }]) => problem && !stopped.has(code));
+  if (bases.length === 0) return null;
+  return (
+    <section data-base-problems="" className="flex flex-col gap-2 text-sm print:hidden">
+      <h2 className="font-semibold">{t('formula.base.title')}</h2>
+      <ul className="flex list-disc flex-col gap-1.5 ps-5">
+        {bases.map(([code, { rule, problem }]) => (
+          <li key={code}>
+            <span className="font-medium">{t(`line.${code}`, { defaultValue: code })}</span>: {t(`formula.base.reason.${problem!}`, { defaultValue: '' })}
+            <span className="block text-xs wrap-anywhere text-muted-foreground">
+              {t('formula.label')}: {withNamesApart(rule.sentence[language], language)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-muted-foreground">{t(locked ? 'formula.base.locked' : 'formula.base.later')}</p>
+    </section>
+  );
 }

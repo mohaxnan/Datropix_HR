@@ -1764,10 +1764,9 @@ mod tests {
 
     #[test]
     fn input_checks() {
-        assert_eq!(
-            check_input(&input(), today()).unwrap(),
-            NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()
-        );
+        let (first_month, planned) = check_input(&input(), today()).unwrap();
+        assert_eq!(Some(first_month), NaiveDate::from_ymd_opt(2026, 12, 1));
+        assert_eq!(planned.len(), 10);
         let mut bad = input();
         bad.principal = Money::from_halalas(5);
         bad.installment_count = Some(0);

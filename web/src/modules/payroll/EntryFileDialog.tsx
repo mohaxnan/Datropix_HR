@@ -9,6 +9,7 @@ import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { formatHours } from './payrollModel';
 import type { PayrollRun } from './payrollTypes';
+import { OutsideMark } from './OutsideRun';
 import { Sar } from './payrollUi';
 import { type EntryFile, type EntryFileCheck, type EntryFileRow, MAX_ENTRY_ROWS, useEntryFile } from './useEntryFile';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -245,6 +246,7 @@ function CheckResult({ state, check }: { state: EntryFile; check: EntryFileCheck
   const minutes = check.ready_overtime_minutes ?? 0;
   const sums = [
     ...(check.ready_additions > 0 ? [{ key: 'additions', label: t('excel.sumAdditions'), amount: check.ready_additions }] : []),
+    ...(check.ready_outside_run ? [{ key: 'outside', label: t('excel.outside'), amount: check.ready_outside_run }] : []),
     ...(check.ready_deductions > 0 ? [{ key: 'deductions', label: t('excel.sumDeductions'), amount: check.ready_deductions }] : []),
   ].map(({ key, label, amount }) => (
     <span key={key}>
@@ -355,7 +357,7 @@ function FileRow({ row }: { row: EntryFileRow }) {
         </p>
         {value ? <p className="font-semibold whitespace-nowrap tabular-nums">{value}</p> : null}
       </div>
-      {item ? <p>{item}</p> : null}
+      {item ? <p>{item} <OutsideMark entry={row} /></p> : null}
       {row.new_name ? <p className="text-info-fg">{t('excel.newName')}</p> : null}
       {row.note ? <p className="break-words text-muted-foreground">{row.note}</p> : null}
       {row.same_name_in_run ? <p className="text-warning-fg">{t('excel.sameName')}</p> : null}

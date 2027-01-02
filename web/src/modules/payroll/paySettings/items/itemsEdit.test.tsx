@@ -300,7 +300,7 @@ describe('off and on', () => {
     api.run.is_trial = true;
     const { user } = await open('deductions', api);
     await user.click(row('NAME_DEMO1').getByRole('switch'));
-    expect((await dialog()).getByRole('alert')).toHaveTextContent('له مبالغ في مسيرات لم تُرسل بعد');
+    expect((await dialog()).getByRole('alert')).toHaveTextContent('هذه المسيرات فيها مبالغ منه:');
   });
 
   it('says before that whoever has the allowance keeps it, then turns it off and on', async () => {
@@ -328,14 +328,16 @@ describe('off and on', () => {
     const { user } = await open('deductions', api);
     await user.click(row('NAME_DEMO1').getByRole('switch'));
     const question = await dialog();
-    expect(question.getByRole('alert')).toHaveTextContent('له مبالغ في مسيرات لم تُرسل بعد');
+    // The list does not say that they stand in the way: a pay group may have a switch of its own. The refusal does.
+    expect(question.getByRole('alert')).toHaveTextContent('هذه المسيرات فيها مبالغ منه:');
+    expect(question.getByText(/^يسري على كل موظفي الشركة، إلا مجموعة رواتب لها تفعيل أو إيقاف خاص بها/)).toBeInTheDocument();
     expect(question.getByRole('link')).toHaveAttribute('href', `/payroll/runs/${api.run.id}`);
     expect(question.queryByRole('button', { name: 'إيقاف' })).toBeNull();
     await user.click(question.getByRole('button', { name: 'تحقق مرة أخرى' }));
     await waitFor(() => expect(question.getByRole('button', { name: 'تحقق مرة أخرى' })).toBeEnabled());
+    expect(question.getByRole('alert')).toHaveTextContent('لا يمكن إيقافه الآن، لأن له مبالغ في مسيرات لم تُرسل بعد');
     api.run.status = 'REVIEWED';
     await user.click(question.getByRole('button', { name: 'تحقق مرة أخرى' }));
-    await user.click(await question.findByRole('button', { name: 'إيقاف' }));
     await screen.findByText('أُوقف «عجز الصندوق».');
   });
 

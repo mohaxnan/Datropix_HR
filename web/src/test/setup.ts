@@ -32,6 +32,8 @@ for (const method of ['hasPointerCapture', 'releasePointerCapture', 'setPointerC
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
+  // What a page left in its address and its entry of the history is not for the next test.
+  window.history.replaceState(null, '', window.location.pathname);
   document.documentElement.removeAttribute('dir');
   document.documentElement.removeAttribute('lang');
 });

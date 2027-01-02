@@ -250,9 +250,12 @@ export function useItemForm({
     const fresh = outcome?.reread ? (await read())?.find(({ code }) => code === now.code) : undefined;
     if (outcome?.kind !== 'missing') setSaving(false);
     const recalculate = renamed || before?.recalculate === true;
+    // How an addition is paid is for what is entered from now on: no run has to be calculated again for it.
+    const counts = kind === 'ALLOWANCE';
+    const texts = counts ? 'paySettings.items.value' : 'paySettings.items.pay';
     if (!outcome || outcome.kind === 'saved') {
       const changed = outcome?.changed === true;
-      if (first || changed || before) onSaved(fresh ?? outcome?.item ?? now, recalculate || changed);
+      if (first || changed || before) onSaved(fresh ?? outcome?.item ?? now, recalculate || (counts && changed));
       else onClose();
       return false;
     }
@@ -270,7 +273,7 @@ export function useItemForm({
       // Without the list nobody knows his description: with the old version a change of it is refused, and then shows it.
       if (fresh) takeOver(now, fresh);
       else setItem(outcome.reread ? { ...outcome.after, version: now.version } : outcome.after);
-      setBefore({ recalculate: recalculate || outcome.changed, value: outcome.changed || before?.value === true });
+      setBefore({ recalculate: recalculate || (counts && outcome.changed), value: outcome.changed || before?.value === true });
       if (!item) setAdded(true);
       void read();
     }
@@ -278,7 +281,7 @@ export function useItemForm({
     if (outcome.kind === 'refused' || outcome.kind === 'missing') {
       trouble.setFailure(outcome.failure);
       if (part) trouble.setNotice(part.trim());
-    } else if (outcome.kind !== 'atField') trouble.setNotice(`${part}${t(`paySettings.items.value.${outcome.kind}`)}`);
+    } else if (outcome.kind !== 'atField') trouble.setNotice(`${part}${t(`${texts}.${outcome.kind}`)}`);
     else if (part) trouble.setNotice(`${part}${t('paySettings.items.value.formulaRefused')}`);
     return outcome.kind === 'atField';
   }
@@ -331,7 +334,7 @@ export function useItemForm({
     sayHalf: () => {
       const unknown = value?.unknown === true;
       if (!item || (!before && !unknown)) return;
-      onHalf?.(item, { recalculate: unknown || before?.recalculate === true, saved: !before ? 'none' : added && !before.value ? 'added' : 'part', unknown });
+      onHalf?.(item, { recalculate: (unknown && kind === 'ALLOWANCE') || before?.recalculate === true, saved: !before ? 'none' : added && !before.value ? 'added' : 'part', unknown });
     },
     /** The company gave the name, and may change it. */
     named,

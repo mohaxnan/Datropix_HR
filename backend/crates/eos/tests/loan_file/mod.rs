@@ -125,7 +125,7 @@ async fn guarantors_and_description_are_sent_once_and_only_added_to() {
     }
 
     // The audit row names the fields, never a text.
-    let mut conn = w.db.migrator().acquire().await.unwrap();
+    let mut conn = owner_tx(&w).await;
     let audited: Vec<String> = sqlx::query_scalar(
         "SELECT coalesce(before_data::text, '') || coalesce(after_data::text, '') FROM audit_events \
          WHERE entity_id = $1",
@@ -138,6 +138,13 @@ async fn guarantors_and_description_are_sent_once_and_only_added_to() {
     assert!(audited.iter().all(|row| !row.contains("Synthetic")));
     drop(conn);
     w.db.drop_database().await;
+}
+
+/// The owner of the tables in this company: RLS holds for him too.
+async fn owner_tx(w: &World) -> db::TenantTx {
+    db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap()
 }
 
 /// The database refuses it for every user, the owner of the tables too; an addition has no UPDATE and no DELETE.
@@ -154,9 +161,10 @@ async fn the_database_refuses_another_guarantor_or_description() {
         "UPDATE loans SET note = 'Something else' WHERE id = $1",
         "UPDATE loans SET note = NULL WHERE id = $1",
     ] {
+        let mut tx = owner_tx(&w).await;
         let refused = sqlx::query(change)
             .bind(loan.id)
-            .execute(w.db.migrator())
+            .execute(&mut *tx)
             .await
             .unwrap_err();
         let code = refused.as_database_error().and_then(|e| e.code());

@@ -326,6 +326,7 @@ pub async fn skip(
         .await
         .map_err(query_failed("delete the payslips of a skipped run"))?
         .rows_affected();
+    let notes = crate::run_notes::delete_of_run(&mut tx, run.id).await?;
     let from = run.period_start.as_naive();
     let moved =
         loans::postpone_month(&mut tx, &people, from, Some(caller.principal.membership_id)).await?;
@@ -354,7 +355,7 @@ pub async fn skip(
                 "employee_count": run.employee_count, "net_total": run.net_total,
             })),
             after: Some(json!({
-                "status": RunStatus::Skipped, "reason": reason, "payslips_removed": payslips,
+                "status": RunStatus::Skipped, "reason": reason, "payslips_removed": payslips, "notes_removed": notes,
                 "loan_installments_released": installments.len(), "loan_payouts_released": payouts.len(),
                 "disciplinary_penalties_released": penalties.penalties.len(),
                 "refunds_released": penalties.refunds.len(), "custody_charges_released": charges.len(),

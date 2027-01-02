@@ -899,6 +899,7 @@ struct PayrollIds {
     /// DRAFT (2026-10) with one entry.
     draft: Uuid,
     entry: Uuid,
+    note: Uuid,
     /// CALCULATED (2026-09): to send for approval.
     calculated: Uuid,
     /// T-0201: when `calculated` was calculated; its table is downloaded as of then.
@@ -2016,6 +2017,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         fresh_entity,
         draft,
         entry,
+        note,
         calculated,
         calculated_at,
         approved,
@@ -2385,6 +2387,38 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0280 S5: notes are read as the run and written as its amounts. Each role has its own tenant, so DELETE names the
+        // version the PATCH left.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes",
+            format!("/v1/payroll/runs/{draft}/employees/{employee}/notes"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes",
+            format!("/v1/payroll/runs/{draft}/employees/{employee}/notes"),
+            Some(json!({"text": "Synthetic note"})),
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes/{note_id}",
+            format!("/v1/payroll/runs/{draft}/employees/{employee}/notes/{note}"),
+            Some(json!({"expected_version": 1, "text": "Another note"})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes/{note_id}",
+            format!(
+                "/v1/payroll/runs/{draft}/employees/{employee}/notes/{note}?expected_version=2"
+            ),
+            None,
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/entries",
@@ -2471,6 +2505,30 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
                 "calculated_at": calculated_at, "employee_ids": [employee],
                 "columns": [{"column": "NET"}, {"column": "DIFFERENCE"}],
             })),
+            HR,
+        ),
+        // T-0280 S5: as a PDF, and the notes of the run as files, with the right of the table too.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/table/pdf",
+            format!("/v1/payroll/runs/{calculated}/table/pdf"),
+            Some(json!({
+                "calculated_at": calculated_at, "employee_ids": [employee], "columns": [{"column": "NET"}],
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/notes/xlsx",
+            format!("/v1/payroll/runs/{calculated}/notes/xlsx"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/notes/pdf",
+            format!("/v1/payroll/runs/{calculated}/notes/pdf?language=EN"),
+            None,
             HR,
         ),
         case(
@@ -2914,6 +2972,17 @@ async fn payroll_ids(
             .unwrap();
         added.push(entry);
     }
+    let place = payroll::run_notes::NotePlace {
+        run_id: draft.id,
+        employee_id,
+    };
+    let text = payroll::run_notes::PayrollRunNoteInput {
+        text: "Synthetic note".into(),
+    };
+    let note = payroll::run_notes::create(&module, &as_owner, &meta, place, &text)
+        .await
+        .unwrap()
+        .id;
     let codes = [1, 2].map(|at: usize| added[at].code.clone());
     let shown = payroll::name_join::preview(&module, &as_owner, &codes[0], &codes[1])
         .await
@@ -3183,6 +3252,7 @@ async fn payroll_ids(
         fresh_entity,
         draft: draft.id,
         entry: added[0].id,
+        note,
         calculated: runs[0].0,
         calculated_at: runs[0].1,
         approved,
@@ -6946,6 +7016,7 @@ fn the_matrix_lists_every_documented_operation() {
         payroll: PayrollIds {
             draft: Uuid::nil(),
             entry: Uuid::nil(),
+            note: Uuid::nil(),
             calculated: Uuid::nil(),
             calculated_at: kernel::Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
             approved: Uuid::nil(),

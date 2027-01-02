@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::roster::guard_past;
+use crate::roster::{guard_past, refuse_locked_days};
 use crate::sheet::{Affected, refuse_confirmed_days};
 use crate::{
     ATTENDANCE_READ, Attendance, EXEMPTION_MANAGE, employee_target, field_error, query_failed,
@@ -239,19 +239,8 @@ pub async fn list(
     Ok(EmployeeRuleList { items })
 }
 
-/// The earliest day a change touches (the old range when it is replaced or deleted).
-fn first_touched(old: Option<&EmployeeRule>, new: Option<&EmployeeRuleDetails>) -> NaiveDate {
-    let old = old.map(|r| r.effective_from.as_naive());
-    let new = new.map(|r| r.effective_from.as_naive());
-    match (old, new) {
-        (Some(a), Some(b)) => a.min(b),
-        (Some(a), None) | (None, Some(a)) => a,
-        (None, None) => NaiveDate::MAX,
-    }
-}
-
-/// The days a change judges by another rule, for the confirmed sheets (T-0149): when only the end
-/// moves, the days between the old and the new end. `None` as the last day = open.
+/// The days a change judges by another rule, for past days and the confirmed sheets (T-0149, T-0289): when only the end
+/// moves, the days between the old and the new end; none when only the reason changes. `None` as the last day = open.
 fn changed_days(
     old: Option<&EmployeeRule>,
     new: Option<&EmployeeRuleDetails>,
@@ -286,8 +275,15 @@ fn changed_days(
     }
 }
 
-async fn guard_confirmed(
+/// The days that change may change: the right and the locked months of past days ([`guard_past`]), then the confirmed sheets.
+///
+/// A rule that began before today is also asked about the locked months from today on (q1027-1): a month is locked before it is
+/// over, and then its last days stay judged as they were paid. A new rule, and one that begins today or later, is not: an
+/// exemption from today on is ordinary in such a month, and so is taking it back.
+async fn guard_changed(
+    module: &Attendance,
     tx: &mut TenantTx,
+    caller: &Caller<'_>,
     facts: &EmployeeFacts,
     old: Option<&EmployeeRule>,
     new: Option<&EmployeeRuleDetails>,
@@ -295,8 +291,18 @@ async fn guard_confirmed(
     let Some((from, to)) = changed_days(old, new) else {
         return Ok(());
     };
-    let affected = Affected::Employees(std::slice::from_ref(facts));
-    refuse_confirmed_days(tx, affected, from, to).await
+    let him = std::slice::from_ref(facts);
+    guard_past(module, tx, caller, him, from).await?;
+    let today = module.today();
+    if old.is_some_and(|rule| rule.effective_from.as_naive() < today) {
+        // Open ends: no month is locked after this day.
+        let last = to.or_else(|| NaiveDate::from_ymd_opt(9999, 12, 31));
+        let last = last.ok_or_else(AppError::internal)?;
+        if last >= today {
+            refuse_locked_days(module, tx, him, from.max(today), last).await?;
+        }
+    }
+    refuse_confirmed_days(tx, Affected::Employees(him), from, to).await
 }
 
 /// Needs `time.exemption.manage` on the employee. Audited.
@@ -313,15 +319,7 @@ pub async fn create(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let facts = require_on_employee(&mut tx, caller, EXEMPTION_MANAGE, input.employee_id).await?;
-    guard_past(
-        module,
-        &mut tx,
-        caller,
-        std::slice::from_ref(&facts),
-        first_touched(None, Some(&details)),
-    )
-    .await?;
-    guard_confirmed(&mut tx, &facts, None, Some(&details)).await?;
+    guard_changed(module, &mut tx, caller, &facts, None, Some(&details)).await?;
     let row: RuleTuple = sqlx::query_as(concat!(
         "INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, ramadan_reduced, effective_from, \
          effective_to, reason_code, reason_text) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ",
@@ -369,15 +367,15 @@ pub async fn update(
     caller.grants(&mut tx, EXEMPTION_MANAGE).await?;
     let before = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     let facts = require_on_employee(&mut tx, caller, EXEMPTION_MANAGE, before.employee_id).await?;
-    guard_past(
+    guard_changed(
         module,
         &mut tx,
         caller,
-        std::slice::from_ref(&facts),
-        first_touched(Some(&before), Some(details)),
+        &facts,
+        Some(&before),
+        Some(details),
     )
     .await?;
-    guard_confirmed(&mut tx, &facts, Some(&before), Some(details)).await?;
     let row: RuleTuple = sqlx::query_as(concat!(
         "UPDATE time_employee_rules SET punch_exempt = $3, ramadan_reduced = $4, effective_from = $5, \
          effective_to = $6, reason_code = $7, reason_text = $8 WHERE tenant_id = $1 AND id = $2 RETURNING ",
@@ -423,15 +421,7 @@ pub async fn delete(
     caller.grants(&mut tx, EXEMPTION_MANAGE).await?;
     let before = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     let facts = require_on_employee(&mut tx, caller, EXEMPTION_MANAGE, before.employee_id).await?;
-    guard_past(
-        module,
-        &mut tx,
-        caller,
-        std::slice::from_ref(&facts),
-        first_touched(Some(&before), None),
-    )
-    .await?;
-    guard_confirmed(&mut tx, &facts, Some(&before), None).await?;
+    guard_changed(module, &mut tx, caller, &facts, Some(&before), None).await?;
     sqlx::query("DELETE FROM time_employee_rules WHERE tenant_id = $1 AND id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
@@ -484,4 +474,86 @@ async fn audit_rule(
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn day(m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, m, d).unwrap()
+    }
+
+    fn details(from: NaiveDate, to: Option<NaiveDate>) -> EmployeeRuleDetails {
+        EmployeeRuleDetails {
+            punch_exempt: true,
+            ramadan_reduced: false,
+            effective_from: CivilDate::from_naive(from),
+            effective_to: to.map(CivilDate::from_naive),
+            reason_code: RuleReason::Field,
+            reason_text: None,
+        }
+    }
+
+    fn rule(from: NaiveDate, to: Option<NaiveDate>) -> EmployeeRule {
+        let details = details(from, to);
+        EmployeeRule {
+            id: Uuid::from_u128(1),
+            employee_id: Uuid::from_u128(2),
+            punch_exempt: details.punch_exempt,
+            ramadan_reduced: details.ramadan_reduced,
+            effective_from: details.effective_from,
+            effective_to: details.effective_to,
+            reason_code: details.reason_code,
+            reason_text: details.reason_text,
+        }
+    }
+
+    /// T-0289: what is asked about the past and the confirmed sheets is asked about these days only.
+    #[test]
+    fn only_the_days_judged_by_another_rule_change() {
+        let (start, june, july) = (day(1, 5), day(6, 10), day(7, 1));
+        let changed = |old_to, new_to| {
+            changed_days(Some(&rule(start, old_to)), Some(&details(start, new_to)))
+        };
+        // It ends: from the day after the new end on.
+        assert_eq!(changed(None, Some(june)), Some((day(6, 11), None)));
+        assert_eq!(
+            changed(Some(july), Some(june)),
+            Some((day(6, 11), Some(july)))
+        );
+        // It goes on longer: from the day after the old end on.
+        assert_eq!(
+            changed(Some(june), Some(july)),
+            Some((day(6, 11), Some(july)))
+        );
+        assert_eq!(changed(Some(june), None), Some((day(6, 11), None)));
+        // Only the reason.
+        assert_eq!(changed(Some(june), Some(june)), None);
+        assert_eq!(changed(None, None), None);
+        // Another kind or another start: every day of both.
+        let other = EmployeeRuleDetails {
+            ramadan_reduced: true,
+            ..details(start, Some(june))
+        };
+        let whole = Some((start, Some(july)));
+        assert_eq!(
+            changed_days(Some(&rule(start, Some(july))), Some(&other)),
+            whole
+        );
+        let later = details(day(3, 1), Some(june));
+        assert_eq!(
+            changed_days(Some(&rule(start, Some(july))), Some(&later)),
+            whole
+        );
+        // A new rule and a deleted one.
+        assert_eq!(
+            changed_days(None, Some(&later)),
+            Some((day(3, 1), Some(june)))
+        );
+        assert_eq!(
+            changed_days(Some(&rule(start, None)), None),
+            Some((start, None))
+        );
+    }
 }

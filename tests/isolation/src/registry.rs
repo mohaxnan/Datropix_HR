@@ -1259,6 +1259,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT r.tenant_id, r.id, e.id, 'ADDITION', 'BONUS', 100, p.marker FROM r, e, p"
         ),
     },
+    // T-0280 S5 (0141): a note on a person in a run.
+    TenantTable {
+        name: "public.payroll_run_notes",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id) \
+             INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
+             SELECT r.tenant_id, r.id, e.id, p.marker, m.id FROM r, e, p, \
+                    LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
+        ),
+    },
     TenantTable {
         name: "public.payroll_runs",
         insert: with_params!(
@@ -3093,6 +3105,31 @@ pub const FK_PROBES: &[FkProbe] = &[
                     SELECT $2, r.id, e.id, 'ADDITION', 'BONUS', 100, $1::uuid \
                     FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 \
                     AND r.status = 'DRAFT' LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_run_notes.payroll_run_notes_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
+                    SELECT $2, $1::uuid, e.id, 'probe', $3 FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_run_notes.payroll_run_notes_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
+                    SELECT $2, r.id, $1::uuid, 'probe', $3 FROM payroll_runs r WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_run_notes.payroll_run_notes_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
+                    SELECT $2, r.id, e.id, 'probe', $1::uuid FROM payroll_runs r \
+                    JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_run_notes.payroll_run_notes_updated_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_run_notes SET updated_by_membership_id = $1::uuid, updated_at = now() WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_run_notes WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
     },
     FkProbe {
         constraint: "public.payroll_payslips.payroll_payslips_run_fk",

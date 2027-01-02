@@ -35,4 +35,4 @@ export const PENALTY_KINDS: readonly PenaltyKind[] = [
 ];
 
 /** Warning codes the server attaches to a proposal / a violation. */
-export const KNOWN_WARNINGS = ['NO_CONTRACT', 'DISCOVERED_OVER_30_DAYS_AGO', 'DISMISSAL_NEEDS_EOS', 'TABLE_NEEDS_VERIFICATION'] as const;
+export const KNOWN_WARNINGS = ['NO_CONTRACT', 'DISCOVERED_OVER_30_DAYS_AGO', 'DISMISSAL_NEEDS_EOS', 'TABLE_NEEDS_VERIFICATION', 'PENALTY_BASE_NOT_WORKED_OUT'] as const;

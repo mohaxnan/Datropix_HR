@@ -837,9 +837,10 @@ async fn the_days_before_joining_are_shown_as_the_run_was_opened_and_change_no_n
     let paid = 600_000 + own.gross_amount.halalas();
     assert_eq!(columns.totals.fixed_pay.halalas(), paid);
     assert_eq!(columns.totals.gross.halalas(), paid);
-    let summary = payroll::summary::summary(&w.module, &caller(&w.hr), main.id)
-        .await
-        .unwrap();
+    let summary =
+        payroll::summary::summary(&w.module, &caller(&w.hr), main.id, &Default::default())
+            .await
+            .unwrap();
     assert_eq!(summary.totals, columns.totals);
     let item = summary
         .by_item
