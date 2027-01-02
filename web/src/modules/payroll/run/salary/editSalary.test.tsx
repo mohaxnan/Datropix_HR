@@ -28,6 +28,7 @@ const RIGHTS = [PERMISSION.employeeRead, PERMISSION.employeeWrite, PERMISSION.pa
 const HR = grantedPermissions(RIGHTS);
 const SALARY = '*/v1/payroll/employees/:id/salary';
 const CHANGE = '*/v1/payroll/employees/:id/salary-changes';
+const AGAIN = 'بعد الحفظ احسب المسير من جديد، وتظهر مبالغه عندها.';
 const EDIT = 'تعديل الراتب';
 const SAVE = 'احفظ التعديل';
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2066-\u2069\u200e\u200f]/g, '');
@@ -177,50 +178,32 @@ describe('before it is saved', () => {
     expect(form.getAllByRole('textbox').map((box) => (box as HTMLInputElement).value)).toEqual(['8,000.00', '2,000.00', '500.00', '500.00', '']);
     expect(form.getByLabelText(/^يبدأ من/)).toHaveValue(api.run.period_start);
     expect(cells('total')).toEqual(['11,000.00', '11,000.00']);
-    expect(await form.findByText('اكتب مبلغًا جديدًا ليظهر هنا أول شهر يُصرف به.')).toBeInTheDocument();
     expect(form.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['البند', 'قبل', 'بعد']);
     await type(user, form, /^الراتب الأساسي/, '9,000.50');
     await type(user, form, /^بدل مواصلات/, '0');
     expect(cells('basic_salary')).toEqual(['8,000.00', '9,000.50']);
     expect(cells('allowance:TRANSPORT')).toEqual(['500.00', 'يتوقف']);
     expect(cells('total')).toEqual(['11,000.00', '11,500.50']);
-    expect(form.getByText(/^أول شهر يُصرف بالراتب الجديد: .+، وهو شهر هذا المسير\.$/)).toBeInTheDocument();
-    // No day of the month is before its first one.
-    expect(form.queryByText(/لا يُقسم بين راتبين/)).toBeNull();
-    expect(form.getByText('يلزم حساب المسير من جديد ليدخل فيه الراتب الجديد.')).toBeInTheDocument();
+    expect(form.getByText(AGAIN)).toBeInTheDocument();
   });
 
-  const DAYS_BEFORE = /^الأيام التي قبل .+ في مسير .+ هذا تُصرف بالراتب السابق\.$/;
-  const fromItsDay = (api: Api) => (api.run.day_rules = { ...api.run.day_rules!, salary_change_in_month: 'FROM_ITS_DAY' });
-
-  it('a run that pays from its day: the days before the date keep the old salary, and only a date inside its month has some', async () => {
+  // Nobody has worked out yet what a run pays of it (#1097): the form says so, and nothing else about a run or a month.
+  it.each<[string, (api: Api) => void, (api: Api) => string]>([
+    ['the first of the month', () => {}, (api) => api.run.period_start],
+    ['a day inside it', () => {}, (api) => addDays(api.run.period_start, 9)],
+    ['a run that pays from its day', (api) => (api.run.day_rules = { ...api.run.day_rules!, salary_change_in_month: 'FROM_ITS_DAY' }), (api) => addDays(api.run.period_start, 9)],
+    ['another amount later in the month', (api) => api.other(addDays(api.run.period_start, 19), { basic_salary: 1_100_000 }), (api) => addDays(api.run.period_start, 9)],
+    ['the month after', () => {}, (api) => api.next],
+  ])('%s: what the run pays is not said before it is calculated again', async (_, prepare, day) => {
     const api = setup();
-    fromItsDay(api);
+    prepare(api);
     const { user, form } = await open(api);
+    at(form, day(api));
+    await waitFor(() => expect(form.getByRole('button', { name: SAVE })).toBeEnabled());
     await raise(user, form);
-    expect(form.queryByText(DAYS_BEFORE)).toBeNull();
-    at(form, addDays(api.run.period_start, 9));
-    expect(await form.findByText(DAYS_BEFORE)).toBeInTheDocument();
-    at(form, api.next);
-    await waitFor(() => expect(form.queryByText(DAYS_BEFORE)).toBeNull());
-    expect(form.queryByText(/لا يُقسم بين راتبين/)).toBeNull();
-  });
-
-  it('another amount later in the month: some days may be paid with it, before and after it is saved', async () => {
-    const api = setup();
-    fromItsDay(api);
-    api.other(addDays(api.run.period_start, 19), { basic_salary: 1_100_000 });
-    calculate(api.db, api.run);
-    const { user, form } = await open(api);
-    at(form, addDays(api.run.period_start, 9));
-    await form.findByLabelText(/^الراتب الأساسي/);
-    await raise(user, form, '9500');
-    expect(await form.findByText(/^الراتب الأساسي: قد يُصرف المبلغ الجديد لبعض أيام .+ فقط/)).toBeInTheDocument();
-    expect(form.queryByText(/لا تتغير بهذا التعديل|لا يتغير به أي شهر/)).toBeNull();
-    await user.click(form.getByRole('checkbox', { name: /^أبقِ المسجَّل/ }));
-    await save(user, form);
-    await gone();
-    expect(await screen.findByText(/أعد حساب المسير: قد يدخل فيه لبعض أيام الشهر فقط\.$/)).toBeInTheDocument();
+    expect(form.getByText(AGAIN)).toBeInTheDocument();
+    const said = plain(screen.getByRole('dialog').textContent).replace(AGAIN, '');
+    expect(said).not.toMatch(/أول شهر|هذا المسير|يدخل في|لا تتغير|لا يتغير|يُصرف/);
   });
 
   it('refuses 12,50, an empty reason and a form without a change, and sends nothing', async () => {
@@ -247,7 +230,7 @@ describe('before it is saved', () => {
     at(form, api.next);
     await waitFor(() => expect(form.getByLabelText(/^بدل سكن/)).toHaveValue('3,000.00'));
     expect(form.getByLabelText(/^الراتب الأساسي/)).toHaveValue('9000');
-    expect(await form.findByText(/^مسير .+ هذا لا يتغير\.$/)).toBeInTheDocument();
+    expect(await form.findByText(AGAIN)).toBeInTheDocument();
   });
 
   it('an allowance not paid on the date: what was typed for it is said to be left out', async () => {
@@ -324,9 +307,9 @@ describe('saving', () => {
     await raise(user, form);
     await save(user, form);
     await gone();
-    expect(await screen.findByText(/^حُفظ الراتب الجديد، من .+\. أعد حساب المسير ليدخل فيه\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^حُفظ الراتب الجديد، من .+\. احسب المسير من جديد لتظهر مبالغه\.$/)).toBeInTheDocument();
     expect(api.sent()).toEqual([expect.objectContaining({ effective_from: api.run.period_start, basic_salary: 900_000, housing_allowance: 200_000, reason: 'زيادة سنوية', keep_later_changes: false })]);
-    const note = 'تغيّر راتبه بعد آخر حساب. أعد حساب المسير ليدخل الراتب الجديد فيه.';
+    const note = 'تغيّر راتبه بعد آخر حساب. احسب المسير من جديد.';
     const sign = () => document.querySelector<HTMLElement>(`tr[data-employee="${api.him.id}"] [data-row-note]`);
     await waitFor(() => expect(sign()).toHaveAttribute('data-row-note', 'general'));
     await user.click(sign()!);
@@ -349,7 +332,7 @@ describe('saving', () => {
     expect(posts).toBe(1);
   });
 
-  it('from the next month on: this run does not change', async () => {
+  it('from the next month on: the server names no run to calculate, and nothing is said of this one', async () => {
     const api = setup();
     const { user, form } = await open(api);
     at(form, api.next);
@@ -357,7 +340,7 @@ describe('saving', () => {
     await raise(user, form);
     await save(user, form);
     await gone();
-    expect(await screen.findByText(/هذا المسير لا يتغير\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^حُفظ الراتب الجديد، من [^.]+\.$/)).toBeInTheDocument();
     expect(screen.queryByText(/^تغيّر راتبه بعد آخر حساب/)).toBeNull();
   });
 
@@ -379,54 +362,19 @@ describe('saving', () => {
     expect(api.sent()[0]).toMatchObject({ keep_later_changes: true });
     await user.click(screen.getByRole('button', { name: 'إغلاق' }));
     await gone();
-    expect(await screen.findByText(/أعد حساب المسير ليدخل فيه\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/احسب المسير من جديد لتظهر مبالغه\.$/)).toBeInTheDocument();
   });
 
-  it('a later date in the same month: that month is paid by it', async () => {
+  it('another amount later in the month: the run has to be calculated again, and his row says so', async () => {
     const api = setup();
     api.other(addDays(api.run.period_start, 9), { basic_salary: 850_000 });
     const { user, form } = await open(api);
     await raise(user, form);
-    expect(await form.findByText(/^الراتب الأساسي: لا يتغير به أي شهر، لأن مبلغًا آخر سُجّل من .+\.$/)).toBeInTheDocument();
-    expect(form.queryByText(/^أول شهر يُصرف بالراتب الجديد/)).toBeNull();
-    // Another part is paid by the month: each is said by itself.
-    await type(user, form, /^بدل سكن/, '2500');
-    expect(form.getByText(/^بدل سكن: أول شهر يُصرف بالمبلغ الجديد/)).toBeInTheDocument();
-    expect(form.getByText(/^يدخل في مسير .+ هذا: بدل سكن\.$/)).toBeInTheDocument();
-  });
-
-  it('housing recorded for later in the month: the raise is paid this month, as said', async () => {
-    const api = setup();
-    api.other(addDays(api.run.period_start, 9), { housing_allowance: 300_000 });
-    const { user, form } = await open(api);
-    await raise(user, form);
-    expect(await form.findByText(/^أول شهر يُصرف بالراتب الجديد: .+، وهو شهر هذا المسير\.$/)).toBeInTheDocument();
-    await user.click(form.getByRole('checkbox', { name: /^أبقِ المسجَّل/ }));
-    await save(user, form);
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'إغلاق' }));
-    calculate(api.db, api.run);
-    expect(api.db.payslips.get(api.run.id)!.find((slip) => slip.employee_id === api.him.id)!.lines.find((line) => line.code === 'BASIC')!.amount).toBe(900_000);
-  });
-
-  it('his contracts cannot be read: no month is claimed', async () => {
-    const api = setup({ extra: () => [http.get('*/v1/people/employees/:id/contracts', () => refusal(403, 'FORBIDDEN'))] });
-    const { user, form } = await open(api);
-    await raise(user, form);
-    expect(await form.findByText(/^تعذّر تحميل عقوده وآخر يوم عمل له/)).toBeInTheDocument();
-    expect(form.queryByText(/^أول شهر يُصرف/)).toBeNull();
-  });
-
-  it('nothing of this run changes: said before and after, and his row has no sign', async () => {
-    const api = setup();
-    api.other(addDays(api.run.period_start, 9), { basic_salary: 850_000 });
-    const { user, form } = await open(api);
-    await raise(user, form);
-    expect(await form.findByText(/^مبالغ مسير .+ هذا لا تتغير بهذا التعديل\.$/)).toBeInTheDocument();
     await user.click(form.getByRole('checkbox', { name: /^أبقِ المسجَّل/ }));
     await save(user, form);
     await gone();
-    expect(await screen.findByText(/مبالغ هذا المسير لا تتغير به، لكن يلزم حسابه من جديد\.$/)).toBeInTheDocument();
-    expect(document.querySelector(`tr[data-employee="${api.him.id}"] [data-row-note="general"]`)).toBeNull();
+    expect(await screen.findByText(/احسب المسير من جديد لتظهر مبالغه\.$/)).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector(`tr[data-employee="${api.him.id}"] [data-row-note="general"]`)).not.toBeNull());
   });
 });
 
@@ -461,7 +409,7 @@ describe('the server refuses', () => {
     await save(user, form);
     expect(await form.findByText(/^مسير .+ أُرسل للاعتماد ولم يُقفل بعد\. أقفله أو أعده أولًا، أو اختر تاريخًا بعد ذلك الشهر\.$/)).toBeInTheDocument();
     expect(form.getByLabelText(/^الراتب الأساسي/)).toHaveValue('9000');
-    expect(await form.findByText(/وما بعده يدخل الراتب الجديد في المسيرات المفتوحة/)).toBeInTheDocument();
+    expect(await form.findByText(/^إن اخترت تاريخًا قبل .+ في شهر مقفل/)).toBeInTheDocument();
   });
 
   it('somebody else saved first: says what changed, keeps what was typed, and saves over it on the next press', async () => {
@@ -702,7 +650,7 @@ it('in English', async () => {
   await user.clear(await form.findByLabelText(/^Basic Salary/));
   await user.type(form.getByLabelText(/^Basic Salary/), '9000');
   expect(form.getByLabelText(/^Transportation/)).toHaveValue('500.00');
-  expect(form.getByText(/^The first month paid with the new salary is .+, the month of this run\.$/)).toBeInTheDocument();
+  expect(form.getByText('Calculate the run again after saving; it shows the amounts then.')).toBeInTheDocument();
   await user.click(form.getByRole('button', { name: /^Save/ }));
   expect(await form.findByText('Write the reason for the change.')).toBeInTheDocument();
 });

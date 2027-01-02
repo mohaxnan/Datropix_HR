@@ -3677,7 +3677,7 @@
   "editSalary": {
     "title": "Edit salary",
     "from": "Starts on",
-    "fromHint": "From {{date}} on, the new salary enters the open runs. If you choose an earlier date in a locked month, the difference of each month is calculated and shown before you save.",
+    "fromHint": "If you choose a date before {{date}} in a locked month, the difference of each month is calculated and shown before you save.",
     "reading": "Loading the pay on this date…",
     "onDay": "This is the monthly pay on {{date}}. Change what is different.",
     "endsOn": "Ends on {{date}}; the new amount ends with it.",
@@ -3693,7 +3693,7 @@
     "amount": "Enter an amount with at most 2 decimals, such as 1,250.50 or 0.",
     "unchanged": "No amount is different, so there is nothing to save.",
     "denied": "The change was not saved. Editing a salary needs the right to edit employees and the right to view payroll runs. Changing a monthly allowance needs its own right too.",
-    "rowNote": "The salary changed after the last calculation. Recalculate the run to include it.",
+    "rowNote": "The salary changed after the last calculation. Calculate the run again.",
     "table": {
       "title": "Monthly pay before and after",
       "hint": "In riyals, from {{date}}",
@@ -3703,38 +3703,7 @@
       "total": "Total",
       "ends": "Ends"
     },
-    "effect": {
-      "title": "What happens after saving?",
-      "same": "The first month paid with the new salary is {{month}}, the month of this run.",
-      "after": "The first month paid with the new salary is {{month}}.",
-      "before": "The first month paid with the new salary is {{month}}. It also enters this {{run}} run.",
-      "nothing": "Enter a new amount to see the first month paid with it.",
-      "reading": "Checking the first month paid with it…",
-      "unsure": "The contracts and the last working day couldn't be loaded, so the first month paid with the new salary is not known here.",
-      "firstFor": "{{items}}: the first month paid with the new amount is {{month}}.",
-      "someDays": "{{items}}: the new amount may be paid for some days of {{month}} only. The calculation of that month's run shows it.",
-      "never": {
-        "entered": "{{items}}: no month changes, because another amount is recorded from {{date}}.",
-        "ended": "{{items}}: no month changes, because the allowance ends on {{date}}, before the last paid day of its month.",
-        "contract": "{{items}}: no month changes, because the month is paid by another contract from {{date}}.",
-        "gone": "{{items}}: no month changes, because the contract or the employment ends on {{date}}."
-      },
-      "inRun": "Enters this {{run}} run: {{items}}.",
-      "notInRun": {
-        "entered": "{{items}}: does not enter this {{run}} run, because another amount is recorded from {{date}}.",
-        "ended": "{{items}}: does not enter this {{run}} run, because the allowance ends on {{date}}.",
-        "contract": "{{items}}: does not enter this {{run}} run, because it is paid by another contract from {{date}}.",
-        "gone": "{{items}}: does not enter this {{run}} run, because the contract or the employment ends on {{date}}."
-      },
-      "runSame": "The amounts of this {{run}} run do not change.",
-      "calculateAnyway": "The system will ask for a new calculation of the run before it is sent.",
-      "whole": "The month of this run is paid in full with the salary in force on the employee's last paid day in it. It is not split between two salaries.",
-      "daysBefore": "The days before {{date}} in this {{run}} run are paid at the old salary.",
-      "notThis": "This {{run}} run does not change.",
-      "draft": "The new salary enters when the run is calculated.",
-      "calculate": "The run must be calculated again to include the new salary.",
-      "past": "Locked months: the first run that includes him pays their difference, and their payslips do not change."
-    },
+    "recalculate": "Calculate the run again after saving; it shows the amounts then.",
     "later": {
       "title": "Recorded from a later date, and it stays",
       "kind": {
@@ -3744,8 +3713,8 @@
       },
       "allowance": "Monthly allowance",
       "ends": "ends",
-      "stay": "The new amount is paid until the day before the later date. Any amount that was not entered for that date follows the new salary.",
-      "stayContract": "The new amount is paid until the day before the later date. Any amount that was not entered in a later change follows the new salary. The other contract keeps its own pay.",
+      "stay": "The new amount applies until the day before the later date. Any amount that was not entered for that date follows the new salary.",
+      "stayContract": "The new amount applies until the day before the later date. Any amount that was not entered in a later change follows the new salary. The other contract keeps its own pay.",
       "keep": "Keep what is recorded from a later date",
       "confirm": "Confirm that what is recorded from a later date stays, then save."
     },
@@ -3802,17 +3771,12 @@
       "from": "From {{date}}:",
       "maybeMoved": "Pay is recorded from a later date. Any amount that was not entered for that date now follows the new salary.",
       "calculate": "Runs to calculate again: {{months}}.",
-      "draft": "Runs not calculated yet; the new salary enters when they are: {{months}}.",
+      "draft": "Runs not calculated yet: {{months}}.",
       "runsUnknown": "Calculate every open run from this date on again."
     },
     "done": {
-      "calculate": "The new salary was saved, from {{date}}. Recalculate the run to include it.",
-      "draft": "The new salary was saved, from {{date}}. It enters the run when it is calculated.",
-      "same": "The new salary was saved, from {{date}}. The amounts of this run do not change, but it has to be calculated again.",
-      "sameDraft": "The new salary was saved, from {{date}}. The amounts of this run do not change.",
-      "notHere": "The new salary was saved, from {{date}}. This run does not change.",
-      "maybe": "The new salary was saved, from {{date}}. Recalculate the run: it may enter it for some days of the month only.",
-      "maybeDraft": "The new salary was saved, from {{date}}. When the run is calculated it may enter it for some days of the month only."
+      "calculate": "The new salary was saved, from {{date}}. Calculate the run again to see its amounts.",
+      "draft": "The new salary was saved, from {{date}}. The run shows its amounts when it is calculated."
     },
     "showPast": "Calculate the locked months",
     "showPastAgain": "Calculate the difference again",
@@ -3852,6 +3816,7 @@
         "NO_RUN": "No run paid him in this month.",
         "NOT_PAID": "The run of this month has no payslip or no contract for him.",
         "OTHER_LEGAL_ENTITY": "Another legal entity paid him.",
+        "PAID_WITH_LATER_RUN": "This month was paid with a later run. Enter by hand what the new salary adds for it.",
         "byHand": "If something is owed for them, pay it outside the system."
       },
       "savedTitle": "Recorded for the locked months",

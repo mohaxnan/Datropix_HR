@@ -628,8 +628,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
               setEditingSalary(null);
               if (unsure) void reread(null);
             }}
-            onSaved={(message, inRun) => {
-              if (inRun) setNewSalaries((prev) => ({ after: run.calculated_at, ids: new Set([...(prev.after === run.calculated_at ? prev.ids : []), editingSalary.id]) }));
+            onSaved={(message, newSalary) => {
+              if (newSalary) setNewSalaries((prev) => ({ after: run.calculated_at, ids: new Set([...(prev.after === run.calculated_at ? prev.ids : []), editingSalary.id]) }));
               setEditingSalary(null);
               void reread(message);
             }}

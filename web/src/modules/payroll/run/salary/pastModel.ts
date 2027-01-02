@@ -9,8 +9,9 @@ export const startsInClosedMonth = ({ on, earliest_change }: Pick<Salary, 'on' |
 /** What the figures were worked out for. The reason is no part of it: it may still be written. */
 export const shownFor = (input: SalaryChangeInput) => JSON.stringify({ ...input, reason: '', check: null });
 
-/** Nothing is paid for any of the closed months, and nothing by hand either. */
-export const owesNothing = ({ months }: Pick<SalaryPreview, 'months'>) => months.every(({ items, outside_run }) => items.length === 0 && !outside_run);
+/** Nothing is owed for any of the closed months, by a run or by hand. Not known while one of them was not worked out, or has days settled outside payroll. */
+export const owesNothing = ({ months, not_calculated }: Pick<SalaryPreview, 'months' | 'not_calculated'>) =>
+  not_calculated.length === 0 && months.every(({ items, outside_run, days_settled_outside: days }) => items.length === 0 && !outside_run && (days ?? []).length === 0);
 
 /** One month as the preview and the saved change have it in common. */
 export type OwedMonth = Pick<RecordedDifference, 'run_id' | 'month' | 'difference' | 'outside_run' | 'days_settled_outside'>;

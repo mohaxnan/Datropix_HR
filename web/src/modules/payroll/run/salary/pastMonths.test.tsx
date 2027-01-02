@@ -14,7 +14,8 @@ import { renderScreen } from '@/test/fakeApi';
 import { PayslipPage } from '../../PayslipPage';
 import { PayrollRunPage } from '../../PayrollRunPage';
 import { PAYROLL_PATHS } from '../../paths';
-import type { SalaryChangeInput } from './salaryApi';
+import { owesNothing } from './pastModel';
+import type { SalaryChangeInput, SalaryPreview } from './salaryApi';
 
 // A salary that starts in a closed month (T-0280 S7): what each month owes is shown, and saved as it was shown.
 vi.setConfig({ testTimeout: 60_000 });
@@ -89,8 +90,6 @@ describe('a salary that starts in a closed month', () => {
     expect(within(row).getAllByRole('cell').map((cell) => plain(cell.textContent))).toEqual(['8,000.00', '9,000.00', '+1,000.00']);
     expect(api.store.sent).toHaveLength(0);
     expect(api.db.fixes).toHaveLength(0);
-    // The first month paid with it is a closed one: that is not said as if it were paid again.
-    expect(form.queryByText(/أول شهر يُصرف بالراتب الجديد/)).toBeNull();
 
     await press(user, form, SAVE);
     expect(form.getByText('اكتب سبب التعديل.')).toBeInTheDocument();
@@ -100,6 +99,83 @@ describe('a salary that starts in a closed month', () => {
     expect(api.store.sent.at(-1)!.check).toBeTruthy();
     expect(plain(after.textContent)).toContain('1,0');
     expect(within(after).getByRole('link', { name: /^تصحيح قسيمة/ })).toHaveAttribute('href', PAYROLL_PATHS.payslip(api.closed.id, api.him.id));
+    expect(api.db.fixes).toHaveLength(1);
+  });
+
+  it('another amount from the first day of the open month: the run pays the difference, and nothing says that it stays the same (B1)', async () => {
+    const api = setup();
+    const change = (on: string, basic: number): SalaryChangeInput => {
+      const now = salaryOn(api.db, api.him.id, on);
+      return { effective_from: on, basic_salary: basic, housing_allowance: now.housing_allowance, other_allowances: now.other_allowances, allowances: now.allowances.map(({ id, amount }) => ({ id, amount })), reason: 'زيادة', expected_version: now.version, keep_later_changes: true };
+    };
+    changeSalary(api.db, api.him.id, change(api.run.period_start, 950_000));
+    calculate(api.db, api.run);
+    const net = () => api.db.payslips.get(api.run.id)!.find(({ employee_id }) => employee_id === api.him.id)!.net_amount;
+    const was = net();
+    const { user, form } = await open(api);
+    await user.click(form.getByRole('checkbox', { name: /^أبقِ المسجَّل/ }));
+    await press(user, form, SHOW);
+    await shown();
+    const same = /لا تتغير بهذا|لا يتغير به|هذا لا يتغير/;
+    expect(screen.getByRole('dialog').textContent).not.toMatch(same);
+    await because(user, form);
+    await press(user, form, SAVE);
+    await saved();
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'إغلاق' }));
+    expect(await screen.findByText(/احسب المسير من جديد لتظهر مبالغه\.$/)).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector(`tr[data-employee="${api.him.id}"] [data-row-note="general"]`)).not.toBeNull());
+    calculate(api.db, api.run);
+    expect(net()).toBe(was + 100_000);
+  });
+
+  const notWorkedOut = (over: Partial<SalaryPreview>) => (db: PayrollDb) => [
+    http.post(`${CHANGE}/preview`, async ({ request, params }) => HttpResponse.json({ ...(changeSalary(db, String(params.id), (await request.clone().json()) as SalaryChangeInput, true) as SalaryPreview), ...over })),
+  ];
+  it('months that nobody worked out: never "nothing is owed", and named again after saving (B2, q1097-3)', async () => {
+    const api = setup({ extra: notWorkedOut({ months: [], total: 0, not_calculated: [{ month: '2026-10', reason: 'SKIPPED' }] }) });
+    const { user, form } = await open(api);
+    await press(user, form, SHOW);
+    const past = await shown();
+    expect(past).not.toHaveTextContent('لا فرق له عن الأشهر المقفلة');
+    expect(past).toHaveTextContent('أكتوبر 2026: تُخطّي هذا الشهر.');
+    await because(user, form);
+    await press(user, form, SAVE);
+    await screen.findByText(/^حُفظ الراتب الجديد/);
+    const after = screen.getByRole('dialog');
+    expect(after).toHaveTextContent('أكتوبر 2026: تُخطّي هذا الشهر.');
+    expect(after).toHaveTextContent('إن كان له فرق عنها فادفعه خارج النظام.');
+  });
+
+  it.each<[string, Partial<SalaryPreview>, boolean]>([
+    ['nothing at all', { months: [], not_calculated: [] }, true],
+    ['a month that was not worked out', { months: [], not_calculated: [{ month: '2026-10', reason: 'NO_RUN' }] }, false],
+    ['days settled outside payroll', { months: [{ items: [], days_settled_outside: ['2026-10-04'] } as unknown as SalaryPreview['months'][number]], not_calculated: [] }, false],
+  ])('nothing is owed only when every month says so: %s', (_, preview, nothing) => expect(owesNothing(preview as SalaryPreview)).toBe(nothing));
+
+  it('a try without an answer was saved after all, then another amount: not said that it was not saved (q1097-2)', async () => {
+    let held: (() => void) | null = null;
+    const api = setup({
+      extra: (db) => [
+        http.post(CHANGE, async ({ request, params }) => {
+          if (held) return undefined;
+          const input = (await request.clone().json()) as SalaryChangeInput;
+          // It reaches the server only after the form looked.
+          held = () => void changeSalary(db, String(params.id), input);
+          return HttpResponse.error();
+        }),
+      ],
+    });
+    const { user, form } = await open(api);
+    await press(user, form, SHOW);
+    await shown();
+    await because(user, form);
+    await press(user, form, SAVE);
+    await form.findByText(/^لم يصل رد، فلا يُعرف هل حُفظ التعديل/);
+    held!();
+    await retype(user, form, '9500');
+    await press(user, form, 'احسب الفرق من جديد');
+    expect(await form.findByText(/^لم يصل رد على الحفظ، وراتبه المسجّل الآن غير ما كتبته/)).toBeInTheDocument();
+    expect(form.queryByText(/ولم يُحفظ تعديلك/)).toBeNull();
     expect(api.db.fixes).toHaveLength(1);
   });
 

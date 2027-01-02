@@ -112,10 +112,29 @@ function Month({ month: one, employeeId }: { month: SalaryPreview['months'][numb
   );
 }
 
+/** Closed months that nobody worked out: what is owed for them is paid outside the system, so they are named before and after saving. */
+export function NotCalculated({ months }: { months: SalaryPreview['not_calculated'] }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  if (months.length === 0) return null;
+  return (
+    <InlineMessage tone="warning">
+      <p className="font-semibold">{t('editSalary.past.notCalculated.title')}</p>
+      <ul className="mt-1 flex flex-col gap-1">
+        {months.map(({ month, reason }) => (
+          <li key={month}>
+            <span className="font-medium">{monthLabel(month)}:</span> {t(`editSalary.past.notCalculated.${reason}`, { defaultValue: '' })}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1">{t('editSalary.past.notCalculated.byHand')}</p>
+    </InlineMessage>
+  );
+}
+
 /** Before it is saved: each closed month as it is and as it would be, and what the next run pays. */
 export function PastMonths({ preview, employeeId, changed }: { preview: SalaryPreview; employeeId: string; /** Other figures than those shown before. */ changed: boolean }) {
   const { t } = usePayrollTranslation();
-  const monthLabel = useMonthLabel();
   const id = useId();
   return (
     <section aria-labelledby={id} data-past="" className="flex flex-col gap-3 rounded-card border border-border px-3.5 py-3 text-sm">
@@ -135,19 +154,7 @@ export function PastMonths({ preview, employeeId, changed }: { preview: SalaryPr
         <Month key={month.run_id} month={month} employeeId={employeeId} />
       ))}
       {preview.months.some((one) => one.insurable_wage_before !== one.insurable_wage_now) ? <InlineMessage>{t('editSalary.past.insurance')}</InlineMessage> : null}
-      {preview.not_calculated.length > 0 ? (
-        <InlineMessage tone="warning">
-          <p className="font-semibold">{t('editSalary.past.notCalculated.title')}</p>
-          <ul className="mt-1 flex flex-col gap-1">
-            {preview.not_calculated.map(({ month, reason }) => (
-              <li key={month}>
-                <span className="font-medium">{monthLabel(month)}:</span> {t(`editSalary.past.notCalculated.${reason}`)}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1">{t('editSalary.past.notCalculated.byHand')}</p>
-        </InlineMessage>
-      ) : null}
+      <NotCalculated months={preview.not_calculated} />
     </section>
   );
 }
