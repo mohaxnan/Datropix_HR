@@ -1418,7 +1418,8 @@ async fn the_insurance_list_downloads_its_rows_and_is_audited() {
     assert_eq!(values('S'), ["1218.75", "0"]);
     assert_eq!(values('T'), ["1468.75", "250"]);
     let text = workbook_text(&file);
-    assert!(text.contains("لا يوجد عقد في هذا الشهر") && text.contains("منشأة تجريبية"));
+    assert!(text.contains("بلا عقد") && text.contains("منشأة تجريبية"));
+    assert!(text.contains("نظام التأمينات الاجتماعية القديم") && text.contains("المشكلات"));
     assert!(text.contains("بيانات الموظف اليوم") && !text.contains("قسيمة المسير"));
     for code in ["SAUDI_LEGACY", "NO_CONTRACT", "ASSUMED"] {
         assert!(!text.contains(code), "{code} is a raw code");
