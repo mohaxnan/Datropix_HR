@@ -55,6 +55,43 @@ fn adds_up(s: &Settlement) -> bool {
     lines.chain(entries).sum::<i64>() == s.net_amount.halalas()
 }
 
+/// The stored row agrees with what hangs on it (q0160-2): each total is the sum of its entries, and an edited part is paid as it was
+/// edited last. The database does not check this itself.
+async fn stored_agrees(w: &World, settlement: Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let (additions, deductions, award, leave): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT additions_total, deductions_total, award_amount, leave_encashment FROM eos_settlements WHERE id = $1",
+    )
+    .bind(settlement)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let sums: (i64, i64) = sqlx::query_as(
+        "SELECT coalesce(sum(amount) FILTER (WHERE kind = 'ADDITION'), 0)::bigint, \
+                coalesce(sum(amount) FILTER (WHERE kind = 'DEDUCTION'), 0)::bigint \
+         FROM eos_settlement_entries WHERE settlement_id = $1",
+    )
+    .bind(settlement)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!((additions, deductions), sums);
+    for (part, paid) in [("AWARD", award), ("LEAVE", leave)] {
+        let edited: Option<Option<i64>> = sqlx::query_scalar(
+            "SELECT amount FROM eos_settlement_edits WHERE settlement_id = $1 AND part = $2 \
+             ORDER BY edited_at DESC, id DESC LIMIT 1",
+        )
+        .bind(settlement)
+        .bind(part)
+        .fetch_optional(&mut *tx)
+        .await
+        .unwrap();
+        if let Some(Some(amount)) = edited {
+            assert_eq!(amount, paid, "{part}");
+        }
+    }
+}
+
 async fn became_employee(w: &World, employee: Uuid, principal: &Principal) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query("UPDATE employees SET membership_id = $2 WHERE id = $1")
@@ -117,6 +154,8 @@ async fn additions_and_deductions_are_part_of_the_net() {
         (sar(120_000), sar(50_000))
     );
 
+    stored_agrees(&w, draft.id).await;
+
     // A recalculation keeps them.
     let recalculated =
         settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &RecalculateInput::default())
@@ -144,6 +183,7 @@ async fn additions_and_deductions_are_part_of_the_net() {
         .await
         .unwrap();
     assert_eq!(changed.additions_total, sar(100_000));
+    stored_agrees(&w, draft.id).await;
     assert_eq!(changed.entries[0].version, 2);
     assert_eq!(changed.entries[0].note, None);
 
@@ -180,6 +220,22 @@ async fn additions_and_deductions_are_part_of_the_net() {
         without.net_amount.halalas(),
         draft.net_amount.halalas() - 50_000
     );
+
+    stored_agrees(&w, draft.id).await;
+
+    // Whatever writes an entry holds the settlement until it commits, so it is not sent in between (q0160-1).
+    let mut writing = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("DELETE FROM eos_settlement_entries WHERE settlement_id = $1")
+        .bind(draft.id)
+        .execute(&mut *writing)
+        .await
+        .unwrap();
+    let held = "SELECT $3::uuid FROM eos_settlements WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE NOWAIT";
+    assert_eq!(
+        sqlstate_of(&w, held, draft.id).await.as_deref(),
+        Some("55P03")
+    );
+    drop(writing);
 
     // Sent: the module and the database both refuse a change.
     settlements::submit(&w.eos, &hr, &meta(), draft.id)
@@ -306,6 +362,7 @@ async fn an_edited_amount_stands_beside_the_calculated_one() {
         .unwrap();
     assert_eq!(edited.leave_encashment, sar(more));
     assert!(adds_up(&edited));
+    stored_agrees(&w, draft.id).await;
 
     let history = amounts::history(&w.eos, &hr, draft.id).await.unwrap().items;
     let rows: Vec<(SettlementAmountPart, Money, bool)> = history
@@ -363,6 +420,7 @@ async fn an_edited_amount_stands_beside_the_calculated_one() {
         .await
         .unwrap();
     assert!(sent.leave_edit.is_none());
+    stored_agrees(&w, draft.id).await;
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let facts: serde_json::Value =
         sqlx::query_scalar("SELECT facts FROM approval_requests WHERE id = $1")

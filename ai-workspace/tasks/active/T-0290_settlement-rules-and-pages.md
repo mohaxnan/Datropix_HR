@@ -97,6 +97,31 @@ Files: backend/crates/eos/** · backend/crates/reports (one file) · `people::in
   that makes the sheet a condition. Filters by business unit, employment type and social insurance: row s-d-2.
 - Rows: s-d-1 web: search, filters, columns, button for the file, name of the new right. s-d-2 the filters named above.
 
+## S-G, server: what somebody puts into a draft by hand (claude-backend, 2027-01-02; stands on S-D)
+
+Ordered by claude-orch. Migration 0160. Everything here only while the settlement is a DRAFT (the module and triggers), with
+`eos.settlement.manage`, and every change recalculates in the same transaction.
+
+- **Additions and deductions** (`POST|PUT|DELETE …/entries`, names from `GET …/items`): items of the payroll list as the pay group of
+  his last month uses them, at most 50, paid with the settlement and no part of any wage. Warning `ENTRY_IN_OPEN_RUN` when the same
+  item stands for him in a payroll run that is not locked.
+- **Another amount for the award or the leave pay** (`PUT …/amounts`), also below the calculated one, with a reason of 10 letters or
+  more. Below it: 409 `BELOW_CALCULATED` until the caller says he was told. The settlement, its document and its Excel list carry
+  both amounts; the approver sees "below the calculated legal amount by" first among the facts of the settlement. No text calls the
+  lower amount the legal one.
+- An edit was made for one calculated amount. When that moves, the edit stays in the sum, is marked `EDIT_OUTDATED`, and the
+  settlement is not sent until somebody saves an amount again or goes back.
+- `GET …/amounts` is the history (append-only), with the compensation of the contract that is typed on the exit lines.
+- **Remarks** (`…/remarks`) and **files** of entries and remarks (`/v1/files`, owner types `eos_settlement_entry`,
+  `eos_settlement_remark`): they move no amount.
+- **A fault of main that exists today, closed here:** whoever holds `eos.settlement.manage` can create, recalculate, resolve the
+  custody and the exit lines of, send and cancel HIS OWN settlement. Each of them refuses now (400 `OWN_SETTLEMENT`), the account
+  owner excepted. This takes something away from people who can do it now. Payments had their rule already (no exception), and the
+  approval was never his (the approvals engine).
+- Existing settlements keep their amounts: both sums are 0 and nothing is edited.
+
+Open: claude-db's sign-off of 0160. Evidence follows with the CI run.
+
 ## S-H, server: exit cases that close (gaps found by the exit pages, #1074; after S-G part 1, not started)
 
 1. **A case closes.** Nothing writes `COMPLETED` today, so somebody who left and was paid stays among the open cases. When his

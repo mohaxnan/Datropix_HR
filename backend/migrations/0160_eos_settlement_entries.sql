@@ -80,7 +80,7 @@ DECLARE
 BEGIN
     SELECT s.status INTO state FROM eos_settlements AS s
      WHERE s.tenant_id = COALESCE(NEW.tenant_id, OLD.tenant_id)
-       AND s.id = COALESCE(NEW.settlement_id, OLD.settlement_id);
+       AND s.id = COALESCE(NEW.settlement_id, OLD.settlement_id) FOR SHARE;
     -- No such settlement in this company: the foreign key refuses the row.
     IF FOUND AND state <> 'DRAFT' THEN
         RAISE EXCEPTION 'only a draft settlement takes this change' USING ERRCODE = '23514';
