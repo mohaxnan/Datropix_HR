@@ -126,9 +126,9 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   raise prices again and pays itself, once (409 `effective_from` CHANGED_DAY_UNKNOWN when the payslip does not name the sheet of that day). Not
   priced: a change HR settled outside payroll. The preview and the saved answer name those days per month (`days_settled_outside`), and what
   they are worth more is settled there too.
-- **Not followed:** a raise that was paid and is undone later by a correction from the data of today. That correction keeps no rates (0155 keeps
-  them only with a salary change), so a day of the month that changes after it has the price of the raise, not of the pay that holds again. Correct
-  it with an entry by hand (q1077-2).
+- **A correction from the data of today** does the same for its month (q1077-2): it keeps what the days are priced from, and pays once what salaries
+  had settled for changed days at another pay. So a raise that was taken back and then corrected leaves nothing behind. A correction that
+  starts from what was paid keeps nothing, and neither does one where a part of the pay stays as it was paid or was typed: the one before holds.
 - **Who may save it:** the rights below are enough, `payroll.run.edit_amounts` is not asked for (q1057-3). Whoever may change a salary decides what
   is owed, never for himself, and the paying run still needs its approval, where he counts as a maker.
 - **Two closed runs of one month that paid him** (no run is made so today): his pay group of the month names one of them, so the other refuses the

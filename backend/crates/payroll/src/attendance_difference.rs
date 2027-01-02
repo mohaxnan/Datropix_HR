@@ -649,7 +649,7 @@ async fn sick_shares(
 }
 
 /// The wages `differences` of `month` are priced from, when the payslip of `employee` was calculated from `version`: those of the
-/// payslip, or of the last raise that stands for it. The raise that prices one of `differences` itself, and every later one,
+/// payslip, or of the last raise or correction from the data of today that stands for it. The one that prices one of `differences` itself, and every later one,
 /// is left out: what it is worth more is in those corrections.
 async fn rates_of(
     tx: &mut TenantTx,

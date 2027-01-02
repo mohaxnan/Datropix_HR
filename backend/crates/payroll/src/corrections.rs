@@ -32,6 +32,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::attendance_difference::{NotPriced, at_new_pay};
 use crate::attendance_month::Basis;
 use crate::attendance_month::RaisedRates;
 use crate::calc::{
@@ -1067,6 +1068,15 @@ fn draft_conflict(code: &str, message: &str) -> AppError {
     conflict(message, "draft.start_from", code)
 }
 
+/// What `lines` pay of the fixed component `code`, with its parts.
+fn paid_as(lines: &[PayLine], code: &str) -> i64 {
+    lines
+        .iter()
+        .filter(|line| line.kind == LineKind::Earning && line.component() == code)
+        .map(|line| line.amount)
+        .sum()
+}
+
 fn sum(lines: &[PayLine], kind: LineKind) -> i64 {
     lines
         .iter()
@@ -1317,6 +1327,8 @@ struct Built {
     overtime_by_hand_changed: bool,
     attendance: PayslipCorrectionAttendance,
     figures: PayslipCorrectionFigures,
+    /// What the days and hours of the month are priced from after it, when the month was worked out again.
+    rates: Option<RaisedRates>,
 }
 
 impl Built {
@@ -1466,6 +1478,7 @@ async fn build(
     };
     let mut late_minutes_changed = false;
     let mut overtime_by_hand_changed = false;
+    let mut today = None;
     let calculated = if draft.start_from.unwrap_or_default() == PayslipCorrectionStart::Data {
         let entries = entries_of(tx, run.id).await?;
         // As the payslip read it, whatever the company chose since.
@@ -1517,6 +1530,11 @@ async fn build(
         full_wage = Some(month.wage_of_added_days());
         let mut lines = calculate(&month).lines;
         name_lines(&mut lines, &free_names_of(&entries));
+        let pay: Vec<(String, i64)> = month
+            .components()
+            .map(|(code, _)| (code.to_owned(), paid_as(&lines, code)))
+            .collect();
+        today = Some((RaisedRates::of(&month), pay));
         Some(lines)
     } else {
         None
@@ -1526,8 +1544,43 @@ async fn build(
         added: full_wage,
         bases: item_bases_of(payslip, standing),
     };
-    let right = right_lines(base, calculated, &by_hand, &typed, &wages, from_sheet)?;
+    let mut right = right_lines(base, calculated, &by_hand, &typed, &wages, from_sheet)?;
     let employee = payslip.employee_id;
+    // Where a part of the pay stays as it was paid or was typed, the month is not at the pay of today: what its days were priced
+    // from before this correction holds.
+    let mut rates = today
+        .filter(|(_, pay)| {
+            pay.iter()
+                .all(|(code, amount)| paid_as(&right, code) == *amount)
+        })
+        .map(|(rates, _)| rates);
+    if let Some(rates) = &mut rates {
+        let of_month = run.period_start.as_naive();
+        // What later salaries settled for changed days of the month, at the pay of today: the correction pays the difference, as a
+        // salary change does.
+        let settled = at_new_pay(tx, employee, of_month, rates)
+            .await?
+            .map_err(|why| match why {
+                NotPriced::Formula => draft_conflict(
+                    crate::item_rules::FORMULA_STOPPED,
+                    "A formula cannot be worked out for a changed day of that month. Repair the data, or start from what was paid.",
+                ),
+                NotPriced::NoPayslip => draft_conflict(
+                    crate::salary_preview::CHANGED_DAY_UNKNOWN,
+                    "A later salary settled a changed day of this month, and the payslip does not name the attendance sheet the day was changed on, so its worth today is not known. Start from what was paid.",
+                ),
+            })?;
+        let moved = crate::salary_preview::changed_days(&run.month, &settled);
+        right.extend(moved.into_values().map(|(_, line)| line));
+        right.sort_by_key(|line| line.kind);
+        overtime_by_hand_changed |= settled
+            .iter()
+            .any(|one| one.by_hand_before != one.by_hand_now);
+        rates.settled = settled
+            .into_iter()
+            .flat_map(|one| one.difference_ids)
+            .collect();
+    }
     let changed_days = attendance::sheet::differences_of(tx, &versions, employee).await?;
     by_hand.extend(typed.into_keys());
     let all: Vec<PayLine> = base.iter().chain(&right).cloned().collect();
@@ -1539,6 +1592,7 @@ async fn build(
         right,
         by_hand,
         monthly_wage,
+        rates,
         late_minutes_changed: late_minutes_changed && !from_sheet,
         overtime_by_hand: hand.cloned(),
         overtime_by_hand_changed,
@@ -1773,8 +1827,9 @@ async fn insert(
     let by_hand: Vec<String> = built.by_hand.iter().cloned().collect();
     sqlx::query_scalar(
         "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
-         by_hand, monthly_wage, net_difference, employer_difference, reason, consent_on, created_by_membership_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id",
+         by_hand, monthly_wage, net_difference, employer_difference, reason, consent_on, created_by_membership_id, \
+         attendance_rates) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -1789,6 +1844,7 @@ async fn insert(
     .bind(input.reason.trim())
     .bind(input.consent_on.map(|day| day.as_naive()))
     .bind(caller.principal.membership_id)
+    .bind(built.rates.as_ref().map(sqlx::types::Json))
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("insert payslip correction"))

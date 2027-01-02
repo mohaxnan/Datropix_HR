@@ -845,7 +845,7 @@ async fn difference_of(
 /// What later salaries settled for changed days of `month`, by (kind, code): before and now, and the line of the difference
 /// for the corrected payslip. Days given back and days taken stand apart.
 #[allow(clippy::type_complexity)]
-fn changed_days(
+pub(crate) fn changed_days(
     month: &str,
     settled: &[Repriced],
 ) -> BTreeMap<(LineKind, String), ((i64, i64), PayLine)> {

@@ -146,8 +146,8 @@ pub struct AttendanceRates {
     pub overtime_by_hand: bool,
 }
 
-/// What the days and hours of a closed month are priced from at the pay a later raise gave it (T-0280 S7): kept with the
-/// correction of its payslip (migration 0155). Everything else of [`AttendanceRates`] stays as the payslip has it.
+/// What the days and hours of a closed month are priced from at the pay that a later raise, or a correction from the data of
+/// today, gave it (T-0280 S7): kept with the correction of its payslip (migration 0155). Everything else of [`AttendanceRates`] stays as the payslip has it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct RaisedRates {
     pub monthly_wage: i64,

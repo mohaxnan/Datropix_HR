@@ -1101,7 +1101,7 @@ impl EmployeeMonth {
     }
 
     /// The fixed components by code, as they are entered or, with a formula, what it gives in a full month.
-    fn components(&self) -> impl Iterator<Item = (&str, i64)> {
+    pub(crate) fn components(&self) -> impl Iterator<Item = (&str, i64)> {
         let fixed = [
             ("BASIC", self.basic),
             (HOUSING, self.housing),

@@ -3319,14 +3319,7 @@ async fn a_raise_that_splits_a_closed_month_prices_a_day_beside_those_taken_off_
         approve_and_lock(&w, november).await.unwrap();
 
         if given_back_before {
-            let change = he_was_there(&w).await;
-            add_to_december(&w, change).await;
-            source(&w, "LIVE").await;
-            let december = run_of(&w, DECEMBER).await;
-            let slip = payslip(&w, december, w.absent).await;
-            assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
-            send(&w, december).await.unwrap();
-            approve_and_lock(&w, december).await.unwrap();
+            the_day_is_settled_in_december(&w).await;
         }
         let (shown, _) = raised_from(&w, w.absent, nov(16), 650_000).await;
         let items = &shown.months[0].items;
@@ -3401,5 +3394,106 @@ async fn a_raise_closed_with_the_final_settlement_still_prices_the_days() {
     .await
     .unwrap();
     assert_eq!(amount().await, Some(25_000));
+    w.db.drop_database().await;
+}
+
+/// q1077-2: a raise is taken back before a run paid it, and the month is corrected from the data of today, which has the new pay. A
+/// day that changes later has that pay, and one that a salary had settled at the old pay is paid up once, by the correction.
+#[tokio::test]
+async fn a_correction_from_the_data_of_today_prices_the_days_as_a_raise_does() {
+    for settled_before in [false, true] {
+        let w = world().await;
+        confirm(&w).await;
+        let november = paid_november(&w).await;
+        if settled_before {
+            the_day_is_settled_in_december(&w).await;
+        }
+        let (_, saved) = raised_from(&w, w.absent, nov(1), 650_000).await;
+        corrections::cancel(
+            &w.module,
+            &caller(&w.owner),
+            &meta(),
+            saved[0].correction_id,
+            corrections::PayslipCorrectionCancelReason::Mistake,
+        )
+        .await
+        .unwrap();
+        let today = PayslipCorrectionDraft::default();
+        let of_the_day = async || {
+            let preview = shown(&w, november, &today).await;
+            let day = preview.figures.lines.iter().find(|l| l.code == DIFFERENCE);
+            (preview.changed, day.map(|line| line.difference.halalas()))
+        };
+        let moved = settled_before.then_some(5_000);
+        assert_eq!(of_the_day().await, (true, moved));
+        assert!(correct(&w, november, today.clone()).await > 0);
+        let (changed, day) = of_the_day().await;
+        assert!(!changed && day.unwrap_or(0) == 0, "once: {day:?}");
+        // One by hand after it keeps no prices of its own: those of the correction hold.
+        let by_hand = PayslipCorrectionDraft {
+            start_from: Some(corrections::PayslipCorrectionStart::Paid),
+            ..typed("BONUS", None, Some(5_000))
+        };
+        assert_eq!(correct(&w, november, by_hand).await, 5_000);
+        if !settled_before {
+            let change = he_was_there(&w).await;
+            add_to_december(&w, change).await;
+            let december = run_of(&w, DECEMBER).await;
+            let slip = payslip(&w, december, w.absent).await;
+            assert_eq!(line(&slip, DIFFERENCE), Some((None, 25_000)));
+        }
+        w.db.drop_database().await;
+    }
+}
+
+/// He was there on 8 November after all, and December, which is closed, gave the day back at the pay of then.
+async fn the_day_is_settled_in_december(w: &World) {
+    let change = he_was_there(w).await;
+    add_to_december(w, change).await;
+    source(w, "LIVE").await;
+    let december = run_of(w, DECEMBER).await;
+    let slip = payslip(w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    send(w, december).await.unwrap();
+    approve_and_lock(w, december).await.unwrap();
+}
+
+/// q1077-5: the payslip no longer says what its days were priced from, which no release writes. The raise is refused with a reason of
+/// its own, and not with one about a formula.
+#[tokio::test]
+async fn a_settled_day_without_a_known_price_refuses_the_raise() {
+    let w = world().await;
+    confirm(&w).await;
+    let november = paid_november(&w).await;
+    the_day_is_settled_in_december(&w).await;
+    // A locked run refuses the change; only a superuser gets past its trigger.
+    let admin = w.db.admin_pool().await;
+    let mut tx = admin.begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let done = sqlx::query(
+        "UPDATE payroll_payslips SET facts = facts #- '{attendance,rates}' WHERE run_id = $1 AND employee_id = $2",
+    )
+    .bind(november)
+    .bind(w.absent)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(done.rows_affected(), 1);
+    tx.commit().await.unwrap();
+    admin.close().await;
+    let input = raise_form(&w, w.absent, nov(1), 650_000).await;
+    let error = salary_preview::preview(&w.module, &caller(&w.owner), w.absent, &input)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refusal(&error),
+        [
+            ("effective_from", "CHANGED_DAY_UNKNOWN"),
+            ("closed_month:2026-11", "LOCKED"),
+        ]
+    );
     w.db.drop_database().await;
 }
