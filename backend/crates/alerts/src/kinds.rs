@@ -78,6 +78,9 @@ pub enum NotificationKind {
     LoanCarried,
     /// Your loan is fully repaid (T-0154).
     LoanCompleted,
+    /// What was left of your loan was forgiven (`decision` = CLOSED, in place of LOAN_COMPLETED; PART while a payroll run still
+    /// deducts some, T-0279 S4).
+    LoanForgiven,
     /// Your loan change request was decided (`decision` = APPLIED / APPROVED / NOT_APPLIED /
     /// REJECTED, T-0154).
     LoanChangeDecided,
@@ -188,6 +191,7 @@ impl NotificationKind {
         NotificationKind::LoanShifted,
         NotificationKind::LoanCarried,
         NotificationKind::LoanCompleted,
+        NotificationKind::LoanForgiven,
         NotificationKind::LoanChangeDecided,
         NotificationKind::LoanConsentAsked,
         NotificationKind::LoanConsentAnswered,
@@ -253,6 +257,7 @@ impl NotificationKind {
             NotificationKind::LoanShifted => "LOAN_SHIFTED",
             NotificationKind::LoanCarried => "LOAN_CARRIED",
             NotificationKind::LoanCompleted => "LOAN_COMPLETED",
+            NotificationKind::LoanForgiven => "LOAN_FORGIVEN",
             NotificationKind::LoanChangeDecided => "LOAN_CHANGE_DECIDED",
             NotificationKind::LoanConsentAsked => "LOAN_CONSENT_ASKED",
             NotificationKind::LoanConsentAnswered => "LOAN_CONSENT_ANSWERED",

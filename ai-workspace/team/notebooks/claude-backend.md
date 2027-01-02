@@ -46,6 +46,9 @@
   of an allowance is random and only the server gives it (tests that need a fixed code insert the item by SQL).
 - 2027-01-02 T-0279 first build of S3: a statement through `db.migrator()` sees no tenant rows (FORCE RLS): use `owner_tenant_tx`. Killing a shell does not
   stop its cargo; a disk guard must stop cargo by name of its own run. New optional keys: `loans::repeat` (look after rights, before validation).
+- 2027-01-02 T-0279 S4 forgiving (branch `task/T-0279-s4-forgive-loan-server`, migration 0145, not compiled): `loans::forgive`. A new installment
+  status touches every `match` on it, the stage SQL (`stage_sql!`), the reports and the statement; what closes a loan asks the installments, not the caller
+  (`complete_if_done`).
 - 2027-01-02 T-0280 S5 lesson: a setting with two levels that writes the company's value through a shared helper must ask first which level it is for;
   only the test found that a group's switch moved the company's. A matrix row needs a record that exists (2xx), a 404 fails it.
 - 2027-01-02 T-0279 S3 payout in the request: what a request states about the payout follows the rights of the later change (`start_of`), so a

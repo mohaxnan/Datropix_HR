@@ -1,11 +1,11 @@
-//! A loan request or an early payment that is sent twice is stored once (T-0279 S3, migration 0144).
+//! A loan request, an early payment or a forgiving that is sent twice is stored once (T-0279; migrations 0144, 0145).
 //!
 //! The client makes one key per opened form and sends it again with every retry. The same key with the same content from the same
 //! person answers with what is stored, as it is now, and writes nothing. With other content, for another loan, or from somebody
 //! else: 409 `idempotency_key` [`KEY_REUSED`]. The caller's rights are checked before the key is looked at, so a repeat tells
 //! nothing to somebody who lost them.
 //!
-//! Two at the same moment: both wait for the same row (the employee of a request, the loan of a payment), and the second finds
+//! Two at the same moment: both wait for the same row (the employee of a request, the loan of the others), and the second finds
 //! the first. Under different rows the unique index refuses the second.
 
 use db::TenantTx;
@@ -13,6 +13,7 @@ use kernel::AppError;
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::forgive::ForgiveInput;
 use crate::lifecycle::SettleInput;
 use crate::loans::LoanInput;
 use crate::{conflict, query_failed};
@@ -21,6 +22,7 @@ use crate::{conflict, query_failed};
 pub const KEY_REUSED: &str = "KEY_REUSED";
 
 /// What a key stands for.
+#[derive(Debug)]
 pub(crate) struct Keyed {
     pub key: Uuid,
     /// The content as one text, in a fixed order. It holds what people wrote: only its hash is stored.
@@ -70,6 +72,14 @@ pub(crate) fn of_payment(input: &SettleInput, loan_id: Uuid) -> Option<Keyed> {
             input.change_request_id,
         ])
         .to_string(),
+    })
+}
+
+/// The rest of `loan_id`, forgiven. Not its `schedule_version`, as for a payment.
+pub(crate) fn of_forgiving(input: &ForgiveInput, loan_id: Uuid) -> Option<Keyed> {
+    input.idempotency_key.map(|key| Keyed {
+        key,
+        content: json!([loan_id, input.reason.trim()]).to_string(),
     })
 }
 
@@ -129,6 +139,26 @@ pub(crate) async fn earlier_payment(
     same(row.map(|(id, amount, same)| ((id, amount), same)))
 }
 
+/// The halalas that `by` forgave with this key before.
+pub(crate) async fn earlier_forgiving(
+    tx: &mut TenantTx,
+    keyed: &Keyed,
+    by: Uuid,
+) -> Result<Option<i64>, AppError> {
+    let row: Option<(i64, bool)> = sqlx::query_as(
+        "SELECT amount, request_hash = sha256(convert_to($3, 'UTF8')) AND actor_membership_id = $4 \
+         FROM loan_events WHERE tenant_id = $1 AND idempotency_key = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(keyed.key)
+    .bind(&keyed.content)
+    .bind(by)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the forgiving of a key"))?;
+    same(row)
+}
+
 /// The error of an INSERT that carries a key: KEY_REUSED when another employee's request or another loan's payment took it at the
 /// same moment.
 pub(crate) fn insert_failed(what: &'static str) -> impl FnOnce(sqlx::Error) -> AppError {
@@ -136,7 +166,7 @@ pub(crate) fn insert_failed(what: &'static str) -> impl FnOnce(sqlx::Error) -> A
         let constraint = error.as_database_error().and_then(|e| e.constraint());
         if matches!(
             constraint,
-            Some("loans_idempotency" | "loan_payments_idempotency")
+            Some("loans_idempotency" | "loan_payments_idempotency" | "loan_events_idempotency")
         ) {
             key_reused()
         } else {

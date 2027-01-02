@@ -74,6 +74,8 @@ pub const NOT_WAITING: &str = "NOT_WAITING";
 pub const INSTALLMENT_DEDUCTED: &str = "INSTALLMENT_DEDUCTED";
 /// 409 detail code (field `item`, a loan installment): it is recorded as paid already (here or as an early payment).
 pub const INSTALLMENT_SETTLED: &str = "INSTALLMENT_SETTLED";
+/// 409 detail code (field `item`, a loan installment): the company forgave it (T-0279 S4), so nothing is owed for it.
+pub const INSTALLMENT_FORGIVEN: &str = "INSTALLMENT_FORGIVEN";
 /// 409 detail code (field `item`, a loan installment): its amount changed since the skip. Nothing but the skipped
 /// amount is ever settled here: record it as an early payment on the loan.
 pub const INSTALLMENT_CHANGED: &str = "INSTALLMENT_CHANGED";
@@ -771,7 +773,7 @@ pub async fn preview(
 /// Closes item `item_id` of the skipped `run_id`. Needs `payroll.run.manage`. 400 `reason` LENGTH; 404 unknown run
 /// or item; 409 `status` NOT_SKIPPED; 409 `outcome` [`CLOSED_ALREADY`]; 409 `kind` [`NO_ACTION`]; 409 `item`
 /// [`NOT_WAITING`], [`IN_RUN`], [`OBJECTION_OPEN`] (only SETTLED_OUTSIDE), [`PAYROLL_BUSY`],
-/// for a loan installment [`INSTALLMENT_DEDUCTED`], [`INSTALLMENT_SETTLED`], [`INSTALLMENT_CHANGED`],
+/// for a loan installment [`INSTALLMENT_DEDUCTED`], [`INSTALLMENT_SETTLED`], [`INSTALLMENT_FORGIVEN`], [`INSTALLMENT_CHANGED`],
 /// [`LOAN_REPLANNED`], [`LOAN_NOT_ACTIVE`], [`SKIP_UNDONE`],
 /// [`SKIP_LATER_RUN_HOLDS_INSTALLMENT`]; 409 `outcome` [`SETTLE_ONLY`]. A calculated run that
 /// held the item gives it up and asks for a new calculation. Audited (codes only).
@@ -1091,6 +1093,14 @@ async fn close_installment(
                 "This installment is recorded as paid already, so no run deducts it.",
                 "item",
                 INSTALLMENT_SETTLED,
+            ));
+        }
+        loans::lifecycle::SkipSettlement::Forgiven => {
+            return Err(conflict(
+                "The company forgave this installment, so no run deducts it. If it was deducted outside this system, \
+                 pay it back.",
+                "item",
+                INSTALLMENT_FORGIVEN,
             ));
         }
         loans::lifecycle::SkipSettlement::AmountChanged => {

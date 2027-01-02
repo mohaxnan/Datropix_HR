@@ -447,6 +447,7 @@ pub(crate) fn stage_from(value: &str) -> Option<LoanStage> {
         LoanStage::AwaitingPayout,
         LoanStage::Repaying,
         LoanStage::Repaid,
+        LoanStage::Forgiven,
         LoanStage::Rejected,
         LoanStage::Cancelled,
     ]

@@ -3518,6 +3518,14 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"installment_seq": 5, "schedule_version": 3})),
             ADMINS,
         ),
+        // T-0279 S4: no ready role but the company owner's.
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/forgive",
+            format!("/v1/loans/{months_loan}/forgive"),
+            Some(json!({"reason": "Synthetic forgiving reason", "schedule_version": 4})),
+            OWNER,
+        ),
         case(
             "POST",
             "/v1/loans/{loan_id}/reschedule",

@@ -215,6 +215,33 @@ routes 5; clippy of the workspace; contract check. The first build found no faul
 - [x] Sign-off of 0144 (sha256 `350ce0aa…`, unchanged since). [ ] Build, `loan_repeat` (3 tests), the loan suites, db, contract check.
   [ ] Web sends the keys and reads `repeated`.
 
+**Forgiving a loan, server (row s3m-2 of T-0280; claude-backend, 2027-01-02, branch `task/T-0279-s4-forgive-loan-server`, on #1040).** Migration 0145. Not compiled yet.
+Scope by claude-orch: parity first, so only the whole rest, by hand. Details of the reference are in the private notes only.
+"Ours" = the sources say nothing and this is the careful choice; "rule" = claude-orch's rule for this slice. claude-jisr is asked how it is done there; if the answer differs, the reference wins.
+
+| Option | Effect | Source | There or new |
+|---|---|---|---|
+| End-of-service settlement | A forgiven amount is never in it | rule | new, tested |
+| The whole rest is forgiven by hand | Every open installment is FORGIVEN. Any day, only while the loan is paid out and not closed | ours | new |
+| Who may | Own right `loans.loan.forgive`, per employee in reach; no ready role has it, only the company owner, who gives it on | ours | new |
+| One's own loan | Refused (OWN_LOAN) | rule | new |
+| Approval | None: own right, required reason, and the employee is told | ours | open (s4-2) |
+| Reason | Required, 10 to 300 characters | rule | new |
+| A run that is only calculated | Lets the installment go and asks for a new calculation, as for a skipped month | ours | new |
+| A sent, approved or locked run, or one whose bank file went out | Never changed: what it holds is still deducted (`left_in_payroll`), then the loan closes | rule | new |
+| Payslip and run | No line: nothing is deducted | ours | nothing to build |
+| The loan | `forgiven` beside `repaid` and `outstanding`; closed with any forgiven part: `completed_via` and `stage` FORGIVEN, never REPAID | rule | new |
+| History | FORGIVEN with who, when, why, how much and which months | rule | new |
+| What the employee sees | Amount, day and reason in his loan, without the name; the notice LOAN_FORGIVEN (no amount in it) in place of "fully repaid" | ours | new |
+| Statement | Own total "Forgiven (not repaid)"; never the repayment certificate | rule | new |
+| Lists and reports | Own total and own column, never in "repaid" | rule | new |
+| Sent twice | `idempotency_key` and `repeated`, as for requests and early payments | ours | new |
+
+- [x] Contract, migration, code, tests (`crates/eos/tests/loan_forgive` 4, unit tests, permission matrix), README.
+- [ ] Build and run them. [ ] claude-db sign-off of 0145. [ ] Web: the action, the words for FORGIVEN and the new right, the subtitle of the loans card.
+- Ideas for after parity, not built: s4-1 forgiving without a person; s4-2 an approval chain for it; s4-3 taking it back;
+  s4-4 chosen installments or an amount (0145 can hold both as it is).
+
 Different from the reference on purpose (claude-orch 2027-01-02, for the Owner in one line each):
 - **No payment date in the request.** There the form of a new loan takes the day it was paid, when it is paid outside the run. Here the payment is
   recorded after the approval, with the payout: no money goes out before somebody approved it.

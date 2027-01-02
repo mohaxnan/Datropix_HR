@@ -72,7 +72,7 @@ pub(crate) struct Skip {
 pub(crate) struct Schedule {
     /// By month then seq.
     pub open: Vec<Open>,
-    /// The months with a deducted or settled installment.
+    /// The months with a deducted, settled or forgiven installment.
     closed: BTreeSet<NaiveDate>,
     /// The months the schedule shows as 0.
     skipped: BTreeSet<NaiveDate>,
@@ -194,7 +194,9 @@ impl Schedule {
                 }),
                 // Money paid early beside the installment of that month, which stands on its own.
                 InstallmentStatus::Settled if row.early_payment => {}
-                InstallmentStatus::Deducted | InstallmentStatus::Settled => {
+                InstallmentStatus::Deducted
+                | InstallmentStatus::Settled
+                | InstallmentStatus::Forgiven => {
                     schedule.closed.insert(month);
                 }
                 InstallmentStatus::Cancelled => {

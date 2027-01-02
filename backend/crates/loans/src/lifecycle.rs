@@ -282,6 +282,8 @@ pub(crate) struct Event<'a> {
     pub monthly_before: Option<i64>,
     /// PAYOUT_DUE_CHANGED only (0142): (before, after); they differ.
     pub due: (Option<NaiveDate>, Option<NaiveDate>),
+    /// FORGIVEN only (0145): the key it was sent with.
+    pub key: Option<&'a repeat::Keyed>,
 }
 
 pub(crate) async fn record_event(
@@ -292,10 +294,11 @@ pub(crate) async fn record_event(
     sqlx::query(
         "INSERT INTO loan_events (tenant_id, loan_id, kind, month, to_month, amount, count, reason, \
          change_request_id, actor_membership_id, amount_before, installment_before, installment_after, \
-         due_before, due_after) \
+         due_before, due_after, idempotency_key, request_hash) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CASE WHEN $12::bigint IS NOT NULL THEN \
            (SELECT amount FROM loan_installments WHERE tenant_id = $1 AND loan_id = $2 AND status = 'SCHEDULED' \
-            GROUP BY amount ORDER BY count(*) DESC, amount DESC LIMIT 1) END, $13, $14)",
+            GROUP BY amount ORDER BY count(*) DESC, amount DESC LIMIT 1) END, $13, $14, $15, \
+           sha256(convert_to($16, 'UTF8')))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(loan_id)
@@ -311,9 +314,11 @@ pub(crate) async fn record_event(
     .bind(event.monthly_before)
     .bind(event.due.0)
     .bind(event.due.1)
+    .bind(event.key.map(|keyed| keyed.key))
+    .bind(event.key.map(|keyed| keyed.content.as_str()))
     .execute(&mut **tx)
     .await
-    .map_err(query_failed("record loan event"))?;
+    .map_err(repeat::insert_failed("record loan event"))?;
     Ok(())
 }
 
@@ -383,7 +388,7 @@ pub(crate) fn runs_from(loan: &Loan, other: NaiveDate) -> Result<NaiveDate, AppE
     Ok(first.map_or(other, |first| first.min(other)))
 }
 
-fn month_of(installment: &LoanInstallment) -> Result<NaiveDate, AppError> {
+pub(crate) fn month_of(installment: &LoanInstallment) -> Result<NaiveDate, AppError> {
     parse_month(&installment.due_month).ok_or_else(AppError::internal)
 }
 
@@ -438,14 +443,16 @@ pub async fn disburse(
     crate::forbid_own_loan(&mut tx, caller, loan.employee_id).await?;
     match loan.stage {
         LoanStage::AwaitingPayout => {}
-        LoanStage::Repaying | LoanStage::Repaid if loan.disbursement.is_some() => {
+        LoanStage::Repaying | LoanStage::Repaid | LoanStage::Forgiven
+            if loan.disbursement.is_some() =>
+        {
             return Err(conflict(
                 "The payment of this loan is already recorded.",
                 "status",
                 "ALREADY_DISBURSED",
             ));
         }
-        LoanStage::Repaying | LoanStage::Repaid => {
+        LoanStage::Repaying | LoanStage::Repaid | LoanStage::Forgiven => {
             return Err(conflict(
                 "This loan needs no payment record.",
                 "status",
@@ -1408,6 +1415,8 @@ pub enum SkipSettlement {
     Deducted,
     /// It is settled already: recorded as paid outside, or by an early payment.
     AlreadySettled,
+    /// The company forgave it (T-0279 S4).
+    Forgiven,
     /// A reschedule or a part payment made a new plan: the installment is not in it any more.
     Replanned,
     /// Its amount is not the skipped month's any more (an amount change), and only what was really taken is settled.
@@ -1653,6 +1662,7 @@ async fn settle_moved_month(
     match moved.status.as_str() {
         "DEDUCTED" => return Ok(SkipSettlement::Deducted),
         "SETTLED" => return Ok(SkipSettlement::AlreadySettled),
+        "FORGIVEN" => return Ok(SkipSettlement::Forgiven),
         "CANCELLED" => return Ok(SkipSettlement::Replanned),
         _ => {}
     }

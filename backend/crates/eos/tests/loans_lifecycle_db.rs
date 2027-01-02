@@ -44,6 +44,7 @@ use uuid::Uuid;
 
 mod loan_entity;
 mod loan_file;
+mod loan_forgive;
 mod loan_months;
 mod loan_payout;
 mod loan_repeat;
