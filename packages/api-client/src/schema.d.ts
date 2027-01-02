@@ -25269,6 +25269,8 @@ export interface components {
         /** @description A raise that a run pays first and that was agreed from an earlier day, without its past. */
         RaiseWithoutPastPay: {
             agreed_from: components["schemas"]["CivilDate"];
+            /** @description The names of the allowances in `changes` (fields `allowance:<code>`), one per code, as his own records say them last. */
+            allowance_names: components["schemas"]["PayComponentName"][];
             /** @description What changed, as in the employment history. */
             changes: components["schemas"]["FieldChange"][];
             /** @description The first day it is paid. */
