@@ -768,6 +768,7 @@ mod tests {
                 gosi_reduction: None,
                 gosi_branches: Vec::new(),
                 outside_run: Vec::new(),
+                salary_changes: Vec::new(),
                 words: 1,
             },
             warnings: vec![],
@@ -791,6 +792,7 @@ mod tests {
             name_en: None,
             overtime: None,
             correction: None,
+            earlier_month: None,
             of_code: None,
             formula: None,
         }

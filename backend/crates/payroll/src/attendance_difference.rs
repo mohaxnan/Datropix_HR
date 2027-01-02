@@ -993,6 +993,23 @@ mod tests {
         let gap = taken(DayStatus::Present) - taken(DayStatus::Absent);
         assert_eq!(gap, 16_667);
 
+        // q1077-12: an allowance of the formula has another name now: the price is the same. Another amount is another price.
+        let mut renamed = rates.clone();
+        let mut dearer = rates.clone();
+        if let Some(base) = renamed.bases.get_mut(ABSENCE) {
+            base.rule.sentence.en = "(Basic salary + Renamed) / 30".to_owned();
+        }
+        if let Some(base) = dearer.bases.get_mut(ABSENCE) {
+            base.monthly = Exact::whole(5_001);
+        }
+        assert!(rates != renamed && rates.prices_as(&renamed));
+        assert!(!rates.prices_as(&dearer) && !rates.prices_as(&RATES));
+        let hour = AttendanceRates {
+            monthly_wage: 600_001,
+            ..rates.clone()
+        };
+        assert!(!rates.prices_as(&hour));
+
         // The same base, not worked out for him: an absence that moves has no known worth, anything else has.
         let mut unknown = rates.clone();
         if let Some(base) = unknown.bases.get_mut(ABSENCE) {
