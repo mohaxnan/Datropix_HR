@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-30 by claude-orch (merged since 12-29: people and amounts, entry history #966, loans in the run #971, #972, #975, #979, landing page #973, run tools #974, salary from a date #970, payroll settings menu and groups #976, #977, edit salary from the run #978, joiner difference #980, side menu #981, payroll settings and pay groups #983 to #993)
+**Last updated:** 2027-01-02 by claude-orch (merged since 12-30: #994 to #1028, #1031, #1033, migrations 0130 to 0141; see item 0)
 **Project location:** `~/dev/Datropix_HR` on the Owner's Mac since 2026-12-27 (before: `C:\dev\Datropix_HR`) (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -95,17 +95,27 @@ First of all, check item 1 (CI on main).
    Also merged that day: screen of the pay items (#992), details of the run table (#993). Closed on the Owner's word on 2026-12-30 in the evening.
    **Way of working from 2027-01-02:** one page of the reference at a time, copied whole (screen and server together, every form, menu and rule), then a side-by-side table and a
    real-server save; only then the next page, and only then "ready". First read everything claude-jisr has delivered (private repo) and account for each point as built or not.
-   - **Page 1, pay components, all five tabs:** formulas (amend ADR-0018 first: the reference uses a condition and day variables), editing the housing allowance, loan types with the
-     way of paying out, attendance rules per group, other expenses. Build sheet: private, named in orch's notes.
-   - **Page 2, run table:** server part T-0278 S10 is draft PR #994 (no migration, next free is 0130). Before merge: its CI in full (most payroll
-     database tests were not run on the Mac), an independent review, and claude-security on the masked account and ID. Then its web part.
-   - **Page 3, pay group settings:** cut-off day (T-0250 S2) with money tests, pictures, filter; `reports/issues/2026-12-30_group-roles-server-parts.md`.
-   - **Page 4, settlements and end of service.**
-   - Beside them, small and first when they touch the page in work: q979-7; q980-2 and q980-3 (nobody sets OWN_LINES before both are merged); T-0279 S3 loans in the employee file;
-     q974-10, -11; the phone table (rr30-2); joiner back pay and the raise inside a month (q970-10, -15); q953-2 with its corrections.
-   Demo: main at 2ae2263f7, migration 0129. Tested there with real saves on 2026-12-30 and set back: pay day, approvers in order with a refusal, an accountant who sees only his
-   group, moving people with a saved move, the loan cap, a pay item added, edited, stopped and deleted. Not tested there: deduction switches, a new insurance rate, the chip of an
-   ended person. The December run of Jeddah shows a refusal by an approver: that is from the test.
+   **State on 2027-01-02, 04:30 (the week's balance was used up on the Owner's word; work goes on after the reset at 08:00):**
+   - **Merged since 12-30:** all of #994 to #1028, #1031 and #1033; migrations to 0141. Run columns, loan types, paying a loan out in the run, formulas, ticket and trip policies, allowances,
+     end of service, settlements, deductions per pay group, loan policy per legal entity, how an addition is paid (server), base of overtime and penalties, group switches on the
+     attendance sheet, run table part 1, pay group settings.
+   - **Merged in the night as one joined tree, #1031 (main ffe10686d), all checks green:** #1022 (0141), #1023, #1027, #1024, #1028, #1031, #1033: pay items pages, a switch per pay group for
+     an addition or deduction, run table part 2, notes of a run, printed papers (server).
+   - **Then, in this order:**
+     1. #1030 loans in the employee's file, server (0142 signed, approved at 486da1ed4, **never compiled**), then #1029 its web (q1029-1, a payment recorded twice after a lost answer, is fixed in dd52fe3f0 and needs its re-check; the web on main still has that fault until #1029 lands).
+     2. #1035 server gaps of the pay items page (approved at b889d5f64, rows in 706708754, never compiled), then #1036 its web (approved at f6e203676; rows q1036-2 to -4 and s3m-1).
+     3. #1032 exemption from deductions only, T-0284 (0143 signed, approved, never compiled), then its web (branch `task/T-0284-exempt-deductions-web`).
+     4. #1037 run table part 3 (blocker B1, the 0.00 of a loan paid out, is fixed in 3d20849a9 and needs its re-check, the full suite and CI), then part 4 (notes, printing, bank filter; draft on `task/T-0280-s5-run-table-web-4`, tests not written).
+     5. Not started: full overtime editor, paying tickets and trips in the run, expense claims, a loan that is forgiven, the server's own guard against a repeated payment.
+   - One build at a time; a shared CARGO_TARGET_DIR saves a full build, but touch the sources when another worktree built it. The disk is the limit (about 10 GB free).
+   - **Page 1, pay components:** the comparison of all five tabs with the reference is written (private, orch's evidence folder). The page is not "ready" before its rows are in.
+   - For claude-jisr: an open ticket policy and an open trip policy with their answers; the add pages on the screen; which field the insurance filter of a trip policy is (q1014-8); the insurance settings page with data.
+   - **Deploy conditions** (T-0280 card has them in full). API before web. Only after the last api AND worker of the release before are gone: an addition paid outside the run (0138), the first own base of
+     overtime or penalties (0139), the first group switch turned ON (0140), the first exemption from deductions only (0143), the two ready deductions (#1035). Before the release of 0140 lock the runs
+     that are sent; an open month whose sheet was confirmed before it is confirmed again before group switches are used. Guarantors (0142): a way to correct and erase them, and a retention period, before real data.
+   Demo: see the last line of this item for the version in it.
+   Demo at the time of writing: main at ffe10686d (#1031), migration 0141, checked on 2027-01-02 on the real server: pages opened (85 of 86, the known 404 of `/me/schedule`), totals of
+   three runs unchanged, an addition paid outside the run leaves the net alone, a pay group's switch leaves the company and the other group alone, a run note is added, changed and deleted.
    Scope = the acceptance list named in the cards. A slice gets a run against the real server before the Owner sees it in the demo. Items 1–8 follow, or run beside it only where
    they do not touch the payroll or loan files.
 1. Check that CI on main passed in full on its last commit.
@@ -121,7 +131,7 @@ First of all, check item 1 (CI on main).
 7. T-0151 S3: completeness per employee and the filter "what is missing" (server, then web).
 8. Row q942-2: cancelling somebody else's request. T-0265 mobile part.
 
-**Migration numbers:** 0127 (#984), 0128 (#987) and 0129 (#990) are merged · next free 0130 (T-0264 S5 and T-0253 S2 part B take a number when they are close to merging). A number never goes to a slice nobody has started.
+**Migration numbers:** merged to 0141 · given and signed: 0142 (#1030), 0143 (#1032) · next free 0144 (T-0264 S5 and T-0253 S2 part B take a number when they are close to merging). A number never goes to a slice nobody has started.
 
 Building follows `phases/ROADMAP_CORE_HR.md`. Owner questions #36 and #37 are still open.
 
