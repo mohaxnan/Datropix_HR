@@ -2309,6 +2309,7 @@
 - 2027-01-02 T-0290 S-B formulas of a settlement (branches `task/T-0290-settlement-formulas-server`, migration 0166, and `…-formulas-pay`). Lessons: (1) a check of samples on saving proves nothing for the next
   person: the floor belongs in the calculation, and the test needs a formula that passes the samples and fails him. (2) "Calculated" is no longer "legal" once a formula can give more: every text that said so had to change.
 - 2027-01-02 T-0288 S2 to S2d (#1096, #1103 to #1106). Lessons: (1) five stacked PRs were written before one compile; the first test run then showed 20 of 24 red. Take one short turn after each PR. (2) A module that reads through another one's port (`PayrollLocks`) needs the port set in its own constructor: `NoPayrollLocks` is silent. (3) Test people who punch on Friday and Saturday have overtime that must be decided; refuse it in the helper.
+- 2027-01-02 T-0293 late unpaid leave (branch `task/T-0293-late-unpaid-leave`). Lessons: (1) "nothing stored" meant "the leave module took it" in three places: the verdict, the price and the side it is against. Change all three together. (2) Every caller of `fact_changed` must pass `PayrollLocks`; the api built modules without them for punches. (3) Take the build lock only when the queue says so.
 - 2027-01-02 T-0280 S7 (d) and the facts of a raise (#1086, #1093). Lessons: (1) a test set-up has to pass the legal stops of sending too (half the wage): fifteen days off by hand are refused. (2) After a locked run no trial can be
   opened in that legal entity. (3) Payslip facts also go to the employee: what only HR may see is filled when it is read (`skip_deserializing`), never stored. NEXT: run permission_matrix, isolation and the contract comparison on #1093.
 - 2027-01-02 T-0291 S-B and S-E insurance list and commission in the contribution wage (#1091, #1116, migration 0169). Lessons: (1) `created_at > calculated_at` proves nothing: both are the start of their transaction. Mark the runs when
@@ -2318,5 +2319,10 @@
   module knows: the API asks for the ids, then that module, and hands the numbers in; the crate keeps its layer. (2) A cursor of an order
   by name is the person's place, looked up again on the next page. (3) `CivilDate::as_naive` takes `&self`: `option.map(CivilDate::as_naive)`
   does not compile, a closure does. NEXT: its first CI run.
+- 2027-01-02 T-0295 the legal entity of the last working day (written, not compiled). Lessons: (1) `employees` knows only today's legal
+  entity: what was true of a past day is `people::entities::{entity_on, entities_on}`. (2) "The group of a day" is not "the group of the
+  month as a run reads it": `pay_groups::of_people_on` for a day, `groups_of_people` for runs. (3) Some columns of `employees` take no
+  INSERT from the app, only UPDATE: a test set-up writes them in two steps.
 - 2027-01-02 T-0286 B, T-0287, months slice of T-0280. Lessons: (1) a setting that reaches only open runs must also reach a sent run when it comes back (`calculation_settings::reach_returned_run`). (2) The lock for a change of settings comes
-  before the row of the run. (3) The Rust build lock has a written order: `~/dev/take-build-lock.sh <id>`; a script that waits for quiet minutes is passed by everybody. NEXT: the CI run of `task/T-0287-joined-check-server`.
+  before the row of the run. (3) The Rust build lock has a written order: `~/dev/take-build-lock.sh <id>`; a script that waits for quiet minutes is passed by everybody. (4) A trigger condition that compares two
+  rows (`(a, b) IS DISTINCT FROM (c, d)`) fails the restore drill: write it as comparisons with OR. (5) A month stays locked once a later one was ever sent, also when that one came back. NEXT: the CI run of `task/T-0287-joined-batch-server`.

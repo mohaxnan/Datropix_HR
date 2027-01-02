@@ -210,7 +210,7 @@ pub async fn create(
     let zones = LocationZones::of(&mut tx, &[input.employee_id]).await?;
     let day = zones.local_date(input.employee_id, at);
     fact_changed(
-        module.calendar.as_ref(),
+        module.ports(),
         &mut tx,
         &[FactDays::of_punch(input.employee_id, day)],
         SheetDifferenceCause::Punch,
@@ -320,13 +320,7 @@ pub async fn import(
             .zip(&instants)
             .map(|(employee, at)| FactDays::of_punch(*employee, zones.local_date(*employee, *at)))
             .collect();
-        fact_changed(
-            module.calendar.as_ref(),
-            &mut tx,
-            &facts,
-            SheetDifferenceCause::Punch,
-        )
-        .await?;
+        fact_changed(module.ports(), &mut tx, &facts, SheetDifferenceCause::Punch).await?;
     }
     let valid_lines = i64::try_from(valid).map_err(|_| AppError::internal())?;
     let edge = |at: Option<&DateTime<Utc>>| at.map(|at| Timestamp::from_datetime(*at));

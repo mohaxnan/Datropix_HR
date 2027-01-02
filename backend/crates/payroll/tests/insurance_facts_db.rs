@@ -508,6 +508,7 @@ async fn another_birth_date_or_nationality_marks_the_calculated_runs() {
     let follows = RecordFollows {
         dates: attendance::sheet::SheetDates {
             calendar: std::sync::Arc::new(leave::calendar::LeaveCalendar),
+            payroll_locks: std::sync::Arc::new(payroll::time_locks::LockedMonths),
         },
     };
     let as_it_is = EmployeeInput {

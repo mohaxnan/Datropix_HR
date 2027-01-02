@@ -191,6 +191,15 @@ impl Leave {
         self
     }
 
+    /// What a confirmed attendance sheet asks when a leave or a holiday changes one of its days.
+    pub(crate) fn sheet_ports(&self) -> attendance::SheetPorts<'_> {
+        let locks: &dyn attendance::PayrollLocks = match &self.pay_runs {
+            Some(runs) => runs.as_ref(),
+            None => &attendance::NoPayrollLocks,
+        };
+        (&calendar::LeaveCalendar, locks)
+    }
+
     /// Today in Saudi Arabia.
     pub fn today(&self) -> NaiveDate {
         approvals::saudi_date(self.approvals.clock.now())

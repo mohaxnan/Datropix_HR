@@ -10416,7 +10416,8 @@ export interface paths {
          *     records who and when, and tells the employees. Refusals, in this order: 403 `employees` OUT_OF_REACH; 409 `month`
          *     ALREADY_CONFIRMED (the sheet says by whom and when); 409 `month` NOT_OVER (possible from the day after `closes_on`);
          *     409 `without_effect` HAS_PUNCHES; 409 `facts_key` SHEET_CHANGED (the numbers changed since they were read: show the new
-         *     ones and ask again); 409 ITEMS_OPEN with field `differences` (differences of earlier months wait) or `items` (a row that
+         *     ones and ask again); 409 ITEMS_OPEN with field `differences` (differences of earlier months wait; more details name the oldest
+         *     sheet, `sheet:<YYYY-MM>` or `sheet:<YYYY-MM>/<pay group>`, and up to 50 of them, `difference:<id>`) or `items` (a row that
          *     must be decided is open, or any row while `time.sheet_open_exceptions` is STOP). `without_effect` confirms a month
          *     without any punch with no effect on pay and needs a reason. Audited without the reason. It changes no pay by itself.
          *
@@ -11819,6 +11820,11 @@ export interface components {
         };
         /** @description The wages of a full month and the length of the day, as the calculation used them. */
         AttendanceRates: {
+            /**
+             * Format: int64
+             * @description So many days without pay take all of `fixed_pay`: the days he worked in a month he was there for in part, where the run paid it by parts. Not sent for any other month.
+             */
+            all_taken_at?: number | null;
             /**
              * @description What a day or an hour of an item is priced from when it is not `days_wage` or `monthly_wage`, by the code of its line:
              *     ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH (T-0280). Not sent when there is none.
@@ -21180,9 +21186,9 @@ export interface components {
         /** @description How many differences, and their amounts on both sides. */
         OpenDifferenceSum: {
             /** @description Overtime in favour of employees that the month of the day paid by hand, above 0: HR hands it over, no run pays it. Not in `to_pay`. Not sent when there is none. */
-            by_hand_to_pay?: components["schemas"]["Money"];
+            by_hand_to_pay?: components["schemas"]["Money"] | null;
             /** @description The same where he got more by hand than is right now, below 0. Not in `to_take`. Not sent when there is none. */
-            by_hand_to_take?: components["schemas"]["Money"];
+            by_hand_to_take?: components["schemas"]["Money"] | null;
             /** Format: int64 */
             count: number;
             /** @description In favour of employees, 0 or above. */
@@ -23113,11 +23119,19 @@ export interface components {
         };
         /** @description One month of an employee. */
         PayrollEmployeeMonth: {
-            /** @description He has a payslip in that run. False also before its first calculation, and when he came after it. */
+            /**
+             * @description He has a payslip in that run. False also before its first calculation, and when he came after it. A payslip alone does not
+             *     say that he is paid: see `left_out`.
+             */
             has_payslip: boolean;
             is_default: boolean;
             /** @description That run is a trial run. */
             is_trial: boolean;
+            /**
+             * @description The last calculation of that run left him out (`/v1/payroll/runs/{run_id}/exclusions`): he has a payslip there, and the run
+             *     pays him nothing. Always sent.
+             */
+            left_out?: boolean;
             /** Format: uuid */
             legal_entity_id: string;
             /** @description `YYYY-MM`. */
@@ -23585,10 +23599,15 @@ export interface components {
         };
         /** @description Who came to a run since its last calculation. */
         PayrollRunAddedPeople: {
-            /** @description By employee code. The next calculation pays them. Empty for a run that is LOCKED or SKIPPED. */
+            /**
+             * @description By employee code. The next calculation pays them. A run that is REVIEWED or APPROVED is calculated again only when it
+             *     comes back (returned, withdrawn or opened again); until then it does not pay them. Empty for a run that is LOCKED or SKIPPED.
+             */
             items: components["schemas"]["PayrollRunAddedPerson"][];
             /** Format: uuid */
             run_id: string;
+            /** @description Always sent. */
+            run_status?: components["schemas"]["RunStatus"];
             /** @description The last calculation, or the opening of a run that was never calculated. */
             since: components["schemas"]["Timestamp"];
         };
@@ -24105,7 +24124,11 @@ export interface components {
              * @description Changed days of this person and month that wait for HR's decision on the sheet.
              */
             differences_waiting: number;
-            /** @description The payslip used a confirmed sheet: a day that changed later is settled as a difference of that sheet and is not part of the correction. False: the correction itself takes changed days. */
+            /**
+             * @description The payslip used a confirmed sheet, or was paid without it: a day with a difference of that sheet is settled there and is not part
+             *     of the correction, whatever HR answered, also a day after the closing day or of somebody left out of the sheet. A leave on such a
+             *     day that has no difference is part of it. False: the correction itself takes changed days.
+             */
             from_sheet: boolean;
         };
         /** @description Why a correction is closed without a run. */
@@ -25275,7 +25298,7 @@ export interface components {
             joiner_paid_less_in: number[];
             /** @description The same for somebody who leaves inside the month. */
             leaver_paid_less_in: number[];
-            /** @description It can be chosen today (`offered_prorations`). */
+            /** @description It can be chosen today with the `day_basis` of this answer: one of `offered_prorations`, and BY_PARTS not with 24 or 26 days. */
             offered: boolean;
             proration: components["schemas"]["Proration"];
         };
@@ -26712,6 +26735,11 @@ export interface components {
         /** @description The attendance of a payroll run (T-0149). */
         RunAttendance: {
             attendance_accepted?: components["schemas"]["RunAttendanceAccepted"] | null;
+            /**
+             * @description Of a run that was opened again after its lock: the days of its month whose leave it does not count, because they have a difference
+             *     (T-0293). By employee code and day. Always sent.
+             */
+            days_left_alone?: components["schemas"]["RunDayLeftAlone"][];
             /** @description Differences of earlier months, by employee code. */
             differences: components["schemas"]["RunAttendanceDifference"][];
             /** @description People the sheet does not count: paid without any effect of attendance. */
@@ -26870,6 +26898,11 @@ export interface components {
             /** @description FIXED_PAY, ADDITION (both of kind EARNING), DEDUCTION or EMPLOYER (T-0235). Always sent. */
             group?: components["schemas"]["RunColumnGroup"];
             kind: components["schemas"]["LineKind"];
+            /**
+             * @description Only of LOAN_INSTALLMENT, ADVANCE_RECOVERY and LOAN_PAYOUT, and empty for every other item: its parts by loan type,
+             *     which add up to `amount`. By Arabic name, the part without a type last. Always sent.
+             */
+            loan_types?: components["schemas"]["RunColumnLoanType"][];
             /** @description The printed name, as on the payslip PDF. Two codes may carry the same name: never merge them. */
             name_ar: string;
             /** @description As `name_ar`, in English (the Arabic name when there is no English one). */
@@ -26887,6 +26920,27 @@ export interface components {
          * @enum {string}
          */
         RunColumnGroup: "FIXED_PAY" | "ADDITION" | "DEDUCTION" | "EMPLOYER" | "PAYMENT";
+        /** @description A part of a column of a loan: the instalments or payouts of one loan type. */
+        RunColumnLoanType: {
+            /** @description The sum over the run. */
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Payslips with this part.
+             */
+            employee_count: number;
+            /**
+             * Format: uuid
+             * @description Null = what no loan is on record for: an entry typed by hand, or a payslip calculated before the records were kept.
+             */
+            loan_type_id: string | null;
+            /**
+             * @description The name the type has now; of the part without a type, the name of the column and that it is without one. Two types may
+             *     carry the same name.
+             */
+            name_ar: string;
+            name_en: string;
+        };
         /**
          * @description The named items of a run (T-0180). The amounts of kind EARNING add up exactly to the run's
          *     `gross_total`, DEDUCTION to `deduction_total`, EMPLOYER to `employer_contribution_total`.
@@ -26959,6 +27013,16 @@ export interface components {
             previous_run_id: string | null;
             /** Format: uuid */
             run_id: string;
+        };
+        /** @description A day whose leave a run does not count, because its attendance difference takes it or somebody answered it (T-0293). */
+        RunDayLeftAlone: {
+            date: components["schemas"]["CivilDate"];
+            employee: components["schemas"]["EmployeeRef"];
+            /**
+             * @description The answer on the difference of the day: PENDING = none yet, ADDED = a later salary takes it, IGNORED = HR left it,
+             *     SETTLED_OUTSIDE = settled outside payroll.
+             */
+            status: components["schemas"]["SheetDifferenceStatus"];
         };
         /** @description The same entry for several employees of the run. */
         RunEntriesInput: {
@@ -27374,12 +27438,25 @@ export interface components {
             /** @description Salaries of this month that go with a later one, whether they are paid there yet or not. They do not keep this month open. */
             with_later?: components["schemas"]["RunPaymentSum"];
         };
+        /** @description One part of a loan column of one person. */
+        RunRowLoanType: {
+            amount: components["schemas"]["Money"];
+            /** @description The line code: LOAN_INSTALLMENT, ADVANCE_RECOVERY or LOAN_PAYOUT. */
+            code: string;
+            /**
+             * Format: uuid
+             * @description Null as in `RunColumnLoanType`.
+             */
+            loan_type_id: string | null;
+        };
         /** @description The sums of the groups of one payslip of the run. */
         RunRowTotals: {
             /** Format: uuid */
             employee_id: string;
             /** @description Why the run does not pay him (T-0278), as in listPayrollRunExclusions; null for somebody it pays. Always sent. */
             left_out?: components["schemas"]["PayrollExclusionReason"] | null;
+            /** @description His parts of the columns with `loan_types`, by code; a type he does not have is not here. Always sent. */
+            loan_types?: components["schemas"]["RunRowLoanType"][];
             /**
              * Format: int64
              * @description The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
@@ -27567,6 +27644,14 @@ export interface components {
             code?: string | null;
             column: components["schemas"]["RunTableColumnName"];
             kind?: components["schemas"]["LineKind"] | null;
+            /**
+             * Format: uuid
+             * @description Only with an ITEM that has `loan_types` in `RunColumn`: the part of this loan type, under its name. Without it and
+             *     without `loan_type_rest` the whole item.
+             */
+            loan_type_id?: string | null;
+            /** @description As `loan_type_id`, for the part without a loan type. Default false; never both. */
+            loan_type_rest?: boolean;
         };
         /**
          * @description A column of the salary table. The employee (number and name) always comes first and is not named.
@@ -27588,7 +27673,8 @@ export interface components {
          * @description The table to download (card T-0201). Nothing is written when anything is refused: 409 `calculated_at` STALE
          *     (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
          *     NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
-         *     (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column) / DUPLICATE.
+         *     (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column; `loan_type_id` or
+         *     `loan_type_rest` with anything but an item of a loan, or both) / DUPLICATE.
          */
         RunTableInput: {
             /** @description `calculated_at` of the run whose payslips the table shows. */
@@ -32170,9 +32256,9 @@ export interface components {
         WorkDays: {
             /**
              * Format: int64
-             * @description What a day taken off (absence, leave, days taken off by hand) divides the monthly wage by, at least 30. Days outside
-             *     the employment (JOINED, LEFT) use `days_in_month` instead, or the proration of the run
-             *     (`PayrollRun.day_rules`).
+             * @description What a day taken off (absence, leave, days taken off by hand) divides the monthly wage by, at least 30. The
+             *     amounts of days outside the employment (JOINED, LEFT) do not use it: they are what the proration of the run
+             *     (`PayrollRun.day_rules`) leaves out of the month.
              */
             day_divisor: number;
             /**

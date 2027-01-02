@@ -8,7 +8,9 @@
 use std::collections::{BTreeSet, HashMap};
 
 use access::Caller;
-use attendance::sheet::{SheetKey, SheetReminder, SheetStatus, SheetsWaitFor};
+use attendance::sheet::{
+    AnsweredDay, SheetDifferenceStatus, SheetKey, SheetReminder, SheetStatus, SheetsWaitFor,
+};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Utc};
 use kernel::{AppError, CivilDate, EmployeeRef, Timestamp};
@@ -168,6 +170,17 @@ pub struct RunWaitingDifference {
     pub reason: CarryReason,
 }
 
+/// A day whose leave a run does not count, because its attendance difference takes it or somebody answered it (T-0293).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunDayLeftAlone {
+    pub employee: EmployeeRef,
+    pub date: CivilDate,
+    /// The answer on the difference of the day: PENDING = none yet, ADDED = a later salary takes it, IGNORED = HR left it,
+    /// SETTLED_OUTSIDE = settled outside payroll.
+    pub status: SheetDifferenceStatus,
+}
+
 /// The attendance of a payroll run (T-0149).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -185,6 +198,10 @@ pub struct RunAttendance {
     pub left_out: Vec<EmployeeRef>,
     /// Differences of earlier months, by employee code.
     pub differences: Vec<RunAttendanceDifference>,
+    /// Of a run that was opened again after its lock: the days of its month whose leave it does not count, because they have a difference
+    /// (T-0293). By employee code and day. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub days_left_alone: Vec<RunDayLeftAlone>,
     /// Differences against employees that this run does not take yet, by employee code (T-0229).
     #[serde(default)]
     pub waiting_differences: Vec<RunWaitingDifference>,
@@ -311,6 +328,14 @@ pub async fn of_run(
     };
     let unconfirmed_named = unconfirmed.as_ref().map(named_ids).unwrap_or_default();
     let versions: Vec<Uuid> = in_force.values().copied().collect();
+    let crew: Vec<Uuid> = payslips.iter().map(|one| one.employee_id).collect();
+    let mut left_alone: Vec<AnsweredDay> = Vec::new();
+    if run.reopen_count > 0 && source == SheetAttendanceSource::ConfirmedSheet {
+        for version in &versions {
+            left_alone.extend(attendance::sheet::answered_days(&mut tx, *version, &crew).await?);
+        }
+        left_alone.retain(|day| day.leave_before() != day.leave_after());
+    }
     let confirmations = attendance::sheet::confirmations(&mut tx, &versions).await?;
     let people: Vec<Uuid> = kept
         .iter()
@@ -319,10 +344,10 @@ pub async fn of_run(
         .chain(waits.members.iter().copied())
         .chain(unconfirmed_named.iter().copied())
         .chain(accepted.iter().map(|(_, by, _, _)| *by))
+        .chain(left_alone.iter().map(|day| day.employee))
         .collect();
     let days =
         attendance::sheet::days_of(&module.attendance, &mut tx, wanted.iter().copied()).await?;
-    let crew: Vec<Uuid> = payslips.iter().map(|one| one.employee_id).collect();
     let time = &module.attendance;
     let left_out = attendance::sheet::left_out_punches(time, &mut tx, &wanted, &crew).await?;
     let org = module.attendance.approvals.org.clone();
@@ -375,6 +400,7 @@ pub async fn of_run(
         overtime: Vec::new(),
         left_out: Vec::new(),
         differences: Vec::new(),
+        days_left_alone: Vec::new(),
         waiting_differences: Vec::new(),
         repeats_check: repeats_check(&payslips)?,
         waits_for,
@@ -397,6 +423,20 @@ pub async fn of_run(
             by: names.get(&by).cloned(),
         }),
     };
+    for day in left_alone {
+        out.days_left_alone.push(RunDayLeftAlone {
+            employee: names
+                .get(&day.employee)
+                .cloned()
+                .ok_or_else(AppError::internal)?,
+            date: CivilDate::from_naive(day.date),
+            status: day.status,
+        });
+    }
+    out.days_left_alone.sort_by(|a, b| {
+        let key = |one: &RunDayLeftAlone| (one.employee.employee_code.clone(), one.date);
+        key(a).cmp(&key(b))
+    });
     for (payslip, kept) in kept {
         let employee = names
             .get(&payslip.employee_id)

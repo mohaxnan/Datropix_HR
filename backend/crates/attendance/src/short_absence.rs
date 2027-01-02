@@ -49,7 +49,8 @@ use crate::sheet::{FactDays, SheetDifferenceCause, SheetShortAbsence, fact_chang
 use crate::zones::{LocationZones, may_be_on_work_date};
 use crate::{
     ATTENDANCE_READ, AbsenceCalendar, Attendance, CORRECTION_SUBMIT, MODULE, PayrollLocks,
-    SHEET_MANAGE, ensure_setup, field_error, invalid, query_failed, require_on_employee,
+    SHEET_MANAGE, SheetPorts, ensure_setup, field_error, invalid, query_failed,
+    require_on_employee,
 };
 
 /// The approvals request type of short absences.
@@ -1225,7 +1226,7 @@ pub async fn withdraw(
     .await
     .map_err(query_failed("take short absence back"))?;
     // Boxed: it computes the days again, a large future inside this one.
-    Box::pin(reach_the_sheet(module.calendar.as_ref(), &mut tx, &absence)).await?;
+    Box::pin(reach_the_sheet(module.ports(), &mut tx, &absence)).await?;
     if let Some(request) = absence.approval_request_id {
         // Nobody has to finish what a task rule opened for it.
         let payload = json!({
@@ -1262,7 +1263,7 @@ pub async fn withdraw(
 
 /// On a confirmed day the change becomes a difference.
 async fn reach_the_sheet(
-    calendar: &dyn AbsenceCalendar,
+    ports: SheetPorts<'_>,
     tx: &mut TenantTx,
     absence: &ShortAbsence,
 ) -> Result<(), AppError> {
@@ -1272,7 +1273,7 @@ async fn reach_the_sheet(
         from: day,
         to: day,
     };
-    fact_changed(calendar, tx, &[fact], SheetDifferenceCause::ShortAbsence).await
+    fact_changed(ports, tx, &[fact], SheetDifferenceCause::ShortAbsence).await
 }
 
 // --- for the decision job and the sheet -----------------------------------------------------------
@@ -1336,7 +1337,7 @@ pub(crate) async fn decide(
     }
     if status == ShortAbsenceStatus::Approved {
         let absence = load(tx, id).await?.ok_or_else(AppError::internal)?;
-        reach_the_sheet(calendar, tx, &absence).await?;
+        reach_the_sheet((calendar, payroll), tx, &absence).await?;
     }
     let before = json!({ "status": ShortAbsenceStatus::Pending });
     let change = (Some(before), json!({ "status": status }));

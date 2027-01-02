@@ -281,6 +281,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
             "attendance_unconfirmed_people",
             "attendance_unconfirmed_sheets",
             "attendance_unconfirmed_overtime_minutes",
+            "raises_without_past_count",
         ],
         record_type: Some("PAYROLL_RUN"),
         task_event: None,
