@@ -368,9 +368,9 @@ async fn worked_out(
 
 /// `month` with the days and minutes that `paid` counted, and without what does not follow the wage.
 fn as_paid(mut month: EmployeeMonth, paid: &[PayLine], same_day_halves: i64) -> EmployeeMonth {
-    let of = |code: &str| paid.iter().filter(move |line| line.code == code);
-    let count = |code: &str| of(code).filter_map(|line| line.quantity).sum::<i64>();
-    let days_x100 = |code: &str| of(code).filter_map(days_x100_of).sum::<i64>();
+    let of = |code: &'static str| paid.iter().filter(move |line| line.code == code);
+    let count = |code: &'static str| of(code).filter_map(|line| line.quantity).sum::<i64>();
+    let days_x100 = |code: &'static str| of(code).filter_map(days_x100_of).sum::<i64>();
     month.set_days(days_x100(ABSENCE), days_x100(UNPAID_LEAVE), same_day_halves);
     month.not_worked_days = days_x100(MISSING_PUNCH) / DAY_X100;
     month.sick_reduced = of(SICK_LEAVE_REDUCED)
