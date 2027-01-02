@@ -112,8 +112,10 @@ function changesOf(entry: RunEntry, next: RunEntryInput, valueOnly: boolean): Om
 
 type Employees = Parameters<typeof EmployeeSelect>[0]['employees'];
 
-/** What a form may say of the net: the amount enters it, stays outside it, moves between the two, or nobody knows yet. */
-/** UNKNOWN: the server has not said how the item is paid, so nothing is said of the net (q1063-5). */
+/**
+ * What a form may say of the net: the amount enters it, stays outside it, moves between the two, or UNKNOWN: the server has
+ * not said how the item is paid, so nothing is said of the net (q1063-5).
+ */
 export type EntryPays = 'RUN' | 'OUTSIDE' | 'MOVES' | 'UNKNOWN';
 
 /**

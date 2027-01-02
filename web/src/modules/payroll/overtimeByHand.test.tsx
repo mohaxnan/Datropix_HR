@@ -229,13 +229,20 @@ describe('rules of the hours', () => {
     expect(document.body.textContent).not.toContain('123.45');
   });
 
-  it('below zero is said in words, and a total of nothing hides no item', () => {
+  it('below zero is said in words and apart: it lowers no total', () => {
     const late = { code: 'ATTENDANCE_DIFFERENCE_2026_11', name_ar: 'فرق حضور', name_en: 'Difference', amount: -4_000 };
     const view = renderScreen(<OutsideRunSection facts={facts({ outside_run: [late] })} />, { client: createMockApiClient([]), permissions: HR });
     expect(screen.getByText(/^سُجّل له يدويًا أكثر من المستحق/)).toBeInTheDocument();
     view.unmount();
-    renderScreen(<OutsideApart total={0} items={[{ ...late, employee_count: 1 }, { code: 'BONUS', name_ar: 'مكافأة', name_en: 'Bonus', amount: 4_000, employee_count: 1 }]} leftOut={0} />, { client: createMockApiClient([]), permissions: HR });
-    expect(document.querySelector('[data-outside-apart]')).toHaveTextContent(/مكافأة 40\.00/);
+    const { unmount } = renderScreen(<OutsideRunSection facts={facts({ outside_run: [late, { code: 'BONUS', name_ar: 'مكافأة', name_en: 'Bonus', amount: 30_000 }] })} />, { client: createMockApiClient([]), permissions: HR });
+    // 300.00 is due, not 260.00 (s3m4-1).
+    expect(screen.getByText('المجموع').nextElementSibling).toHaveTextContent('300.00');
+    expect(document.querySelector('[data-by-hand-excess]')).toHaveTextContent(/زيادة على المستحق: 40\.00/);
+    unmount();
+    renderScreen(<OutsideApart total={30_000} excess={4_000} items={[{ ...late, amount: 0, employee_count: 0, excess: 4_000, excess_employee_count: 1 }, { code: 'BONUS', name_ar: 'مكافأة', name_en: 'Bonus', amount: 30_000, employee_count: 1, excess: 0, excess_employee_count: 0 }]} leftOut={0} />, { client: createMockApiClient([]), permissions: HR });
+    const apart = document.querySelector('[data-outside-apart]')!;
+    expect(apart).toHaveTextContent(/مكافأة 300\.00.*زيادة على المستحق: 40\.00/);
+    expect(apart).not.toHaveTextContent('فرق حضور');
   });
 });
 

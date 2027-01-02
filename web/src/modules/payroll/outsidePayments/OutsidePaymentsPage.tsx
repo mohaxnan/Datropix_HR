@@ -20,7 +20,7 @@ import { moneyClasses, Sar, tdClasses, thClasses, useLegalEntities } from '../pa
 import { PickBox } from '../RunSelection';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { RecordByHandDialog, TakeBackDialog } from './OutsidePaymentDialogs';
-import { OUTSIDE_TABS, type OutsidePaymentItem, type OutsidePayments, type OutsideTab, inOutsideTab, keyOfItem, mayOn, sumOfItems } from './outsidePaymentsModel';
+import { OUTSIDE_TABS, type OutsidePaymentItem, type OutsidePayments, type OutsideTab, inOutsideTab, keyOfItem, mayOn, notPaidOf, stateOfItem, sumOfItems } from './outsidePaymentsModel';
 import { ByHandBadge, ByHandFacts, useItemNames } from './outsidePaymentsUi';
 
 const linkClasses = 'text-primary underline-offset-4 hover:underline';
@@ -75,12 +75,14 @@ function Amounts({ run }: { run: PayrollRun }) {
       onReread={async () => {
         const fresh = await callApi(() => payrollApi.outsidePayments(client, run.id));
         if (fresh.ok) setData(fresh.data);
+        return fresh.ok;
       }}
+      onReload={reload}
     />
   );
 }
 
-function AmountList({ run, list, onList, onReread }: { run: PayrollRun; list: OutsidePayments; onList: (next: OutsidePayments) => void; onReread: () => Promise<void> }) {
+function AmountList({ run, list, onList, onReread, onReload }: { run: PayrollRun; list: OutsidePayments; onList: (next: OutsidePayments) => void; onReread: () => Promise<boolean>; onReload: () => void }) {
   const { t } = usePayrollTranslation();
   const wide = useIsWide();
   const names = useItemNames();
@@ -88,9 +90,10 @@ function AmountList({ run, list, onList, onReread }: { run: PayrollRun; list: Ou
   const [tab, setTab] = useState<OutsideTab>('due');
   const [query, setQuery] = useState('');
   const [code, setCode] = useState('');
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  /** By the amount, with what could be done with it when it was chosen: after the list is read again one that changed is out. */
+  const [chosen, setChosen] = useState<ReadonlyMap<string, string>>(new Map());
   const [open, setOpen] = useState<{ step: Step; keys: readonly string[] } | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ text: string; tone: 'success' | 'warning' } | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
 
   const { items } = list;
@@ -100,41 +103,43 @@ function AmountList({ run, list, onList, onReread }: { run: PayrollRun; list: Ou
     (item) => inOutsideTab(item, tab) && (!code || item.code === code) && (!needle || [names.person(item), item.employee.employee_code].some((text) => text.toLowerCase().includes(needle))),
   );
   const pickable = rows.filter((item) => item.allowed_actions.length > 0);
-  const picked = items.filter((item) => chosen.has(keyOfItem(item)));
+  const isChosen = (item: OutsidePaymentItem) => chosen.get(keyOfItem(item)) === stateOfItem(item);
+  const picked = items.filter(isChosen);
   const hidden = picked.filter((item) => !rows.includes(item)).length;
   const toRecord = picked.filter((item) => mayOn(item, 'RECORD'));
   const toTakeBack = picked.filter((item) => mayOn(item, 'TAKE_BACK'));
 
-  function choose(keys: readonly string[], on: boolean) {
+  function choose(of: readonly OutsidePaymentItem[], on: boolean) {
     setChosen((prev) => {
-      const next = new Set(prev);
-      for (const key of keys) {
-        if (on) next.add(key);
-        else next.delete(key);
+      const next = new Map(prev);
+      for (const item of of) {
+        if (on) next.set(keyOfItem(item), stateOfItem(item));
+        else next.delete(keyOfItem(item));
       }
       return next;
     });
   }
 
-  function saved(answer: OutsidePayments, count: number) {
+  function saved(answer: OutsidePayments, sent: readonly OutsidePaymentItem[]) {
     const step = open?.step ?? 'record';
     onList(answer);
     setOpen(null);
-    setChosen(new Set());
-    setDone(t(`byHand.${step}.done`, { n: count, still: answer.due.items }));
+    setChosen(new Map());
+    const missing = step === 'record' ? notPaidOf(sent, answer) : 0;
+    setDone(missing > 0 ? { text: t('byHand.record.partly', { missing, n: sent.length }), tone: 'warning' } : { text: t(`byHand.${step}.done`, { n: sent.length, still: answer.due.items }), tone: 'success' });
     requestAnimationFrame(() => doneRef.current?.focus());
   }
 
   const box = (item: OutsidePaymentItem) =>
     item.allowed_actions.length > 0 ? (
-      <PickBox label={t('byHand.pick', { name: names.person(item), item: names.item(item) })} checked={chosen.has(keyOfItem(item))} onChange={(on) => choose([keyOfItem(item)], on)} />
+      <PickBox label={t('byHand.pick', { name: names.person(item), item: names.item(item) })} checked={isChosen(item)} onChange={(on) => choose([item], on)} />
     ) : null;
   const all = (
     <PickBox
       label={t('byHand.pickAll', { n: pickable.length })}
-      checked={pickable.length > 0 && pickable.every((item) => chosen.has(keyOfItem(item)))}
-      some={pickable.some((item) => chosen.has(keyOfItem(item)))}
-      onChange={(on) => choose(pickable.map(keyOfItem), on)}
+      checked={pickable.length > 0 && pickable.every(isChosen)}
+      some={pickable.some(isChosen)}
+      onChange={(on) => choose(pickable, on)}
     />
   );
   const act = (step: Step, of: readonly OutsidePaymentItem[], label: string, variant: 'default' | 'outline' | 'ghost', who?: string) =>
@@ -178,8 +183,8 @@ function AmountList({ run, list, onList, onReread }: { run: PayrollRun; list: Ou
       )}
       <div ref={doneRef} tabIndex={-1} role="status" className="outline-none">
         {done ? (
-          <InlineMessage tone="success" className="mb-4">
-            {done}
+          <InlineMessage tone={done.tone} className="mb-4">
+            {done.text}
           </InlineMessage>
         ) : null}
       </div>
@@ -199,7 +204,7 @@ function AmountList({ run, list, onList, onReread }: { run: PayrollRun; list: Ou
         value={tab}
         onChange={(next) => {
           // A choice made in the other list would act out of sight.
-          setChosen(new Set());
+          setChosen(new Map());
           setTab(next);
         }}
         tabs={OUTSIDE_TABS.filter((key) => key !== 'none' || items.some((item) => inOutsideTab(item, 'none'))).map((key) => ({
@@ -314,13 +319,13 @@ function AmountList({ run, list, onList, onReread }: { run: PayrollRun; list: Ou
             </p>
             {act('record', toRecord, 'byHand.record.open', 'default')}
             {act('back', toTakeBack, 'byHand.back.open', 'outline')}
-            <Button type="button" variant="ghost" size="sm" className="max-md:h-11" onClick={() => setChosen(new Set())}>
+            <Button type="button" variant="ghost" size="sm" className="max-md:h-11" onClick={() => setChosen(new Map())}>
               {t('pick.clear')}
             </Button>
           </section>
         </div>
       ) : null}
-      {open ? <Dialog run={run} items={items.filter((item) => open.keys.includes(keyOfItem(item)))} onClose={() => setOpen(null)} onSaved={saved} onReread={onReread} /> : null}
+      {open ? <Dialog run={run} items={items.filter((item) => open.keys.includes(keyOfItem(item)))} onClose={() => setOpen(null)} onSaved={saved} onReread={onReread} onReload={onReload} /> : null}
     </>
   );
 }

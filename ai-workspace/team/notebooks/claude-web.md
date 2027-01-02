@@ -2399,3 +2399,13 @@
 - 2027-01-02: group's people (`task/T-0280-s6b-group-people-web`). The choices of the filter are read when the panel opens for the first time. In the mock `payGroupsOf(db).filesAllowed = false` with `manageAllowed = false` plays the reader who is not told who leaves.
 - 2027-01-02: leave lines (`task/T-0280-s7b-paid-leave-lines-web`). A count of days on a payslip goes through `quantityText` (`payrollUi.tsx`): `quantity` alone is rounded down in a month with half a day. A run line that is a part of a component is listed once, in `PARTS` of `lineSource.ts`.
 - 2027-01-02: T-0291 W1 (`task/T-0291-insurance-facts-web`). Of the payroll details every field left out is kept, except `gosi_prior_periods`: always send it. `overFresh` lays what was typed over a new read; use it wherever one record has two forms. The scratchpad is shared with other agents and keeps old files: write logs into an own folder there, or an old log is read as a new result.
+
+## 2027-01-02 — T-0280 S3m-4: paid by hand (branch `task/T-0280-s3m4-paid-by-hand-web`)
+- `payroll/outsidePayments/`: page, dialogs, `ByHandBadge` / `ByHandLine` / `PersonByHand` for other screens. What may be recorded comes from `allowed_actions` of the server, never from the right alone.
+- The employee's own payslip gets no paid state. Do not invent one.
+- A new right of a pay group needs: `payGroupRoles.tsx`, `permissions.tsx`, `rolesModel.ts`, both languages in roles.json and payroll.json, and the mocks.
+- `payrollModel.test.ts` reads the names out of the Rust source: a new ready item changes its count.
+- `waysFailed` is asked before the way: an entry that keeps its way has one even when the ways could not be read.
+- Amounts by hand: `byHandSums` (`overtimeHours.ts`) gives what is to be paid and the excess; never add them with their signs.
+- A choice in a list is kept with the state it was made for (`stateOfItem`), or a list read again turns it into another action.
+- Tests that fail only when the machine is loaded (load above 60) pass with `--maxWorkers=3`; run them again alone before looking for a fault.

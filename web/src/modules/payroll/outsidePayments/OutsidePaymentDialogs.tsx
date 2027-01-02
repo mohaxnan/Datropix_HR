@@ -36,18 +36,23 @@ export interface ByHandDialogProps {
   /** The chosen amounts as they are now: after a refusal the list is read again and these follow it. */
   items: readonly OutsidePaymentItem[];
   onClose: () => void;
-  onSaved: (answer: OutsidePayments, count: number) => void;
-  onReread: () => Promise<unknown>;
+  onSaved: (answer: OutsidePayments, sent: readonly OutsidePaymentItem[]) => void;
+  /** false = the list could not be read, so what the page shows is old. */
+  onReread: () => Promise<boolean>;
+  /** Shows the page anew, with its own state when it cannot be read. */
+  onReload: () => void;
 }
 
 /** One change for several amounts, all or none. Each refused one is named with what the list says now. */
-function useByHandSave({ items, onClose, onSaved, onReread }: ByHandDialogProps) {
+function useByHandSave({ items, onClose, onSaved, onReread, onReload }: ByHandDialogProps) {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [whole, setWhole] = useState<string | null>(null);
   const [refused, setRefused] = useState<ReadonlyMap<string, string>>(new Map());
   /** The last save got no answer: it may be stored. */
   const [unsure, setUnsure] = useState(false);
+  /** It was refused, and the list could not be read after it: nothing here says what is true now, so nothing more is offered (s3m4-2). */
+  const [unread, setUnread] = useState(false);
   const busy = useRef(false);
 
   /** The errors of the fields, when it was refused for them. */
@@ -61,14 +66,14 @@ function useByHandSave({ items, onClose, onSaved, onReread }: ByHandDialogProps)
     setRefused(new Map());
     const outcome = await callApi(send);
     if (outcome.ok) {
-      onSaved(outcome.data, sent.length);
+      onSaved(outcome.data, sent);
       return {};
     }
     const { details, code } = outcome.failure;
     const named = refusedItems(details, sent);
     const reason = wholeRefusalOf(details);
     const fields = serverErrors(details);
-    if (named.size > 0 || reason) await onReread();
+    if (named.size > 0 || reason) setUnread(!(await onReread()));
     busy.current = false;
     setSaving(false);
     setUnsure(['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(code));
@@ -83,11 +88,13 @@ function useByHandSave({ items, onClose, onSaved, onReread }: ByHandDialogProps)
     failure,
     whole,
     unsure,
+    unread,
     refused: items.flatMap((item) => (refused.has(keyOfItem(item)) ? [{ item, code: refused.get(keyOfItem(item))! }] : [])),
     save,
     close() {
-      if (unsure) void onReread();
       onClose();
+      if (unread) onReload();
+      else if (unsure) void onReread();
     },
   };
 }
@@ -100,6 +107,7 @@ function Refusals({ save }: { save: ReturnType<typeof useByHandSave> }) {
   const textOf = useItemText();
   const say = ({ item, code }: (typeof save.refused)[number]): ReactNode => {
     const what = textOf(item);
+    if (save.unread && ['ALREADY_PAID', 'STALE'].includes(code)) return t(`byHand.unreadAfter.${code}`, { what });
     if (code === 'ALREADY_PAID' && item.payment) {
       return t('byHand.refused.ALREADY_PAID', { what, date: dates.civil(item.payment.paid_on), by: who(item.payment.recorded_by), at: dates.instant(item.payment.recorded_at) });
     }
@@ -121,6 +129,11 @@ function Refusals({ save }: { save: ReturnType<typeof useByHandSave> }) {
               <li key={keyOfItem(one.item)}>{say(one)}</li>
             ))}
           </ul>
+        </InlineMessage>
+      ) : null}
+      {save.unread ? (
+        <InlineMessage tone="warning" role="alert">
+          {t('byHand.unreadAfter.list')}
         </InlineMessage>
       ) : null}
       {save.unsure && !save.saving ? (
@@ -193,7 +206,7 @@ export function RecordByHandDialog(props: ByHandDialogProps) {
   }
 
   async function submit() {
-    if (payable.length === 0 || tooMany) return false;
+    if (payable.length === 0 || tooMany || save.unread) return false;
     const wrong = recordErrors(values, today, run.month);
     setErrors(wrong);
     if (Object.keys(wrong).length > 0) return true;
@@ -216,7 +229,7 @@ export function RecordByHandDialog(props: ByHandDialogProps) {
       onClose={save.close}
       onSubmit={submit}
       submitLabel={t(save.refused.length > 0 ? 'byHand.record.rest' : 'byHand.record.save', { amount: formatSar(sumOfItems(payable)) })}
-      hideSubmit={payable.length === 0 || tooMany}
+      hideSubmit={payable.length === 0 || tooMany || save.unread}
       stickyActions
     >
       <Refusals save={save} />
@@ -242,11 +255,13 @@ export function TakeBackDialog(props: ByHandDialogProps) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | undefined>();
   const save = useByHandSave(props);
-  const standing = items.filter((item) => mayOn(item, 'TAKE_BACK'));
+  /** The records that were chosen: one that a colleague made meanwhile for the same amount is not undone with them. */
+  const [chosen] = useState(() => new Set(items.map(({ payment }) => payment?.id)));
+  const standing = items.filter((item) => mayOn(item, 'TAKE_BACK') && chosen.has(item.payment?.id));
   const tooMany = standing.length > MAX_AMOUNTS;
 
   async function submit() {
-    if (standing.length === 0 || tooMany) return false;
+    if (standing.length === 0 || tooMany || save.unread) return false;
     const problem = takeBackProblem(reason);
     setError(problem);
     if (problem) return true;
@@ -267,7 +282,7 @@ export function TakeBackDialog(props: ByHandDialogProps) {
       onSubmit={submit}
       submitLabel={t('byHand.back.save')}
       submitVariant="destructive"
-      hideSubmit={standing.length === 0 || tooMany}
+      hideSubmit={standing.length === 0 || tooMany || save.unread}
     >
       <Refusals save={save} />
       {tooMany ? <TooMany /> : null}

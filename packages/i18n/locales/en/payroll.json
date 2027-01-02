@@ -174,7 +174,9 @@
     "earlierPeople": "Also paid: employees with an unpaid earlier salary",
     "earlierTotal": "Their total, not part of the net",
     "outsidePeople": "Employees with amounts to pay by hand outside the run",
-    "outsideTotal": "Total outside the run, not part of the net"
+    "outsideTotal": "Total outside the run, not part of the net",
+    "excessPeople": "Employees with more recorded by hand than is due",
+    "excessTotal": "Total recorded by hand above what is due, not taken back by this run"
   },
   "totals": {
     "label": "Run totals",
@@ -5747,7 +5749,9 @@
     "part": "And by hand, outside the run:",
     "partOver": "And more is recorded by hand than is due, by:",
     "alsoOvertime": "There is also overtime ({{hours}}) of {{amount}} SAR to be paid by hand outside the run. It is not in the amount above. This is how it was worked out:",
-    "allHours": "The formula and its values are for all hours of the month. The amount here is what comes on top of the hours the run pays."
+    "allHours": "The formula and its values are for all hours of the month. The amount here is what comes on top of the hours the run pays.",
+    "excess": "And recorded by hand beyond what is due:",
+    "excessShort": "More than due:"
   },
   "lastFile": {
     "title": "Last uploaded file",
@@ -5818,7 +5822,8 @@
       "title": "Record what was paid by hand: {{month}}",
       "save": "Record {{amount}} as paid",
       "rest": "Record the rest: {{amount}}",
-      "done": "Payment recorded. Amounts: {{n}}. Still not recorded: {{still}}."
+      "done": "Payment recorded. Amounts: {{n}}. Still not recorded: {{still}}.",
+      "partly": "Not recorded as paid now: {{missing}} of {{n}} amounts. Their record was taken back after it was saved. Check the list."
     },
     "back": {
       "open": "Take the record back",
@@ -5848,6 +5853,11 @@
     "dueEmptyText": "They are under \"Paid\".",
     "noMatchText": "Change the search, the item or the status.",
     "noneDue": "No amount is waiting to be paid",
-    "noneDueText": "The others are under \"All\"."
+    "noneDueText": "The others are under \"All\".",
+    "unreadAfter": {
+      "ALREADY_PAID": "{{what}}: already recorded as paid.",
+      "STALE": "{{what}}: it changed after you opened the page.",
+      "list": "Nothing was saved, and the list could not be read again. Reload the page before you record anything else."
+    }
   }
 }
