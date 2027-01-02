@@ -15,13 +15,13 @@ import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { EmployeePicker } from './EmployeePicker';
 import { ShortAbsenceDialog } from './ShortAbsenceDialog';
-import { ShortAbsenceStatusBadge, WithdrawShortAbsenceDialog, WithdrawalNote, useMayWithdraw } from './ShortAbsenceParts';
+import { ShortAbsenceStatusBadge, ShortAbsenceTime, WithdrawShortAbsenceDialog, WithdrawalNote, useMayWithdraw } from './ShortAbsenceParts';
 import { TIME_PATHS, readShortAbsencesQuery } from './paths';
 import { monthUse } from './shortAbsenceModel';
 import { timeApi } from './timeApi';
 import { isoWeekday } from './timeModel';
 import type { ShortAbsence } from './timeTypes';
-import { ClockRange, useDuration, useMonthLabel, useMyEmployee, usePersonName } from './timeUi';
+import { useDuration, useMonthLabel, useMyEmployee, usePersonName } from './timeUi';
 import { useTimeTranslation } from './useTimeTranslation';
 
 /**
@@ -226,7 +226,7 @@ function AbsenceList({
                 <ShortAbsenceStatusBadge status={absence.status} />
               </p>
               <p>
-                <ClockRange from={absence.starts_at} to={absence.ends_at} /> · {duration(absence.minutes)}
+                <ShortAbsenceTime absence={absence} /> · {duration(absence.minutes)}
               </p>
               <p className="break-words text-muted-foreground">{absence.reason}</p>
               {absence.over_limit && absence.limit_minutes !== null ? (

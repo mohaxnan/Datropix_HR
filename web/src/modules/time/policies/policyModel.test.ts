@@ -6,6 +6,7 @@ import {
   durationText,
   formOf,
   hasConflictNews,
+  latenessNotes,
   minutesOfText,
   movedIds,
   outsideWindow,
@@ -71,6 +72,25 @@ describe('policy rules without React (T-0237)', () => {
       monthly_requests: 4,
       submit_within_days: null,
     });
+  });
+
+  it('whole lateness: what a save does to days already counted, and how far the start day may be', () => {
+    const today = '2027-03-10';
+    const rules = (from?: string) => ({ ...toPolicyInput('EXCUSE', blank()).excuse!, whole_lateness_over_grace: true, ...(from ? { whole_lateness_from: from } : {}) });
+    const notes = (saved: Parameters<typeof latenessNotes>[0], from: string | null) =>
+      latenessNotes(saved, { whole_lateness: from !== null, whole_lateness_from: from ?? '' }, today).map(({ key, date }) => (date ? `${key} ${date}` : key));
+    expect(notes(null, today)).toEqual(['latenessPeople']);
+    expect(notes(null, '2027-03-01')).toEqual(['latenessFromPast 2027-03-01', 'latenessPeople']);
+    expect(notes(rules(), today)).toEqual(['latenessFromMissing', 'latenessPeople']);
+    expect(notes(rules('2027-03-01'), '2027-03-01')).toEqual(['latenessPeople']);
+    expect(notes(rules('2027-03-01'), '2027-03-20')).toEqual(['latenessFromMoved 2027-03-01', 'latenessPeople']);
+    expect(notes(rules('2027-04-01'), '2027-03-20')).toEqual(['latenessPeople']);
+    expect(notes(rules('2027-03-01'), null)).toEqual(['latenessOff 2027-03-01']);
+    expect(notes(rules('2027-04-01'), null)).toEqual([]);
+    const far = { ...blank(), whole_lateness: true, whole_lateness_from: '2026-03-08' };
+    expect(validatePolicy('EXCUSE', far, today)).toEqual({ 'excuse.whole_lateness_from': 'policies.refused.LATENESS_DAY' });
+    expect(validatePolicy('EXCUSE', far, today, '2026-03-08')).toEqual({});
+    expect(validatePolicy('EXCUSE', { ...far, whole_lateness_from: '2026-03-09' }, today)).toEqual({});
   });
 
   it('puts a refusal on the field it names, and the others above the fields', () => {

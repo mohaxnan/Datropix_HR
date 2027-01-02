@@ -2535,3 +2535,7 @@
 - The mock of work patterns (`storedPattern`) gives a field that was left out its default, like the server: a lost field shows in the mock too.
 - The flexible start closes both punch windows later and never opens the check-out window later (`punchWindows`). With several periods a day no single clock time holds.
 - Two pieces can build the same field under two names, and git joins the parts that do not touch: after such a join take the whole file of one side and search for the other name.
+
+## 2027-01-02 — T-0328: sentences that say "not applied yet"
+- When a server slice gives a stored choice its effect, search both languages for its "not yet" sentence in the same piece; the tests hold the old sentence and stay green.
+- An excuse policy has one rule with a start day (`whole_lateness_from`); what a save does to past days is `latenessNotes` in `policyModel.ts`.

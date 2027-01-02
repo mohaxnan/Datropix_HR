@@ -62,17 +62,20 @@ export function hoursOf({ work_date, from, to }: ShortAbsenceValues, periods: Pe
 const REQUIRED = 'time:form.required';
 const INVALID = 'time:form.invalid';
 
-/** What the form itself can tell; everything about the schedule and the limit is the server's answer. */
-export function validateShortAbsence(values: ShortAbsenceValues, today: string, hours: Hours | null): Errors<ShortAbsenceField> {
+/**
+ * What the form itself can tell; everything about the schedule and the limit is the server's answer. `whole` = the
+ * whole work day is asked for (T-0237): then no time is typed, and none is missing.
+ */
+export function validateShortAbsence(values: ShortAbsenceValues, today: string, hours: Hours | null, whole = false): Errors<ShortAbsenceField> {
   const errors: Errors<ShortAbsenceField> = {};
   if (!values.work_date) errors.work_date = REQUIRED;
   else if (!isRealDay(values.work_date)) errors.work_date = INVALID;
   else if (values.work_date > addDays(today, SHORT_DAYS_AHEAD)) errors.work_date = 'time:short.refused.TOO_FAR_AHEAD';
-  for (const field of ['from', 'to'] as const) {
+  for (const field of whole ? [] : (['from', 'to'] as const)) {
     if (!values[field]) errors[field] = REQUIRED;
     else if (!isTimeOfDay(values[field])) errors[field] = INVALID;
   }
-  if (!errors.work_date && !errors.from && !errors.to && !hours) errors.to = 'time:short.refused.BEFORE_START';
+  if (!whole && !errors.work_date && !errors.from && !errors.to && !hours) errors.to = 'time:short.refused.BEFORE_START';
   if (!values.reason.trim()) errors.reason = REQUIRED;
   else if ([...values.reason.trim()].length > REASON_MAX) errors.reason = INVALID;
   return errors;
@@ -86,6 +89,18 @@ export const PROBLEM_FIELD: Readonly<Record<ShortAbsenceProblem, ShortAbsenceFie
   OVERLAPS: 'from',
   MONTHLY_LIMIT: null,
 };
+
+/**
+ * Why a whole day cannot be asked for, where the sentence about hours would be wrong (keys under `short.wholeRefused`).
+ * NOT_A_WORK_DAY on a day that has work: its schedule has hours per week, so the day has none of its own to take.
+ */
+export const WHOLE_REFUSALS = ['NOT_A_WORK_DAY', 'OUTSIDE_WORK_HOURS', 'OVERLAPS'] as const;
+
+/** The sentence (key in `time`) at the choice "the whole day"; null for a problem that is said elsewhere. */
+export function wholeDayProblem(problem: ShortAbsenceProblem | null): string | null {
+  const own = WHOLE_REFUSALS.find((code) => code === problem);
+  return own ? `short.wholeRefused.${own}` : null;
+}
 
 const FIELD_OF: Readonly<Record<string, ShortAbsenceField>> = { work_date: 'work_date', starts_at: 'from', ends_at: 'to', reason: 'reason' };
 /** Every refusal of the server has a sentence under `short.refused`. */
@@ -102,8 +117,14 @@ export const REFUSALS: ReadonlySet<string> = new Set([
   'NOT_LINKED',
 ]);
 
-/** A refused request → errors on the fields, sentences that belong to no field, and the refusal of his excuse policy. */
-export function readRefusal(details: ReadonlyArray<{ field: string; code: string }>): {
+/**
+ * A refused request → errors on the fields, sentences that belong to no field, and the refusal of his excuse policy.
+ * A whole day has no time fields: what the server says about them is a sentence of its own.
+ */
+export function readRefusal(
+  details: ReadonlyArray<{ field: string; code: string }>,
+  whole = false,
+): {
   errors: Errors<ShortAbsenceField>;
   general: string[];
   policy: ExcusePolicyProblem | null;
@@ -117,6 +138,11 @@ export function readRefusal(details: ReadonlyArray<{ field: string; code: string
       continue;
     }
     const target = FIELD_OF[field];
+    if (whole && (target === 'from' || target === 'to')) {
+      const key = WHOLE_REFUSALS.find((own) => own === code);
+      general.push(key ? `time:short.wholeRefused.${key}` : INVALID);
+      continue;
+    }
     if (target) errors[target] = REFUSALS.has(code) ? `time:short.refused.${code}` : INVALID;
     else if (REFUSALS.has(code)) general.push(`time:short.refused.${code}`);
   }
@@ -146,7 +172,7 @@ export function isExcuseProblem(code: string): code is ExcusePolicyProblem {
 }
 
 /** The parts of a day a short absence can be: the kinds the server names for the hours asked for. */
-const NAMED_PARTS = ['LATE_ARRIVAL', 'EARLY_LEAVE', 'MID_DAY'] as const;
+const NAMED_PARTS = ['FULL_DAY', 'LATE_ARRIVAL', 'EARLY_LEAVE', 'MID_DAY'] as const;
 
 /**
  * The sentence (key in `time`) of a refusal by the excuse policy. A refused part of the day names the part that was
@@ -196,8 +222,14 @@ export function figureRows(effect: Pick<ShortAbsenceDayEffect, 'before' | 'after
   return DAY_FIGURES.map((figure) => ({ figure, before: before[figure], after: after[figure] }));
 }
 
-/** A day without any punch stays an absence whatever is approved inside it. */
+/** The whole work day, not hours of it: its two times only say when the work of that day was. */
+export const isWholeDay = (absence: Pick<ShortAbsence, 'kind'>): boolean => absence.kind === 'FULL_DAY';
+
+/** A day without any punch stays an absence when only hours of it are approved. */
 export const staysAbsent = (effect: { after: ShortAbsenceDayFigures | null }): boolean => effect.after?.absent === true;
+
+/** An approved whole day: what would be an absence deducts nothing (T-0237). */
+export const becomesExcused = (effect: Pick<ShortAbsenceDayEffect, 'before' | 'after'>): boolean => effect.before?.absent === true && effect.after?.absent === false;
 
 export interface MonthUse {
   /** Waiting and approved, without this request. */

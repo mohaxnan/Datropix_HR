@@ -173,16 +173,19 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
     return { policy: { policy_id: won?.id ?? null, name: won?.name ?? null, remaining }, policy_problem };
   }
 
-  function preview(employee: Employee, date: string, hours: { from: number; to: number } | null, reason: ExcuseReasonKind = 'PERSONAL'): ShortAbsencePreview {
+  function preview(employee: Employee, date: string, ask: { from: number; to: number } | 'WHOLE_DAY' | null, reason: ExcuseReasonKind = 'PERSONAL'): ShortAbsencePreview {
+    const wholeDay = ask === 'WHOLE_DAY';
     syncShortAbsences(db);
     if (date > addDays(db.today, 62)) throw invalid('work_date', 'TOO_FAR_AHEAD');
-    if (hours && hours.to <= hours.from) throw invalid('ends_at', 'BEFORE_START');
+    if (ask && ask !== 'WHOLE_DAY' && ask.to <= ask.from) throw invalid('ends_at', 'BEFORE_START');
     const counted = db.short.rows.filter((row) => row.employee_id === employee.id && (row.status === 'PENDING' || row.status === 'APPROVED'));
     const used = counted.filter((row) => row.work_date.slice(0, 7) === date.slice(0, 7)).reduce((sum, row) => sum + row.minutes, 0);
     const periods = periodsOf(employee, date);
     const spans = periods.map((period) => [Date.parse(period.starts_at), Date.parse(period.ends_at)] as const);
-    const covered = hours ? spans.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, hours.to) - Math.max(from, hours.from)), 0) / MIN : 0;
+    const edges = { start: Math.min(...spans.map(([from]) => from)), end: Math.max(...spans.map(([, to]) => to)) };
+    const hours = ask === 'WHOLE_DAY' ? (periods.length > 0 ? { from: edges.start, to: edges.end } : null) : ask;
     const whole = db.short.openHours.has(employee.id) ? 480 : spans.reduce((sum, [from, to]) => sum + (to - from), 0) / MIN;
+    const covered = wholeDay && hours ? whole : hours ? spans.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, hours.to) - Math.max(from, hours.from)), 0) / MIN : 0;
     const sameDay = counted.filter((row) => row.work_date === date).reduce((sum, row) => sum + row.minutes, 0);
     const limit = db.short.limit > 0 ? db.short.limit : null;
     const over = limit !== null && used + covered > limit;
@@ -190,11 +193,11 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
     if (periods.length === 0) problem = 'NOT_A_WORK_DAY';
     else if (!hours) problem = null;
     else if (covered === 0) problem = 'OUTSIDE_WORK_HOURS';
+    else if (wholeDay && sameDay > 0) problem = 'OVERLAPS';
     else if (counted.some((row) => Date.parse(row.starts_at) < hours.to && Date.parse(row.ends_at) > hours.from)) problem = 'OVERLAPS';
-    else if (sameDay + covered >= whole) problem = 'WHOLE_DAY';
+    else if (!wholeDay && sameDay + covered >= whole) problem = 'WHOLE_DAY';
     else if (over && db.short.stop) problem = 'MONTHLY_LIMIT';
-    const edges = { start: Math.min(...spans.map(([from]) => from)), end: Math.max(...spans.map(([, to]) => to)) };
-    const kind = !hours || covered === 0 ? null : hours.from <= edges.start ? 'LATE_ARRIVAL' : hours.to >= edges.end ? 'EARLY_LEAVE' : 'MID_DAY';
+    const kind = !hours || covered === 0 ? null : wholeDay ? 'FULL_DAY' : hours.from <= edges.start ? 'LATE_ARRIVAL' : hours.to >= edges.end ? 'EARLY_LEAVE' : 'MID_DAY';
     // His policy and what it leaves are answered for any work day, also before the hours are typed (as the server does).
     const judged = periods.length > 0 ? excuse(employee, date, reason, kind, covered, counted) : { policy: null, policy_problem: null };
     // The day's minutes are counted once it is over: here the hours asked for are what he was away, nothing else.
@@ -206,11 +209,14 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
       allowed_minutes: allowed,
       deducted_minutes: late + early + short,
     });
+    // A whole day asked for on a day that is over: nobody punched, which is an absence until it is approved.
     const dayOver = date < db.today;
     const day_effect = kind
       ? {
           before: dayOver
-            ? figures(kind === 'LATE_ARRIVAL' ? covered : 0, kind === 'EARLY_LEAVE' ? covered : 0, kind === 'MID_DAY' ? covered : 0, sameDay)
+            ? wholeDay
+              ? { ...figures(0, 0, 0, sameDay), absent: true }
+              : figures(kind === 'LATE_ARRIVAL' ? covered : 0, kind === 'EARLY_LEAVE' ? covered : 0, kind === 'MID_DAY' ? covered : 0, sameDay)
             : null,
           after: dayOver ? figures(0, 0, 0, sameDay + covered) : null,
           month_excuse_minutes: used,
@@ -236,13 +242,28 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
     };
   }
 
+  /** Checks and stores a request; a whole day keeps the hours its work had (as the server does). */
+  function sent(employee: Employee, body: ShortAbsenceInput, ask: { from: number; to: number } | 'WHOLE_DAY'): Response {
+    const checked = preview(employee, body.work_date, ask, body.reason_kind ?? 'PERSONAL');
+    if (checked.problem) throw REFUSED[checked.problem]();
+    if (checked.policy_problem) throw POLICY_REFUSED[checked.policy_problem]();
+    const kept = { kind: checked.kind ?? null, policy_id: checked.policy?.policy_id ?? null, effect: checked.day_effect ?? null };
+    const hours =
+      ask === 'WHOLE_DAY'
+        ? { starts_at: checked.periods[0]!.starts_at, ends_at: checked.periods.at(-1)!.ends_at }
+        : { starts_at: body.starts_at!, ends_at: body.ends_at! };
+    return HttpResponse.json(storeShortAbsence(db, employee, { ...body, ...hours }, { ...checked, minutes: checked.minutes ?? 0, ...kept }), { status: 201 });
+  }
+
   return [
     http.get('*/v1/time/short-absences/preview', ({ request }) =>
       guard(() => {
         const query = new URL(request.url).searchParams;
         const [from, to] = [query.get('starts_at'), query.get('ends_at')];
         if (Boolean(from) !== Boolean(to)) throw invalid(from ? 'ends_at' : 'starts_at', 'REQUIRED');
-        const hours = from && to ? { from: Date.parse(from), to: Date.parse(to) } : null;
+        const wholeDay = query.get('whole_day') === 'true';
+        if (wholeDay && from) throw invalid('starts_at', 'NOT_WITH_WHOLE_DAY');
+        const hours = wholeDay ? 'WHOLE_DAY' : from && to ? { from: Date.parse(from), to: Date.parse(to) } : null;
         const reason = query.get('reason_kind') === 'WORK' ? 'WORK' : 'PERSONAL';
         return HttpResponse.json(preview(person(query.get('employee_id')), query.get('work_date') ?? '', hours, reason));
       }),
@@ -272,18 +293,18 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
         const employee = person(body.employee_id);
         if (!body.reason.trim() || body.reason.trim().length > 500) throw invalid('reason', 'INVALID_VALUE');
         const { starts_at, ends_at } = body;
-        // Hours only: no screen asks for the whole day yet (`whole_day`, T-0237).
+        if (body.whole_day) {
+          if (starts_at) throw invalid('starts_at', 'NOT_WITH_WHOLE_DAY');
+          if (ends_at) throw invalid('ends_at', 'NOT_WITH_WHOLE_DAY');
+          return sent(employee, body, 'WHOLE_DAY');
+        }
         if (!starts_at) throw invalid('starts_at', 'REQUIRED');
         if (!ends_at) throw invalid('ends_at', 'REQUIRED');
         const hours = { starts_at, ends_at };
         for (const field of ['starts_at', 'ends_at'] as const) {
           if (![body.work_date, addDays(body.work_date, 1)].includes(saudiDateOf(hours[field]))) throw invalid(field, 'OUTSIDE_WORK_DATE');
         }
-        const checked = preview(employee, body.work_date, { from: Date.parse(starts_at), to: Date.parse(ends_at) }, body.reason_kind ?? 'PERSONAL');
-        if (checked.problem) throw REFUSED[checked.problem]();
-        if (checked.policy_problem) throw POLICY_REFUSED[checked.policy_problem]();
-        const kept = { kind: checked.kind ?? null, policy_id: checked.policy?.policy_id ?? null, effect: checked.day_effect ?? null };
-        return HttpResponse.json(storeShortAbsence(db, employee, { ...body, ...hours }, { ...checked, minutes: checked.minutes ?? 0, ...kept }), { status: 201 });
+        return sent(employee, body, { from: Date.parse(starts_at), to: Date.parse(ends_at) });
       }),
     ),
     http.post('*/v1/time/short-absences/:id/withdrawal', ({ request, params }) =>
