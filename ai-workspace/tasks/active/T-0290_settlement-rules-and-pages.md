@@ -352,7 +352,7 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | State | |
 |---|---|
 | Contract, client, migration, fixtures | written; contract tests 21 of 21; 0174 SIGNED by claude-db 2027-01-02, sha256 `ad857591…` |
-| Server and tests | written, **not compiled, no test run**; stands on `task/T-0287-joined-batch-server` at 21a558458 |
+| Server and tests | written; clippy clean with the second server batch (`task/T-0290-second-server-batch`, 2b00a0b9e, 2027-01-02); **no Rust or database test run yet** |
 | q0175-2 (run and settlement at once) | sending holds sheets, then the runs that are not locked, reads the payslips, claims; test on two connections `a_run_and_a_settlement_never_take_one_day_both` |
 | q0175-3 (one employee) | the choice takes only a difference of the employee of the settlement, another one is 404; test `who_chooses_about_which_day` |
 | q0175-4 (deploy order) | row "Release" below, AREA.md, the header of 0174, README of eos |
@@ -361,19 +361,25 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | q1142-1, -2, -3 (money review) | fixed, one test each: days HR added and days nobody decided are priced in two steps; accepted minutes are written only while overtime waits; with "do not take back" a day that costs something only beside the others is not taken, and what is due to him is paid beside a part by hand |
 | q1142-5 | sheets (and runs) are held before the loans, in the sending and in the decision job |
 | Money review of #1142 | e3bdfea65 approved for the money path by a3a1e17eb54315f79, subject to green CI |
-| q1142-8 | open, not blocking: a day against him was added to a salary, then is not taken back (or HR leaves it out), and the same day is put right later: the new difference is priced as if the first had been taken, so he is paid for a deduction that never happened |
-| q1142-4, -6, -7 | open: one test with a correction once #1137 is joined; a left-out day whose overtime waited is only in the count; the web shows the lines before sending |
+| q1142-8 | written on `task/T-0290-settlement-only-what-was-taken`, clippy clean, tests not run: a later change of a day is measured only against what was taken; tests for left out and for not taken back |
+| q1142-4 | test `the_settlement_gives_back_a_day_that_a_correction_took` written, not run |
+| q1142-6, -7 | open: a left-out day whose overtime waited is only in the count; the web shows the lines before sending |
 | q1137-1 | one day is taken by one of run, difference, correction: a day with a difference that is not VOID belongs to it (agreed with T-0293, #1137 at 924c2ab4b); the claim needs nothing more. Both branches join without a conflict of text |
 | Added here | warning ATTENDANCE_OVERTIME_BY_HAND: overtime of a taken day that its month paid by hand is in no amount |
 | Known limit | a raise for the past entered after the confirmation does not price a settled day again |
 | Web, from the server | five new facts in `requestFacts` and i18n: `attendance_to_pay`, `attendance_to_take`, `attendance_days_left_out`, `attendance_left_out_to_pay`, `attendance_left_out_to_take`; two columns more in the Excel file |
 | Web: list, choice, warnings, five facts | open (claude-web; the list was handed over 2027-01-02) |
-| q1128-3 (from #1128), later | open: an approved business trip that no run pays any more must be named by the settlement with its sum |
+| q1128-3 (from #1128) | written there, clippy clean, tests not run: `unpaid_trips` with BUSINESS_TRIPS_UNPAID, and BUSINESS_TRIP_BY_HAND (rest of q1128-4). Warnings only, no line; a trip that still waits for its decision is not named |
+| q1144-9 | written there, clippy clean, tests not run: state AFTER_SETTLEMENT of an open difference (`Leavers::settled_to`). A day nobody decided stays UNDECIDED |
+| s8c-1 (review) | fixed: the open list also counts a day that a payslip took; test written, not run. s8c-3 fixed, s8c-5 (the text of AFTER_SETTLEMENT) corrected. Money path approved, subject to green CI |
+| s8c-4 | open: a day the company does not take back stays in the open list for good |
+| s8c-2 | open, worded in LEFT_OUT: a day settled by hand and left out counts as nothing when it changes again. Keeping an unpriced one unpriced has to hold at the approval too, where only the claim is known, or the settlement goes back to DRAFT each time |
 | Not in it | Months without a sheet and days nobody judged have no difference: T-0294 shows them by itself |
 | For the lawyer (Q26, Art. 88) | **open**: may money paid by mistake for changed attendance days be taken from the last dues without his written consent, and does the half of Art. 93 hold for them? On claude-orch's list |
 | Release | api and worker both on this release before a settlement with differences is sent |
 
 ## Log
+- 2027-01-02 claude-backend: second server batch joined (443bde866 with #1137, #1128, #1142), clippy clean at 2b00a0b9e. Trips now ask payroll which leave it took, as every other late fact.
 - 2027-01-02 claude-backend: server and tests of the attendance differences in the settlement written; not compiled, no test run.
 - 2027-01-02 claude-backend: contract and migration 0174 of the attendance differences in the settlement written, nothing compiled.
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.

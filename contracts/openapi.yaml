@@ -15781,7 +15781,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [UNDECIDED, NO_RUN, NOT_IN_RUN, PASSED, CONSENT_MISSING, OVER_LIMIT, FINAL_SETTLEMENT, IN_RUN, NOT_PRICED]
+            enum: [UNDECIDED, NO_RUN, NOT_IN_RUN, PASSED, CONSENT_MISSING, OVER_LIMIT, FINAL_SETTLEMENT, AFTER_SETTLEMENT, IN_RUN, NOT_PRICED]
         - name: employee_id
           in: query
           required: false
@@ -53194,8 +53194,9 @@ components:
           items:
             $ref: "#/components/schemas/RunDayLeftAlone"
           description: |-
-            Of a run that was opened again after its lock: the days of its month whose leave it does not count, because they have a difference
-            (T-0293). By employee code and day. Always sent.
+            Of a run that was opened again after its lock: the days of its month on which it does not count the leave on record today, because
+            they have a difference about a leave (T-0293). It counts what that difference is measured against: none, or the leave as it was
+            taken before (an unpaid leave that became sick leave, a leave that was taken back). By employee code and day. Always sent.
         differences:
           type: array
           items:
@@ -53270,7 +53271,9 @@ components:
           description: The caller is one of them (T-0278). Always sent.
     RunDayLeftAlone:
       type: object
-      description: "A day whose leave a run does not count, because its attendance difference takes it or somebody answered it (T-0293)."
+      description: |-
+        A day on which a run keeps what its attendance difference is measured against, which may be another leave or none, instead of the leave
+        on record today: a salary takes the rest with the difference, or somebody answered it (T-0293).
       required:
         - employee
         - date
@@ -53533,7 +53536,8 @@ components:
           type: string
           description: |-
             The name the type has now; of the part without a type, the name of the column and that it is without one. Two types may
-            carry the same name.
+            carry the same name. In a column of LOAN_PAYOUT it is the name of the type alone too; the file of the table writes
+            «صرف …» / "… paid out".
         name_en:
           type: string
         amount:
@@ -55379,8 +55383,8 @@ components:
     OpenDifferenceState:
       type: string
       description: >-
-        What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent, locked or skipped without it; once that run is locked (or skipped, T-0244 S5), the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so his final settlement takes it; also one that his settlement was sent with. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
-      enum: [UNDECIDED, NO_RUN, NOT_IN_RUN, PASSED, CONSENT_MISSING, OVER_LIMIT, FINAL_SETTLEMENT, IN_RUN, NOT_PRICED]
+        What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent, locked or skipped without it; once that run is locked (or skipped, T-0244 S5), the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so his final settlement takes it; also one that his settlement was sent with. AFTER_SETTLEMENT: the same, but his final settlement is confirmed without it, so nothing takes it by itself: pay or take it by hand, then mark it as settled outside on the attendance sheet; one the company does not take back is left as it is. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
+      enum: [UNDECIDED, NO_RUN, NOT_IN_RUN, PASSED, CONSENT_MISSING, OVER_LIMIT, FINAL_SETTLEMENT, AFTER_SETTLEMENT, IN_RUN, NOT_PRICED]
     OpenAttendanceDifference:
       type: object
       description: >-
@@ -58902,6 +58906,11 @@ components:
           description: "Monthly sheets that are still open although a run was sent without them (warning PAID_WITHOUT_SHEET), oldest first. What they will say about him is not known yet. Filled where `attendance_differences` is. Always sent."
           items:
             $ref: "#/components/schemas/UnconfirmedSheet"
+        unpaid_trips:
+          oneOf:
+            - $ref: "#/components/schemas/SettlementUnpaidTrips"
+            - type: "null"
+          description: "Approved business trips of his that no payroll run has or will have, how many and their sum (warning BUSINESS_TRIPS_UNPAID). They are in no amount of this settlement: pay them with an addition or outside it. Null when there is none. Filled where `attendance_differences` is. Always sent."
         award_amount:
           $ref: "#/components/schemas/Money"
           description: "The award that is paid: `award_calculated`, or the amount of `award_edit`."
@@ -59156,6 +59165,9 @@ components:
             to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
             used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
             amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+            BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more; not in `net_amount`, it stops nothing; not in
+            the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips while an approved trip of his is
+            not paid, by nobody yet or by a run that is not locked: see that he is not paid twice; it stops nothing; not in the list),
             CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
             ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they
             are not in `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
@@ -59211,7 +59223,8 @@ components:
             - type: "null"
           description: |-
             What it is worth, as a payroll run would pay it; below zero = taken from him. The days of one month are priced one after
-            another, so they add up to the one line of a run. Null while it cannot be priced or its overtime is not answered.
+            another, so they add up to the one line of a run; one that is not taken says what it would add, and a later change of its
+            day is measured as if it had not been. Null while it cannot be priced or its overtime is not answered.
         by_hand:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -59236,7 +59249,8 @@ components:
     SettlementDifferenceState:
       type: string
       description: |-
-        TAKEN: it is in the net. LEFT_OUT: HR left it out with a reason. OVERTIME_OPEN: overtime of the day waits for an answer
+        TAKEN: it is in the net. LEFT_OUT: HR left it out with a reason; a later change of
+        the day is measured as if nothing had been paid or taken for it, also when it was settled by hand. OVERTIME_OPEN: overtime of the day waits for an answer
         (`accepted_minutes`). CHANGED: the day changed after the choice; choose again (blocks sending). NOT_PRICED: its month was not paid
         from its sheet or a formula cannot be worked out: settle it with an addition or a deduction and leave it out. NOT_TAKEN_BACK: it is
         against him and the company does not take back attendance differences. IN_REVIEW: its sheet waits for its review.
@@ -59290,6 +59304,18 @@ components:
           type: string
           description: "The `facts_key` of the line. The day is another one by now: 409 `facts_key` DAY_CHANGED."
       additionalProperties: false
+    SettlementUnpaidTrips:
+      type: object
+      description: Approved business trips that no payroll run pays any more.
+      required: [ count, amount ]
+      properties:
+        count:
+          type: integer
+          format: int64
+          description: 1 or more.
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Their sum.
     UnconfirmedSheet:
       type: object
       description: A monthly sheet that is not confirmed, of days a sent run paid without it.

@@ -163,7 +163,7 @@ pub mod ticket_policy;
 pub mod time_locks;
 pub mod trial;
 pub mod trip_amount;
-mod trip_pay;
+pub mod trip_pay;
 pub mod trip_policies;
 pub mod trip_switch;
 pub mod trips;
@@ -306,7 +306,7 @@ pub fn approval_type() -> BuiltinType {
     BuiltinType {
         code: APPROVAL_TYPE_CODE,
         module: MODULE,
-        name_ar: "اعتماد مسير رواتب",
+        name_ar: "الموافقة على مسير رواتب",
         name_en: "Payroll run approval",
         default_steps: vec![StepSpec {
             actor: StepActor::Role,

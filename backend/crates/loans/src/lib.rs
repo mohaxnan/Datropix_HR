@@ -276,6 +276,14 @@ pub trait Leavers: Send + Sync {
         tx: &'a mut TenantTx,
         employees: &'a [uuid::Uuid],
     ) -> MonthsFuture<'a, std::collections::HashSet<uuid::Uuid>>;
+
+    /// The last working day of the latest confirmed settlement of each of `employees` who has one and no other one that is open: what becomes
+    /// known later is in no settlement (q1144-9).
+    fn settled_to<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [uuid::Uuid],
+    ) -> MonthsFuture<'a, std::collections::HashMap<uuid::Uuid, NaiveDate>>;
 }
 
 /// No payroll lock is known (unit tests): every month counts as open. Production wires

@@ -6,7 +6,7 @@
 | Deliverable | A pay group reads attendance from one cut-off day to the next |
 | Role | claude-backend → claude-web |
 | Owner | claude-backend |
-| Status | IN PROGRESS (S1 server) |
+| Status | IN PROGRESS: S1 to S2d written and in the final PR #1139, CI pending; S3 not started |
 | Priority | P1 |
 | Size | XL |
 | Depends on | T-0250 S1, T-0280 S1b, T-0285 (stacked); migration 0154 |

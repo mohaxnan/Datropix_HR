@@ -1,16 +1,22 @@
-//! What attendance still holds about a leaver when his settlement is read (T-0288 S2d, q1106-6): he may never be in a run again.
+//! What attendance, and his approved business trips, still hold about a leaver when his settlement is read (T-0288 S2d, q1106-6): he may never
+//! be in a run again.
 //!
 //! - **An open sheet**: a run was sent without a monthly sheet nobody had confirmed, and it is open to this day. What it will say about him
 //!   is not known, so it has no amount ([`PAID_WITHOUT_SHEET`], `unconfirmed_sheets`).
 //! - **Differences**: changed days that neither a run nor the settlement has ([`DIFFERENCES_OPEN`], `attendance_differences`): those the
 //!   settlement cannot price or that wait for an answer, and those that became known later. HR settles them; the overtime that waits is said
 //!   in minutes, for it is in no amount.
-//! - Both are worked out anew at each reading, in every state of the settlement: a sheet can be confirmed, and a day can change, after he was
+//! - **Trips** that are approved and that no run pays any more, with their sum ([`TRIPS_UNPAID`], `unpaid_trips`, q1128-3). The settlement does
+//!   not pay them by itself yet. Somebody who adds the trip item to it while a trip of his is not paid is warned ([`TRIP_BY_HAND`]).
+//! - All are worked out anew at each reading, in every state of the settlement: a sheet can be confirmed, and a day can change, after he was
 //!   paid (q1139-1). They stop nothing and change no amount.
 
 use db::TenantTx;
-use kernel::{AppError, CivilDate};
-use payroll::{open_differences, unconfirmed};
+use kernel::{AppError, CivilDate, Money};
+use payroll::open_differences::{self, InSettlement};
+use payroll::runs::EntryKind;
+use payroll::settlement_differences::SettlementDifferenceState;
+use payroll::{trip_pay, unconfirmed};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -22,6 +28,22 @@ pub const DIFFERENCES_OPEN: &str = "ATTENDANCE_DIFFERENCES_OPEN";
 
 /// Warning: a monthly sheet of his is open although his run was sent without it.
 pub const PAID_WITHOUT_SHEET: &str = "PAID_WITHOUT_SHEET";
+
+/// Warning: approved business trips of his that no payroll run pays any more.
+pub const TRIPS_UNPAID: &str = "BUSINESS_TRIPS_UNPAID";
+
+/// Warning: an addition of the settlement is the item of business trips, and an approved trip of his is not paid yet.
+pub const TRIP_BY_HAND: &str = "BUSINESS_TRIP_BY_HAND";
+
+/// Approved business trips that no payroll run pays any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SettlementUnpaidTrips {
+    /// 1 or more.
+    pub count: i64,
+    /// Their sum.
+    pub amount: Money,
+}
 
 /// A monthly sheet that is not confirmed, of days a sent run paid without it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -40,15 +62,32 @@ pub struct UnconfirmedSheet {
     pub to: CivilDate,
 }
 
-/// Fills `unconfirmed_sheets` and `attendance_differences` of a settlement that is read on its own, and says both warnings.
+/// Fills `unconfirmed_sheets`, `attendance_differences` and `unpaid_trips` of a settlement that is read on its own, and says the warnings.
 pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
     let last_day = s.last_working_day.as_naive();
+    let handled = settlement_differences::handled(&s.attendance_lines);
+    let lines = s.attendance_lines.iter();
+    let not_taken: Vec<Uuid> = lines
+        .filter(|line| line.state != SettlementDifferenceState::Taken)
+        .map(|line| line.difference_id)
+        .collect();
     // A cancelled settlement settles nothing.
-    let handled = match s.status {
-        SettlementStatus::Cancelled => Vec::new(),
-        _ => settlement_differences::handled(&s.attendance_lines),
-    };
-    s.attendance_differences = open_differences::sum_beside(tx, s.employee_id, &handled).await?;
+    let cancelled = s.status == SettlementStatus::Cancelled;
+    let answered = (!cancelled).then_some(InSettlement {
+        handled: &handled,
+        not_taken: &not_taken,
+    });
+    s.attendance_differences = open_differences::sum_beside(tx, s.employee_id, answered).await?;
+    let trips = trip_pay::unpaid_of(tx, s.employee_id).await?;
+    s.unpaid_trips = (!cancelled && trips.count > 0).then_some(SettlementUnpaidTrips {
+        count: trips.count,
+        amount: trips.amount,
+    });
+    let trip_by_hand = !cancelled
+        && trips.any
+        && s.entries.iter().any(|entry| {
+            entry.kind == EntryKind::Addition && entry.code == trip_pay::BUSINESS_TRIP
+        });
     s.unconfirmed_sheets = unconfirmed::paid_without_sheet(tx, s.employee_id, last_day)
         .await?
         .into_iter()
@@ -62,13 +101,24 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
             to: CivilDate::from_naive(one.to),
         })
         .collect();
-    s.warnings
-        .retain(|w| w != DIFFERENCES_OPEN && w != PAID_WITHOUT_SHEET);
+    let said = [
+        DIFFERENCES_OPEN,
+        PAID_WITHOUT_SHEET,
+        TRIPS_UNPAID,
+        TRIP_BY_HAND,
+    ];
+    s.warnings.retain(|w| !said.contains(&w.as_str()));
     if s.attendance_differences.is_some() {
         s.warnings.push(DIFFERENCES_OPEN.to_owned());
     }
     if !s.unconfirmed_sheets.is_empty() {
         s.warnings.push(PAID_WITHOUT_SHEET.to_owned());
+    }
+    if s.unpaid_trips.is_some() {
+        s.warnings.push(TRIPS_UNPAID.to_owned());
+    }
+    if trip_by_hand {
+        s.warnings.push(TRIP_BY_HAND.to_owned());
     }
     Ok(())
 }

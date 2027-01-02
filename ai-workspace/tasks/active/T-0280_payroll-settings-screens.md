@@ -1650,3 +1650,7 @@ Branch `task/T-0280-pay-settings-looks-web`, on the run table part. Draft PR, wa
 - The app shell sets the look (`ControlLookProvider` in `lib/themeScope.tsx`); `Select` and `Switch` ask for it. The switch in the rows of the item tables is a control of its own (`RowSwitch`) and follows it.
 - Contrast: border and knob of an off switch keep the 3:1 of `input`. The border of a dropdown is lighter than 3:1; its chevron and its text say what it is (WCAG 1.4.11). Text fields keep the darker border. Focus ring and red border are as before.
 - Tests: `app/layout/shellScope.test.tsx`; payroll settings and pay groups run whole. Pictures before and after in Arabic at 1440 and 390 (not in the repo), on mock data. Not run: full suite, build, CI, a real server.
+
+## Names in the files of a run (#1148, claude-backend, 2027-01-02)
+- PDF, Excel and `/columns` name the difference lines with the words of #1145, on old runs too. A loan payout in the file always says «صرف …» (q1145-4). A run is sent for «موافقة»; «اعتماد المسير», «معتمد» and the lock right stay.
+- **Release note.** The approval request type of a run is called «الموافقة على مسير رواتب» at companies created from this release on. Existing companies keep «اعتماد مسير رواتب», because the name is a row of theirs that they may have changed. They can rename it in the approvals settings.
