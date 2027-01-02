@@ -1,12 +1,13 @@
-# 2027-01-02 claude-backend: T-0286, q1085-3 and slice B
+# 2027-01-02 claude-backend: T-0286 slice B, T-0287, months slice of T-0280
 
-- q1085-3: a later difference gives a joiner with a raise back no more than his days were paid. Draft PR #1094 on #1085, head `21aa0daba`. Two saved rows moved, both expected; the other 676 are equal to the halala.
-- Slice B written, **not compiled yet**: 24, 26 and calendar days offered, open runs follow, `expected_version`, migration 0164, contract and client, and q1085-1, -2, -4, -5.
-- Ran for #1094: the saved amounts, the 11 tests in the filter of `attendance_difference`, clippy of payroll and files. Nothing ran for slice B but rustfmt and the client generation.
+- T-0286 slice B, draft PR #1100, `46ae98203`: approved subject to CI. Its last CI run was at `f19306387`; what was red is repaired, and the repairs have no result yet.
+- T-0287 slice C, `task/T-0287-part-month-server`, draft on #1100: part month by parts, migration 0165, and rows q1100-1 to -4.
+- T-0280 months slice, draft PR #1133, `a90a277ff`: steps of every pay group, months never run, health, who came to a run, months of an employee, log of a run.
+- Clippy of six crates is clean on the three joined, `task/T-0287-joined-check-server` at `f699bbff1`. CI run started there by claude-orch; **no test of C or of the months slice has a result yet.**
 
 ## HANDOFF
-- Branch `task/T-0286-day-basis-choices-server`, worktree `~/dev/wt-daybasis-b`; it holds #1094 and T-0288 S1 at `77ecaaee5`.
-- CI compiles it and runs its database tests (claude-orch, one run at a time); repair from the logs.
+- Repair the reds of that run from the logs, each in its own branch, then join again.
+- Expected red: the migration order test, until 0163 is in the line. The tree of a0bf7e736c845d143 (`task/T-0290-joined-settlement-tests`) closes the gap.
 - A saved amount that moves (`built_in_rules.txt`, `built_in_branches.txt`) is a stop.
-- Slice C (T-0287, 0165) is not started; it replaces `payroll_runs_take_settings` of 0163 (`task/T-0288-s2-sheet-windows-server`).
-- Open: the reference's figure for overtime, and its count for a joiner on the 16th with 24 or 26.
+- Known and open: in a month limited only by a chosen basis, a correction that starts from the paid lines and changes days by hand keeps the other unpaid lines as paid.
+- Open: the reference's figure for overtime, its count for a joiner on the 16th with 24 or 26, and whether it limits how far ahead a month may be run.
