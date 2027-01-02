@@ -10949,7 +10949,7 @@ export interface components {
             };
             /**
              * Format: int64
-             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
+             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a month whose pay changed inside it, where the days taken off are laid on the days of the lower pay first and this is their average. Not sent otherwise.
              */
             days_wage?: number | null;
             /**
@@ -10970,6 +10970,8 @@ export interface components {
              * @description The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %, also for payslips calculated before policies existed.
              */
             overtime_premium_bp?: number;
+            /** @description The days of the month with the pay in force on them, in their order, when the run paid a change of pay from its day (T-0280 S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one. */
+            stretches?: components["schemas"]["WageStretch"][];
             /** @description ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet (T-0280). Of a sheet that kept what his pay group stated, that. Not sent when it states nothing. */
             switches?: {
                 [key: string]: boolean;
@@ -11596,7 +11598,7 @@ export interface components {
             /**
              * @description The line codes whose amount differs, sorted. A name that was joined into another one counts as that one, also
              *     in a month that still carries it. PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE count as the component they are a part
-             *     of, so leave shown apart changes nothing (T-0280 S7).
+             *     of, so leave shown apart changes nothing (T-0280 S7). SALARY_CHANGE_BASIC and SALARY_CHANGE_ALLOWANCE too.
              */
             changed_codes: string[];
             current_gross: components["schemas"]["Money"] | null;
@@ -14037,7 +14039,7 @@ export interface components {
             days_of_thirty?: components["schemas"]["DaysOfThirty"] | null;
             /**
              * Format: int64
-             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
+             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a month whose pay changed inside it, where the days taken off are laid on the days of the lower pay first and this is their average. Not sent otherwise.
              */
             days_wage?: number | null;
             /** @description First day of the month inside the employment. */
@@ -19620,12 +19622,12 @@ export interface components {
             month_days: number;
             /**
              * Format: int64
-             * @description The basic wage of a full month.
+             * @description The basic wage of a full month, of the same days as `monthly_wage`.
              */
             monthly_basic: number;
             /**
              * Format: int64
-             * @description Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280).
+             * @description Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280). In a month whose pay changed inside it, of the days that give the most for an hour.
              */
             monthly_wage: number;
             /**
@@ -24938,7 +24940,8 @@ export interface components {
          *     WHOLE_MONTH = the whole month is paid by what is in force on his last paid day of it (the built-in value);
          *     FROM_ITS_DAY = the days before the change are paid at the pay of those days. Each fixed component then shows the new pay,
          *     and lines of their own (SALARY_CHANGE_BASIC, SALARY_CHANGE_ALLOWANCE) carry the difference, below zero for a raise and above
-         *     zero for a cut. It changes what is paid.
+         *     zero for a cut. Days and minutes taken off are taken from the days of the lower pay first, and overtime is paid at the days that
+         *     give the most for an hour. It changes what is paid.
          * @enum {string}
          */
         SalaryChangeInMonth: "WHOLE_MONTH" | "FROM_ITS_DAY";
@@ -28681,6 +28684,26 @@ export interface components {
          * @enum {string}
          */
         WageComponent: "BASIC" | "HOUSING" | "OTHER";
+        /** @description Days of a month in their order with the pay that was in force on them (T-0280 S7). */
+        WageStretch: {
+            /** Format: int64 */
+            days: number;
+            /**
+             * Format: int64
+             * @description Halalas, the monthly wage a day or a minute taken off then is priced from.
+             */
+            days_wage: number;
+            /**
+             * Format: int64
+             * @description Halalas.
+             */
+            monthly_basic: number;
+            /**
+             * Format: int64
+             * @description Halalas, the full monthly wage then.
+             */
+            monthly_wage: number;
+        };
         /**
          * @description The kind of money in the file (the Mudad upload asks the same).
          * @enum {string}

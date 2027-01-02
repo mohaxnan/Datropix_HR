@@ -591,9 +591,17 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
 - A change is any day on which another pay starts: a salary change, another contract, a recurring allowance that starts or ends. Several in
   one month are several stretches of days on the same lines. The first stretch starts on the day he joined.
 - An item by formula is worked out with the pay of each stretch.
-- Absence, leave, sick days and minutes have no stretch: after a raise they are priced from the average wage of the days of the month, after a
-  cut from the new wage, so a day taken off costs no more than the days are paid on average. Overtime and days added are paid at the pay of
-  his last day, and social insurance is counted on it, as before.
+- **Days taken off come from the lower pay first.** A run knows how many days are unpaid, not on which pay they fell. Absence, unpaid leave, missing
+  punches, sick days without pay and days taken off by hand are counted together and laid on the days of the lowest wage first, then on the next;
+  each costs the average of that, so together they never cost more than those days were paid. Minutes and sick days paid in part use the
+  lowest wage, an item with a base of its own the lowest base. All of them together never take more than the fixed pay of the month (31 days);
+  a month of 28 days keeps the same rest as one without a change, because a day costs at most a thirtieth (ADR-0018). The payslip says so in a note.
+- **Overtime is paid at the days that give the most for an hour**, by hand too: the hour may be from any of them, and the law of its day is the least.
+  `overtime` on the line holds the wages that were used. A formula reads the pay of his last day and has the law of every day as its floor.
+- `facts.attendance.rates.stretches` keeps the days and their pay, so a day that changes later is priced as the month priced it. A correction
+  that starts from what was paid cannot type days of such a month (409 WAGE_UNKNOWN): the month calculated again can.
+- Two contracts with days between them: the days of the first keep its pay; those without a contract are paid at the pay of the last day.
+- Days added, and the wage of social insurance, stay at the pay of his last day.
 - Readers of lines: `PayLine::component()`, as for the days before joining.
 
 ## One column per item (src/columns.rs, T-0180)
