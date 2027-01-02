@@ -833,8 +833,8 @@ pub async fn set_managers(
     Ok(people)
 }
 
-/// Names who reviews the attendance sheets of the group, or nobody. Needs `platform.role.assign`, and to hold for the whole company
-/// everything he gets ([`REVIEWER_GIVES`], 403): nobody gives what he does not have. 404 unknown group; 409 `expected_version`
+/// Names who reviews the attendance sheets of the group, or nobody. Needs `platform.role.assign`, `payroll.run.read` for the group, whose people the
+/// answer shows, and to hold for the whole company everything he gets ([`REVIEWER_GIVES`], 403): nobody gives what he does not have. 404 unknown group; 409 `expected_version`
 /// [`STALE_VERSION`]; 400 `membership_id` NOT_FOUND (not an active member). He counts from the next request on. Audited; the same
 /// again changes nothing.
 pub async fn set_attendance_reviewer(
