@@ -2251,3 +2251,7 @@
 - 2027-01-02 A test Postgres on a tmpfs of 3 GB fills up in a long payroll run and then every later test fails with "recovery mode": give it 5 GB, `max_wal_size=256MB` and `wal_level=minimal`.
 - 2027-01-02 A matrix row that changes or deletes a record needs a real one in the fixture (`PayrollIds`), and DELETE names the version the PATCH before it left: a 404 is red for who may. When
   a new route enters the matrix, run `permission_matrix` locally once; the suites of the crates do not see it.
+- 2027-01-02 T-0280 S7 (leave lines #1054, raise in a closed month #1055 and #1057, raise inside the month #1056). Lessons: (1) before a new table, ask whether an old one is the same thing: what a raise owes for a
+  closed month is a correction of that payslip (T-0203), so who made it, one run at a time, skipped and deleted runs and the final settlement came for free. (2) Every key of a tenant table needs an `FkProbe`
+  in `tests/isolation/src/registry.rs`, also one added to an old table. (3) A `check` over what was shown must leave out ids and codes that are made at writing: a preview that rolls back makes others. (4) Money
+  that moves to another line is a change for everything that compares lines by code (`changed_codes`): ask each reader. (5) Four slices on top of each other without a compiler cost three CI rounds for three one-line errors.
