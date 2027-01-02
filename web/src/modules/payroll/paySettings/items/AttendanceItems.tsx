@@ -57,13 +57,13 @@ function EditLink({ href, name, label: own, formOf }: { href: string; name: stri
   );
 }
 
-/** The amount comes from a formula that can be changed here. `from`: whose it is. */
-function Formula({ words, from }: { words: string; from?: string }) {
+/** The amount comes from a formula, which stands on the form of the item. `words`: for who has no such form. `from`: whose it is. */
+function Formula({ words, from }: { words?: string; from?: string }) {
   const { t } = usePayrollTranslation();
   return (
     <>
       <span className="block">{t('paySettings.items.basis.FORMULA')}</span>
-      <span className="block text-muted-foreground">{words}</span>
+      {words ? <span className="block text-muted-foreground">{words}</span> : null}
       {from ? <span className="block font-medium">{from}</span> : null}
     </>
   );
@@ -215,7 +215,7 @@ function Frame({
   };
   const basisOf = (code: AttendanceCode) => {
     const item = itemOf(code);
-    return item ? <Formula words={sentenceOf(item)} from={group && !item.base_inherited ? t('paySettings.items.amount.own') : undefined} /> : t(`paySettings.items.basis.${code}`);
+    return item ? <Formula words={mayChange ? undefined : sentenceOf(item)} from={group && !item.base_inherited ? t('paySettings.items.amount.own') : undefined} /> : t(`paySettings.items.basis.${code}`);
   };
   const row = (code: AttendanceCode, state: ItemState, actions?: ReactNode, notes: ReadonlyArray<string | false | undefined> = []): ItemRow => ({
     key: code,
@@ -276,6 +276,7 @@ function Frame({
       {shown ? (
         <ItemsTable
           label={t('paySettings.items.fromAttendance')}
+          height={kind === 'DEDUCTION' ? 'short' : 'normal'}
           basis
           // Overtime is always on.
           state={kind === 'DEDUCTION'}

@@ -26,7 +26,7 @@ import { LeaveQuestion } from './LeaveQuestion';
 import { LoanTypes } from './LoanTypes';
 import { NEW_ITEM } from './itemPaths';
 import { LoanPlaces, useAskedType } from './loanPage';
-import { ADVANCE_KEY, checkPolicy, LOAN_FIELDS, REACHES_RUNNING, type LoanDrafts, type LoanField, type LoanKey, savedText } from './loanPolicy';
+import { ADVANCE_KEY, checkPolicy, LOAN_FIELDS, REACHES_RUNNING, type LoanDrafts, type LoanField, type LoanKey, savedText, wageOption } from './loanPolicy';
 
 /** The rules that stand over the table; the others have a card of their own. */
 const MAIN: readonly LoanKey[] = ['loans.max_wage_multiple', 'loans.wage_basis', 'loans.one_active'];
@@ -246,7 +246,7 @@ function PolicyForm({ fields: asked, settings, onSettings, onTyped, onBusy }: Pa
               <Select {...props} name={key} value={String(shown)} disabled={saving} onChange={(event) => type(key, event.target.value)}>
                 {options.map((value) => (
                   <option key={value} value={value}>
-                    {formatSettingValue(ta, key, value)}
+                    {wageOption(ta, key, value)}
                   </option>
                 ))}
               </Select>

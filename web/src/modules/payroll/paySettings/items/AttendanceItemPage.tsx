@@ -430,7 +430,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
           </SettingsCard>
         ) : null}
         {rules ? (
-          <SettingsCard id="item-rules" title={t(`paySettings.items.amount.rules.${family}`)} about={t(`paySettings.items.amount.rulesAbout.${family}`)}>
+          <SettingsCard id="item-rules" title={t(`paySettings.items.amount.rules.${family}`)} about={t(`paySettings.items.amount.rulesAbout.${code === 'MISSING_PUNCH' ? code : family}`)}>
             <Link href={rules.href} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
               {rules.text}
             </Link>
