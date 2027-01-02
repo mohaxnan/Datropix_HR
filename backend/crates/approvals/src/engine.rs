@@ -260,7 +260,11 @@ pub(crate) async fn resolve(
         }
     };
     match person {
-        Some(member) if parties.is_excluded(member) => fallback(tx, parties, SELF_ACTOR).await,
+        // Chosen by name, he is named in the record (q1157-2).
+        Some(member) if parties.is_excluded(member) => Ok(Resolution {
+            instead_of: (step.actor == StepActor::Person).then_some(member),
+            ..fallback(tx, parties, SELF_ACTOR).await?
+        }),
         Some(member) if crate::org::is_active_member(tx, member).await? => Ok(Resolution {
             assignee: Assignee::Member(member),
             reason: None,

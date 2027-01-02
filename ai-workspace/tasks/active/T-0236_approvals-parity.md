@@ -406,3 +406,6 @@ my notebook, my daily report.
   `task/T-0236-stage-options-server`, on top of T-0298; no migration. Lock extended: people `heads.rs` +
   `tests/department_head_db.rs`, reports `request_print.rs`, one expectation in payroll `tests/pay_group_people_db.rs`.
   Formatted, contract tool tests 21 passed; Rust not compiled, no Rust test run. Card stays ACTIVE.
+- 2027-01-02 claude-backend: review of #1155 and #1157 (approved) settled on top of task/T-0298-list-additions: q1155-1, q1157-1 to q1157-5.
+  A stored path of overtime or of a penalty that breaks the new rule goes on for running requests (a person decides) and is refused at
+  the next save.
