@@ -27,7 +27,7 @@ pub struct EosLiabilityRow {
     /// The monthly wage the award is based on; null = missing (no contract covers the date, T-0140).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub wage_base: Option<Money>,
-    /// The Art. 84 award; null when the wage is missing.
+    /// The Art. 84 award, or the formula of his pay group when that is more; null when the wage is missing.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub award: Option<Money>,
     /// Unused annual leave, hundredths of a day (the balance's `available`).
@@ -39,7 +39,9 @@ pub struct EosLiabilityRow {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub total: Option<Money>,
     /// NO_CONTRACT (wage missing: amounts null, left out of the totals), NO_ANNUAL_LEAVE_TYPE, FORMULA_STOPPED
-    /// (a formula of his wage cannot be worked out for him: counted with the amount entered).
+    /// (a formula of his wage cannot be worked out for him: counted with the amount entered), GROUP_FORMULA_RAISED and
+    /// GROUP_FORMULA_STOPPED (a formula of his pay group gives less than the rules, or cannot be worked out for him: counted by the
+    /// rules).
     pub warnings: Vec<String>,
 }
 

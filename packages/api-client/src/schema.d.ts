@@ -15090,7 +15090,8 @@ export interface components {
             wage_base: components["schemas"]["Money"] | null;
             /**
              * @description NO_CONTRACT (wage missing — the amounts are null and left out of the totals), NO_ANNUAL_LEAVE_TYPE, FORMULA_STOPPED
-             *     (a formula of his wage cannot be worked out for him: counted with the amount entered).
+             *     (a formula of his wage cannot be worked out for him: counted with the amount entered), GROUP_FORMULA_RAISED and GROUP_FORMULA_STOPPED
+             *     (a formula of his pay group gives less than the rules, or cannot be worked out for him: counted by the rules).
              */
             warnings: string[];
         };
@@ -15103,7 +15104,8 @@ export interface components {
             amount: number;
             /**
              * @description EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING,
-             *     CUSTODY_CHARGE, NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION.
+             *     CUSTODY_CHARGE, NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION; AWARD_BY_FORMULA and LEAVE_BY_FORMULA: what the
+             *     formula of his pay group gives above the lines of the rules (T-0290).
              */
             code: string;
             kind: components["schemas"]["EosLineKind"];
@@ -15111,7 +15113,7 @@ export interface components {
             quantity: number | null;
             /**
              * @description The rate or fraction applied, e.g. "5000bp" or "1/3"; "1/30" of the month for a notice day; for
-             *     ART_77_COMPENSATION how it was reached: CONTRACT_AMOUNT, 15_DAYS_PER_YEAR, REMAINING_TERM, MINIMUM_2_MONTHS.
+             *     ART_77_COMPENSATION how it was reached: CONTRACT_AMOUNT, 15_DAYS_PER_YEAR, REMAINING_TERM, MINIMUM_2_MONTHS, GROUP_FORMULA.
              */
             rate: string | null;
             unit: components["schemas"]["QuantityUnit"] | null;
@@ -26960,7 +26962,7 @@ export interface components {
             approval_request_id: string | null;
             /** @description The award that is paid: `award_calculated`, or the amount of `award_edit`. */
             award_amount: components["schemas"]["Money"];
-            /** @description What the law and the rules of the company give, calculated. Always sent. */
+            /** @description What the rules of the company give, or the formula of his pay group when that is more (`formulas`). Always sent. */
             award_calculated?: components["schemas"]["Money"];
             /** @description Somebody set another amount for the award (`PUT …/amounts`). Absent: nobody did. Show both amounts beside each other. */
             award_edit?: components["schemas"]["SettlementEdit"] | null;
@@ -26970,16 +26972,20 @@ export interface components {
             /**
              * @description Art. 77: the compensation for a termination without a valid reason (line ART_77_COMPENSATION), type
              *     ART_77_UNLAWFUL only: `contract_compensation` when HR typed it, else 15 days' wage per year of service
-             *     (indefinite contract) or the wage of the rest of the term (fixed term), at least two months' wage. Always sent.
+             *     (indefinite contract) or the wage of the rest of the term (fixed term), at least two months' wage; or the formula of his
+             *     pay group when that is more. Always sent.
              */
             compensation?: components["schemas"]["Money"];
             /**
-             * @description The law's compensation (Art. 77), also while `contract_compensation` is paid instead. Absent for every other type, and while a
+             * @description The law's compensation (Art. 77), also while `contract_compensation` or a higher formula of his pay group is paid instead. Absent for every other type, and while a
              *     settlement calculated by an earlier release pays the contract's amount.
              */
             compensation_calculated?: components["schemas"]["Money"] | null;
             confirmed_at: components["schemas"]["Timestamp"] | null;
-            /** @description The compensation the contract fixes, typed by HR; absent = the law's amount is calculated. */
+            /**
+             * @description The compensation the contract fixes, typed by HR: it stands before a formula of his pay group too. Absent = the amount is
+             *     calculated.
+             */
             contract_compensation?: components["schemas"]["Money"] | null;
             created_at: components["schemas"]["Timestamp"];
             /** @description The un-returned custody of the employee (oldest first) and what HR charges for each. */
@@ -27009,6 +27015,12 @@ export interface components {
              *     notice lines. Absent for a settlement without an exit case.
              */
             exit?: components["schemas"]["SettlementExit"] | null;
+            /**
+             * @description The formulas of his pay group that were in force on the last working day, and what each gave him, as calculated: at most one
+             *     for the award, the leave balance and the compensation. Each `raised` or with a `problem` is said to whoever reads or decides
+             *     it. Not sent when his group stated none.
+             */
+            formulas?: components["schemas"]["SettlementFormulaUse"][];
             /** @description The Art. 84 award before any reduction. */
             full_award: components["schemas"]["Money"];
             /** Format: uuid */
@@ -27135,7 +27147,8 @@ export interface components {
              *     monthly amount of his: he would get or lose it twice. Worked out anew when the settlement or its document is read, until it is
              *     confirmed; in the list as of its calculation), NO_FREE_APPROVER (it waits for its approval, and everybody it waits for had a
              *     hand in its amounts: hand the step to another person, or the account owner decides it; also in the answer of the sending, not
-             *     in the list).
+             *     in the list), GROUP_FORMULA_RAISED (a formula of his pay group gives him less than the rules of the company: he is paid by
+             *     the rules), GROUP_FORMULA_STOPPED (one cannot be worked out for him: the rules pay). Neither stops anything; see `formulas`.
              */
             warnings: string[];
         };
@@ -27452,7 +27465,7 @@ export interface components {
             formulas: components["schemas"]["SettlementFormulaBase"][];
             /** @description Every pay group, by legal entity, the default one first; also those turned off. */
             groups: components["schemas"]["GroupSettlementFormulas"][];
-            /** @description False: the formulas are saved and no settlement reads them yet. Say so beside them. */
+            /** @description Settlements are calculated with them. Always true since they are. */
             in_effect: boolean;
             /** @description The caller may save a version. */
             may_change: boolean;
@@ -27476,6 +27489,30 @@ export interface components {
             remaining_contract_days?: number;
             /** Format: int32 */
             service_days: number;
+        };
+        /** @description What a formula of his pay group did in one settlement, kept with it as it was calculated. */
+        SettlementFormulaUse: {
+            /** @description What it gives for him. Null: it cannot be worked out with his numbers, and the rules pay (`problem` says why). */
+            amount: components["schemas"]["Money"] | null;
+            /** @description What the rules give for him without it: never less is paid. */
+            by_rules: components["schemas"]["Money"];
+            /** @description The larger of the two. Of ART_77 it is not what is paid while `contract_compensation` is typed. */
+            calculated: components["schemas"]["Money"];
+            effective_from: components["schemas"]["CivilDate"];
+            formula: components["schemas"]["SettlementFormulaKind"];
+            parts: components["schemas"]["FormulaPart"][];
+            problem: components["schemas"]["FormulaStopReason"] | null;
+            /** @description `problem` in words. */
+            problem_ar: string | null;
+            problem_en: string | null;
+            /** @description The formula gives less than the rules, so the amount was raised to theirs: say it with `amount` and `by_rules`. */
+            raised: boolean;
+            sentence: components["schemas"]["FormulaSentence"];
+            /**
+             * Format: uuid
+             * @description The version in getSettlementFormulas that was in force for his group on the last working day.
+             */
+            version_id: string;
         };
         /** @description One version of a formula of a pay group. */
         SettlementFormulaVersion: {
@@ -35848,7 +35885,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The formulas each pay group states for its settlements, every version, with what a formula may be made of and the company's rules written as one. Needs `eos.settlement.read`. A group without a version is paid by the rules. `in_effect` is false while no settlement reads them. */
+            /** @description The formulas each pay group states for its settlements, every version, with what a formula may be made of and the company's rules written as one. Needs `eos.settlement.read`. A group without a version is paid by the rules. A settlement is calculated with the versions of his pay group on his last working day, and never pays less than the rules. */
             200: {
                 headers: {
                     [name: string]: unknown;

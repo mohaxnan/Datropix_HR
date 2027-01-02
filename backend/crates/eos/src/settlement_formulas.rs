@@ -6,11 +6,12 @@
 //! - **No version:** the rules of the company pay, as before.
 //! - **Refused when saved:** a formula that cannot be read, that cannot be worked out, or that gives less than the Labour Law in one
 //!   of the fixed cases. One that gives less than the company's own rules is saved and marked: nobody is paid less than they say.
-//! - **No effect yet** ([`SettlementFormulas::in_effect`]): no settlement reads a formula. The next slice of T-0290 does.
+//! - **A settlement** reads the versions of his pay group on his last working day ([`stated_on`]), at every calculation, and keeps what
+//!   it used ([`formula_rules::SettlementFormulaUse`]): one that was sent never changes by a later version.
 //!
 //! Read with `eos.settlement.read`, save with `eos.rule.manage`. Nothing here reads an employee.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
@@ -109,7 +110,7 @@ pub struct SettlementFormulas {
     pub formulas: Vec<SettlementFormulaBase>,
     /// Every pay group, by legal entity, the default one first; also those turned off.
     pub groups: Vec<GroupSettlementFormulas>,
-    /// False: the formulas are saved and no settlement reads them yet. Say so beside them.
+    /// Settlements are calculated with them. Always true since they are.
     pub in_effect: bool,
     /// The caller may save a version.
     pub may_change: bool,
@@ -297,6 +298,43 @@ fn in_force(
         .max_by_key(|one| (one.from, one.seq))
 }
 
+/// What each of `groups` states on `on`, for a settlement with that last working day. A group and a formula that are not in the
+/// answer are paid by the rules of the company.
+pub(crate) async fn stated_on(
+    tx: &mut TenantTx,
+    groups: &[Uuid],
+    on: NaiveDate,
+) -> Result<HashMap<(Uuid, SettlementFormulaKind), StatedFormula>, AppError> {
+    let only = match groups {
+        [] => return Ok(HashMap::new()),
+        [one] => Some(*one),
+        _ => None,
+    };
+    let versions = stored(tx, only).await?;
+    Ok(groups
+        .iter()
+        .flat_map(|group| SettlementFormulaKind::ALL.map(|kind| (*group, kind)))
+        .filter_map(|(group, kind)| {
+            let version = in_force(&versions, group, kind, on)?;
+            let stated = StatedFormula {
+                version_id: version.id,
+                from: version.from,
+                parts: version.parts.clone()?,
+            };
+            Some(((group, kind), stated))
+        })
+        .collect())
+}
+
+/// Does any pay group of the company state a formula?
+pub(crate) async fn any_stated(tx: &mut TenantTx) -> Result<bool, AppError> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM eos_settlement_formulas WHERE tenant_id = $1)")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("look for formulas of settlements"))
+}
+
 fn in_words(parts: Vec<Part>) -> ItemFormula {
     ItemFormula {
         sentence: say(&parts),
@@ -335,7 +373,7 @@ fn base(kind: SettlementFormulaKind, rules: &EosRules) -> SettlementFormulaBase 
 fn of_group(
     group: PayGroup,
     versions: &[Stored],
-    people: &std::collections::HashMap<Uuid, EmployeeRef>,
+    people: &HashMap<Uuid, EmployeeRef>,
     today: NaiveDate,
 ) -> GroupSettlementFormulas {
     let current: HashSet<Uuid> = SettlementFormulaKind::ALL
@@ -418,7 +456,7 @@ pub async fn get(module: &Eos, caller: &Caller<'_>) -> Result<SettlementFormulas
             .map(|kind| base(kind, &rules))
             .collect(),
         groups,
-        in_effect: false,
+        in_effect: true,
         may_change,
     })
 }

@@ -12,17 +12,22 @@
 //! - Money is rounded to the halala once per formula; the rules round each period of service. [`ROUNDING`] is the largest
 //!   difference that makes, and no formula is called lower for it.
 
-use kernel::Money;
+use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
+use kernel::{CivilDate, Money};
 use payroll::components::MAX_AMOUNT;
 use payroll::formula::{
-    Exact, Formula, Function, LineProblem, Operator, Part, Value, Values, Variable, work_out_line,
+    Exact, Formula, Function, Limits, LineProblem, Operator, Part, Sentence, Value, Values,
+    Variable, sentence, work_out_line,
 };
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::exit_lines::{self, ART77_DAYS_PER_YEAR, ART77_MINIMUM_MONTHS, CompensationTerm};
 use crate::rules::{
-    AwardPolicy, ContractWage, EosInput, EosRules, LEAVE_EXACT_PER_DAY, TerminationType, calculate,
-    default_rules,
+    AwardPolicy, ContractWage, EosInput, EosResult, EosRules, LEAVE_EXACT_PER_DAY, TerminationType,
+    calculate, default_rules,
 };
 
 /// Halalas. See the module text.
@@ -237,6 +242,132 @@ pub fn by_rules(kind: SettlementFormulaKind, rules: &EosRules, case: &Case) -> i
             };
             exit_lines::compensation(case.wage, term, None).amount
         }
+    }
+}
+
+/// What a formula of his pay group did in one settlement, kept with it as it was calculated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SettlementFormulaUse {
+    pub formula: SettlementFormulaKind,
+    /// The version in getSettlementFormulas that was in force for his group on the last working day.
+    pub version_id: Uuid,
+    pub effective_from: CivilDate,
+    pub parts: Vec<Part>,
+    pub sentence: Sentence,
+    /// What it gives for him. Null: it cannot be worked out with his numbers, and the rules pay (`problem` says why).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub amount: Option<Money>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub problem: Option<LineProblem>,
+    /// `problem` in words.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub problem_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub problem_en: Option<String>,
+    /// What the rules give for him without it: never less is paid.
+    pub by_rules: Money,
+    /// The larger of the two. Of ART_77 it is not what is paid while `contract_compensation` is typed.
+    pub calculated: Money,
+    /// The formula gives less than the rules, so the amount was raised to theirs: say it with `amount` and `by_rules`.
+    pub raised: bool,
+}
+
+/// The wage, the service, the leave and the contract of one person, and the formulas of his pay group.
+pub struct Person<'a> {
+    pub termination: TerminationType,
+    pub basic: i64,
+    pub service_days: i64,
+    pub leave_exact: i64,
+    /// As [`Case::term_days`].
+    pub term_days: Option<i64>,
+    pub days_per_year: i64,
+    /// What his group states for a formula on his last working day.
+    pub stated: &'a dyn Fn(SettlementFormulaKind) -> Option<&'a StatedFormula>,
+}
+
+impl Person<'_> {
+    /// The formula `kind` for him, counted on `wage`, whose rules give `by_rules`. `None`: his group states none.
+    pub fn use_of(
+        &self,
+        kind: SettlementFormulaKind,
+        wage: i64,
+        by_rules: i64,
+    ) -> Option<SettlementFormulaUse> {
+        let stated = (self.stated)(kind)?;
+        let case = Case {
+            wage,
+            basic: self.basic,
+            service_days: self.service_days,
+            leave_exact: self.leave_exact,
+            term_days: self.term_days,
+        };
+        Some(apply(kind, stated, &case, self.days_per_year, by_rules))
+    }
+
+    /// The formulas of his award and of his leave balance, for what `rules` gave him in `result`.
+    pub fn of_result(
+        &self,
+        rules: &EosRules,
+        result: &EosResult,
+    ) -> (Option<SettlementFormulaUse>, Option<SettlementFormulaUse>) {
+        let policy = rules
+            .awards
+            .get(&self.termination)
+            .copied()
+            .unwrap_or(self.termination.default_policy());
+        let award = match (self.termination, policy) {
+            // No award for this reason: no formula gives one.
+            (_, AwardPolicy::None) => None,
+            (TerminationType::Resignation, _) => Some(SettlementFormulaKind::ResignationAward),
+            _ => Some(SettlementFormulaKind::Award),
+        };
+        (
+            award.and_then(|kind| self.use_of(kind, result.wage_base, result.award)),
+            self.use_of(
+                SettlementFormulaKind::LeaveBalance,
+                result.leave_wage,
+                result.leave_encashment,
+            ),
+        )
+    }
+}
+
+/// A version of a formula as it is stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatedFormula {
+    pub version_id: Uuid,
+    pub from: NaiveDate,
+    pub parts: Vec<Part>,
+}
+
+/// `stated` for `case`, whose rules give `by_rules`: the larger of the two. A formula that cannot be worked out for him, or not be
+/// read, changes nothing and says so.
+pub fn apply(
+    kind: SettlementFormulaKind,
+    stated: &StatedFormula,
+    case: &Case,
+    days_per_year: i64,
+    by_rules: i64,
+) -> SettlementFormulaUse {
+    // It was checked when it was saved: one that cannot be read now names a value that is not there.
+    let given = Formula::read(&stated.parts, Limits::WHOLE, None)
+        .map_err(|_| LineProblem::ValueMissing)
+        .and_then(|formula| amount(&formula, case, days_per_year));
+    let texts = given.err().map(LineProblem::texts);
+    SettlementFormulaUse {
+        formula: kind,
+        version_id: stated.version_id,
+        effective_from: CivilDate::from_naive(stated.from),
+        parts: stated.parts.clone(),
+        sentence: sentence(&stated.parts, "", &BTreeMap::new()),
+        amount: given.ok().map(Money::from_halalas),
+        problem: given.err(),
+        problem_ar: texts.map(|(ar, _)| ar.to_owned()),
+        problem_en: texts.map(|(_, en)| en.to_owned()),
+        by_rules: Money::from_halalas(by_rules),
+        calculated: Money::from_halalas(given.map_or(by_rules, |given| given.max(by_rules))),
+        raised: given.is_ok_and(|given| given + ROUNDING < by_rules),
     }
 }
 
@@ -538,9 +669,7 @@ fn compensation() -> Vec<Part> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
-    use payroll::formula::{Limits, Vocabulary};
+    use payroll::formula::Vocabulary;
 
     use super::SettlementFormulaKind as Kind;
     use super::*;
@@ -700,7 +829,24 @@ mod tests {
         };
         assert_eq!(amount(&formula, &him, 365), Ok(0));
         // 1000 / 365 x half of 10,000.00
-        assert_eq!(by_rules(Kind::Award, &law, &him), 1_369_863);
+        let due = by_rules(Kind::Award, &law, &him);
+        assert_eq!(due, 1_369_863);
+        // So his settlement is where it is caught: he gets what the rules give, and both amounts are said.
+        let stated = StatedFormula {
+            version_id: Uuid::nil(),
+            from: NaiveDate::MIN,
+            parts,
+        };
+        let used = apply(Kind::Award, &stated, &him, 365, due);
+        assert!(used.raised && used.problem.is_none());
+        assert_eq!(used.amount, Some(Money::from_halalas(0)));
+        assert_eq!(used.calculated, Money::from_halalas(due));
+        let other = Case {
+            service_days: 1_001,
+            ..him
+        };
+        let due = by_rules(Kind::Award, &law, &other);
+        assert!(!apply(Kind::Award, &stated, &other, 365, due).raised);
     }
 
     #[test]

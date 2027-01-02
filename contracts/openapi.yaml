@@ -17610,7 +17610,7 @@ paths:
       operationId: getSettlementFormulas
       responses:
         "200":
-          description: "The formulas each pay group states for its settlements, every version, with what a formula may be made of and the company's rules written as one. Needs `eos.settlement.read`. A group without a version is paid by the rules. `in_effect` is false while no settlement reads them."
+          description: "The formulas each pay group states for its settlements, every version, with what a formula may be made of and the company's rules written as one. Needs `eos.settlement.read`. A group without a version is paid by the rules. A settlement is calculated with the versions of his pay group on his last working day, and never pays less than the rules."
           content:
             application/json:
               schema:
@@ -52966,7 +52966,8 @@ components:
           type: string
           description: |-
             EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING,
-            CUSTODY_CHARGE, NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION.
+            CUSTODY_CHARGE, NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION; AWARD_BY_FORMULA and LEAVE_BY_FORMULA: what the
+            formula of his pay group gives above the lines of the rules (T-0290).
         kind:
           $ref: "#/components/schemas/EosLineKind"
         quantity:
@@ -52980,7 +52981,7 @@ components:
             - "null"
           description: |-
             The rate or fraction applied, e.g. "5000bp" or "1/3"; "1/30" of the month for a notice day; for
-            ART_77_COMPENSATION how it was reached: CONTRACT_AMOUNT, 15_DAYS_PER_YEAR, REMAINING_TERM, MINIMUM_2_MONTHS.
+            ART_77_COMPENSATION how it was reached: CONTRACT_AMOUNT, 15_DAYS_PER_YEAR, REMAINING_TERM, MINIMUM_2_MONTHS, GROUP_FORMULA.
         unit:
           oneOf:
             - $ref: "#/components/schemas/QuantityUnit"
@@ -55413,7 +55414,7 @@ components:
           description: "The award that is paid: `award_calculated`, or the amount of `award_edit`."
         award_calculated:
           $ref: "#/components/schemas/Money"
-          description: "What the law and the rules of the company give, calculated. Always sent."
+          description: "What the rules of the company give, or the formula of his pay group when that is more (`formulas`). Always sent."
         award_edit:
           oneOf:
             - $ref: "#/components/schemas/SettlementEdit"
@@ -55508,18 +55509,21 @@ components:
           description: |-
             Art. 77: the compensation for a termination without a valid reason (line ART_77_COMPENSATION), type
             ART_77_UNLAWFUL only: `contract_compensation` when HR typed it, else 15 days' wage per year of service
-            (indefinite contract) or the wage of the rest of the term (fixed term), at least two months' wage. Always sent.
+            (indefinite contract) or the wage of the rest of the term (fixed term), at least two months' wage; or the formula of his
+            pay group when that is more. Always sent.
         contract_compensation:
           oneOf:
             - $ref: "#/components/schemas/Money"
             - type: "null"
-          description: The compensation the contract fixes, typed by HR; absent = the law's amount is calculated.
+          description: |-
+            The compensation the contract fixes, typed by HR: it stands before a formula of his pay group too. Absent = the amount is
+            calculated.
         compensation_calculated:
           oneOf:
             - $ref: "#/components/schemas/Money"
             - type: "null"
           description: |-
-            The law's compensation (Art. 77), also while `contract_compensation` is paid instead. Absent for every other type, and while a
+            The law's compensation (Art. 77), also while `contract_compensation` or a higher formula of his pay group is paid instead. Absent for every other type, and while a
             settlement calculated by an earlier release pays the contract's amount.
         due_by:
           oneOf:
@@ -55576,6 +55580,14 @@ components:
           description: |-
             Payment records that were wrong and were taken back (`POST …/payment/reversal`), oldest first. None of them
             counts as paid. Always sent.
+        formulas:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettlementFormulaUse"
+          description: |-
+            The formulas of his pay group that were in force on the last working day, and what each gave him, as calculated: at most one
+            for the award, the leave balance and the compensation. Each `raised` or with a `problem` is said to whoever reads or decides
+            it. Not sent when his group stated none.
         rules_below_law:
           type: array
           items:
@@ -55653,7 +55665,8 @@ components:
             monthly amount of his: he would get or lose it twice. Worked out anew when the settlement or its document is read, until it is
             confirmed; in the list as of its calculation), NO_FREE_APPROVER (it waits for its approval, and everybody it waits for had a
             hand in its amounts: hand the step to another person, or the account owner decides it; also in the answer of the sending, not
-            in the list).
+            in the list), GROUP_FORMULA_RAISED (a formula of his pay group gives him less than the rules of the company: he is paid by
+            the rules), GROUP_FORMULA_STOPPED (one cannot be worked out for him: the rules pay). Neither stops anything; see `formulas`.
     SettlementAmountChange:
       type: object
       description: "One row of the history of an amount."
@@ -56302,7 +56315,7 @@ components:
           description: "Every pay group, by legal entity, the default one first; also those turned off."
         in_effect:
           type: boolean
-          description: "False: the formulas are saved and no settlement reads them yet. Say so beside them."
+          description: "Settlements are calculated with them. Always true since they are."
         may_change:
           type: boolean
           description: "The caller may save a version."
@@ -56604,6 +56617,64 @@ components:
           format: int32
           description: "From after the last working day to the end of the contract, a whole month as 30 days."
       additionalProperties: false
+    SettlementFormulaUse:
+      type: object
+      description: "What a formula of his pay group did in one settlement, kept with it as it was calculated."
+      required:
+        - formula
+        - version_id
+        - effective_from
+        - parts
+        - sentence
+        - amount
+        - problem
+        - problem_ar
+        - problem_en
+        - by_rules
+        - calculated
+        - raised
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "What it gives for him. Null: it cannot be worked out with his numbers, and the rules pay (`problem` says why)."
+        by_rules:
+          $ref: "#/components/schemas/Money"
+          description: "What the rules give for him without it: never less is paid."
+        calculated:
+          $ref: "#/components/schemas/Money"
+          description: "The larger of the two. Of ART_77 it is not what is paid while `contract_compensation` is typed."
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        formula:
+          $ref: "#/components/schemas/SettlementFormulaKind"
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+        problem:
+          oneOf:
+            - $ref: "#/components/schemas/FormulaStopReason"
+            - type: "null"
+        problem_ar:
+          type:
+            - string
+            - "null"
+          description: "`problem` in words."
+        problem_en:
+          type:
+            - string
+            - "null"
+        raised:
+          type: boolean
+          description: "The formula gives less than the rules, so the amount was raised to theirs: say it with `amount` and `by_rules`."
+        sentence:
+          $ref: "#/components/schemas/FormulaSentence"
+        version_id:
+          type: string
+          format: uuid
+          description: "The version in getSettlementFormulas that was in force for his group on the last working day."
     SettlementFormulaKind:
       type: string
       description: |-
@@ -60317,7 +60388,7 @@ components:
         award:
           oneOf:
             - $ref: "#/components/schemas/Money"
-              description: The Art. 84 award; null when the wage is missing (NO_CONTRACT).
+              description: The Art. 84 award, or the formula of his pay group when that is more; null when the wage is missing (NO_CONTRACT).
             - type: "null"
         employee:
           $ref: "#/components/schemas/ReportEmployee"
@@ -60353,7 +60424,8 @@ components:
             type: string
           description: |-
             NO_CONTRACT (wage missing — the amounts are null and left out of the totals), NO_ANNUAL_LEAVE_TYPE, FORMULA_STOPPED
-            (a formula of his wage cannot be worked out for him: counted with the amount entered).
+            (a formula of his wage cannot be worked out for him: counted with the amount entered), GROUP_FORMULA_RAISED and GROUP_FORMULA_STOPPED
+            (a formula of his pay group gives less than the rules, or cannot be worked out for him: counted by the rules).
     ExpiringDocumentsReport:
       type: object
       required:

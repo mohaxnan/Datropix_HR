@@ -1,5 +1,6 @@
 //! T-0290 S-B against a real PostgreSQL (migration 0166): a pay group states the formulas of its settlements in dated versions; one
-//! below the law is refused with its case, and nothing is paid by them yet. Synthetic data only.
+//! below the law is refused with its case, and a settlement pays by the version of his last working day, never below the rules.
+//! Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
@@ -11,9 +12,14 @@ use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
 use eos::Eos;
 use eos::formula_rules::{SettlementFormulaKind as Kind, SettlementFormulaSample};
+use eos::rules::{EosLineKind, TerminationType};
 use eos::settlement_formulas::{
     self, GroupSettlementFormulas, SettlementFormulaInput, SettlementFormulaPreview,
     SettlementFormulaPreviewInput, SettlementFormulas,
+};
+use eos::settlements::{
+    self, GROUP_FORMULA_RAISED, RecalculateInput, Settlement, SettlementExitLinesInput,
+    SettlementInput, SettlementStatus,
 };
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, TenantContext};
 use payroll::formula::{LineProblem, Part};
@@ -77,7 +83,13 @@ fn parts(text: &str) -> Vec<Part> {
         .map(|word| {
             let value = match word {
                 "*" => json!({"type": "OPERATOR", "name": "TIMES"}),
+                "+" => json!({"type": "OPERATOR", "name": "PLUS"}),
                 "/" => json!({"type": "OPERATOR", "name": "DIVIDED_BY"}),
+                "=" => json!({"type": "OPERATOR", "name": "EQUAL"}),
+                "IF" => json!({"type": "FUNCTION", "name": "IF"}),
+                "(" => json!({"type": "OPEN"}),
+                "," => json!({"type": "COMMA"}),
+                ")" => json!({"type": "CLOSE"}),
                 number if number.starts_with(|c: char| c.is_ascii_digit()) => {
                     json!({"type": "NUMBER", "value": number})
                 }
@@ -167,7 +179,7 @@ fn last(group: &GroupSettlementFormulas, kind: Kind) -> Option<Uuid> {
 async fn the_newest_version_of_the_latest_day_counts_and_the_rules_can_come_back() {
     let w = world().await;
     let before = get(&w, &w.hr).await.unwrap();
-    assert!(before.may_change && !before.in_effect);
+    assert!(before.may_change && before.in_effect);
     let kinds: Vec<Kind> = before.formulas.iter().map(|one| one.formula).collect();
     assert_eq!(kinds, Kind::ALL);
     assert_eq!(before.groups.len(), 1);
@@ -424,5 +436,284 @@ async fn an_officer_looks_and_does_not_save_and_another_company_sees_nothing() {
     assert!(get(&w, &stranger).await.unwrap().groups.is_empty());
     let theirs = save(&w, &stranger, group, formula, day(1, 1), None).await;
     assert_eq!(theirs.unwrap_err().code, ErrorCode::NotFound);
+    w.db.drop_database().await;
+}
+
+// --- paying by them ------------------------------------------------------------------------------
+
+/// Hired on 2020-01-01 for 9,000 a month (6,000 of it basic) without an end. To his last working day, 2026-12-10, 2535 days.
+async fn leaver(w: &World) -> Uuid {
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let employee: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         SELECT $1, 'E1', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', id \
+         FROM legal_entities WHERE tenant_id = $1 RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
+         housing_allowance, other_allowances) VALUES ($1, $2, 'INDEFINITE', DATE '2020-01-01', 40, 600000, 200000, 100000)",
+    )
+    .bind(t)
+    .bind(employee)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    sqlx::query(
+        "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100, used_x100) \
+         VALUES ($1, $2, 'annual', 300, 0)",
+    )
+    .bind(t)
+    .bind(employee)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    employee
+}
+
+/// 9,000 x (5 x 0.5 + 710 / 365), by the rules.
+const BY_RULES: i64 = 4_000_685;
+/// 9,000 x 2535 / 365, a month for every year.
+const BY_FORMULA: i64 = 6_250_685;
+
+async fn settle(w: &World, employee_id: Uuid, termination_type: TerminationType) -> Settlement {
+    let input = SettlementInput {
+        employee_id,
+        termination_type,
+        last_working_day: day(12, 10),
+        note: None,
+    };
+    let made = settlements::create(&w.eos, &caller(&w.hr), &RequestMeta::default(), &input)
+        .await
+        .unwrap();
+    assert_eq!(sum(&made), made.net_amount.halalas());
+    made
+}
+
+async fn cancel(w: &World, id: Uuid) {
+    settlements::cancel(&w.eos, &caller(&w.hr), &RequestMeta::default(), id)
+        .await
+        .unwrap();
+}
+
+/// The lines are the net: whoever adds them up finds what is paid.
+fn sum(settlement: &Settlement) -> i64 {
+    let lines = settlement.lines.iter();
+    lines
+        .map(|line| match line.kind {
+            EosLineKind::Earning => line.amount,
+            EosLineKind::Deduction => -line.amount,
+        })
+        .sum()
+}
+
+fn line(settlement: &Settlement, code: &str) -> Option<i64> {
+    let mut lines = settlement.lines.iter();
+    lines.find(|line| line.code == code).map(|line| line.amount)
+}
+
+#[tokio::test]
+async fn a_settlement_pays_by_the_version_of_his_last_working_day() {
+    let w = world().await;
+    let employee = leaver(&w).await;
+    let ended = TerminationType::EmployerTermination;
+    let before = settle(&w, employee, ended).await;
+    assert_eq!(before.award_amount.halalas(), BY_RULES);
+    assert!(before.formulas.is_empty());
+
+    let group = get(&w, &w.hr).await.unwrap().groups[0].pay_group_id;
+    let month = (Kind::Award, Some("AWARD_WAGE * SERVICE_YEARS"));
+    // From the day after his last one: not for him.
+    let later = save(&w, &w.hr, group, month, day(12, 11), None)
+        .await
+        .unwrap();
+    let again = || async {
+        let input = RecalculateInput::default();
+        settlements::recalculate(
+            &w.eos,
+            &caller(&w.hr),
+            &RequestMeta::default(),
+            before.id,
+            &input,
+        )
+        .await
+        .unwrap()
+    };
+    assert_eq!(again().await.award_amount.halalas(), BY_RULES);
+    let now = save(
+        &w,
+        &w.hr,
+        group,
+        month,
+        day(12, 10),
+        last(&later, Kind::Award),
+    )
+    .await
+    .unwrap();
+    // His draft takes it at its next calculation. The lines of the rules stay, and one says what the formula gives above them.
+    let draft = again().await;
+    assert_eq!(draft.award_amount.halalas(), BY_FORMULA);
+    assert_eq!(draft.award_calculated.halalas(), BY_FORMULA);
+    assert_eq!(
+        line(&draft, "AWARD_BY_FORMULA"),
+        Some(BY_FORMULA - BY_RULES)
+    );
+    assert_eq!(sum(&draft), draft.net_amount.halalas());
+    assert_eq!(
+        draft.net_amount.halalas() - before.net_amount.halalas(),
+        BY_FORMULA - BY_RULES
+    );
+    assert_eq!(draft.formulas.len(), 1);
+    let used = &draft.formulas[0];
+    assert_eq!(Some(used.version_id), last(&now, Kind::Award));
+    assert_eq!(used.by_rules.halalas(), BY_RULES);
+    assert!(!used.raised && used.problem.is_none());
+
+    // The liability of the same day is the same award.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let on = day(12, 10).as_naive();
+    let roster = people::reporting::roster(
+        &mut tx,
+        &people::insights::EmployeeScope::All,
+        &people::reporting::RosterFilter {
+            from: on,
+            to: on,
+            legal_entity_id: None,
+            org_unit_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    let report = eos::reporting::liabilities(&mut tx, &roster, on)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    let his = report.items.iter().find(|one| one.employee_id == employee);
+    let his = his.unwrap();
+    assert_eq!(his.award, BY_FORMULA);
+    assert_eq!(his.leave_encashment, draft.leave_encashment.halalas());
+
+    // A resignation has its own formula: none is stated, so the rules pay two thirds.
+    cancel(&w, before.id).await;
+    let resigned = settle(&w, employee, TerminationType::Resignation).await;
+    assert_eq!(resigned.award_amount.halalas(), 2_667_123);
+    assert!(resigned.formulas.is_empty());
+    cancel(&w, resigned.id).await;
+    // A reason without an award has none by a formula.
+    let dismissed = settle(&w, employee, TerminationType::Art80Dismissal).await;
+    assert_eq!(dismissed.award_amount.halalas(), 0);
+    w.db.drop_database().await;
+}
+
+/// The cases of the saving are no proof: this formula passes them all and gives one riyal to whoever served exactly as long as he.
+#[tokio::test]
+async fn a_formula_that_is_low_for_him_is_raised_and_his_approver_hears_it() {
+    let w = world().await;
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    member_with_role(migrator, app, w.tenant, DefaultRole::Owner).await;
+    let employee = leaver(&w).await;
+    let group = get(&w, &w.hr).await.unwrap().groups[0].pay_group_id;
+    let dip = "IF ( SERVICE_DAYS = 2535 , 1 , AWARD_WAGE * SERVICE_YEARS )";
+    let saved = save(&w, &w.hr, group, (Kind::Award, Some(dip)), day(1, 1), None)
+        .await
+        .unwrap();
+
+    let draft = settle(&w, employee, TerminationType::EmployerTermination).await;
+    assert_eq!(draft.award_amount.halalas(), BY_RULES);
+    assert_eq!(line(&draft, "AWARD_BY_FORMULA"), None);
+    assert!(draft.warnings.iter().any(|w| w == GROUP_FORMULA_RAISED));
+    let used = &draft.formulas[0];
+    assert!(used.raised);
+    assert_eq!(used.amount, Some(Money::from_halalas(100)));
+    assert_eq!(used.calculated.halalas(), BY_RULES);
+
+    let sent = settlements::submit(&w.eos, &caller(&w.hr), &RequestMeta::default(), draft.id)
+        .await
+        .unwrap();
+    let mut tx = app.begin_tenant(&w.tenant).await.unwrap();
+    let facts: serde_json::Value =
+        sqlx::query_scalar("SELECT facts FROM approval_requests WHERE id = $1")
+            .bind(sent.approval_request_id.unwrap())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(facts["award_by_formula"], 100);
+    assert_eq!(facts["award_raised_to_rules"], BY_RULES);
+
+    // A later version of the same day changes nothing of what was sent.
+    let month = (Kind::Award, Some("AWARD_WAGE * SERVICE_YEARS"));
+    save(
+        &w,
+        &w.hr,
+        group,
+        month,
+        day(1, 1),
+        last(&saved, Kind::Award),
+    )
+    .await
+    .unwrap();
+    let read = settlements::get(&w.eos, &caller(&w.hr), draft.id)
+        .await
+        .unwrap();
+    assert_eq!(read.status, SettlementStatus::PendingApproval);
+    assert_eq!(read.award_amount.halalas(), BY_RULES);
+    assert_eq!(read.formulas, draft.formulas);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_amount_of_the_contract_stands_before_the_formula_of_article_77() {
+    let w = world().await;
+    let employee = leaver(&w).await;
+    let group = get(&w, &w.hr).await.unwrap().groups[0].pay_group_id;
+    let unlawful = TerminationType::Art77Unlawful;
+    // 9,000 / 2 x 2535 / 365
+    let by_law = 3_125_342;
+    let plain = settle(&w, employee, unlawful).await;
+    assert_eq!(plain.compensation.halalas(), by_law);
+    cancel(&w, plain.id).await;
+
+    // A month for every year and two months more; of a fixed term its days and two months.
+    let text = "FULL_PACKAGE * 2 + IF ( FIXED_TERM_CONTRACT , FULL_PACKAGE / 30 * REMAINING_CONTRACT_DAYS , FULL_PACKAGE * SERVICE_YEARS )";
+    save(&w, &w.hr, group, (Kind::Art77, Some(text)), day(1, 1), None)
+        .await
+        .unwrap();
+    let draft = settle(&w, employee, unlawful).await;
+    let by_formula = 1_800_000 + BY_FORMULA;
+    assert_eq!(draft.compensation.halalas(), by_formula);
+    // The law's amount stays beside it: what the amount of a contract is judged by.
+    assert_eq!(
+        draft.compensation_calculated,
+        Some(Money::from_halalas(by_law))
+    );
+    let lines = draft.lines.iter();
+    let rates: Vec<_> = lines
+        .filter(|line| line.code == "ART_77_COMPENSATION")
+        .map(|line| line.rate.as_deref())
+        .collect();
+    assert_eq!(rates, [Some("GROUP_FORMULA")]);
+
+    let typed = SettlementExitLinesInput {
+        contract_compensation: Some(Money::from_halalas(5_000_000)),
+        ..SettlementExitLinesInput::default()
+    };
+    let (hr, meta) = (caller(&w.hr), RequestMeta::default());
+    let said = settlements::resolve_exit_lines_of(&w.eos, &hr, &meta, draft.id, &typed)
+        .await
+        .unwrap();
+    assert_eq!(said.compensation.halalas(), 5_000_000);
+    assert_eq!(said.formulas[0].calculated.halalas(), by_formula);
+    assert_eq!(
+        said.compensation_calculated,
+        Some(Money::from_halalas(by_law))
+    );
     w.db.drop_database().await;
 }
