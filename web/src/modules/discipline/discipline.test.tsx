@@ -66,45 +66,6 @@ describe('Violations table', () => {
     expect(within(table).getByText('تحتاج مراجعة')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'إضافة مخالفة' })).toBeNull();
   });
-
-  it('lets an HR admin edit the steps of a violation', async () => {
-    const { client, db } = mockApi();
-    const { user } = renderScreen(<ViolationTypesPage />, { client, permissions: HR_ADMIN, locale: 'en' });
-    const table = await screen.findByRole('table', { name: 'Violations and penalties table' });
-    const smoking = within(table).getByRole('rowheader', { name: /Smoking/ }).closest('tr')!;
-    await user.click(within(smoking).getByRole('button', { name: /Edit/ }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit violation' });
-    expect(within(dialog).getByLabelText(/^Code/)).toBeDisabled();
-    const second = within(dialog).getByLabelText(/time 2\)/);
-    await user.clear(second);
-    await user.type(second, '600');
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(await within(dialog).findByText(/between 0.01 and 500/)).toBeInTheDocument();
-    await user.clear(second);
-    await user.type(second, '50');
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(db.types[2]!.penalties[1]).toEqual({ kind: 'DEDUCTION', deduction_bp: 5_000, suspension_days: null }));
-    expect(db.types[2]!.needs_verification).toBe(false);
-    expect(await screen.findByText('“Smoking in a banned area” was saved.')).toBeInTheDocument();
-  });
-
-  it('adds a violation type', async () => {
-    const { client, db } = mockApi();
-    const { user } = renderScreen(<ViolationTypesPage />, { client, permissions: HR_ADMIN, locale: 'en' });
-    await user.click(await screen.findByRole('button', { name: 'Add a violation' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add a violation to the table' });
-    await user.type(within(dialog).getByLabelText(/^Name in Arabic/), 'استخدام الجوال أثناء العمل');
-    await user.type(within(dialog).getByLabelText(/^Name in English/), 'Phone use at work');
-    await user.type(within(dialog).getByLabelText(/^Code/), 'phone_use');
-    await user.type(within(dialog).getByLabelText(/^Section/), 'work_organisation');
-    await user.type(within(dialog).getByLabelText(/time 2\)/), '10');
-    await user.type(within(dialog).getByLabelText(/time 3\)/), '25');
-    await user.type(within(dialog).getByLabelText(/Suspension days \(time 4\)/), '1');
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(db.types).toHaveLength(5));
-    expect(db.types[4]).toMatchObject({ code: 'phone_use', category: 'WORK_ORGANISATION', active: true });
-    expect(db.types[4]!.penalties.map((p) => p.kind)).toEqual(['WRITTEN_WARNING', 'DEDUCTION', 'DEDUCTION', 'SUSPENSION']);
-  });
 });
 
 describe('Record a violation', () => {

@@ -274,8 +274,8 @@ function LogTable({ items, filters, onSort }: { items: readonly ViolationLogEntr
                       {clip(entry)}
                     </span>
                   </td>
-                  <td className={cn(tdClasses, 'whitespace-nowrap')}>{dates.civil(instantToCivilDate(entry.created_at))}</td>
-                  <th scope="row" className={cn(thClasses, 'align-top')}>
+                  <td className={tdClasses}>{dates.civil(instantToCivilDate(entry.created_at))}</td>
+                  <th scope="row" className={cn(thClasses, 'min-w-40 align-top')}>
                     <Link href={logEntryHref(entry.id, filters)} className={linkClasses}>
                       {nameOf(entry.employee)}
                     </Link>
@@ -291,7 +291,7 @@ function LogTable({ items, filters, onSort }: { items: readonly ViolationLogEntr
                       {occurrenceLabel(entry.prior_count + 1)}
                     </span>
                   </td>
-                  <td className={cn(tdClasses, 'whitespace-nowrap')}>
+                  <td className={tdClasses}>
                     {dates.civil(entry.occurred_on)}
                     {entry.occurred_time ? (
                       <span className="block text-xs text-muted-foreground">

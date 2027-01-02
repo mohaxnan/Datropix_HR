@@ -571,8 +571,17 @@ export function createDisciplineHandlers(db: DisciplineDb): RequestHandler[] {
   return [
     http.get('*/v1/discipline/violation-types', ({ request }) => {
       const employee = new URL(request.url).searchParams.get('employee_id');
-      const applies = (kind: ViolationType) => !kind.applies_to?.exclude?.includes(employee!) && (!kind.applies_to?.include?.length || kind.applies_to.include.includes(employee!));
+      const applies = (kind: ViolationType) => !kind.applies_to?.exclude?.includes(employee!) ;
       return HttpResponse.json({ items: employee ? db.types.filter((kind) => kind.active && applies(kind)) : db.types });
+    }),
+    http.delete('*/v1/discipline/violation-types/:code', ({ params }) => {
+      const code = String(params.code);
+      const kind = db.types.find((candidate) => candidate.code === code);
+      if (!kind) return error(404, 'NOT_FOUND');
+      const refused = kind.source === 'LAW' ? 'NOT_A_COMPANY_RULE' : [...db.violations, ...db.reports].some((one) => one.violation_code === code) ? 'IN_USE' : null;
+      if (refused) return error(409, 'CONFLICT', [{ field: 'violation_code', code: refused }]);
+      db.types.splice(db.types.indexOf(kind), 1);
+      return new HttpResponse(null, { status: 204 });
     }),
     http.post('*/v1/discipline/violation-types/:code/reset', async ({ params, request }) => {
       const index = db.types.findIndex((candidate) => candidate.code === String(params.code));
@@ -608,7 +617,8 @@ export function createDisciplineHandlers(db: DisciplineDb): RequestHandler[] {
       if (input.penalties.length < 1 || input.penalties.length > 10) return error(400, 'VALIDATION_FAILED', [{ field: 'penalties', code: 'OUT_OF_RANGE' }]);
       // What is left out or null stays as it is.
       const stated = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== null));
-      Object.assign(existing, withSources({ ...existing, ...stated, needs_verification: false, updated_at: T0 }));
+      const onlySwitched = input.active !== existing.active && Object.entries(input).every(([key, value]) => key === 'active' || value === null || JSON.stringify(value) === JSON.stringify(existing[key as keyof ViolationType]));
+      Object.assign(existing, withSources({ ...existing, ...stated, needs_verification: onlySwitched && existing.needs_verification, updated_at: T0 }));
       return HttpResponse.json(existing);
     }),
     http.post('*/v1/discipline/violations/preview', async ({ request }) => {

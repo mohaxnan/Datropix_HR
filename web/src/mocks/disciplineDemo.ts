@@ -41,6 +41,10 @@ export function seedDisciplineDemo(db: DisciplineDb, files: FilesDb): void {
   decideViolation(db, second.id, false, back(12));
   const early = add(7, 'late_up_to_15_min', 9, '08:14', 'تأخر 14 دقيقة.');
   decideViolation(db, early.id, true, back(4));
+  // Taken by payroll: an exemption has to say what becomes of the money.
+  const taken = add(9, 'absence_one_day', 32, null, 'غياب يوم دون عذر مقبول.');
+  decideViolation(db, taken.id, true, back(24));
+  Object.assign(taken, { deduction_status: 'DEDUCTED', deducted_amount: taken.deduction_amount, deducted_at: `${back(15)}T12:00:00Z` });
   const pending = add(8, 'smoking_in_banned_area', 3, '10:05', 'شوهد يدخن في الممر.');
   seedFile(files, 'discipline_violation', pending.id, { name: 'guard-note.pdf' });
   seedFile(files, 'discipline_violation', pending.id, { name: 'corridor.png' });

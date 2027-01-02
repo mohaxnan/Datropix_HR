@@ -43,11 +43,29 @@ describe('stepPenalty', () => {
 
 describe('validateType', () => {
   it('checks code / section patterns and every step', () => {
-    const { errors } = validateType({ ...EMPTY_TYPE_FORM, code: 'Bad Code', category: 'work', name_ar: 'أ', name_en: '' }, { isNew: true });
-    expect(errors).toEqual({ code: 'table.error.code', category: 'table.error.category', name_en: 'form.required', step1: 'form.required', step2: 'form.required', step3: 'form.required' });
+    const { errors } = validateType(
+      {
+        ...EMPTY_TYPE_FORM,
+        code: 'Bad Code',
+        category: 'work',
+        name_ar: 'أ',
+        name_en: '',
+        steps: [...EMPTY_TYPE_FORM.steps, ...Array.from({ length: 9 }, () => ({ kind: 'DEDUCTION' as const, amount: '', law: false }))],
+      },
+      { isNew: true },
+    );
+    expect(errors).toEqual({ code: 'table.error.code', category: 'table.error.category', name_en: 'form.required', ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`step${index + 1}`, 'form.required'])) });
   });
 
-  it('builds 4 penalties and ignores the code when editing', () => {
+  it('sends the penalty of the law for a step that follows it, whatever else was typed before', () => {
+    const law = [{ kind: 'WRITTEN_WARNING' as const, deduction_bp: null, suspension_days: null }];
+    const values = { ...EMPTY_TYPE_FORM, category: 'WORK_HOURS', name_ar: 'أ', name_en: 'A', steps: [{ kind: 'DEDUCTION' as const, amount: 'x', law: true }] };
+    expect(validateType(values, { isNew: false, law }).body?.penalties).toEqual(law);
+    // Nothing of the law to follow: what is typed counts.
+    expect(validateType(values, { isNew: false }).errors).toEqual({ step0: 'table.error.deduction' });
+  });
+
+  it('builds the penalties and ignores the code when editing', () => {
     const type: ViolationType = {
       id: 'x',
       code: 'late',

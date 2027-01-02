@@ -9,6 +9,7 @@ import type {
   ViolationReportInput,
   ViolationReportStatus,
   ViolationReportUpdate,
+  ViolationType,
   ViolationStatus,
   ViolationTypeInput,
   ViolationTypeUpdate,
@@ -27,6 +28,15 @@ export const disciplineApi = {
   /** Only the active ones that apply to this employee: for recording or reporting one. */
   listTypesFor: (client: ApiClient, employeeId: string) =>
     client.GET('/v1/discipline/violation-types', { params: { query: { employee_id: employeeId } } }),
+  /** On or off and nothing else: the rest goes as it came, so the server does not take the rule for checked. */
+  switchType: (client: ApiClient, { code, category, name_ar, name_en, penalties }: ViolationType, active: boolean) =>
+    client.PUT('/v1/discipline/violation-types/{violation_code}', { params: { path: { violation_code: code } }, body: { category, name_ar, name_en, penalties, active } }),
+  /** Only a rule the company added and that nothing names. */
+  deleteType: async (client: ApiClient, code: string) => {
+    const result = await client.DELETE('/v1/discipline/violation-types/{violation_code}', { params: { path: { violation_code: code } } });
+    // 204 has no body: callApi needs `data` to count it a success.
+    return { ...result, data: result.response.ok ? true : undefined };
+  },
   /** The law's penalties of a rule again, all of them. */
   resetType: (client: ApiClient, code: string) =>
     client.POST('/v1/discipline/violation-types/{violation_code}/reset', { params: { path: { violation_code: code } }, body: {} }),
