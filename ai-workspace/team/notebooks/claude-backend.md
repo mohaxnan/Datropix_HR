@@ -2301,4 +2301,4 @@
 - 2027-01-02 T-0290 S-H2, places and two orders of the exit cases list (#1125, no migration). Lessons: (1) an order by something another
   module knows: the API asks for the ids, then that module, and hands the numbers in; the crate keeps its layer. (2) A cursor of an order
   by name is the person's place, looked up again on the next page. (3) `CivilDate::as_naive` takes `&self`: `option.map(CivilDate::as_naive)`
-  does not compile, a closure does. NEXT: clippy turn, then CI with #1099.
+  does not compile, a closure does. NEXT: its first CI run.

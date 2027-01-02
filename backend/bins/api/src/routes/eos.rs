@@ -1017,7 +1017,7 @@ async fn task_progress(
 ) -> Result<HashMap<Uuid, ExitTaskProgress>, ApiError> {
     let tasks = super::tasks::module(state);
     let found = tasks::runs::progress_of_sources(&tasks, &caller.principal.tenant, cases).await?;
-    let of = |(case, progress): (Uuid, tasks::runs::TaskProgress)| {
+    let of = |(case, progress): (Uuid, tasks::model::TaskProgress)| {
         let (done, total) = (progress.done, progress.total);
         (case, ExitTaskProgress { done, total })
     };
