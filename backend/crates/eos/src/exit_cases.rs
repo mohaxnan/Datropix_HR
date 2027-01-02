@@ -32,6 +32,7 @@ use crate::exit_rules::{
     self, ExitArt87Case, ExitInitiatedBy, ExitLegalReason, ExitNoticeSide, ExitPerson, ExitTerms,
     MAX_CANCEL_NOTE, MAX_INTERNAL_REASON,
 };
+use crate::settlement_sheets;
 use crate::settlements::{self, SETTLEMENT_CANCELLED, SettlementStatus};
 use crate::{EXIT_MANAGE, EXIT_READ, Eos, conflict, field_error, invalid, query_failed};
 
@@ -956,8 +957,10 @@ async fn ensure_settlement(
                 settlements::link_exit_case(tx, id, stored.id).await?;
             }
             let current = settlements::lock_draft(tx, id).await?;
-            let after =
+            let mut after =
                 settlements::recalculate_in(module, tx, &current, termination, last_day).await?;
+            let me = caller.principal.membership_id;
+            settlement_sheets::ask_by_system(module, tx, &mut after, Some(me)).await?;
             (id, Some(settlements::amounts(&current)), after)
         }
         Some((_, SettlementStatus::PendingApproval, Some(linked))) if linked == stored.id => {

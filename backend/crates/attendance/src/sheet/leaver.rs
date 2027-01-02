@@ -11,9 +11,9 @@
 //!
 //! [`unreviewed_days`] checks no permission; the caller does, with [`may_confirm_days_of`] and [`may_read_days_of`].
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use access::{Caller, Grants, Permission};
+use access::{Caller, Grants, Permission, Target};
 use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, ErrorCode, Timestamp};
@@ -24,12 +24,14 @@ use uuid::Uuid;
 
 use super::days::SheetDay;
 use super::places::{Places, judged_later, on_no_sheet, under_review};
-use super::read::rows_of_day;
+use super::read::{pending_leave_on, rows_of_day};
 use super::{
-    Scope, SheetItemState, SheetItemType, SheetOf, Stored, last_day, reconcile, records_with,
-    scope_of,
+    Records, Scope, SheetItemState, SheetItemType, SheetOf, Stored, last_day, reconcile,
+    records_with, scope_of,
 };
 use crate::compute::DayStatus;
+use crate::overtime_request::OvertimeRequestStatus;
+use crate::short_absence::ShortAbsenceStatus;
 use crate::{
     ATTENDANCE_READ, AbsenceCalendar, PayrollLocks, SHEET_CONFIRM, employee_target, ensure_setup,
     query_failed,
@@ -42,6 +44,25 @@ pub struct LeaverDayItem {
     #[serde(rename = "type")]
     pub item_type: SheetItemType,
     pub state: SheetItemState,
+}
+
+/// What kind of request waits. LEAVE says no type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LeaverRequestKind {
+    Correction,
+    ShortAbsence,
+    Overtime,
+    Leave,
+}
+
+/// A request of his that waits for a decision and touches the day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeaverRequest {
+    pub kind: LeaverRequestKind,
+    pub id: Uuid,
+    pub approval_request_id: Option<Uuid>,
 }
 
 /// A day of a leaver that no confirmed monthly sheet has.
@@ -62,11 +83,32 @@ pub struct LeaverDay {
     pub overtime_minutes: i64,
     /// He is exempt from attendance deductions on this day.
     pub deduction_exempt: bool,
+    /// The working time his schedule plans, without breaks; 0 on a day he need not work, on a day of leave or a holiday, and on a
+    /// pattern of hours per week.
+    pub planned_minutes: i64,
+    pub worked_minutes: i64,
+    /// Overtime that is accepted: on the monthly sheet, or by his work pattern.
+    pub overtime_approved_minutes: i64,
+    /// Overtime nobody answered yet. Confirming the sheet accepts it for the settlement.
+    pub overtime_waiting_minutes: i64,
     /// What the monthly sheet asks about the day, and whether it is answered there. Empty on an ordinary day.
     pub items: Vec<LeaverDayItem>,
     /// A digest of what was recorded; changes with it.
     #[serde(skip)]
     pub key: String,
+    /// An absence that costs nothing: it was excused.
+    #[serde(skip)]
+    pub absence_excused: bool,
+    /// The requests that wait and touch it.
+    #[serde(skip)]
+    pub waiting: Vec<LeaverRequest>,
+}
+
+impl LeaverDay {
+    /// He had to work and no punch of his is there.
+    pub fn is_absent(&self) -> bool {
+        self.day_status == DayStatus::Absent
+    }
 }
 
 /// Those days, oldest first.
@@ -201,12 +243,55 @@ async fn days_of(
                 .into_iter()
                 .map(|(item_type, state, _)| LeaverDayItem { item_type, state })
                 .collect();
-            shown(person.id, day, items)
+            shown(person.id, day, items, &records)
         })
         .collect())
 }
 
-fn shown(employee: Uuid, day: &SheetDay, items: Vec<LeaverDayItem>) -> LeaverDay {
+/// The requests of `employee` that wait and touch `date`.
+fn waiting_on(records: &Records, employee: Uuid, date: NaiveDate) -> Vec<LeaverRequest> {
+    let on = (employee, date);
+    let corrections = records.corrections.get(&on).map(|one| LeaverRequest {
+        kind: LeaverRequestKind::Correction,
+        id: one.id,
+        approval_request_id: one.approval_request_id,
+    });
+    let absences = records.short_absences.get(&on).into_iter().flatten();
+    let absences = absences
+        .filter(|one| one.status == ShortAbsenceStatus::Pending)
+        .map(|one| LeaverRequest {
+            kind: LeaverRequestKind::ShortAbsence,
+            id: one.id,
+            approval_request_id: one.approval_request_id,
+        });
+    let overtime = records.overtime_requests.get(&on).into_iter().flatten();
+    let overtime = overtime
+        .filter(|one| one.status == OvertimeRequestStatus::Pending)
+        .map(|one| LeaverRequest {
+            kind: LeaverRequestKind::Overtime,
+            id: one.id,
+            approval_request_id: one.approval_request_id,
+        });
+    let leave = pending_leave_on(records, employee, date).map(|one| LeaverRequest {
+        kind: LeaverRequestKind::Leave,
+        id: one.id,
+        approval_request_id: one.approval_request_id,
+    });
+    corrections
+        .into_iter()
+        .chain(absences)
+        .chain(overtime)
+        .chain(leave)
+        .collect()
+}
+
+fn shown(
+    employee: Uuid,
+    day: &SheetDay,
+    items: Vec<LeaverDayItem>,
+    records: &Records,
+) -> LeaverDay {
+    let value = records.value(employee, day);
     LeaverDay {
         work_date: CivilDate::from_naive(day.date),
         day_status: day.status,
@@ -218,8 +303,14 @@ fn shown(employee: Uuid, day: &SheetDay, items: Vec<LeaverDayItem>) -> LeaverDay
         excused_minutes: day.excused_minutes,
         overtime_minutes: day.overtime_minutes,
         deduction_exempt: day.deduction_exempt,
+        planned_minutes: day.planned_minutes,
+        worked_minutes: day.worked_minutes,
+        overtime_approved_minutes: value.overtime_accepted_minutes,
+        overtime_waiting_minutes: value.overtime_waiting_minutes,
         items,
         key: format!("{employee}|{}|{}", day.date, day.value().key()),
+        absence_excused: value.absence_excused,
+        waiting: waiting_on(records, employee, day.date),
     }
 }
 
@@ -377,19 +468,36 @@ pub async fn holders_over(
     employee: Uuid,
     confirm: bool,
 ) -> Result<HashSet<Uuid>, AppError> {
+    let mut holders = holders_over_each(tx, &[employee], confirm).await?;
+    Ok(holders.remove(&employee).unwrap_or_default())
+}
+
+/// [`holders_over`] for each of `employees`; an unknown one has none.
+pub async fn holders_over_each(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    confirm: bool,
+) -> Result<HashMap<Uuid, HashSet<Uuid>>, AppError> {
+    if employees.is_empty() {
+        return Ok(HashMap::new());
+    }
     let permission = if confirm {
         SHEET_CONFIRM
     } else {
         ATTENDANCE_READ
     };
-    let Some((_, target)) = employee_target(tx, employee).await? else {
-        return Ok(HashSet::new());
-    };
-    let reach = |(principal, grants): (access::Principal, Grants)| {
-        grants
-            .covers(&principal, &target)
-            .then_some(principal.membership_id)
-    };
+    let subjects = people::directory::subjects_of(tx, employees).await?;
     let holders = access::permission_holders(tx, permission).await?;
-    Ok(holders.into_iter().filter_map(reach).collect())
+    Ok(subjects
+        .into_iter()
+        .map(|(employee, subject)| {
+            let target = Target::Subject(subject);
+            let reach = |(principal, grants): &(access::Principal, Grants)| {
+                grants
+                    .covers(principal, &target)
+                    .then_some(principal.membership_id)
+            };
+            (employee, holders.iter().filter_map(reach).collect())
+        })
+        .collect())
 }

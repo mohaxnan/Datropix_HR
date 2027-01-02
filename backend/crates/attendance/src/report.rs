@@ -24,8 +24,8 @@ use uuid::Uuid;
 
 use crate::book::{load_book, unit_chains};
 use crate::compute::{
-    AttendanceTotals, Away, Correction, DayFacts, DayResult, DayStatus, LateCountsFrom, OpenMode,
-    PlanKind, away_minutes, compute_day, local_instant, union,
+    AttendanceTotals, Away, Correction, DayFacts, DayPlan, DayResult, DayStatus, LateCountsFrom,
+    OpenMode, PlanKind, away_minutes, compute_day, local_instant, union,
 };
 use crate::half_leave::{DayLeave, HalfLeaveDay, LeaveDayPart, day_leave};
 use crate::outside::AcceptedPunches;
@@ -358,6 +358,9 @@ pub struct ComputedDay {
     /// The overtime minutes an approved request asks for (T-0207). It changes no number of the day: the monthly
     /// sheet offers them to HR.
     pub overtime_requested_minutes: Option<i64>,
+    /// The working time his schedule plans, without breaks: of a work day he was present or absent on, else 0. Also 0 on a pattern of
+    /// hours per week, which plans no day.
+    pub planned_minutes: i64,
     /// Attendance deducts nothing on this day (T-0284). It changes no number of the day.
     pub deduction_exempt: bool,
     /// An approved short absence of the whole day was taken back (T-0237), and none is approved now.
@@ -689,6 +692,11 @@ async fn compute_days_inner(
                 Some(PlanKind::Open(open)) if open.mode == OpenMode::Weekly => Some(open),
                 _ => None,
             };
+            let judged = matches!(result.status, DayStatus::Present | DayStatus::Absent);
+            let planned_minutes = plan
+                .as_ref()
+                .filter(|plan| judged && plan.work_day)
+                .map_or(0, DayPlan::target_minutes);
             let deduction_exempt = book.deduction_exempt(employee.id, date);
             if result.exempt
                 || deduction_exempt != book.deduction_exempt(employee.id, week_start(date))
@@ -734,6 +742,7 @@ async fn compute_days_inner(
                     result,
                     with_absence,
                     overtime_requested_minutes: overtime.get(&(employee.id, date)).copied(),
+                    planned_minutes,
                     deduction_exempt,
                     excuse_taken_back: whole_days.taken_back(employee.id, date),
                 },

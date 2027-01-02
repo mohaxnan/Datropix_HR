@@ -56,29 +56,32 @@ pub(crate) async fn say_run_closed(tx: &mut TenantTx, s: &mut Settlement) -> Res
     Ok(())
 }
 
-/// The months of `employee` until `last_day`. `current`: the settlement they are for, when it is stored, with the decisions it has.
+/// The months of `employee` until `last_day`, with what they took from the attendance sheet of the settlement. `current`: the settlement they
+/// are for, when it is stored, with the decisions it has.
 pub(crate) async fn months_of(
     module: &Eos,
     tx: &mut TenantTx,
     (employee, last_day): (Uuid, chrono::NaiveDate),
     current: Option<&Settlement>,
-) -> Result<Vec<KeptSalaryMonth>, AppError> {
-    let reviewed = match current {
+) -> Result<(Vec<KeptSalaryMonth>, settlement_sheets::ForSalary), AppError> {
+    let sheet = match current {
         Some(s) if s.last_working_day.as_naive() == last_day => {
-            settlement_sheets::is_confirmed(module, tx, s).await?
+            settlement_sheets::for_salary(module, tx, s).await?
         }
-        _ => false,
+        _ => settlement_sheets::ForSalary::default(),
     };
     let asked = last_salary::Asked {
         employee,
         last_day,
-        reviewed,
+        reviewed: sheet.reviewed,
+        left_out: &sheet.left_out,
         before: current.map_or(&[], |s| &s.salary_kept),
         sent: current
             .filter(|s| s.status == SettlementStatus::PendingApproval)
             .map(|s| s.id),
     };
-    last_salary::months(&module.payroll, tx, &asked).await
+    let months = last_salary::months(&module.payroll, tx, &asked).await?;
+    Ok((months, sheet))
 }
 
 pub(crate) fn warnings_of(months: &[KeptSalaryMonth]) -> Vec<&'static str> {
@@ -233,6 +236,6 @@ pub(crate) async fn changed_since_sent(
         return Ok(false);
     }
     let whose = (sent.employee_id, sent.last_working_day.as_naive());
-    let now = months_of(module, tx, whose, Some(sent)).await?;
+    let (now, _) = months_of(module, tx, whose, Some(sent)).await?;
     Ok(last_salary::moved(&sent.salary_kept, &now))
 }

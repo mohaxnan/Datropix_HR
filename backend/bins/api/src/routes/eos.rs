@@ -31,9 +31,10 @@ use eos::settlement_payments::{SettlementPaymentInput, SettlementPaymentReversal
 use eos::settlement_remarks::{SettlementRemarkInput, SettlementRemarkUpdate};
 use eos::settlement_requests::SettlementRequestsInput;
 use eos::settlement_settings::{GroupLeavePayInput, SettlementSettings, SettlementSettingsInput};
+use eos::settlement_sheet_list::{self, SettlementSheetFilter, SettlementSheetPage};
 use eos::settlement_sheets::{
     SettlementAttendance, SettlementSheetConfirmInput, SettlementSheetDismissInput,
-    SettlementSheetHandOverInput, parse_states,
+    SettlementSheetHandOverInput, SettlementSheetKind, parse_states,
 };
 use eos::settlements::{
     EosRulesInput, EosRulesList, EosRulesVersion, RecalculateInput, Settlement,
@@ -112,6 +113,35 @@ pub struct SettlementQuery {
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
     /// `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+/// The filters of the list of attendance sheets.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SettlementSheetQuery {
+    /// FINAL: the sheets of final settlements. LEAVE: those of leave settlements; there is none yet, so the answer is empty. Omitted = both.
+    #[param(inline)]
+    pub kind: Option<SettlementSheetKind>,
+    /// One or more of PENDING, CONFIRMED, DISMISSED, separated by commas (400 `state` INVALID_VALUE, also for NOT_ASKED: then there is no
+    /// sheet). Omitted = all three.
+    pub state: Option<String>,
+    /// Part of the name or the employee number (at most 100 characters, TOO_LONG).
+    pub q: Option<String>,
+    /// The pay group that pays him in the month of his last working day.
+    pub pay_group_id: Option<Uuid>,
+    pub legal_entity_id: Option<Uuid>,
+    /// Last working day on or after this day (`YYYY-MM-DD`).
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_from: Option<CivilDate>,
+    /// Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM.
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_to: Option<CivilDate>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page, with the same filters; omit for the first page.
     pub cursor: Option<String>,
 }
 
@@ -247,7 +277,7 @@ pub async fn get_settlement_settings(
     operation_id = "setSettlementSettings",
     request_body = SettlementSettingsInput,
     responses(
-        (status = 200, description = "Saved; everything as it is now. Needs `eos.rule.manage`. From now on a settlement is sent only with a confirmed attendance sheet when `final_needs_sheet` is set; one that was sent goes on.", body = SettlementSettings),
+        (status = 200, description = "Saved; everything as it is now. Needs `eos.rule.manage`. When `final_needs_sheet` is set the system asks for the attendance sheet of every final settlement, also of the drafts that exist, and a settlement is sent only once its sheet is confirmed or dismissed; one that was sent goes on.", body = SettlementSettings),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -893,7 +923,39 @@ pub async fn set_eos_settlement_amount(
     ))
 }
 
-// --- the attendance sheet of a settlement (T-0290 S-SHEET) ------------------------------------------
+// --- the attendance sheet of a settlement (T-0290 S-SHEET, T-0326) -----------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/eos/settlement-sheets",
+    tag = "eos",
+    operation_id = "listEosSettlementSheets",
+    params(SettlementSheetQuery),
+    responses(
+        (status = 200, description = "The attendance sheets of settlements, the one asked for last first; one per settlement, its newest. Needs `eos.settlement.read` for all of them. Without it, `time.sheet.confirm`: those of the people it reaches and those handed to the caller, never his own (the account owner excepted). 403 with neither. Sheets of cancelled settlements are not here. No amount is in it.", body = SettlementSheetPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_eos_settlement_sheets(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<SettlementSheetQuery>,
+) -> Result<ApiJson<SettlementSheetPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = SettlementSheetFilter {
+        kind: query.kind,
+        state: settlement_sheet_list::parse_states(query.state.as_deref())?,
+        q: query.q,
+        pay_group_id: query.pay_group_id,
+        legal_entity_id: query.legal_entity_id,
+        last_day_from: query.last_day_from,
+        last_day_to: query.last_day_to,
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        settlement_sheet_list::list(&module(&state), &caller, &filter, &page).await?,
+    ))
+}
 
 #[utoipa::path(
     get,
@@ -924,7 +986,7 @@ pub async fn get_eos_settlement_attendance(
     operation_id = "askEosSettlementAttendance",
     params(SettlementPath),
     responses(
-        (status = 200, description = "Asked for; whoever can confirm it is told. Needs `eos.settlement.manage`. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `state` SHEET_PENDING (it waits already), NOTHING_TO_REVIEW (no day is left to review, or the days of today are confirmed).", body = SettlementAttendance),
+        (status = 200, description = "Asked for; whoever can confirm it is told. Needs `eos.settlement.manage`. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `state` SHEET_PENDING (it waits already), NOTHING_TO_REVIEW (no day is left to review, or the days of today are confirmed). After a dismissal this takes the dismissal back: the sheet waits again. With `final_needs_sheet` the system asks by itself when a settlement is made and when a recalculation finds days that fit no decision.", body = SettlementAttendance),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -980,7 +1042,7 @@ pub async fn confirm_eos_settlement_attendance(
     params(SettlementPath),
     request_body = SettlementSheetDismissInput,
     responses(
-        (status = 200, description = "Dismissed with the reason; it can be asked for again. Needs `time.sheet.confirm` covering the leaver, or that the sheet was handed to the caller; never for his own (400 `settlement_id` OWN_SETTLEMENT) and not by whoever asked for it (409 `member` PREPARED_THE_SHEET), the account owner excepted. 400 `reason` LENGTH; 404 unknown; 409 `status` NOT_OPEN, `state` NOT_PENDING.", body = SettlementAttendance),
+        (status = 200, description = "The settlement goes on WITHOUT the days of this sheet: no addition and no deduction of them counts, and the sheet no longer stops the sending. While the settlement is a DRAFT it can be asked for again. Recalculate the draft afterwards. Needs `time.sheet.confirm` covering the leaver, or that the sheet was handed to the caller; never for his own (400 `settlement_id` OWN_SETTLEMENT) and not by whoever asked for it (409 `member` PREPARED_THE_SHEET), the account owner excepted. 400 `reason` LENGTH; 404 unknown; 409 `status` NOT_OPEN, `state` NOT_PENDING, `days` NOT_OVER (the last working day is not over), `days_key` DAYS_CHANGED, `leave_overtime_unpaid` OVERTIME_UNPAID (the sheet has overtime, and `leave_overtime_unpaid` is not true).", body = SettlementAttendance),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -1,4 +1,5 @@
-//! T-0290 S-SHEET (migration 0170): the last days of a leaver, reviewed for his settlement. Today is 2026-12-11; the last working day is
+//! T-0290 S-SHEET (migration 0170), T-0326 (0190): the last days of a leaver, confirmed for his settlement or left out of it. What either
+//! does to his last salary is in `last_salary_sheet`; the list and the job are in `settlement_sheet_list`. Today is 2026-12-11; the last working day is
 //! 2026-12-10 unless a test says otherwise.
 
 use access::DataScope;
@@ -15,7 +16,7 @@ use super::*;
 const MISSING: &str = "ATTENDANCE_SHEET_MISSING";
 const CHANGED: &str = "ATTENDANCE_SHEET_CHANGED";
 
-async fn need_sheet(w: &World, needed: bool, expected_version: i32) {
+pub(super) async fn need_sheet(w: &World, needed: bool, expected_version: i32) {
     let input = SettlementSettingsInput {
         final_needs_sheet: needed,
         leave_needs_sheet: false,
@@ -33,7 +34,7 @@ async fn need_sheet(w: &World, needed: bool, expected_version: i32) {
     );
 }
 
-async fn run(w: &World, sql: &'static str, id: Uuid) {
+pub(super) async fn run(w: &World, sql: &'static str, id: Uuid) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(sql)
         .bind(w.tenant.tenant_id.as_uuid())
@@ -117,11 +118,11 @@ pub(super) async fn sheet_of(
     sheet
 }
 
-async fn ask(w: &World, id: Uuid) -> Result<SettlementAttendance, AppError> {
+pub(super) async fn ask(w: &World, id: Uuid) -> Result<SettlementAttendance, AppError> {
     sheets::ask(&w.eos, &caller(&w.hr), &meta(), id).await
 }
 
-async fn confirm(
+pub(super) async fn confirm(
     w: &World,
     who: &Principal,
     id: Uuid,
@@ -133,14 +134,24 @@ async fn confirm(
     sheets::confirm(&w.eos, &caller(who), &meta(), id, &input).await
 }
 
-async fn dismiss(w: &World, who: &Principal, id: Uuid) -> Result<SettlementAttendance, AppError> {
+pub(super) async fn dismiss(
+    w: &World,
+    who: &Principal,
+    id: Uuid,
+) -> Result<SettlementAttendance, AppError> {
     let input = SettlementSheetDismissInput {
+        days_key: read(w, &w.owner, id).await.unwrap().days_key,
         reason: " synthetic private reason ".to_owned(),
+        leave_overtime_unpaid: false,
     };
     sheets::dismiss(&w.eos, &caller(who), &meta(), id, &input).await
 }
 
-async fn read(w: &World, who: &Principal, id: Uuid) -> Result<SettlementAttendance, AppError> {
+pub(super) async fn read(
+    w: &World,
+    who: &Principal,
+    id: Uuid,
+) -> Result<SettlementAttendance, AppError> {
     sheets::get(&w.eos, &caller(who), id).await
 }
 
@@ -148,7 +159,7 @@ async fn settlement(w: &World, id: Uuid) -> Settlement {
     settlements::get(&w.eos, &caller(&w.hr), id).await.unwrap()
 }
 
-async fn submit(w: &World, id: Uuid) -> Result<Settlement, AppError> {
+pub(super) async fn submit(w: &World, id: Uuid) -> Result<Settlement, AppError> {
     settlements::submit(&w.eos, &caller(&w.hr), &meta(), id).await
 }
 
@@ -269,7 +280,9 @@ async fn it_is_asked_for_dismissed_asked_for_again_and_confirmed() {
         &meta(),
         id,
         &SettlementSheetDismissInput {
+            days_key: String::new(),
             reason: " a ".to_owned(),
+            leave_overtime_unpaid: false,
         },
     )
     .await
@@ -277,7 +290,22 @@ async fn it_is_asked_for_dismissed_asked_for_again_and_confirmed() {
     refused(&error, ErrorCode::ValidationFailed, "reason", "LENGTH");
     let refused_once = dismiss(&w, &w.owner, id).await.unwrap();
     assert_eq!(refused_once.state, Dismissed);
-    assert!(refused_once.may_ask && !refused_once.satisfied);
+    // The settlement goes on without these days, and the dismissal can be taken back while it is a draft.
+    assert!(refused_once.may_ask && refused_once.satisfied && !refused_once.changed);
+    let left = refused_once.left_out.unwrap();
+    assert_eq!(
+        (left.days, left.reason.as_str()),
+        (
+            i64::try_from(all.len()).unwrap(),
+            "synthetic private reason"
+        )
+    );
+    let shown = settlement(&w, id).await;
+    assert!(warned(&shown, "ATTENDANCE_LEFT_OUT") && !warned(&shown, MISSING));
+    assert_eq!(
+        shown.attendance_sheet.left_out.map(|one| one.days),
+        i64::try_from(all.len()).ok()
+    );
     refused(
         &dismiss(&w, &w.owner, id).await.unwrap_err(),
         ErrorCode::Conflict,
@@ -286,6 +314,7 @@ async fn it_is_asked_for_dismissed_asked_for_again_and_confirmed() {
     );
 
     let again = ask(&w, id).await.unwrap();
+    assert!(again.left_out.is_none() && !again.satisfied);
     let done = confirm(&w, &w.owner, id, &again.days_key).await.unwrap();
     assert_eq!(
         (done.state, done.changed, done.satisfied, done.may_ask),
@@ -300,7 +329,11 @@ async fn it_is_asked_for_dismissed_asked_for_again_and_confirmed() {
         told,
         [
             (Confirmed, i32::try_from(all.len()).ok(), None),
-            (Dismissed, None, Some("synthetic private reason")),
+            (
+                Dismissed,
+                i32::try_from(all.len()).ok(),
+                Some("synthetic private reason")
+            ),
         ]
     );
     assert_eq!(done.requests[0].last_day, Some(day(2026, 12, 10)));
@@ -337,23 +370,45 @@ async fn it_is_asked_for_dismissed_asked_for_again_and_confirmed() {
     assert!(!text.contains("private reason"));
 }
 
-/// The condition of the company: without a confirmed sheet nothing is sent. Without the condition it is sent and says so.
+/// The condition of the company: the system asks for the sheet, and nothing is sent before it is decided, either way. Without the condition it
+/// is sent and says so.
 #[tokio::test]
-async fn the_condition_stops_the_sending_until_the_days_are_confirmed() {
+async fn the_condition_stops_the_sending_until_the_days_are_decided() {
     let w = world().await;
     need_sheet(&w, true, 0).await;
     let worker = employee(&w, "S910", "INDEFINITE").await;
-    let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    let made = settle(&w, worker, TerminationType::ContractEnd).await;
+    let id = made.id;
     let stopped = |error: AppError, code: &str| {
         refused(&error, ErrorCode::Conflict, "attendance_sheet", code);
     };
+    // The system asked when it was made, because of whoever made it: he does not decide it.
+    assert_eq!(made.attendance_sheet.state, SettlementSheetState::Pending);
+    let asked = read(&w, &w.hr, id).await.unwrap();
+    assert!(asked.required && asked.requests[0].by_system && !asked.may_decide);
+    assert!(read(&w, &w.owner, id).await.unwrap().may_decide);
     stopped(submit(&w, id).await.unwrap_err(), MISSING);
-    let asked = ask(&w, id).await.unwrap();
-    assert!(asked.required);
-    stopped(submit(&w, id).await.unwrap_err(), MISSING);
-    dismiss(&w, &w.owner, id).await.unwrap();
-    stopped(submit(&w, id).await.unwrap_err(), MISSING);
+    // Once: a recalculation does not ask again, nor can HR.
+    let same = RecalculateInput::default();
+    settlements::recalculate(&w.eos, &caller(&w.hr), &meta(), id, &same)
+        .await
+        .unwrap();
+    assert_eq!(read(&w, &w.hr, id).await.unwrap().requests.len(), 1);
+    refused(
+        &ask(&w, id).await.unwrap_err(),
+        ErrorCode::Conflict,
+        "state",
+        "SHEET_PENDING",
+    );
+    // Dismissed it stops nothing any more.
+    let beside = employee(&w, "S912", "INDEFINITE").await;
+    let beside = settle(&w, beside, TerminationType::ContractEnd).await.id;
+    dismiss(&w, &w.owner, beside).await.unwrap();
+    let sent = submit(&w, beside).await.unwrap();
+    assert_eq!(sent.status, SettlementStatus::PendingApproval);
+    assert!(warned(&settlement(&w, beside).await, "ATTENDANCE_LEFT_OUT"));
 
+    dismiss(&w, &w.owner, id).await.unwrap();
     let asked = ask(&w, id).await.unwrap();
     confirm(&w, &w.owner, id, &asked.days_key).await.unwrap();
     // A day recorded otherwise since: the draft needs a new review.
@@ -369,11 +424,13 @@ async fn the_condition_stops_the_sending_until_the_days_are_confirmed() {
         termination_type: None,
         last_working_day: Some(day(2026, 12, 8)),
     };
-    settlements::recalculate(&w.eos, &caller(&w.hr), &meta(), id, &earlier)
+    let moved = settlements::recalculate(&w.eos, &caller(&w.hr), &meta(), id, &earlier)
         .await
         .unwrap();
-    stopped(submit(&w, id).await.unwrap_err(), CHANGED);
-    let asked = ask(&w, id).await.unwrap();
+    // No decision fits these days, so the system asked again.
+    assert_eq!(moved.attendance_sheet.state, SettlementSheetState::Pending);
+    stopped(submit(&w, id).await.unwrap_err(), MISSING);
+    let asked = read(&w, &w.hr, id).await.unwrap();
     confirm(&w, &w.owner, id, &asked.days_key).await.unwrap();
     let sent = submit(&w, id).await.unwrap();
     assert_eq!(sent.status, SettlementStatus::PendingApproval);
@@ -393,7 +450,7 @@ async fn a_change_after_the_sending_is_said_until_it_is_paid() {
     need_sheet(&w, true, 0).await;
     let worker = employee(&w, "S920", "INDEFINITE").await;
     let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
-    let asked = ask(&w, id).await.unwrap();
+    let asked = read(&w, &w.hr, id).await.unwrap();
     confirm(&w, &w.owner, id, &asked.days_key).await.unwrap();
     submit(&w, id).await.unwrap();
     punch(&w, worker).await;
@@ -445,7 +502,7 @@ async fn days_of_a_confirmed_monthly_sheet_need_no_review() {
         dates(&shown),
         every_day(day(2026, 12, 1), day(2026, 12, 10))
     );
-    let asked = ask(&w, id).await.unwrap();
+    let asked = shown;
     confirm(&w, &w.owner, id, &asked.days_key).await.unwrap();
 
     // The month is confirmed up to the 5th: those days went to its sheet, and the review of the others stands.
@@ -969,6 +1026,7 @@ async fn what_was_not_shown_is_not_confirmed_and_one_of_two_wins() {
     );
     let (won, lost) = if one.is_ok() { (one, two) } else { (two, one) };
     assert_eq!(won.unwrap().state, SettlementSheetState::Confirmed);
+    assert_eq!(read(&w, &w.hr, id).await.unwrap().requests.len(), 1);
     refused(
         &lost.unwrap_err(),
         ErrorCode::Conflict,
@@ -1144,8 +1202,125 @@ async fn the_sheet_follows_the_rights() {
     confirm(&w, &reviewer, id, &asked.days_key).await.unwrap();
 }
 
+/// One confirms and one dismisses at the same moment: one of them wins, and the settlement says that one.
+#[tokio::test]
+async fn of_a_confirmation_and_a_dismissal_at_once_one_stands() {
+    let w = world().await;
+    let worker = employee(&w, "S961", "INDEFINITE").await;
+    let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    let asked = ask(&w, id).await.unwrap();
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let second = member_with_role(migrator, app, w.tenant, DefaultRole::HrAdmin).await;
+    let (yes, no) = tokio::join!(
+        confirm(&w, &w.owner, id, &asked.days_key),
+        dismiss(&w, &second, id)
+    );
+    assert_ne!(yes.is_ok(), no.is_ok());
+    let state = settlement(&w, id).await.attendance_sheet;
+    assert_eq!(state.left_out.is_some(), no.is_ok());
+    let lost = yes.err().or(no.err()).unwrap();
+    refused(&lost, ErrorCode::Conflict, "state", "NOT_PENDING");
+}
+
+/// A dismissal from before 0190 kept no days and meant "not now": nothing is left out, it stops what it stopped, and it can be asked for
+/// again. The history keeps it.
+#[tokio::test]
+async fn a_dismissal_from_before_leaves_nothing_out() {
+    let w = world().await;
+    let worker = employee(&w, "S962", "INDEFINITE").await;
+    let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    ask(&w, id).await.unwrap();
+    run(
+        &w,
+        "UPDATE eos_settlement_sheets SET state = 'DISMISSED', reason = 'Synthetic', decided_at = now(), \
+                decided_by_membership_id = (SELECT id FROM user_memberships WHERE tenant_id = $1 ORDER BY id LIMIT 1) \
+         WHERE tenant_id = $1 AND settlement_id = $2",
+        id,
+    )
+    .await;
+    let shown = settlement(&w, id).await;
+    assert_eq!(
+        shown.attendance_sheet,
+        eos::settlement_sheets::SettlementSheet::default()
+    );
+    assert!(warned(&shown, MISSING) && !warned(&shown, "ATTENDANCE_LEFT_OUT"));
+    assert_eq!(listed(&w, &[SettlementSheetState::NotAsked]).await, [id]);
+    let sheet = read(&w, &w.hr, id).await.unwrap();
+    assert!(sheet.may_ask && !sheet.satisfied && sheet.left_out.is_none());
+    assert_eq!(
+        (sheet.requests[0].state, sheet.requests[0].day_count),
+        (SettlementSheetState::Dismissed, None)
+    );
+    // With the condition it still stops the sending; the next recalculation asks.
+    need_sheet(&w, true, 0).await;
+    refused(
+        &submit(&w, id).await.unwrap_err(),
+        ErrorCode::Conflict,
+        "attendance_sheet",
+        MISSING,
+    );
+    let after = settlements::recalculate(
+        &w.eos,
+        &caller(&w.hr),
+        &meta(),
+        id,
+        &RecalculateInput::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(after.attendance_sheet.state, SettlementSheetState::Pending);
+}
+
+/// Whoever left the attendance out does not approve the settlement. When nobody else can, the settlement says so.
+#[tokio::test]
+async fn whoever_dismissed_the_sheet_does_not_approve() {
+    const NOBODY: &str = "NO_FREE_APPROVER";
+    let w = world().await;
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let second = member_with_role(migrator, app, w.tenant, DefaultRole::HrAdmin).await;
+    let third = member_with_role(migrator, app, w.tenant, DefaultRole::HrAdmin).await;
+    let first = employee(&w, "S963", "INDEFINITE").await;
+    let first = settle(&w, first, TerminationType::ContractEnd).await.id;
+    let request = submit(&w, first).await.unwrap().approval_request_id;
+    // The company lets its HR admins approve.
+    run(
+        &w,
+        "UPDATE approval_chains SET steps = replace(steps::text, '\"owner\"', '\"hr_admin\"')::jsonb, version = version + 1 \
+         WHERE tenant_id = $1 AND request_type_id = (SELECT request_type_id FROM approval_requests WHERE id = $2)",
+        request.unwrap(),
+    )
+    .await;
+    let worker = employee(&w, "S964", "INDEFINITE").await;
+    let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    ask(&w, id).await.unwrap();
+    dismiss(&w, &second, id).await.unwrap();
+    let sent = submit(&w, id).await.unwrap();
+    assert!(!warned(&sent, NOBODY), "the third one can");
+    let engine = &w.eos.approvals;
+    let request = sent.approval_request_id.unwrap();
+    let seen = approvals::requests::get(engine, &caller(&second), request)
+        .await
+        .unwrap();
+    assert!(!seen.can_approve);
+    let why = seen.request.approve_refusal.unwrap();
+    assert_eq!(why.code, "PREPARED_THE_SETTLEMENT");
+    let other = approvals::requests::get(engine, &caller(&third), request)
+        .await
+        .unwrap();
+    assert!(other.can_approve);
+    // A confirmation is no hand in the amounts: it counts what was recorded.
+    access::testing::set_membership_status(app, &third, "suspended").await;
+    assert!(warned(&settlement(&w, id).await, NOBODY));
+    let worker = employee(&w, "S965", "INDEFINITE").await;
+    let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    let asked = ask(&w, id).await.unwrap();
+    confirm(&w, &second, id, &asked.days_key).await.unwrap();
+    let sent = submit(&w, id).await.unwrap();
+    assert!(!warned(&sent, NOBODY));
+}
+
 /// A role of the company with these permissions.
-async fn role_with(w: &World, code: &str, permissions: &[&str]) {
+pub(super) async fn role_with(w: &World, code: &str, permissions: &[&str]) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let t = *w.tenant.tenant_id.as_uuid();
     let role: Uuid = sqlx::query_scalar(

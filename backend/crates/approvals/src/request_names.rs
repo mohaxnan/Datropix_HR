@@ -149,6 +149,8 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "salary_to_take",
             "salary_months_left_out",
             "salary_months_skipped",
+            "sheet_days_left_out",
+            "sheet_overtime_unpaid_minutes",
             "award_by_formula",
             "award_raised_to_rules",
             "leave_by_formula",

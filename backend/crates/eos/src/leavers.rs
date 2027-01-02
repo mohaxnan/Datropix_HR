@@ -98,6 +98,14 @@ impl payroll::Leavers for KnownLeavers {
     ) -> MonthsFuture<'a, HashSet<Uuid>> {
         Box::pin(crate::settlement_requests::settled(tx, code, requests))
     }
+
+    fn days_left_out<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+    ) -> MonthsFuture<'a, HashSet<(Uuid, NaiveDate, NaiveDate)>> {
+        Box::pin(crate::settlement_sheets::days_left_out(tx, employees))
+    }
 }
 
 /// The settlements as leave asks for them. Held `FOR SHARE NOWAIT`: sending one and its decision hold it `FOR UPDATE`, so they and a

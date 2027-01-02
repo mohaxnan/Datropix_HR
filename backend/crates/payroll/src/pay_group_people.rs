@@ -387,10 +387,7 @@ pub(crate) async fn sheets_reviewed_by(
 }
 
 /// The named reviewer of the sheets of `group`, while he is an active member.
-pub(crate) async fn active_reviewer_of(
-    tx: &mut TenantTx,
-    group: Uuid,
-) -> Result<Option<Uuid>, AppError> {
+pub async fn active_reviewer_of(tx: &mut TenantTx, group: Uuid) -> Result<Option<Uuid>, AppError> {
     sqlx::query_scalar(
         "SELECT m.id FROM payroll_pay_groups g \
          JOIN user_memberships m ON m.tenant_id = g.tenant_id AND m.id = g.attendance_reviewer_membership_id \

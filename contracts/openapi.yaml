@@ -507,6 +507,88 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlement-sheets:
+    get:
+      tags:
+        - eos
+      operationId: listEosSettlementSheets
+      parameters:
+        - name: kind
+          in: query
+          description: "FINAL: the sheets of final settlements. LEAVE: those of leave settlements; there is none yet, so the answer is empty. Omitted = both."
+          required: false
+          schema:
+            type: string
+            enum:
+              - FINAL
+              - LEAVE
+        - name: state
+          in: query
+          description: "One or more of PENDING, CONFIRMED, DISMISSED, separated by commas (400 `state` INVALID_VALUE, also for NOT_ASKED: then there is no sheet). Omitted = all three."
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          description: "Part of the name or the employee number (at most 100 characters, TOO_LONG)."
+          required: false
+          schema:
+            type: string
+        - name: pay_group_id
+          in: query
+          description: "The pay group that pays him in the month of his last working day."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: last_day_from
+          in: query
+          description: "Last working day on or after this day (`YYYY-MM-DD`)."
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: last_day_to
+          in: query
+          description: "Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM."
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page, with the same filters; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The attendance sheets of settlements, the one asked for last first; one per settlement, its newest. Needs `eos.settlement.read` for all of them. Without it, `time.sheet.confirm`: those of the people it reaches and those handed to the caller, never his own (the account owner excepted). 403 with neither. Sheets of cancelled settlements are not here. No amount is in it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementSheetPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/eos/settlements/{settlement_id}/attendance-sheet:
     get:
       tags:
@@ -545,7 +627,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "Asked for; whoever can confirm it is told. Needs `eos.settlement.manage`. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `state` SHEET_PENDING (it waits already), NOTHING_TO_REVIEW (no day is left to review, or the days of today are confirmed)."
+          description: "Asked for; whoever can confirm it is told. Needs `eos.settlement.manage`. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `state` SHEET_PENDING (it waits already), NOTHING_TO_REVIEW (no day is left to review, or the days of today are confirmed). After a dismissal this takes the dismissal back: the sheet waits again. With `final_needs_sheet` the system asks by itself when a settlement is made and when a recalculation finds days that fit no decision."
           content:
             application/json:
               schema:
@@ -607,7 +689,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "Dismissed with the reason; it can be asked for again. Needs `time.sheet.confirm` covering the leaver, or that the sheet was handed to the caller; never for his own (400 `settlement_id` OWN_SETTLEMENT) and not by whoever asked for it (409 `member` PREPARED_THE_SHEET), the account owner excepted. 400 `reason` LENGTH; 404 unknown; 409 `status` NOT_OPEN, `state` NOT_PENDING."
+          description: "The settlement goes on WITHOUT the days of this sheet: no addition and no deduction of them counts, and the sheet no longer stops the sending. While the settlement is a DRAFT it can be asked for again. Recalculate the draft afterwards. Needs `time.sheet.confirm` covering the leaver, or that the sheet was handed to the caller; never for his own (400 `settlement_id` OWN_SETTLEMENT) and not by whoever asked for it (409 `member` PREPARED_THE_SHEET), the account owner excepted. 400 `reason` LENGTH; 404 unknown; 409 `status` NOT_OPEN, `state` NOT_PENDING, `days` NOT_OVER (the last working day is not over), `days_key` DAYS_CHANGED, `leave_overtime_unpaid` OVERTIME_UNPAID (the sheet has overtime, and `leave_overtime_unpaid` is not true)."
           content:
             application/json:
               schema:
@@ -19952,7 +20034,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "Saved; everything as it is now. Needs `eos.rule.manage`. From now on a settlement is sent only with a confirmed attendance sheet when `final_needs_sheet` is set; one that was sent goes on."
+          description: "Saved; everything as it is now. Needs `eos.rule.manage`. When `final_needs_sheet` is set the system asks for the attendance sheet of every final settlement, also of the drafts that exist, and a settlement is sent only once its sheet is confirmed or dismissed; one that was sent goes on."
           content:
             application/json:
               schema:
@@ -29296,6 +29378,10 @@ components:
         - excused_minutes
         - overtime_minutes
         - deduction_exempt
+        - planned_minutes
+        - worked_minutes
+        - overtime_approved_minutes
+        - overtime_waiting_minutes
         - items
       properties:
         check_in:
@@ -29326,14 +29412,29 @@ components:
         late_minutes:
           type: integer
           format: int64
+        overtime_approved_minutes:
+          type: integer
+          format: int64
+          description: "Overtime that is accepted: on the monthly sheet, or by his work pattern."
         overtime_minutes:
           type: integer
           format: int64
+        overtime_waiting_minutes:
+          type: integer
+          format: int64
+          description: "Overtime nobody answered yet. Confirming the sheet accepts it for the settlement."
+        planned_minutes:
+          type: integer
+          format: int64
+          description: "The working time his schedule plans, without breaks; 0 on a day he need not work, on a day of leave or a holiday, and on a pattern of hours per week."
         short_minutes:
           type: integer
           format: int64
         work_date:
           $ref: "#/components/schemas/CivilDate"
+        worked_minutes:
+          type: integer
+          format: int64
     LeaverDayItem:
       type: object
       description: "What stands on one of his days, as on the monthly sheet."
@@ -30610,13 +30711,21 @@ components:
       description: "The attendance sheet of one settlement. No amount is in it."
       required:
         - settlement_id
+        - kind
         - employee
+        - pay_group
+        - from
         - last_working_day
         - state
         - changed
+        - attendance_source
         - required
         - satisfied
+        - left_out
         - days
+        - totals
+        - waiting_requests
+        - differences
         - days_over
         - days_key
         - requests
@@ -30626,6 +30735,9 @@ components:
         - may_decide
         - may_hand_over
       properties:
+        attendance_source:
+          $ref: "#/components/schemas/SheetAttendanceSource"
+          description: "Where the month of the last working day takes attendance from. CONFIRMED_SHEET: confirming also accepts the overtime nobody answered, and the settlement counts it. LIVE: the records count without a confirmation, and confirming accepts no overtime: only overtime entered by hand in the run of the month counts. NONE: nothing of attendance counts."
         changed:
           type: boolean
           description: "As [`SettlementSheet`], each day compared."
@@ -30636,27 +30748,49 @@ components:
           description: "The days to review, oldest first: those no confirmed monthly sheet has and no locked run paid, from the month before the one of the last working day on. Empty when his pay group takes nothing from attendance."
         days_key:
           type: string
-          description: "Sent back with the confirmation: it confirms what was shown."
+          description: "Sent back with the confirmation and with the dismissal: it decides what was shown."
         days_over:
           type: boolean
-          description: "The last working day is over. Before that the sheet can be asked for, not confirmed."
+          description: "The last working day is over. Before that the sheet can be asked for, not confirmed or dismissed."
+        differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettlementSheetDifference"
+          description: "Changed days of closed months that this settlement takes or leaves out (`attendance_lines` of the settlement), the oldest first. They are no days of this sheet, and its decision does not touch them."
         employee:
           oneOf:
             - $ref: "#/components/schemas/EmployeeRef"
             - type: "null"
+        from:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The first day of the sheet: the day after the last cut-off of his pay group, or an earlier one that nobody reviewed."
+        kind:
+          $ref: "#/components/schemas/SettlementSheetKind"
         last_working_day:
           $ref: "#/components/schemas/CivilDate"
+          description: "The last day of the sheet."
+        left_out:
+          oneOf:
+            - $ref: "#/components/schemas/SettlementLeftOut"
+            - type: "null"
+          description: "What the settlement leaves out because the sheet was dismissed."
         may_ask:
           type: boolean
+          description: "The caller may ask for it, also again after a dismissal."
         may_decide:
           type: boolean
-          description: "The caller may confirm or dismiss it."
+          description: "The caller may confirm or dismiss it, once `days_over`."
         may_hand_over:
           type: boolean
-          description: "The caller may hand it to somebody: nobody else can confirm it."
+          description: "The caller may hand it to somebody: nobody else can decide it."
         no_reviewer:
           type: boolean
-          description: "It is PENDING and nobody but the leaver and whoever asked for it can confirm it."
+          description: "It is PENDING and nobody but the leaver and whoever asked for it can decide it."
+        pay_group:
+          oneOf:
+            - $ref: "#/components/schemas/ExitCasePlace"
+            - type: "null"
+          description: "The pay group that pays him in the month of his last working day."
         requests:
           type: array
           items:
@@ -30664,33 +30798,289 @@ components:
           description: "Every request, the newest first."
         required:
           type: boolean
-          description: "The company sends a settlement only with a confirmed sheet (`final_needs_sheet`)."
+          description: "The settlement is sent only once its sheet is confirmed or dismissed (`final_needs_sheet`)."
         satisfied:
           type: boolean
-          description: "Nothing is missing: the days of today are confirmed, or there is none to review."
+          description: "Nothing is missing: the days of today are confirmed or were left out, or there is none to review."
         settlement_id:
           type: string
           format: uuid
         state:
           $ref: "#/components/schemas/SettlementSheetState"
+        totals:
+          $ref: "#/components/schemas/SettlementSheetTotals"
+          description: "Of `days`."
+        waiting_requests:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettlementSheetWaiting"
+          description: "His requests that wait for a decision and touch `days`, by their first day. Deciding them first changes the days."
         waits_for:
           type: array
           items:
             $ref: "#/components/schemas/EmployeeRef"
-          description: "Who can confirm it now, without the caller; empty unless it is PENDING. Users without an employee record are missing."
+          description: "Who can decide it now, without the caller; empty unless it is PENDING. Users without an employee record are missing."
     SettlementSheet:
       type: object
       description: "The attendance sheet on the settlement and in the list."
       required:
         - state
         - changed
+        - left_out
+        - overtime_unpaid_minutes
       properties:
         changed:
           type: boolean
-          description: "It is confirmed, and the days are not those of today. In the list only another last working day counts: what changed in a day is said by the settlement itself and by its attendance sheet."
+          description: "It is confirmed or dismissed, and the days are not those of today. In the list only another last working day counts: what changed in a day is said by the settlement itself and by its attendance sheet."
+        left_out:
+          oneOf:
+            - $ref: "#/components/schemas/SettlementLeftOut"
+            - type: "null"
+          description: "What the settlement leaves out because the sheet was dismissed; in every state of the settlement, also once it is paid. Null otherwise."
+        overtime_unpaid_minutes:
+          type: integer
+          format: int64
+          description: "Overtime that was recorded for him and is in no amount of this settlement (warning ATTENDANCE_OVERTIME_UNPAID): of a dismissed sheet, of days nobody reviewed, or of a pay group that enters overtime by hand, less the overtime entered by hand in the run of the month. Above 0 the receipt must not say that he received everything: say that this settlement does not count it. Of a dismissed sheet: while the settlement is a draft, ask for the sheet again and have it confirmed. An addition typed by hand is not linked to it and changes nothing here. Once the settlement is confirmed, no payroll run and no correction of a payslip counts it."
         state:
           $ref: "#/components/schemas/SettlementSheetState"
-          description: "Of the newest request. One that still waited when the settlement was decided or cancelled counts as NOT_ASKED: nobody has to do anything."
+          description: "Of the newest request. One that still waited when the settlement was decided or cancelled counts as NOT_ASKED: nobody has to do anything. So does a dismissal from before dismissing meant to go on without the days."
+    SettlementLeftOut:
+      type: object
+      description: "What a dismissed attendance sheet leaves out of the settlement: neither added nor deducted."
+      required:
+        - by
+        - at
+        - reason
+        - days
+        - absent_days
+        - late_minutes
+        - early_leave_minutes
+        - short_minutes
+        - overtime_approved_minutes
+        - overtime_waiting_minutes
+      properties:
+        absent_days:
+          type: integer
+          format: int64
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "Who dismissed it; null for a user without an employee record."
+        days:
+          type: integer
+          format: int64
+          description: "How many days."
+        early_leave_minutes:
+          type: integer
+          format: int64
+        late_minutes:
+          type: integer
+          format: int64
+        overtime_approved_minutes:
+          type: integer
+          format: int64
+        overtime_waiting_minutes:
+          type: integer
+          format: int64
+        reason:
+          type: string
+        short_minutes:
+          type: integer
+          format: int64
+    SettlementSheetTotals:
+      type: object
+      description: "The sums of the days of a sheet."
+      required:
+        - days
+        - planned_minutes
+        - worked_minutes
+        - absent_days
+        - late_minutes
+        - early_leave_minutes
+        - short_minutes
+        - excused_minutes
+        - overtime_approved_minutes
+        - overtime_waiting_minutes
+      properties:
+        absent_days:
+          type: integer
+          format: int64
+          description: "Without those that were excused."
+        days:
+          type: integer
+          format: int64
+        early_leave_minutes:
+          type: integer
+          format: int64
+        excused_minutes:
+          type: integer
+          format: int64
+        late_minutes:
+          type: integer
+          format: int64
+        overtime_approved_minutes:
+          type: integer
+          format: int64
+        overtime_waiting_minutes:
+          type: integer
+          format: int64
+        planned_minutes:
+          type: integer
+          format: int64
+        short_minutes:
+          type: integer
+          format: int64
+        worked_minutes:
+          type: integer
+          format: int64
+    SettlementSheetWaiting:
+      type: object
+      description: "A request of his that waits. Its content is not here."
+      required:
+        - kind
+        - id
+        - approval_request_id
+        - from
+        - to
+      properties:
+        approval_request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        from:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The first day of the sheet it touches."
+        id:
+          type: string
+          format: uuid
+          description: "The correction, short absence, overtime request or leave request."
+        kind:
+          $ref: "#/components/schemas/LeaverRequestKind"
+        to:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The last day of the sheet it touches."
+    SettlementSheetDifference:
+      type: object
+      description: "A changed day of a closed month, without its amount."
+      required:
+        - difference_id
+        - month
+        - work_date
+        - cause
+        - state
+      properties:
+        cause:
+          $ref: "#/components/schemas/SheetDifferenceCause"
+        difference_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: "The month whose attendance sheet has the day."
+        state:
+          $ref: "#/components/schemas/SettlementDifferenceState"
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+    LeaverRequestKind:
+      type: string
+      description: "What kind of request waits. LEAVE says no type."
+      enum:
+        - CORRECTION
+        - SHORT_ABSENCE
+        - OVERTIME
+        - LEAVE
+    SettlementSheetKind:
+      type: string
+      description: "Of which settlement the sheet is. LEAVE does not occur yet."
+      enum:
+        - FINAL
+        - LEAVE
+    SettlementSheetItem:
+      type: object
+      description: "A sheet in the list."
+      required:
+        - settlement_id
+        - kind
+        - employee
+        - pay_group
+        - state
+        - from
+        - to
+        - asked_at
+        - by_system
+        - waits_for
+        - decided_by
+        - decided_at
+        - may_decide
+      properties:
+        asked_at:
+          $ref: "#/components/schemas/Timestamp"
+        by_system:
+          type: boolean
+          description: "The system asked for it."
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        decided_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+        employee:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+        from:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The first day of the sheet. Of one that waits: the day after the last cut-off of his pay group; an earlier day that nobody reviewed shows in the sheet itself."
+        kind:
+          $ref: "#/components/schemas/SettlementSheetKind"
+        may_decide:
+          type: boolean
+          description: "The caller may confirm or dismiss it, once the last working day is over."
+        pay_group:
+          oneOf:
+            - $ref: "#/components/schemas/ExitCasePlace"
+            - type: "null"
+          description: "The pay group that pays him in the month of his last working day."
+        settlement_id:
+          type: string
+          format: uuid
+          description: "Opens the sheet: `/v1/eos/settlements/{settlement_id}/attendance-sheet`."
+        state:
+          $ref: "#/components/schemas/SettlementSheetState"
+          description: "Never NOT_ASKED."
+        to:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The last working day."
+        waits_for:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
+          description: "PENDING: who can decide it, the caller too when he can. Empty otherwise."
+    SettlementSheetPage:
+      type: object
+      description: "A page of sheets."
+      required:
+        - items
+        - page
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettlementSheetItem"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+        total:
+          type: integer
+          format: int64
+          description: "How many sheets the filter finds, on every page."
     SettlementSheetConfirmInput:
       type: object
       description: "Confirms the days that were shown."
@@ -30703,12 +31093,21 @@ components:
       additionalProperties: false
     SettlementSheetDismissInput:
       type: object
+      description: "Lets the settlement go on without the days that were shown."
       required:
+        - days_key
         - reason
+        - leave_overtime_unpaid
       properties:
+        days_key:
+          type: string
+          description: "`days_key` as it was read: 409 DAYS_CHANGED when a day changed since."
+        leave_overtime_unpaid:
+          type: boolean
+          description: "True: the caller saw that the settlement does not count the overtime of these days. Needed when the sheet has overtime, approved or waiting (409 OVERTIME_UNPAID); without overtime it says nothing."
         reason:
           type: string
-          description: "3–500 characters (LENGTH). Whoever asked reads it."
+          description: "3–500 characters (LENGTH). Whoever reads the settlement reads it."
       additionalProperties: false
     SettlementSheetHandOverInput:
       type: object
@@ -30728,6 +31127,7 @@ components:
         - state
         - asked_at
         - asked_by
+        - by_system
         - handed_to
         - decided_at
         - decided_by
@@ -30741,13 +31141,16 @@ components:
           oneOf:
             - $ref: "#/components/schemas/EmployeeRef"
             - type: "null"
-          description: "Null for a user without an employee record, as everywhere here."
+          description: "Who asked, or whose change made the system ask (`by_system`): he does not decide it, the account owner excepted. Null for a user without an employee record, as everywhere here, and when nobody did it."
+        by_system:
+          type: boolean
+          description: "The system asked, because the company wants a sheet for every final settlement."
         day_count:
           type:
             - integer
             - "null"
           format: int32
-          description: "How many days were confirmed; null unless it is confirmed."
+          description: "How many days were confirmed or left out; null while it waits, and for a dismissal from before the days were kept."
         decided_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -30768,7 +31171,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
             - type: "null"
-          description: "The last working day it was confirmed for; null unless it is confirmed."
+          description: "The last working day it was decided for; null as `day_count`."
         reason:
           type:
             - string
@@ -30779,7 +31182,7 @@ components:
           description: "Never NOT_ASKED."
     SettlementSheetState:
       type: string
-      description: "Where the attendance sheet of a settlement stands. NOT_ASKED: nobody asked for it. PENDING: it waits for whoever confirms it. CONFIRMED. DISMISSED: refused with a reason; it can be asked for again."
+      description: "Where the attendance sheet of a settlement stands. NOT_ASKED: nobody asked for it. PENDING: it waits for whoever confirms it. CONFIRMED. DISMISSED: the settlement goes on without these days, neither added nor deducted."
       enum:
         - NOT_ASKED
         - PENDING
@@ -62906,6 +63309,10 @@ components:
             were when they were confirmed): each blocks sending while the company asks for the sheet (`final_needs_sheet`); once it was sent
             it is only said, the second one until it is paid. NO_SHEET_REVIEWER (the sheet waits, and nobody but the leaver can
             confirm it: hand it to somebody). These three are said by the settlement and its document, not in the list,
+            ATTENDANCE_LEFT_OUT (`attendance_sheet.left_out`: the sheet was dismissed, so these days are neither added nor deducted),
+            ATTENDANCE_OVERTIME_UNPAID (`attendance_sheet.overtime_unpaid_minutes`: overtime of his is in no amount here, so the receipt must
+            not say that he received everything). Both stop nothing and are said by the settlement and its document in every state, also
+            once it is paid,
             EARLIER_MONTH_OWED
             (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one is left), EARLIER_MONTH_PAID_LESS (an
             addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`),
@@ -63168,7 +63575,7 @@ components:
     SettlementSalaryMonth:
       type: object
       description: One month of the salary up to the last working day (T-0290).
-      required: [ month, run_id, from, to, state, problem, decision, reason, counts, paid_days, month_days, attendance, attendance_to, lines, component_names, words, held_amount, kept_back, outside_amount, bank_file_exported, amount ]
+      required: [ month, run_id, from, to, state, problem, decision, reason, counts, paid_days, month_days, attendance, attendance_to, lines, component_names, words, held_amount, kept_back, outside_amount, overtime_unpaid_minutes, bank_file_exported, amount ]
       properties:
         month:
           type: string
@@ -63243,6 +63650,10 @@ components:
         outside_amount:
           $ref: "#/components/schemas/Money"
           description: Overtime and additions his pay group pays by hand. Not in `amount`; HR pays them by hand, as after a run.
+        overtime_unpaid_minutes:
+          type: integer
+          format: int64
+          description: "Overtime recorded in the month that is in no amount, less what was entered by hand; 0 in a month calculated before this existed."
         bank_file_exported:
           type: boolean
           description: "The run of the month was locked once and its bank file was exported, then it was reopened: make sure that the bank did not pay him."
@@ -63278,12 +63689,13 @@ components:
         - LEAVE_OUT
     SettlementSalaryAttendance:
       type: string
-      description: "Where the attendance of the month comes from. MONTHLY_SHEET: the confirmed monthly sheet. SETTLEMENT_SHEET: the confirmed sheet of this settlement. RECORDS: what is recorded, for a pay group that takes it without a sheet. NOT_REVIEWED: nobody confirmed the days, so nothing is added or taken off for attendance. NOT_USED: his pay group takes nothing from attendance. Unpaid leave counts in every case."
+      description: "Where the attendance of the month comes from. MONTHLY_SHEET: the confirmed monthly sheet. SETTLEMENT_SHEET: the confirmed sheet of this settlement. RECORDS: what is recorded, for a pay group that takes it without a sheet. NOT_REVIEWED: nobody confirmed the days, so nothing is added or taken off for attendance. LEFT_OUT: the sheet of this settlement was dismissed, so it goes on without them. NOT_USED: his pay group takes nothing from attendance. Unpaid leave counts in every case."
       enum:
         - MONTHLY_SHEET
         - SETTLEMENT_SHEET
         - RECORDS
         - NOT_REVIEWED
+        - LEFT_OUT
         - NOT_USED
     SettlementSalaryMonthInput:
       type: object
@@ -64639,8 +65051,10 @@ components:
         final_needs_sheet:
           type: boolean
           description: |-
-            The days up to the last working day must be confirmed (`/v1/eos/settlements/{settlement_id}/attendance-sheet`) before the
-            settlement can be sent (409 otherwise). Off: the settlement only says that they were not reviewed.
+            The system asks for an attendance sheet of every final settlement (`/v1/eos/settlements/{settlement_id}/attendance-sheet`): when
+            it is made, when a recalculation finds days that fit no decision, and, shortly after this is turned on, for every draft. The
+            settlement can be sent once the sheet is confirmed or dismissed (409 otherwise). Off: nobody is asked by the system, and the
+            settlement only says that the days were not reviewed. Sheets that wait already stay.
         groups:
           type: array
           items:

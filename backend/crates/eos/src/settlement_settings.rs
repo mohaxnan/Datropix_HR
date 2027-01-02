@@ -22,7 +22,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::{Eos, RULE_MANAGE, SETTLEMENT_READ, conflict, field_error, invalid, query_failed};
+use crate::{
+    Eos, RULE_MANAGE, SETTLEMENT_READ, conflict, field_error, invalid, query_failed,
+    settlement_sheet_job,
+};
 
 pub const SETTINGS_UPDATED: Action = Action::new("eos.settlement_settings.update");
 pub const LEAVE_PAY_UPDATED: Action = Action::new("eos.group_leave_pay.update");
@@ -131,8 +134,9 @@ pub struct GroupLeavePay {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SettlementSettings {
-    /// A settlement is sent for its approval only with a confirmed attendance sheet (409 ATTENDANCE_SHEET_MISSING / _CHANGED). Off: it
-    /// says that the sheet is missing and is sent all the same.
+    /// The system asks for the attendance sheet of every final settlement, and one is sent for its approval only once its sheet is confirmed
+    /// or dismissed (409 ATTENDANCE_SHEET_MISSING / _CHANGED). Turned on, the sheets of the drafts that exist are asked for within minutes.
+    /// Off: a settlement says that the sheet is missing and is sent all the same.
     pub final_needs_sheet: bool,
     /// A confirmed attendance sheet is a condition of the leave settlement.
     pub leave_needs_sheet: bool,
@@ -283,7 +287,7 @@ async fn may_change(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<bool, AppE
     }
 }
 
-/// A settlement is sent only with a confirmed attendance sheet ([`crate::settlement_sheets`]).
+/// A settlement is sent only once its attendance sheet is decided ([`crate::settlement_sheets`]).
 pub(crate) async fn needs_sheet(tx: &mut TenantTx) -> Result<bool, AppError> {
     Ok(company(tx).await?.0)
 }
@@ -338,7 +342,7 @@ fn stale() -> AppError {
 }
 
 /// Needs `eos.rule.manage`. 400 `advance_min_days` OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Audited with the old and
-/// the new values; saving what stands changes nothing.
+/// the new values; saving what stands changes nothing. When `final_needs_sheet` is turned on a job asks for the sheets of the drafts.
 pub async fn set(
     module: &Eos,
     caller: &Caller<'_>,
@@ -384,6 +388,9 @@ pub async fn set(
         .await
         .map_err(query_failed("save settlement settings"))?;
         let id = saved.ok_or_else(stale)?;
+        if input.final_needs_sheet && !before.0 {
+            jobs::enqueue(&mut tx, settlement_sheet_job::first()).await?;
+        }
         let told = |(last, leave, days): (bool, bool, Option<i32>)| {
             json!({
                 "final_needs_sheet": last, "leave_needs_sheet": leave, "advance_min_days": days,

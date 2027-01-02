@@ -58,6 +58,8 @@ pub mod settlement_payments;
 pub mod settlement_remarks;
 pub mod settlement_requests;
 pub mod settlement_settings;
+pub mod settlement_sheet_job;
+pub mod settlement_sheet_list;
 pub mod settlement_sheets;
 pub mod settlements;
 pub mod wage;

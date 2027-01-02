@@ -43,6 +43,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 mod last_salary_blocks;
+mod last_salary_sheet;
 
 /// The operator's check: the facts of a request are those of its record.
 const FACT_CHECK: &str = include_str!("../../../bins/api/ops/builtin_request_facts.sql");

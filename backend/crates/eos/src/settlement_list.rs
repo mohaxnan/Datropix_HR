@@ -13,7 +13,7 @@ use sqlx::Row;
 use sqlx::postgres::{PgArguments, PgRow};
 use uuid::Uuid;
 
-use crate::settlement_sheets::{self, SettlementSheetState};
+use crate::settlement_sheets::{self, SettlementSheetState, sheet_state};
 use crate::settlements::{
     Settlement, SettlementPage, SettlementStatus, settlement_columns, to_settlement,
 };
@@ -151,8 +151,9 @@ macro_rules! found {
             ") AND ($7::boolean IS NULL OR $7 = (s.status <> 'CANCELLED' AND s.net_amount > 0 \
                 AND COALESCE((s.calculation #>> '{exit,due_by}')::date < $8::date, false) AND NOT ",
             paid!(),
-            ")) AND ($9::text[] IS NULL OR COALESCE((SELECT CASE WHEN a.state = 'PENDING' AND s.status NOT IN ('DRAFT', 'PENDING_APPROVAL') THEN 'NOT_ASKED' \
-                    ELSE a.state END FROM eos_settlement_sheets AS a \
+            ")) AND ($9::text[] IS NULL OR COALESCE((SELECT ",
+            sheet_state!(),
+            " FROM eos_settlement_sheets AS a \
                   WHERE a.tenant_id = s.tenant_id AND a.settlement_id = s.id ORDER BY a.asked_at DESC, a.id DESC LIMIT 1), \
                 'NOT_ASKED') = ANY($9))"
         )

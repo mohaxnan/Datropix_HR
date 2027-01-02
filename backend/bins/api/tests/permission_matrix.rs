@@ -4388,6 +4388,15 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0326: whoever reads settlements sees all. Without that right only who confirms attendance sees some; each default role that
+        // confirms reads settlements too. The other ways in are tested in crates/eos tests/settlement_sheet.
+        case(
+            "GET",
+            "/v1/eos/settlement-sheets",
+            "/v1/eos/settlement-sheets".into(),
+            None,
+            HR,
+        ),
         case(
             "GET",
             "/v1/eos/settlements/{settlement_id}/attendance-sheet",

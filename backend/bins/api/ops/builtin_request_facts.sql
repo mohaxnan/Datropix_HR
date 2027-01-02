@@ -92,6 +92,9 @@ WITH record AS (
                    WHERE o ->> 'decision' = 'LEAVE_OUT'), 0),
                'salary_months_skipped', NULLIF((SELECT count(*) FROM jsonb_array_elements(coalesce(calculation -> 'salary', '[]')) AS o
                    WHERE o ->> 'state' = 'SKIPPED' AND o ->> 'decision' IS NULL), 0),
+               -- T-0326: the days of its dismissed attendance sheet, and the overtime that is in no amount (`settlement_sheets::facts_of`): its months say it.
+               'sheet_days_left_out', NULLIF(w.days, 0),
+               'sheet_overtime_unpaid_minutes', NULLIF(w.of_months, 0),
                -- T-0280 S7: the months before, as they were answered when it was sent.
                'earlier_months_paid_less', NULLIF(m.paid_less, 0),
                'earlier_months_in_settlement', NULLIF(m.in_settlement, 0),
@@ -116,6 +119,16 @@ WITH record AS (
                coalesce(sum(greatest((l ->> 'amount')::bigint, 0)), 0)::bigint AS to_pay,
                coalesce(sum(greatest(-(l ->> 'amount')::bigint, 0)), 0)::bigint AS to_take
         FROM jsonb_array_elements(coalesce(s.calculation -> 'attendance', '[]')) AS l WHERE l ->> 'state' = 'LEFT_OUT') AS a
+    -- As its sheet stood when it was sent: one that was decided later is said by the settlement itself.
+    CROSS JOIN LATERAL (
+        SELECT coalesce((n.left_out ->> 'days')::bigint, 0) AS days,
+               q.of_months
+        FROM (SELECT coalesce(sum((o ->> 'overtime_unpaid_minutes')::bigint), 0)::bigint AS of_months
+              FROM jsonb_array_elements(coalesce(s.calculation -> 'salary', '[]')) AS o WHERE (o ->> 'counts')::boolean) AS q
+        LEFT JOIN LATERAL (
+            SELECT CASE WHEN x.last_day = s.last_working_day AND x.decided_at <= s.submitted_at THEN x.left_out END AS left_out
+            FROM eos_settlement_sheets AS x WHERE x.tenant_id = s.tenant_id AND x.settlement_id = s.id
+            ORDER BY x.asked_at DESC, x.id DESC LIMIT 1) AS n ON true) AS w
     UNION ALL
     SELECT 'payroll_run', id, approval_request_id,
            jsonb_build_object('month', to_char(period_start, 'YYYY-MM'), 'employee_count', employee_count,
