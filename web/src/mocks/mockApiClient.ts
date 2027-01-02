@@ -31,6 +31,7 @@ import { createFilesDb, createFilesHandlers, seedFile } from './filesHandlers';
 import { linkGroupsToApprovals, membersOf } from './groupsHandlers';
 import { createBalanceYearDb, createBalanceYearHandlers, yearEndLine } from './leaveBalanceYearHandlers';
 import { createEntitlementDb, createEntitlementHandlers } from './leaveEntitlementHandlers';
+import { createInvitationsHandlers, seedInvitations } from './invitationsHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
 import { seedLoanEntities } from './loanEntityHandlers';
@@ -334,6 +335,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     asked: 0,
     answer: null,
   };
+  const users = createUsersDb({ members: approvals.members, roles: approvals.roles, me: MOCK_ME, meIsOwner: true, myCodes: null, now: () => new Date() });
+  seedInvitations({ people, users });
   const handlers: RequestHandler[] = [
     ...(manager ? asGroupManager(payroll, manager, () => createPayrollHandlers(payroll)) : []),
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
@@ -362,9 +365,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createApprovalsHandlers(approvals),
     // Invitations and deactivate / reactivate (T-0093 part 3) on the approvals mock's users and roles (same arrays);
     // the signed-in owner may hand out every role, so no own effective-permissions answer is mocked.
-    ...createUsersHandlers(
-      createUsersDb({ members: approvals.members, roles: approvals.roles, me: MOCK_ME, meIsOwner: true, myCodes: null }),
-    ),
+    ...createUsersHandlers(users),
+    ...createInvitationsHandlers({ people, users, writes: true, limited: false }),
     ...createLeaveHandlers(leave),
     // Annual entitlements per company and per employee (T-0252 S1).
     ...createEntitlementHandlers(createEntitlementDb({ employees: people.employees })),

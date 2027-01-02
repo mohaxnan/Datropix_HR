@@ -275,7 +275,8 @@
         "notYours": "Someone else shared this view, so you cannot change it. Save a copy under a new name.",
         "stale": "This view changed after you opened it (maybe in another window), so nothing was saved. Reload the views and try again."
       }
-    }
+    },
+    "pageMenu": "More"
   },
   "profile": {
     "tabs": "Employee record sections",
@@ -2950,5 +2951,142 @@
       "gone": "This change can no longer be found. Refresh the page.",
       "person": "One of the people you chose can no longer be found. Nobody was told. Remove that person, then send."
     }
+  },
+  "invitations": {
+    "title": "Employee invitations",
+    "subtitle": "Who was invited to sign in, who accepted, and who has no invitation yet.",
+    "countsTitle": "Invitations",
+    "inviteAction": "Invite employees",
+    "state": {
+      "ACCEPTED": "Accepted",
+      "WAITING": "Waiting for acceptance",
+      "EXPIRED": "Expired",
+      "NEVER_INVITED": "Not sent"
+    },
+    "none": {
+      "ACCEPTED": "Nobody has accepted an invitation yet.",
+      "WAITING": "No invitation is waiting for acceptance.",
+      "EXPIRED": "No invitation has expired.",
+      "NEVER_INVITED": "Every employee has been sent an invitation."
+    },
+    "col": {
+      "name": "Employee",
+      "state": "Status",
+      "details": "Details",
+      "email": "Work e-mail",
+      "action": "Action"
+    },
+    "detail": {
+      "until": "Valid until {{time}}",
+      "expired": "Expired {{time}}",
+      "sent": "Sent {{time}}",
+      "cancelled": "The last invitation was cancelled.",
+      "noEmail": "No work e-mail on file; invitations go there.",
+      "personalOnly": "Only a personal e-mail on file; invitations go to the work e-mail.",
+      "notLinked": "Accepted, but the account isn't linked to the employee file.",
+      "draft": "A new employee not fully entered yet, who fills in the file himself or herself."
+    },
+    "readOnly": "You can only view invitations. Sending and cancelling need the \"Assign roles to users\" permission.",
+    "searchPlaceholder": "Name, employee number or work e-mail",
+    "filter": {
+      "open": "Filter",
+      "active": "Filter ({{n}})",
+      "title": "Filter invitations",
+      "apply": "Apply",
+      "placeHint": "A person not fully entered yet has no work location."
+    },
+    "chosenGroup": "Actions for the selected people",
+    "clearChosen": "Clear selection",
+    "sendChosen": "Send invitation ({{n}})",
+    "resendChosen": "Resend ({{n}})",
+    "cancelChosen": "Cancel invitation ({{n}})",
+    "chooseAll": "Select everyone in the list",
+    "choose": "Select {{name}}",
+    "rowActions": "Invitation actions for {{name}}",
+    "actionFor": "{{action}}: {{name}}",
+    "send": "Send invitation",
+    "addEmail": "Add work e-mail",
+    "openDraft": "Open draft",
+    "noEmail": "No work e-mail",
+    "shownOf": "Showing {{n}} of {{total}}",
+    "dismiss": "Hide message",
+    "emptyTitle": "No employees yet",
+    "empty": "Invitations appear here once employees are added.",
+    "serviceDown": "The sign-in service is unavailable right now, so nothing was sent or changed. Try again shortly.",
+    "leftOut": "{{name}}: {{reason}}",
+    "reason": {
+      "NOT_FOUND": "No longer in the list you can see.",
+      "ALREADY_ACCEPTED": "Already accepted.",
+      "ALREADY_WAITING": "Already has an invitation waiting; use resend.",
+      "ALREADY_JOINED": "Already opened the file.",
+      "NOT_INVITED": "Has no current invitation.",
+      "NO_WORK_EMAIL": "No work e-mail on file.",
+      "PREHIRE_FROM_DRAFT": "The first invitation is sent from the draft.",
+      "FORBIDDEN": "You may not invite this person, or may not give one of the roles.",
+      "DELIVERY_FAILED": "The e-mail couldn't be sent; try again.",
+      "INVITE_OPEN": "Another invitation to the same address is open.",
+      "INVITE_ACCEPTED": "The invitation was accepted a moment ago.",
+      "INVITE_REVOKED": "The invitation was cancelled a moment ago.",
+      "UNKNOWN_ROLE": "One of the roles no longer exists.",
+      "INVALID_EMAIL": "The work e-mail on file isn't valid.",
+      "OTHER": "The action wasn't carried out."
+    },
+    "invite": {
+      "title": "Invite employees",
+      "description": "Each employee gets a message at the work e-mail with a sign-in link. You don't see the link.",
+      "to": "Send the invitation to",
+      "group": {
+        "DEPARTMENTS": "Departments",
+        "LOCATIONS": "Work locations",
+        "EMPLOYEES": "Employees",
+        "ALL": "Everyone not invited or whose invitation expired"
+      },
+      "search": "Search the list",
+      "nobody": "There is nobody to invite.",
+      "submit": "Send invitations ({{n}})",
+      "submitNone": "Send invitations",
+      "addMany": "Add work e-mails for many employees from a file",
+      "linkNote": "The link is valid for 48 hours. Someone without an account is asked to set a password.",
+      "scopeNote": "Everyone in this invitation gets the same roles; change them later on the users page.",
+      "error": {
+        "people": "Choose who gets the invitation.",
+        "noEmail": "Nobody you chose has a work e-mail."
+      },
+      "count_one": "{{count}} invitation will be sent.",
+      "count_other": "{{count}} invitations will be sent.",
+      "without_one": "{{count}} of them has no work e-mail and gets no invitation.",
+      "without_other": "{{count}} of them have no work e-mail and get no invitation."
+    },
+    "resend": {
+      "action": "Resend",
+      "body": "A new link valid for 48 hours goes to the same address, and the previous link stops working.",
+      "done_one": "{{count}} invitation sent again.",
+      "done_other": "{{count}} invitations sent again.",
+      "title_one": "Resend invitation",
+      "title_other": "Resend {{count}} invitations",
+      "submit_one": "Resend invitation",
+      "submit_other": "Resend {{count}} invitations"
+    },
+    "cancel": {
+      "action": "Cancel invitation",
+      "body": "The invitation link stops working at once. You can send a new invitation later.",
+      "draft": "For a person not fully entered yet, the form he or she fills in also closes; what was entered stays with you.",
+      "done_one": "{{count}} invitation cancelled.",
+      "done_other": "{{count}} invitations cancelled.",
+      "title_one": "Cancel invitation",
+      "title_other": "Cancel {{count}} invitations",
+      "submit_one": "Cancel invitation",
+      "submit_other": "Cancel {{count}} invitations"
+    },
+    "sent": {
+      "done_one": "{{count}} invitation sent.",
+      "done_other": "{{count}} invitations sent."
+    },
+    "chosen_one": "{{count}} selected",
+    "chosen_other": "{{count}} selected",
+    "shown_one": "Showing {{count}} person",
+    "shown_other": "Showing {{count}} people",
+    "unanswered_one": "No answer came for {{count}} person. Check the status in the list before trying again.",
+    "unanswered_other": "No answer came for {{count}} people. Check their status in the list before trying again."
   }
 }
