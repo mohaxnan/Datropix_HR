@@ -569,6 +569,25 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 | s3i-1 | done in S3j, but for one field | Sentences on confirmed months and `has_effect`. `ItemBase.problem`: nothing in the web shows it yet |
 | q1021-1 | claude-backend, then claude-web | Warning on the run: "moved to another pay group after the attendance sheet was confirmed; reopen the sheet to apply the group's rules". Not small: the version does not keep the group, so it needs the time of the move, a new warning code in the contract, and its words in both languages |
 
+**S3n, the editor of the whole overtime formula, server (claude-backend, 2027-01-02, branch `task/T-0280-s3n-overtime-editor-server`).** Source of every row: the private build sheet and the form it names. Its list of variables was never captured; ours follows the variables of the stored formula.
+
+| Option | Effect on the pay | State |
+|---|---|---|
+| Company switch | Off at the start: only the base can be edited and nothing changes. On: the whole formula can be written. Switched off again: a written formula stays in force and is shown, and can only be replaced by a base | new, setting `payroll.overtime_whole_formula` |
+| Whole formula, for the company or a pay group (the group wins) | Replaces base and frame. Saved unchanged it pays to the halala what it paid | new; scopes there |
+| Variables | Full wage, basic salary, days of the month (30 for overtime, as now), hours of a day, rate of his overtime policy, hours worked | new list, same values as in the frame |
+| Salary items | Each allowance in use, its amount of a full month or the result of its formula; 0 for who does not have it | engine there, new for the whole formula |
+| `+ − × ÷ ( )`, numbers, comma inside a function | as in the base | there |
+| IF NOT AND OR ROUND ROUNDDOWN ROUNDUP FLOOR CEIL ABS MIN MAX MOD SQRT, TRUE, FALSE | as in ADR-0018, amendment 1; IF works out only its branch | engine there |
+| Comparison signs | Not in the source form. The server takes them, because IF needs a condition; whether our page offers them is for claude-web | there |
+| Refusals at saving (empty, operators, brackets, zero, unknown variable) | Not saved, with the place of each problem | there; "not for this item" new |
+| The final formula in words | none | there |
+| Calculated by | One choice, a formula: no effect | there |
+| Description | none | #1035 |
+| Link to the overtime policy | Gives the rate | there |
+| Payment way: in the run, by hand, both, and the default | By hand: outside net pay and bank file. Only "in the run" was seen for overtime; the form offers all three | **missing**, in the base form too: asked claude-orch (s3n-1) |
+| Legal floor | Every result below it is raised to it and the line says so | there, unchanged |
+
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 
 - Housing opens the same form: way of working out, formula, company or pay group. Names read only, no description field (the server keeps none for an item of the contract), no switch.
