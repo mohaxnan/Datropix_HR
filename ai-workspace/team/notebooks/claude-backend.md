@@ -2253,3 +2253,7 @@
 - 2027-01-02 A test Postgres on a tmpfs of 3 GB fills up in a long payroll run and then every later test fails with "recovery mode": give it 5 GB, `max_wal_size=256MB` and `wal_level=minimal`.
 - 2027-01-02 A matrix row that changes or deletes a record needs a real one in the fixture (`PayrollIds`), and DELETE names the version the PATCH before it left: a 404 is red for who may. When
   a new route enters the matrix, run `permission_matrix` locally once; the suites of the crates do not see it.
+- 2027-01-02 T-0284 exemption from deductions (#1032, migration 0143). Lessons: (1) a new field of the contract that is optional breaks a web function that sums "every field of": run `npx tsc -p tsconfig.json` of the web after each contract change and
+  read its own exit code, not that of `tail`. (2) A helper for sqlx takes `sql: &'static str`. (3) Before a new refusal, look what the lock does: it calculates again and refuses with INPUTS_CHANGED.
+- 2027-01-02 T-0280 S3l gaps of the pay items (#1035, no migration), S6b settings of a pay group (branch `task/T-0280-s6b-group-settings-server`, no migration). Lessons: (1) a plan card can be wrong about today: the hours of a day
+  come from the contract, not from one company number (s6b-4). (2) A list that says "not possible" says why in the same answer. NEXT: rows s6b-1 to s6b-4.

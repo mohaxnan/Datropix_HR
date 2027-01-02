@@ -20268,6 +20268,12 @@ export interface components {
             /** Format: uuid */
             pay_group_id: string;
         };
+        /**
+         * @description Why an employee cannot be moved now. GROUP_OFF = the group is turned off; LATER_MOVE = a move that is stored already
+         *     comes first (`next_move`); LEAVES_BEFORE = his last day is before the first month that is free.
+         * @enum {string}
+         */
+        PayGroupNotMovable: "GROUP_OFF" | "LATER_MOVE" | "LEAVES_BEFORE";
         /** @description A change of a pay group; a field left out stays. */
         PayGroupPatch: {
             /** @description false: turned off (409 `active` DEFAULT_GROUP, HAS_MEMBERS, GROUP_HAS_UNRUN_MONTHS, OPEN_RUN). */
@@ -20301,10 +20307,13 @@ export interface components {
             /**
              * @description `YYYY-MM`: the first month, `month` or later, from which he can be moved: OTHERS into this group, MEMBERS back to the
              *     default group of the legal entity. Null = not possible (a later move is stored, he leaves before, the group is
-             *     turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS.
+             *     turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS. Null too
+             *     for a reader without payroll.run.manage and people.employee.read, since it tells who leaves and when (q1048-1).
              */
             movable_from: string | null;
             next_move: components["schemas"]["PayGroupNextMove"] | null;
+            /** @description Why `movable_from` is null (T-0280 S6b); null too when it is stated, for a member of the default group, who has nothing to go back to, and for a reader who is not told `movable_from`. Always sent. */
+            not_movable?: null | components["schemas"]["PayGroupNotMovable"];
             /** @description The department (org unit); null when none is set. */
             org_unit_name_ar: string | null;
             org_unit_name_en: string | null;
@@ -39862,17 +39871,21 @@ export interface operations {
     listPayGroupMembers: {
         parameters: {
             query?: {
+                /** @description Ids of business units, comma-separated, or NONE (T-0280 S6b). */
+                business_unit_id?: string;
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
                 /** @description FULL_TIME or PART_TIME of the contract, comma-separated. */
                 employment_type?: string;
+                /** @description REGISTERED or NOT_REGISTERED, comma-separated: whether the wage registered at GOSI is recorded in the employee's file (T-0280 S6b). */
+                insurance?: string;
                 /** @description Items per page (1-200, default 50). */
                 limit?: number;
                 /** @description `YYYY-MM`: whom the group pays in this month. Omit for the month the group runs next. */
                 month?: string;
                 /** @description ISO 3166-1 alpha-3, comma-separated; NON_SAUDI = every recorded one but SAU, NONE = not recorded. */
                 nationality?: string;
-                /** @description Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the four below all have to hold, each for one of its values. */
+                /** @description Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the six below all have to hold, each for one of its values. */
                 org_unit_id?: string;
                 /** @description BANK_TRANSFER, NO_BANK_ACCOUNT or CASH, comma-separated, as in the run table. */
                 payment_method?: string;
@@ -39891,7 +39904,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, a filter INVALID_VALUE (also a department or a work location the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage. */
+            /** @description Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (after the month the group runs next, for a reader with neither payroll.run.manage nor people.employee.read, who also gets no `movable_from` and no `not_movable`: they tell who leaves and when), `q` TOO_LONG, a filter INVALID_VALUE (also a department, a work location or a business unit the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage. */
             200: {
                 headers: {
                     [name: string]: unknown;

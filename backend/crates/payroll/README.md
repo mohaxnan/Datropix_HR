@@ -572,7 +572,9 @@ left-out people and `calculated_at` are read by `one_calculation.rs`: `calculate
 PAYROLL_BUSY after five attempts. Whoever reads figures of a run in several statements uses it.
 
 **Filters of a group's people (T-0280 S6).** `GET …/pay-groups/{id}/members` takes the same filters as `/summary` (`run_people.rs`) under the names of that page
-(`org_unit_id`, `work_location_id`, `nationality`, `employment_type`, `payment_method`), before the count and the pages. An org unit or work location the company does not have is 400.
+(`org_unit_id`, `work_location_id`, `nationality`, `employment_type`, `payment_method`, `business_unit_id`, `insurance`), before the count and the pages. An org unit,
+work location or business unit the company does not have is 400. `insurance` asks only whether a registered wage is recorded, never how much. `not_movable` says why
+`movable_from` is null. Both tell who leaves and when, so without `payroll.run.manage` and `people.employee.read` they are null and `month` ends with the next run.
 
 **Notes, bank, part of the people, names of the month (T-0280 S5, migration 0141).**
 - `src/run_notes.rs`: notes of the payroll team on a person in a run. Read by who reads the run, written, changed and deleted by who edits its

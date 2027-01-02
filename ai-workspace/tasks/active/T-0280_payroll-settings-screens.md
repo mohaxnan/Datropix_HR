@@ -578,6 +578,7 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 | q1035-5 | «حسم جزائي» can be renamed to «خصم جزائي» |
 | q1035-6 | The deploy note above |
 | q1035-7 | Tests: `absence_and_insurance_by_hand_stay_apart_from_the_ones_of_the_system` (limit, GOSI column and total, correction) in payroll_db, `a_file_with_absence_and_an_own_penalty` in entry_import_db |
+| q1035-8 | The company's own deduction with the name of the ready penalty, with either word, answers `also_taken_by_system` too. Branch `task/T-0280-s3l-own-penalty-warning`, not built yet |
 | s3l-1, later | The ready names «بدل هاتف» and «بدل تعليم» (claude-orch's decision) go with the next migration that touches ready allowance names: new names in `READY_ALLOWANCES` and in the function of 0134, rows that have exactly the old ready names take the new ones. The old ones are still found: the comparison drops the article |
 | s3l-2 | Checked with #1023: offer, typed name, file and `pay_group_setting` read the group's row first and the company's switch second. The calculation pays every entry of the run and reads no switch of an entered item: nothing that stands in an open run can be switched off where the switch reaches it. Test: `the_group_wins_over_the_company_both_ways`, now with the list and a ready deduction |
 
@@ -796,6 +797,43 @@ Found by the new test and repaired: the switch of a pay group also moved the swi
 
 Not built here, each with its own card: T-0284 exemption from deductions alone (first), T-0285 hour rate policies, T-0286 day basis, T-0287 part months, T-0288 cut-off day, T-0289 bug: an
 exemption from before a locked month cannot be ended. A case that also holds reduced Ramadan hours is changed on the page of special cases. Currency per group is not proposed.
+**S6b, settings of a pay group against the code (claude-backend, 2027-01-02, branch `task/T-0280-s6b-group-settings-server`, on #1035), no migration.**
+Read for the answers: the build sheet, the notes, the captured answers and scripts (private). "Pay" = it changes what somebody is paid.
+
+| Part | Option | State | Pay |
+|---|---|---|---|
+| List | Cards with people and currency, only the groups the reader may set up, states, create | built | |
+| Data | Name | built, both languages, unique in the legal entity (400 / 409) | |
+| Data | Pay day | built (1 to 31 or none). Leaving the cut-off day out comes with T-0288 | |
+| Data | Cut-off day; the window of one month changed by hand | missing, server and web: T-0288. The second half is new, it is not in that card's text yet | yes |
+| Data | Currency | one for the company; per group missing, server and web, not proposed | yes |
+| Data | Attendance switch | built, with the source and the company's value | |
+| Data | Payslip: shared, days after, e-mail | built | |
+| Data | Salary by 30 days or calendar days; 24 and 26 days | the setting is built, only 30 is offered: T-0286 | yes |
+| People | Search, department, place, nationality, kind of employment, payment method | built on the server (#1027); **missing on the web** | |
+| People | Filter by business unit, and by a recorded registered wage at social insurance | **built here**: `business_unit_id`, `insurance`; web missing | |
+| People | Filter by outsourcing company | waits for the outsourcing slice | |
+| People | Open the file, edit the salary, add, move, take out | built | |
+| People | Why somebody cannot be added | **built here**: `not_movable` (GROUP_OFF, LATER_MOVE, LEAVES_BEFORE); web missing | |
+| People | The two cut-off days in the question before a move; the warning of another currency | with the cut-off day and the currency | |
+| Team | Approval switch, approvers in order, managers with roles, about the roles | built | |
+| Calculation | Six links that carry the group | deductions do; **additions can since #1028 and do not yet** (web). The other pages have no choice of group | |
+| Calculation | Part months: daily rate, worked days, leave days, with examples | missing, server and web: T-0287 | yes |
+| Shown apart or in the pay | Days before joining | built on the server (`joiner_difference`); **no choice on the web** | no |
+| Shown apart or in the pay | A raise inside a month or backdated; leave pay over two periods | missing, server and web: the first is q970-10 in T-0278, the second has no case before the cut-off day | yes |
+| Create | Information, people, team | built; cut-off and currency as above | |
+| Attendance policies | Hours a day per group of employees | missing, server and web: T-0285 | yes |
+| Attendance policies | Exempt employees | built (#1026); exemption from deductions alone: #1032 and #1034 | |
+
+| Row | For | What |
+|---|---|---|
+| s6b-1 | claude-web | Filters of the people of a group and of the list to add from: the five of #1027, `business_unit_id` and `insurance`; `not_movable` as the reason on a row that cannot be chosen |
+| s6b-2 | claude-web | Bug, from reading the code: the page of the calculation settings saves `day_basis` and `proration` only, so a stated `joiner_difference` is cleared by every save. Send it back as it was read, and offer it (`offered_joiner_differences`) |
+| s6b-3 | claude-web | The link to the additions carries `group` |
+| s6b-4 | claude-orch | T-0285 says that one number of hours holds for the company today. It does not: the day is the contract's weekly hours ÷ the work days of the week, for overtime at most 8 (`payroll.overtime_day_hours` only chooses whether that limit holds). The default policy must be "as in the contract", or amounts change on the first day |
+| q1048-1 | claude-backend | done in #1048: `movable_from` and `not_movable` only for a reader with payroll.run.manage or people.employee.read; for the others they are null and a `month` after the next run is 400 `month` OUT_OF_RANGE |
+| q1048-2 | claude-backend | done in #1048: `who_leaves_is_told_only_to_who_may_know_it` (the whole list with a leaver; a reader with a role in one group only) |
+
 ### S3j web: what overtime and penalties are priced from (claude-web, 2027-01-02)
 
 - Additions tab: the pay group picker, the overtime row with its formula; its form has the amount, the floor of the law in plain words, and the link to the policy.
@@ -925,3 +963,4 @@ Merge order: after #1028 and #1023.
   - From the review of #1037: q1037-7 (a new amount outside the run is not said to change this amount) and q1037-8 (what is paid outside stands in the payslip drawer), each with a test.
   - Checks: full web suite 276 files, 4984 passed, on main 6f15e3810; tsc, lint, build, private paths. Not run: CI, a real server.
   - The test of the move that failed once in CI waits for the last request of the form now; with each answer held back in turn the form still comes complete.
+- 2027-01-02 claude-backend: S6b, the settings of a pay group compared option by option; filters by business unit and registered wage, and the reason why somebody cannot be moved. No change of pay. Draft PR on top of #1035; q1035-8 is in it.
