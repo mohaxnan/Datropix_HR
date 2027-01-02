@@ -24106,7 +24106,11 @@ export interface components {
              * @description Changed days of this person and month that wait for HR's decision on the sheet.
              */
             differences_waiting: number;
-            /** @description The payslip used a confirmed sheet: a day that changed later is settled as a difference of that sheet and is not part of the correction. False: the correction itself takes changed days. */
+            /**
+             * @description The payslip used a confirmed sheet, or was paid without it: a day with a difference of that sheet is settled there and is not part
+             *     of the correction, whatever HR answered, also a day after the closing day or of somebody left out of the sheet. A leave on such a
+             *     day that has no difference is part of it. False: the correction itself takes changed days.
+             */
             from_sheet: boolean;
         };
         /** @description Why a correction is closed without a run. */
@@ -26713,6 +26717,11 @@ export interface components {
         /** @description The attendance of a payroll run (T-0149). */
         RunAttendance: {
             attendance_accepted?: components["schemas"]["RunAttendanceAccepted"] | null;
+            /**
+             * @description Of a run that was opened again after its lock: the days of its month whose leave it does not count, because they have a difference
+             *     (T-0293). By employee code and day. Always sent.
+             */
+            days_left_alone?: components["schemas"]["RunDayLeftAlone"][];
             /** @description Differences of earlier months, by employee code. */
             differences: components["schemas"]["RunAttendanceDifference"][];
             /** @description People the sheet does not count: paid without any effect of attendance. */
@@ -26960,6 +26969,16 @@ export interface components {
             previous_run_id: string | null;
             /** Format: uuid */
             run_id: string;
+        };
+        /** @description A day whose leave a run does not count, because its attendance difference takes it or somebody answered it (T-0293). */
+        RunDayLeftAlone: {
+            date: components["schemas"]["CivilDate"];
+            employee: components["schemas"]["EmployeeRef"];
+            /**
+             * @description The answer on the difference of the day: PENDING = none yet, ADDED = a later salary takes it, IGNORED = HR left it,
+             *     SETTLED_OUTSIDE = settled outside payroll.
+             */
+            status: components["schemas"]["SheetDifferenceStatus"];
         };
         /** @description The same entry for several employees of the run. */
         RunEntriesInput: {

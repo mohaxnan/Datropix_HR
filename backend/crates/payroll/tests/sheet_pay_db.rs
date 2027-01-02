@@ -479,6 +479,19 @@ async fn add(w: &World, run: Uuid, input: &RunEntryInput) -> Uuid {
 /// the same transaction.
 async fn approved_leave(w: &World, employee: Uuid, code: &str, start: NaiveDate, end: NaiveDate) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave_row(&mut tx, w, employee, code, (start, end)).await;
+    judged_again(&mut tx, employee, (start, end)).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The approved leave alone: nobody judges its days.
+async fn leave_row(
+    tx: &mut db::TenantTx,
+    w: &World,
+    employee: Uuid,
+    code: &str,
+    (start, end): (NaiveDate, NaiveDate),
+) {
     let stored = sqlx::query(
         "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
          days, pay_breakdown, status, decided_at) \
@@ -490,25 +503,30 @@ async fn approved_leave(w: &World, employee: Uuid, code: &str, start: NaiveDate,
     .bind(code)
     .bind(start)
     .bind(end)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .unwrap();
     assert_eq!(stored.rows_affected(), 1);
+}
+
+/// The leave of these days changed: their sheet is told.
+async fn judged_again(
+    tx: &mut db::TenantTx,
+    employee: Uuid,
+    (from, to): (NaiveDate, NaiveDate),
+) -> Result<(), AppError> {
     let days = FactDays {
         employee_id: employee,
-        from: start,
-        to: end,
+        from,
+        to,
     };
-    let calendar = leave::calendar::LeaveCalendar;
     sheet::fact_changed(
-        (&calendar, &LockedMonths),
-        &mut tx,
+        (&leave::calendar::LeaveCalendar, &LockedMonths),
+        tx,
         &[days],
         SheetDifferenceCause::Leave,
     )
     .await
-    .unwrap();
-    tx.commit().await.unwrap();
 }
 
 /// HR takes an approved leave back, as `leave::cancel` writes it.
@@ -2471,6 +2489,236 @@ async fn an_unpaid_leave_after_the_closing_day_and_the_lock_is_taken_once() {
     let january = run_of(&w, JANUARY).await;
     let slip = payslip(&w, january, w.refused).await;
     assert_eq!((line(&slip, DIFFERENCE), waits(&slip)), (None, vec![]));
+    w.db.drop_database().await;
+}
+
+/// What a correction of the November payslip of `employee` from the data of today would change.
+async fn corrected_now(w: &World, run: Uuid, employee: Uuid) -> PayslipCorrectionPreview {
+    let draft = PayslipCorrectionDraft::default();
+    corrections::preview(&w.module, &caller(&w.owner), run, employee, &draft)
+        .await
+        .unwrap()
+}
+
+/// Corrects it: what it changes in his favour.
+async fn correct_his(w: &World, run: Uuid, employee: Uuid, draft: PayslipCorrectionDraft) -> i64 {
+    let owner = caller(&w.owner);
+    let preview = corrections::preview(&w.module, &owner, run, employee, &draft)
+        .await
+        .unwrap();
+    let against = preview.figures.net_difference.halalas() < 0;
+    let input = PayslipCorrectionInput {
+        check: preview.check,
+        draft,
+        reason: REASON.into(),
+        consent_on: against.then(|| CivilDate::from_naive(nov(30))),
+    };
+    let made = corrections::create(&w.module, &owner, &meta(), run, employee, &input)
+        .await
+        .unwrap();
+    made.figures.net_difference.halalas()
+}
+
+/// A company whose sheet closes on the 25th; November is confirmed and paid.
+async fn closed_on_the_25th() -> (World, Uuid) {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    set(&mut tx, "time.sheet_close_day", "25").await;
+    tx.commit().await.unwrap();
+    confirm(&w).await;
+    let november = paid_november(&w).await;
+    (w, november)
+}
+
+/// q1137-1: a day with a difference is not in a correction from the data of today too, whatever HR answered. Two days at 6 000.00 are
+/// taken once, and a day HR left is never taken.
+#[tokio::test]
+async fn a_late_leave_with_a_difference_is_not_taken_by_a_correction_too() {
+    let (w, november) = closed_on_the_25th().await;
+    approved_leave(&w, w.refused, "unpaid", nov(29), nov(30)).await;
+    approved_leave(&w, w.extra, "unpaid", nov(30), nov(30)).await;
+    settle(&w, w.extra, SheetDifferenceAction::Ignore).await;
+    let bonus = || typed("BONUS", None, Some(5_000));
+    for employee in [w.refused, w.extra] {
+        let preview = corrected_now(&w, november, employee).await;
+        assert!(!preview.changed, "{:?}", preview.figures.lines);
+        assert!(preview.attendance.from_sheet);
+        assert_eq!(correct_his(&w, november, employee, bonus()).await, 5_000);
+    }
+
+    let december = run_of(&w, DECEMBER).await;
+    add_all_differences(&w, w.refused).await;
+    calculate(&w, december).await;
+    consent(&w, december, w.refused, -40_000).await.unwrap();
+    calculate(&w, december).await;
+    for (employee, taken) in [(w.refused, Some((None, 40_000))), (w.extra, None)] {
+        let slip = payslip(&w, december, employee).await;
+        assert_eq!(line(&slip, DIFFERENCE), taken);
+        assert_eq!(line(&slip, "CORRECTION_ADDED"), Some((None, 5_000)));
+        assert_eq!(line(&slip, "CORRECTION_DEDUCTED"), None);
+        let preview = corrected_now(&w, november, employee).await;
+        assert!(!preview.changed, "{:?}", preview.figures.lines);
+    }
+    w.db.drop_database().await;
+}
+
+/// q1137-1, the other order: a correction took the leave before anybody judged its days, so they open no difference. A later leave opens
+/// one for its own day, and the correction keeps what it took.
+#[tokio::test]
+async fn a_late_leave_that_a_correction_took_opens_no_difference() {
+    let (w, november) = closed_on_the_25th().await;
+    let days = (nov(29), nov(30));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave_row(&mut tx, &w, w.refused, "unpaid", days).await;
+    tx.commit().await.unwrap();
+    let taken = correct_his(&w, november, w.refused, PayslipCorrectionDraft::default()).await;
+    assert_eq!(taken, -40_000);
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    judged_again(&mut tx, w.refused, days).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(all_open(&w).await.items.is_empty());
+    approved_leave(&w, w.refused, "unpaid", nov(26), nov(26)).await;
+    let waiting = all_open(&w).await.items;
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].work_date.as_naive(), nov(26));
+    assert_eq!(
+        waiting[0].amount.map(|amount| amount.halalas()),
+        Some(-20_000)
+    );
+    let preview = corrected_now(&w, november, w.refused).await;
+    assert!(!preview.changed, "{:?}", preview.figures.lines);
+
+    let december = run_of(&w, DECEMBER).await;
+    let slip = payslip(&w, december, w.refused).await;
+    assert_eq!(line(&slip, "CORRECTION_DEDUCTED"), Some((None, 40_000)));
+    assert_eq!(line(&slip, DIFFERENCE), None);
+    w.db.drop_database().await;
+}
+
+/// q1137-1: the run of November is opened again. It leaves alone each day with a difference, settled outside, left or not answered yet,
+/// says so, and takes a leave nobody judged. Nothing of it moves when it is locked again.
+#[tokio::test]
+async fn a_run_that_is_opened_again_keeps_the_answers_about_a_late_leave() {
+    use SheetDifferenceStatus::{Ignored, Pending, SettledOutside};
+    let (w, november) = closed_on_the_25th().await;
+    for employee in [w.refused, w.extra, w.errand] {
+        approved_leave(&w, employee, "unpaid", nov(30), nov(30)).await;
+    }
+    settle(&w, w.refused, SheetDifferenceAction::SettleOutside).await;
+    settle(&w, w.extra, SheetDifferenceAction::Ignore).await;
+    assert!(block(&w, november).await.days_left_alone.is_empty());
+
+    let input = payroll::reopen::PayrollRunReopenInput {
+        reason: REASON.to_owned(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: false,
+    };
+    payroll::reopen::reopen(&w.module, &caller(&w.owner), &meta(), november, &input)
+        .await
+        .unwrap();
+    approved_leave(&w, w.late, "unpaid", nov(30), nov(30)).await;
+    calculate(&w, november).await;
+    let as_it_should_be = async || {
+        for employee in [w.refused, w.extra, w.errand] {
+            let slip = payslip(&w, november, employee).await;
+            assert_eq!(line(&slip, "UNPAID_LEAVE"), None);
+        }
+        let slip = payslip(&w, november, w.late).await;
+        assert_eq!(line(&slip, "UNPAID_LEAVE"), Some((Some(1), 20_000)));
+        let left = block(&w, november).await.days_left_alone;
+        let left: Vec<_> = left
+            .iter()
+            .map(|one| (one.employee.id, one.date.as_naive(), one.status))
+            .collect();
+        let all = [
+            (w.extra, nov(30), Ignored),
+            (w.refused, nov(30), SettledOutside),
+            (w.errand, nov(30), Pending),
+        ];
+        assert_eq!(left, all);
+        let open: Vec<_> = all_open(&w)
+            .await
+            .items
+            .iter()
+            .map(|one| (one.employee.id, one.amount.map(|amount| amount.halalas())))
+            .collect();
+        assert_eq!(open, [(w.errand, Some(-20_000))]);
+    };
+    as_it_should_be().await;
+    send(&w, november).await.unwrap();
+    approve_and_lock(&w, november).await.unwrap();
+    as_it_should_be().await;
+    for employee in [w.refused, w.extra, w.errand, w.late] {
+        let preview = corrected_now(&w, november, employee).await;
+        assert!(!preview.changed, "{:?}", preview.figures.lines);
+    }
+    w.db.drop_database().await;
+}
+
+/// q1137-4: a day after the closing day was found absent and is an unpaid leave after all. It is one difference and costs the day once.
+/// A leave that is approved before the lock is the run's.
+#[tokio::test]
+async fn an_absence_after_the_closing_day_that_becomes_a_leave_costs_the_day_once() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    set(&mut tx, "time.sheet_close_day", "25").await;
+    let away = employee(&mut tx, w.entity, "E6", &[(30, None, None)]).await;
+    tx.commit().await.unwrap();
+    confirm(&w).await;
+    let november = run_of(&w, MONTH).await;
+    approved_leave(&w, w.extra, "unpaid", nov(29), nov(29)).await;
+    let absent = (away, Some(-20_000));
+    let open = async || -> Vec<(Uuid, Option<i64>)> {
+        let items = all_open(&w).await.items;
+        let amount = |one: &OpenAttendanceDifference| one.amount.map(|amount| amount.halalas());
+        items
+            .iter()
+            .map(|one| (one.employee.id, amount(one)))
+            .collect()
+    };
+    calculate(&w, november).await;
+    assert_eq!(open().await, [absent]);
+    send(&w, november).await.unwrap();
+    approve_and_lock(&w, november).await.unwrap();
+    let slip = payslip(&w, november, w.extra).await;
+    assert_eq!(line(&slip, "UNPAID_LEAVE"), Some((Some(1), 20_000)));
+    assert_eq!(open().await, [absent], "the run knew his leave");
+
+    approved_leave(&w, away, "unpaid", nov(30), nov(30)).await;
+    assert_eq!(open().await, [absent], "the same day, once");
+    let preview = corrected_now(&w, november, away).await;
+    assert!(!preview.changed, "{:?}", preview.figures.lines);
+    let december = run_of(&w, DECEMBER).await;
+    add_all_differences(&w, away).await;
+    calculate(&w, december).await;
+    let slip = payslip(&w, december, away).await;
+    let once = (DIFFERENCE, 20_000, CarryReason::ConsentMissing);
+    assert_eq!(waits(&slip), [once]);
+    w.db.drop_database().await;
+}
+
+/// q1137-4: the run is being processed, so the leave is not judged now. The job tries again, and the day opens once.
+#[tokio::test]
+async fn a_late_leave_waits_for_a_run_that_is_being_processed() {
+    let (w, november) = closed_on_the_25th().await;
+    let days = (nov(30), nov(30));
+    let mut busy = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("SELECT id FROM payroll_runs WHERE id = $1 FOR UPDATE")
+        .bind(november)
+        .execute(&mut *busy)
+        .await
+        .unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave_row(&mut tx, &w, w.refused, "unpaid", days).await;
+    let error = judged_again(&mut tx, w.refused, days).await.unwrap_err();
+    assert_eq!(refusal(&error), [("month", "PAYROLL_BUSY")]);
+    tx.rollback().await.unwrap();
+    busy.rollback().await.unwrap();
+    assert!(all_open(&w).await.items.is_empty());
+
+    approved_leave(&w, w.refused, "unpaid", days.0, days.1).await;
+    assert_eq!(all_open(&w).await.items.len(), 1);
     w.db.drop_database().await;
 }
 

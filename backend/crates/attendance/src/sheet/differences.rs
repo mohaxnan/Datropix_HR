@@ -120,7 +120,8 @@ impl Stored {
         Ok(now.against(&paid, lost))
     }
 
-    /// The leave that the run of his month took on the day: what was in force when it was locked, today's while it is not.
+    /// The leave that was taken for the day without this difference, by the run of his month or a correction of its payslip: today's while
+    /// that run was never locked, none when it was opened again since ([`super::LeaveTaken`]).
     async fn leave_taken(
         &self,
         (calendar, locks): SheetPorts<'_>,
@@ -128,14 +129,18 @@ impl Stored {
         now: &Effect,
     ) -> Result<Option<String>, AppError> {
         let him = [self.employee];
-        let locked = locks
-            .locked_at(tx, self.of(), self.month, &him, false)
+        let taken = locks
+            .leave_taken(tx, self.of(), self.month, &him, false)
             .await?;
-        let Some(at) = locked.get(&self.employee) else {
+        let Some(taken) = taken.get(&self.employee) else {
             return Ok(now.leave.clone());
         };
+        let at = taken.before(self.created).filter(|_| !taken.reopened);
+        let Some(at) = at else {
+            return Ok(None);
+        };
         let taken = calendar
-            .leave_in_force(tx, &him, (self.date, self.date), *at)
+            .leave_in_force(tx, &him, (self.date, self.date), at)
             .await?;
         let day = self.after.leave_alone(self.date, &taken);
         Ok(day.and_then(|day| day.leave_type_code))

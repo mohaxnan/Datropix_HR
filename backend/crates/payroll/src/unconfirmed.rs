@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use attendance::sheet::{PaidPerson, PaidWithout, SheetKey, SheetOf};
+use attendance::sheet::{AnsweredDay, LeaveTaken, PaidPerson, PaidWithout, SheetKey, SheetOf};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::AppError;
@@ -300,28 +300,100 @@ async fn hold(tx: &mut TenantTx, of: SheetOf, month: NaiveDate) -> Result<Vec<St
     Ok(held)
 }
 
-/// When the locked run of the month was locked that paid each of `$5`: a run that reads the sheet, or whose payslip of him names it.
-const LOCKED_AT: &str = "SELECT p.employee_id, max(r.locked_at) \
-     FROM payroll_runs r JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id \
-     WHERE r.tenant_id = $1 AND r.period_start = $3 AND NOT r.is_trial AND r.status = 'LOCKED' AND r.locked_at IS NOT NULL \
-       AND p.employee_id = ANY($5) \
+/// (employee, opened again, moments, one of them is later than this transaction) of the payslip `p` of the run `r`, for [`LeaveTaken`]. A
+/// correction counts when its days of unpaid or reduced sick leave are not those it found: only one from the data of today can do that.
+macro_rules! leave_taken_of {
+    () => {
+        "SELECT p.employee_id, r.reopen_count > 0, taken.moments, COALESCE(taken.latest > now(), false) \
+         FROM payroll_runs r JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id \
+         CROSS JOIN LATERAL (SELECT COALESCE(array_agg(one.moment ORDER BY one.moment), '{}') AS moments, max(one.moment) AS latest FROM ( \
+           SELECT r.locked_at AS moment WHERE r.status = 'LOCKED' AND r.locked_at IS NOT NULL \
+           UNION ALL \
+           SELECT c.created_at FROM payroll_payslip_corrections c \
+           CROSS JOIN LATERAL (SELECT (SELECT string_agg(concat_ws('/', line->>'code', line->>'quantity', line->>'quantity_x100', line->>'rate_bp'), \
+                                         ',' ORDER BY line->>'code', line->>'rate_bp', line->>'quantity') \
+                                       FROM jsonb_array_elements(c.wrong_lines) AS line WHERE line->>'code' IN ('UNPAID_LEAVE', 'SICK_LEAVE_REDUCED')) AS wrong, \
+                                      (SELECT string_agg(concat_ws('/', line->>'code', line->>'quantity', line->>'quantity_x100', line->>'rate_bp'), \
+                                         ',' ORDER BY line->>'code', line->>'rate_bp', line->>'quantity') \
+                                       FROM jsonb_array_elements(c.right_lines) AS line WHERE line->>'code' IN ('UNPAID_LEAVE', 'SICK_LEAVE_REDUCED')) AS fixed) AS leave \
+           WHERE r.status = 'LOCKED' AND c.tenant_id = p.tenant_id AND c.run_id = p.run_id AND c.employee_id = p.employee_id \
+             AND c.cancel_reason IS DISTINCT FROM 'MISTAKE' AND leave.wrong IS DISTINCT FROM leave.fixed) AS one) AS taken \
+         WHERE r.tenant_id = $1 AND NOT r.is_trial AND (r.status = 'LOCKED' OR r.reopen_count > 0) "
+    };
+}
+
+type TakenRow = (Uuid, bool, Vec<DateTime<Utc>>, bool);
+
+/// Those of the month that paid each of `$5`: a run that reads the sheet, or whose payslip of him names it.
+const TAKEN_ON_SHEET: &str = concat!(
+    leave_taken_of!(),
+    "AND r.period_start = $3 AND p.employee_id = ANY($5) \
        AND ((r.legal_entity_id = $2 AND CASE WHEN $4::uuid IS NULL THEN r.window_to IS NULL ELSE r.pay_group_id = $4 END) \
             OR EXISTS (SELECT 1 FROM jsonb_array_elements(p.facts->'attendance'->'sheets') AS used(sheet) \
                        WHERE (used.sheet->>'legal_entity_id')::uuid = $2 \
                          AND (used.sheet->>'pay_group_id')::uuid IS NOT DISTINCT FROM $4)) \
-     GROUP BY p.employee_id";
+     ORDER BY r.created_at, r.id"
+);
 
-/// [`attendance::PayrollLocks::locked_at`].
-pub(crate) async fn locked_at(
+const TAKEN_IN_RUN: &str = concat!(
+    leave_taken_of!(),
+    "AND r.id = $2 AND p.employee_id = ANY($3)"
+);
+
+/// The same of the payslips of one run.
+pub(crate) async fn leave_taken_in(
+    tx: &mut TenantTx,
+    run: Uuid,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, LeaveTaken>, AppError> {
+    let rows: Vec<TakenRow> = sqlx::query_as(TAKEN_IN_RUN)
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(run)
+        .bind(employees)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("read when a run took the leave"))?;
+    Ok(by_person(rows))
+}
+
+fn by_person(rows: Vec<TakenRow>) -> HashMap<Uuid, LeaveTaken> {
+    let mut found: HashMap<Uuid, LeaveTaken> = HashMap::new();
+    for (employee, reopened, at, _) in rows {
+        let his = found.entry(employee).or_default();
+        his.reopened |= reopened;
+        his.at.extend(at);
+        his.at.sort_unstable();
+    }
+    found
+}
+
+/// The leave that was taken for a day before its difference. `taken`: of its payslip; None = its run was never locked.
+pub(crate) async fn leave_before(
+    tx: &mut TenantTx,
+    day: &AnsweredDay,
+    taken: Option<&LeaveTaken>,
+) -> Result<Option<String>, AppError> {
+    if day.before.is_some() || day.measured || taken.is_some_and(|taken| taken.reopened) {
+        return Ok(day.leave_before().map(str::to_owned));
+    }
+    let at = taken.and_then(|taken| taken.before(day.opened_at));
+    let on = (day.date, day.date);
+    let leaves = leave::payroll::leave_counted(tx, day.employee, on, at).await?;
+    let taken = day.after.leave_alone(day.date, &leaves);
+    Ok(taken.and_then(|taken| taken.leave_type_code))
+}
+
+/// [`attendance::PayrollLocks::leave_taken`].
+pub(crate) async fn leave_taken(
     tx: &mut TenantTx,
     (of, month): (SheetOf, NaiveDate),
     employees: &[Uuid],
     held: bool,
-) -> Result<HashMap<Uuid, DateTime<Utc>>, AppError> {
+) -> Result<HashMap<Uuid, LeaveTaken>, AppError> {
     if held {
         hold(tx, of, month).await?;
     }
-    let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(LOCKED_AT)
+    let rows: Vec<TakenRow> = sqlx::query_as(TAKEN_ON_SHEET)
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(of.entity)
         .bind(month)
@@ -330,7 +402,12 @@ pub(crate) async fn locked_at(
         .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("read when the runs of a sheet were locked"))?;
-    Ok(rows.into_iter().collect())
+    // Corrected between the start of this transaction and the lock above: a leave it decides looks older than the correction, which did
+    // not see it. The caller tries again.
+    if held && rows.iter().any(|(_, _, _, later)| *later) {
+        return Err(busy());
+    }
+    Ok(by_person(rows))
 }
 
 /// [`attendance::PayrollLocks::paid_without`].
@@ -368,11 +445,15 @@ pub(crate) async fn paid_without(
 }
 
 /// `run` was locked just now: what a sheet that took force since it was sent says is measured against the leave the run really counted.
+/// A run that was opened again counted for a day with a difference what that difference is measured against, so nothing is measured again.
 pub(crate) async fn locked(
     module: &Payroll,
     tx: &mut TenantTx,
     run: &PayrollRun,
 ) -> Result<(), AppError> {
+    if run.reopen_count > 0 {
+        return Ok(());
+    }
     let people: Vec<Uuid> = sqlx::query_scalar(
         "SELECT employee_id FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2",
     )

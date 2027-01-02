@@ -17,6 +17,7 @@ A month paid with the source LIVE or NONE has no sheet, so a late unpaid leave o
 2. What was taken: the days of the payslip, or of its last correction that stands. So a corrected month leaves the list, and nothing counts twice.
 3. What is right: the unpaid leave approved today inside the days the run counted for him.
 4. It covers payslips with the source LIVE and NONE, and days of a confirmed sheet that nobody judged and that have no difference. That second part is the months that are wrong already.
+   A sheet that HR left out as a whole opens no difference either, so a late leave is lost on all its days: those payslips belong here too (q1137-3).
 5. A day with a difference, in any state, is not listed: the sheet settles it.
 6. Each row: the run, the month, the employee, the days taken, the days that are right, the amount, and who pays it once it is corrected.
 7. The amount is the daily wage of that payslip times the days. The preview of the correction has the figures that count.

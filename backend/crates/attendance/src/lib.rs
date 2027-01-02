@@ -562,17 +562,18 @@ pub trait PayrollLocks: Send + Sync {
         Box::pin(async { Ok(sheet::PaidWithout::default()) })
     }
 
-    /// When the run that paid `employees` for the month of the sheet `of` was locked (T-0293): it took the leave that was in force then.
-    /// Whoever is missing was not paid for good yet. `hold` keeps the runs that read the sheet until the transaction ends, so none
-    /// is locked meanwhile; 409 `PAYROLL_BUSY` (field `month`) while one is being processed. Nobody unless the implementation knows runs.
-    fn locked_at<'a>(
+    /// When the leave of `employees` was taken for the month of the sheet `of` (T-0293): at the lock of their run, and again by a correction
+    /// of the payslip that took another leave. Whoever is missing was never paid for good. `hold` keeps the runs that read the sheet until the transaction ends, so none
+    /// is locked or corrected meanwhile; 409 `PAYROLL_BUSY` (field `month`) while one is being processed, or when one was after the
+    /// transaction began. Nobody unless the implementation knows runs.
+    fn leave_taken<'a>(
         &'a self,
         _tx: &'a mut TenantTx,
         _of: sheet::SheetOf,
         _month: NaiveDate,
         _employees: &'a [Uuid],
         _hold: bool,
-    ) -> CalendarFuture<'a, std::collections::HashMap<Uuid, chrono::DateTime<chrono::Utc>>> {
+    ) -> CalendarFuture<'a, std::collections::HashMap<Uuid, sheet::LeaveTaken>> {
         Box::pin(async { Ok(std::collections::HashMap::new()) })
     }
 

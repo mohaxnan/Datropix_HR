@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use attendance::sheet::{
-    DifferenceHolder, PaidWithout, SheetOf, SheetPayRunState, SheetPlaces, SwitchesOf,
+    DifferenceHolder, LeaveTaken, PaidWithout, SheetOf, SheetPayRunState, SheetPlaces, SwitchesOf,
 };
 use attendance::{CalendarFuture, PayrollLocks};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -192,15 +192,15 @@ impl PayrollLocks for LockedMonths {
     }
 
     /// T-0293.
-    fn locked_at<'a>(
+    fn leave_taken<'a>(
         &'a self,
         tx: &'a mut TenantTx,
         of: SheetOf,
         month: NaiveDate,
         employees: &'a [Uuid],
         hold: bool,
-    ) -> CalendarFuture<'a, HashMap<Uuid, DateTime<Utc>>> {
-        Box::pin(crate::unconfirmed::locked_at(
+    ) -> CalendarFuture<'a, HashMap<Uuid, LeaveTaken>> {
+        Box::pin(crate::unconfirmed::leave_taken(
             tx,
             (of, month),
             employees,

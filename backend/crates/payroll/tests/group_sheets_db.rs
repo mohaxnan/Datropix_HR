@@ -1724,6 +1724,76 @@ async fn a_leave_the_run_did_not_know_is_a_difference_of_its_sheet() {
     w.db.drop_database().await;
 }
 
+/// q1137-2: who was paid without his sheet gets no late leave from a correction of his payslip, before the sheet is confirmed and after
+/// it, and HR's answer holds when the run is opened again. q1137-4: somebody left out of the sheet of his pay group opens a difference
+/// like everybody.
+#[tokio::test]
+async fn a_late_leave_of_who_was_paid_without_the_sheet_is_taken_once() {
+    let w = world().await;
+    let cut = w.default_group().await;
+    punches(&w, &[]).await;
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    let run = w.open(cut, "2027-02").await;
+    locked_without(&w, run).await;
+    let date = day(2, 24);
+    unpaid_leave(&w, 0, date, date).await;
+    let unchanged = async |who: usize| {
+        let draft = payroll::corrections::PayslipCorrectionDraft::default();
+        let owner = caller(&w.owner);
+        let preview =
+            payroll::corrections::preview(&w.module, &owner, run, w.people[who], &draft).await;
+        let preview = preview.unwrap();
+        assert!(!preview.changed, "{:?}", preview.figures.lines);
+    };
+    unchanged(0).await;
+    confirm(&w, of_group(&w, cut), "2027-02").await;
+    assert_eq!(of_whom(&w, &waiting(&w).await), [(0, date)]);
+    unchanged(0).await;
+    all_ignored(&w).await;
+    unchanged(0).await;
+
+    let input = payroll::reopen::PayrollRunReopenInput {
+        reason: "A synthetic reason".into(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: false,
+    };
+    payroll::reopen::reopen(&w.module, &caller(&w.owner), &meta(), run, &input)
+        .await
+        .unwrap();
+    locked(&w, run).await;
+    assert_eq!(days(&slip(&w, run, 0).await), (0, 0), "HR left the day");
+    assert_eq!(waiting(&w).await, []);
+    unchanged(0).await;
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_late_leave_of_who_was_left_out_of_the_sheet_of_his_group_is_taken_once() {
+    let w = world().await;
+    let cut = w.default_group().await;
+    punches(&w, &[]).await;
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    left_out(&w, of_group(&w, cut), "2027-02", 0).await;
+    confirm(&w, of_group(&w, cut), "2027-02").await;
+    let run = w.open(cut, "2027-02").await;
+    locked(&w, run).await;
+    let date = day(2, 24);
+    unpaid_leave(&w, 0, date, date).await;
+    leave_changed(&w, 0, date, date).await;
+    assert_eq!(of_whom(&w, &waiting(&w).await), [(0, date)]);
+    let draft = payroll::corrections::PayslipCorrectionDraft::default();
+    let owner = caller(&w.owner);
+    let preview = payroll::corrections::preview(&w.module, &owner, run, w.people[0], &draft)
+        .await
+        .unwrap();
+    assert!(!preview.changed, "{:?}", preview.figures.lines);
+    w.db.drop_database().await;
+}
+
 /// He changed his legal entity inside the month: the run of the new one pays him, and he stands on a sheet of each. Each sheet knows that it
 /// was paid without, in whatever order they are confirmed, also the one whose own legal entity has no run (q1106-2).
 #[tokio::test]

@@ -50805,7 +50805,10 @@ components:
       properties:
         from_sheet:
           type: boolean
-          description: "The payslip used a confirmed sheet: a day that changed later is settled as a difference of that sheet and is not part of the correction. False: the correction itself takes changed days."
+          description: |-
+            The payslip used a confirmed sheet, or was paid without it: a day with a difference of that sheet is settled there and is not part
+            of the correction, whatever HR answered, also a day after the closing day or of somebody left out of the sheet. A leave on such a
+            day that has no difference is part of it. False: the correction itself takes changed days.
         differences_waiting:
           type: integer
           format: int64
@@ -52688,6 +52691,13 @@ components:
                 Set when the last calculation took and paid nothing of attendance for them, because somebody said so (T-0288). What the sheet says
                 about them when it is confirmed later becomes differences. Always sent.
             - type: "null"
+        days_left_alone:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunDayLeftAlone"
+          description: |-
+            Of a run that was opened again after its lock: the days of its month whose leave it does not count, because they have a difference
+            (T-0293). By employee code and day. Always sent.
         differences:
           type: array
           items:
@@ -52760,6 +52770,23 @@ components:
         waits_for_you:
           type: boolean
           description: The caller is one of them (T-0278). Always sent.
+    RunDayLeftAlone:
+      type: object
+      description: "A day whose leave a run does not count, because its attendance difference takes it or somebody answered it (T-0293)."
+      required:
+        - employee
+        - date
+        - status
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        status:
+          $ref: "#/components/schemas/SheetDifferenceStatus"
+          description: |-
+            The answer on the difference of the day: PENDING = none yet, ADDED = a later salary takes it, IGNORED = HR left it,
+            SETTLED_OUTSIDE = settled outside payroll.
     RunAttendanceState:
       type: string
       description: |-

@@ -211,8 +211,10 @@ struct Known {
     /// His run was sent before the sheet was confirmed, and the day it paid is not the one HR found (T-0288 S2d): what it paid, None = in
     /// full. Without this the two pay the same.
     paid_before: Option<Option<SheetDayValue>>,
-    /// Nothing of the day is stored, but his run is locked: the leave it took for the day, None = it paid the day in full (T-0293).
+    /// Nothing of the day is stored, but his run is locked: the leave taken for the day, None = the day was paid in full (T-0293).
     at_lock: Option<Option<SheetDayValue>>,
+    /// What its last difference before the settled one is measured against, and when that was opened.
+    opened: Option<(Option<SheetDayValue>, DateTime<Utc>)>,
 }
 
 impl Known {
@@ -287,12 +289,13 @@ async fn known_days(
         serde_json::Value,
         bool,
         Option<serde_json::Value>,
+        DateTime<Utc>,
     );
     let rows: Vec<Line> = sqlx::query_as(
         "SELECT d.id, d.employee_id, d.work_date, d.status, d.day_after, \
                 d.cause = 'PAID_BEFORE' AND NOT EXISTS (SELECT 1 FROM time_sheet_differences later WHERE later.tenant_id = d.tenant_id \
                   AND later.version_id = d.version_id AND later.employee_id = d.employee_id AND later.work_date = d.work_date \
-                  AND later.cause = 'PAID_BEFORE' AND later.created_at > d.created_at), d.day_before \
+                  AND later.cause = 'PAID_BEFORE' AND later.created_at > d.created_at), d.day_before, d.created_at \
          FROM time_sheet_differences d \
          WHERE d.tenant_id = $1 AND d.version_id = $2 AND d.employee_id = ANY($3) AND d.work_date BETWEEN $4 AND $5 \
            AND (d.status <> 'VOID' OR d.cause = 'PAID_BEFORE') ORDER BY d.decided_at NULLS LAST, d.created_at, d.id",
@@ -306,13 +309,19 @@ async fn known_days(
     .await
     .map_err(query_failed("read differences"))?;
     // `opening`: what the run paid, as it was measured last (q1106-9).
-    for (id, employee, date, status, after, opening, before) in rows {
+    for (id, employee, date, status, after, opening, before, created) in rows {
         let after: SheetDayValue =
             serde_json::from_value(after).map_err(|_| AppError::internal())?;
         let entry = known.entry((employee, date)).or_default();
+        let before: Option<SheetDayValue> = before
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| AppError::internal())?;
+        if status != "VOID" && entry.settled.is_none() {
+            entry.opened = Some((before.clone(), created));
+        }
         if opening && entry.paid_before.is_none() {
-            let before = before.map(serde_json::from_value).transpose();
-            entry.paid_before = Some(before.map_err(|_| AppError::internal())?);
+            entry.paid_before = Some(before);
         }
         match status.as_str() {
             "VOID" => {}
@@ -377,8 +386,9 @@ fn verdict(now: &SheetDay, version: &Version, known: &Known, whole: bool) -> Ver
     }
 }
 
-/// The days of `computed` with a leave and nothing stored whose run is locked: what that run took for each, so that a leave it did not
-/// know is found (T-0293). A run that is not locked takes the leave of today. The caller holds the locks of the sheet.
+/// The days of `computed` with a leave and nothing stored whose run is locked: what was taken for each, by that run or a correction of its
+/// payslip, so that a leave neither knew is found (T-0293). A day that has a difference keeps what the difference is measured against, also
+/// when its run was opened again. A run that was never locked takes the leave of today. The caller holds the locks of the sheet.
 async fn late_leave(
     (calendar, locks): SheetPorts<'_>,
     tx: &mut TenantTx,
@@ -399,20 +409,30 @@ async fn late_leave(
         return Ok(());
     }
     let people: Vec<Uuid> = days.keys().copied().collect();
-    let locked = locks.locked_at(tx, of, month, &people, true).await?;
+    let taken = locks.leave_taken(tx, of, month, &people, true).await?;
     for (employee, days) in days {
-        let Some(at) = locked.get(&employee) else {
+        let Some(taken) = taken.get(&employee) else {
             continue;
         };
-        let dates = || days.iter().map(|day| day.date);
-        let (Some(first), Some(last)) = (dates().min(), dates().max()) else {
-            continue;
-        };
-        let taken = calendar
-            .leave_in_force(tx, &[employee], (first, last), *at)
-            .await?;
         for day in days {
-            let was = day.value().leave_alone(day.date, &taken);
+            let opened = known
+                .get(&(employee, day.date))
+                .and_then(|known| known.opened.clone());
+            let at = match &opened {
+                Some((None, created)) if !taken.reopened => taken.before(*created),
+                Some(_) => None,
+                None => taken.at.last().copied(),
+            };
+            let was = match (opened, at) {
+                (_, Some(at)) => {
+                    let on = (day.date, day.date);
+                    let leaves = calendar.leave_in_force(tx, &[employee], on, at).await?;
+                    day.value().leave_alone(day.date, &leaves)
+                }
+                (Some((before, _)), None) => before,
+                // Opened again and not locked since: it takes the leave of today.
+                (None, None) => day.leave_type_code.as_deref().map(SheetDayValue::on_leave),
+            };
             // A leave that is paid in full takes nothing, so nobody has to decide it.
             let costs = match (&was, day.leave_type_code.as_deref()) {
                 (None, Some(code)) => {

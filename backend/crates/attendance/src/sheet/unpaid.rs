@@ -124,7 +124,8 @@ pub(super) async fn people_of(tx: &mut TenantTx, version: Uuid) -> Result<HashSe
 }
 
 /// Payroll calls it in the transaction that locks a run, after the lock: its leave is final now. Those of `people` whose sheet of `month`
-/// was confirmed after the run was sent are measured against it ([`reconcile::paid_at_lock`]).
+/// was confirmed after the run was sent are measured against it ([`reconcile::paid_at_lock`]). Not for a run that was opened again: it
+/// leaves every day with a difference to that difference ([`super::answered_days`]).
 pub async fn run_locked(
     calendar: &dyn AbsenceCalendar,
     tx: &mut TenantTx,
