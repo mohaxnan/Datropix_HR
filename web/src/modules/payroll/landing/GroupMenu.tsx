@@ -10,6 +10,7 @@ import { REPORT_PATHS } from '@/modules/reports/paths';
 import { filtersQuery } from '@/modules/reports/reportsModel';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import { PAYROLL_PATHS } from '../paths';
+import { mustRecalculate } from '../payrollModel';
 import type { PayrollRun } from '../payrollTypes';
 import { useRunFiles } from '../run/runFiles';
 import { maySkip } from '../skip/skipModel';
@@ -31,7 +32,7 @@ function useRunItems(run: PayrollRun, { group, later, decides, tasks, ask }: { g
   const files = useRunFiles(run);
   const go = (href: string) => () => navigate(href);
   const trial = isTrial(run);
-  const maySend = run.status === 'CALCULATED' && !run.needs_recalculation && !trial && tasks.mayRun(group);
+  const maySend = run.status === 'CALCULATED' && !mustRecalculate(run) && !trial && tasks.mayRun(group);
   return [
     [
       ...(maySend ? [{ key: 'send', icon: <SendIcon className="rtl:-scale-x-100" aria-hidden="true" />, label: t('landing.menu.send'), onSelect: go(PAYROLL_PATHS.runAsk(run.id, 'send')) }] : []),

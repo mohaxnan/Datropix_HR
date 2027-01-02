@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next';
 import { toLatinDigits } from '@/lib/digits';
 import { readUnits } from '@/lib/numbers';
 import { nameProblem } from './entryName';
-import type { CarriedLine, CarryReason, ComparisonItem, EntryKind, EntryPaymentWay, PayLine, Payslip, RunColumn, RunComparison, RunEntryInput, RunStatus } from './payrollTypes';
+import type { CarriedLine, CarryReason, ComparisonItem, EntryKind, EntryPaymentWay, PayLine, PayrollRun, Payslip, RunColumn, RunComparison, RunEntryInput, RunStatus } from './payrollTypes';
 
 /** Halalas per riyal. Money never becomes a floating-point number on this side either. */
 export const HALALAS_PER_SAR = 100;
@@ -631,3 +631,9 @@ export function downloadText(fileName: string, content: string, type = 'text/pla
   link.remove();
   URL.revokeObjectURL(url);
 }
+
+type Recalculated = Pick<PayrollRun, 'needs_recalculation' | 'recalculation'>;
+/** It may be sent as it is: whether the pay really moved is found out then (T-0290). */
+export const mayBeOutdated = (run: Recalculated): boolean => run.needs_recalculation && run.recalculation === 'POSSIBLE';
+/** It is not sent before it is calculated again. An older server does not say which of the two it is: then always. */
+export const mustRecalculate = (run: Recalculated): boolean => run.needs_recalculation && !mayBeOutdated(run);

@@ -1092,6 +1092,21 @@ describe('what can be done from a row', () => {
     expect(`${window.location.pathname}${window.location.search}`).toBe(PAYROLL_PATHS.runAsk(runOf(api).id, 'send'));
   });
 
+  it('a run that only may be out of date is sent from its menu and its number is not called old; one that must be calculated again is not sent (T-0290)', async () => {
+    for (const recalculation of ['POSSIBLE', 'NEEDED'] as const) {
+      const api = setup();
+      calculate(api.payroll, runOf(api));
+      Object.assign(runOf(api), { needs_recalculation: true, recalculation });
+      const shown = show(api, HR, '/payroll/runs?view=list');
+      await screen.findByRole('button', { name: `إجراءات مجموعة ${LIVE.name_ar}` });
+      const possible = recalculation === 'POSSIBLE';
+      expect((await menuOf(shown.user, LIVE.name_ar)).includes('إرسال المسير للموافقة'), recalculation).toBe(possible);
+      await shown.user.keyboard('{Escape}');
+      expect(screen.queryAllByText('من احتساب قديم').length > 0, recalculation).toBe(!possible);
+      shown.unmount();
+    }
+  });
+
   it.each(['time', 'list'] as const)('%s: a run that waits for the reader is approved or rejected from its menu', async (view) => {
     let mine = true;
     const api = setup();

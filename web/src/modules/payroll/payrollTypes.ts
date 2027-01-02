@@ -43,6 +43,11 @@ export interface PayrollRun {
   created_at: string;
   /** Entries changed after the last calculation: recalculate before sending for approval (T-0168). */
   needs_recalculation: boolean;
+  /**
+   * Of a run that needs it: NEEDED = it is not sent before it is calculated again; POSSIBLE = something was decided after the
+   * calculation that may move the pay, which the server finds out when the run is sent (T-0290). Not sent by an older server.
+   */
+  recalculation?: 'NEEDED' | 'POSSIBLE' | null;
   /** Who was paid and who is still due; only of a LOCKED run (T-0150). */
   payment?: Schemas['RunPaymentSummary'] | null;
   /** How often it was reopened after its lock; sent back as `expected_reopen_count` (T-0244 S2). Optional in the generated client. */
