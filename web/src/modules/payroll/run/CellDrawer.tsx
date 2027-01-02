@@ -90,7 +90,7 @@ export function CellDrawer({
 }
 
 /** How he is paid and, for a bank, where to. The numbers only masked, and only for who may see them. */
-function Payment({ runId, employeeId, facts, tableNumbers }: { runId: string; employeeId: string; facts: PayslipEmployee | undefined; tableNumbers: TableNumbers }) {
+export function Payment({ runId, employeeId, facts, tableNumbers }: { runId: string; employeeId: string; facts: PayslipEmployee | undefined; tableNumbers: TableNumbers }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const numbers = useNumbers(runId, employeeId, facts, tableNumbers, true);

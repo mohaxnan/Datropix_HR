@@ -358,7 +358,9 @@ describe('what the Owner met on the demo (T-0184)', () => {
     await user.click(await screen.findByRole('button', { name: 'احسب المسير' }));
     const table = await screen.findByRole('table', { name: /رواتب الموظفين/ });
     const row = (name: string) => within(within(table).getByRole('row', { name: new RegExp(name) }));
-    expect(await row(joined!.full_name_ar).findByText('جديد هذا الشهر')).toBeInTheDocument();
+    // Beside his name, and where the difference from last month stands.
+    expect(await row(joined!.full_name_ar).findAllByText('جديد هذا الشهر')).toHaveLength(2);
+    expect(row(returned!.full_name_ar).queryByText('جديد هذا الشهر')).toBeNull();
     expect(row(returned!.full_name_ar).getByText('ليس في مسير الشهر السابق')).toBeInTheDocument();
   });
 

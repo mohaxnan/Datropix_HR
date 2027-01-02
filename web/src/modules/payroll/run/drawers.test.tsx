@@ -330,7 +330,7 @@ describe('one person', () => {
 });
 
 describe('one amount', () => {
-  it('entered by hand: its total, source and history, and the next person with the same item', async () => {
+  it('entered by hand: its total, source and history, and the same item of the next people', async () => {
     const api = await setup({ entries: [{ who: 0 }, { who: 2, amount: 9_000, reason: 'فاتورتان' }] });
     const { user } = api.show();
     await user.click((await api.row(0)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
@@ -340,8 +340,11 @@ describe('one amount', () => {
     await waitFor(() => expect(trail(panel)).toEqual([expect.stringMatching(/أُضيف بمبلغ 50\.00: فاتورة الشهر$/)]));
     expect(panel.getByRole('button', { name: 'الموظف السابق' })).toHaveAttribute('aria-disabled', 'true');
     await user.click(panel.getByRole('button', { name: 'الموظف التالي' }));
+    // Everybody in the order of the table, also who has nothing of it.
+    expect(panel.getByText(api.name(1))).toBeInTheDocument();
+    expect(panel.getByText('لا شيء من هذا البند في راتبه لهذا الشهر.')).toBeInTheDocument();
+    await user.click(panel.getByRole('button', { name: 'الموظف التالي' }));
     expect(panel.getByText(api.name(2))).toBeInTheDocument();
-    expect(panel.getByRole('button', { name: 'الموظف التالي' })).toHaveAttribute('aria-disabled', 'true');
     await waitFor(() => expect(trail(panel)).toEqual([expect.stringMatching(/أُضيف بمبلغ 90\.00: فاتورتان$/)]));
   });
 
