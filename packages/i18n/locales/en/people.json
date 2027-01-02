@@ -1407,7 +1407,8 @@
       "text": "A colleague may have finished them, so they are an employee now, or deleted them, or 30 days passed since the last save.",
       "typed": "What you typed is still here. Look for them among the employees first, so they are not entered twice.",
       "employees": "Look among the employees (new page)",
-      "again": "Save as a new person"
+      "again": "Save as a new person",
+      "number": "This number was shown only in part and cannot be saved for a new person. Type it in full or leave it empty, then save."
     },
     "leave": {
       "title": "This page has unsaved entries",

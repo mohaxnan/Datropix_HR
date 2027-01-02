@@ -134,7 +134,7 @@ export function shiftTime(time: string, by: number): { time: string; day: number
 }
 
 /** The longest a day's punches are looked for after its start (server `compute::WINDOW_MAX_HOURS`). */
-const WINDOW_MAX_MINUTES = 20 * 60;
+export const WINDOW_MAX_MINUTES = 20 * 60;
 
 /** The clock times a punch counts between, on a day of one period; null = no limit. Days are counted from the work day. */
 export interface PunchWindows {
@@ -163,6 +163,18 @@ export function punchWindows(pattern: WorkPattern): PunchWindows | null {
     out_from: opens === null ? null : at(end - opens),
     out_until: at(Math.min(end + flexible + pattern.check_out_closes_after, WINDOW_MAX_MINUTES)),
   };
+}
+
+/** Whether the check-out window of some day is cut by the server's limit, counted from the day's first start. */
+export function checkOutIsCut(pattern: WorkPattern): boolean {
+  const first = new Map<number, string>();
+  return [...pattern.periods]
+    .sort((a, b) => a.seq - b.seq)
+    .some(({ weekday, start_time, end_time }) => {
+      const start = first.get(weekday) ?? start_time;
+      first.set(weekday, start);
+      return periodLength(start, end_time) + (pattern.flexible_start_minutes ?? 0) + pattern.check_out_closes_after > WINDOW_MAX_MINUTES;
+    });
 }
 
 /** The periods of every work day when they are all alike, else null. */

@@ -251,6 +251,40 @@ describe('Work patterns list', () => {
     expect(split.getByText('No earliest time')).toBeInTheDocument();
   });
 
+  it('counts the flexible start in the minutes too, when the days differ', async () => {
+    const differing = pattern({
+      periods: [
+        { weekday: 7, seq: 1, start_time: '08:00', end_time: '16:00', ends_next_day: false, unpaid_break_minutes: 0 },
+        { weekday: 1, seq: 1, start_time: '09:00', end_time: '15:00', ends_next_day: false, unpaid_break_minutes: 0 },
+      ],
+      work_days: [7, 1],
+      flexible_start_minutes: 60,
+      check_in_closes_after: 240,
+      check_out_closes_after: 240,
+    });
+    // 8 hours, 60 and 690 minutes after: past the 20 hours the server counts from the start.
+    const long = { ...differing, id: SPLIT_ID, name_en: 'Long (sample)', check_out_closes_after: 690 };
+    const { client } = fakeApi({ 'GET /v1/time/patterns': () => jsonResponse(200, { items: [differing, long] }) });
+    renderScreen(<PatternsPage />, { client, permissions: grantedPermissions(ALL), locale: 'en' });
+    const row = within(await screen.findByRole('listitem', { name: 'Office day (sample)' }));
+    expect(row.getByText('Until 300 min after the start')).toBeInTheDocument();
+    expect(row.getByText('Until 300 min after the end')).toBeInTheDocument();
+    const cut = within(screen.getByRole('listitem', { name: 'Long (sample)' }));
+    expect(cut.getByText('Until 750 min after the end, and no more than 20 hours after the start')).toBeInTheDocument();
+  });
+
+  it.each([
+    [null, true],
+    [180, false],
+  ])('before making a pattern with the check-in end %s the default, says 240 minutes will be saved: %s', async (check_in_closes_after, said) => {
+    const { client } = fakeApi({ 'GET /v1/time/patterns': () => jsonResponse(200, { items: [pattern({ check_in_closes_after })] }) });
+    const { user } = renderScreen(<PatternsPage />, { client, permissions: grantedPermissions(ALL), locale: 'en' });
+    await user.click(within(await screen.findByRole('listitem', { name: 'Office day (sample)' })).getByRole('button'));
+    await user.click(await screen.findByRole('menuitem', { name: /default/i }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.queryAllByText(/240 minutes will be saved/)).toHaveLength(said ? 1 : 0);
+  });
+
   it('making a pattern the default keeps its flexible start and its check-out opening', async () => {
     const flexible = pattern({ flexible_start_minutes: 90, check_out_opens_before: 45 });
     const { client, requests } = fakeApi({

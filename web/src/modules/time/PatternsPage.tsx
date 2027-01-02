@@ -25,7 +25,7 @@ import { Badge, FilterTabs, Notice, usePick } from '@/modules/approvals/approval
 import { addDays } from '@datropix/date-utils';
 import { TIME_PATHS } from './paths';
 import { scheduleApi } from './scheduleApi';
-import { SAUDI_WEEK, alikePeriods, dayLengths, punchWindows, formToInput, inUseCount, patternToForm, periodsToDays, effectivePeriods } from './scheduleModel';
+import { SAUDI_WEEK, alikePeriods, dayLengths, punchWindows, checkOutIsCut, WINDOW_MAX_MINUTES, formToInput, inUseCount, patternToForm, periodsToDays, effectivePeriods } from './scheduleModel';
 import type { PatternKind, WorkPattern } from './scheduleTypes';
 import { ConfirmDialog, PatternSwatch, RefusalMessage, useClock, useHours, usePatterns } from './scheduleUi';
 import { LegacyAssignmentsView } from './AssignmentLog';
@@ -177,7 +177,7 @@ function PatternCells({ pattern }: { pattern: WorkPattern }) {
                 ? t('patterns.cell.noEnd')
                 : windows
                   ? t('patterns.cell.until', { time: at(windows.in_until!) })
-                  : t('patterns.cell.afterStart', { n: pattern.check_in_closes_after }),
+                  : t('patterns.cell.afterStart', { n: flexible + pattern.check_in_closes_after }),
             )}
       </PatternCell>
       <PatternCell label={t('patterns.col.checkOut')} className="lg:col-span-2">
@@ -189,7 +189,9 @@ function PatternCells({ pattern }: { pattern: WorkPattern }) {
                 : windows
                   ? t('patterns.cell.from', { time: at(windows.out_from!) })
                   : t('patterns.cell.beforeEnd', { n: opens }),
-              windows ? t('patterns.cell.until', { time: at(windows.out_until) }) : t('patterns.cell.afterEnd', { n: pattern.check_out_closes_after }),
+              windows
+                ? t('patterns.cell.until', { time: at(windows.out_until) })
+                : t(checkOutIsCut(pattern) ? 'patterns.cell.afterEndCut' : 'patterns.cell.afterEnd', { n: flexible + pattern.check_out_closes_after, hours: WINDOW_MAX_MINUTES / 60 }),
             )}
       </PatternCell>
     </>
@@ -413,6 +415,8 @@ function PatternsList() {
           onClose={() => setPending(null)}
         >
           <p>{t('patterns.defaultConfirm.text', { name: pick(pending.pattern.name_ar, pending.pattern.name_en) })}</p>
+          {/* The server stores its usual value for an open check-in end on every save. */}
+          {pending.pattern.kind === 'FIXED' && pending.pattern.check_in_closes_after === null ? <p>{t('patterns.defaultConfirm.checkInEnd')}</p> : null}
         </ConfirmDialog>
       ) : null}
       {pending?.action === 'deactivate' ? (
