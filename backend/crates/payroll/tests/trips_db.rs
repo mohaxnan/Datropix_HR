@@ -637,7 +637,8 @@ async fn whoever_changed_the_amount_does_not_approve_it() {
     assert_eq!(audited.len(), 3);
     assert_eq!(
         audited[0],
-        serde_json::json!({ "typed_amount": 45_000, "paid_outside_run": false })
+        serde_json::json!({ "typed_amount": 45_000 }),
+        "what did not change is not in the event"
     );
     drop(tx);
     w.db.drop_database().await;

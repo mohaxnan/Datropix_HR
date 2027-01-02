@@ -2124,6 +2124,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0290 S-G (0158): what somebody put into it by hand, while it is a DRAFT.
         "INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id) \
          SELECT tenant_id, id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, 'Synthetic', gen_random_uuid(), $3 FROM eos_settlements WHERE tenant_id = $1",
+        // T-0290 (0181): that entry pays a trip.
+        "INSERT INTO eos_settlement_requests (tenant_id, settlement_id, entry_id, request_kind, request_id, first_day, last_day) \
+         SELECT tenant_id, settlement_id, id, 'BUSINESS_TRIP', gen_random_uuid(), DATE '2026-12-01', DATE '2026-12-02' \
+         FROM eos_settlement_entries WHERE tenant_id = $1",
         "INSERT INTO eos_settlement_edits (tenant_id, settlement_id, part, calculated, amount, reason, edited_by_membership_id) \
          SELECT tenant_id, id, 'AWARD', 100, 90, left('Synthetic reason ' || 'Synthetic', 300), $3 FROM eos_settlements WHERE tenant_id = $1",
         "INSERT INTO eos_settlement_remarks (tenant_id, settlement_id, body, idempotency_key, created_by_membership_id) \

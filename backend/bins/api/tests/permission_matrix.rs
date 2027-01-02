@@ -965,8 +965,10 @@ struct EosIds {
     loan_months: (Uuid, Uuid),
     /// T-0279 S4: the ready type of `loan`, never changed here.
     loan_type: Uuid,
-    /// DRAFT of the fixture employee: read, recalculate, submit.
+    /// DRAFT of the fixture employee: read, recalculate.
     draft: Uuid,
+    /// DRAFT of somebody who left before the first run: no month of his salary is open (0176), so it can be sent.
+    to_submit: Uuid,
     /// DRAFT of another employee: cancel.
     to_cancel: Uuid,
     /// T-0152 S2: a CONFIRMED settlement (net above zero) of an employee of its own: its payment.
@@ -3929,6 +3931,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         loan_months: (months_loan, months_skip),
         loan_type,
         draft,
+        to_submit,
         to_cancel,
         to_pay,
         to_reverse,
@@ -4436,7 +4439,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "POST",
             "/v1/eos/settlements/{settlement_id}/submit",
-            format!("/v1/eos/settlements/{draft}/submit"),
+            format!("/v1/eos/settlements/{to_submit}/submit"),
             None,
             ADMINS,
         ),
@@ -4928,6 +4931,38 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         .unwrap();
         drafts.push((draft.id, draft.award_calculated));
     }
+    let long_gone: Uuid = sqlx::query_scalar(
+        "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+           family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'EOS09', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2015-01-01', $2) \
+         RETURNING id) \
+         INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, end_date, weekly_hours, basic_salary) \
+         SELECT $1, id, 'FIXED', DATE '2015-01-01', DATE '2016-12-31', 48, 500000 FROM e RETURNING employee_id",
+    )
+    .bind(t)
+    .bind(entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE employees SET status = 'INACTIVE', end_date = DATE '2016-12-31' WHERE id = $1",
+    )
+    .bind(long_gone)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let to_submit = eos::settlements::create_in(
+        &settlements,
+        &mut tx,
+        long_gone,
+        eos::rules::TerminationType::ContractEnd,
+        chrono::NaiveDate::from_ymd_opt(2016, 12, 31).unwrap(),
+        None,
+        None,
+    )
+    .await
+    .unwrap()
+    .id;
     let (draft, award) = drafts[0];
     let award_edit: Uuid = sqlx::query_scalar(
         "INSERT INTO eos_settlement_edits (tenant_id, settlement_id, part, calculated, amount, reason, edited_by_membership_id) \
@@ -5086,6 +5121,7 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         award_edit,
         entry,
         remark,
+        to_submit,
         to_cancel: drafts[1].0,
         to_pay: confirmed[0],
         to_reverse: (confirmed[1], paid),
@@ -7975,6 +8011,7 @@ fn the_matrix_lists_every_documented_operation() {
             loan_months: (Uuid::nil(), Uuid::nil()),
             loan_type: Uuid::nil(),
             draft: Uuid::nil(),
+            to_submit: Uuid::nil(),
             to_cancel: Uuid::nil(),
             to_pay: Uuid::nil(),
             award: kernel::Money::from_halalas(0),

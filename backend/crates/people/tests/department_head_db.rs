@@ -1500,11 +1500,22 @@ async fn a_request_says_where_its_sender_works() {
     }
 
     // Sent about the worker by a colleague: nothing of the colleague for the worker.
-    let colleague = w.person("COLLEAGUE", Some(w.operations)).await;
-    let about = w
-        .submit(colleague.user, "leave", Some(w.worker.employee))
-        .await;
+    let officer = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::HrOfficer,
+    )
+    .await;
+    let unit = Some(w.operations);
+    let colleague = insert_employee(&w.db, w.tenant, w.legal_entity, "COLLEAGUE", unit).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, colleague, officer.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let about = w.submit(officer, "leave", Some(w.worker.employee)).await;
     assert_eq!(work(w.worker.user, about.id).await, None);
-    let shown = work(colleague.user, about.id).await.unwrap();
+    let shown = work(officer, about.id).await.unwrap();
     assert_eq!(shown.department.unwrap().id, w.operations);
 }

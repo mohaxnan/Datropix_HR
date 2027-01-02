@@ -271,14 +271,16 @@ fn assert_conflict(error: &AppError, field: &str, code: &str) {
     );
 }
 
-/// `sql` as the api's own role on `run`: the database must refuse it (23514).
+/// `sql` as the api's own role on `run`: the database must refuse it (23514), at once or when the transaction ends (0176).
 async fn assert_refused(w: &World, sql: &'static str, run: Uuid) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let refused = sqlx::query(sql)
-        .bind(run)
-        .execute(&mut *tx)
-        .await
-        .unwrap_err();
+    let mut done = sqlx::query(sql).bind(run).execute(&mut *tx).await;
+    if done.is_ok() {
+        done = sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
+            .execute(&mut *tx)
+            .await;
+    }
+    let refused = done.unwrap_err();
     assert_eq!(
         refused
             .as_database_error()

@@ -385,8 +385,8 @@ async fn charge(w: &World, employee: Uuid, amount: i64) -> Uuid {
 async fn loan(w: &World, employee: Uuid) -> Uuid {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
-         VALUES ($1, $2, 'LOAN', 150000, 3, DATE '2027-02-01') RETURNING id",
+        "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, payout_required) \
+         VALUES ($1, $2, 'LOAN', 150000, 3, DATE '2027-02-01', false) RETURNING id",
     )
     .bind(w.tenant.tenant_id.as_uuid())
     .bind(employee)

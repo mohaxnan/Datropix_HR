@@ -37,7 +37,7 @@ pub async fn outstanding_of(
 ) -> Result<Outstanding, AppError> {
     let row: (Option<i64>, Option<i64>, i64) = sqlx::query_as(
         "SELECT SUM(i.amount) FILTER (WHERE i.payroll_run_id IS NULL OR i.payroll_run_id = ANY($3))::bigint, \
-                SUM(i.amount) FILTER (WHERE i.payroll_run_id <> ALL($3))::bigint, \
+                SUM(i.amount) FILTER (WHERE i.payroll_run_id IS NOT NULL AND i.payroll_run_id <> ALL($3))::bigint, \
                 COUNT(DISTINCT l.id) \
          FROM loans l LEFT JOIN loan_installments i \
               ON i.tenant_id = l.tenant_id AND i.loan_id = l.id AND i.status = 'SCHEDULED' \
