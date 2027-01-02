@@ -6,8 +6,8 @@
 -- (2) payroll_settlement_differences (new): what a settlement does with one difference (`time_sheet_differences`).
 --     TAKE: it pays or takes it, with the overtime HR accepted when some was waiting. LEAVE_OUT: it does not, with a reason.
 --     A row in a DRAFT is only a choice. `claimed_at` is set when the settlement is sent: from then on no payroll run takes the difference
---     and nobody decides it on its sheet. Back to DRAFT empties it again. Another choice or the cancelling ends the row (`ended_at`) and keeps
---     it. At most one row of a difference stands, so it is in one settlement only.
+--     and nobody decides it on its sheet. Back to DRAFT empties it again. Another choice ends the row (`ended_at`) and keeps it; so
+--     does cancelling the settlement, by a trigger. At most one row of a difference stands, so it is in one settlement only.
 --     This is a claim, not the decision: at the confirmation `time_sheet_differences` gets its final status as before (SETTLED_OUTSIDE, or
 --     IGNORED when it was left out and nobody had added it), and the row here never changes again.
 -- (3) payroll_runs_settlement_differences (new trigger): a run is not locked while a payslip of it settles a claimed difference, for the
@@ -17,8 +17,9 @@
 -- columns and table. If it recalculates a draft that takes differences, its net does not meet the new rule and the statement is refused:
 -- no wrong amount is stored. A confirmation by a worker of the release before leaves the difference open in its sheet; the claim still
 -- keeps it out of every run. So a settlement with differences is sent only once api and worker run the release.
--- Rollback: recalculate or cancel drafts with such sums, then drop the trigger, its function, the table and the two columns, and restore
--- the rule and the function of 0158. Lost is which settlement took which difference; its frozen `calculation` still says it.
+-- Rollback: recalculate or cancel drafts with such sums, then drop the two triggers on the settlements and the runs, their functions, the
+-- table and the two columns, and restore the rule and the function of 0158. Lost is which settlement took which difference; its frozen
+-- `calculation` still says it.
 --
 -- Written by claude-backend (card T-0290; 0175 given by claude-orch: 0173 and 0174 belong to open branches, so the gapless test stays red
 -- until they merge), claude-db sign-off pending.
@@ -135,6 +136,23 @@ $fn$;
 REVOKE ALL ON FUNCTION payroll_settlement_differences_ended_once() FROM PUBLIC;
 CREATE TRIGGER payroll_settlement_differences_ended_once BEFORE UPDATE ON payroll_settlement_differences
     FOR EACH ROW EXECUTE FUNCTION payroll_settlement_differences_ended_once();
+
+-- A cancelled settlement keeps no difference, whoever cancels it: the release before does not know these rows (q0175-1). BEFORE, so that
+-- the rows still see a DRAFT.
+CREATE FUNCTION eos_settlements_end_differences() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+BEGIN
+    UPDATE payroll_settlement_differences SET ended_at = clock_timestamp(), claimed_at = NULL
+    WHERE tenant_id = NEW.tenant_id AND settlement_id = NEW.id AND ended_at IS NULL;
+    RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION eos_settlements_end_differences() FROM PUBLIC;
+CREATE TRIGGER eos_settlements_end_differences BEFORE UPDATE OF status ON eos_settlements
+    FOR EACH ROW WHEN (NEW.status = 'CANCELLED' AND OLD.status = 'DRAFT')
+    EXECUTE FUNCTION eos_settlements_end_differences();
 
 ALTER TABLE payroll_settlement_differences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payroll_settlement_differences FORCE ROW LEVEL SECURITY;
