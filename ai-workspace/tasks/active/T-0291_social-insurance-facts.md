@@ -157,6 +157,12 @@ What the page still does not have after S-B, so the web must not name it:
   954. Red: the gapless test and `migrate_bin` (numbers of open branches), and `a_payslip_says_what_each_branch_takes`, whose comparison
   counted the days of February as those of January. The test was corrected; the rest of it has not run yet.
 - q0162-4 and q0162-5 (joined tree only): not compiled and not run yet, the run of the joined tree shows them.
+- S-B, CI run 53286360276 on 99045db47 (#1091): clippy and contract green. Passed: `the_list_says_what_the_run_takes` (every row against the
+  payslip of the calculated run), the remarks and filters, the next month after a lock, the file and its audit event, and every test of
+  S-A and S-A2, also the ones above that had not run. Red and ours: `who_reads_and_exports_the_list`, two test numbers shared one index,
+  repaired, NOT RUN AGAIN YET. Red and of the joined tree: isolation (a comment inside a query), the permission matrix (a pay group window; one
+  settlement path listed twice), `whole_payslip_db`, two exit case tests and one of `sheet_pay_db`. The matrix stopped before it reached all
+  rows, so the two rows of S-B are not proven yet.
 - Not tested: a running server, and real data.
 
 ## Log
