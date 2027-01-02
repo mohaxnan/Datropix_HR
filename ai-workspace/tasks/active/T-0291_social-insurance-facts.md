@@ -48,6 +48,20 @@ recorded, every payslip stays as it is today. Later slices of the area get their
 - The day of registration changes no amount. A change of `gosi_prior_periods` needs the reason too, because the shares follow it.
 - Validation answers 400 as everywhere in this API.
 
+## W1 — the page (claude-web, branch `task/T-0291-insurance-facts-web`, on the server of #1064)
+Locked: web/src/modules/people/payrollDetails/**, web/src/modules/payroll/run/InsuranceBasis.tsx (and its two users), the two mocks, the strings.
+
+- The pay tab of the employee's file has two parts from one read, each with its own form: where the salary goes, and social insurance.
+- Social insurance: registered (not recorded, registered, not registered), the number (masked, shown whole on request), since when, the
+  case and the prior periods (both asked of a Saudi only), the reason of the last change, and the registered wage as before.
+- The reason is asked for as soon as one of these facts changes. A hint says that it is kept in clear, and what not to write in it.
+- A fact that was not touched or is not on screen is not sent. `gosi_prior_periods` is always sent as recorded: left out, the server clears it.
+- Before a save the record is read again and only what was typed goes over it. If his registration was changed meanwhile, nothing is saved.
+- The run page: the insurance part of a person and the amount of his share say whether they rest on recorded facts or on an assumption, and why a
+  share is missing or smaller, with a link to his file. A payslip calculated before these facts were kept says nothing.
+- Said as the way it is calculated now, never as law: the two pension ages (not yet confirmed), and that "not registered" changes the calculation only.
+- Not in W1: a list of people whose facts are missing; shares per branch of the insurance (the server does not send them yet).
+
 ## Open
 1. For counsel: the two ages, what is due for an early pensioner who works again, and whether not being registered frees the
    company of anything beyond the payslip. Until answered the usual shares go on for the early pensioner.

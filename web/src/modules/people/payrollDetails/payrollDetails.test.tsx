@@ -348,7 +348,7 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
     expect(dialog.queryByText(/^المسجل هنا مجموع الأجر فقط/)).toBeNull();
     await user.type(date, '2026-10-01');
     expect(document.querySelector('[data-legacy-drop]')).toBeNull();
-    await user.click(dialog.getByRole('button', { name: 'إلغاء' }));
+    await user.click(dialog.getAllByRole('button', { name: 'إلغاء' }).at(-1)!);
     await user.click(screen.getByRole('button', { name: 'تعديل جهة الصرف' }));
     dialog = within(await screen.findByRole('dialog'));
     await user.type(dialog.getByLabelText(/^رقم بطاقة الراتب/), CARD);
@@ -505,7 +505,8 @@ describe('his facts at the social insurance (T-0291)', () => {
 
   it('somebody who is not Saudi is asked neither about prior periods nor about a pension; what is on file stays', async () => {
     const api = setup();
-    const other = employeeId(api.db.employees.findIndex((one) => one.nationality !== 'SAU'));
+    const other = employeeId(1);
+    api.db.employees.find((one) => one.id === other)!.nationality = 'EGY';
     setDetails(api.db, other, { gosi_prior_periods: false });
     const { user } = renderScreen(<PayrollDetailsSection employeeId={other} saudi={false} />, { client: api.client, permissions: WRITER });
     const dialog = await edit(user);
