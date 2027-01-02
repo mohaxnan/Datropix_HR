@@ -48,10 +48,12 @@ export function GroupData(props: DataProps) {
 
 function Settings({ settings, onSettings, ...props }: DataProps & { settings: GroupSettings; onSettings: (after: GroupSettings) => void }) {
   const { t } = usePayrollTranslation();
-  const payDay = useSavedPart(PAY_DAY, settings, onSettings);
-  const cutoff = useSavedPart(CUTOFF, settings, onSettings);
-  const source = useSavedPart(SOURCE, settings, onSettings);
-  const sharing = useSavedPart(SHARING, settings, onSettings);
+  /** While the button at the end saves: each part is sent in its turn, as it stood at the press. */
+  const [saving, setSaving] = useState(false);
+  const payDay = useSavedPart(PAY_DAY, settings, onSettings, saving);
+  const cutoff = useSavedPart(CUTOFF, settings, onSettings, saving);
+  const source = useSavedPart(SOURCE, settings, onSettings, saving);
+  const sharing = useSavedPart(SHARING, settings, onSettings, saving);
   /** The day of the cut-off whose next months he saw: it is not saved before. */
   const [seen, setSeen] = useState<number | null | undefined>(undefined);
   const [calcUnsaved, setCalcUnsaved] = useState(false);
@@ -68,12 +70,14 @@ function Settings({ settings, onSettings, ...props }: DataProps & { settings: Gr
   async function saveAbove() {
     let now = settings;
     const saved: string[] = [];
+    setSaving(true);
     for (const { name, editing, ready } of unsaved) {
       if (!ready) continue;
       const came = await editing.saveAfter(now);
       now = came.now;
       if (came.done) saved.push(name);
     }
+    setSaving(false);
     return saved;
   }
   return (

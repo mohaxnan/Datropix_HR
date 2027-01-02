@@ -22,8 +22,9 @@ const TRIES = 3;
 /**
  * A part of the page while it is edited. The change remembers what was saved when it began: when that is something else
  * now, somebody else changed it (`conflict`), and nothing is written over it until the reader decides.
+ * `locked`: one button saves this part with others. It is sent as it stood at the press, so until its turn is over it takes nothing new.
  */
-export function useSavedPart<T, D>(part: SavedPart<T, D>, answer: T, onAnswer: (answer: T) => void) {
+export function useSavedPart<T, D>(part: SavedPart<T, D>, answer: T, onAnswer: (answer: T) => void, locked = false) {
   const client = useApiClient();
   const saved = useMemo(() => part.read(answer), [part, answer]);
   const [edit, setEdit] = useState<{ base: D; value: D } | null>(null);
@@ -37,19 +38,20 @@ export function useSavedPart<T, D>(part: SavedPart<T, D>, answer: T, onAnswer: (
   const conflict = dirty && !part.same(edit.base, saved);
 
   function change(next: D) {
-    if (busy.current) return;
+    if (busy.current || locked) return;
     setNote(null);
     setEdit({ base: edit?.base ?? saved, value: next });
   }
 
   function discard() {
+    if (busy.current || locked) return;
     setEdit(null);
     setNote(null);
   }
 
   /** Chosen and saved in one: nothing waits for a button. */
   async function put(next: D) {
-    if (busy.current) return;
+    if (busy.current || locked) return;
     const base = edit?.base ?? saved;
     setEdit({ base, value: next });
     // Somebody else's change is still asked about: this one waits with it.
@@ -61,7 +63,7 @@ export function useSavedPart<T, D>(part: SavedPart<T, D>, answer: T, onAnswer: (
 
   /** `over`: the reader saw what somebody else saved and puts his own change in its place. */
   async function save({ over = false } = {}) {
-    if (busy.current || !dirty || (conflict && !over)) return;
+    if (busy.current || locked || !dirty || (conflict && !over)) return;
     const mine = edit.value;
     const base = over ? saved : edit.base;
     if (over) setEdit({ base, value: mine });
@@ -116,7 +118,8 @@ export function useSavedPart<T, D>(part: SavedPart<T, D>, answer: T, onAnswer: (
     }
   }
 
-  return { saved, value, dirty, conflict, saving, note, change, put, discard, save, saveAfter };
+  /** `saving`: nothing can be changed now. `sending`: this part itself is on its way. */
+  return { saved, value, dirty, conflict, saving: saving || locked, sending: saving, note, change, put, discard, save, saveAfter };
 }
 
 export type Editing<D> = Omit<ReturnType<typeof useSavedPart<unknown, D>>, 'saveAfter'>;

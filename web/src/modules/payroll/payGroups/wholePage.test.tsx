@@ -77,6 +77,39 @@ describe('the button at the end of the page', () => {
     expect(screen.queryByText(/لم يُحفظ بعد/)).toBeNull();
   });
 
+  it('while it saves, what waits for its turn can neither be changed nor taken back, and the page shows what the server has', async () => {
+    let answer = () => {};
+    const waits = new Promise<void>((resolve) => (answer = resolve));
+    const { user, puts, now, calc } = await open([http.put(SETTINGS, async ({ request }) => ('pay_day' in ((await request.clone().json()) as object) ? void (await waits) : undefined))]);
+    const mail = () => screen.getByRole('checkbox', { name: /البريد/ });
+    const source = () => screen.getByRole('combobox', { name: 'من أين يأخذ المسير الحضور' });
+    const before = (source() as HTMLSelectElement).value;
+    await user.selectOptions(payDay(), '28');
+    await user.click(mail());
+    await user.click(calendar());
+    await user.click(saveAll());
+    await waitFor(() => expect(puts).toHaveLength(1));
+    await user.click(mail());
+    expect(mail()).not.toBeChecked();
+    expect(mail()).toBeDisabled();
+    await user.selectOptions(source(), 'NONE');
+    expect(source()).toHaveValue(before);
+    for (const cancel of screen.getAllByRole('button', { name: 'إلغاء' })) expect(cancel).toBeDisabled();
+    await user.click(screen.getByRole('radio', { name: 'على 30 يومًا بشكل ثابت' }));
+    expect(calendar()).toBeChecked();
+    answer();
+    expect(await screen.findByText('حُفظ: تاريخ صرف الحوالة، مشاركة قسيمة الراتب.')).toBeInTheDocument();
+    await waitFor(() => expect(calc.saved.at(-1)).toMatchObject({ input: { day_basis: 'CALENDAR_DAYS' } }));
+    expect(now).toMatchObject({ pay_day: 28, payslip_sharing: { email: false } });
+    expect(mail()).not.toBeChecked();
+    expect(calendar()).toBeChecked();
+    // Afterwards everything can be changed again.
+    await waitFor(() => expect(mail()).toBeEnabled());
+    await user.click(mail());
+    expect(mail()).toBeChecked();
+    expect(notSaved('مشاركة قسيمة الراتب')).toBeInTheDocument();
+  });
+
   it('says what the server did not take, and saves the rest', async () => {
     const { user, now } = await open([
       http.put(SETTINGS, async ({ request }) => ('cutoff_day' in ((await request.clone().json()) as object) ? refused(409, 'CONFLICT', 'cutoff_day', 'GROUP_RUN_OPEN') : undefined)),

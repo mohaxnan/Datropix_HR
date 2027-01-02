@@ -130,7 +130,7 @@ export function AttendanceCard({ settings, editing }: { settings: GroupSettings;
         ) : null}
       </p>
       <p className="text-sm text-muted-foreground">{t('paySettings.sheet.from')}</p>
-      {editing.saving ? (
+      {editing.sending ? (
         <p role="status" className="text-sm text-muted-foreground">
           {t('paySettings.team.saving')}
         </p>

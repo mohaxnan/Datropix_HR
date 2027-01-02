@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Link } from '@/app/router';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { newDraft } from '@/mocks/draftHandlers';
 import { errorBody } from '@/mocks/employeeFileHandlers';
@@ -162,6 +163,54 @@ describe('the company new-hire form', () => {
       { name_ar: 'صورة الهوية', name_en: 'Copy of the ID', required: true },
       { name_ar: 'شهادة المؤهل', name_en: 'Degree certificate', required: false },
     ]);
+  });
+
+  it('with documents asks before it is left only while something is not saved', async () => {
+    window.history.replaceState(null, '', '/people/prehire-form');
+    const made = setup({
+      prepare: (db) => void (db.prehire!.form = { ...db.prehire!.form, built_in: false, papers: [{ name_ar: 'صورة الهوية', name_en: 'Copy of the ID', required: true }] }),
+    });
+    const { user } = renderScreen(
+      <>
+        <PrehireFormPage />
+        <Link href="/people/employees">Away</Link>
+      </>,
+      { client: made.client, permissions: HR, locale: 'en' },
+    );
+    const away = () => user.click(screen.getByRole('link', { name: 'Away' }));
+    const name = async () => within(await screen.findByRole('list', { name: 'Documents' })).getByLabelText(/^Name in English/);
+    await user.type(await name(), ' card');
+    await away();
+    await user.click(within(await screen.findByRole('dialog', { name: 'You have unsaved changes' })).getByRole('button', { name: 'Stay on the page' }));
+    // Taken back: nothing is unsaved.
+    for (let n = 0; n < 5; n += 1) await user.type(await name(), '{Backspace}');
+    await away();
+    await waitFor(() => expect(window.location.pathname).toBe('/people/employees'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    window.history.replaceState(null, '', '/people/prehire-form');
+    await user.type(await name(), ' card');
+    await user.click(screen.getByRole('button', { name: 'Save form' }));
+    await screen.findByText('Form saved. It is used for the next invitations.');
+    await away();
+    await waitFor(() => expect(window.location.pathname).toBe('/people/employees'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('an untouched form with documents is left without a question', async () => {
+    window.history.replaceState(null, '', '/people/prehire-form');
+    const made = setup({ prepare: (db) => void (db.prehire!.form = { ...db.prehire!.form, papers: [{ name_ar: 'صورة الهوية', name_en: 'Copy of the ID', required: true }] }) });
+    const { user } = renderScreen(
+      <>
+        <PrehireFormPage />
+        <Link href="/people/employees">Away</Link>
+      </>,
+      { client: made.client, permissions: HR, locale: 'en' },
+    );
+    await screen.findByRole('list', { name: 'Documents' });
+    await user.click(screen.getByRole('link', { name: 'Away' }));
+    expect(window.location.pathname).toBe('/people/employees');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('refuses a form without any field, in Arabic', async () => {

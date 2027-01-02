@@ -2563,4 +2563,6 @@
 - A page that holds typed values puts `<LeaveUnsaved when={…} />` (`components/common`) on itself, and it must stay mounted while the page loads again.
 - The Arabic word for deductions is «الخصومات» / «خصم»; `packages/i18n/test/i18n.test.ts` guards it. «يُحسم أمر» (to settle a matter) is another word.
 - Texts the server stores in English (the note of the first insurance rates) are known by the whole sentence and said in words; a typed note stays.
-
+- "Unsaved" compares what would be sent, never rows with generated keys: those differ at every reading.
+- One button over several saves locks all of them until the last answer; a part that waits would otherwise be stored as it was at the press.
+- Several `useLeaveGuard` on one page are fine: they share the history state and the one with something unsaved asks.

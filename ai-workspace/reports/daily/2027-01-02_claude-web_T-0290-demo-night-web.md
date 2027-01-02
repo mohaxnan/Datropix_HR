@@ -12,6 +12,12 @@ Branch `task/T-0290-demo-night-web`, from dcf629789 (fifth batch).
 - Closed leave change: the approver reads why it is closed. Past transfer day: said at its field.
 - Words: one word for deductions, counted years, months and days, a comma, law articles in Arabic, the first insurance note in Arabic, "request details" once.
 
+**After the review of #1208**
+- q1208-1: the new-hire form is compared as it is sent, without the keys of its rows. The other eight pages compare values only; none makes keys.
+- q1208-2: all parts and the calculation are locked while the button at the end saves.
+- q1208-4: the guards of a page share one state. A page made anew after saving does not enter the history a second time.
+- Open: q1208-3 and q1208-5, rows in the card.
+
 **Checked:** see the card and the pull request. Mock data only.
 
 ## HANDOFF

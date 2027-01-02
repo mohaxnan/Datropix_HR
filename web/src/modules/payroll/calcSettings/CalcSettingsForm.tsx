@@ -242,6 +242,7 @@ export function CalcSettingsForm({
             apart={goApart(draft)}
             groupId={groupId}
             onPick={(value) => {
+              if (saving) return;
               setDone(null);
               setApart(false);
               setChanged(false);
@@ -448,7 +449,7 @@ function SettingCard({
         {isGroup ? <dd className="mt-1 text-muted-foreground">{t(inherited ? 'calc.source.companyHint' : 'calc.source.ownHint')}</dd> : null}
       </dl>
       {choice ? (
-        <fieldset className="flex flex-col gap-2.5">
+        <fieldset disabled={saving} className="flex flex-col gap-2.5">
           <legend className="mb-1 text-sm font-semibold">{t(isGroup ? 'calc.chooseGroup' : 'calc.choose')}</legend>
           {setting === 'day_basis' ? (
             <DayBasisChoice settings={settings} picked={picked} companyBasis={company ? valueOf(company, setting) : inherited ? inForce : null} lead={asCompany} onPick={onPick} />
