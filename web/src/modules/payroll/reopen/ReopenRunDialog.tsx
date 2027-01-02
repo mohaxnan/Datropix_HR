@@ -127,6 +127,11 @@ export function ReopenRunDialog({
             <p className="mt-1">{t(`reopen.refused.${refusal}`)}</p>
             {takeBack ? <p className="mt-2">{t('reopen.raiseUnpaid')}</p> : null}
             {CORRECT_INSTEAD.has(refusal) ? <p className="mt-2">{t('reopen.correctInstead')}</p> : null}
+            {refusal === 'inTransfer' ? (
+              <Link href={PAYROLL_PATHS.payments(run.id)} className="mt-2 inline-block underline underline-offset-4 max-md:py-3">
+                {t('payments.open')}
+              </Link>
+            ) : null}
             {refusal === 'paidByHand' ? (
               <Link href={PAYROLL_PATHS.outsidePayments(run.id)} className="mt-2 inline-block underline underline-offset-4 max-md:py-3">
                 {t('byHand.open')}

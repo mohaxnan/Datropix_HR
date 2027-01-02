@@ -26,7 +26,8 @@
     "./sheet": "./src/sheet.ts",
     "./tasks": "./src/tasks.ts",
     "./attachments": "./src/attachments.ts",
-    "./trips": "./src/trips.ts"
+    "./trips": "./src/trips.ts",
+    "./transfers": "./src/transfers.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

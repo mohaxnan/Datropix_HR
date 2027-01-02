@@ -3,6 +3,7 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { sarInputValue } from '@/modules/payroll/payrollModel';
 import type { PayrollRun, Payslip } from '@/modules/payroll/payrollTypes';
+import { liveTransferOf, slipsIn, transfersOf } from './transfersMock';
 import type { PayrollDb } from './payrollHandlers';
 import { accountComplete, storedDetails } from './payrollDetailsMock';
 
@@ -74,9 +75,10 @@ export interface ExportHelpers {
 }
 
 /** Why the bank file leaves him out, in the server's order (`wps::rows_of`), or null when he is in it. */
-export function skipReasonOf(db: PayrollDb, run: PayrollRun, slip: Payslip, wageType: WageType, helpers: ExportHelpers): SkipReason | null {
+export function skipReasonOf(db: PayrollDb, run: PayrollRun, slip: Payslip, wageType: WageType, helpers: ExportHelpers, ofTransfer = false): SkipReason | null {
   if (helpers.paid(run, slip)) return 'ALREADY_PAID';
   if (helpers.later(run, slip)) return 'WITH_LATER_SALARY';
+  if (!ofTransfer && liveTransferOf(db, slip)?.state === 'PREPARED') return 'IN_TRANSFER';
   if (slip.net_amount <= 0) return 'NET_NOT_POSITIVE';
   const destination = storedDetails(db.people, slip.employee_id).salary_destination;
   if (destination === 'CASH') return 'CASH';
@@ -168,8 +170,12 @@ export function createPayrollExportHandlers(db: PayrollDb, helpers: ExportHelper
       if (run.status !== 'LOCKED') return error(409, 'CONFLICT', [{ field: 'status', code: 'RUN_NOT_LOCKED' }]);
       const ids = input?.employee_ids ?? undefined;
       if (ids && ids.length === 0) return error(400, 'VALIDATION_FAILED', [{ field: 'employee_ids', code: 'REQUIRED' }]);
-      const slips = (db.payslips.get(run.id) ?? []).filter((slip) => !ids || ids.includes(slip.employee_id));
-      const reasons = new Map(slips.map((slip) => [slip.employee_id, skipReasonOf(db, run, slip, wageType, helpers)]));
+      const transfer = input?.transfer_id ? transfersOf(db).find((one) => one.id === input.transfer_id && one.run_id === run.id) : null;
+      if (transfer === undefined) return error(400, 'VALIDATION_FAILED', [{ field: 'transfer_id', code: 'NOT_IN_RUN' }]);
+      if (transfer && transfer.state !== 'PREPARED') return error(409, 'CONFLICT', [{ field: 'transfer_id', code: 'NOT_PREPARED' }]);
+      const slips = transfer ? slipsIn(transfer) : (db.payslips.get(run.id) ?? []).filter((slip) => !ids || ids.includes(slip.employee_id));
+      const reasons = new Map(slips.map((slip) => [slip.employee_id, skipReasonOf(db, run, slip, wageType, helpers, !!transfer)]));
+      if (transfer) transfer.file_exported_at = new Date().toISOString();
       const included = slips.filter((slip) => reasons.get(slip.employee_id) === null);
       const header = exportMock(db).headers.get(run.legal_entity_id) ?? DEFAULT_HEADER;
       const gaps: Schemas['WpsHeaderGap'][] = [];

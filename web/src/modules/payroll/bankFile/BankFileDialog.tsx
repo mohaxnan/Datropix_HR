@@ -4,6 +4,7 @@ import { useTodayCivilDate } from '@/lib/date';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { BankFileResult, useBankFile } from '../payments/paymentsUi';
+import type { Transfer } from '../payments/transfers/transfersModel';
 import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { FILE_LANGUAGES, type FileLanguage, WAGE_TYPES, type WageType, bankFileServerErrors, valueDateProblem } from './bankFileModel';
@@ -14,8 +15,10 @@ import { useRunDirectory } from '../run/runDirectory';
  * wages or other money, and the one language of the names in it. The file goes to the bank; the bank pays and gives back a
  * stamped file, and only that one is uploaded to Mudad. After it is made the dialog says what is in it, what its header
  * lacks and who was left out. The file text is handed to the browser at once and kept nowhere.
+ *
+ * `transfer`: only the people of this prepared transfer (T-0261); its planned day is the day of the bank. `onMade`: a file was made.
  */
-export function BankFileDialog({ run, onClose }: { run: PayrollRun; onClose: () => void }) {
+export function BankFileDialog({ run, transfer, title, onClose, onMade }: { run: PayrollRun; transfer?: Transfer; title?: string; onClose: () => void; onMade?: () => void }) {
   const { t } = usePayrollTranslation();
   // People left out are named when the reader may see the list of employees, else shown by their number.
   const directory = useRunDirectory();
@@ -23,7 +26,7 @@ export function BankFileDialog({ run, onClose }: { run: PayrollRun; onClose: () 
   const today = useTodayCivilDate();
   const bank = useBankFile(run);
   // The pay day of the group while it is not over: the bank takes no earlier day than today.
-  const [valueDate, setValueDate] = useState(() => (run.pay_date && run.pay_date >= today ? run.pay_date : today));
+  const [valueDate, setValueDate] = useState(() => [transfer?.planned_on, run.pay_date].find((day) => day && day >= today) ?? today);
   const [wageType, setWageType] = useState<WageType>('WAGES');
   const [language, setLanguage] = useState<FileLanguage>('AR');
   const [dateError, setDateError] = useState<string | null>(null);
@@ -32,7 +35,8 @@ export function BankFileDialog({ run, onClose }: { run: PayrollRun; onClose: () 
     const problem = valueDateProblem(valueDate, today);
     setDateError(problem);
     if (problem) return true;
-    const made = await bank.download(undefined, { value_date: valueDate.trim(), wage_type: wageType, language });
+    const made = await bank.download(undefined, { value_date: valueDate.trim(), wage_type: wageType, language, ...(transfer ? { transfer_id: transfer.id } : {}) });
+    if (made) onMade?.();
     // Refused: a value date the server would not take gets the focus (nothing else in the form can be wrong).
     return made === null;
   }
@@ -44,7 +48,7 @@ export function BankFileDialog({ run, onClose }: { run: PayrollRun; onClose: () 
 
   return (
     <FormDialog
-      title={t('bankFile.title', { month: monthLabel(run.month) })}
+      title={title ?? t('bankFile.title', { month: monthLabel(run.month) })}
       description={t('bankFile.about')}
       saving={bank.busy}
       savingLabel={t('run.preparing')}

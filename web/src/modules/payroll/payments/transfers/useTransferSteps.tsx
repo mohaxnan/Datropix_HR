@@ -1,0 +1,133 @@
+import { BanIcon, CalendarIcon, CircleCheckIcon, DownloadIcon, EllipsisVerticalIcon, EyeIcon } from 'lucide-react';
+import { type ReactNode, useRef, useState } from 'react';
+import { navigate } from '@/app/router';
+import { ApiFailureState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { BankFileDialog } from '../../bankFile/BankFileDialog';
+import { PAYROLL_PATHS } from '../../paths';
+import { payrollApi } from '../../payrollApi';
+import { formatSar } from '../../payrollModel';
+import { useTransfersTranslation } from './useTransfersTranslation';
+import { CancelTransferDialog, PayTransferDialog, TransferDayDialog } from './TransferDialogs';
+import { type Transfer, type TransferResult, canDo } from './transfersModel';
+import { usePersonName } from './transfersUi';
+
+export type TransferStepKind = 'pay' | 'file' | 'day' | 'cancel';
+
+/** The bank file of one transfer. Its run says the pay day, and is read for it. */
+function TransferFile({ transfer, onClose, onMade }: { transfer: Transfer; onClose: () => void; onMade: () => void }) {
+  const { t } = useTransfersTranslation();
+  const client = useApiClient();
+  const { state, reload } = useApiLoad(() => payrollApi.getRun(client, transfer.run_id), [client, transfer.run_id]);
+  if (state.status === 'ready') return <BankFileDialog run={state.data} transfer={transfer} title={t('transfers.fileTitle', { number: transfer.number })} onClose={onClose} onMade={onMade} />;
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogContent closeLabel={t('bankFile.close')}>
+        <DialogTitle>{t('transfers.file')}</DialogTitle>
+        {state.status === 'loading' ? <LoadingState lines={3} /> : <ApiFailureState failure={state.failure} onRetry={reload} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** What was done, as one sentence; who was left out is named. */
+export function useDoneText() {
+  const { t } = useTransfersTranslation();
+  const nameOf = usePersonName();
+  return (kind: 'prepared' | 'paid' | 'day' | 'cancelled', { transfer, left_out: leftOut }: TransferResult): string =>
+    [
+      t(`transfers.done.${kind}`, { number: transfer.number, n: transfer.people, amount: formatSar(transfer.amount) }),
+      ...leftOut.map((person) => t('transfers.done.leftOut', { name: nameOf({ employee: person }) })),
+    ].join(' ');
+}
+
+/**
+ * The steps of a transfer that is there: the same menu and the same forms in the log, on its own page and in its block.
+ * `onChanged` gets the answer and the sentence to show.
+ */
+export function useTransferSteps({ onChanged, onReread }: { onChanged: (result: TransferResult, done: string) => void; onReread: () => Promise<unknown> }) {
+  const { t } = useTransfersTranslation();
+  const doneText = useDoneText();
+  const [open, setOpen] = useState<{ kind: TransferStepKind; transfer: Transfer } | null>(null);
+  const close = () => setOpen(null);
+  const saved = (kind: 'paid' | 'day' | 'cancelled') => (result: TransferResult) => {
+    close();
+    onChanged(result, doneText(kind, result));
+  };
+  const props = { onReread, onClose: close };
+  let dialog: ReactNode = null;
+  if (open?.kind === 'pay') dialog = <PayTransferDialog {...props} transfer={open.transfer} onSaved={saved('paid')} />;
+  if (open?.kind === 'day') dialog = <TransferDayDialog {...props} transfer={open.transfer} onSaved={saved('day')} />;
+  if (open?.kind === 'cancel') dialog = <CancelTransferDialog {...props} transfers={[open.transfer]} onSaved={saved('cancelled')} />;
+  if (open?.kind === 'file') dialog = <TransferFile transfer={open.transfer} onClose={close} onMade={() => void onReread()} />;
+  return {
+    start: (kind: TransferStepKind, transfer: Transfer) => setOpen({ kind, transfer }),
+    dialog,
+    /** The ⋮ of a transfer. `page`: with the way to its own page. */
+    menu: (transfer: Transfer, { page = true }: { page?: boolean } = {}) => (
+      <TransferMenu transfer={transfer} page={page} label={t('transfers.menu', { number: transfer.number })} onStep={(kind) => setOpen({ kind, transfer })} />
+    ),
+  };
+}
+
+const STEPS = [
+  { kind: 'pay', action: 'PAY', icon: CircleCheckIcon },
+  { kind: 'file', action: 'EXPORT', icon: DownloadIcon },
+  { kind: 'day', action: 'CHANGE_DAY', icon: CalendarIcon },
+] as const;
+
+function TransferMenu({ transfer, page, label, onStep }: { transfer: Transfer; page: boolean; label: string; onStep: (kind: TransferStepKind) => void }) {
+  const { t } = useTransfersTranslation();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const chosen = useRef<TransferStepKind | null>(null);
+  const steps = STEPS.filter(({ action }) => canDo(transfer, action));
+  const mayCancel = canDo(transfer, 'CANCEL');
+  if (!page && steps.length === 0 && !mayCancel) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button ref={trigger} type="button" variant="ghost" size="icon" className="size-8 shrink-0 max-md:size-11" aria-label={label}>
+          <EllipsisVerticalIcon aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        // A form opens once the menu is gone: the focus returns to the button later, not to an entry that is no more.
+        onCloseAutoFocus={(event) => {
+          const kind = chosen.current;
+          if (!kind) return;
+          chosen.current = null;
+          event.preventDefault();
+          trigger.current?.focus();
+          onStep(kind);
+        }}
+      >
+        {page ? (
+          <DropdownMenuItem onSelect={() => navigate(PAYROLL_PATHS.transfer(transfer.id))}>
+            <EyeIcon aria-hidden="true" />
+            {t('transfers.open')}
+          </DropdownMenuItem>
+        ) : null}
+        {steps.map(({ kind, icon: Icon }) => (
+          <DropdownMenuItem key={kind} onSelect={() => (chosen.current = kind)}>
+            <Icon aria-hidden="true" />
+            {t(`transfers.step.${kind}`)}
+          </DropdownMenuItem>
+        ))}
+        {mayCancel ? (
+          <>
+            {page || steps.length > 0 ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuItem className="text-danger-fg" onSelect={() => (chosen.current = 'cancel')}>
+              <BanIcon aria-hidden="true" />
+              {t('transfers.step.cancel')}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

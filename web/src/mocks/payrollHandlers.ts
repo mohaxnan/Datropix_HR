@@ -40,6 +40,7 @@ import { type MockEntryName, companyNameHandlers, legalWarnings } from './compan
 import { type StoredCorrection, correctionLines, correctionsByHand, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
 import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
 import { type OutsideMock, createOutsideMock, outsidePaymentHandlers } from './outsidePaymentsMock';
+import { transferHandlers } from './transfersMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { createLateJoinerHandlers, earlierMonthLines } from './lateJoinerHandlers';
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
@@ -1606,6 +1607,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       });
     }),
     ...paymentHandlers(db, rowFacts),
+    ...transferHandlers(db, rowFacts),
     ...outsidePaymentHandlers(db, rowFacts),
     // The bank file (WPS) and the Mudad pre-check (T-0244 S9a): `payrollExportMock`.
     ...createPayrollExportHandlers(db, {

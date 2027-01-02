@@ -11,11 +11,12 @@ import type { PayrollDb } from './payrollHandlers';
 
 type Right = Schemas['GroupRight'];
 type Role = Schemas['GroupRole'];
+type Transfer = Schemas['PayrollTransfer'];
 
 /** Of one run: method, what follows the run in the address, the right. */
 const OF_RUN: ReadonlyArray<readonly [method: string, rest: RegExp, right: Right]> = [
   ['GET', /^$/, 'VIEW'],
-  ['GET', /^\/(columns|comparison|entries|payslips|exclusions|attendance|sending-stops|mudad-check|summary|payments|outside-payments|carried-salaries|reopened-payslips|activity|added-people|late-joiners|raises-without-past-pay)$/, 'VIEW'],
+  ['GET', /^\/(columns|comparison|entries|payslips|exclusions|attendance|sending-stops|mudad-check|summary|payments|payment-blocks|outside-payments|carried-salaries|reopened-payslips|activity|added-people|late-joiners|raises-without-past-pay)$/, 'VIEW'],
   ['GET', /^\/payslips\/[^/]+(\/pdf)?$/, 'VIEW'],
   ['POST', /^\/(payslips\/pdf|table\/xlsx)$/, 'VIEW'],
   ['POST', /^\/(calculate|review|attendance\/remind)$/, 'PREPARE'],
@@ -29,7 +30,9 @@ const OF_RUN: ReadonlyArray<readonly [method: string, rest: RegExp, right: Right
   ['POST', /^\/lock$/, 'LOCK'],
   ['GET', /^\/summary\/pdf$/, 'EXPORT'],
   ['POST', /^\/wps-file$/, 'EXPORT'],
+  ['GET', /^\/payment-blocks\/export$/, 'EXPORT'],
   ['POST', /^\/payments\/(record|undo|received|received\/undo)$/, 'RECORD_PAYMENTS'],
+  ['POST', /^\/transfers$/, 'RECORD_PAYMENTS'],
   ['POST', /^\/outside-payments\/(record|take-back)$/, 'PAY_OUTSIDE'],
 ];
 
@@ -106,6 +109,22 @@ export function asGroupManager(db: PayrollDb, manager: GroupManagerMock, behind:
       const { pay_group_id: group } = (await request.clone().json()) as Schemas['CalculationPreviewInput'];
       return has('VIEW', group ?? null) ? undefined : refuse(request);
     }
+    // The log of his groups; one transfer, and its steps, by his role in the group of its run.
+    const ofTransfer = /^\/transfers(?:\/([^/]+))?/.exec(path);
+    if (ofTransfer) {
+      const id = ofTransfer[1];
+      const own = (one: Transfer): Transfer => ({ ...one, allowed_actions: one.allowed_actions.filter((action) => has(action === 'EXPORT' ? 'EXPORT' : 'RECORD_PAYMENTS', one.pay_group_id)) });
+      if (!id && manager.roles.size === 0) return refuse(request);
+      const answer = await getResponse(behind(), request);
+      if (!answer?.ok) return answer;
+      if (!id) {
+        const body = (await answer.json()) as Schemas['PayrollTransferPage'];
+        return HttpResponse.json({ ...body, items: body.items.filter((one) => seen(one.pay_group_id)).map(own) });
+      }
+      const body = (await answer.json()) as Schemas['PayrollTransferDetail'];
+      if (!has(request.method === 'GET' ? 'VIEW' : 'RECORD_PAYMENTS', body.transfer.pay_group_id)) return refuse(request);
+      return HttpResponse.json({ ...body, transfer: own(body.transfer) });
+    }
     const history = /^\/payslips\/([^/]+)\/payment-history$/.exec(path);
     if (history) {
       const runId = [...db.payslips].find(([, slips]) => slips.some(({ id }) => id === history[1]))?.[0];
@@ -127,6 +146,12 @@ export function asGroupManager(db: PayrollDb, manager: GroupManagerMock, behind:
       const answer = await getResponse(behind(), request);
       if (!answer?.ok) return answer;
       return HttpResponse.json({ ...((await answer.json()) as Schemas['PayGroupSettings']), may_change: has('CHANGE_SETTINGS', groupId) });
+    }
+    if (kind === 'runs' && rest === '/payment-blocks') {
+      const answer = await getResponse(behind(), request);
+      if (!answer?.ok || has('RECORD_PAYMENTS', groupId)) return answer;
+      const body = (await answer.json()) as Schemas['RunPaymentBlocks'];
+      return HttpResponse.json({ ...body, blocks: body.blocks.map((block) => ({ ...block, may_transfer: false, transfers: block.transfers.map((one) => ({ ...one, allowed_actions: [] })) })) });
     }
     if (kind === 'runs' && rest.startsWith('/payments')) {
       const answer = await getResponse(behind(), request);

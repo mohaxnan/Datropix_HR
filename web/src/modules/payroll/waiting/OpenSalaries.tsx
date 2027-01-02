@@ -197,7 +197,7 @@ function SalaryItem({ item }: { item: OpenSalary }) {
       </p>
       <div className="flex flex-col gap-1 text-sm sm:col-span-3">
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <Link href={PAYROLL_PATHS.payments(item.run_id)} className="font-medium text-primary underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center">
+          <Link href={PAYROLL_PATHS.payments(item.run_id, item.status === 'NOT_RECEIVED' ? 'denied' : item.status === 'CARRIED' ? 'later' : 'due')} className="font-medium text-primary underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center">
             {t('waiting.pay.salaryOf', { month: monthLabel(item.month) })} <span className="sr-only">({name})</span>
           </Link>
           <span className="font-semibold"><Sar halalas={item.amount} unit /></span>

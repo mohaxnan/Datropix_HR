@@ -1,6 +1,7 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
 import { type CallOutcome, type ClientResult, NETWORK_FAILURE, failureFromResponse } from '@/lib/apiResult';
 import type { OutsidePaymentInput, OutsidePaymentTakeBackInput } from './outsidePayments/outsidePaymentsModel';
+import type { TransferInput, TransferPaid, TransfersQuery } from './payments/transfers/transfersModel';
 import type { SalaryCarryInput, SalaryPaymentInput, SalaryPaymentUndoInput, SalaryReceiptInput } from './payments/paymentsModel';
 import type {
   CompanyEntryNamePatch,
@@ -397,6 +398,20 @@ export const payrollApi = {
     client.GET('/v1/payroll/runs/{run_id}/mudad-check', { params: { path: { run_id: runId }, query: { wage_type: wageType } } }),
   /** Who was paid from a LOCKED run: everybody in one answer (T-0150). Recording sends no money. */
   payments: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/payments', { params: run(runId) }),
+  /** The same salaries by way of payment, with the transfers of each (T-0261). */
+  paymentBlocks: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/payment-blocks', { params: run(runId) }),
+  /** One block as Excel, with its people (`payroll.run.export`). */
+  paymentBlockXlsx: (client: ApiClient, runId: string, way: Schemas['SalaryPaymentWay']) =>
+    client.GET('/v1/payroll/runs/{run_id}/payment-blocks/export', { params: { path: { run_id: runId }, query: { way } }, parseAs: 'blob' }),
+  createTransfer: (client: ApiClient, runId: string, body: TransferInput) => client.POST('/v1/payroll/runs/{run_id}/transfers', { params: run(runId), body }),
+  transfers: (client: ApiClient, query: TransfersQuery) => client.GET('/v1/payroll/transfers', { params: { query: compact({ limit: PAYROLL_PAGE_SIZE, ...query }) } }),
+  transfer: (client: ApiClient, id: string) => client.GET('/v1/payroll/transfers/{transfer_id}', { params: { path: { transfer_id: id } } }),
+  payTransfer: (client: ApiClient, id: string, body: { expected_version: number; paid: TransferPaid }) =>
+    client.POST('/v1/payroll/transfers/{transfer_id}/pay', { params: { path: { transfer_id: id } }, body }),
+  cancelTransfer: (client: ApiClient, id: string, body: { expected_version: number; reason: string }) =>
+    client.POST('/v1/payroll/transfers/{transfer_id}/cancel', { params: { path: { transfer_id: id } }, body }),
+  changeTransferDay: (client: ApiClient, id: string, body: { expected_version: number; planned_on: string | null }) =>
+    client.PATCH('/v1/payroll/transfers/{transfer_id}', { params: { path: { transfer_id: id } }, body }),
   outsidePayments: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/outside-payments', { params: run(runId) }),
   recordOutsidePayments: (client: ApiClient, runId: string, body: OutsidePaymentInput) =>
     client.POST('/v1/payroll/runs/{run_id}/outside-payments/record', { params: run(runId), body }),

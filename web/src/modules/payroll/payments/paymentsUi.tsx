@@ -145,6 +145,8 @@ export function PaymentFact({ item }: { item: RunPaymentItem }) {
       </>
     );
   }
+  // Its own steps are on the transfer: this row offers none.
+  if (item.status === 'DUE' && item.transfer_id) return <>{t('payments.inTransfer')}</>;
   if (item.status === 'DUE') return <>{carried ?? (item.is_own ? t('payments.own') : waiting(item.due_since))}</>;
   return item.amount < 0 ? <>{t('payments.below')}</> : null;
 }
