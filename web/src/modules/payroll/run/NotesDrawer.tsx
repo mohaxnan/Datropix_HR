@@ -187,15 +187,19 @@ function NoteForm({ run, person, note, known, onClose, onRefused, onSaved }: { r
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
-  /** What was sent when the connection broke: it may be saved. */
-  const [unanswered, setUnanswered] = useState<{ text: string; before: ReadonlySet<string> } | null>(null);
+  /** The note this form writes: the one it was opened for, or a new one once it is found to be saved. Never a second one. */
+  const [own, setOwn] = useState(note);
+  /** Every text that was sent without an answer: any of them may be what the server has. Of a new note also the ids from before the first try. */
+  const [unanswered, setUnanswered] = useState<{ texts: readonly string[]; before: ReadonlySet<string> } | null>(null);
   const why = failure && unanswered && isUnsure(failure) ? t('notes.err.unknown') : refusalOf(failure);
 
-  /** The note as it is on the server when an answer was lost; `failed` = still not known. */
+  /** The note as it is on the server when an answer was lost; null = nothing of it arrived. `failed` = still not known. */
   async function findSent(sent: NonNullable<typeof unanswered>): Promise<{ failed: ApiFailure } | { note: RunNote | null }> {
     const now = await callApi(() => payrollApi.runNotes(client, run.id, person.id));
     if (!now.ok) return { failed: now.failure };
-    return { note: now.data.items.find((one) => one.text === sent.text && (note ? one.id === note.id && one.version > note.version : !sent.before.has(one.id))) ?? null };
+    const isSent = (one: RunNote) => sent.texts.includes(one.text);
+    // Another text in it is the change of somebody else: the version stays the old one, so the server refuses to write over it.
+    return { note: now.data.items.find((one) => isSent(one) && (own ? one.id === own.id && one.version > own.version : !sent.before.has(one.id))) ?? null };
   }
 
   async function submit() {
@@ -205,7 +209,7 @@ function NoteForm({ run, person, note, known, onClose, onRefused, onSaved }: { r
     if (wrong) return true;
     setSaving(true);
     setFailure(null);
-    let target = note;
+    let target = own;
     if (unanswered) {
       const found = await findSent(unanswered);
       if ('failed' in found) {
@@ -213,14 +217,16 @@ function NoteForm({ run, person, note, known, onClose, onRefused, onSaved }: { r
         setFailure(found.failed);
         return false;
       }
-      // It was saved after all. What was typed since then is a change of it, never a second note.
-      if (found.note?.text === written) {
-        setSaving(false);
-        onSaved();
-        return false;
+      if (found.note) {
+        target = found.note;
+        setOwn(target);
+        // What was typed since then is a change of it.
+        if (target.text === written) {
+          setSaving(false);
+          onSaved();
+          return false;
+        }
       }
-      target = found.note ?? note;
-      if (!found.note) setUnanswered(null);
     }
     const outcome = await callApi(() =>
       target ? payrollApi.changeRunNote(client, run.id, person.id, target.id, { text: written, expected_version: target.version }) : payrollApi.addRunNote(client, run.id, person.id, { text: written }),
@@ -234,8 +240,7 @@ function NoteForm({ run, person, note, known, onClose, onRefused, onSaved }: { r
       setError(t('notes.err.invalid'));
       return true;
     }
-    // The ids from before the first try: a second lost answer must still tell the saved note from the older ones.
-    if (isUnsure(outcome.failure)) setUnanswered((prev) => ({ text: written, before: prev?.before ?? new Set(known.map(({ id }) => id)) }));
+    if (isUnsure(outcome.failure)) setUnanswered((prev) => ({ texts: [...(prev?.texts ?? []), written], before: prev?.before ?? new Set(known.map(({ id }) => id)) }));
     setFailure(outcome.failure);
     onRefused(outcome.failure);
     return false;

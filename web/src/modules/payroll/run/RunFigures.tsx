@@ -416,7 +416,7 @@ function Equation({
               </span>
               {against ? (
                 <span data-change="" className="text-xs text-muted-foreground" title={against(before)}>
-                  <bdi dir="ltr" aria-hidden={change === null || undefined}>{change ?? '\u2014%'}</bdi>
+                  <bdi dir="ltr" aria-hidden={change === null || undefined}>{change ?? '\u2014'}</bdi>
                   <span className="sr-only"> {against(before)}</span>
                 </span>
               ) : null}

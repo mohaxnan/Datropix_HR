@@ -125,11 +125,11 @@ it('stands before the first calculation too, and without refused rows asks for n
   expect(asked).toBe(0);
 });
 
-it('says that the rows are no longer kept, 30 days after the file', async () => {
+it('says that the rows are not shown now, 30 days after the file', async () => {
   const api = setup({ extra: [http.get('*/v1/payroll/runs/:runId/entries-excel/refused', () => HttpResponse.json({ at: api.run.last_entry_file!.at, items: [] }))] });
   await api.save(api.mixed);
   const { user } = await api.start();
   const drawer = await details(user);
-  expect(await drawer.findByText(/تُحفظ 30 يومًا/)).toBeVisible();
+  expect(await drawer.findByText(/غير معروضة الآن: تظهر 30 يومًا/)).toBeVisible();
   expect(drawer.queryByRole('listitem')).toBeNull();
 });

@@ -111,10 +111,10 @@ export function costOf(summary: Schemas['RunSummary'] | null): RunCost | null {
   };
 }
 
-/** An amount of a million riyals or more with one decimal ("1.2M"); null = shown whole. */
+/** An amount of a million riyals or more with one decimal, always ("1.2M", "3.0M"); null = shown whole. */
 export function shortSar(halalas: number): string | null {
   const millions = halalas / 100_000_000;
-  return Math.abs(millions) < 1 ? null : `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 1, useGrouping: false }).format(millions)}M`;
+  return Math.abs(millions) < 1 ? null : `${new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false }).format(millions)}M`;
 }
 
 /**

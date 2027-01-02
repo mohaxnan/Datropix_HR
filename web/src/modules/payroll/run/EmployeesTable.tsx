@@ -353,6 +353,10 @@ export function EmployeesTable({
   // An allowance nobody has never takes the plain name from an item people work with.
   const isSpare = (item: (typeof listed)[number]) => !withLine.has(itemKey(item)) && !!everyItem.split?.fixedPay.includes(item);
   const inNameOrder = [...listed.filter((item) => !isSpare(item)), ...listed.filter(isSpare)];
+  /** An addition and a deduction may carry one name: only then does the head of its column say which of the two it is. */
+  const namesOf = (deductions: boolean) => new Set(inNameOrder.filter(({ kind }) => (kind === 'DEDUCTION') === deductions).map((item) => lineLabel(item)));
+  const [earned, deducted] = [namesOf(false), namesOf(true)];
+  const onBothSides = new Set(inNameOrder.filter((item) => earned.has(lineLabel(item)) && deducted.has(lineLabel(item))).map((item) => itemKey(item)));
   const itemLabels = new Map(distinctLabels(inNameOrder.map((item) => lineLabel(item))).map((label, index) => [itemKey(inNameOrder[index]!), label]));
   // The grouped table of a wide screen: every item a column, under its band (T-0235). A phone shows the standard columns.
   const grouped = wide && view.layout === 'grouped';
@@ -575,7 +579,8 @@ export function EmployeesTable({
     if (isItemColumn(id)) {
       return (
         <th key={id} scope="col" aria-sort={ariaSort(sort, id)} className={itemClasses}>
-          <span className="block text-xs">{t(`table.itemOf.${id.startsWith('EARNING') ? 'allowances' : 'deductions'}`)}</span> {explained(id, sortable(id, labelOf(id)))}
+          {onBothSides.has(id) ? <><span className="block text-xs">{t(`table.itemOf.${id.startsWith('EARNING') ? 'allowances' : 'deductions'}`)}</span> </> : null}
+          {explained(id, sortable(id, labelOf(id)))}
         </th>
       );
     }
@@ -606,7 +611,8 @@ export function EmployeesTable({
         </th>
         {open[id].map((item) => (
           <th key={item.key} scope="col" className={itemClasses}>
-            <span className="sr-only">{t(`table.itemOf.${id}`)}</span> {item.label}
+            {onBothSides.has(item.key) ? <><span className="block text-xs">{t(`table.itemOf.${id}`)}</span> </> : null}
+            {item.label}
           </th>
         ))}
       </Fragment>

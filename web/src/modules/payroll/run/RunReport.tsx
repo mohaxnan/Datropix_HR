@@ -24,7 +24,8 @@ import { costOf, inPayOrder, percentChange, shortSar } from './runPageModel';
 /**
  * The report of a calculated run over the whole screen (T-0278 S4, before it the summary drawer of T-0244 S1): what it
  * costs and pays, what that is made of, how and to whom it is paid, and what changed since the last locked run. Every
- * amount is the server's; only a percentage of two of them is made here.
+ * amount is the server's. Made here are only the percentages, and the sum in the insurance ring: the company's share and the
+ * employees' share, which is in the deductions too.
  */
 export function RunReport({ run, entityName, company, summary, outdated, download, onClose }: { run: PayrollRun; entityName: string; /** The legal entity of the run; missing for who may not read it. */ company?: Company; summary: LoadedRunSummary; /** Changed after the calculation. */ outdated: boolean; /** The button that makes the PDF, at the head and at the end; null = not this reader's. */ download: ReactNode; onClose: () => void }) {
   const { t } = usePayrollTranslation();
@@ -158,6 +159,8 @@ function byMethod(summary: RunSummaryData): Array<{ method: string; people: numb
 function ReportBody({ summary, outdated }: { summary: RunSummaryData; outdated: boolean }) {
   const { t } = usePayrollTranslation();
   const { totals, counts, in_run: inRun } = summary;
+  // No amount below is larger than these.
+  const hasShort = [totals.gross, totals.net, totals.deductions, totals.employer, summary.previous?.totals.gross ?? 0].some((amount) => shortSar(amount) !== null);
   const whole = { people: counts.included, net: totals.net };
   // Somebody is left out: the rows are of the whole run, the figure on top of those who are paid. The last rows name both.
   const paid = counts.left_out > 0 && inRun ? { people: counts.included - counts.left_out, net: inRun.net } : null;
@@ -179,6 +182,7 @@ function ReportBody({ summary, outdated }: { summary: RunSummaryData; outdated: 
         <>
           {/* The items are known for the whole run only: said, because the two figures above are of those who are paid. */}
           {counts.left_out > 0 ? <p className="text-sm text-muted-foreground">{t('tools.report.wholeBelow', { count: counts.left_out })}</p> : null}
+          {hasShort ? <p className="text-sm text-muted-foreground print:hidden">{t('tools.report.rounded')}</p> : null}
           <Shares summary={summary} />
           <div className="grid items-start gap-5 lg:grid-cols-2">
             <PeopleTable
@@ -332,8 +336,8 @@ const RING = {
   purple: { stroke: 'stroke-shift-3', dot: 'bg-shift-3' },
 } as const;
 const SHADES = ['opacity-100', 'opacity-80', 'opacity-65', 'opacity-50', 'opacity-40', 'opacity-30'] as const;
-/** 12 of the 360 degrees of the ring. */
-const SMALLEST_PIECE = 12 / 360;
+/** As much of the ring as can still be seen beside the gap: more would make a small amount look like a large one. */
+const SMALLEST_PIECE = 0.015;
 const shade = (index: number) => SHADES[Math.min(index, SHADES.length - 1)]!;
 
 interface Slice {
@@ -370,12 +374,12 @@ function Shares({ summary }: { summary: RunSummaryData }) {
       )}
       <Ring group="DEDUCTION" wholeRun={wholeRun} title={t('tools.report.deductions')} tone="red" slices={of('DEDUCTION')} total={groupTotalOf(totals, 'DEDUCTION')} />
       {/* Both shares together: what goes to the insurance for this run. His own share is among the deductions too. */}
-      <Ring group="GOSI" wholeRun={wholeRun} title={t('tools.report.gosi')} tone="purple" slices={gosi} total={gosi.reduce((sum, { amount }) => sum + amount, 0)} />
+      <Ring group="GOSI" wholeRun={wholeRun} title={t('tools.report.gosi')} tone="purple" slices={gosi} total={gosi.reduce((sum, { amount }) => sum + amount, 0)} note={gosi.length > employer.length ? t('tools.report.gosiTwice') : undefined} />
     </div>
   );
 }
 
-function Ring({ group, title, tone, slices, total, wholeRun }: { /** Somebody is left out: the total says that it has him too. */ wholeRun: boolean; group: SummaryGroup | 'GOSI'; title: string; tone: keyof typeof RING; slices: readonly Slice[]; total: number | null }) {
+function Ring({ group, title, tone, slices, total, wholeRun, note }: { /** Under the ring. */ note?: string; /** Somebody is left out: the total says that it has him too. */ wholeRun: boolean; group: SummaryGroup | 'GOSI'; title: string; tone: keyof typeof RING; slices: readonly Slice[]; total: number | null }) {
   const { t } = usePayrollTranslation();
   // The largest first, as the ring is read; an amount below zero has no length, the list still says it.
   const sorted = [...slices].sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label));
@@ -424,6 +428,7 @@ function Ring({ group, title, tone, slices, total, wholeRun }: { /** Somebody is
           {wholeRun && total !== null ? <span className="text-xs text-muted-foreground">{t('tools.report.wholeShort')}</span> : null}
         </p>
       </div>
+      {note ? <p className="mb-3 text-center text-xs text-muted-foreground">{note}</p> : null}
       {sorted.length === 0 ? (
         <p className="text-center text-sm text-muted-foreground">{t(`tools.report.none.${group}`)}</p>
       ) : (
