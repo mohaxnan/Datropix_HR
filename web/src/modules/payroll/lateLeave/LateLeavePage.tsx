@@ -21,9 +21,9 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { DifferenceSums, NameFilter } from '../waiting/OpenDifferences';
 import { filtersSearch, hasFilter } from '../waiting/waitingModel';
 import { LeaveDialog, TakeBackDialog } from './LateLeaveDialogs';
-import { type DayRange, type LateLeave, type LateLeaveFilters, type LateLeavePage as Page, type Moved, lateLeaveQuery, rangesOf, readLateLeaveFilters } from './lateLeaveModel';
+import { type DayRange, type LateLeave, type LateLeaveFilters, type LateLeavePage as Page, type Moved, lateLeaveQuery, paidRangesOf, paidWay, rangesOf, readLateLeaveFilters } from './lateLeaveModel';
 
-/** `/payroll/late-unpaid-leave` (T-0294): salaries that took another unpaid leave than is right now; HR corrects each payslip or leaves it with a reason. */
+/** `/payroll/late-unpaid-leave` (T-0294, T-0153): salaries whose unpaid or paid leave changed after the lock; HR corrects each payslip or leaves it with a reason. */
 export function LateLeavePage() {
   return usePermissions().can(PERMISSION.payrollRunRead) ? <AllLateLeave /> : <NotFoundPage />;
 }
@@ -136,7 +136,7 @@ function AllLateLeave() {
         )
       ) : (
         <>
-          {first ? <DifferenceSums sum={first.sum} /> : null}
+          {first ? <DifferenceSums sum={first.sum} byHand={t('lateLeave.byHand')} /> : null}
           <ul aria-label={t('lateLeave.title')} className="divide-y divide-border rounded-card border border-border bg-card">
             {list.items.map((item) => (
               <Row key={`${item.run_id}/${item.employee.id}`} item={item} entity={entities.list.length > 1 ? entities.name(item.legal_entity_id) : null} onAsk={() => { setSaid(null); setAsked(item); }} />
@@ -191,6 +191,14 @@ function Row({ item, entity, onAsk }: { item: LateLeave; /** null = the company 
             <li key={range.from}>
               {daysOf(range)}
               <span className="block text-muted-foreground">{t(range.from === range.to ? 'lateLeave.dayWas' : 'lateLeave.daysWere', { taken: part(range.taken), due: part(range.due) })}</span>
+            </li>
+          ))}
+          {paidRangesOf(item.paid_days).map((range) => (
+            <li key={`paid ${range.from}`} data-paid-leave="">
+              {daysOf(range)}
+              <span className="block text-muted-foreground">
+                {t(range.from === range.to ? 'lateLeave.paidWas' : 'lateLeave.paidWere', { then: part(range.taken), now: part(range.due) })} {t(`lateLeave.paidWay.${paidWay(range)}`)}
+              </span>
             </li>
           ))}
         </ul>

@@ -154,7 +154,7 @@
     "differencesAfterConfirmed": "When this settlement was last calculated, attendance differences of this employee were in no payroll run, and they are not in this net amount. They may have been settled since: the list of open differences shows what is left, so check it before paying or deducting anything.",
     "BUSINESS_TRIPS_UNPAID": "This employee has approved business trips that no payroll run has paid or will pay. This settlement does not count them by itself.",
     "BUSINESS_TRIP_BY_HAND": "This settlement has an addition for business trips, and one of two things is true: a payroll run also carries a trip of this employee, or the addition is more than the trips that are not paid yet. Check that nothing is paid twice. A run that was never locked drops the trip when it is calculated again.",
-    "LATE_UNPAID_LEAVE": "Salaries of this employee took another unpaid leave than is right now. If there is a difference, it is not in this net amount."
+    "LATE_UNPAID_LEAVE": "Leave of this employee, unpaid or paid, changed after the runs of its months were locked. If there is a difference, it is not in this net amount."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -1561,8 +1561,8 @@
     "tripsDraftOther": "This is not the sum of the trips. Correct the amount of the addition: while it is here, no payroll run takes these trips.",
     "tripsPending": "Additions cannot change while the settlement waits for approval. If it is rejected or its request is withdrawn, it becomes a draft again and can be corrected.",
     "tripsCancelled": "This settlement is cancelled and pays nothing. The trips can be added to a new settlement for the employee.",
-    "lateLeaveNoAmount": "Salaries without an amount, so in none of the amounts here: {{number}}.",
-    "lateLeaveHow": "Correct the payslip to settle the difference, or leave it as it was paid and write the reason.",
+    "lateLeaveNoAmount": "Salaries whose amount is not known, to check by hand: {{number}}. They are in none of the amounts here.",
+    "lateLeaveHow": "Check the payslip: correct it to settle the difference, or leave it as it was paid and write the reason.",
     "lateLeaveLink": "Show these salaries",
     "lateLeaveNoEffect": "Salaries without a difference, because the correction changes no amount: {{number}}.",
     "lateLeaveHowName": "Correct the payslip so that it gives these days their right name, or leave it as it was paid and write the reason."

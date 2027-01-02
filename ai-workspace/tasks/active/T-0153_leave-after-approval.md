@@ -98,3 +98,12 @@ Open rows:
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): addition for the leave history on the file (imported leaves apart, allowed follow-ups per row) from the deep read of 2026-12-25. Docs only; nothing built or run.
 - 2027-01-02 claude-backend: claimed for the server part; contract, migration 0184, code and tests pushed on `task/T-0153-leave-return-server`.
+
+### Changed paid leave on the list of locked salaries, web (claude-web, 2027-01-02, q1176-7)
+
+Branch `task/T-0153-late-paid-leave-web`, on the late leave page (#1161) and this server. Draft PR, waits for one reviewer, goes in with #1176.
+
+- `/payroll/late-unpaid-leave` shows `paid_days`: what was paid leave at the lock and what is now, and which way the pay can be wrong: still owed, paid too much, or another kind of leave.
+- No amount reads "check by hand", in the row, the dialogs, the sums and the settlement. With only such rows there is no sum of 0.
+- Title, line on the payroll page, month check and every text of `LATE_UNPAID_LEAVE` in the settlement speak of leave, unpaid or paid.
+- Tests: 289 of the late leave page, the waiting differences and the settlements, 3 of them corrected afterwards and run again (44 passed); i18n 33; tsc, eslint. Pictures in Arabic at 1440 and 390 on mock data. Not run: full suite, build, CI, a real server.

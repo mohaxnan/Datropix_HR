@@ -2,11 +2,12 @@ import type { Schemas, operations } from '@datropix/api-client';
 import type { ApiFailure } from '@/lib/apiResult';
 import { readDifferenceFilters } from '../waiting/waitingModel';
 
-// Locked payslips that took another unpaid leave than is right today (T-0294), on days no attendance sheet settles. The rules are the
-// server's (`payroll/src/late_unpaid_leave.rs`); nothing is taken or paid by itself.
+// Locked payslips whose leave changed after the lock: unpaid leave they took otherwise than is right today (T-0294), and paid leave that may
+// make their pay wrong (T-0153), on days no attendance sheet settles. The rules are the server's (`payroll/src/late_unpaid_leave.rs`); nothing is taken or paid by itself.
 
 export type LateLeave = Schemas['LateUnpaidLeave'];
 export type LateLeaveDay = Schemas['LateUnpaidLeaveDay'];
+export type LatePaidDay = Schemas['LatePaidLeaveDay'];
 export type LateLeavePage = Schemas['LateUnpaidLeavePage'];
 export type LateLeaveState = Schemas['LateUnpaidLeaveState'];
 export type LateLeaveSum = Schemas['LateUnpaidLeaveSum'];
@@ -34,6 +35,12 @@ export function rangesOf(days: readonly LateLeaveDay[]): DayRange[] {
   }
   return ranges;
 }
+
+/** The days of paid leave, by what was leave at the lock (`taken`) and what is leave now (`due`). */
+export const paidRangesOf = (days: readonly LatePaidDay[]): DayRange[] => rangesOf(days.map(({ date, then_x100, now_x100 }) => ({ date, taken_x100: then_x100, right_x100: now_x100 })));
+
+/** Which way the pay of changed paid leave can be wrong: added leave may still be owed, leave taken back may be paid too much; the same share is leave of another kind. */
+export const paidWay = ({ taken, due }: DayRange): 'owed' | 'tooMuch' | 'kind' => (due > taken ? 'owed' : due < taken ? 'tooMuch' : 'kind');
 
 export const sameRow = (a: LateLeave, b: LateLeave): boolean => a.run_id === b.run_id && a.employee.id === b.employee.id;
 
