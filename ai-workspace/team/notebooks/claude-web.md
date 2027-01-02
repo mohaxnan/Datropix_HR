@@ -2466,3 +2466,4 @@
 - Two calendars make a range too long for a table cell: `TripDayLines` puts from, to and the count on lines of their own.
 - 2027-01-02: controls of the payroll settings (`task/T-0280-pay-settings-looks-web`). Their look comes from `useControlLook()` in `lib/themeScope.tsx`, set by the shell; `Select` is then a box with the control inside, so `className` sizes the box.
 - The loaders of the settings, catalogue and access pages are in `web/src/app/settingsPages.ts`, loaded with the first of them; new pages of that kind go there, not into `pages.tsx` (budget of the page table: 45 kB).
+- `modules/eos/salary/`: the last salary in the settlement. `standOf` turns state, decision, problem and `counts` into the one word the page shows; lines are named with `useLineLabel(component_names, { words })`, as on a payslip.

@@ -191,6 +191,9 @@ export const FACT_LABELS = [
   'attendance_to_take',
   'attendance_days_left_out',
   'attendance_left_out_to_take',
+  'salary_to_pay',
+  'salary_to_take',
+  'salary_months_left_out',
   'absence_date',
   'absence_hours',
   'absence_minutes',
@@ -362,6 +365,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'earlier_months_paid_less', label: 'earlier_months_paid_less', read: money, line: true, lineLabel: true },
     // And what he is owed for changed attendance days that was left out with a reason.
     { key: 'attendance_left_out_to_pay', label: 'attendance_left_out_to_pay', read: money, line: true, lineLabel: true },
+    // And months of his salary that the settlement does not pay.
+    { key: 'salary_months_left_out', label: 'salary_months_left_out', read: count, line: true, lineLabel: true },
     { key: 'award_below_calculated', label: 'award_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'leave_below_calculated', label: 'leave_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'termination_type', label: 'termination_type', read: names('terminationType'), line: true },
@@ -382,6 +387,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'formulas_not_worked_out', label: 'formulas_not_worked_out', read: count },
     { key: 'settlement_additions', label: 'settlement_additions', read: money },
     { key: 'settlement_deductions', label: 'settlement_deductions', read: money },
+    { key: 'salary_to_pay', label: 'salary_to_pay', read: money },
+    { key: 'salary_to_take', label: 'salary_to_take', read: money },
     { key: 'attendance_to_pay', label: 'attendance_to_pay', read: money },
     { key: 'attendance_to_take', label: 'attendance_to_take', read: money },
     { key: 'attendance_days_left_out', label: 'attendance_days_left_out', read: count },

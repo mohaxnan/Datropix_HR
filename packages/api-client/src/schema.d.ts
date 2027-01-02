@@ -2504,6 +2504,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlements/{settlement_id}/salary-months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Says what the settlement does with one month of `salary_months` (T-0290). A month no run has paid is paid by the settlement unless it is
+         *     left out with a reason; then a payroll run pays it, as it pays everybody. Needs
+         *     `eos.settlement.manage`; whoever decides does not approve the settlement. Audited, without the reason.
+         */
+        put: operations["decideEosSettlementSalaryMonth"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements/{settlement_id}/submit": {
         parameters: {
             query?: never;
@@ -15837,7 +15858,8 @@ export interface components {
             amount: number;
             /**
              * @description EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING,
-             *     CUSTODY_CHARGE, NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION; AWARD_BY_FORMULA and LEAVE_BY_FORMULA: what the
+             *     CUSTODY_CHARGE, NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION; SALARY_TO_PAY and SALARY_TO_TAKE: the
+             *     sums of `salary_months`; AWARD_BY_FORMULA and LEAVE_BY_FORMULA: what the
              *     formula of his pay group gives above the lines of the rules (T-0290).
              */
             code: string;
@@ -28798,8 +28820,8 @@ export interface components {
             /** @description Installments a calculated payroll run already holds (deducted by that run, not here). */
             loans_in_payroll: components["schemas"]["Money"];
             /**
-             * @description award + leave encashment + notice pay + compensation + additions + attendance to pay − loan deduction −
-             *     custody deduction − notice owed − deductions − attendance to take (may be negative: the employee owes the rest; see `loan_uncovered`).
+             * @description award + leave encashment + notice pay + compensation + additions + attendance to pay + `salary_to_pay` − loan deduction −
+             *     custody deduction − notice owed − deductions − attendance to take − `salary_to_take` (may be negative: the employee owes the rest; see `loan_uncovered`).
              */
             net_amount: components["schemas"]["Money"];
             note: string | null;
@@ -28853,6 +28875,17 @@ export interface components {
              *     could be corrected: the version of that day was used.
              */
             rules_version_id?: string | null;
+            /**
+             * @description The salary up to the last working day (T-0290), oldest month first: each month no sent or locked payroll run has paid, calculated as a run
+             *     of his pay group calculates it, with its penalties, custody charges and court holds under the same limits. Frozen once the settlement is
+             *     sent: from then on no payroll run pays these months or takes what stands here. Empty when his pay group never had a payroll run, and
+             *     for a settlement calculated before this existed. Always sent.
+             */
+            salary_months?: components["schemas"]["SettlementSalaryMonth"][];
+            /** @description Sum of the `amount` above zero of the `salary_months` with `counts`, paid by this settlement. Always sent. */
+            salary_to_pay?: components["schemas"]["Money"];
+            /** @description Sum of the `amount` below zero of the `salary_months` with `counts`, as a positive number, taken by this settlement. Always sent. */
+            salary_to_take?: components["schemas"]["Money"];
             service: components["schemas"]["ServicePeriod"];
             /**
              * Format: int32
@@ -28917,7 +28950,13 @@ export interface components {
              *     confirm it: hand it to somebody). These three are said by the settlement and its document, not in the list,
              *     EARLIER_MONTH_OWED
              *     (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one is left), EARLIER_MONTH_PAID_LESS (an
-             *     addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`).
+             *     addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`),
+             *     SALARY_IN_SENT_RUN (`salary_months`, RUN_NOT_LOCKED: that run pays the month, this settlement does not), SALARY_NOT_CALCULATED (a month
+             *     that is not left out has a `problem`: blocks sending), SALARY_PAID_TOO_LONG (`salary_months`, PAID_TOO_LONG: nothing is taken back by itself;
+             *     enter it as a deduction), SALARY_CHANGED (a month was worth something else when it was approved, so it went back to
+             *     DRAFT: read the months and send it again), SALARY_PART_BY_HAND (`outside_amount` of a month this settlement pays: HR pays it by hand, for
+             *     no run lists it any more), SALARY_DEDUCTIONS_LEFT (`kept_back` of such a month: penalties or custody charges stay open, and no later
+             *     run takes them), SALARY_BANK_FILE_EXPORTED (`bank_file_exported`). The last three stop nothing.
              */
             warnings: string[];
         };
@@ -29554,6 +29593,99 @@ export interface components {
              */
             expected_version: number;
         };
+        /**
+         * @description Where the attendance of the month comes from. MONTHLY_SHEET: the confirmed monthly sheet. SETTLEMENT_SHEET: the confirmed sheet of this settlement. RECORDS: what is recorded, for a pay group that takes it without a sheet. NOT_REVIEWED: nobody confirmed the days, so nothing is added or taken off for attendance. NOT_USED: his pay group takes nothing from attendance. Unpaid leave counts in every case.
+         * @enum {string}
+         */
+        SettlementSalaryAttendance: "MONTHLY_SHEET" | "SETTLEMENT_SHEET" | "RECORDS" | "NOT_REVIEWED" | "NOT_USED";
+        /**
+         * @description PAY: pay it (UNPAID, SKIPPED). LEAVE_OUT: not here, with a reason; a payroll run that covers him pays it (UNPAID, SKIPPED).
+         * @enum {string}
+         */
+        SettlementSalaryDecision: "PAY" | "LEAVE_OUT";
+        /** @description One month of the salary up to the last working day (T-0290). */
+        SettlementSalaryMonth: {
+            /**
+             * Format: int64
+             * @description Halalas: the earnings less the deductions of `lines`; below zero it is taken. 0 when it cannot be calculated.
+             */
+            amount: number;
+            attendance: components["schemas"]["SettlementSalaryAttendance"];
+            /** @description The last day whose attendance counts; before `to` when his pay group closes attendance earlier. Null when attendance counts for nothing. */
+            attendance_to: components["schemas"]["CivilDate"] | null;
+            /** @description The run of the month was locked once and its bank file was exported, then it was reopened: make sure that the bank did not pay him. */
+            bank_file_exported: boolean;
+            /** @description The company's names of the codes in `lines` that are its own, as they were at the calculation: a sent settlement keeps them. */
+            component_names: components["schemas"]["PayComponentName"][];
+            /** @description The `amount` is in `net_amount`. */
+            counts: boolean;
+            /** @description What somebody decided; null when nobody did. */
+            decision: components["schemas"]["SettlementSalaryDecision"] | null;
+            /** @description The first day of his employment in the month. With PAID_TOO_LONG the day after the last working day. */
+            from: components["schemas"]["CivilDate"];
+            /** @description What a court hold keeps of this month; it is a line of `lines`. */
+            held_amount: components["schemas"]["Money"];
+            /** @description Penalties and custody charges that the limits of a month did not let through. Not in `amount`; they stay open. */
+            kept_back: components["schemas"]["Money"];
+            /**
+             * @description The lines as on a payslip of that month, with absence, lateness, overtime, unpaid leave, social insurance, penalties, custody charges and
+             *     court holds; also the employer's share of the social insurance (EMPLOYER), which is no part of `amount`. Loan installments are not
+             *     here: the settlement takes the whole loan in its own `lines`.
+             */
+            lines: components["schemas"]["PayLine"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /**
+             * Format: int64
+             * @description How many days the month is paid as, by the day rules of his pay group.
+             */
+            month_days: number;
+            /** @description Overtime and additions his pay group pays by hand. Not in `amount`; HR pays them by hand, as after a run. */
+            outside_amount: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description The days paid, of `month_days`.
+             */
+            paid_days: number;
+            /** @description Why the settlement cannot pay the month as it stands; it blocks sending until it is repaired or the month is left out. */
+            problem: components["schemas"]["SettlementSalaryProblem"] | null;
+            /** @description Why it is left out. */
+            reason: string | null;
+            /**
+             * Format: uuid
+             * @description The payroll run of that month of his pay group; null when none was opened.
+             */
+            run_id: string | null;
+            state: components["schemas"]["SettlementSalaryMonthState"];
+            /** @description The last day that is paid, at most the last working day. With PAID_TOO_LONG the last day of the month the run paid. */
+            to: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description The words of ours the other lines are named with: `words` of the facts of a payslip.
+             */
+            words: number;
+        };
+        /** @description What the settlement does with one month of `salary_months`. */
+        SettlementSalaryMonthInput: {
+            decision: components["schemas"]["SettlementSalaryDecision"];
+            /** @description LEAVE_OUT only, and required there, 10 to 300 characters after trimming. For HR only. */
+            reason?: string | null;
+            /**
+             * Format: int64
+             * @description The `amount` of the month the caller saw. Another one by now: 409 AMOUNTS_CHANGED.
+             */
+            seen_amount: number;
+        };
+        /**
+         * @description UNPAID: no run paid it, the settlement does. SKIPPED: the month was skipped; it is paid here only after PAY. RUN_NOT_LOCKED: a run that was sent or approved has him and pays it; the settlement does not. PAID_TOO_LONG: a run paid days after the last working day; only said, nothing is taken back.
+         * @enum {string}
+         */
+        SettlementSalaryMonthState: "UNPAID" | "SKIPPED" | "RUN_NOT_LOCKED" | "PAID_TOO_LONG";
+        /**
+         * @description NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month was sent or locked without him. OVER_LIMIT: the deductions entered for him are above what may be taken of a month, or need his consent; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month, a business trip or a given-back penalty waits for him in the month, which only a run can pay; a trip is free of it once its item is added to this settlement (`unpaid_trips`). NOT_CALCULATED: the payroll calculation refuses the month; a run of it would be refused as well.
+         * @enum {string}
+         */
+        SettlementSalaryProblem: "NO_CONTRACT" | "FORMULA_STOPPED" | "OTHER_LEGAL_ENTITY" | "RUN_CLOSED" | "OVER_LIMIT" | "OTHER_AMOUNTS" | "NOT_CALCULATED";
         /**
          * @description A setting of this module.
          * @enum {string}
@@ -39019,6 +39151,43 @@ export interface operations {
             };
         };
     };
+    decideEosSettlementSalaryMonth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `YYYY-MM`. */
+                month: string;
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementSalaryMonthInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT, calculated again. The same decision again changes nothing. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `month` INVALID_FORMAT, `reason` LENGTH (10 to 300) / NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT, `month` NOT_IN_SETTLEMENT or PAYROLL_BUSY (try again), `seen_amount` AMOUNTS_CHANGED (read it again). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     submitEosSettlement: {
         parameters: {
             query?: never;
@@ -39030,7 +39199,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `attendance_lines` ATTENDANCE_CHOICE_OUTDATED (a day changed after the choice about it) or ATTENDANCE_LINES_CHANGED (a line that takes money from him is new or takes more than when the draft was calculated: recalculate and read the lines); `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED, one for each month that is owed and nobody decided about (`PUT …/earlier-months/{month}`); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `attendance_lines` ATTENDANCE_CHOICE_OUTDATED (a day changed after the choice about it) or ATTENDANCE_LINES_CHANGED (a line that takes money from him is new or takes more than when the draft was calculated: recalculate and read the lines); `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED, one for each month that is owed and nobody decided about (`PUT …/earlier-months/{month}`); `salary_months` SALARY_NOT_CALCULATED (a month of the last salary has a `problem` and is not left out) or SALARY_CHANGED (one is not worth what the draft says: recalculate and read it); `month` PAYROLL_BUSY (a payroll run is being worked on: try again); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
             200: {
                 headers: {
                     [name: string]: unknown;

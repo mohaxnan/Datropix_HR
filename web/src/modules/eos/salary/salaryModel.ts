@@ -1,0 +1,63 @@
+import type { Schemas } from '@datropix/api-client';
+import type { ApiFailure } from '@/lib/apiResult';
+import type { Settlement } from '../eosTypes';
+
+// The salary up to the last working day in the settlement (T-0290 S-F1): each month no payroll run has paid, calculated as a run does it.
+// Which months, how much and what blocks is the server's (`payroll/src/last_salary.rs`).
+
+export type SalaryMonth = Schemas['SettlementSalaryMonth'];
+export type SalaryMonthInput = Schemas['SettlementSalaryMonthInput'];
+export type SalaryDecision = Schemas['SettlementSalaryDecision'];
+
+export const SALARY_REASON_MIN = 10;
+export const SALARY_REASON_MAX = 300;
+/** Each is said on the card of the salary: about one month, or above them. */
+export const SALARY_WARNINGS: readonly string[] = ['SALARY_IN_SENT_RUN', 'SALARY_NOT_CALCULATED', 'SALARY_PAID_TOO_LONG', 'SALARY_CHANGED', 'SALARY_PART_BY_HAND', 'SALARY_DEDUCTIONS_LEFT', 'SALARY_BANK_FILE_EXPORTED'];
+
+export const salaryOf = (s: Settlement): SalaryMonth[] => s.salary_months ?? [];
+
+/**
+ * What the settlement does with a month. `HERE`: it is in the net. `STUCK`: it should be, and cannot be calculated; the settlement is not sent
+ * so. `SKIPPED`: its run was skipped and nobody chose. `RUN` and `TOO_LONG` are only said.
+ */
+export type SalaryStand = 'HERE' | 'STUCK' | 'LEFT_OUT' | 'SKIPPED' | 'RUN' | 'TOO_LONG';
+export function standOf({ state, decision, counts }: SalaryMonth): SalaryStand {
+  if (state === 'RUN_NOT_LOCKED') return 'RUN';
+  if (state === 'PAID_TOO_LONG') return 'TOO_LONG';
+  if (decision === 'LEAVE_OUT') return 'LEFT_OUT';
+  if (counts) return 'HERE';
+  return state === 'SKIPPED' && decision === null ? 'SKIPPED' : 'STUCK';
+}
+export const isStuck = (s: Settlement) => salaryOf(s).some((one) => standOf(one) === 'STUCK');
+
+/** A month that cannot be calculated can only be left out; what a run pays or paid is not decided here. */
+export function decisionsFor(one: SalaryMonth): readonly SalaryDecision[] {
+  const stand = standOf(one);
+  return stand === 'RUN' || stand === 'TOO_LONG' ? [] : stand === 'STUCK' ? ['LEAVE_OUT'] : ['PAY', 'LEAVE_OUT'];
+}
+
+export type SalaryErrors = Partial<Record<'decision' | 'reason', string>>;
+export function checkDecision(one: SalaryMonth, decision: SalaryDecision | '', typed: string): { errors: SalaryErrors; body: SalaryMonthInput | null } {
+  const reason = typed.trim();
+  const size = [...reason].length;
+  if (!decision) return { errors: { decision: 'form.required' }, body: null };
+  if (decision === 'LEAVE_OUT' && (size < SALARY_REASON_MIN || size > SALARY_REASON_MAX)) return { errors: { reason: size === 0 ? 'form.required' : 'salary.reasonLength' }, body: null };
+  return { errors: {}, body: { decision, reason: decision === 'LEAVE_OUT' ? reason : null, seen_amount: one.amount } };
+}
+
+/** What was sent is what stands. */
+export const stands = (now: Settlement, month: string, sent: SalaryMonthInput): boolean =>
+  salaryOf(now).some((one) => one.month === month && decisionsFor(one).length > 0 && one.decision === sent.decision && one.reason === (sent.reason ?? null));
+
+/** Why the salary stops sending. */
+export const salaryStop = (failure: Pick<ApiFailure, 'details'>) =>
+  (['SALARY_NOT_CALCULATED', 'SALARY_CHANGED'] as const).find((code) => failure.details.some((detail) => detail.field === 'salary_months' && detail.code === code)) ?? null;
+
+/** Payroll works on a run of this employee: the same again in a moment. */
+export const isPayrollBusy = (failure: Pick<ApiFailure, 'details'>): boolean => failure.details.some((detail) => detail.field === 'month' && detail.code === 'PAYROLL_BUSY');
+
+/** The lines that make the amount; what the company pays to the insurance is none. */
+export const linesOfMonth = (one: SalaryMonth) => one.lines.filter(({ kind, amount }) => kind !== 'EMPLOYER' && amount !== 0);
+
+/** Months the paper he signs must name, because its net is without them: a run pays them, or nobody chose. */
+export const notHere = (s: Settlement): SalaryMonth[] => salaryOf(s).filter((one) => ['RUN', 'LEFT_OUT', 'SKIPPED', 'STUCK'].includes(standOf(one)));

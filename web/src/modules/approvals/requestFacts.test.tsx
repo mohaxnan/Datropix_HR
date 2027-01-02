@@ -153,6 +153,17 @@ const BUILT_IN: Array<{ code: string; facts: Record<string, unknown>; shown: Arr
     ],
     line: 'فروقات حضور لصالح الموظف تُركت خارج المخالصة 10.00 ر.س · صافي المستحقات 45,000.00 ر.س',
   },
+  // The salary up to the last working day (T-0290 S-F1): a month that is not in it comes first.
+  {
+    code: 'eos_settlement',
+    facts: { net_amount: 4_500_000, salary_to_pay: 385_000, salary_to_take: 1_500, salary_months_left_out: 1 },
+    shown: [
+      ['عدد أشهر الراتب التي تُركت خارج المخالصة بسبب مكتوب', '1'],
+      ['الراتب حتى آخر يوم عمل، يُصرف في المخالصة', '3,850.00 ر.س'],
+      ['ما زاد من خصومات آخر راتب عليه، ويُخصم في المخالصة', '15.00 ر.س'],
+    ],
+    line: 'عدد أشهر الراتب التي تُركت خارج المخالصة بسبب مكتوب 1 · صافي المستحقات 45,000.00 ر.س',
+  },
   // Formulas of the pay group (T-0290 S-B).
   {
     code: 'eos_settlement',

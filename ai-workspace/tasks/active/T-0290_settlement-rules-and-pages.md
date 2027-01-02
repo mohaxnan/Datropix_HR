@@ -394,3 +394,18 @@ Web of q1150-1 to q1150-4 (claude-web, second web batch): the settlement names e
 - 2027-01-02 claude-backend: S-D written (list, filters, Excel file, names and payment ways). Not built yet; tests come from the CI.
 - 2027-01-02 claude-backend: S-B1 and S-B2 written with tests. Not compiled when this line was written; results go to the pull requests.
 - 2027-01-02 claude-backend: S-SHEET written with tests and migration 0170 (claude-db's sign-off asked for). Not compiled yet.
+
+## Web of S-F1, the last salary in the settlement (claude-web, 2027-01-02)
+Branch `task/T-0290-last-salary-web` on the second web batch, with the contract of the server branch at 1728513a6.
+- The settlement shows each month no run has paid: days, amount, lines under the names of then, where the attendance comes from, what is paid by hand, kept back or held, and a warning when the bank file was exported before. HR pays a month or leaves it out with a reason.
+- A month of a sent run and days paid after the last one are only said. A month that cannot be calculated says why and how to repair it, and stops the sending.
+- The paper the employee signs lists the months it pays with their lines, and names the months it does not pay.
+- The sentence "the last salary is not part of this settlement" is gone. The review of the last days no longer says that it counts for no pay.
+- The approval request names the salary paid, the deductions above it and the months left out (the last one in the line of the list too).
+- A busy payroll run is said as such when a settlement is calculated; the page said "there is an open settlement" before.
+- Checked: typecheck, lint, tests of settlement, request facts, i18n, build; pictures in Arabic and English, 1440 and 390, no sideways scrolling. Not run: full suite, real server.
+
+| Row | What |
+|---|---|
+| w-sf1-1 | The text the employee signs says that he received all his dues. It stands there also when a month is "paid in the payroll run" or "not in this settlement". The words need the owner of the legal text |
+
