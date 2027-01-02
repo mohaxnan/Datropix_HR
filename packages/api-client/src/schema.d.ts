@@ -24249,6 +24249,12 @@ export interface components {
              *     entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
              */
             code: string;
+            /**
+             * @description Only with EARLIER_MONTH_PAY and CORRECTION_ADDED that pay the basic salary or one allowance of an earlier month (T-0278): which
+             *     `RunColumn` of their code they are in. Written by the calculation, so a payslip calculated before keeps its columns. Not sent
+             *     for payslips calculated before, without such a part, for DAYS_AND_HOURS, and for any other line.
+             */
+            column_part?: components["schemas"]["RunColumnPart"] | null;
             /** @description Only with CORRECTION_ADDED and CORRECTION_DEDUCTED: whose difference this is (T-0203). Not sent for any other line. */
             correction?: components["schemas"]["CorrectedPayslip"] | null;
             /** @description Only with EARLIER_MONTH_PAY: which month this is the pay of (T-0280 S7). Not sent for any other line. */
@@ -28895,7 +28901,10 @@ export interface components {
         RunColumn: {
             /** @description The sum over the run. */
             amount: components["schemas"]["Money"];
-            /** @description The line code. An employee's cell is the sum of his payslip `lines` with this `code` and `kind`. */
+            /**
+             * @description The line code. An employee's cell is the sum of his payslip `lines` with this `code` and `kind` and the `part` as their
+             *     `column_part`. One code may have up to three columns: without a part, BASIC and ALLOWANCES.
+             */
             code: string;
             /**
              * Format: int64
@@ -28914,6 +28923,11 @@ export interface components {
             name_ar: string;
             /** @description As `name_ar`, in English (the Arabic name when there is no English one). */
             name_en: string;
+            /**
+             * @description Only of EARLIER_MONTH_PAY and CORRECTION_ADDED (T-0278): the lines with this `column_part`, in group FIXED_PAY, and the name says
+             *     which part it is. Null = the lines without one, and every other item. Always sent.
+             */
+            part?: components["schemas"]["RunColumnPart"] | null;
         };
         /**
          * @description Where an item of a run stands on the run page and in its Excel file (T-0235).
@@ -28921,8 +28935,9 @@ export interface components {
          *     employee, and what the days before joining take off them (JOINER_DIFFERENCE_BASIC, JOINER_DIFFERENCE_ALLOWANCE,
          *     last in the group and below zero, so that the total of the group is what is paid; T-0278 S7), and the days of annual
          *     leave shown apart from them (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE; T-0280 S7), and what the days before a salary change move (SALARY_CHANGE_BASIC,
-         *     SALARY_CHANGE_ALLOWANCE; T-0280 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
-         *     months, corrections, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
+         *     SALARY_CHANGE_ALLOWANCE; T-0280 S7), and last the basic salary and the allowances of earlier months (`part` of EARLIER_MONTH_PAY
+         *     and CORRECTION_ADDED; T-0278); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
+         *     months and corrections without a `part`, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
          *     PAYMENT = net and how it is paid, never the group of an item.
          * @enum {string}
          */
@@ -28949,6 +28964,11 @@ export interface components {
             name_ar: string;
             name_en: string;
         };
+        /**
+         * @description The fixed pay that money of an earlier month belongs to (T-0278): BASIC = the basic salary, ALLOWANCES = an allowance.
+         * @enum {string}
+         */
+        RunColumnPart: "BASIC" | "ALLOWANCES";
         /**
          * @description The named items of a run (T-0180). The amounts of kind EARNING add up exactly to the run's
          *     `gross_total`, DEDUCTION to `deduction_total`, EMPLOYER to `employer_contribution_total`.
@@ -29295,7 +29315,10 @@ export interface components {
         RunGroupTotals: {
             /** @description The items of group ADDITION: the total additions. */
             additions: components["schemas"]["Money"];
-            /** @description `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC, SALARY_CHANGE_BASIC): the total allowances (T-0278 S10). Always sent. */
+            /**
+             * @description `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC, SALARY_CHANGE_BASIC, and every line with
+             *     `column_part` BASIC): the total allowances (T-0278 S10). Always sent.
+             */
             allowances?: components["schemas"]["Money"];
             /**
              * @description What the month costs the company (T-0278 S10, T-0280): earnings + additions without `loan_payouts` − deductions without
@@ -29702,13 +29725,18 @@ export interface components {
             loan_type_id?: string | null;
             /** @description As `loan_type_id`, for the part without a loan type. Default false; never both. */
             loan_type_rest?: boolean;
+            /**
+             * @description Only with an ITEM: the `part` of the `RunColumn`. Without it the column without a part, never the whole code, so
+             *     that no amount is in two columns (T-0278).
+             */
+            part?: components["schemas"]["RunColumnPart"] | null;
         };
         /**
          * @description A column of the salary table. The employee (number and name) always comes first and is not named.
          *     WORK_DAYS = days paid; BASIC = the basic wage; ALLOWANCES = every earning but the basic wage and overtime. Both hold the
          *     lines that carry a part of them (JOINER_DIFFERENCE_BASIC, PAID_LEAVE_BASIC and SALARY_CHANGE_BASIC in BASIC,
          *     JOINER_DIFFERENCE_ALLOWANCE, PAID_LEAVE_ALLOWANCE and SALARY_CHANGE_ALLOWANCE in ALLOWANCES), so BASIC, ALLOWANCES
-         *     and OVERTIME add up to GROSS. Such a line that is asked for as an ITEM too is still counted in its group, as an allowance is. An ITEM of one component (BASIC, HOUSING)
+         *     and OVERTIME add up to GROSS. A line with `column_part` is in BASIC or in ALLOWANCES by it. Such a line that is asked for as an ITEM too is still counted in its group, as an allowance is. An ITEM of one component (BASIC, HOUSING)
          *     is without those lines, and the file says so when they have no column in it; DEDUCTIONS = every
          *     deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
          *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
@@ -29724,7 +29752,8 @@ export interface components {
          *     (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
          *     NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
          *     (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column; `loan_type_id` or
-         *     `loan_type_rest` with anything but an item of a loan, or both) / DUPLICATE.
+         *     `loan_type_rest` with anything but an item of a loan, or both; `part` with anything but ITEM) / DUPLICATE. An item with a `part` the
+         *     run does not have is NOT_IN_RUN, and so is one without it when all its lines have one.
          */
         RunTableInput: {
             /** @description `calculated_at` of the run whose payslips the table shows. */
