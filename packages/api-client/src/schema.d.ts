@@ -21716,7 +21716,7 @@ export interface components {
         };
         /** @description Attendance in a correction (T-0149). */
         PayslipCorrectionAttendance: {
-            /** @description The days of this month whose change HR settled outside payroll, when a correction from the data of today moves the pay of the month. It does not price them again, and what they are worth more or less is settled outside payroll too. Else empty. Always sent. */
+            /** @description The days of this month whose change HR settled outside payroll, when a correction from the data of today moves what the days and hours of the month are priced from. It does not price them again, and what they are worth more or less is settled outside payroll too. Else empty. Always sent. */
             days_settled_outside?: string[];
             /**
              * Format: int64
@@ -40583,7 +40583,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited. */
+            /** @description The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it or settled a changed day of the month at its pay (409 `status` DAY_PRICED with `priced_month:<YYYY-MM>`, where the code says whether that run is sent, approved or locked. Send it back, or make a new correction after its lock). FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

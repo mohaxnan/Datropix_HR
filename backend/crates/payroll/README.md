@@ -129,8 +129,10 @@ deleted one, with its events oldest first: time, who (his employee record; null 
 - **A correction from the data of today** does the same for its month (q1077-2): it keeps what the days are priced from, and pays once what salaries
   had settled for changed days at another pay. So a raise that was taken back and then corrected leaves nothing behind. A correction that
   starts from what was paid keeps nothing, and neither does one where a part of the pay stays as it was paid or was typed: the one before holds.
-  When it moves the pay it names the days settled outside payroll (`attendance.days_settled_outside`), and it is refused while a run that is sent
-  or approved settles a changed day of the month (409 `draft.start_from` DAY_IN_SENT_RUN): that run has the price of before.
+  When it moves what the days and hours are priced from it names the days settled outside payroll (`attendance.days_settled_outside`), and it is
+  refused while a run that is sent or approved settles a changed day of the month (409 `draft.start_from` DAY_IN_SENT_RUN): that run has the price of
+  before. A correction is not taken back as a mistake once a sent, approved or locked run settled a changed day at its pay (409 `status` DAY_PRICED):
+  the run is sent back, or after the lock a new correction settles the month and the day.
 - **Who may save it:** the rights below are enough, `payroll.run.edit_amounts` is not asked for (q1057-3). Whoever may change a salary decides what
   is owed, never for himself, and the paying run still needs its approval, where he counts as a maker.
 - **Two closed runs of one month that paid him** (no run is made so today): his pay group of the month names one of them, so the other refuses the

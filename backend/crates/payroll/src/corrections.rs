@@ -30,6 +30,7 @@ use kernel::{AppError, CivilDate, EmployeeRef, ErrorCode, FieldError, Money, Tim
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::attendance_difference::{NotPriced, at_new_pay};
@@ -286,8 +287,8 @@ pub struct PayslipCorrectionAttendance {
     pub differences_waiting: i64,
     /// Changed days HR added to a salary already.
     pub differences_added: i64,
-    /// The days of this month whose change HR settled outside payroll, when a correction from the data of today moves the pay of
-    /// the month. It does not price them again: what they are worth more or less is settled outside payroll too. Else empty. Always sent.
+    /// The days of this month whose change HR settled outside payroll, when a correction from the data of today moves what the
+    /// days and hours of the month are priced from. It does not price them again: what they are worth more or less is settled outside payroll too. Else empty. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub days_settled_outside: Vec<CivilDate>,
 }
@@ -1069,6 +1070,8 @@ fn right_lines(
 
 /// 409 detail code (`draft.start_from`, with `sent_month:<YYYY-MM>`): see [`refuse_day_in_sent_run`].
 pub const DAY_IN_SENT_RUN: &str = "DAY_IN_SENT_RUN";
+/// 409 detail code (`status`, with `priced_month:<YYYY-MM>`): see [`runs_priced_by`].
+pub const DAY_PRICED: &str = "DAY_PRICED";
 
 /// 409 about where the right values start from.
 fn draft_conflict(code: &str, message: &str) -> AppError {
@@ -1105,6 +1108,71 @@ fn at_pay_of_today(
             .all(|code| pay.iter().any(|(known, _)| known == code))
 }
 
+/// The days and hours of the month are priced from something else with `new` than what holds for it now: the last correction that
+/// keeps its rates, else the payslip (q1077-10). Without the rates of the payslip the fixed pay decides.
+async fn moves_prices(
+    tx: &mut TenantTx,
+    payslip: &Payslip,
+    new: &RaisedRates,
+    fixed_pay_moves: bool,
+) -> Result<bool, AppError> {
+    let attendance = payslip.facts.attendance.as_ref();
+    let Some(paid) = attendance.and_then(|attendance| attendance.rates.clone()) else {
+        return Ok(fixed_pay_moves);
+    };
+    let last: Option<Json<RaisedRates>> = sqlx::query_scalar(
+        "SELECT attendance_rates FROM payroll_payslip_corrections \
+         WHERE tenant_id = $1 AND run_id = $2 AND employee_id = $3 AND attendance_rates IS NOT NULL \
+           AND cancel_reason IS DISTINCT FROM 'MISTAKE' ORDER BY seq DESC LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(payslip.run_id)
+    .bind(payslip.employee_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read what the days of a month are priced from"))?;
+    let now = match last {
+        Some(Json(last)) => paid.at(&last),
+        None => paid,
+    };
+    Ok(now.clone().at(new) != now)
+}
+
+/// A run with a changed day of a closed month on the payslip of one person.
+#[derive(sqlx::FromRow)]
+struct DayRun {
+    id: Uuid,
+    period_start: NaiveDate,
+    status: String,
+}
+
+/// The runs that settle a changed day of `month` for him, except the differences in `settled`; of a run that is not locked also those
+/// that wait for his consent or for room.
+async fn runs_with_a_day_of(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: &str,
+    settled: &[Uuid],
+) -> Result<Vec<DayRun>, AppError> {
+    sqlx::query_as(
+        "SELECT r.id, r.period_start, r.status FROM payroll_payslips p \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         WHERE p.tenant_id = $1 AND p.employee_id = $2 \
+           AND (EXISTS (SELECT 1 FROM jsonb_array_elements(p.facts->'attendance'->'differences') AS d(one) \
+                        WHERE d.one->>'month' = $3 AND NOT (d.one->'difference_ids' ?| $4)) \
+                OR (r.status <> 'LOCKED' AND p.facts->'attendance'->'waiting' @> $5)) \
+         ORDER BY r.period_start, r.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(month)
+    .bind(settled.iter().map(Uuid::to_string).collect::<Vec<_>>())
+    .bind(json!([{ "difference": { "month": month } }]))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("look for runs with a changed day of a month"))
+}
+
 /// A run that is sent or approved and has a changed day of `month` priced it at the pay before this correction. Its lock would work
 /// the day out again and refuse (q1077-8).
 async fn refuse_day_in_sent_run(
@@ -1112,31 +1180,56 @@ async fn refuse_day_in_sent_run(
     employee: Uuid,
     month: &str,
 ) -> Result<(), AppError> {
-    let sent: Option<(NaiveDate, String)> = sqlx::query_as(
-        "SELECT r.period_start, r.status FROM payroll_payslips p \
-         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
-         WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.status IN ('REVIEWED', 'APPROVED') \
-           AND (p.facts->'attendance'->'differences' @> $3 OR p.facts->'attendance'->'waiting' @> $4) \
-         ORDER BY r.period_start LIMIT 1",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(employee)
-    .bind(json!([{ "month": month }]))
-    .bind(json!([{ "difference": { "month": month } }]))
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(query_failed("look for a changed day in a sent run"))?;
-    let Some((start, status)) = sent else {
+    let runs = runs_with_a_day_of(tx, employee, month, &[]).await?;
+    let sent = |run: &&DayRun| ["REVIEWED", "APPROVED"].contains(&run.status.as_str());
+    let Some(run) = runs.iter().find(sent) else {
         return Ok(());
     };
-    let sent = month_text(start);
+    let sent = month_text(run.period_start);
     let mut error = draft_conflict(
         DAY_IN_SENT_RUN,
         &format!(
             "The payroll run of {sent} is sent or approved and settles a changed day of this month at the pay before this correction. Lock that run first, or send it back, and then correct this month."
         ),
     );
-    let details = field_error(format!("sent_month:{sent}"), &status);
+    let details = field_error(format!("sent_month:{sent}"), &run.status);
+    error.details.push(details);
+    Err(error)
+}
+
+/// What a correction that is taken back as a mistake leaves behind: a sent, approved or locked run that priced a changed day of the month
+/// from it is refused, since nothing would settle that day again (q1077-11). The open runs that did so are returned.
+async fn runs_priced_by(
+    tx: &mut TenantTx,
+    correction: &Stored,
+    month: &str,
+) -> Result<Vec<Uuid>, AppError> {
+    let rates: Option<Json<RaisedRates>> = sqlx::query_scalar(
+        "SELECT attendance_rates FROM payroll_payslip_corrections WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(correction.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the rates of a correction"))?;
+    let Some(Json(rates)) = rates else {
+        return Ok(Vec::new());
+    };
+    // `settled`: what salaries had settled before it. Every other changed day was priced from it.
+    let runs = runs_with_a_day_of(tx, correction.employee_id, month, &rates.settled).await?;
+    let open = |run: &DayRun| ["DRAFT", "CALCULATED", "SKIPPED"].contains(&run.status.as_str());
+    let Some(priced) = runs.iter().find(|run| !open(run)) else {
+        return Ok(runs.into_iter().map(|run| run.id).collect());
+    };
+    let of_run = month_text(priced.period_start);
+    let mut error = conflict(
+        &format!(
+            "The payroll run of {of_run} settled a changed day of this month at the pay of this correction. If that run is not locked, send it back first. If it is locked, make a new correction instead: it settles the day too."
+        ),
+        "status",
+        DAY_PRICED,
+    );
+    let details = field_error(format!("priced_month:{of_run}"), &priced.status);
     error.details.push(details);
     Err(error)
 }
@@ -1629,7 +1722,8 @@ async fn build(
     let mut days_settled_outside = Vec::new();
     if let Some(rates) = &mut rates {
         let of_month = run.period_start.as_naive();
-        if fixed_pay(base, &allowances) != fixed_pay(&right, &allowances) {
+        let pay_moves = fixed_pay(base, &allowances) != fixed_pay(&right, &allowances);
+        if moves_prices(tx, payslip, rates, pay_moves).await? {
             refuse_day_in_sent_run(tx, employee, &run.month).await?;
             let outside = attendance::sheet::settled_outside(tx, employee, of_month).await?;
             days_settled_outside = outside.into_iter().map(CivilDate::from_naive).collect();
@@ -1822,6 +1916,9 @@ pub async fn create(
         return Err(invalid("reason", "OUT_OF_RANGE"));
     }
     let (run, payslip) = locked_payslip(&mut tx, caller, run_id, employee_id).await?;
+    // Held before anything is read: a run that is sent meanwhile is seen as sent, and one that was sent before the row is written
+    // is sent before its time.
+    let later_runs = lock_later_open(&mut tx, run.period_start.as_naive()).await?;
     let built = build(module, &mut tx, &run, &payslip, &input.draft).await?;
     if built.check()? != input.check {
         return Err(conflict(
@@ -1854,10 +1951,8 @@ pub async fn create(
     if let Some(code) = consent_problem {
         return Err(invalid("consent_on", code));
     }
-    // Held before the row is written: its time is then after the sending of every run that was sent without it.
-    let later_runs = lock_later_open(&mut tx, run.period_start.as_naive()).await?;
     let id = insert(&mut tx, caller, (run_id, employee_id), &built, input).await?;
-    if difference != 0 {
+    if difference != 0 || built.rates.is_some() {
         for later in later_runs {
             if covers(&mut tx, later.id, employee_id).await? {
                 mark_stale(&mut tx, &later).await?;
@@ -2167,7 +2262,8 @@ pub(crate) async fn covers(
 }
 
 /// Needs `payroll.run.manage` and `payroll.run.edit_amounts`. Closes a correction without a run. MISTAKE: only the last one of a payslip, and only
-/// while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: only when he has left and something is
+/// while no sent, approved or locked run has a part of it or settled a changed day of the month at its pay (409 `status` DAY_PRICED
+/// with `priced_month:<YYYY-MM>`). FINAL_SETTLEMENT: only when he has left and something is
 /// still owed, or hours that are paid by hand are not named by a locked run; what locked runs settled stays settled. 404 unknown; 403 one's own payslip; 409 `status` CANCELLED
 /// (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. A calculated run that
 /// has it is marked `needs_recalculation`. Audited.
@@ -2228,6 +2324,11 @@ pub async fn cancel(
             "IN_SENT_RUN",
         ));
     }
+    let priced = if mistake {
+        runs_priced_by(&mut tx, now, &month_text(found.month_start)).await?
+    } else {
+        Vec::new()
+    };
     if !mistake {
         let waits = waits_for(&mut tx, &[found.employee_id]).await?;
         let left = waits.get(&found.employee_id);
@@ -2249,7 +2350,7 @@ pub async fn cancel(
         }
     }
     for run in &later {
-        if held.iter().any(|s| s.run_id == run.id) {
+        if held.iter().any(|s| s.run_id == run.id) || priced.contains(&run.id) {
             mark_stale(&mut tx, run).await?;
         }
     }
