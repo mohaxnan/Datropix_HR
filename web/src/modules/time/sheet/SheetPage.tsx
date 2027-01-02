@@ -27,7 +27,7 @@ import { ItemsSection, type UnitOption } from './ItemsSection';
 import { ConfirmedNote, SheetFiles, SheetHistory } from './SheetRecord';
 import { confirmBlockers, isPaySent, isWithoutPunches, openRowsOf } from './confirmModel';
 import { sheetApi } from './sheetApi';
-import { type EntityRow, findSheets } from './sheetEntities';
+import { type EntityRow, chooseSheet, findSheets, isNamedReviewer, lastSheetMonth, ownDays, readSheetKey, rowKey, sheetKeyText } from './sheetEntities';
 import { unsetPolicies } from './sheetModel';
 import type { SheetEmployee, SheetKey, TimeSheet } from './sheetTypes';
 import {
@@ -41,6 +41,7 @@ import {
   type SheetMessage,
   useSheet,
   useSheetAccess,
+  useSheetName,
   useSheetText,
 } from './sheetUi';
 import { useSheetTranslation } from './useSheetTranslation';
@@ -68,34 +69,35 @@ function rememberEntity(id: string) {
 export function SheetPage() {
   const { t } = useSheetTranslation();
   const client = useApiClient();
-  const pick = usePick();
+  const permissions = usePermissions();
+  const sheetName = useSheetName();
   const today = useTodayCivilDate();
   const monthLabel = useMonthLabel();
   const query = readSheetQuery(useLocationSearch());
   const [last] = useState(() => safeLocalStorage()?.getItem(LAST_ENTITY) ?? null);
 
   const thisMonth = monthOf(today);
-  const asked = query.month && query.month <= thisMonth ? query.month : null;
+  const asked = query.month && query.month <= shiftMonth(thisMonth, 1) ? query.month : null;
   const month = asked ?? shiftMonth(thisMonth, -1);
   const sheets = useApiLoad(() => findSheets(client, month), [client, month]);
   const list = sheets.state.status === 'ready' ? sheets.state.data.items : [];
-  // No list: a link, or the sheet used last, still opens; the server checks the access again.
-  const known = (id: string | null) => (id && (sheets.state.status === 'failed' || list.some((item) => item.id === id)) ? id : null);
-  // A link to an entity without a sheet in this month never opens another entity's sheet in its place.
-  const entity = query.entity ? known(query.entity) : list.length === 1 ? list[0]!.id : known(last);
-  const current = list.find((item) => item.id === entity);
+  const chosen = chooseSheet(list, sheets.state.status === 'failed', query.entity ? { id: query.entity, group: query.group } : null, last ? readSheetKey(last) : null);
+  const current = list.find((item) => chosen !== null && rowKey(item) === sheetKeyText(chosen));
 
-  const go = (next: { entity?: string | null; month?: string }) =>
-    navigate(TIME_PATHS.sheet(next.entity ?? entity ?? query.entity, next.month ?? month), { replace: true });
+  const go = (next: { sheet?: { id: string | null; group: string | null }; month?: string }) => {
+    const { id, group } = next.sheet ?? chosen ?? { id: query.entity, group: query.group };
+    navigate(TIME_PATHS.sheet(id, next.month ?? month, group), { replace: true });
+  };
 
   let body: ReactNode;
   if (sheets.state.status === 'loading') body = <LoadingState lines={8} />;
-  else if (entity) {
+  else if (chosen) {
     body = (
       <Sheet
-        key={`${entity}|${month}`}
-        sheetKey={{ entity, month }}
-        entityName={current ? pick(current.name_ar, current.name_en) : null}
+        key={`${sheetKeyText(chosen)}|${month}`}
+        sheetKey={{ entity: chosen.id, group: chosen.group, month }}
+        entityName={current ? sheetName(current) : null}
+        named={isNamedReviewer(current, permissions)}
         // The default is last month until its sheet is confirmed, then this month.
         onConfirmed={asked ? undefined : () => go({ month: thisMonth })}
       />
@@ -124,15 +126,15 @@ export function SheetPage() {
     <>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <div className="flex flex-wrap items-start gap-x-6">
-        <MonthNav month={month} today={today} onChange={(next) => go({ month: next })} />
+        <MonthNav month={month} today={today} last={lastSheetMonth(list, month, today)} onChange={(next) => go({ month: next })} />
         {list.length > 1 ? (
           <Field label={t('entity.label')} className="mb-4 w-full sm:w-64">
             {(control) => (
-              <Select {...control} value={entity ?? ''} onChange={(event) => go({ entity: event.target.value })}>
-                {entity ? null : <option value="">{t('entity.choose')}</option>}
+              <Select {...control} value={chosen ? sheetKeyText(chosen) : ''} onChange={(event) => go({ sheet: readSheetKey(event.target.value) })}>
+                {chosen ? null : <option value="">{t('entity.choose')}</option>}
                 {list.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {pick(item.name_ar, item.name_en)}
+                  <option key={rowKey(item)} value={rowKey(item)}>
+                    {sheetName(item)}
                   </option>
                 ))}
               </Select>
@@ -148,7 +150,8 @@ export function SheetPage() {
 /** Several sheets and none chosen yet: each with where it stands. */
 function SheetLinks({ list, month }: { list: readonly EntityRow[]; month: string }) {
   const { t } = useSheetTranslation();
-  const pick = usePick();
+  const sheetName = useSheetName();
+  const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
   return (
     <section aria-labelledby="sheet-pick">
@@ -158,11 +161,12 @@ function SheetLinks({ list, month }: { list: readonly EntityRow[]; month: string
       <p className="mt-1 text-sm text-muted-foreground">{t('entity.pickBody', { month: monthLabel(month) })}</p>
       <ul className="mt-4 flex flex-col divide-y divide-border rounded-card border border-border bg-card">
         {list.map((item) => {
-          const name = pick(item.name_ar, item.name_en);
+          const name = sheetName(item);
+          const days = ownDays(month, item.sheet);
           return (
-            <li key={item.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
+            <li key={rowKey(item)} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
               <Link
-                href={TIME_PATHS.sheet(item.id, month)}
+                href={TIME_PATHS.sheet(item.id, month, item.group?.id)}
                 aria-label={t('entity.open', { name })}
                 className="flex min-h-(--control-height) items-center font-semibold text-primary underline-offset-4 hover:underline"
               >
@@ -172,6 +176,7 @@ function SheetLinks({ list, month }: { list: readonly EntityRow[]; month: string
                 <>
                   <StatusBadge status={item.sheet.status === 'CONFIRMED' ? 'confirmed' : 'open'} />
                   <span className="text-muted-foreground">{t('unit.employees', { count: item.sheet.employees })}</span>
+                  {days ? <span className="text-muted-foreground">{t('head.days', { from: dates.civil(days.from), to: dates.civil(days.to) })}</span> : null}
                 </>
               ) : null}
             </li>
@@ -194,12 +199,12 @@ function StatusBadge({ status }: { status: 'open' | 'running' | 'reopened' | 'co
 
 type SheetState = { status: 'loading' } | { status: 'failed'; failure: ApiFailure } | { status: 'ready'; sheet: TimeSheet };
 
-function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; entityName: string | null; onConfirmed?: () => void }) {
+function Sheet({ sheetKey, entityName, named, onConfirmed }: { sheetKey: SheetKey; entityName: string | null; /** He is the reviewer of this pay group. */ named: boolean; onConfirmed?: () => void }) {
   const { t } = useSheetTranslation();
   const client = useApiClient();
   const permissions = usePermissions();
   const session = useOptionalSession();
-  const { entity, month } = sheetKey;
+  const { entity, group, month } = sheetKey;
   const [state, setState] = useState<SheetState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [message, setMessage] = useState<SheetMessage | null>(null);
@@ -222,7 +227,7 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
   useEffect(() => {
     live.current = true;
     setState({ status: 'loading' });
-    void callApi(() => sheetApi.get(client, { entity, month })).then((outcome) => {
+    void callApi(() => sheetApi.get(client, { entity, group, month })).then((outcome) => {
       if (!live.current) return;
       if (!outcome.ok) {
         // Nobody in reach but himself: his own record is the page for him (spec §2).
@@ -230,7 +235,7 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
         else setState({ status: 'failed', failure: outcome.failure });
         return;
       }
-      rememberEntity(entity);
+      rememberEntity(sheetKeyText({ id: entity, group }));
       if (outcome.data.status === 'CONFIRMED' && confirmed.current) {
         confirmed.current();
         return;
@@ -241,13 +246,13 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
     return () => {
       live.current = false;
     };
-  }, [client, entity, month, attempt]);
+  }, [client, entity, group, month, attempt]);
 
   /** Reads the counts again; `expected` open rows tell whether somebody else changed the sheet meanwhile. */
   const readCounts = useCallback(
     async (expected: number | null, own: boolean) => {
       const before = sheetRef.current;
-      const outcome = await callApi(() => sheetApi.get(client, { entity, month }));
+      const outcome = await callApi(() => sheetApi.get(client, { entity, group, month }));
       if (!live.current || !outcome.ok) return;
       const moved = own
         ? expected !== null && outcome.data.counts.open_items !== expected
@@ -258,7 +263,7 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
       sheetRef.current = outcome.data;
       setState({ status: 'ready', sheet: outcome.data });
     },
-    [client, entity, month],
+    [client, entity, group, month],
   );
 
   const changed = useCallback(
@@ -286,7 +291,7 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
       let failed = 0;
       for (let start = 0; start < ids.length; start += UNDO_AT_ONCE) {
         const outcomes = await Promise.all(
-          ids.slice(start, start + UNDO_AT_ONCE).map((id) => callNoContent(() => sheetApi.undo(client, { entity, month }, id))),
+          ids.slice(start, start + UNDO_AT_ONCE).map((id) => callNoContent(() => sheetApi.undo(client, { entity, group, month }, id))),
         );
         for (const failure of outcomes) {
           if (!failure) continue;
@@ -303,13 +308,13 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
       }
       changed('undo');
     },
-    [client, entity, month, changed, t],
+    [client, entity, group, month, changed, t],
   );
 
   const isOpen = state.status === 'ready' && state.sheet.status === 'OPEN';
-  const manages = permissions.can(PERMISSION.timeSheetManage);
+  const manages = named || permissions.can(PERMISSION.timeSheetManage);
   const reviews = !manages && permissions.can(PERMISSION.timeSheetReview);
-  const confirms = permissions.can(PERMISSION.timeSheetConfirm);
+  const confirms = named || permissions.can(PERMISSION.timeSheetConfirm);
   const isConfirmed = state.status === 'ready' && state.sheet.status === 'CONFIRMED';
   const canDecide = manages && isOpen;
   const canReview = reviews && isOpen;
@@ -337,7 +342,7 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
   const value = useMemo<SheetContextValue | null>(
     () =>
       sheet && {
-        sheetKey: { entity, month },
+        sheetKey: { entity, group, month },
         entityName,
         sheet,
         message,
@@ -351,7 +356,7 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
         jump,
         footer,
       },
-    [entity, month, entityName, sheet, message, undo, undoing, change, changed, goTo, jump, footer],
+    [entity, group, month, entityName, sheet, message, undo, undoing, change, changed, goTo, jump, footer],
   );
 
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={() => setAttempt((n) => n + 1)} />;
@@ -385,7 +390,7 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
               setMessage({ tone: 'success', text: `${t('confirm.done', { month: monthLabel(month) })} ${t(`confirm.next.${value.sheet.policy.attendance_source}`)}` });
               changed('confirm');
               // Keeps this month on screen: without a month in the link the page moves on to the next one.
-              navigate(TIME_PATHS.sheet(entity, month), { replace: true });
+              navigate(TIME_PATHS.sheet(entity, month, group), { replace: true });
             }}
           />
         ) : null}
@@ -562,12 +567,14 @@ function SheetHead() {
   const dates = useDateFormatters();
   const { counts, no_punches } = sheet;
   const rows = openRowsOf(sheet);
+  const days = ownDays(sheet.month, sheet);
   const isConfirmed = sheet.status === 'CONFIRMED';
   const status = isConfirmed ? (isPaySent(sheet.pay_run_state) ? 'sent' : 'confirmed') : sheet.reopened ? 'reopened' : sheet.month_running ? 'running' : 'open';
   return (
     <div id={STATE_ID} tabIndex={-1} className="flex scroll-mt-24 flex-wrap items-center gap-x-4 gap-y-2 text-sm outline-none">
       <StatusBadge status={status} />
       <span>{t('unit.employees', { count: counts.employees })}</span>
+      {days ? <span>{t('head.days', { from: dates.civil(days.from), to: dates.civil(days.to) })}</span> : null}
       <span>{sheet.computed_to ? t('head.computedTo', { date: dates.civil(sheet.computed_to) }) : t('head.notComputed')}</span>
       {sheet.closes_on < sheet.to ? <span>{t('head.closesOn', { date: dates.civil(sheet.closes_on) })}</span> : null}
       {counts.excluded > 0 ? <span>{t('head.excluded', { count: counts.excluded })}</span> : null}

@@ -13,6 +13,8 @@
 //!   when that run is locked without it (no contract that month), the next run takes it. No other run takes
 //!   what a payslip of any run holds. "That run" is the run of the pay group that held the employee in the month HR
 //!   chose (T-0250, q852-4): another group's locked or skipped month never lets a run take it early.
+//! - **Against what was settled.** A day that a final settlement left out is never in what was settled before, and none that it does not take is
+//!   ([`Asked::aside`], q1142-8): what was not taken is not given back.
 //! - Against the employee it is taken only with the date of his written consent to exactly this amount, and only
 //!   when it fits into half of the wage due; until then it waits, whole ([`crate::deduction_limit`], T-0229).
 
@@ -222,7 +224,11 @@ pub(crate) async fn due(
     for ((employee, of_month, version), differences) in groups {
         let ids: Vec<Uuid> = differences.iter().map(|d| d.id).collect();
         let as_it_is = HashMap::new();
-        let asked = (ids.as_slice(), &as_it_is);
+        let asked = Asked {
+            differences: &ids,
+            accepted: &as_it_is,
+            aside: &[],
+        };
         let priced = priced(tx, employee, of_month, version, asked, &unpaid_types).await?;
         let effect = out.effects.entry(employee).or_default();
         let Some(priced) = priced else {
@@ -301,7 +307,17 @@ impl Priced {
     }
 }
 
-/// `accepted` = the overtime that is accepted of a difference whose overtime still waits (T-0290).
+/// The differences of one month to price together.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Asked<'a> {
+    pub differences: &'a [Uuid],
+    /// The overtime that is accepted of one whose overtime still waits (T-0290).
+    pub accepted: &'a HashMap<Uuid, i64>,
+    /// Others of his that HR added to a salary and that nobody takes: nothing is measured against them (q1142-8). Those a sent settlement
+    /// left out are never counted, also without this.
+    pub aside: &'a [Uuid],
+}
+
 /// None: no payslip of that month used the confirmed `version`, so its wages are not known; or what changed is priced from a base
 /// that could not be worked out for him.
 pub(crate) async fn priced(
@@ -309,13 +325,12 @@ pub(crate) async fn priced(
     employee: Uuid,
     month: NaiveDate,
     version: Uuid,
-    (differences, accepted): (&[Uuid], &HashMap<Uuid, i64>),
+    asked: Asked<'_>,
     unpaid_types: &HashSet<String>,
 ) -> Result<Option<Priced>, AppError> {
-    let Some(used) = rates_of(tx, employee, month, version, differences).await? else {
+    let Some(used) = rates_of(tx, employee, month, version, asked.differences).await? else {
         return Ok(None);
     };
-    let asked = (differences, accepted);
     priced_at(tx, employee, version, asked, unpaid_types, used).await
 }
 
@@ -324,7 +339,7 @@ async fn priced_at(
     tx: &mut TenantTx,
     employee: Uuid,
     version: Uuid,
-    (differences, accepted): (&[Uuid], &HashMap<Uuid, i64>),
+    asked: Asked<'_>,
     unpaid_types: &HashSet<String>,
     used: UsedPay,
 ) -> Result<Option<Priced>, AppError> {
@@ -335,8 +350,12 @@ async fn priced_at(
         taken,
         typed,
     } = used;
+    let mut aside = crate::settlement_differences::left_out_of(tx, employee).await?;
+    aside.extend(asked.aside);
+    let (differences, accepted) = (asked.differences, asked.accepted);
     let corrected =
-        attendance::sheet::corrected_month(tx, version, employee, differences, accepted).await?;
+        attendance::sheet::corrected_month(tx, version, employee, differences, accepted, &aside)
+            .await?;
     let Some(mut corrected) = corrected else {
         return Ok(None);
     };
@@ -470,22 +489,21 @@ fn moves_an_unknown_base(
 }
 
 /// What one changed day is worth, as a later salary would pay it now (T-0231): halalas, below zero = taken. The
-/// days HR added to one salary add up to its line. With it the part that is settled by hand, 0 without one. None as for [`priced`].
+/// days HR added to one salary add up to its line. With it the part that is settled by hand, 0 without one. `aside` as in [`Asked`]. None as for
+/// [`priced`].
 pub(crate) async fn worth(
     tx: &mut TenantTx,
     day: &attendance::sheet::OpenDay,
+    aside: &[Uuid],
     unpaid_types: &HashSet<String>,
 ) -> Result<Option<(i64, i64)>, AppError> {
     let (employee, month, version) = (day.employee, day.month, day.version);
-    let found = priced(
-        tx,
-        employee,
-        month,
-        version,
-        (&[day.id], &HashMap::new()),
-        unpaid_types,
-    )
-    .await?;
+    let asked = Asked {
+        differences: &[day.id],
+        accepted: &HashMap::new(),
+        aside,
+    };
+    let found = priced(tx, employee, month, version, asked, unpaid_types).await?;
     Ok(found.map(|priced| (priced.amount(), priced.by_hand())))
 }
 
@@ -537,16 +555,13 @@ pub(crate) async fn at_new_pay(
             rates: used.rates.clone().at(raise),
             ..used.clone()
         };
-        let before = priced_at(
-            tx,
-            employee,
-            version,
-            (&ids, &as_it_is),
-            &unpaid_types,
-            used,
-        )
-        .await?;
-        let now = priced_at(tx, employee, version, (&ids, &as_it_is), &unpaid_types, new).await?;
+        let asked = Asked {
+            differences: &ids,
+            accepted: &as_it_is,
+            aside: &[],
+        };
+        let before = priced_at(tx, employee, version, asked, &unpaid_types, used).await?;
+        let now = priced_at(tx, employee, version, asked, &unpaid_types, new).await?;
         let (Some(before), Some(now)) = (before, now) else {
             return Ok(Err(NotPriced::Formula));
         };

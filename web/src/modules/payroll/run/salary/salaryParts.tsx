@@ -2,17 +2,20 @@ import { useId } from 'react';
 import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
+import { Link } from '@/app/router';
 import { usePick } from '@/modules/approvals/approvalsUi';
+import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { formatSar } from '../../payrollModel';
-import type { PayrollRun } from '../../payrollTypes';
 import { Sar } from '../../payrollUi';
 import { RiyalText, typed } from '../../RiyalText';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
-import type { LaterSalary, Salary, SalaryChange } from './salaryApi';
-import { type NewPart, type Part, type Terms, effectsOf, newTotal } from './salaryModel';
+import { NotCalculated, SavedMonths } from './PastMonths';
+import { recordedOf } from './pastModel';
+import type { LaterSalary, Salary, SalaryChange, SalaryPreview } from './salaryApi';
+import { type NewPart, type Part, newTotal } from './salaryModel';
 
-// What stands around the fields of "edit salary": before and after, what it does to the months, what is recorded for later.
+// What stands around the fields of "edit salary": before and after, what is recorded for later, and what was saved.
 
 const OWN_LINE = { basic_salary: 'line.BASIC', housing_allowance: 'line.HOUSING', other_allowances: 'line.OTHER' } as const;
 const LATER_LINE = { BASIC_SALARY: 'line.BASIC', HOUSING_ALLOWANCE: 'line.HOUSING', OTHER_ALLOWANCES: 'line.OTHER' } as const;
@@ -84,35 +87,6 @@ export function BeforeAfter({ parts, was, on }: { parts: readonly NewPart[]; was
   );
 }
 
-/** Which months the new amounts reach, by the rules of the server. `terms` undefined = still being read. */
-export function Effects({ salary, parts, run, terms }: { salary: Salary; parts: readonly NewPart[]; run: PayrollRun; terms: Terms | null | undefined }) {
-  const { t } = usePayrollTranslation();
-  const dates = useDateFormatters();
-  const monthLabel = useMonthLabel();
-  const partName = usePartName();
-  const nameOf = (key: string) => parts.filter((part) => part.key === key).map(partName).join('');
-  return (
-    <InlineMessage className="flex flex-col gap-1.5">
-      <p className="font-semibold">{t('editSalary.effect.title')}</p>
-      {terms === undefined ? (
-        <p>{t('editSalary.effect.reading')}</p>
-      ) : (
-        effectsOf(salary, parts, run, terms).map(({ key, parts: keys = [], month, date }) => (
-          <p key={`${key} ${keys.join(' ')}`} data-effect={key}>
-            {t(`editSalary.effect.${key}`, {
-              items: keys.map(nameOf).join(t('common.comma')),
-              month: month ? monthLabel(month) : '',
-              date: date ? dates.civil(date) : '',
-              run: monthLabel(run.month),
-            })}
-          </p>
-        ))
-      )}
-      <p>{t('editSalary.effect.whole')}</p>
-    </InlineMessage>
-  );
-}
-
 /** What is recorded from a later date on and stays: it has to be agreed to, because the new pay ends there. */
 export function LaterPay({ later, checked, error, onChange }: { later: readonly LaterSalary[]; checked: boolean; error: string | undefined; onChange: (on: boolean) => void }) {
   const { t } = usePayrollTranslation();
@@ -158,7 +132,7 @@ export function LaterPay({ later, checked, error, onChange }: { later: readonly 
 }
 
 /** Saved, with more to know than one line: later dates that moved, and other runs to calculate. */
-export function Saved({ change, now }: { change: SalaryChange | null; now: Salary }) {
+export function Saved({ change, now, shown, employeeId }: { change: SalaryChange | null; now: Salary; /** What was shown of the closed months before it was saved. */ shown: SalaryPreview | null; employeeId: string }) {
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
@@ -174,6 +148,9 @@ export function Saved({ change, now }: { change: SalaryChange | null; now: Salar
           {t('editSalary.table.total')}: <Sar halalas={now.monthly_total} unit />
         </p>
       </InlineMessage>
+      <SavedMonths months={change ? (change.differences ?? []) : shown ? recordedOf(shown) : []} employeeId={employeeId} found={!change} />
+      {/* The answer to the save does not name them: as they were shown, with the same figures. */}
+      <NotCalculated months={shown?.not_calculated ?? []} />
       {moved.length > 0 ? (
         <section className="text-sm" data-moved="">
           <h3 className="font-semibold">{t('editSalary.saved.moved')}</h3>
@@ -193,6 +170,11 @@ export function Saved({ change, now }: { change: SalaryChange | null; now: Salar
       {calculate.length > 0 ? <InlineMessage tone="warning">{t('editSalary.saved.calculate', { months: calculate.join(t('common.comma')) })}</InlineMessage> : null}
       {drafts.length > 0 ? <p className="text-sm">{t('editSalary.saved.draft', { months: drafts.join(t('common.comma')) })}</p> : null}
       {change ? null : <InlineMessage tone="warning">{t('editSalary.saved.runsUnknown')}</InlineMessage>}
+      <p className="text-sm">
+        <Link href={PEOPLE_PATHS.employeeHistory(employeeId)} className="font-medium text-primary underline underline-offset-4">
+          {t('editSalary.saved.history')}
+        </Link>
+      </p>
     </>
   );
 }

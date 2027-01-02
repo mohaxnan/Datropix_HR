@@ -1,6 +1,7 @@
 import type { ApiClient } from '@datropix/api-client';
 import { addDays } from '@datropix/date-utils';
-import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from '@/app/router';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
@@ -8,12 +9,15 @@ import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type CallOutcome, callApi } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { TIME_PATHS } from '../paths';
 import { useMonthLabel } from '../timeUi';
-import { type Blocker, type SheetSummary, confirmBlockers, isWithoutPunches, refusedBlockers, summaryOf } from './confirmModel';
+import { type Blocker, type SheetSummary, type WaitingSheet, confirmBlockers, isWithoutPunches, mayLeaveOut, refusedBlockers, summaryOf, waitingDifferencesOf, waitingSheetOf } from './confirmModel';
 import { SHEET_MAX, sheetApi } from './sheetApi';
 import { REASON_MAX, reasonProblem } from './sheetModel';
+import { ownDays } from './sheetEntities';
 import type { SheetEmployee, SheetKey, TimeSheet } from './sheetTypes';
 import { SECTION, type SectionId, useSheet, useSheetText } from './sheetUi';
+import { WaitingDifferences } from './WaitingDifferences';
 import { useSheetTranslation } from './useSheetTranslation';
 
 /** Beyond this many pages of people the totals are not added up in the browser (each page is computed live). */
@@ -28,7 +32,7 @@ type Step =
 
 interface ReadOptions {
   /** The refusal that made us read again. */
-  refusal?: { field: string; code: string };
+  refusal?: { field: string; code: string; sheet?: WaitingSheet; readonly ids?: readonly string[] };
   /** The numbers the reader saw, when the server said that they changed. */
   before?: SheetSummary | null;
   changed?: boolean;
@@ -63,12 +67,14 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
   const monthLabel = useMonthLabel();
   const text = useSheetText();
   const { sheetKey, goTo, changed } = useSheet();
-  const { entity, month } = sheetKey;
+  const { entity, group, month } = sheetKey;
   const [step, setStep] = useState<Step>({ kind: 'loading' });
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  /** The whole sheet is to be left out of pay, in place of confirming its numbers (T-0288). */
+  const [leavingOut, setLeavingOut] = useState(false);
   const [opener] = useState(() => document.activeElement);
   const leaving = useRef(false);
   const live = useRef(true);
@@ -81,7 +87,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
   const read = useCallback(
     async ({ refusal, before = null, changed: wasChanged = false, note = undefined }: ReadOptions = {}): Promise<void> => {
       setStep({ kind: 'loading' });
-      const outcome = await callApi(() => sheetApi.get(client, { entity, month }));
+      const outcome = await callApi(() => sheetApi.get(client, { entity, group, month }));
       if (!live.current) return;
       if (!outcome.ok) {
         setStep({ kind: 'failed', failure: outcome.failure });
@@ -97,7 +103,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
         setStep({ kind: 'blocked', sheet, blockers, note: note ?? null });
         return;
       }
-      const people = await readSummary(client, { entity, month });
+      const people = await readSummary(client, { entity, group, month });
       if (!live.current) return;
       if (!people.ok) {
         setStep({ kind: 'failed', failure: people.failure });
@@ -112,7 +118,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
         note: note ?? (wasChanged ? t(moved || people.data === null ? 'confirm.changed' : 'confirm.changedSame') : null),
       });
     },
-    [client, entity, month, today, t],
+    [client, entity, group, month, today, t],
   );
 
   useEffect(() => {
@@ -129,13 +135,13 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
   // Another content in the same dialog: the focus goes to its title, so nobody is left on a button that is gone.
   useEffect(() => {
     if (step.kind !== 'loading') titleRef.current?.focus();
-  }, [step]);
+  }, [step, leavingOut]);
 
   async function confirm(event: FormEvent) {
     event.preventDefault();
-    if (saving || step.kind !== 'ready' || step.sheet.facts_key === null) return;
+    if (saving || (step.kind !== 'ready' && !(leavingOut && step.kind === 'blocked')) || step.sheet.facts_key === null) return;
     const withoutPunches = isWithoutPunches(step.sheet);
-    const problem = withoutPunches ? reasonProblem(reason) : null;
+    const problem = withoutPunches || leavingOut ? reasonProblem(reason) : null;
     setReasonError(problem);
     setFailure(null);
     if (problem) {
@@ -143,7 +149,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
       return;
     }
     setSaving(true);
-    const body = { facts_key: step.sheet.facts_key, ...(withoutPunches ? { without_effect: true, reason: reason.trim() } : {}) };
+    const body = { facts_key: step.sheet.facts_key, ...(leavingOut ? { left_out: true, reason: reason.trim() } : withoutPunches ? { without_effect: true, reason: reason.trim() } : {}) };
     const outcome = await callApi(() => sheetApi.confirm(client, sheetKey, body));
     if (!live.current) return;
     setSaving(false);
@@ -152,11 +158,15 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
       return;
     }
     const refusal = outcome.failure.details[0];
+    const before = step.kind === 'ready' ? step.summary : null;
+    if (refusal) setLeavingOut(false);
     switch (refusal?.code) {
       case 'SHEET_CHANGED':
         changed('confirm');
-        await read({ before: step.summary, changed: true });
+        await read({ before, changed: true });
         break;
+      // He stands on this sheet himself: his own days are not his to leave out.
+      case 'OWN_RECORD':
       case 'HAS_PUNCHES':
       case 'PAYROLL_BUSY':
         changed('confirm');
@@ -167,7 +177,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
       case 'ITEMS_OPEN':
       case 'OUT_OF_REACH':
         changed('confirm');
-        await read({ refusal, before: step.summary, changed: true });
+        await read({ refusal: { ...refusal, sheet: waitingSheetOf(outcome.failure.details), ids: waitingDifferencesOf(outcome.failure.details) }, before, changed: true });
         break;
       default:
         setFailure(outcome.failure);
@@ -193,7 +203,19 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
     }
   }
 
-  function blockerLink({ code }: Blocker): ReactNode {
+  function blockerLink(blocker: Blocker): ReactNode {
+    const { code } = blocker;
+    if (blocker.code === 'EARLIER' && blocker.sheet) {
+      const { month: at, group: of } = blocker.sheet;
+      return (
+        <>
+          <span>{t(of === group ? 'confirm.block.sheet' : of ? 'confirm.block.sheetGroup' : 'confirm.block.sheetEntity', { month: monthLabel(at) })}</span>
+          <Button asChild size="sm" variant="outline" className="text-foreground max-sm:h-11">
+            <Link href={TIME_PATHS.sheet(entity, at, of)}>{t('confirm.block.goSheet')}</Link>
+          </Button>
+        </>
+      );
+    }
     // EARLIER: the sheet shows none, so there is no list to lead to.
     if (code === 'NOT_OVER' || code === 'REACH' || code === 'EARLIER') return null;
     const differences = code === 'DIFFERENCES';
@@ -211,14 +233,17 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
   }
 
   const withoutEffect = step.kind === 'ready' && isWithoutPunches(step.sheet);
-  const title =
-    step.kind === 'blocked'
+  const ofLeaving = leavingOut && (step.kind === 'ready' || step.kind === 'blocked') ? step.sheet : null;
+  const title = ofLeaving
+    ? t('confirm.leaveOut.title', { month: name })
+    : step.kind === 'blocked'
       ? t('confirm.blockedTitle', { month: name })
       : step.kind === 'already'
         ? t('confirm.alreadyTitle', { month: name })
         : t('confirm.title', { month: name });
   let description: string | null = null;
-  if (step.kind === 'loading') description = t('confirm.loading');
+  if (ofLeaving) description = t('confirm.leaveOut.about');
+  else if (step.kind === 'loading') description = t('confirm.loading');
   else if (step.kind === 'blocked') description = t('confirm.blockedBody');
   else if (step.kind === 'ready') description = t(withoutEffect ? 'confirm.withoutEffectNote' : 'confirm.summary');
   else if (step.kind === 'already') {
@@ -231,6 +256,13 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
       <InlineMessage tone="warning" role="alert">
         {step.note}
       </InlineMessage>
+    ) : null;
+
+  const leaveOut =
+    (step.kind === 'ready' || step.kind === 'blocked') && mayLeaveOut(step.sheet, step.kind === 'blocked' ? step.blockers : []) ? (
+      <Button type="button" variant="link" className="self-start px-0 text-foreground underline max-sm:h-11" disabled={saving} onClick={() => setLeavingOut(true)}>
+        {t('confirm.leaveOut.offer')}
+      </Button>
     ) : null;
 
   return (
@@ -248,7 +280,23 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
         </DialogTitle>
         {description ? <DialogDescription role={step.kind === 'loading' ? 'status' : undefined}>{description}</DialogDescription> : null}
         {step.kind === 'failed' ? <SaveFailureMessage failure={step.failure} /> : null}
-        {step.kind === 'blocked' ? (
+        {ofLeaving ? (
+          <form noValidate className="flex flex-col gap-4" onSubmit={(event) => void confirm(event)}>
+            {failure ? <SaveFailureMessage failure={failure} /> : null}
+            <Summary sheet={ofLeaving} summary={null} before={null} numbers={false} />
+            <InlineMessage tone="warning">{t('confirm.leaveOut.effect')}</InlineMessage>
+            <ReasonField label={t('confirm.leaveOut.reason')} error={reasonError} value={reason} onChange={setReason} inputRef={reasonRef} />
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={saving} onClick={() => { setLeavingOut(false); setReasonError(null); setFailure(null); }}>
+                {t('confirm.leaveOut.back')}
+              </Button>
+              <Button type="submit" variant="destructive" disabled={saving}>
+                {saving ? t('act.saving') : t('confirm.leaveOut.button')}
+              </Button>
+            </DialogFooter>
+          </form>
+        ) : null}
+        {!ofLeaving && step.kind === 'blocked' ? (
           <>
             {note}
             <ul className="flex flex-col gap-3">
@@ -258,39 +306,25 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
                   className="flex flex-col items-start gap-2 rounded-input border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg"
                 >
                   {blockerText(blocker, step.sheet)}
+                  {'ids' in blocker && blocker.ids ? <WaitingDifferences ids={blocker.ids} /> : null}
                   {blockerLink(blocker)}
                 </li>
               ))}
             </ul>
+            {leaveOut}
           </>
         ) : null}
-        {step.kind === 'ready' ? (
+        {ofLeaving ? null : step.kind === 'ready' ? (
           <form noValidate className="flex flex-col gap-4" onSubmit={(event) => void confirm(event)}>
             {failure ? <SaveFailureMessage failure={failure} /> : null}
             {note}
             <Summary sheet={step.sheet} summary={step.summary} before={step.before} numbers={!withoutEffect} />
             {withoutEffect ? (
-              <Field
-                label={t('confirm.withoutEffectReason')}
-                required
-                hint={t('confirm.historyHint')}
-                error={reasonError ? t(reasonError as 'form.reasonRequired') : undefined}
-              >
-                {(control) => (
-                  <Input
-                    {...control}
-                    ref={reasonRef}
-                    name="reason"
-                    autoComplete="off"
-                    maxLength={REASON_MAX}
-                    value={reason}
-                    onChange={(event) => setReason(event.target.value)}
-                  />
-                )}
-              </Field>
+              <ReasonField label={t('confirm.withoutEffectReason')} error={reasonError} value={reason} onChange={setReason} inputRef={reasonRef} />
             ) : null}
             <p className="text-sm">{t('confirm.after')}</p>
             <p className="text-sm font-medium">{t(`pay.note.${step.sheet.policy.attendance_source}`)}</p>
+            {leaveOut}
             <DialogFooter>
               <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
                 {t('confirm.back')}
@@ -314,6 +348,15 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ReasonField({ label, error, value, onChange, inputRef }: { label: string; error: string | null; value: string; onChange: (value: string) => void; inputRef: Ref<HTMLInputElement> }) {
+  const { t } = useSheetTranslation();
+  return (
+    <Field label={label} required hint={t('confirm.historyHint')} error={error ? t(error as 'form.reasonRequired') : undefined}>
+      {(control) => <Input {...control} ref={inputRef} name="reason" autoComplete="off" maxLength={REASON_MAX} value={value} onChange={(event) => onChange(event.target.value)} />}
+    </Field>
   );
 }
 
@@ -374,6 +417,8 @@ function Summary({
   const rows: Array<{ key: string; label: string; value: string; was: string | null }> = [];
   if (entityName) rows.push({ key: 'entity', label: t('confirm.row.entity'), value: entityName, was: null });
   rows.push({ key: 'month', label: t('confirm.row.month'), value: monthLabel(sheetKey.month), was: null });
+  const own = ownDays(sheet.month, sheet);
+  if (own) rows.push({ key: 'days', label: t('confirm.row.days'), value: t('head.days', { from: dates.civil(own.from), to: dates.civil(own.to) }), was: null });
   if (!summary) rows.push({ key: 'people', label: t('confirm.row.people'), value: people(sheet.counts.employees), was: null });
   for (const line of summary ? lines : []) {
     const value = line.show(summary!);
@@ -398,7 +443,7 @@ function Summary({
         ))}
       </dl>
       {numbers && summary && summary.deduction_exempt_days > 0 ? <p className="text-sm">{t('people.exemptNote')}</p> : null}
-      {summary ? null : <InlineMessage tone="info">{t('confirm.large')}</InlineMessage>}
+      {summary || !numbers ? null : <InlineMessage tone="info">{t('confirm.large')}</InlineMessage>}
       {numbers && sheet.counts.open_items > 0 ? (
         <InlineMessage tone="warning">{t('confirm.left', { count: sheet.counts.open_items })}</InlineMessage>
       ) : null}

@@ -103,7 +103,7 @@ describe('built-in requests start from their module (T-0188)', () => {
 
   it('gives no link to a page the person may not open', async () => {
     open(setup(), '/requests/new/payroll_run', 'ar', grantedPermissions(['approvals.request.submit']));
-    expect(await screen.findByText('يُرسل اعتماد الرواتب من صفحة المسير نفسه بعد حسابه.')).toBeInTheDocument();
+    expect(await screen.findByText('يُرسل طلب الموافقة على الرواتب من صفحة المسير نفسه بعد حسابه.')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'فتح الصفحة' })).not.toBeInTheDocument();
   });
 

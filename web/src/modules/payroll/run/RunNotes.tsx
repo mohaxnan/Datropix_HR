@@ -99,13 +99,20 @@ export function RunNotes({
 export function SendNotes({ run, notes, attendance, stops, entries }: { run: PayrollRun; notes: PayNotesOfRun; attendance: LoadedRunAttendance; stops: LoadedStops; entries: readonly RunEntry[] }) {
   const { t } = usePayrollTranslation();
   const warned = notes.warned ?? run.warning_count;
-  const waiting = attendance.state.status === 'ready' ? (attendance.state.data.waiting_differences?.length ?? 0) : 0;
+  const data = attendance.state.status === 'ready' ? attendance.state.data : null;
+  const waiting = data?.waiting_differences?.length ?? 0;
   return (
     <>
       {warned > 0 ? <InlineMessage tone="warning">{t('run.openWarnings', { count: warned })}</InlineMessage> : null}
       <InlineMessage tone="warning" className="flex flex-col gap-2 empty:hidden">
         <PayNotes run={run} notes={notes} />
         {waiting > 0 ? <p>{t('waiting.title', { count: waiting })}</p> : null}
+        {/* Agreed to a moment ago or by somebody else: said again where the run is sent (T-0288). */}
+        {data?.unconfirmed ? (
+          <p>
+            {t('withoutSheet.people', { count: data.unconfirmed.people })}. {t('withoutSheet.later')}
+          </p>
+        ) : null}
       </InlineMessage>
       <div className="contents *:my-0">
         <AllowedByCourt items={stops.allowed} />

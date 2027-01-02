@@ -105,6 +105,11 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   PAID_WITHOUT_SHEET with `unconfirmed_sheets`, without an amount, for nobody knows yet what it says. Changed days that neither
   a run nor the settlement has: ATTENDANCE_DIFFERENCES_OPEN with what they are worth and the overtime that waits (`attendance_differences`).
 
+- Business trips (q1128-3): approved ones that no run has or will have are BUSINESS_TRIPS_UNPAID with `unpaid_trips` (count, sum), in no amount. An
+  addition with the trip item while an approved trip of his is not paid: BUSINESS_TRIP_BY_HAND. Nothing links such an addition to a trip, so
+  the first warning stays after it. A line of its own waits for the rule of the amount (T-0270, step 2).
+- Flight tickets (q1151-3) the same way: FLIGHT_TICKETS_UNPAID with `unpaid_tickets`, FLIGHT_TICKET_BY_HAND.
+
 ## The settlement takes the attendance differences (T-0290, `settlement_differences`; payroll's migration 0174)
 
 - `attendance_lines`: one line for each changed day of a closed month that no run has, once no later run covers him, with day, cause, state
@@ -116,6 +121,8 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 - Once: sending holds his sheets, then the runs that are not locked, prices again and claims. At the approval the days are priced again; one
   that moved sends it back to DRAFT. Confirmed, each gets its final decision on its sheet. Draft again or cancelled: runs and sheets have them.
 - Whoever chose does not approve. A settlement sent before this release is confirmed as it was sent.
+- Only what was taken is given back (q1142-8): a day that HR had added to a salary and that is left out or not taken back counts as nothing when
+  the same day changes again, in this settlement and after it. Each amount is what the day adds to those before it that are taken.
 - Known limit: a raise for the past that is entered after the confirmation does not price such a day again.
 - Release: api and worker both on it before a settlement with differences is sent.
 

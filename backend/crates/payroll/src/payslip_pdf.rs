@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::calc::{
     JOINER_DIFFERENCE_ALLOWANCE, JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, OvertimeBasis,
     PAID_LEAVE_ALLOWANCE, PAID_LEAVE_BASIC, PayLine, SALARY_CHANGE_ALLOWANCE, SALARY_CHANGE_BASIC,
-    is_salary_change,
+    is_salary_change, is_salary_cut,
 };
 use crate::columns::OutsideSum;
 use crate::entry_ways::OutsideRunAmount;
@@ -204,11 +204,9 @@ fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) 
         // The days before a salary change, of which allowance (T-0280 S7).
         (None, _, _) if line.code == SALARY_CHANGE_ALLOWANCE => {
             let of = label_of(line.component(), header, language);
-            match language {
-                PayslipLanguage::Ar => format!("{CHANGE_AR}: {of}"),
-                PayslipLanguage::En => format!("{CHANGE_EN}: {of}"),
-            }
+            format!("{}: {of}", change_name(is_salary_cut(line), language))
         }
+        (None, _, _) if is_salary_cut(line) => change_name(true, language).to_owned(),
         // The days of annual leave, of which allowance (T-0280 S7).
         (None, _, _) if line.code == PAID_LEAVE_ALLOWANCE => {
             let of = label_of(line.component(), header, language);
@@ -221,14 +219,55 @@ fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) 
     }
 }
 
-/// What the lines of the days before joining are called; the names in [`SYSTEM_LABELS`] start with it.
-const JOINER_AR: &str = "فرق الأيام قبل المباشرة";
-const JOINER_EN: &str = "Days before joining";
-/// The same of the lines of the days of annual leave.
-const CHANGE_AR: &str = "فرق الأيام قبل تغيير الراتب";
-const CHANGE_EN: &str = "Days before the salary change";
-const LEAVE_AR: &str = "الإجازة السنوية";
-const LEAVE_EN: &str = "Annual leave";
+/// What the lines of the days before joining are called, as on the screen (`packages/i18n` payroll `line.*`, `beforeJoining`,
+/// `beforeChange`, `onLeave`); the name of an allowance stands behind it. No payslip keeps these names, so old ones print them too.
+const JOINER_AR: &str = "فرق تناسب الموظف الجديد";
+const JOINER_EN: &str = "New joiner proration";
+/// The same of the days before a salary change inside the month, and of the allowances in the days of annual leave.
+const CHANGE_AR: &str = "تسوية زيادة الرواتب بأثر رجعي";
+const CHANGE_EN: &str = "Retroactive salary increase adjustment";
+/// The same when the pay went down ([`is_salary_cut`]); of the allowances together in [`CUT_ALLOWANCES`].
+const CUT_AR: &str = "تسوية تغيير الراتب";
+const CUT_EN: &str = "Salary change adjustment";
+const CUT_ALLOWANCES: (&str, &str) = (
+    "تسوية تغيير الراتب: البدلات",
+    "Salary change adjustment: allowances",
+);
+const LEAVE_AR: &str = "بدلات تداخل الإجازات";
+const LEAVE_EN: &str = "Overlapping leave allowances";
+
+/// What the line of the basic pay before a salary change is called.
+pub(crate) fn change_name(cut: bool, language: PayslipLanguage) -> &'static str {
+    match (cut, language) {
+        (true, PayslipLanguage::Ar) => CUT_AR,
+        (true, PayslipLanguage::En) => CUT_EN,
+        (false, PayslipLanguage::Ar) => CHANGE_AR,
+        (false, PayslipLanguage::En) => CHANGE_EN,
+    }
+}
+
+/// The name of each code of a salary change that is a cut in one of `lines`: a column of several people takes it over the name of a
+/// raise (q1145-2), as on the screen.
+pub(crate) fn cut_names<'a>(lines: impl Iterator<Item = &'a PayLine>) -> Vec<PayComponentName> {
+    let codes: std::collections::BTreeSet<&str> = lines
+        .filter(|line| is_salary_cut(line))
+        .map(|line| line.code.as_str())
+        .collect();
+    codes
+        .into_iter()
+        .map(|code| {
+            let (name_ar, name_en) = match code {
+                SALARY_CHANGE_ALLOWANCE => CUT_ALLOWANCES,
+                _ => (CUT_AR, CUT_EN),
+            };
+            PayComponentName {
+                code: code.to_owned(),
+                name_ar: name_ar.to_owned(),
+                name_en: name_en.to_owned(),
+            }
+        })
+        .collect()
+}
 
 /// [`label_of`] with the company's component names given (also the payroll report, T-0168).
 pub(crate) fn label_with(
@@ -347,35 +386,35 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     // The days of annual leave, when the company shows them on lines of their own (T-0280 S7).
     (
         PAID_LEAVE_BASIC,
-        "الإجازة السنوية: الراتب الأساسي",
-        "Annual leave: basic salary",
+        "تسوية راتب الإجازة",
+        "Leave salary adjustment",
     ),
     (
         PAID_LEAVE_ALLOWANCE,
-        "الإجازة السنوية: البدلات",
-        "Annual leave: allowances",
+        "بدلات تداخل الإجازات",
+        "Overlapping leave allowances",
     ),
     // What a joiner is not paid of the full month, when the company shows it on lines of its own (T-0278 S7).
     (
         JOINER_DIFFERENCE_BASIC,
-        "فرق الأيام قبل المباشرة: الراتب الأساسي",
-        "Days before joining: basic salary",
+        "فرق تناسب الموظف الجديد",
+        "New joiner proration",
     ),
     (
         JOINER_DIFFERENCE_ALLOWANCE,
-        "فرق الأيام قبل المباشرة: البدلات",
-        "Days before joining: allowances",
+        "فرق تناسب الموظف الجديد: البدلات",
+        "New joiner proration: allowances",
     ),
     // What the days before a salary change inside the month move, when the run pays a change from its day (T-0280 S7).
     (
         SALARY_CHANGE_BASIC,
-        "فرق الأيام قبل تغيير الراتب: الراتب الأساسي",
-        "Days before the salary change: basic salary",
+        "تسوية زيادة الرواتب بأثر رجعي",
+        "Retroactive salary increase adjustment",
     ),
     (
         SALARY_CHANGE_ALLOWANCE,
-        "فرق الأيام قبل تغيير الراتب: البدلات",
-        "Days before the salary change: allowances",
+        "تسوية زيادة الرواتب بأثر رجعي: البدلات",
+        "Retroactive salary increase adjustment: allowances",
     ),
     ("OVERTIME", "وقت إضافي", "Overtime"),
     // Days HR adds or takes off by hand (T-0198d).
@@ -395,8 +434,8 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     // The month he joined in, whose run was locked without him (T-0280 S7); the line itself also names the month.
     (
         crate::late_joiners::LINE_CODE,
-        "أجر شهر سابق",
-        "Pay of an earlier month",
+        "دفعة الموظف الجديد بأثر رجعي",
+        "New joiner back pay",
     ),
     // What a court hold keeps back of the month (T-0244).
     ("SALARY_HELD", "حجز بأمر قضائي", "Held by court order"),
@@ -668,7 +707,7 @@ fn change_note<'a>(
 /// TRIAL: it is never locked.
 fn draft_note(run: &PayrollRun, language: PayslipLanguage) -> &'static str {
     match (run.status, language) {
-        (_, PayslipLanguage::Ar) if run.is_trial => "مسير تجريبي — لا يُرسل للاعتماد ولا يُقفل ولا يُصرف",
+        (_, PayslipLanguage::Ar) if run.is_trial => "مسير تجريبي — لا يُرسل للموافقة ولا يُقفل ولا يُصرف",
         (_, PayslipLanguage::En) if run.is_trial => {
             "TRIAL RUN — never sent for approval, locked or paid"
         }
@@ -2123,14 +2162,14 @@ mod tests {
         for (language, basic, housing, counted) in [
             (
                 PayslipLanguage::Ar,
-                "فرق الأيام قبل المباشرة: الراتب الأساسي",
-                "فرق الأيام قبل المباشرة: بدل سكن",
+                "فرق تناسب الموظف الجديد",
+                "فرق تناسب الموظف الجديد: بدل سكن",
                 "15 يوم",
             ),
             (
                 PayslipLanguage::En,
-                "Days before joining: basic salary",
-                "Days before joining: Housing",
+                "New joiner proration",
+                "New joiner proration: Housing",
                 "15 days",
             ),
         ] {
@@ -2174,14 +2213,14 @@ mod tests {
         for (language, basic, housing, counted) in [
             (
                 PayslipLanguage::Ar,
-                "الإجازة السنوية: الراتب الأساسي",
-                "الإجازة السنوية: بدل سكن",
+                "تسوية راتب الإجازة",
+                "بدلات تداخل الإجازات: بدل سكن",
                 "10 يوم",
             ),
             (
                 PayslipLanguage::En,
-                "Annual leave: basic salary",
-                "Annual leave: Housing",
+                "Leave salary adjustment",
+                "Overlapping leave allowances: Housing",
                 "10 days",
             ),
         ] {
@@ -2193,6 +2232,71 @@ mod tests {
         }
         for code in [PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE] {
             assert!(crate::entry_names::is_reserved_code(code));
+        }
+    }
+
+    /// q1145-2: the days before a cut are above zero, and are not called an increase.
+    #[test]
+    fn a_salary_cut_is_not_called_an_increase() {
+        use PayslipLanguage::{Ar, En};
+        let named = |line: &PayLine| [Ar, En].map(|language| line_name(line, &header(), language));
+        let basic = line(SALARY_CHANGE_BASIC, LineKind::Earning, 150_000);
+        let mut housing = line(SALARY_CHANGE_ALLOWANCE, LineKind::Earning, 50_000);
+        housing.of_code = Some("HOUSING".to_owned());
+        assert_eq!(
+            named(&basic),
+            ["تسوية تغيير الراتب", "Salary change adjustment"]
+        );
+        assert_eq!(
+            named(&housing),
+            [
+                "تسوية تغيير الراتب: بدل سكن",
+                "Salary change adjustment: Housing"
+            ]
+        );
+        let raise = line(SALARY_CHANGE_BASIC, LineKind::Earning, -150_000);
+        assert_eq!(named(&raise), [CHANGE_AR, CHANGE_EN]);
+
+        // One cut among raises names the column; each code for itself.
+        let names = cut_names([&raise, &basic].into_iter());
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].name_ar, "تسوية تغيير الراتب");
+        let names = cut_names([&raise, &housing].into_iter());
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].name_ar, "تسوية تغيير الراتب: البدلات");
+        assert!(cut_names(std::iter::once(&raise)).is_empty());
+    }
+
+    /// The difference lines carry the names of the screen, and a payslip of any age prints them.
+    #[test]
+    fn the_difference_lines_have_one_name_on_old_and_new_payslips() {
+        for (code, ar, en) in [
+            (
+                JOINER_DIFFERENCE_BASIC,
+                "فرق تناسب الموظف الجديد",
+                "New joiner proration",
+            ),
+            (
+                SALARY_CHANGE_BASIC,
+                "تسوية زيادة الرواتب بأثر رجعي",
+                "Retroactive salary increase adjustment",
+            ),
+            (
+                PAID_LEAVE_ALLOWANCE,
+                "بدلات تداخل الإجازات",
+                "Overlapping leave allowances",
+            ),
+            (
+                crate::late_joiners::LINE_CODE,
+                "دفعة الموظف الجديد بأثر رجعي",
+                "New joiner back pay",
+            ),
+        ] {
+            for words in 0..=3 {
+                let header = PayslipHeader { words, ..header() };
+                assert_eq!(label_of(code, &header, PayslipLanguage::Ar), ar);
+                assert_eq!(label_of(code, &header, PayslipLanguage::En), en);
+            }
         }
     }
 }

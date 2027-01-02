@@ -1,14 +1,19 @@
 import { useEffect } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { DeniedState, LoadingSpinner } from '@/components/states';
+import { usePayGroupRoles } from '@/lib/payGroupRoles';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { SettingsSectionPage } from '@/modules/settings/SettingsSectionPage';
+import { FinalSettlementTab } from '@/modules/eos/settings/FinalSettlementTab';
+import { LeaveSettlementTab } from '@/modules/eos/settings/LeaveSettlementTab';
 import { EosRulesPage, GosiRatesPage } from '@/modules/settings/SettingsViewPages';
 import { type SectionDef, sectionDef } from '@/modules/settings/settingsSections';
+import { RolesGate, useGroupRights } from '../groupRights';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { ExemptTab } from './exempt/ExemptTab';
 import { ExpensesTab } from './expenses/ExpensesTab';
 import { HourPolicies } from './hours/HourPolicies';
+import { InsurancePeople } from './insurance/InsurancePeople';
 import { AllowancesTab } from './items/AllowancesTab';
 import { AttendanceTab } from './items/AttendanceTab';
 import { mayReadSettings } from './items/companySettings';
@@ -50,19 +55,33 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
   );
 }
 
-/** `/admin/settings/social-insurance` — the rates of the social insurance by version, which every wage pays by law. */
+/**
+ * `/admin/settings/social-insurance` — the rates of the social insurance by version, which every wage pays by law, and in the
+ * second tab each employee with what it takes of him (T-0291 S-B). A payroll manager of a pay group sees only its people.
+ */
 export function SocialInsurancePage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
+  const { byRole } = useGroupRights();
+  const asked = new URLSearchParams(useLocationSearch()).get('tab');
+  const mayRates = def.readCodes.some(can);
+  const { state } = usePayGroupRoles();
+  const mayAll = can(PERMISSION.payrollRunRead);
+  const mayPeople = mayAll || byRole;
+  // Who asks for the people while his roles are not known yet, or cannot be read, is not refused: the gate says it.
+  const tab = !mayRates || (asked === 'people' && (mayPeople || state.status !== 'ready')) ? 'people' : 'rates';
+  const people = <InsurancePeople ratesHref={mayRates ? `${INSURANCE_HREF}?tab=rates` : null} />;
+  const tabs = mayRates && mayPeople ? (['rates', 'people'] as const).map((key) => ({ key, label: t(`paySettings.insurance.tab.${key}`), href: `${INSURANCE_HREF}?tab=${key}` })) : [];
   return (
     <>
-      <SettingsHead title={t('paySettings.menu.insurance')} about={t('paySettings.insuranceAbout')} />
-      {def.readCodes.some(can) ? (
+      <SettingsHead title={t('paySettings.menu.insurance')} about={t(tab === 'people' ? 'paySettings.insurance.about' : 'paySettings.insuranceAbout')} first={!mayRates} tabs={tabs} tab={tab} />
+      {tab === 'people' ? (
+        // For who may also export in the whole company a role adds nothing here; the others are told when theirs cannot be read.
+        mayAll && can(PERMISSION.payrollRunExport) ? people : <RolesGate needsRole>{people}</RolesGate>
+      ) : (
         <div className="rounded-card border border-border bg-card p-4 md:p-6">
           <GosiRatesPage def={def} framed />
         </div>
-      ) : (
-        <DeniedState />
       )}
     </>
   );
@@ -70,15 +89,21 @@ export function SocialInsurancePage({ def }: { def: SectionDef }) {
 
 const EOS_TABS = ['eos', 'leave'] as const;
 
-/** `/admin/settings/eos` — the end-of-service rules by version, and in the second tab the wage of leave that is paid out. */
+/**
+ * `/admin/settings/eos` — what a settlement asks for and the formulas of each pay group, in the second tab what leave pay is counted on
+ * (T-0290 W2, W3); under each the company's rules by version, below which nobody is paid.
+ */
 export function EosSettingsPage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
   const tab = new URLSearchParams(useLocationSearch()).get('tab') === 'leave' ? 'leave' : 'eos';
   return (
     <>
       <SettingsHead title={t('paySettings.menu.eos')} tab={tab} tabs={EOS_TABS.map((key) => ({ key, label: t(`paySettings.calc.${key}`), href: `/admin/settings/eos?tab=${key}` }))} />
-      <div className="mx-auto max-w-175">
-        <EosRulesPage def={def} framed part={tab} />
+      <div className="mx-auto flex max-w-175 flex-col gap-4">
+        {tab === 'leave' ? <LeaveSettlementTab /> : <FinalSettlementTab />}
+        <div className="mt-4">
+          <EosRulesPage def={def} framed part={tab} />
+        </div>
       </div>
     </>
   );

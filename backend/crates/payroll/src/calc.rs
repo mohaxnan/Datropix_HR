@@ -1048,6 +1048,12 @@ pub fn is_salary_change(code: &str) -> bool {
     code == SALARY_CHANGE_BASIC || code == SALARY_CHANGE_ALLOWANCE
 }
 
+/// The days before a change for the worse: they bring more than the new pay, so the line is above zero. It is never called an increase
+/// (q1145-2).
+pub(crate) fn is_salary_cut(line: &PayLine) -> bool {
+    is_salary_change(&line.code) && line.amount > 0
+}
+
 /// A line that is a part of the fixed component in its `of_code`: no pay of its own.
 pub fn is_part_of_component(code: &str) -> bool {
     is_joiner_difference(code) || is_paid_leave(code) || is_salary_change(code)

@@ -283,11 +283,11 @@ describe('what the request itself says since T-0185', () => {
   it('an approver without the right to the run sees entity, gross and deductions', async () => {
     const api = await setup({ sender: MOCK_COLLEAGUE });
     Object.assign(api.request, {
-      facts: asApiObject({ ...api.request.facts, gross_total: 30_000_000, deduction_total: 1_771_149, net_total: 28_228_851 }),
+      facts: asApiObject({ ...api.request.facts, gross_total: 30_000_000, deduction_total: 1_771_149, net_total: 28_228_851, paid_net_total: 28_228_851 }),
     });
     const nobody = grantedPermissions([]);
     const page = renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: nobody });
-    const card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    const card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     expect(card.getByText('شركة المثال للتجارة')).toBeInTheDocument();
     expect(card.getByText('300,000.00')).toBeInTheDocument();
     expect(card.getByText('17,711.49')).toBeInTheDocument();
@@ -296,7 +296,7 @@ describe('what the request itself says since T-0185', () => {
     page.unmount();
 
     const inbox = renderScreen(<InboxPage />, { client: api.client, permissions: nobody, locale: 'en' });
-    await waitFor(() => expect(screen.getByText(/Example Trading Co\. ·/)).toHaveTextContent('Net 282,288.51 SAR'));
+    await waitFor(() => expect(screen.getByText(/Example Trading Co\. ·/)).toHaveTextContent('Net of those it pays 282,288.51 SAR'));
     inbox.unmount();
   });
 
@@ -305,17 +305,17 @@ describe('what the request itself says since T-0185', () => {
     const { month, employee_count, net_total } = api.request.facts as Record<string, unknown>;
     Object.assign(api.request, { facts: asApiObject({ month, employee_count, net_total }) });
     const page = renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: HR });
-    let card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    let card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     expect(await card.findByText('إجمالي الاستحقاقات')).toBeInTheDocument();
     expect(await card.findByText('شركة المثال للتجارة')).toBeInTheDocument();
     page.unmount();
     renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: grantedPermissions([]) });
-    card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     expect(card.getByText(/لا تملك صلاحية فتح المسير/)).toBeInTheDocument();
     expect(card.queryByText('إجمالي الاستحقاقات')).toBeNull();
   });
 
-  const card = async () => within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+  const card = async () => within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
   /** An earning and an equal deduction added after the return: other totals, the same net. */
   const recalculate = (run: { gross_total: number; deduction_total: number }) =>
     Object.assign(run, { gross_total: run.gross_total + 12_345, deduction_total: run.deduction_total + 12_345 });
@@ -343,7 +343,7 @@ describe('what the request itself says since T-0185', () => {
     renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: HR });
     const shown = await card();
     expect(await shown.findByText(/تغيّر المسير بعد هذا الطلب/)).toBeInTheDocument();
-    expect(shown.getByText('عدد الموظفين', { selector: 'dt' }).nextElementSibling).toHaveTextContent(String(sent));
+    expect(shown.getByText('موظفون يُصرف لهم', { selector: 'dt' }).nextElementSibling).toHaveTextContent(String(sent - Number((api.request.facts as Record<string, unknown>).left_out_people)));
   });
 
   it('an older request whose run was opened again: no figure of the run is shown as sent', async () => {

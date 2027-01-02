@@ -19,15 +19,16 @@ use db::TenantTx;
 use kernel::{AppError, CivilDate, Money, Timestamp};
 use uuid::Uuid;
 
+use crate::corrections::{self, PayslipCorrectionWaitsFor};
 use crate::entry_ways::{EntryPaymentWay, Ways};
 use crate::runs::{EntryKind, PayrollRun, RunEntry, RunStatus};
 use crate::trips::IN_PAYROLL;
 use crate::{conflict, query_failed};
 
 /// The ready addition a trip is paid as.
-pub(crate) const BUSINESS_TRIP: &str = "ADD_READY_BUSINESS_TRIP";
+pub const BUSINESS_TRIP: &str = "ADD_READY_BUSINESS_TRIP";
 /// The ready addition flight tickets are paid as.
-pub(crate) const FLIGHT_TICKET: &str = "ADD_READY_FLIGHT_TICKET";
+pub const FLIGHT_TICKET: &str = "ADD_READY_FLIGHT_TICKET";
 
 /// (request, employee, amount, when it was decided, the run that carries it, its way there).
 type Row = (Uuid, Uuid, i64, DateTime<Utc>, Option<Uuid>, Option<String>);
@@ -64,6 +65,8 @@ struct Kind {
     lock: &'static str,
     /// Approved and not in a locked run, of the employees $2.
     unpaid: &'static str,
+    /// Of the employee $2, approved with an amount: how many no run has, their sum, and how many a run has that is not locked.
+    left: &'static str,
     /// Carried by the run $2, of the employee $3.
     carried: &'static str,
     /// The run $2 carries exactly $3 in the salary and $4 outside it; $5: it lets none go.
@@ -91,6 +94,13 @@ macro_rules! kind {
                  LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
                  WHERE t.tenant_id = $1 AND t.employee_id = ANY($2) AND t.status = 'APPROVED' AND t.amount > 0 \
                    AND (t.pay_run_id IS NULL OR r.status <> 'LOCKED')"
+            ),
+            left: concat!(
+                "SELECT count(*) FILTER (WHERE t.pay_run_id IS NULL), \
+                        COALESCE(sum(t.amount) FILTER (WHERE t.pay_run_id IS NULL), 0)::bigint, \
+                        count(*) FILTER (WHERE r.status <> 'LOCKED') \
+                 FROM ", $table, " t LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
+                 WHERE t.tenant_id = $1 AND t.employee_id = $2 AND t.status = 'APPROVED' AND t.amount > 0"
             ),
             carried: concat!(
                 "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way FROM ", $table, " \
@@ -193,6 +203,54 @@ pub(crate) async fn warn_by_hand(
         }
     }
     Ok(())
+}
+
+/// The approved requests of one kind of an employee that are not paid, as his final settlement names them (q1128-3, q1151-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unpaid {
+    /// No run has them and none will: he is in no later one. How many.
+    pub count: i64,
+    pub amount: Money,
+    /// Any that is not paid, also one that a run which is not locked carries.
+    pub any: bool,
+}
+
+/// [`Unpaid`] of each kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnpaidOf {
+    pub trips: Unpaid,
+    pub tickets: Unpaid,
+}
+
+/// What of `employee_id` is approved and not paid. No permission check: the caller checks its own.
+pub async fn unpaid_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<UnpaidOf, AppError> {
+    let waits = corrections::waits_for(tx, &[employee_id]).await?;
+    let no_run = waits.get(&employee_id) == Some(&PayslipCorrectionWaitsFor::FinalSettlement);
+    Ok(UnpaidOf {
+        trips: unpaid_kind(tx, &TRIPS, employee_id, no_run).await?,
+        tickets: unpaid_kind(tx, &TICKETS, employee_id, no_run).await?,
+    })
+}
+
+async fn unpaid_kind(
+    tx: &mut TenantTx,
+    kind: &Kind,
+    employee_id: Uuid,
+    no_run: bool,
+) -> Result<Unpaid, AppError> {
+    let (count, amount, carried): (i64, i64, i64) = sqlx::query_as(kind.left)
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(employee_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("read the unpaid requests of a leaver"))?;
+    let any = count + carried > 0;
+    let (count, amount) = if no_run { (count, amount) } else { (0, 0) };
+    Ok(Unpaid {
+        count,
+        amount: Money::from_halalas(amount),
+        any,
+    })
 }
 
 /// The requests of one employee a run carries, as entries of it: for the month of a payslip that is worked out again.

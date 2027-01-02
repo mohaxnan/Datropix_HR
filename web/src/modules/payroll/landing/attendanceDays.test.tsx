@@ -1,0 +1,122 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { ThemeScopeProvider } from '@/lib/themeScope';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { groupSettingsOf } from '@/mocks/payGroupPageMock';
+import { addPayGroup } from '@/mocks/payGroupsMock';
+import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
+import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { renderScreen } from '@/test/fakeApi';
+import { payGroupsApi } from '../payGroups/payGroupsApi';
+import { PAYROLL_PATHS } from '../paths';
+import { PayrollRoutePage } from '../PayrollRoutePage';
+import { PayrollRunsPage } from '../PayrollRunsPage';
+import type { PayrollRun } from '../payrollTypes';
+import { sheetLinks } from '../sheetLinks';
+import { daysStateOf } from './AttendanceDays';
+import type { MonthSteps } from './landingModel';
+
+// The days whose attendance a run counts, where they are not those of its month (T-0288).
+vi.setConfig({ testTimeout: 20_000 });
+
+const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollComponentManage, PERMISSION.timeAttendanceRead]);
+const READER = grantedPermissions([PERMISSION.payrollRunRead]);
+const FACTORY = 'عمال المصنع';
+const DAYS = 'من 01 ديسمبر إلى 25 ديسمبر 2026';
+
+/** A group that counts attendance to the 25th, with its run of December. */
+async function setup() {
+  const people = createPeopleDb({ count: 4 });
+  const payroll = createPayrollDb({ people, today: '2026-12-18' });
+  const group = addPayGroup(payroll, { legal_entity_id: MOCK_LEGAL_ENTITIES[0]!.id, name_ar: FACTORY });
+  groupSettingsOf(payroll, group.id).cutoff_day = 25;
+  const client = createMockApiClient([...createPeopleHandlers(people), ...createPayrollHandlers(payroll)]);
+  await payGroupsApi.createRun(client, group.id, { month: '2026-12', is_trial: false });
+  return { client, payroll, group, run: payroll.runs.find((run) => run.pay_group_id === group.id)! };
+}
+type Api = Awaited<ReturnType<typeof setup>>;
+const show = (api: Api, path: string = PAYROLL_PATHS.runs, permissions = HR) => {
+  window.history.replaceState(null, '', path);
+  const page = path.startsWith(`${PAYROLL_PATHS.runs}/`) ? <PayrollRoutePage /> : <PayrollRunsPage />;
+  return renderScreen(<ThemeScopeProvider value="payroll">{page}</ThemeScopeProvider>, { client: api.client, permissions });
+};
+const factoryRow = async () => within((await screen.findByRole('link', { name: FACTORY })).closest('li')!);
+
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.useFakeTimers({ now: new Date('2026-12-18T09:00:00Z'), toFake: ['Date'] });
+  return () => vi.useRealTimers();
+});
+
+describe('on the page of the runs', () => {
+  it('a second bar names the days, leads to their sheet, and changes the last one for this month alone', async () => {
+    const api = await setup();
+    const { user } = show(api);
+    const row = await factoryRow();
+    await user.click(row.getByRole('button', { name: new RegExp(`^فترة المتغيرات: ${DAYS}`) }));
+    const popover = await screen.findByRole('dialog', { name: 'فترة المتغيرات' });
+    expect(popover).toHaveTextContent('25 يومًا');
+    expect(within(popover).getByRole('link', { name: 'عرض كشف الحضور' })).toHaveAttribute('href', `/time/sheet?entity=${api.run.legal_entity_id}&group=${api.group.id}&month=2026-12`);
+    await user.click(within(popover).getByRole('button', { name: 'تغيير تاريخ الاستقطاع' }));
+    // The settings are read first, in a dialog of their own.
+    const last = await screen.findByLabelText(/^نهاية الفترة/);
+    const dialog = screen.getByRole('dialog', { name: 'فترة المتغيرات: ديسمبر 2026' });
+    await user.clear(last);
+    await user.type(last, '2026-12-20');
+    await user.click(within(dialog).getByRole('button', { name: 'تأكيد' }));
+    await waitFor(() => expect(api.run.attendance_window?.to).toBe('2026-12-20'));
+    expect(await (await factoryRow()).findByText(/تاريخ الاستقطاع 20 ديسمبر/)).toBeInTheDocument();
+  });
+
+  it('a group that counts its calendar month has one bar and no cut-off date', async () => {
+    const api = await setup();
+    api.run.attendance_window = { from: api.run.period_start, to: api.run.period_end };
+    show(api);
+    const row = await factoryRow();
+    expect(row.queryByText(/تاريخ الاستقطاع/)).toBeNull();
+    expect(row.queryByRole('button', { name: /^فترة المتغيرات/ })).toBeNull();
+  });
+
+  it('who only reads sees the date and is offered no change; nor is anybody once the run is sent', async () => {
+    const api = await setup();
+    const first = show(api, PAYROLL_PATHS.runs, READER);
+    expect((await factoryRow()).getByText('تاريخ الاستقطاع 25 ديسمبر').closest('button')).toBeNull();
+    first.unmount();
+    api.run.status = 'REVIEWED';
+    show(api);
+    expect((await factoryRow()).getByText('تاريخ الاستقطاع 25 ديسمبر').closest('button')).toBeNull();
+  });
+});
+
+it('the page of the group has the cut-off date of each month', async () => {
+  const api = await setup();
+  show(api, PAYROLL_PATHS.groupRuns(api.group.id));
+  const table = await screen.findByRole('table', { name: 'كل كشوف الرواتب' });
+  expect(within(table).getByRole('columnheader', { name: 'تاريخ الاستقطاع' })).toBeInTheDocument();
+  expect(within(table).getByRole('cell', { name: '25 ديسمبر 2026' })).toBeInTheDocument();
+});
+
+it('the head of the run has the days of its attendance under the days it pays', async () => {
+  const api = await setup();
+  show(api, PAYROLL_PATHS.run(api.run.id));
+  expect(await screen.findByText('من 01 ديسمبر إلى 31 ديسمبر')).toBeInTheDocument();
+  expect(screen.getByText('الحضور من 01 ديسمبر إلى 25 ديسمبر')).toBeInTheDocument();
+});
+
+it('says of the days only what is known', () => {
+  const days = { from: '2026-12-01', to: '2026-12-25' };
+  const steps = (attendance: MonthSteps['attendance']): MonthSteps => ({ runId: null, attendance, collected: false });
+  expect(daysStateOf({ status: 'DRAFT' }, days, '2026-12-25', null)).toBe('collecting');
+  expect(daysStateOf({ status: 'DRAFT' }, days, '2026-12-26', null)).toBe('period');
+  expect(daysStateOf({ status: 'REVIEWED' }, days, '2026-12-20', null)).toBe('period');
+  expect(daysStateOf({ status: 'DRAFT' }, days, '2026-12-26', steps('DONE'))).toBe('collected');
+});
+
+it('leads to each sheet of a run: that of the group, and the one of who moved in the month', () => {
+  const run = { legal_entity_id: 'le', month: '2026-12', pay_group_id: 'g1', attendance_window: { from: '2026-11-26', to: '2026-12-25' } } as PayrollRun;
+  expect(sheetLinks(run, []).map(({ href }) => href)).toEqual(['/time/sheet?entity=le&group=g1&month=2026-12']);
+  expect(sheetLinks(run, [{ legal_entity_id: 'le', pay_group_id: 'g1' }, { legal_entity_id: 'le', pay_group_id: null }]).map(({ key }) => key)).toEqual(['le|g1', 'le|']);
+  expect(sheetLinks({ ...run, attendance_window: { from: '2026-12-01', to: '2026-12-31' } }, [])[0]!.href).toBe('/time/sheet?entity=le&month=2026-12');
+});

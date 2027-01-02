@@ -3,6 +3,10 @@ export const PAY_GROUP_PARTS = ['data', 'people', 'roles', 'calc'] as const;
 export type PayGroupPart = (typeof PAY_GROUP_PARTS)[number];
 
 /** Payroll screen paths (one place; the app routes and every link use these). */
+/** What a link can open on the run page; the page itself decides whether this reader may. */
+export const RUN_ASKS = ['send', 'approve', 'reject'] as const;
+export type RunAsk = (typeof RUN_ASKS)[number];
+
 export const PAYROLL_PATHS = {
   runs: '/payroll/runs',
   /** The groups of one month, of one legal entity or all, in one state or any; without a month this one. */
@@ -33,6 +37,8 @@ export const PAYROLL_PATHS = {
   /** Locked payslips that took too much for a sick leave (T-0228). */
   underpaidSick: '/payroll/underpaid-sick-leave',
   run: (runId: string) => `/payroll/runs/${encodeURIComponent(runId)}`,
+  /** The run page with a question open, where the reader may ask it. */
+  runAsk: (runId: string, ask: RunAsk) => `/payroll/runs/${encodeURIComponent(runId)}?ask=${ask}`,
   /** The differences no locked run has settled yet (T-0203). */
   corrections: '/payroll/corrections',
   correct: (runId: string, employeeId: string) =>
