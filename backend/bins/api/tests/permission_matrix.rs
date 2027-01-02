@@ -5221,6 +5221,41 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
+        case(
+            "PUT",
+            "/v1/discipline/violation-types/{violation_code}/active",
+            "/v1/discipline/violation-types/late_15_no_impact/active".into(),
+            Some(json!({"active": true})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/discipline/categories",
+            "/v1/discipline/categories".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/discipline/categories",
+            "/v1/discipline/categories".into(),
+            Some(json!({"code": "MATRIX_NEW", "name_ar": "فئة", "name_en": "Matrix"})),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/discipline/categories/{category_code}",
+            "/v1/discipline/categories/MATRIX_NEW".into(),
+            Some(json!({"name_ar": "فئة أخرى", "name_en": "Matrix again"})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/discipline/categories/{category_code}",
+            "/v1/discipline/categories/MATRIX_NEW".into(),
+            None,
+            ADMINS,
+        ),
         // The rule the case above added.
         case(
             "DELETE",

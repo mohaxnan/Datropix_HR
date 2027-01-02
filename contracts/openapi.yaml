@@ -21917,6 +21917,96 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/discipline/categories:
+    get:
+      tags:
+        - discipline
+      operationId: listViolationCategories
+      responses:
+        "200":
+          description: "The categories of the violation table with their names, the oldest first. For who reads, records or reports violations."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViolationCategoryList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - discipline
+      operationId: createViolationCategory
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ViolationCategoryInput"
+        required: true
+      responses:
+        "201":
+          description: "The new category. Needs `discipline.rule.manage`. 409 `code` DUPLICATE; 400 `name_ar` or `name_en` INVALID_LENGTH (both are needed)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViolationCategory"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/discipline/categories/{category_code}:
+    put:
+      tags:
+        - discipline
+      operationId: updateViolationCategory
+      parameters:
+        - name: category_code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ViolationCategoryUpdate"
+        required: true
+      responses:
+        "200":
+          description: "The category with its new names; also one that came with the system. Needs `discipline.rule.manage`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViolationCategory"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - discipline
+      operationId: deleteViolationCategory
+      parameters:
+        - name: category_code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: "Deleted; also one that came with the system. Needs `discipline.rule.manage`. 409 `category_code` IN_USE while a rule is in it, switched off or not."
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/discipline/violation-types:
     get:
       tags:
@@ -22009,6 +22099,36 @@ paths:
       responses:
         "204":
           description: "Deleted. Needs `discipline.rule.manage`. 409 `violation_code` NOT_A_COMPANY_RULE for a rule of the law's schedule (switch it off, change or reset it), IN_USE when a violation or a report names it (switch it off)."
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/discipline/violation-types/{violation_code}/active:
+    put:
+      tags:
+        - discipline
+      operationId: switchViolationType
+      parameters:
+        - name: violation_code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ViolationTypeActiveInput"
+        required: true
+      responses:
+        "200":
+          description: "The rule, switched on or off; nothing else of it is written, and `needs_verification` stays. Needs `discipline.rule.manage`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViolationType"
         default:
           description: Any error, in the standard error format.
           content:
@@ -62852,7 +62972,7 @@ components:
           type:
             - string
             - "null"
-          description: Why it was given up; stays under RLS, never logged.
+          description: Why it was given up; stays under RLS, never logged. `null` when the violation concerns the caller himself.
         waived_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -63544,6 +63664,73 @@ components:
       enum:
         - LAW
         - OWN
+    ViolationCategory:
+      type: object
+      description: A category of the violation table.
+      required:
+        - code
+        - name_ar
+        - name_en
+      properties:
+        code:
+          type: string
+          description: What `category` of a rule holds.
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    ViolationCategoryList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViolationCategory"
+    ViolationCategoryInput:
+      type: object
+      description: A new category.
+      required:
+        - name_ar
+        - name_en
+      properties:
+        code:
+          type:
+            - string
+            - "null"
+          pattern: "^[A-Z][A-Z0-9_]{1,39}$"
+          description: "Unique in the company. Omitted or null: the server makes one."
+        name_ar:
+          type: string
+          description: 1–100 characters.
+        name_en:
+          type: string
+          description: 1–100 characters.
+      additionalProperties: false
+    ViolationCategoryUpdate:
+      type: object
+      description: The names of a category; its code stays.
+      required:
+        - name_ar
+        - name_en
+      properties:
+        name_ar:
+          type: string
+          description: 1–100 characters.
+        name_en:
+          type: string
+          description: 1–100 characters.
+      additionalProperties: false
+    ViolationTypeActiveInput:
+      type: object
+      description: A rule on or off.
+      required:
+        - active
+      properties:
+        active:
+          type: boolean
+      additionalProperties: false
     ViolationTypeResetInput:
       type: object
       description: "Back to the law's penalties."

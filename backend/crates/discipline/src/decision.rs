@@ -175,7 +175,9 @@ pub(crate) async fn notify_employee(
     .with(alerts::NotificationParams {
         decision: Some(decision.to_owned()),
         ..alerts::NotificationParams::default()
-    });
+    })
+    // An exemption comes after the approval he was told of already.
+    .once_per(decision);
     alerts::notify(tx, &notice, &[*membership]).await?;
     Ok(())
 }

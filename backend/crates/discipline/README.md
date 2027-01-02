@@ -31,6 +31,7 @@ approval through the approvals engine, and the payroll deduction of approved mon
 - `audience` — T-0299: whom a rule applies to (the `approvals` audience), asked when a violation is recorded, previewed or
   reported. A rule has 1 to 10 steps, each the law's or the company's own (`types::reset` goes back to the law's); the
   legal limits of a step hold for both.
+- `categories` — T-0299: the categories of the rules with a name in each language, the company's own to rename, add and delete.
 - `reports` — T-0299: what a manager reported (`discipline.violation.report`), approved by its own request `violation_report`
   before it is a violation. The person it is about learns nothing of it until then, in the approvals neither
   (`subject_told: false`). Returned, who sent it changes it; approved, the worker records the violation in his name.
@@ -39,4 +40,4 @@ approval through the approvals engine, and the payroll deduction of approved mon
 
 Tables: `discipline_violation_types`, `discipline_violations` (migration 0022), `discipline_violation_responses`,
 `discipline_objections` (migration 0030), `discipline_exemptions`, `discipline_reports`, `discipline_counters`
-(migration 0182). API: `/v1/discipline/*`, `/v1/me/violations/*`.
+(migration 0182), `discipline_categories` (migration 0189). API: `/v1/discipline/*`, `/v1/me/violations/*`.

@@ -29,6 +29,7 @@
 pub mod attachments;
 pub mod audience;
 pub mod case;
+pub mod categories;
 pub mod deadlines;
 pub mod decision;
 pub mod demo;
@@ -275,12 +276,14 @@ impl Discipline {
     }
 }
 
-/// Seeds the approvals type and the default violation table the first time discipline is used.
+/// Seeds the approvals type, the default violation table and its categories the first time discipline is used.
 /// Runs in the caller's transaction; concurrent first uses are safe (ON CONFLICT).
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
     approvals::config::ensure_builtin_type(tx, &reports::approval_type()).await?;
-    types::seed_defaults(tx).await
+    types::seed_defaults(tx).await?;
+    // After the rules: their categories get a name.
+    categories::seed_defaults(tx).await
 }
 
 /// Permission `permission` on `employee_id`: 403 when the caller holds it nowhere (no hint whether

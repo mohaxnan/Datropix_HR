@@ -11,6 +11,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use discipline::Discipline;
 use discipline::case::ViolationTimeline;
+use discipline::categories::{
+    ViolationCategory, ViolationCategoryInput, ViolationCategoryList, ViolationCategoryUpdate,
+};
 use discipline::exemptions::{ViolationExemption, ViolationExemptionInput};
 use discipline::log::{
     ViolationLogDetail, ViolationLogFilter, ViolationLogOrder, ViolationLogPage, ViolationLogSort,
@@ -24,8 +27,8 @@ use discipline::reports::{
     ViolationReportStatus, ViolationReportUpdate,
 };
 use discipline::types::{
-    ViolationSeverity, ViolationType, ViolationTypeInput, ViolationTypeList,
-    ViolationTypeResetInput, ViolationTypeUpdate,
+    ViolationSeverity, ViolationType, ViolationTypeActiveInput, ViolationTypeInput,
+    ViolationTypeList, ViolationTypeResetInput, ViolationTypeUpdate,
 };
 use discipline::violations::{
     PenaltyPreviewInput, PenaltyProposal, Violation, ViolationFilter, ViolationInput,
@@ -62,6 +65,12 @@ pub struct ViolationTypePath {
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
+pub struct ViolationCategoryPath {
+    pub category_code: String,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
 pub struct ViolationPath {
     pub violation_id: Uuid,
 }
@@ -87,6 +96,96 @@ pub struct ViolationQuery {
 pub struct ViolationTypeQuery {
     /// Only the active rules that apply to this employee, for recording or reporting one.
     pub employee_id: Option<Uuid>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/discipline/categories",
+    tag = "discipline",
+    operation_id = "listViolationCategories",
+    responses(
+        (status = 200, description = "The categories of the violation table, the oldest first.", body = ViolationCategoryList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_violation_categories(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<ViolationCategoryList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::categories::list(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/discipline/categories",
+    tag = "discipline",
+    operation_id = "createViolationCategory",
+    request_body = ViolationCategoryInput,
+    responses(
+        (status = 201, description = "The new category.", body = ViolationCategory),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_violation_category(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<ViolationCategoryInput>,
+) -> Result<(StatusCode, ApiJson<ViolationCategory>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = discipline::categories::create(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/discipline/categories/{category_code}",
+    tag = "discipline",
+    operation_id = "updateViolationCategory",
+    params(ViolationCategoryPath),
+    request_body = ViolationCategoryUpdate,
+    responses(
+        (status = 200, description = "The category with its new names.", body = ViolationCategory),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_violation_category(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ViolationCategoryPath>,
+    ApiJson(input): ApiJson<ViolationCategoryUpdate>,
+) -> Result<ApiJson<ViolationCategory>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    let code = &path.category_code;
+    Ok(ApiJson(
+        discipline::categories::update(&module, &caller, &meta, code, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/discipline/categories/{category_code}",
+    tag = "discipline",
+    operation_id = "deleteViolationCategory",
+    params(ViolationCategoryPath),
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_violation_category(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ViolationCategoryPath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    discipline::categories::delete(&module(&state), &caller, &meta, &path.category_code).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -153,6 +252,32 @@ pub async fn delete_violation_type(
     let caller = caller(&state, principal);
     discipline::types::delete(&module(&state), &caller, &meta, &path.violation_code).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/discipline/violation-types/{violation_code}/active",
+    tag = "discipline",
+    operation_id = "switchViolationType",
+    params(ViolationTypePath),
+    request_body = ViolationTypeActiveInput,
+    responses(
+        (status = 200, description = "The rule, switched on or off; the rest of it as it is stored.", body = ViolationType),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn switch_violation_type(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ViolationTypePath>,
+    ApiJson(input): ApiJson<ViolationTypeActiveInput>,
+) -> Result<ApiJson<ViolationType>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    let code = &path.violation_code;
+    Ok(ApiJson(
+        discipline::types::switch(&module, &caller, &meta, code, input).await?,
+    ))
 }
 
 #[utoipa::path(

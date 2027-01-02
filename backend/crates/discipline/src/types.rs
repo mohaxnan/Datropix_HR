@@ -18,7 +18,8 @@ use uuid::Uuid;
 use crate::rules::{ABSENCE_11_14_OLD, DEFAULT_TYPES, Penalty, table_problems};
 use crate::{
     Discipline, RULE_MANAGE, VIOLATION_READ, VIOLATION_RECORD, VIOLATION_REPORT, audience,
-    conflict, ensure_setup, field_error, holds_on, invalid, query_failed, require_on_employee,
+    categories, conflict, ensure_setup, field_error, holds_on, invalid, query_failed,
+    require_on_employee,
 };
 
 pub const TYPE_CREATED: Action = Action::new("discipline.violation_type.create");
@@ -77,7 +78,7 @@ impl ViolationSeverity {
 pub struct ViolationType {
     pub id: Uuid,
     pub code: String,
-    /// The section of the regulation (WORK_HOURS, WORK_ORGANISATION, BEHAVIOUR …).
+    /// The code of its category (`/v1/discipline/categories`).
     pub category: String,
     pub name_ar: String,
     pub name_en: String,
@@ -149,6 +150,14 @@ pub struct ViolationTypeResetInput {
     pub occurrence: Option<i32>,
 }
 
+/// A rule on or off.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ViolationTypeActiveInput {
+    pub active: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ViolationTypeList {
@@ -163,7 +172,7 @@ pub struct ViolationTypeInput {
     /// `^[a-z][a-z0-9_]{1,59}$`, unique.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[a-z][a-z0-9_]{1,59}$"))]
     pub code: String,
-    /// `^[A-Z][A-Z0-9_]{1,39}$`, e.g. WORK_HOURS.
+    /// The code of a category of `/v1/discipline/categories`.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{1,39}$"))]
     pub category: String,
     /// 1–300 characters.
@@ -210,7 +219,7 @@ where
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ViolationTypeUpdate {
-    /// `^[A-Z][A-Z0-9_]{1,39}$`, e.g. WORK_HOURS.
+    /// The code of a category of `/v1/discipline/categories`.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{1,39}$"))]
     pub category: String,
     /// 1–300 characters.
@@ -237,15 +246,8 @@ fn code_ok(code: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-fn category_ok(category: &str) -> bool {
-    let mut chars = category.chars();
-    (2..=40).contains(&category.len())
-        && chars.next().is_some_and(|c| c.is_ascii_uppercase())
-        && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-}
-
 fn check_details(details: &ViolationTypeUpdate, problems: &mut Vec<kernel::FieldError>) {
-    if !category_ok(&details.category) {
+    if !categories::code_ok(&details.category) {
         problems.push(field_error("category", "INVALID_FORMAT"));
     }
     for (field, value) in [("name_ar", &details.name_ar), ("name_en", &details.name_en)] {
@@ -390,7 +392,7 @@ pub async fn list(
     Ok(ViolationTypeList { items })
 }
 
-/// Needs `discipline.rule.manage` (company-wide). 409 DUPLICATE code. Audited.
+/// Needs `discipline.rule.manage` (company-wide). 409 DUPLICATE code, 400 `category` NOT_FOUND. Audited.
 pub async fn create(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -412,6 +414,9 @@ pub async fn create(
         return Err(AppError::validation(problems));
     }
     ensure_setup(&mut tx).await?;
+    if !categories::keep(&mut tx, &d.category).await? {
+        return Err(invalid("category", "NOT_FOUND"));
+    }
     if let Some(applies_to) = &d.applies_to {
         audience::check(module, &mut tx, caller, applies_to).await?;
     }
@@ -482,6 +487,10 @@ pub async fn update(
     }
     ensure_setup(&mut tx).await?;
     let before = find_locked(&mut tx, code).await?;
+    // A rule saved by the release before may be in a category without a name; it stays where it is.
+    if !categories::keep(&mut tx, &input.category).await? && input.category != before.category {
+        return Err(invalid("category", "NOT_FOUND"));
+    }
     // Saved as it was: whoever chose it was allowed to, and its groups are in use already.
     if let Some(applies_to) = input
         .applies_to
@@ -512,6 +521,53 @@ pub async fn update(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("update violation type"))?;
+    let after = find(&mut tx, code).await?.ok_or_else(AppError::internal)?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: TYPE_UPDATED,
+            entity_type: "discipline_violation_type",
+            entity_id: Some(after.id),
+            before: Some(audit_view(&before)),
+            after: Some(audit_view(&after)),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// Needs `discipline.rule.manage` (company-wide). Switches the rule on or off and changes nothing else, so nobody undoes what a
+/// colleague saved meanwhile. `needs_verification` stays. 404 unknown code. Audited when it changes something.
+pub async fn switch(
+    module: &Discipline,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    code: &str,
+    input: ViolationTypeActiveInput,
+) -> Result<ViolationType, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RULE_MANAGE).await?;
+    ensure_setup(&mut tx).await?;
+    let before = find_locked(&mut tx, code).await?;
+    if before.active == input.active {
+        tx.commit().await?;
+        return Ok(before);
+    }
+    sqlx::query(
+        "UPDATE discipline_violation_types SET active = $3 WHERE tenant_id = $1 AND code = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(code)
+    .bind(input.active)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("switch violation type"))?;
     let after = find(&mut tx, code).await?.ok_or_else(AppError::internal)?;
     audit::record(
         &mut tx,
@@ -797,11 +853,9 @@ mod tests {
         assert!(!code_ok("Late"));
         assert!(!code_ok("l"));
         assert!(!code_ok("late-15"));
-        assert!(category_ok("WORK_HOURS"));
-        assert!(!category_ok("work"));
         for row in DEFAULT_TYPES {
             assert!(
-                code_ok(row.code) && category_ok(row.category),
+                code_ok(row.code) && categories::code_ok(row.category),
                 "{}",
                 row.code
             );
