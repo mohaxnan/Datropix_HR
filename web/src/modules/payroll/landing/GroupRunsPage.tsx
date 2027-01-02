@@ -29,6 +29,8 @@ import { EntitiesFailure, IconHint, MonthAlert, PayDate, PayDayChip, RunFacts, S
 import { RunLinks } from './Timeline';
 import { type GroupTasks, useGroupTasks } from './useGroupTasks';
 import { RolesGate } from '../groupRights';
+import '@/modules/payroll/words/run';
+import '@/modules/payroll/words/work';
 
 const NO_GROUPS: PayGroup[] = [];
 const NO_RUNS: PayrollRun[] = [];

@@ -14,6 +14,7 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { LockedVersionDialog } from './LockedVersionDialog';
 import { type Reopening, reopeningRows, reopeningsOf } from './reopenModel';
 import { useRunRights } from '../groupRights';
+import '@/modules/payroll/words/run';
 
 type AuditEvent = Schemas['AuditEventView'];
 

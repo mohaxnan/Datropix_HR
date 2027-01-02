@@ -1650,6 +1650,9 @@ Branch `task/T-0280-pay-settings-looks-web`, on the run table part. Draft PR, wa
 - Contrast: border and knob of an off switch keep the 3:1 of `input`. The border of a dropdown is lighter than 3:1; its chevron and its text say what it is (WCAG 1.4.11). Text fields keep the darker border. Focus ring and red border are as before.
 - Tests: `app/layout/shellScope.test.tsx`; payroll settings and pay groups run whole. Pictures before and after in Arabic at 1440 and 390 (not in the repo), on mock data. Not run: full suite, build, CI, a real server.
 
+## The payroll words in parts (claude-web, 2027-01-02)
+`payroll.json` in Arabic was 495.9 kB of the 500 kB one file may have. The JSON files and the budget are unchanged; the build serves the file in four parts (`base`, `work`, `run`, `settings`) and a page loads those it shows. Table: `web/src/modules/payroll/words/table.ts`; guard: `words.test.ts` beside it. A branch that adds a page, or uses words of another part on one, gets the missing import line from that test.
+
 ## Names in the files of a run (#1148, claude-backend, 2027-01-02)
 - PDF, Excel and `/columns` name the difference lines with the words of #1145, on old runs too. A loan payout in the file always says «صرف …» (q1145-4). A run is sent for «موافقة»; «اعتماد المسير», «معتمد» and the lock right stay.
 - **Release note.** The approval request type of a run is called «الموافقة على مسير رواتب» at companies created from this release on. Existing companies keep «اعتماد مسير رواتب», because the name is a row of theirs that they may have changed. They can rename it in the approvals settings.

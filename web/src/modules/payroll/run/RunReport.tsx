@@ -20,6 +20,8 @@ import { LoansApart } from './LoansApart';
 import { useRunName, useRunPeriod } from './RunHeader';
 import { RowNoteProvider, noteClasses } from './RowNote';
 import { costOf, inPayOrder, percentChange, shortSar } from './runPageModel';
+import '@/modules/payroll/words/run';
+import '@/modules/payroll/words/work';
 
 /**
  * The report of a calculated run over the whole screen (T-0278 S4, before it the summary drawer of T-0244 S1): what it

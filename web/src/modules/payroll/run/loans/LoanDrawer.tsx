@@ -25,6 +25,7 @@ import { loanTotal } from './loanItems';
 import { keyOf } from './loanPlan';
 import { inTrial, isOver, isRunning, loanInRun, paysOut, putOff, readLoans } from './runLoans';
 import { useLoanTitle } from './useLoanTitle';
+import '@/modules/payroll/words/run';
 
 /** How one loan is opened: its first tab, and a change of this month that was asked for on its card. */
 interface Opened {

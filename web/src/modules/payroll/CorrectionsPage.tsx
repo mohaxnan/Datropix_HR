@@ -11,6 +11,7 @@ import { CorrectionCard } from './PayslipCorrections';
 import { payrollApi } from './payrollApi';
 import type { PayslipCorrection } from './payrollTypes';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import '@/modules/payroll/words/work';
 
 type Show = 'all' | 'gone' | 'next';
 
