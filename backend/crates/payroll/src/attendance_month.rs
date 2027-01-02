@@ -1394,8 +1394,9 @@ pub(crate) async fn gate(
             let (from, to) = run.attendance_window.days();
             // Nor one with a day of somebody this run pays before the first one it counts of him: it was confirmed while an earlier month
             // was not expected, and the day would be taken by a payslip that does not say so (q1103-1, q1103-3).
-            if first > from || last != to || begins_early(tx, run, *version).await? {
-                return Err(other_days(tx, run, (from, to)).await?);
+            let early = begins_early(tx, run, *version).await?;
+            if first > from || last != to || early {
+                return Err(other_days(tx, run, (from, to), early).await?);
             }
         }
     }
@@ -1413,8 +1414,9 @@ async fn begins_early(
     version: Uuid,
 ) -> Result<bool, AppError> {
     let on_sheet = attendance::sheet::first_days(tx, version).await?;
+    // A payslip that names no days counted its calendar month, whatever the run counts of the others (q1103-6).
     let counted: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
-        "SELECT p.employee_id, COALESCE((p.facts->'attendance'->'window'->>'from')::date, r.window_from, r.period_start) \
+        "SELECT p.employee_id, COALESCE((p.facts->'attendance'->'window'->>'from')::date, r.period_start) \
          FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          WHERE p.tenant_id = $1 AND p.run_id = $2",
     )
@@ -1428,25 +1430,30 @@ async fn begins_early(
         .any(|(employee, from)| on_sheet.get(employee).is_some_and(|first| first < from)))
 }
 
-/// 409 `run` [`ATTENDANCE_CHANGED`] for a sheet with other days than `run`, with `days:<from>/<to>` of the run. When an earlier month of the
-/// pay group has a confirmed sheet and no run, `unpaid_month:<YYYY-MM>` names the first one: paying it is the way that loses no day
-/// (q1103-4).
+/// 409 `run` [`ATTENDANCE_CHANGED`] for a sheet with other days than `run`, with `days:<from>/<to>` of the run. When the sheet begins too
+/// `early` and an earlier month of the pay group has a confirmed sheet and no run, `unpaid_month:<YYYY-MM>` names the first one: paying it
+/// is the way that loses no day (q1103-4). One before the latest run of the group is not named: no run can be opened for it any more
+/// (q1103-7). With another last day only, confirming the sheet again is enough, and no month is named (q1106-15).
 async fn other_days(
     tx: &mut TenantTx,
     run: &PayrollRun,
     (from, to): Span,
+    early: bool,
 ) -> Result<AppError, AppError> {
     let month = run.period_start.as_naive();
     let confirmed = attendance::sheet::months_confirmed(tx, run.pay_group_id, month).await?;
-    let paid: Vec<NaiveDate> = sqlx::query_scalar(
-        "SELECT period_start FROM payroll_runs WHERE tenant_id = $1 AND pay_group_id = $2 AND NOT is_trial",
+    let latest: Option<NaiveDate> = sqlx::query_scalar(
+        "SELECT max(period_start) FROM payroll_runs WHERE tenant_id = $1 AND pay_group_id = $2 AND NOT is_trial AND period_start < $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run.pay_group_id)
-    .fetch_all(&mut **tx)
+    .bind(month)
+    .fetch_one(&mut **tx)
     .await
-    .map_err(query_failed("read the months of a pay group that have a run"))?;
-    let unpaid = confirmed.iter().find(|month| !paid.contains(month));
+    .map_err(query_failed("read the latest earlier run of a pay group"))?;
+    let unpaid = confirmed
+        .iter()
+        .find(|month| early && latest.is_none_or(|latest| **month > latest));
     let message = if unpaid.is_some() {
         "The attendance sheet of an earlier month of this pay group is confirmed, and that month has no payroll run. Delete this run, pay or skip the earlier month, then open this month again. Only when this run cannot be deleted any more: open the attendance sheet of this month again and confirm it, then calculate the run again."
     } else {
