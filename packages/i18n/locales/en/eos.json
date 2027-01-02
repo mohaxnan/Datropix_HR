@@ -223,7 +223,13 @@
     "wageRefused": {
       "NO_CONTRACT": "The settlement was not sent: no contract covers the employee's last working day, so the last wage is not known. Add the contract, recalculate, then send it.",
       "FORMULA_STOPPED": "The settlement was not sent: a formula in the employee's pay cannot be worked out, so the last wage is not known. Correct the formula or the data it needs, recalculate, then send it."
-    }
+    },
+    "sendTitle": "Send the settlement for approval?",
+    "sendHint": "Once it is sent, nothing in the settlement can be changed until the request is decided.",
+    "sendConfirm": "Yes, send for approval",
+    "cancelPerson": "Cancelling does not change the employee's status.",
+    "cancelExit": "This does not cancel the exit case and does not change the employee's status.",
+    "lastSalary": "The salary of the last month is not part of this settlement. It is calculated in the payroll run."
   },
   "terms": {
     "title": "Recalculate",
@@ -304,5 +310,104 @@
     "unnamed": "Monthly allowance",
     "byFormula": "What the formula gives for a full month. The amount entered:",
     "stopped": "Its formula cannot be worked out, so this is the amount entered."
+  },
+  "sentBack": {
+    "rejectedBy": "{{name}} rejected this settlement on {{date}}.",
+    "rejected": "This settlement was rejected on {{date}}.",
+    "returnedBy": "{{name}} returned this settlement for changes on {{date}}.",
+    "returned": "This settlement was returned for changes on {{date}}.",
+    "noComment": "No reason was written.",
+    "next": "Correct what is needed, recalculate, then send it again.",
+    "unreadable": "This settlement was sent for approval before, then went back to draft. You don't have access to the request, so ask the person who sent it for the reason.",
+    "failed": "The approval request couldn't be loaded, so this page can't show whether the settlement was rejected or returned for changes.",
+    "retry": "Try again",
+    "nextReturned": "Send the request again or cancel it on its page. If it is cancelled, the settlement goes back to draft."
+  },
+  "payment": {
+    "title": "Payment of the dues",
+    "badge": {
+      "paid": "Paid on {{date}}",
+      "unpaid": "No payment recorded",
+      "late": "Past the last day, no payment recorded"
+    },
+    "toPay": "Amount to pay",
+    "dueBy": "Last day to pay the dues (Article 88)",
+    "late_one": "{{count}} day past, and no payment recorded",
+    "late_other": "{{count}} days past, and no payment recorded",
+    "nothing": "This settlement has no amount to pay to the employee.",
+    "own": "This is your own settlement: somebody else records its payment or undoes the record.",
+    "amount": "Amount",
+    "paidOn": "Payment date",
+    "methodLabel": "Payment method",
+    "pickMethod": "Choose the method",
+    "method": {
+      "BANK_TRANSFER": "Bank transfer",
+      "CASH": "Cash",
+      "CHEQUE": "Cheque"
+    },
+    "cashHint": "Cash is accepted only if the company's exemption from paying through a bank is recorded in the payroll settings.",
+    "why": "Why it was not paid through a bank",
+    "whyHint": "10 to 300 characters.",
+    "reference": "Reference number",
+    "referenceHint": "The transfer number, up to 60 characters.",
+    "referenceHintCash": "Optional, such as the voucher number. Up to 60 characters.",
+    "note": "Note",
+    "noteHint": "Optional, up to {{max}} characters.",
+    "recordedAt": "Recorded at",
+    "beforeLastDay": "This date is before the employee's last working day ({{date}}). It is accepted, so make sure it is right.",
+    "recordOnly": "This is a record only: the system transfers no money. Pay first, outside the system, then record it here. If you make a mistake, the record can be undone with a reason.",
+    "record": {
+      "open": "Record payment",
+      "title": "Record the payment of the dues",
+      "hint": "Record here that the company paid the dues of {{name}}:",
+      "save": "Save the payment record",
+      "done": "The payment was recorded.",
+      "doneOther": "The settlement has a recorded payment, but its details are not all as in your last form. Check the record."
+    },
+    "reverse": {
+      "open": "Undo the payment record",
+      "title": "Undo the payment record?",
+      "text": "Use this if the record is wrong. The record and your reason stay visible, the settlement stays confirmed, and the right payment can then be recorded. This does not bring back money that was really paid.",
+      "reason": "Reason",
+      "hint": "10 to 300 characters. Everyone who can see settlements can read it.",
+      "save": "Undo the record",
+      "keep": "Keep the record",
+      "done": "The payment record was undone. This settlement now has no recorded payment.",
+      "doneOther": "The payment record was undone, but the saved reason is not the one you typed last. Check it in the undone records."
+    },
+    "reversed": {
+      "title_one": "{{count}} undone payment record",
+      "title_other": "{{count}} undone payment records",
+      "at": "Undone at",
+      "why": "Reason it was undone"
+    },
+    "doubt": {
+      "look": "Check whether it was recorded",
+      "record": {
+        "unknown": "The server's answer did not arrive, and we don't know whether the payment was recorded. Nothing is sent again until we are sure.",
+        "notSaved": "The server's answer did not arrive, and when we checked, the payment was not recorded. You can try again in this window: it will not be recorded twice.",
+        "takenBack": "The payment was recorded, then somebody else undid the record. Close this window and check the records before doing anything else."
+      },
+      "reverse": {
+        "unknown": "The server's answer did not arrive, and we don't know whether the payment record was undone. Nothing is sent again until we are sure.",
+        "notSaved": "The server's answer did not arrive, and when we checked, the payment record was still there. You can try again in this window."
+      }
+    },
+    "refused": {
+      "OWN_SETTLEMENT": "Nothing was saved: this is your own settlement, so somebody else records its payment or undoes the record.",
+      "NOT_CONFIRMED": "Nothing was saved: a payment is recorded only for a confirmed settlement.",
+      "ALREADY_PAID": "What you typed was not saved: a payment of this settlement is already recorded. Close this window and check the record.",
+      "NOTHING_TO_PAY": "Nothing was saved: this settlement has no amount to pay to the employee.",
+      "ALREADY_REVERSED": "What you typed was not saved: this payment record was already undone. Close this window and check the records.",
+      "NO_SUCH_PAYMENT": "Nothing was saved: this payment record was not found. Close this window and check the records."
+    },
+    "error": {
+      "FUTURE_DATE": "Record a payment after it was made, not before.",
+      "REFERENCE_REQUIRED": "Enter the transfer number.",
+      "METHOD_REASON_REQUIRED": "Say why it was not paid through a bank.",
+      "reasonShort": "Write a reason of 10 to 300 characters.",
+      "CASH_NOT_EXEMPT": "Cash cannot be recorded: the number or the date of the exemption is missing in the payroll settings. Nothing was saved.",
+      "NOT_OFFERED": "This method is not available. Choose another one. Nothing was saved."
+    }
   }
 }

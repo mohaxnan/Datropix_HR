@@ -1,5 +1,5 @@
 import type { ApiClient } from '@datropix/api-client';
-import type { RecalculateInput, SettlementCustodyInput, SettlementExitLinesInput, SettlementInput, SettlementStatus } from './eosTypes';
+import type { RecalculateInput, SettlementCustodyInput, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementStatus } from './eosTypes';
 
 const one = (id: string) => ({ path: { settlement_id: id } });
 
@@ -38,6 +38,12 @@ export const eosApi = {
   submit: (client: ApiClient, id: string) => client.POST('/v1/eos/settlements/{settlement_id}/submit', { params: one(id) }),
   /** DRAFT → CANCELLED. */
   cancel: (client: ApiClient, id: string) => client.POST('/v1/eos/settlements/{settlement_id}/cancel', { params: one(id) }),
+  /** Records that the net amount was paid outside the system. The same key with the same content is stored once. */
+  recordPayment: (client: ApiClient, id: string, body: SettlementPaymentInput) =>
+    client.POST('/v1/eos/settlements/{settlement_id}/payment', { params: one(id), body }),
+  /** Takes back a payment record that was wrong; no money moves. */
+  reversePayment: (client: ApiClient, id: string, body: SettlementPaymentReversalInput) =>
+    client.POST('/v1/eos/settlements/{settlement_id}/payment/reversal', { params: one(id), body }),
   /** The data of the printable settlement (employee, employer, draft flag). */
   document: (client: ApiClient, id: string) =>
     client.GET('/v1/eos/settlements/{settlement_id}/document', { params: one(id) }),

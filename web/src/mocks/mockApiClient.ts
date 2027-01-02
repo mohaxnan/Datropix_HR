@@ -13,6 +13,7 @@ import {
   seedFileField,
   seedApprovedLoanRequest,
   seedOnBehalf,
+  seedRejectedSettlement,
   submitMockRequest,
 } from './approvalsHandlers';
 import { seedCompanyNames } from './companyNameHandlers';
@@ -208,6 +209,12 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   giveMockExit(eos, leaverSettlement, { initiated_by: 'EMPLOYEE', notice_owed_by: 'EMPLOYEE', required: 30, given: 10 });
   const unlawful = addMockSettlement(eos, { employee_id: people.employees[6]!.id, termination_type: 'ART_77_UNLAWFUL', last_working_day: people.today });
   giveMockExit(eos, unlawful, { initiated_by: 'EMPLOYER', notice_owed_by: 'EMPLOYER', required: 60, given: 15, compensation: { amount: Math.round((1_110_000 * unlawful.service_days) / (2 * 365)), basis: '15_DAYS_PER_YEAR', days: unlawful.service_days } });
+  // T-0290 W4: one that is confirmed and not paid two days after the last day to pay, and one that was rejected.
+  const unpaid = addMockSettlement(eos, { employee_id: people.employees[2]!.id, termination_type: 'CONTRACT_END', last_working_day: addDays(people.today, -9) });
+  giveMockExit(eos, unpaid, { initiated_by: 'EMPLOYER', notice_owed_by: null, required: 0, given: 0 });
+  Object.assign(unpaid, { status: 'CONFIRMED', submitted_at: unpaid.created_at, confirmed_at: unpaid.created_at });
+  const rejected = addMockSettlement(eos, { employee_id: people.employees[3]!.id, termination_type: 'RESIGNATION', last_working_day: people.today });
+  rejected.approval_request_id = seedRejectedSettlement(approvals, rejected.id, 'رصيد الإجازة لا يطابق آخر كشف. راجعه ثم أرسل التسوية من جديد.');
   const leave = createLeaveDb({ employees: people.employees, approvals, files, opensPapers: true });
   leave.types.find((type) => type.code === 'SICK')!.paper_after_days = 1;
   const sheet = createSheetDb(time, { owner: true, seed: true });

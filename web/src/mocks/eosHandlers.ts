@@ -11,12 +11,15 @@ import {
   type SettlementExit,
   type SettlementExitLinesInput,
   type SettlementInput,
+  type SettlementPaymentInput,
+  type SettlementPaymentReversalInput,
   type SettlementWagePart,
 } from '@/modules/eos/eosTypes';
 import type { CustodyDb } from './custodyHandlers';
 import { MOCK_LEGAL_ENTITIES } from './peopleData';
 import { type LoansDb, createLoansDb, outstandingFor } from './loansHandlers';
 import { leaves, onUnpaidPayslip } from './loansRules';
+import { MOCK_ME } from './approvalsHandlers';
 
 /**
  * MSW handlers for `/v1/eos/*` (paths and shapes of the T-0122 backend `routes/eos.rs` +
@@ -79,11 +82,17 @@ export interface EosDb {
   pay: Map<string, MockPay[]>;
   /** False: the company's rule leaves the other allowances of the contract out of the award; the built-in one counts them. */
   otherInAward: boolean;
+  /** The company recorded its exemption from paying through a bank. */
+  cashExempt: boolean;
+  /** The employee record of the signed-in person: nobody records the payment of his own settlement. */
+  me: string | null;
+  /** What was stored under each idempotency key. */
+  paymentKeys: Map<string, { record: string; content: string }>;
   seq: number;
 }
 
 export function createEosDb({ loans = createLoansDb(), custody = null }: { loans?: LoansDb; custody?: CustodyDb | null } = {}): EosDb {
-  return { loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, seq: 0 };
+  return { loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, cashExempt: false, me: null, paymentKeys: new Map(), seq: 0 };
 }
 
 /** The OPEN custody assignments of an employee, oldest first (`custody::clearance::outstanding_of`). */
@@ -100,7 +109,8 @@ function outstandingCustody(db: EosDb, employeeId: string) {
 export function decideSettlement(db: EosDb, id: string, outcome: 'APPROVED' | 'REJECTED'): void {
   const settlement = db.settlements.find((candidate) => candidate.id === id);
   if (settlement?.status !== 'PENDING_APPROVAL') return;
-  const toDraft = { status: 'DRAFT', submitted_at: null, approval_request_id: null };
+  // It keeps its last request, which says who refused it and why.
+  const toDraft = { status: 'DRAFT' };
   const now = outstandingCustody(db, settlement.employee_id).map((item) => item.id);
   const frozen = db.frozen.get(id) ?? [];
   const changed = now.length !== frozen.length || now.some((item) => !frozen.includes(item));
@@ -457,6 +467,67 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       db.frozen.set(settlement.id, outstandingCustody(db, settlement.employee_id).map((item) => item.id));
       settlement.warnings = settlement.warnings.filter((code) => code !== 'LOAN_PAYOUT_IN_PAYROLL');
       Object.assign(settlement, { status: 'PENDING_APPROVAL', submitted_at: new Date().toISOString(), approval_request_id: uuid('b1000000', ++db.seq) });
+      return HttpResponse.json(settlement);
+    }),
+    http.post('*/v1/eos/settlements/:id/payment', async ({ params, request }) => {
+      const settlement = find(String(params.id));
+      const { idempotency_key: key, ...input } = (await request.json()) as SettlementPaymentInput;
+      const details: Array<{ field: string; code: string }> = [];
+      const why = input.method_reason?.trim() || null;
+      const reference = input.reference?.trim() || null;
+      if (input.paid_on > db.loans.today) details.push({ field: 'paid_on', code: 'FUTURE_DATE' });
+      if (!reference && input.method !== 'CASH') details.push({ field: 'reference', code: 'REFERENCE_REQUIRED' });
+      if (why && input.method === 'BANK_TRANSFER') details.push({ field: 'method_reason', code: 'NOT_ALLOWED' });
+      if (!why && input.method !== 'BANK_TRANSFER') details.push({ field: 'method_reason', code: 'METHOD_REASON_REQUIRED' });
+      if (details.length > 0) return error(400, 'VALIDATION_FAILED', details);
+      if (!settlement) return error(404, 'NOT_FOUND');
+      const content = JSON.stringify([settlement.id, input.paid_on, input.method, reference, why, input.payee_note?.trim() || null]);
+      const known = db.paymentKeys.get(key);
+      if (known) {
+        const live = settlement.payment?.id === known.record && known.content === content;
+        return live ? HttpResponse.json(settlement) : error(409, 'CONFLICT', [{ field: 'idempotency_key', code: 'KEY_REUSED' }]);
+      }
+      if (db.me === settlement.employee_id) return error(400, 'VALIDATION_FAILED', [{ field: 'settlement_id', code: 'OWN_SETTLEMENT' }]);
+      if (settlement.status !== 'CONFIRMED') return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CONFIRMED' }]);
+      if (settlement.payment) return error(409, 'CONFLICT', [{ field: 'payment', code: 'ALREADY_PAID' }]);
+      if (settlement.net_amount <= 0) return error(409, 'CONFLICT', [{ field: 'net_amount', code: 'NOTHING_TO_PAY' }]);
+      if (input.method === 'CHEQUE') return error(400, 'VALIDATION_FAILED', [{ field: 'method', code: 'NOT_OFFERED' }]);
+      if (input.method === 'CASH' && !db.cashExempt) return error(400, 'VALIDATION_FAILED', [{ field: 'method', code: 'CASH_NOT_EXEMPT' }]);
+      const id = uuid('b3000000', ++db.seq);
+      settlement.payment = {
+        id,
+        amount: settlement.net_amount,
+        paid_on: input.paid_on,
+        method: input.method,
+        reference,
+        method_reason: why,
+        payee_note: input.payee_note?.trim() || null,
+        recorded_by_membership_id: MOCK_ME,
+        recorded_at: new Date().toISOString(),
+      };
+      if (input.paid_on < settlement.last_working_day) settlement.warnings = [...settlement.warnings, 'PAID_BEFORE_LAST_DAY'];
+      db.paymentKeys.set(key, { record: id, content });
+      return HttpResponse.json(settlement);
+    }),
+    http.post('*/v1/eos/settlements/:id/payment/reversal', async ({ params, request }) => {
+      const settlement = find(String(params.id));
+      const input = (await request.json()) as SettlementPaymentReversalInput;
+      const reason = input.reason.trim();
+      if (reason.length < 10 || reason.length > 300) return error(400, 'VALIDATION_FAILED', [{ field: 'reason', code: reason ? 'LENGTH' : 'REQUIRED' }]);
+      if (!settlement) return error(404, 'NOT_FOUND');
+      const content = JSON.stringify([input.payment_id, reason]);
+      const known = db.paymentKeys.get(input.idempotency_key);
+      if (known) return known.content === content ? HttpResponse.json(settlement) : error(409, 'CONFLICT', [{ field: 'idempotency_key', code: 'KEY_REUSED' }]);
+      if (db.me === settlement.employee_id) return error(400, 'VALIDATION_FAILED', [{ field: 'settlement_id', code: 'OWN_SETTLEMENT' }]);
+      const reversals = settlement.payment_reversals ?? [];
+      if (reversals.some(({ payment }) => payment.id === input.payment_id)) return error(409, 'CONFLICT', [{ field: 'payment_id', code: 'ALREADY_REVERSED' }]);
+      const payment = settlement.payment;
+      if (payment?.id !== input.payment_id) return error(400, 'VALIDATION_FAILED', [{ field: 'payment_id', code: 'NOT_FOUND' }]);
+      const id = uuid('b4000000', ++db.seq);
+      settlement.payment_reversals = [...reversals, { id, payment: payment!, reason, reversed_by_membership_id: MOCK_ME, reversed_at: new Date().toISOString() }];
+      settlement.payment = null;
+      settlement.warnings = settlement.warnings.filter((code) => code !== 'PAID_BEFORE_LAST_DAY');
+      db.paymentKeys.set(input.idempotency_key, { record: id, content });
       return HttpResponse.json(settlement);
     }),
     http.post('*/v1/eos/settlements/:id/cancel', ({ params }) => {

@@ -37,6 +37,11 @@ async function draftFor(client: ReturnType<typeof mockApi>['client'], employeeId
   return created.data!;
 }
 
+/** Sending asks first: nothing can be changed afterwards. */
+async function confirmSending(user: ReturnType<typeof renderScreen>['user']) {
+  await user.click(await screen.findByRole('button', { name: /^(نعم، أرسل للاعتماد|Yes, send for approval)$/ }));
+}
+
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
 });
@@ -130,6 +135,7 @@ describe('EOS settlement', () => {
     expect(print).toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
+    await confirmSending(user);
     expect(await screen.findByText('أُرسلت التسوية للاعتماد.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'افتح طلب الاعتماد' })).toHaveAttribute('href', `/requests/${db.settlements[0]!.approval_request_id}`);
     expect(screen.queryByRole('button', { name: 'أرسل للاعتماد' })).toBeNull();
@@ -267,6 +273,7 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     expect(rowOf(service.getByText('بدل الاتصال'))).toHaveTextContent('تعذّر حساب معادلته، فهذا هو المبلغ المكتوب.');
     expect(screen.getByText(/تعذّر حساب معادلة في راتب هذا الموظف/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
+    await confirmSending(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('لم تُرسل التسوية: تعذّر حساب معادلة في راتب الموظف');
     expect(db.settlements[0]!.status).toBe('DRAFT');
 
@@ -277,6 +284,7 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     await screen.findByText('أُعيد الحساب ببيانات اليوم.');
     expect(screen.queryByText(/لم تُرسل التسوية/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
+    await confirmSending(user);
     expect(await screen.findByText('أُرسلت التسوية للاعتماد.')).toBeInTheDocument();
   });
 
@@ -288,6 +296,7 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     const { user } = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
     expect(await screen.findByText(/The settlement cannot be sent for approval until you add the contract/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^Send for approval/ }));
+    await confirmSending(user);
     expect(await screen.findByRole('alert')).toHaveTextContent("The settlement was not sent: no contract covers the employee's last working day");
   });
 
@@ -326,10 +335,12 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     const draft = await draftFor(client, employee.id);
     const { user } = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
     await user.click(await screen.findByRole('button', { name: 'أرسل للاعتماد' }));
+    await confirmSending(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('في مسير رواتب لم يُصرف راتبه بعد سلفة تُصرف لهذا الموظف');
     expect(db.settlements[0]!.status).toBe('DRAFT');
     sent = false;
     await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
+    await confirmSending(user);
     await waitFor(() => expect(db.settlements[0]!.status).toBe('PENDING_APPROVAL'));
     expect(loan).toMatchObject({ payout_way: 'OUTSIDE', payout_run_id: null });
     expect(screen.queryByText(/LOAN_PAYOUT/)).toBeNull();
@@ -349,6 +360,7 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
 
     // 409 CUSTODY_OUTSTANDING → a clear Arabic message, focus on the custody section.
     await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
+    await confirmSending(user);
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('لم تُرسل التسوية: لدى الموظف عهد لم تُعالج.');
     const heading = within(section).getByRole('heading', { name: 'العهد غير المسلّمة' });
@@ -377,6 +389,7 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     expect(db.settlements[0]!.net_amount).toBe(draft.net_amount - 30_000);
 
     await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
+    await confirmSending(user);
     expect(await screen.findByText('أُرسلت التسوية للاعتماد.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -424,6 +437,7 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     db.outdatedConfirmation.add(draft.id);
     const { user } = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale });
     await user.click(await screen.findByRole('button', { name: send }));
+    await confirmSending(user);
     expect(await screen.findByRole('alert')).toHaveTextContent(sentence);
     expect(db.settlements[0]!.status).toBe('DRAFT');
 
@@ -433,6 +447,7 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     await user.click(within(terms).getByRole('button', { name: recalculate }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     await user.click(screen.getByRole('button', { name: send }));
+    await confirmSending(user);
     expect(await screen.findByText(sent)).toBeInTheDocument();
     expect(db.settlements[0]!.status).toBe('PENDING_APPROVAL');
   });
@@ -601,6 +616,7 @@ describe('exit lines of a settlement (T-0152 S2)', () => {
     await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    await confirmSending(user);
     await waitFor(() => expect(saved()).toMatchObject({ status: 'PENDING_APPROVAL', notice_owed_confirmed: true }));
   });
 
@@ -610,6 +626,7 @@ describe('exit lines of a settlement (T-0152 S2)', () => {
     const section = await screen.findByRole('region', { name: 'Exit amounts' });
     expect(section).toHaveTextContent('15 days of wage for each year of service, over 1460 days of service.');
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    await confirmSending(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('it has both the notice pay and the Article 77 compensation');
     expect(saved().status).toBe('DRAFT');
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Exit amounts' })).toHaveFocus());
@@ -629,6 +646,7 @@ describe('exit lines of a settlement (T-0152 S2)', () => {
     expect(screen.queryByText(/cannot be sent for approval until HR confirms/)).toBeNull();
     expect(saved()).toMatchObject({ compensation: 3_000_050, contract_compensation: 3_000_050, notice_and_compensation_confirmed: true });
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    await confirmSending(user);
     await waitFor(() => expect(saved().status).toBe('PENDING_APPROVAL'));
   });
 
@@ -638,6 +656,7 @@ describe('exit lines of a settlement (T-0152 S2)', () => {
     db.exits.get(id)!.given = 5;
     const { user } = open();
     await user.click(await screen.findByRole('button', { name: 'Send for approval' }));
+    await confirmSending(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('the amount changed since it was confirmed');
     // The amounts on the screen are old: nothing to confirm yet.
     expect(screen.queryByRole('checkbox', { name: /I confirm deducting/ })).toBeNull();
@@ -652,6 +671,7 @@ describe('exit lines of a settlement (T-0152 S2)', () => {
     await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
     await waitFor(() => expect(saved().notice_owed_confirmed).toBe(true));
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    await confirmSending(user);
     await waitFor(() => expect(saved().status).toBe('PENDING_APPROVAL'));
   });
 
