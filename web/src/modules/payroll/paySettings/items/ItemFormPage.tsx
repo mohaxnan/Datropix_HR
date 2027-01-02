@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from '@/app/router';
-import { ApiFailureState, DeniedState, LoadingState } from '@/components/states';
+import { ApiFailureState, DeniedState, LoadingSpinner } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { SaveFailureMessage } from '@/components/states/ApiFailureState';
@@ -15,7 +15,7 @@ import type { ItemTasks } from './ItemsCard';
 import { LeaveQuestion } from './LeaveQuestion';
 import { NEW_ITEM, itemsHref } from './itemPaths';
 import { useItemName } from './itemName';
-import { type ItemValue, isHousing, useItemValue } from './itemValue';
+import { type ItemValue, isDescribed, isHousing, useItemValue } from './itemValue';
 import { useItemForm } from './useItemForm';
 
 export const FORM_ID = 'pay-item-form';
@@ -25,8 +25,8 @@ export function isFormAddress(kind: PayItemKind) {
   const list = new URL(itemsHref(kind), window.location.origin);
   const now = new URLSearchParams(window.location.search);
   const named = now.get('tab');
-  // As the page reads it: the address of the insurance rates opens the deductions, and one without a tab the allowances.
-  const tab = named === 'insurance' ? 'deductions' : named === 'additions' || named === 'deductions' ? named : 'allowances';
+  // As the page reads it: an address without a tab opens the allowances.
+  const tab = named === 'additions' || named === 'deductions' ? named : 'allowances';
   return window.location.pathname === list.pathname && tab === list.searchParams.get('tab') && now.has('item');
 }
 
@@ -45,16 +45,16 @@ export function ItemFormPage({ asked, ...props }: Props & { asked: string }) {
   /** Kept from the first answer on: the list is read again while the form is open, and what is typed must not go with it. */
   const [opened, setOpened] = useState<PayItem | null>();
   if (opened === undefined && mayChange) {
-    const found = asked === NEW_ITEM ? null : items.find((item) => item.code === asked && !item.joined_into && (item.source !== 'CONTRACT' || isHousing(item)));
+    const found = asked === NEW_ITEM ? null : items.find((item) => item.code === asked && !item.joined_into && (item.source !== 'CONTRACT' || isDescribed(item)));
     if (found !== undefined) setOpened(found);
   }
-  if (opened !== undefined) return kind === 'ALLOWANCE' ? <AllowanceForm opened={opened} {...props} /> : kind === 'ADDITION' ? <AdditionForm opened={opened} {...props} /> : <EnteredForm opened={opened} {...props} />;
+  if (opened !== undefined) return kind === 'ALLOWANCE' && !isOtherOfContract(opened) ? <AllowanceForm opened={opened} {...props} /> : kind === 'ADDITION' ? <AdditionForm opened={opened} {...props} /> : <EnteredForm opened={opened} {...props} />;
   return (
     <>
       <FormHead kind={kind} title={t(asked === NEW_ITEM ? `paySettings.items.form.add.${kind}` : `paySettings.items.form.editOne.${kind}`)} />
       <BackLink kind={kind} />
       {state.status === 'loading' ? (
-        <LoadingState lines={6} />
+        <LoadingSpinner />
       ) : state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />
       ) : mayChange ? (
@@ -80,6 +80,9 @@ export function BackLink({ kind, href = itemsHref(kind) }: { kind: PayItemKind; 
   );
 }
 
+/** Of what the contract adds up as "other" only the description is changed here. */
+const isOtherOfContract = (item: PayItem | null) => item !== null && isDescribed(item) && !isHousing(item);
+
 type FormOf = Props & { opened: PayItem | null };
 
 /** How an allowance is worked out is chosen with it. */
@@ -96,7 +99,7 @@ function AdditionForm(props: FormOf) {
   return <ItemForm {...props} item={item} setItem={setItem} value={value} />;
 }
 
-/** A deduction is an amount written in the run: there is nothing else to read. */
+/** Of a deduction, an amount written in the run, and of the other allowances of the contract there is nothing else to read. */
 function EnteredForm(props: FormOf) {
   const [item, setItem] = useState(props.opened);
   return <ItemForm {...props} item={item} setItem={setItem} />;
@@ -204,7 +207,8 @@ function ItemForm({ kind, opened, tasks, onCode, item, setItem, value }: FormOf 
             {fields.arabicName}
           </div>
           {fields.taking}
-          {named ? null : <p className="text-sm text-muted-foreground">{t(item && isHousing(item) ? 'paySettings.items.form.contractName' : 'paySettings.items.form.readyName')}</p>}
+          {fields.twice}
+          {named ? null : <p className="text-sm text-muted-foreground">{t(item?.source === 'CONTRACT' ? 'paySettings.items.form.contractName' : 'paySettings.items.form.readyName')}</p>}
           {fields.description}
           {form.withBasis ? (
             <BasisFields required={form.basisNeeded} values={form.values} basisError={form.error('basis')} error={form.error('note')} onChange={({ basis, note }) => form.change({ basis, note })} />

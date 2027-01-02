@@ -57,8 +57,9 @@ export function useEntryNames(kind: EntryKind, typed: string, labelOf: (code: st
   /** The server answered for exactly this text. */
   const settled = current !== null && current.q === q;
   const key = nameKey(q);
+  /** With what a hand-written penalty has to warn of, also when the server cannot be asked. */
   const listed = (): EntryName[] =>
-    kind === 'OVERTIME' ? [] : ENTRY_TYPES[kind].map((code) => ({ code, kind, name_ar: labelOf(code), name_en: null, listed: true }));
+    kind === 'OVERTIME' ? [] : ENTRY_TYPES[kind].map((code) => ({ code, kind, name_ar: labelOf(code), name_en: null, listed: true, ...(code === 'DED_READY_PENALTY' ? { also_taken_by_system: 'DISCIPLINARY_DEDUCTION' } : {}) }));
   // The company's own names first (T-0170), then the types every company has.
   const given = current?.list.items ?? listed();
   const offered = [...given.filter((item) => !item.listed), ...given.filter((item) => item.listed)];

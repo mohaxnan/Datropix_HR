@@ -1,6 +1,6 @@
 import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
-import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, LoadingSpinner, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -36,7 +36,7 @@ export function TripPoliciesPage() {
     return now.ok ? now.data.items : null;
   }, [client, setData]);
 
-  if (state.status === 'loading') return <LoadingState lines={6} />;
+  if (state.status === 'loading') return <LoadingSpinner />;
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} />;
   const { items, may_change: mayChange } = state.data;
 

@@ -657,6 +657,7 @@ async fn group_states(w: &World, run: Uuid, code: &str, enabled: Option<bool>) {
         enabled,
         base: None,
         formula: None,
+        description: None,
     };
     payroll::attendance_items::set(&w.module, &hr, &meta(), code, Some(group), &input)
         .await

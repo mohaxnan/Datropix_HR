@@ -1,7 +1,7 @@
 import { PencilIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from '@/app/router';
-import { ApiFailureState, LoadingState } from '@/components/states';
+import { ApiFailureState, LoadingSpinner } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
@@ -126,7 +126,7 @@ function WithSettings(props: Scope) {
   if (state.status !== 'ready') {
     return (
       <Frame {...props} kind="DEDUCTION" settings={null}>
-        {state.status === 'loading' ? <LoadingState lines={5} /> : <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />}
+        {state.status === 'loading' ? <LoadingSpinner /> : <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />}
       </Frame>
     );
   }
@@ -224,7 +224,7 @@ function Frame({
     basis: basisOf(code),
     about: (
       <>
-        <span className="block">{t(`paySettings.items.what.${code}`)}</span>
+        <bdi className="block wrap-anywhere whitespace-pre-line">{itemOf(code)?.description ?? t(`paySettings.items.what.${code}`)}</bdi>
         {notes.map((note) => (note ? <span key={note} className="mt-1 block font-medium">{note}</span> : null))}
       </>
     ),
@@ -264,7 +264,7 @@ function Frame({
   return (
     <SettingsCard id={kind === 'ADDITION' ? 'pay-attendance-additions' : 'pay-attendance-deductions'} title={t('paySettings.items.fromAttendance')} about={t(kind === 'ADDITION' ? 'paySettings.items.fromAttendanceAdds' : 'paySettings.items.fromAttendanceTakes')}>
       <SaidMessage said={said} />
-      {children ?? (shown ? null : <LoadingState lines={5} />)}
+      {children ?? (shown ? null : <LoadingSpinner />)}
       {shown && list.state.status === 'failed' ? (
         <InlineMessage tone="warning">
           <p>{t(`paySettings.items.amount.failed.${kind}`)}</p>
@@ -277,6 +277,8 @@ function Frame({
         <ItemsTable
           label={t('paySettings.items.fromAttendance')}
           basis
+          // Overtime is always on.
+          state={kind === 'DEDUCTION'}
           rows={
             kind === 'ADDITION'
               ? [
@@ -310,7 +312,7 @@ function Frame({
         />
       ) : null}
       {shown ? below : null}
-      {asked ? (
+      {asked && (asked.pay_group_id ?? '') === group ? (
         <AttendanceSwitchDialog
           item={asked}
           name={t(`line.${asked.code as Switched}`)}

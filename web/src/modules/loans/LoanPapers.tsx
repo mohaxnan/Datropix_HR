@@ -9,6 +9,9 @@ import { useLoansTranslation } from './useLoansTranslation';
 /** The code loans registered for its papers: `loans::paper::PAPER_OWNER_TYPE`. */
 export const LOAN_PAPER_OWNER_TYPE = 'loan_paper';
 
+/** The code of the files that came with the request (`loans::paper::REQUEST_FILE_OWNER_TYPE`): never his signed consent. */
+export const LOAN_REQUEST_FILE_OWNER_TYPE = 'loan_request_file';
+
 /** HR: whoever may request, pay out or change loans for others. */
 export const mayOpenPapers = (can: (code: string) => boolean): boolean =>
   [PERMISSION.loansRequestOnBehalf, PERMISSION.loansDisburse, PERMISSION.loansManage].some(can);
@@ -62,5 +65,47 @@ export function LoanPapers({ loan, name, own, onClosed }: { loan: Loan; name: st
         onClosed={onClosed}
       />
     </section>
+  );
+}
+
+/** The files that came with the request (T-0279 S3), apart from the signed papers: nothing at all without one. */
+export function RequestFiles({ loan, name, own, onClosed }: { loan: Loan; name: string; own: boolean; onClosed: () => void }) {
+  const { t } = useLoansTranslation();
+  const { can } = usePermissions();
+  const id = useId();
+  if (!hasRequestFiles(loan)) return null;
+  return (
+    <section aria-labelledby={id} className="mb-6 flex flex-col gap-2 rounded-card border border-border bg-card p-4">
+      <h2 id={id} className="text-base font-semibold">
+        {t('request.files.field')}
+      </h2>
+      <p className="text-sm text-muted-foreground">{t(own || mayOpenPapers(can) ? 'request.files.about' : 'request.files.noAccess')}</p>
+      <RequestFilesButton loan={loan} name={name} own={own} onClosed={onClosed} />
+    </section>
+  );
+}
+
+export const hasRequestFiles = (loan: Loan): boolean => (loan.request_file_count ?? 0) + (loan.unusable_request_file_count ?? 0) > 0;
+
+/** How many files the request has, and the way to them by the rules of the signed papers. */
+export function RequestFilesButton({ loan, name, own, onClosed }: { loan: Loan; name: string; own: boolean; onClosed: () => void }) {
+  const { t } = useLoansTranslation();
+  const typeName = useLoanTypeName();
+  const { can } = usePermissions();
+  const open = loan.status === 'PENDING' || loan.status === 'ACTIVE';
+  return (
+    <RecordPapers
+      ownerType={LOAN_REQUEST_FILE_OWNER_TYPE}
+      ownerId={loan.id}
+      count={loan.request_file_count}
+      unusable={loan.unusable_request_file_count}
+      mayOpen={own || mayOpenPapers(can)}
+      mayAdd={open}
+      mayRemove={open && !own && can(PERMISSION.loansManage)}
+      title={t('request.files.of', { kind: typeName(loan), name })}
+      description={`${t(own ? 'paper.audienceMine' : 'paper.audience')} ${t('request.files.about')}`}
+      field={t('request.files.field')}
+      onClosed={onClosed}
+    />
   );
 }

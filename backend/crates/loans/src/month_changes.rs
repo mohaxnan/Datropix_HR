@@ -518,7 +518,8 @@ pub(crate) async fn fill_skipped(tx: &mut TenantTx, loans: &mut [Loan]) -> Resul
     Ok(())
 }
 
-/// What [`load`] leaves open because it depends on who reads: the names, `can_undo` and the way by hand for a leaver. For every answer that holds loans.
+/// What [`load`] leaves open because it depends on who reads: the names, the additions, `can_undo` and the way by hand
+/// for a leaver. For every answer that holds loans.
 pub(crate) async fn fill_for_reader(
     module: &Loans,
     tx: &mut TenantTx,
@@ -526,6 +527,7 @@ pub(crate) async fn fill_for_reader(
     loans: &mut [Loan],
 ) -> Result<(), AppError> {
     fill_people(tx, caller, loans).await?;
+    crate::additions::fill(tx, caller, loans).await?;
     crate::run_payout::fill_leaver_ways(module, tx, caller, loans).await?;
     fill_undo(module, tx, caller, loans).await
 }

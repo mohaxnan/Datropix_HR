@@ -7,6 +7,7 @@ import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { takenLine } from './entryName';
 import { formatHours } from './payrollModel';
 import type { PayrollRun } from './payrollTypes';
 import { OutsideMark } from './OutsideRun';
@@ -344,6 +345,8 @@ function FileRow({ row }: { row: EntryFileRow }) {
     row.kind === 'OVERTIME'
       ? row.overtime_minutes !== null && `${formatHours(row.overtime_minutes)} ${t('cell.hours')}`
       : row.amount !== null && <Sar halalas={row.amount} unit />;
+  /** The system may take it as well; a row that is refused takes nothing. */
+  const twice = row.status === 'REFUSED' ? null : takenLine(row.also_taken_by_system);
   const item = [row.kind ? t(`kind.${row.kind}`) : null, pick(row.name_ar, row.name_en ?? '')].filter(Boolean).join(' · ');
   return (
     <li className="flex flex-col gap-1 px-4 py-3">
@@ -360,6 +363,7 @@ function FileRow({ row }: { row: EntryFileRow }) {
       {item ? <p>{item} <OutsideMark entry={row} /></p> : null}
       {row.new_name ? <p className="text-info-fg">{t('excel.newName')}</p> : null}
       {row.note ? <p className="break-words text-muted-foreground">{row.note}</p> : null}
+      {twice ? <p className="text-warning-fg">{t(`names.twice.${twice}`)}</p> : null}
       {row.same_name_in_run ? <p className="text-warning-fg">{t('excel.sameName')}</p> : null}
       {row.problems.map(({ field, code }) => (
         <p key={field} className="text-danger-fg">

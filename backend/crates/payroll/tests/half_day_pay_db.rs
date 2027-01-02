@@ -827,6 +827,7 @@ async fn a_switched_off_deduction_is_found_and_not_taken() {
                 serde_json::from_value(json!([{"type": "VARIABLE", "key": key}])).unwrap()
             }),
             formula: None,
+            description: None,
         };
         let meta = RequestMeta::default();
         attendance_items::set(&w.module, &who, &meta, code, scope, &input).await

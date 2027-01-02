@@ -26,6 +26,9 @@ const NEW_ADDITION: Choice = { way: 'FIXED_AMOUNT', parts: [], paid: START_WAYS 
 /** The one item of the contract that can have a formula. Its amount, its names and that it is paid at all stay with the contract. */
 export const isHousing = ({ source, code }: Pick<PayItem, 'source' | 'code'>) => source === 'CONTRACT' && code === 'HOUSING';
 
+/** What can be written about the contract: a description of housing and of the other allowances. Both have the version of their setting. */
+export const isDescribed = ({ source, code }: Pick<PayItem, 'source' | 'code'>) => source === 'CONTRACT' && (code === 'HOUSING' || code === 'OTHER');
+
 /** The scope of the whole company; any other is the id of a pay group. */
 export const WHOLE_COMPANY = '';
 

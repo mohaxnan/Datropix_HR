@@ -1,7 +1,7 @@
 import type { ApiClient } from '@datropix/api-client';
 import { useCallback } from 'react';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, type CallOutcome, callApi, useApiLoad } from '@/lib/apiResult';
+import { type ApiFailure, type CallOutcome, callApi, isUnsure, useApiLoad } from '@/lib/apiResult';
 import { nameKey } from '../../entryName';
 import { callDelete, payrollApi } from '../../payrollApi';
 import type { PayItem, PayItemInput, PayItemKind, PayItemList, PayItemPatch } from '../../payrollTypes';
@@ -23,8 +23,7 @@ export type Outcome<T> =
   | { kind: 'refused'; failure: ApiFailure };
 export type ItemOutcome = Outcome<PayItem>;
 
-/** No answer, or one that does not say whether the change was saved. */
-export const isUnsure = ({ code }: ApiFailure) => ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(code);
+export { isUnsure };
 export const says = (failure: ApiFailure, code: string) => failure.details.some((detail) => detail.code === code);
 
 /** Reads the list again: the items, or null when they cannot be read. The page shows them at once. */
@@ -95,14 +94,14 @@ export async function removeItem(client: ApiClient, item: PayItem, read: ReadIte
   return now.version === item.version ? { kind: 'notSaved' } : { kind: 'stale', item: now };
 }
 
-/** The items of one kind; `read` brings them up to date without taking the table away. */
-export function usePayItems(kind: PayItemKind) {
+/** The items of one kind, and how each stands for the pay group; `read` brings them up to date without taking the table away. */
+export function usePayItems(kind: PayItemKind, group = '') {
   const client = useApiClient();
-  const { state, reload, setData } = useApiLoad<PayItemList>(() => payrollApi.payItems(client, kind), [client, kind]);
+  const { state, reload, setData } = useApiLoad<PayItemList>(() => payrollApi.payItems(client, kind, group), [client, kind, group]);
   const read = useCallback<ReadItems>(async () => {
-    const now: CallOutcome<PayItemList> = await callApi(() => payrollApi.payItems(client, kind));
+    const now: CallOutcome<PayItemList> = await callApi(() => payrollApi.payItems(client, kind, group));
     if (now.ok) setData(now.data);
     return now.ok ? now.data.items : null;
-  }, [client, kind, setData]);
+  }, [client, kind, group, setData]);
   return { state, reload, setData, read };
 }

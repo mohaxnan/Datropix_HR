@@ -1,7 +1,7 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { EntryFileCheck, EntryFileRow } from '@/modules/payroll/useEntryFile';
 import type { EntryKind, PayrollRun, RunEntry, RunEntryInput } from '@/modules/payroll/payrollTypes';
-import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
+import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
 import { waysOfItem } from './formulaMock';
 import { groupIdOfRun } from './payGroupsMock';
 import type { PayrollDb } from './payrollHandlers';
@@ -103,7 +103,7 @@ function judge(db: PayrollDb, run: PayrollRun, rules: Rules, lines: Array<{ row:
       else if (value === 0 || (overtime && value > 20_000)) refuse(field, 'OUT_OF_RANGE');
       if (overtime) {
         if (cell('name')) refuse('name', 'NOT_ALLOWED');
-      } else if (!listed) for (const { code } of nameRefusal.name('name_ar', cell('name'))) refuse('name', code);
+      } else if (!listed) for (const { code } of nameRefusal.name('name_ar', cell('name'), kind ?? undefined)) refuse('name', code);
       if (known && 'stopped_at' in known && known.stopped_at) refuse('name', 'NAME_STOPPED');
       if (listed?.code.startsWith('OTHER') && !cell('note')) refuse('note', 'REQUIRED');
       if (cell('note').length > 500) refuse('note', 'TOO_LONG');
@@ -124,6 +124,7 @@ function judge(db: PayrollDb, run: PayrollRun, rules: Rules, lines: Array<{ row:
       note: cell('note') || null,
       payment_way: kind === 'ADDITION' && known ? waysOfItem(db, known.code, groupIdOfRun(db, run)).default : 'IN_RUN',
       same_name_in_run: false,
+      ...takenBySystem(kind, known?.code ?? '', known?.name_ar ?? cell('name'), known?.name_en),
       problems: [],
     };
     const refused = (found: Problem[]): Judged => ({ shown: { ...shown, status: 'REFUSED', new_name: false, problems: found }, typed, ready: null });

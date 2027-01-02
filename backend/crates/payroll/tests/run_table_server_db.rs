@@ -577,9 +577,14 @@ async fn every_item_in_use_and_the_totals_are_the_sums_of_the_parts() {
     tx.commit().await.unwrap();
     let typed = entry(&w, run, "خصم الجوال", 1_001).await;
     w.calculate(run).await;
-    let fine = pay_items::list(&w.module, &caller(&w.hr), Some(PayItemKind::Deduction))
-        .await
-        .unwrap();
+    let fine = pay_items::list(
+        &w.module,
+        &caller(&w.hr),
+        Some(PayItemKind::Deduction),
+        None,
+    )
+    .await
+    .unwrap();
     let fine = fine
         .items
         .iter()
@@ -745,7 +750,7 @@ async fn the_own_name_of_the_company_comes_before_the_ready_type() {
 
     // An edit that sends the name as it is.
     let item = async || {
-        let all = pay_items::list(&w.module, &me, Some(PayItemKind::Deduction)).await;
+        let all = pay_items::list(&w.module, &me, Some(PayItemKind::Deduction), None).await;
         let all = all.unwrap().items;
         all.into_iter().find(|item| item.code == code).unwrap()
     };

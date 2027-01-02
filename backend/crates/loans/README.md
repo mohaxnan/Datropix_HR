@@ -36,6 +36,15 @@ Loans and salary advances of employees.
 - **Correcting the payout** (`POST /v1/loans/{id}/disbursement/corrections`, `loans.loan.disburse`): date, method or reference, with a
   reason. `loans.disbursed_*` keeps the first entry; a correction is a row of `loan_disbursement_corrections` and the last one is
   what `load` / `list` show. Read `Loan.disbursement`, not the columns, to show the record. Amount and schedule never move (T-0196).
+- **In the employee's file** (T-0279 S3): guarantors (`loans.guarantor_names`, plain text) and description (`loans.note`) are sent with the
+  request and never change, in the database too. `POST …/additions` adds a row of `loan_additions` (who, when; insert-only). An early payment is
+  a row of `loan_payments`; `GET …/settlements` shows it with its notes and the count of its files (owner type `loan_settlement`, owner id = the
+  payment; HR adds them also when the payment closed the loan). RESCHEDULED and SETTLED_EARLY keep what a month took before and after
+  (`Event::monthly_before`). Personal data: neither text goes into a log, an audit row or the facts of the approval.
+- **The payout in the request** (T-0279 S3, `run_payout::start_of`): way, due date (by hand) and files (`unsent` first, `paper::take`) come with
+  the request; the first two only from who may change them later, never for oneself. `LoanPreview.payout` says who may and which ways. No
+  payment date there: a payment is recorded after the approval. Its files have the owner type `loan_request_file`: an invoice is no consent,
+  only a clean `loan_paper` is (q1030-6).
 - **Types** (T-0279 S4, `types`, table `loan_types`): the company's own, each following one `LoanKind` for good. Every rule in the
   code asks for the kind, never for the name or the id. Every loan has its type (`loan_type_id`, NOT NULL); a loan written without
   one gets the ready type of its kind from a trigger. A new loan starts with the default

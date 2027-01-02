@@ -9,7 +9,9 @@ mod common;
 use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};
-use access::{Caller, DefaultRole, Principal};
+use access::{
+    AccessControl, Caller, DataScope, DefaultRole, Grants, GrantsFuture, Permission, Principal,
+};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::Request;
@@ -264,6 +266,8 @@ async fn the_modules_are_registered_as_owners_of_files() {
         ("approval_request", StatusCode::NOT_FOUND),
         ("leave_request_paper", StatusCode::NOT_FOUND),
         ("loan_paper", StatusCode::NOT_FOUND),
+        ("loan_request_file", StatusCode::NOT_FOUND),
+        ("loan_settlement", StatusCode::NOT_FOUND),
         ("employment_change_paper", StatusCode::NOT_FOUND),
         ("employment_event_paper", StatusCode::NOT_FOUND),
         ("prehire_paper", StatusCode::NOT_FOUND),
@@ -272,6 +276,61 @@ async fn the_modules_are_registered_as_owners_of_files() {
     ] {
         let list = common::get(&format!("/v1/files?owner_type={owner_type}&owner_id={id}"));
         assert_eq!(send(app.clone(), list).await.status(), status);
+    }
+    db.drop_database().await;
+}
+
+/// Holds one permission only.
+struct Only(Permission);
+
+impl AccessControl for Only {
+    fn grants<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _principal: &'a Principal,
+        permission: Permission,
+    ) -> GrantsFuture<'a> {
+        let held = permission == self.0;
+        Box::pin(async move {
+            Ok(if held {
+                Grants::new([DataScope::OwnSelf])
+            } else {
+                Grants::none()
+            })
+        })
+    }
+}
+
+/// q1030-7: who may only ask for a loan sends its files before the request too; seeing loans is not enough.
+#[tokio::test]
+async fn a_right_to_ask_for_a_loan_is_enough_to_send_its_files_first() {
+    let db = TestDb::create().await;
+    let principal = member(&db).await;
+    let files = Files::new(
+        db.app_user().clone(),
+        api::file_owners(db.app_user()),
+        Some(Backend {
+            storage: Storage::in_memory(),
+            keyring: Arc::new(Keyring::new(Arc::new(LocalKek::for_tests(7)))),
+        }),
+    );
+    for (right, allowed) in [
+        (loans::LOAN_REQUEST, true),
+        (loans::LOAN_REQUEST_ON_BEHALF, true),
+        (loans::LOAN_READ, false),
+    ] {
+        let access = Only(right);
+        let caller = Caller {
+            principal,
+            access: &access,
+        };
+        let mut file = declaration(Uuid::now_v7());
+        file["owner_type"] = json!(files::UNSENT);
+        let file = serde_json::from_value(file).unwrap();
+        let sent = files
+            .register(&caller, &audit::RequestMeta::default(), &file)
+            .await;
+        assert_eq!(sent.is_ok(), allowed, "{right:?}");
     }
     db.drop_database().await;
 }

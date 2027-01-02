@@ -1428,6 +1428,7 @@ async fn the_company_chooses_what_a_penalty_is_priced_from() {
             enabled: None,
             base: base.map(|base| serde_json::from_value(base).unwrap()),
             formula: None,
+            description: None,
         };
         let code = "DISCIPLINARY_DEDUCTION";
         attendance_items::set(&w.payroll, &hr, &meta(), code, None, &input)

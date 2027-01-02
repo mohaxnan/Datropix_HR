@@ -148,6 +148,7 @@
   },
   "state": {
     "loading": "Loading data…",
+    "loadingShort": "Loading",
     "empty": {
       "title": "Nothing here yet",
       "description": "When data is added, it will appear here."

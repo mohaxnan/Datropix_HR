@@ -52,7 +52,7 @@ export const VARIABLES: Variable[] = [
 ];
 /** What stands in the formulas of attendance only: the base of a day or an hour, and the fixed part around it. */
 const variable = (key: Variable['key'], name_ar: string, name_en: string): Variable => ({ key, name_ar, name_en, description_ar: null, description_en: null, texts: [] });
-export const FULL_WAGE = variable('FULL_PACKAGE', 'الأجر الكامل', 'Full wage');
+export const FULL_WAGE = variable('FULL_PACKAGE', 'كامل الراتب', 'Full wage');
 const OF_ATTENDANCE = [FULL_WAGE, variable('RATE', 'معدل الساعة', 'Rate of the hour'), variable('DAYS', 'عدد الأيام', 'Number of days'), variable('HOURS', 'عدد الساعات', 'Number of hours'), variable('VALUE', 'القيمة', 'Value'), variable('MULTIPLIER', 'المضاعف', 'Multiplier')];
 const SIGNS: Record<string, string> = { PLUS: '+', MINUS: '−', TIMES: '×', DIVIDED_BY: '÷', EQUAL: '=' };
 type Detail = { field: string; code: string };
