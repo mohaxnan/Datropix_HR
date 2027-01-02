@@ -352,6 +352,7 @@ mod tests {
             cancelled_at: None,
             cancel_reason: None,
             salary_change: None,
+            insurance_fact_changed: false,
         }
     }
 

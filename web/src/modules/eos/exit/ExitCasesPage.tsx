@@ -9,14 +9,14 @@ import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ClientResult, useApiLoad } from '@/lib/apiResult';
-import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { Badge, LoadMore, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { approvalsApi } from '@/modules/approvals/approvalsApi';
 import { EXIT_PLANS_PATH } from '@/modules/tasks/exitPlans/planModel';
 import { useEmployeeDirectory } from '@/modules/time/timeUi';
-import { Money, SettlementStatusBadge, moneyClasses, tdClasses, thClasses } from '../eosUi';
+import { Money, SettlementStatusBadge, TwoDates, moneyClasses, tdClasses, thClasses } from '../eosUi';
 import { EOS_PATHS } from '../paths';
 import { PaymentBadge } from '../payment/PaymentSection';
 import { useEosTranslation } from '../useEosTranslation';
@@ -314,16 +314,6 @@ function Nearness({ exitCase: c, today }: { exitCase: ExitCase; today: string })
       {left === 0 ? t('exit.list.near.today') : t(left < 0 ? 'exit.list.near.past' : 'exit.list.near.left', { days: t('exit.days', { count: Math.abs(left) }) })}
     </span>
   );
-}
-
-/** Both calendars, one under the other: a table of this many columns has no room for them in one line. */
-function TwoDates({ day }: { day: string }) {
-  const text = useDateFormatters().civil(day);
-  return text.split(' · ').map((part) => (
-    <span key={part} className="block">
-      {part}{' '}
-    </span>
-  ));
 }
 
 function NoneYet() {

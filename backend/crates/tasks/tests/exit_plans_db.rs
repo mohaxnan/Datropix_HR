@@ -332,6 +332,15 @@ async fn tasks_of(w: &World, case: Case) -> Vec<(String, String, Option<String>)
     rows
 }
 
+/// (done, total) of the tasks of the cases, `None` for a case without any.
+async fn progress<const N: usize>(w: &World, cases: [Case; N]) -> [Option<(i64, i64)>; N] {
+    let ids = cases.map(|case| case.id);
+    let found = tasks::runs::progress_of_sources(&w.module, &w.tenant, &ids)
+        .await
+        .unwrap();
+    ids.map(|id| found.get(&id).map(|of| (of.done, of.total)))
+}
+
 fn open(title: &str) -> (String, String, Option<String>) {
     (title.to_owned(), "OPEN".to_owned(), None)
 }
@@ -496,7 +505,13 @@ async fn a_plan_edit_reaches_later_cases_only_and_a_cancelled_case_ends_its_task
         [open("Collect the badge"), open("Close access")]
     );
 
+    assert_eq!(
+        progress(&w, [first, second]).await,
+        [Some((0, 2)), Some((0, 1))]
+    );
+
     announce(&w, first, true).await;
+    assert_eq!(progress(&w, [first, second]).await, [None, Some((0, 1))]);
     let ended = |title: &str| {
         (
             title.to_owned(),
@@ -516,6 +531,7 @@ async fn a_plan_edit_reaches_later_cases_only_and_a_cancelled_case_ends_its_task
     let third = case_of(w.manager_employee);
     announce(&w, third, false).await;
     assert_eq!(tasks_of(&w, third).await, []);
+    assert_eq!(progress(&w, [third]).await, [None]);
     assert_eq!(tasks_of(&w, second).await, [open("Exit interview")]);
     w.db.drop_database().await;
 }

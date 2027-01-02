@@ -27,7 +27,7 @@ vi.setConfig({ testTimeout: 20_000 });
 const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.employeeRead]);
 const NOTE = 'راجع بدل مواصلات للموظف الثاني';
 const riyals = (halalas: number) => (halalas / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
-const SEND = 'حُسب المسير من جديد. راجع الأرقام، ثم أرسله للاعتماد. يُرسل بطلب جديد.';
+const SEND = 'حُسب المسير من جديد. راجع الأرقام، ثم أرسله للموافقة. يُرسل بطلب جديد.';
 const TITLE = 'أعاد المعتمِد المسير للتعديل.';
 
 /** This month's run, calculated and sent by `sender`; `close` is the approver's decision through the API mock. */
@@ -89,8 +89,8 @@ describe('a returned run on its own page (T-0185)', () => {
     expect(notice.getByText(NOTE)).toBeInTheDocument();
     await closePanel(user);
     await user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
-    expect(await screen.findByText('أُرسل المسير للاعتماد.')).toBeInTheDocument();
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للموافقة' }));
+    expect(await screen.findByText('أُرسل المسير للموافقة.')).toBeInTheDocument();
     expect(screen.queryByText(TITLE)).toBeNull();
     expect(api.run.approval_request_id).not.toBe(api.request.id);
     expect(api.request.status).toBe('RETURNED');
@@ -125,7 +125,7 @@ describe('a returned run on its own page (T-0185)', () => {
     const api = await setup({ extra: [denied] });
     await api.close('RETURN');
     renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
-    expect(await screen.findByText(/أُرسل هذا المسير للاعتماد من قبل، ثم فُتح من جديد/)).toBeInTheDocument();
+    expect(await screen.findByText(/أُرسل هذا المسير للموافقة من قبل، ثم فُتح من جديد/)).toBeInTheDocument();
     expect(screen.queryByText(NOTE)).toBeNull();
     expect(screen.queryByText(TITLE)).toBeNull();
     expect(screen.queryByRole('link', { name: 'افتح الطلب المُعاد' })).toBeNull();
@@ -182,8 +182,8 @@ describe('a rejected run on its own page (T-0189)', () => {
     expect(notice.getByText(NOTE)).toBeInTheDocument();
     await closePanel(user);
     await user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
-    expect(await screen.findByText('أُرسل المسير للاعتماد.')).toBeInTheDocument();
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للموافقة' }));
+    expect(await screen.findByText('أُرسل المسير للموافقة.')).toBeInTheDocument();
     expect(screen.queryByText(REJECTED)).toBeNull();
   });
 
@@ -201,7 +201,7 @@ describe('a rejected run on its own page (T-0189)', () => {
     const api = await setup({ extra: [denied] });
     await api.close('REJECT');
     renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
-    expect(await screen.findByText(/أُرسل هذا المسير للاعتماد من قبل، ثم فُتح من جديد/)).toBeInTheDocument();
+    expect(await screen.findByText(/أُرسل هذا المسير للموافقة من قبل، ثم فُتح من جديد/)).toBeInTheDocument();
     expect(screen.queryByText(NOTE)).toBeNull();
     expect(screen.queryByText(REJECTED)).toBeNull();
   });

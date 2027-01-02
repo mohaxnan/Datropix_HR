@@ -114,7 +114,7 @@ pub(crate) fn outside_run(differences: &[PaidDifference]) -> Vec<OutsideRunAmoun
         .map(|difference| OutsideRunAmount {
             code: line_code(&difference.month),
             name_ar: format!(
-                "فرق العمل الإضافي {}",
+                "فرق الوقت الإضافي {}",
                 month_name(&difference.month, PayslipLanguage::Ar)
             ),
             name_en: format!(
@@ -1540,6 +1540,7 @@ mod tests {
     fn a_sick_day_that_was_added_later_gives_back_what_it_took() {
         let mut month = crate::saved_amounts::person(30, 0, 30);
         (month.basic, month.housing, month.other) = (900_000, 0, 0);
+        month.recurring.clear();
         let mut then = month.clone();
         then.basic = 600_000;
         month.earlier_pay = vec![crate::calc::EarlierPay::of(&then, 9)];

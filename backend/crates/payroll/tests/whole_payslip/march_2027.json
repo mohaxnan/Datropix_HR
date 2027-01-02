@@ -45,13 +45,30 @@
         "monthly_wage": 600000
       },
       "gosi_basis": "ASSUMED",
+      "gosi_branches": [
+        {
+          "branch": "ANNUITIES",
+          "employee_rate_bp": 1000,
+          "employer_rate_bp": 1000
+        },
+        {
+          "branch": "SANED",
+          "employee_rate_bp": 75,
+          "employer_rate_bp": 75
+        },
+        {
+          "branch": "HAZARDS",
+          "employee_rate_bp": 0,
+          "employer_rate_bp": 200
+        }
+      ],
       "insurable_wage": 541935,
       "late_minutes": 0,
       "missing_punch_days": 0,
       "overtime_minutes": 0,
       "short_minutes": 0,
       "unpaid_leave_days": 0,
-      "words": 2
+      "words": 3
     },
     "gosi_regime": "SAUDI_NEW",
     "gross_amount": 541935,
@@ -93,6 +110,23 @@
     "net_amount": 443677,
     "run_id": "id",
     "social_insurance": {
+      "branches": [
+        {
+          "branch": "ANNUITIES",
+          "employee_share": 54194,
+          "employer_share": 54195
+        },
+        {
+          "branch": "SANED",
+          "employee_share": 4064,
+          "employer_share": 4064
+        },
+        {
+          "branch": "HAZARDS",
+          "employee_share": 0,
+          "employer_share": 10838
+        }
+      ],
       "employee_share": 58258,
       "employer_share": 69097,
       "insurable_wage": 541935,
@@ -103,6 +137,7 @@
     ],
     "work_days": {
       "day_divisor": 30,
+      "day_divisor_added": 30,
       "days_added": 0,
       "days_added_amount": 0,
       "days_deducted": 0,
@@ -172,6 +207,23 @@
         "monthly_wage": 500000
       },
       "gosi_basis": "ASSUMED",
+      "gosi_branches": [
+        {
+          "branch": "ANNUITIES",
+          "employee_rate_bp": 900,
+          "employer_rate_bp": 900
+        },
+        {
+          "branch": "SANED",
+          "employee_rate_bp": 75,
+          "employer_rate_bp": 75
+        },
+        {
+          "branch": "HAZARDS",
+          "employee_rate_bp": 0,
+          "employer_rate_bp": 200
+        }
+      ],
       "insurable_wage": 500000,
       "late_minutes": 40,
       "missing_punch_days": 0,
@@ -186,7 +238,7 @@
         }
       ],
       "unpaid_leave_days": 2,
-      "words": 2
+      "words": 3
     },
     "gosi_regime": "SAUDI_LEGACY",
     "gross_amount": 506250,
@@ -247,6 +299,23 @@
     "net_amount": 424167,
     "run_id": "id",
     "social_insurance": {
+      "branches": [
+        {
+          "branch": "ANNUITIES",
+          "employee_share": 45000,
+          "employer_share": 45000
+        },
+        {
+          "branch": "SANED",
+          "employee_share": 3750,
+          "employer_share": 3750
+        },
+        {
+          "branch": "HAZARDS",
+          "employee_share": 0,
+          "employer_share": 10000
+        }
+      ],
       "employee_share": 48750,
       "employer_share": 58750,
       "insurable_wage": 500000,
@@ -257,6 +326,7 @@
     ],
     "work_days": {
       "day_divisor": 30,
+      "day_divisor_added": 30,
       "days_added": 0,
       "days_added_amount": 0,
       "days_deducted": 0,
@@ -320,6 +390,23 @@
         "monthly_wage": 450000
       },
       "gosi_basis": "ASSUMED",
+      "gosi_branches": [
+        {
+          "branch": "ANNUITIES",
+          "employee_rate_bp": 900,
+          "employer_rate_bp": 900
+        },
+        {
+          "branch": "SANED",
+          "employee_rate_bp": 75,
+          "employer_rate_bp": 75
+        },
+        {
+          "branch": "HAZARDS",
+          "employee_rate_bp": 0,
+          "employer_rate_bp": 200
+        }
+      ],
       "insurable_wage": 450000,
       "late_minutes": 0,
       "missing_punch_days": 0,
@@ -334,7 +421,7 @@
         }
       ],
       "unpaid_leave_days": 0,
-      "words": 2
+      "words": 3
     },
     "gosi_regime": "SAUDI_LEGACY",
     "gross_amount": 450000,
@@ -376,6 +463,23 @@
     "net_amount": 376125,
     "run_id": "id",
     "social_insurance": {
+      "branches": [
+        {
+          "branch": "ANNUITIES",
+          "employee_share": 40500,
+          "employer_share": 40500
+        },
+        {
+          "branch": "SANED",
+          "employee_share": 3375,
+          "employer_share": 3375
+        },
+        {
+          "branch": "HAZARDS",
+          "employee_share": 0,
+          "employer_share": 9000
+        }
+      ],
       "employee_share": 43875,
       "employer_share": 52875,
       "insurable_wage": 450000,
@@ -386,6 +490,7 @@
     ],
     "work_days": {
       "day_divisor": 30,
+      "day_divisor_added": 30,
       "days_added": 0,
       "days_added_amount": 0,
       "days_deducted": 0,

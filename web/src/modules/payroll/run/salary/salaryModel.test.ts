@@ -172,6 +172,7 @@ describe('why the server refused', () => {
     [{ field: 'allowances', code: 'TOO_MANY' }],
     [{ field: 'keep_later_changes', code: 'LATER_PAY_EXISTS' }],
   ])('reads his pay again: %o', (detail) => expect(refusalOf(refused([detail]))?.reread).toBe(true));
+  it('housing that the company switched off is said at its amount', () => expect(refusalOf(refused([{ field: 'housing_allowance', code: 'ITEM_OFF' }]))?.fields).toEqual({ housing_allowance: { key: 'housingOff' } }));
   it('a sentence for the whole form, or nothing we know', () => {
     expect(refusalOf(refused([{ field: 'salary', code: 'NO_CHANGE' }]))?.message).toEqual({ key: 'unchanged' });
     expect(refusalOf(refused([{ field: 'employee_id', code: 'OWN_RECORD' }]))?.message).toEqual({ key: 'refused.own' });

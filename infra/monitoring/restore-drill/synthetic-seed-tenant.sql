@@ -559,10 +559,24 @@ SELECT l.tenant_id, l.id, 1, 'AGREED', l.principal, 100000, DATE '2026-03-01', 1
 FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;
 INSERT INTO eos_rules (tenant_id, effective_from, rules)
 VALUES (:'tenant'::uuid, DATE '2005-01-01', '{"days_per_year": 365, "first_years": 5, "first_rate_bp": 5000}');
+-- T-0290 (migration 0160): a correction of that version.
+INSERT INTO eos_rule_corrections (tenant_id, rules_id, seq, rules, reason, created_by_membership_id)
+SELECT tenant_id, id, 1, rules, 'Synthetic reason', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = eos_rules.tenant_id ORDER BY m.id LIMIT 1)
+FROM eos_rules WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base,
                              award_amount, leave_encashment, loan_deduction, net_amount, calculation)
 SELECT tenant_id, id, 'CONTRACT_END', DATE '2026-12-31', 365, 1250000, 625000, 0, 300000, 325000, '{"lines": []}'
 FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0290 S-G (migration 0158): what somebody put into each settlement by hand, while it is a draft.
+INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id)
+SELECT s.tenant_id, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, 'Synthetic', gen_random_uuid(), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
+INSERT INTO eos_settlement_edits (tenant_id, settlement_id, part, calculated, amount, reason, edited_by_membership_id)
+SELECT s.tenant_id, s.id, 'AWARD', 100, 90, left('Synthetic reason ' || 'Synthetic', 300), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
+INSERT INTO eos_settlement_remarks (tenant_id, settlement_id, body, idempotency_key, created_by_membership_id)
+SELECT s.tenant_id, s.id, left('Synthetic', 300), gen_random_uuid(), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
 -- T-0152 S2 (migration 0118): each settlement confirmed (the way the approval decision moves it) and its one payment.
 UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = :'tenant'::uuid;
 UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = :'tenant'::uuid;
@@ -794,6 +808,14 @@ SELECT tenant_id, id, DATE '2030-01-01', DATE '2030-01-20' FROM payroll_pay_grou
 -- T-0250 S3 (migration 0127): a payroll manager of that group.
 INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, created_by_membership_id)
 SELECT g.tenant_id, g.id, m.id, 'RUN_VIEWER', m.id
+FROM payroll_pay_groups AS g
+CROSS JOIN LATERAL (SELECT u.id FROM user_memberships AS u WHERE u.tenant_id = g.tenant_id ORDER BY u.id LIMIT 1) AS m
+WHERE g.tenant_id = :'tenant'::uuid AND NOT g.is_default;
+-- T-0290 S-C (migration 0156): what the company states about settlements, and that group about leave pay.
+INSERT INTO eos_settlement_settings (tenant_id, final_needs_sheet, advance_min_days, updated_by_membership_id)
+SELECT tenant_id, true, 5, id FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
+INSERT INTO eos_group_leave_pay (tenant_id, pay_group_id, basis, allowance_codes, updated_by_membership_id)
+SELECT g.tenant_id, g.id, 'BASIC_PLUS', '{HOUSING}', m.id
 FROM payroll_pay_groups AS g
 CROSS JOIN LATERAL (SELECT u.id FROM user_memberships AS u WHERE u.tenant_id = g.tenant_id ORDER BY u.id LIMIT 1) AS m
 WHERE g.tenant_id = :'tenant'::uuid AND NOT g.is_default;

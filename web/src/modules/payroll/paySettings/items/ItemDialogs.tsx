@@ -1,19 +1,22 @@
 import { useState } from 'react';
 import { Link } from '@/app/router';
 import { useApiClient } from '@/lib/api';
+import type { ApiFailure } from '@/lib/apiResult';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from '../../paths';
+import type { PayItem } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { changeItem, removeItem } from './itemChanges';
 import { useItemName } from './itemName';
-import { Alert, useTrouble } from './itemTrouble';
+import { Alert, countIn, useTrouble } from './itemTrouble';
 import { type DialogProps, REFUSED } from './useItemForm';
+import { useAtOnce } from './useAtOnce';
 
 // The questions of a pay item (T-0280 S2): on / off and delete.
 
-/** Off or on, asked first: what the server does then, or which runs stand in the way. */
-export function ItemSwitchDialog({ item: opened, items, stop, read, onClose, onSaved, onGone }: DialogProps & { stop: boolean }) {
+/** Off or on: what the server does then, or which runs stand in the way. `atOnce`: without the question. */
+export function ItemSwitchDialog({ item: opened, items, stop, atOnce, read, onClose, onSaved, onGone }: DialogProps & { stop: boolean; atOnce: boolean }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const monthLabel = useMonthLabel();
@@ -77,6 +80,9 @@ export function ItemSwitchDialog({ item: opened, items, stop, read, onClose, onS
     return false;
   }
 
+  const hidden = useAtOnce(atOnce, submit);
+  if (hidden) return null;
+
   const everyone = allowance ? [] : [t('paySettings.items.turn.everyone')];
   /** Only the server knows whether the runs of the list stand in the way of a name: a pay group may have a switch of its own. */
   const refused = allowance || inWay.length > 0 || months.length > 0;
@@ -85,7 +91,8 @@ export function ItemSwitchDialog({ item: opened, items, stop, read, onClose, onS
     : allowance
       ? [
           t('paySettings.items.switch.offAllowance'),
-          item.employee_count ? t('paySettings.items.switch.keepsAllowance', { n: item.employee_count }) : t('paySettings.items.switch.nobody'),
+          // Who has housing stands in the contracts: the list does not know it, the server says it when it refuses.
+          ...(item.employee_count ? [t('paySettings.items.switch.keepsAllowance', { n: item.employee_count })] : item.employee_count === 0 ? [t('paySettings.items.switch.nobody')] : []),
           t('paySettings.items.switch.again'),
         ]
       : [t('paySettings.items.switch.offName'), ...everyone, ...(item.use_count > 0 ? [t('paySettings.items.switch.keepsName', { n: item.use_count })] : []), t('paySettings.items.switch.again')];
@@ -130,17 +137,32 @@ export function ItemSwitchDialog({ item: opened, items, stop, read, onClose, onS
   );
 }
 
-/** The question before an item goes for good. */
-export function ItemDeleteDialog({ item: opened, items, read, onClose, onSaved, onGone }: DialogProps) {
+/** The question before an item goes: for good, or off the list for a ready one. One that is used stays: who has it, and the way to turn it off. */
+export function ItemDeleteDialog({ item: opened, items, read, onClose, onSaved, onGone, onInstead }: DialogProps & { onInstead: (item: PayItem) => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const nameOf = useItemName();
   const [item, setItem] = useState(opened);
   const [saving, setSaving] = useState(false);
+  /** What the server said of its use. */
+  const [refusal, setRefusal] = useState<ApiFailure | null>(null);
   const trouble = useTrouble(REFUSED, items);
-  const used = item.use_count > 0;
+  const locked = item.switch_lock ?? null;
+  const used = refusal !== null || item.use_count > 0;
+  const people = refusal ? countIn(refusal, 'employee_count') : (item.employee_count ?? 0);
+  const runs = refusal ? countIn(refusal, 'run_count') : 0;
+  /** The list knows how often an addition or a deduction was entered; the server how many people and runs that is. */
+  const entries = refusal || item.kind === 'ALLOWANCE' ? 0 : item.use_count;
+  const counts = [people > 0 && t('paySettings.items.delete.people', { n: people }), runs > 0 && t('paySettings.items.delete.runs', { n: runs }), entries > 0 && t('paySettings.items.delete.entries', { n: entries })].filter(Boolean);
+  /** What turning it off leaves as it is: the same words as beside the switch. */
+  const kept = item.kind !== 'ALLOWANCE' ? item.use_count > 0 && t('paySettings.items.switch.keepsName', { n: item.use_count }) : (item.employee_count ?? 0) > 0 && t('paySettings.items.switch.keepsAllowance', { n: item.employee_count });
+  const instead = used && !locked && (refusal ? refusal.details.some(({ field, code }) => field === 'instead' && code === 'SWITCH_OFF') : item.stopped_at === null);
 
   async function submit() {
+    if (used) {
+      if (instead) onInstead(item);
+      return false;
+    }
     trouble.clear();
     setSaving(true);
     const outcome = await removeItem(client, item, read);
@@ -151,8 +173,9 @@ export function ItemDeleteDialog({ item: opened, items, read, onClose, onSaved, 
       setItem(outcome.item);
       if (outcome.item.use_count === 0) trouble.setNotice(t('paySettings.items.refused.stale'));
     } else if (outcome.kind === 'refused') {
-      trouble.setFailure(outcome.failure);
-      void read();
+      if (outcome.failure.details.some(({ code }) => code === 'ITEM_USED')) setRefusal(outcome.failure);
+      else trouble.setFailure(outcome.failure);
+      void read().then((now) => setItem((before) => now?.find(({ code }) => code === before.code) ?? before));
     } else if (outcome.kind !== 'differs') trouble.lost(outcome.kind);
     return false;
   }
@@ -165,11 +188,24 @@ export function ItemDeleteDialog({ item: opened, items, read, onClose, onSaved, 
       hasErrors={false}
       onClose={onClose}
       onSubmit={submit}
-      submitLabel={t('paySettings.items.delete.action')}
-      submitVariant="destructive"
-      hideSubmit={used}
+      submitLabel={t(used ? 'paySettings.items.delete.instead' : 'paySettings.items.delete.action')}
+      submitVariant={used ? 'default' : 'destructive'}
+      hideSubmit={locked !== null || (used && !instead)}
     >
-      {used ? <Alert>{t('paySettings.items.refused.used')}</Alert> : <p className="text-sm">{t(item.kind === 'ALLOWANCE' ? 'paySettings.items.delete.aboutAllowance' : 'paySettings.items.delete.aboutName')}</p>}
+      {locked ? (
+        <Alert>{t(`paySettings.items.lock.${locked}`)}</Alert>
+      ) : used ? (
+        <Alert>
+          {/* Without a number the sentence says what else counts as use. */}
+          <p>{t(`paySettings.items.${counts.length > 0 ? 'delete' : 'refused'}.${item.stopped_at ? 'usedOff' : 'used'}`)}</p>
+          {counts.map((count) => (
+            <p key={String(count)}>{count}</p>
+          ))}
+        </Alert>
+      ) : (
+        <p className="text-sm">{t(item.source === 'READY' ? 'paySettings.items.delete.aboutReady' : item.kind === 'ALLOWANCE' ? 'paySettings.items.delete.aboutAllowance' : 'paySettings.items.delete.aboutName')}</p>
+      )}
+      {instead && kept ? <p className="text-sm">{kept}</p> : null}
       {trouble.message}
     </FormDialog>
   );
