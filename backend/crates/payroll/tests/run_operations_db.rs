@@ -207,7 +207,16 @@ async fn start(
     run: Uuid,
     key: Uuid,
 ) -> Result<Operation, AppError> {
-    run_operations::start(&w.module, &caller(who), &meta(), action, run, key, None).await
+    run_operations::start(
+        &w.module,
+        &caller(who),
+        &meta(),
+        action,
+        run,
+        key,
+        payroll::runs::Accepts::default(),
+    )
+    .await
 }
 
 async fn review_with_mark(
@@ -223,7 +232,10 @@ async fn review_with_mark(
         RunAction::Review,
         run,
         key,
-        Some(mark),
+        payroll::runs::Accepts {
+            repeats: Some(mark),
+            unconfirmed: None,
+        },
     )
     .await
 }

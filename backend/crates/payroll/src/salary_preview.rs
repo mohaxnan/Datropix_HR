@@ -1183,6 +1183,7 @@ mod tests {
             days_x100: None,
             paid_leave_x100: 0,
             earlier_pay: Vec::new(),
+            days_before: Vec::new(),
             sick_reduced: Vec::new(),
             overtime_minutes: 90,
             days_added: 0,

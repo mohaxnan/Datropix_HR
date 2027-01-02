@@ -22,12 +22,13 @@ use super::days::{SheetDay, check_text};
 use super::read::{counts_of, lines_of};
 use super::reconcile::{self, Judged};
 use super::review;
-use super::write::{lock_scope, record};
+use super::unpaid;
+use super::write::{lock_scope, own_record, record};
 use super::{
     Person, Records, Scope, SheetChange, SheetConfirmInput, SheetDifferenceCause, SheetEvent,
     SheetEventKind, SheetHistory, SheetOf, SheetReopenInput, SheetStatus, SwitchesOf, Version,
-    covers_all, last_day, month_end, month_of, month_text, names_of, open_for_write, people_of,
-    records_of, refusal,
+    covers_all, is_owner, last_day, month_end, month_of, month_text, names_of, open_for_write,
+    people_of, records_of, refusal,
 };
 use crate::compute::DayStatus;
 use crate::{Attendance, SHEET_CONFIRM, SHEET_MANAGE, invalid, query_failed};
@@ -123,7 +124,8 @@ pub async fn confirm(
     let range = month_of(month)?;
     let reason = check_text(input.reason.as_deref(), 3, 300)
         .map_err(|()| invalid("reason", "INVALID_LENGTH"))?;
-    match (input.without_effect, reason) {
+    let without_effect = input.without_effect || input.left_out;
+    match (without_effect, reason) {
         (true, None) => return Err(invalid("reason", "REQUIRED")),
         (false, Some(_)) => return Err(invalid("reason", "NOT_ALLOWED")),
         _ => {}
@@ -160,19 +162,30 @@ pub async fn confirm(
     if !covers_all(&grants, caller, &people) {
         return Err(out_of_reach());
     }
+    // Both take his own absences out of pay too: somebody else does it. With its numbers he can confirm the sheet.
+    if without_effect
+        && people.iter().any(|person| person.own)
+        && !is_owner(&mut tx, caller).await?
+    {
+        return Err(own_record(if input.left_out {
+            "left_out"
+        } else {
+            "without_effect"
+        }));
+    }
     let records = records_of(module, &mut tx, &scope, &people).await?;
     let punched = records.days.values().flatten().any(SheetDay::has_punch);
-    if input.without_effect && punched {
+    if without_effect && !input.left_out && punched {
         return Err(conflict(
             "without_effect",
             "HAS_PUNCHES",
-            "This month has punches. Confirm it with its numbers.",
+            "This month has punches. Confirm it with its numbers, or leave the whole sheet out.",
         ));
     }
     if facts_key(&mut tx, &scope, &people, &records).await? != input.facts_key {
         return Err(sheet_changed());
     }
-    refuse_open(&mut tx, &scope, &people, &records, input.without_effect).await?;
+    refuse_open(&mut tx, &scope, &people, &records, without_effect).await?;
 
     end_stale(&mut tx, caller, sheet, &people, &records).await?;
     let (excluded, counted): (Vec<&Person>, Vec<&Person>) = people
@@ -180,26 +193,33 @@ pub async fn confirm(
         .partition(|person| records.exclusions.contains_key(&person.facts.id));
     // T-0244 S6: the request first, so the version is written with it.
     let review = if tenancy::settings::sheet_review_by_chain(&mut tx).await? {
-        let sent =
-            review::send(module, &mut tx, caller, meta, sheet, &scope, counted.len()).await?;
+        let days = records.days.values().flatten();
+        let left_out = input
+            .left_out
+            .then(|| days.filter(|day| day.has_punch()).count());
+        let numbers = (counted.len(), left_out);
+        let sent = review::send(module, &mut tx, caller, meta, sheet, &scope, numbers).await?;
         Some(sent)
     } else {
         None
     };
     let switches = records.switches.as_ref();
-    let version =
-        insert_version(&mut tx, caller, sheet, (&scope, switches), reason, review).await?;
+    let version = insert_version(
+        &mut tx,
+        caller,
+        sheet,
+        (&scope, switches),
+        (reason, input.left_out),
+        review,
+    )
+    .await?;
     // Whoever has no confirmed day on it is written down with his days, so that they stand on no other sheet too (q0163-4).
-    let silent: Vec<&Person> = if input.without_effect {
-        people.iter().collect()
-    } else {
-        excluded.clone()
-    };
+    let silent = |employee| without_effect || records.exclusions.contains_key(&employee);
     scope
         .places
-        .keep(&mut tx, scope.key(), version.id, &silent)
+        .keep(&mut tx, scope.key(), version.id, &people, silent)
         .await?;
-    if !input.without_effect {
+    if !without_effect {
         insert_days(&mut tx, version.id, &people, &records).await?;
     }
     point_at(&mut tx, sheet, Some(version.id), review.is_some()).await?;
@@ -216,7 +236,7 @@ pub async fn confirm(
             None,
             Some(json!({
                 "legal_entity_id": of.entity, "pay_group_id": of.group, "month": month, "version_no": version_no,
-                "without_effect": input.without_effect, "employee_count": counted.len(),
+                "without_effect": without_effect, "left_out": input.left_out, "employee_count": counted.len(),
                 "excluded_count": excluded.len(), "review_request_id": review,
             })),
         ),
@@ -224,7 +244,7 @@ pub async fn confirm(
     .await?;
 
     let calendar = module.calendar.as_ref();
-    if !input.without_effect {
+    if !without_effect {
         // Their salary takes nothing from attendance now; HR settles their days later.
         let left_out: Vec<EmployeeFacts> = excluded.iter().map(|p| p.facts.clone()).collect();
         let judged = Judged {
@@ -236,6 +256,10 @@ pub async fn confirm(
             cause: SheetDifferenceCause::Exclusion,
         };
         reconcile::judge_whole(calendar, &mut tx, &version, &judged).await?;
+    }
+    if review.is_none() {
+        let locks = module.payroll_locks.as_ref();
+        unpaid::settle((calendar, locks), &mut tx, (of, scope.month), &version).await?;
     }
     if of.group.is_none() && last_day(scope.month) < module.today() {
         reconcile::judge_later_days(calendar, &mut tx, sheet).await?;
@@ -330,27 +354,35 @@ async fn refuse_open(
     records: &Records,
     without_effect: bool,
 ) -> Result<(), AppError> {
-    let waiting: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM time_sheet_differences d \
+    let waiting: Option<(NaiveDate, Option<Uuid>)> = sqlx::query_as(
+        "SELECT s.month, s.pay_group_id FROM time_sheet_differences d \
          JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
          JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
          WHERE d.tenant_id = $1 AND d.status = 'PENDING' AND s.legal_entity_id = $2 AND s.month < $3 \
-           AND ($4::uuid[] IS NULL OR d.employee_id = ANY($4)) AND d.employee_id <> ALL($5))",
+           AND ($4::uuid[] IS NULL OR d.employee_id = ANY($4)) AND d.employee_id <> ALL($5) \
+         ORDER BY s.month, s.pay_group_id NULLS FIRST LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(scope.entity)
     .bind(scope.month)
     .bind(scope.places.of_group())
     .bind(scope.places.not_here())
-    .fetch_one(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("check differences of earlier months"))?;
-    if waiting {
-        return Err(conflict(
+    if let Some((month, group)) = waiting {
+        let mut error = conflict(
             "differences",
             "ITEMS_OPEN",
             "Differences of earlier months wait for a decision.",
-        ));
+        );
+        // The reviewer of a group does not see the sheet of the legal entity or of another group: somebody else settles it (q1104-1).
+        let sheet = match group {
+            Some(group) => format!("sheet:{}/{group}", month_text(month)),
+            None => format!("sheet:{}", month_text(month)),
+        };
+        error.details.push(crate::field_error(sheet, "ITEMS_OPEN"));
+        return Err(error);
     }
     let counts = counts_of(people, records);
     let stop = scope.policy.open_exceptions == SheetOpenExceptionsRule::Stop;
@@ -419,7 +451,7 @@ async fn insert_version(
     caller: &Caller<'_>,
     sheet: Uuid,
     (scope, switches): (&Scope, Option<&SwitchesOf>),
-    without_effect_reason: Option<&str>,
+    (without_effect_reason, left_out): (Option<&str>, bool),
     review: Option<Uuid>,
 ) -> Result<Version, AppError> {
     let number = scope.stored.map_or(0, |stored| stored.version_count) + 1;
@@ -431,8 +463,8 @@ async fn insert_version(
     let counted_from = Some(scope.from).filter(|from| *from < scope.month);
     let (id, at): (Uuid, DateTime<Utc>) = sqlx::query_as(
         "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, without_effect, \
-         without_effect_reason, policy, confirmed_by_membership_id, review_request_id, switches, counted_from) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, confirmed_at",
+         without_effect_reason, policy, confirmed_by_membership_id, review_request_id, switches, counted_from, left_out) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id, confirmed_at",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(sheet)
@@ -445,6 +477,7 @@ async fn insert_version(
     .bind(review)
     .bind(switches)
     .bind(counted_from)
+    .bind(left_out)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("store sheet version"))?;
@@ -455,6 +488,7 @@ async fn insert_version(
         closed_through: scope.closes_on,
         counted_from,
         without_effect: without_effect_reason.is_some(),
+        left_out,
         policy: scope.policy,
     })
 }
@@ -683,7 +717,14 @@ pub async fn reopen(
         .payroll_locks
         .sheet_run_state(&mut tx, of, scope.month, true)
         .await?;
-    if run.closed() {
+    // A run that was sent before the sheet was confirmed took nothing from it: its people get their days as differences (T-0288 S2d).
+    let locks = module.payroll_locks.as_ref();
+    if run.closed()
+        && !locks
+            .paid_without(&mut tx, of, scope.month)
+            .await?
+            .nothing_taken
+    {
         return Err(conflict(
             "month",
             "PAYROLL_SENT",
@@ -773,6 +814,7 @@ pub async fn history(
         Option<i32>,
         Option<NaiveDate>,
         Option<String>,
+        bool,
     );
     let of = of.into();
     let range = month_of(month)?;
@@ -786,7 +828,7 @@ pub async fn history(
     };
     let rows: Vec<Line> = sqlx::query_as(
         "SELECT e.kind, e.at, e.actor_membership_id, e.reason, v.version_no, v.closed_through, \
-         v.without_effect_reason FROM time_sheet_events e \
+         v.without_effect_reason, COALESCE(v.left_out, false) FROM time_sheet_events e \
          LEFT JOIN time_sheet_versions v ON v.tenant_id = e.tenant_id AND v.id = e.version_id \
          WHERE e.tenant_id = $1 AND e.sheet_id = $2 ORDER BY e.at DESC, v.version_no DESC NULLS LAST, e.id",
     )
@@ -800,22 +842,25 @@ pub async fn history(
     tx.commit().await?;
     let items = rows
         .into_iter()
-        .map(|(kind, at, actor, reason, version_no, closed, without)| {
-            let kind = SheetEventKind::from_db(&kind).ok_or_else(AppError::internal)?;
-            Ok(SheetEvent {
-                kind,
-                at: Timestamp::from_datetime(at),
-                actor: names.get(&actor).cloned(),
-                version_no,
-                closed_through: closed.map(CivilDate::from_naive),
-                without_effect: without.is_some(),
-                reason: reason.or_else(|| {
-                    (kind == SheetEventKind::Confirmed)
-                        .then_some(without)
-                        .flatten()
-                }),
-            })
-        })
+        .map(
+            |(kind, at, actor, reason, version_no, closed, without, left_out)| {
+                let kind = SheetEventKind::from_db(&kind).ok_or_else(AppError::internal)?;
+                Ok(SheetEvent {
+                    kind,
+                    at: Timestamp::from_datetime(at),
+                    actor: names.get(&actor).cloned(),
+                    version_no,
+                    closed_through: closed.map(CivilDate::from_naive),
+                    without_effect: without.is_some(),
+                    left_out,
+                    reason: reason.or_else(|| {
+                        (kind == SheetEventKind::Confirmed)
+                            .then_some(without)
+                            .flatten()
+                    }),
+                })
+            },
+        )
         .collect::<Result<Vec<_>, AppError>>()?;
     Ok(SheetHistory { items })
 }

@@ -42,9 +42,9 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::confirm::{confirmed_notice, difference_settled, open_again};
-use super::{Scope, SheetOf, month_text, reconcile};
+use super::{Scope, SheetOf, month_text, reconcile, stored_sheet, unpaid};
 use crate::decision::DecisionHandler;
-use crate::{Attendance, MODULE, PayrollLocks, query_failed};
+use crate::{AbsenceCalendar, Attendance, MODULE, PayrollLocks, query_failed};
 
 /// The approvals request type of a sheet sent for review.
 pub const APPROVAL_TYPE_CODE: &str = "attendance_review";
@@ -74,8 +74,9 @@ pub fn approval_type() -> BuiltinType {
 }
 
 /// Sends the sheet for review, in the transaction that confirms it. Returns the request. The facts are what a
-/// condition of the chain may ask about: the month, the legal entity and how many people are counted. No
-/// person is named and no minute is sent.
+/// condition of the chain may ask about: the month, the legal entity, the pay group of a sheet of its own, and how many people are
+/// counted. Of a sheet that is left out as a whole, `left_out` = its days with a punch: the chain reads what pay will not take
+/// (q1105-1). No person is named and no minute is sent.
 pub(super) async fn send(
     module: &Attendance,
     tx: &mut TenantTx,
@@ -83,7 +84,7 @@ pub(super) async fn send(
     meta: &RequestMeta,
     sheet: Uuid,
     scope: &Scope,
-    employee_count: usize,
+    (employee_count, left_out): (usize, Option<usize>),
 ) -> Result<Uuid, AppError> {
     approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
     let (_, name_ar, name_en) = tenancy::legal_entities::names(tx)
@@ -91,12 +92,24 @@ pub(super) async fn send(
         .into_iter()
         .find(|(id, _, _)| *id == scope.entity)
         .ok_or_else(AppError::internal)?;
-    let facts = json!({
+    let mut facts = json!({
         "month": month_text(scope.month),
         "legal_entity_name_ar": name_ar,
         "legal_entity_name_en": name_en,
         "employee_count": employee_count,
     });
+    if scope.group.is_some() {
+        let places = module.payroll_locks.sheet_places(tx, scope.month).await?;
+        let group = places.groups.iter().find(|one| one.of() == scope.of());
+        if let Some(group) = group {
+            facts["pay_group_name_ar"] = json!(group.name_ar);
+            facts["pay_group_name_en"] = json!(group.name_en);
+        }
+    }
+    if let Some(days) = left_out {
+        facts["left_out"] = json!(true);
+        facts["days_with_punches"] = json!(days);
+    }
     let request = approvals::requests::submit_in(
         &module.approvals,
         tx,
@@ -165,7 +178,16 @@ pub struct ReviewDecisionHandler {
 impl JobHandler for ReviewDecisionHandler {
     fn run<'a>(&'a self, job: &'a JobContext) -> BoxFuture<'a, Result<(), JobFailure>> {
         Box::pin(async move {
-            if apply(self.payroll_locks.as_ref(), job).await? == ReviewApplied::Ignored {
+            if apply(
+                (
+                    self.decisions.calendar.as_ref(),
+                    self.payroll_locks.as_ref(),
+                ),
+                job,
+            )
+            .await?
+                == ReviewApplied::Ignored
+            {
                 let calendar = self.decisions.calendar.as_ref();
                 crate::decision::apply_with((calendar, self.payroll_locks.as_ref()), job).await?;
             }
@@ -221,7 +243,7 @@ fn retry(what: &'static str) -> impl Fn(AppError) -> JobFailure {
 
 /// Applies one decision event to the sheet it reviews (see the module docs).
 pub async fn apply(
-    locks: &dyn PayrollLocks,
+    (calendar, locks): (&dyn AbsenceCalendar, &dyn PayrollLocks),
     job: &JobContext,
 ) -> Result<ReviewApplied, JobFailure> {
     let payload: Payload = job.payload_as()?;
@@ -269,7 +291,13 @@ pub async fn apply(
                     "a difference of an attendance sheet in review was settled; the sheet stays out of pay"
                 );
                 ReviewApplied::Held
-            } else if run.closed() {
+            } else if run.closed()
+                && !locks
+                    .paid_without(&mut tx, SheetOf { entity, group }, month)
+                    .await
+                    .map_err(retry("who was paid without a reviewed sheet was not read"))?
+                    .nothing_taken
+            {
                 ReviewApplied::Held
             } else {
                 open_again(&mut tx, sheet, version, sent_by, reason)
@@ -288,6 +316,18 @@ pub async fn apply(
         .execute(&mut *tx)
         .await
         .map_err(|error| JobFailure::from(db::DbError::from(error)))?;
+        // Whose run was sent before this approval was paid without the sheet (T-0288 S2d).
+        let of = SheetOf { entity, group };
+        let stored = stored_sheet(&mut tx, of, month)
+            .await
+            .map_err(retry("a reviewed sheet was not read"))?;
+        if let Some(version) = stored.and_then(|stored| stored.version) {
+            unpaid::settle((calendar, locks), &mut tx, (of, month), &version)
+                .await
+                .map_err(retry(
+                    "who was paid without a reviewed sheet was not stored",
+                ))?;
+        }
         // The people the sheet counts are told that their month is confirmed, as after a confirmation
         // without a chain.
         let members = counted_members(&mut tx, version)

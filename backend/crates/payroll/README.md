@@ -469,6 +469,8 @@ way HOUSING is worked out is set here (next section).
   what was recorded too much (`outside_run_excess`, `excess` of an item) stands beside it without its sign. One amount = one person and one code. Both PDFs, the Excel table and the facts of the
   request take the first; the request says the second apart, only above zero (`outside_run_excess_people`, `outside_run_excess`). Facts of a run sent before keep the figure they were sent with.
   Papers made anew for a run that was sent before this release show both figures apart, while its request and its stored payslips keep the old one.
+- **Whom the run pays, in the request**: `net_total` and `employee_count` are of everybody with a payslip. `left_out_people` and `paid_net_total` (= the summary's `counts.left_out` and
+  `in_run.net`, when it was sent) are in every request of a run; one without them was sent before they existed.
 - **The switch per pay group** (`src/entry_switches.rs`, s3a-5): `enabled` of the group's row, for a ready type and an own name, wins over the company both ways; null = follows. Every place that
   refuses or offers a name takes `EntrySwitches`. Off is refused (`IN_OPEN_RUN`) while an open run it reaches has an amount, so no switch moves an amount and no run is marked.
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
@@ -860,15 +862,18 @@ numbers and is never logged (the audit row holds counts only).
   purpose where it reaches past one group: reopen, delete, skip, next-salary carry, holds, corrections, pay components, members and
   names of groups, the month of a legal entity.
 - **Who gives a role:** `platform.role.assign`, and holding for the whole company each right of the role given or taken.
-- Both cards share `people_version`: a stale `expected_version` is 409 STALE_VERSION.
+- **Attendance reviewer** (T-0288 S2b, migration 0168): one member who reviews and confirms the attendance sheets of the group, beside whoever has the permissions. He counts only for a month in which the group has a sheet of its own. Whoever names him may assign roles and holds for the whole company what he gets (`REVIEWER_GIVES`).
+- All cards share `people_version`: a stale `expected_version` is 409 STALE_VERSION.
 
 ## The days a run counts (src/windows.rs, T-0288 S1, migration 0154)
 - **The rule stands in one place** (`Ends::window`): from the day after the last day the run before counted, to the cut-off day of the group in the run's month, or the day set by hand for it. No cut-off = the calendar month.
-- **The salary is always that of the calendar month.** Absence, lateness, unpaid leave and reduced sick days follow the window. Whoever reads attendance or leave for a run asks `PeopleWindows`, never `period_start` and `period_end`.
+- **The salary is always that of the calendar month.** These follow the window: absence, late, early-leave and short minutes, missing punches, overtime of the sheet, unpaid leave, reduced sick days. Annual leave on lines of its own (`PAID_LEAVE_*`) splits the pay of the month and has the days of the month. Whoever reads attendance or leave for a run asks `PeopleWindows`, never `period_start` and `period_end`.
 - **Each person has his own first day** (`of_people`): the day after the last run that covered him, in whatever group. A run that was ever locked reads the days its payslips kept.
 - **Stored on the run when it is opened** (`store`, also for trial runs) and never changed once it was sent or locked. NULL = the calendar month, also when a cut-off gives exactly that.
+- **A day before the month has the price of its own pay** (`EmployeeMonth::days_before`, `earlier_pay::of_days_before`): where the pay was another one then, its absence, leave, sick days and minutes are counted apart and priced with it, in one line with the rest. The divisor, the hours of the day and the day rules stay those of the month. The free late minutes go to the days in their order; overtime takes the higher of the pays, as in a month whose pay changed. The payslip keeps the pay (`rates.before_month`), and a day that changes later is priced from there.
+- **Two groups, one person** (`refuse_counted_after`): a month cannot end on another day than the one before his next month began, when another group counted that one in a sent or locked run: 409 NEXT_MONTH_COUNTED, when the run is opened and when its last day is set by hand.
 - **At most the salary:** with other days than the month's, the lines of pay not earned never take more than the fixed pay of the month (`EmployeeMonth::within_the_salary`). The rest is `window.not_taken` with the warning ATTENDANCE_OVER_SALARY; nothing carries it on.
-- **Locks of past days** (`time_locks`) read `counted_from`, `window_from` and `window_to`; the attendance sheet and the months of loans stay on the calendar month.
+- **Locks of past days** (`time_locks`) read `counted_from`, `window_from` and `window_to`; for a person only the run of his own group closes a day (`locked_of`, `runs_of_leave`); the attendance sheet and the months of loans stay on the calendar month.
 - **Not counted yet**, said by ATTENDANCE_DAYS_NOT_COUNTED and `window.not_counted`: the days between the last run that counted him and this one when a month had no run or was skipped (`between`; never counted by themselves, and only where a cut-off day is at work), and a leaver's days after his last cut-off (S3).
 - **The confirmed sheet** (src/sheet_places.rs, S2, migration 0163): a group whose days are not the calendar month has its own sheet with these days, whatever it takes attendance from. `sheet_places::of_month` tells attendance who
   stands on which sheet, from the same windows; the run reads only the sheet of its group and names it, its days and who can confirm it. A cut-off day or a day by hand is refused (SHEET_CONFIRMED) while a sheet with these days is confirmed.

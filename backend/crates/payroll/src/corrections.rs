@@ -1668,7 +1668,8 @@ async fn build(
         .flat_map(|attendance| &attendance.sheets)
         .filter_map(|sheet| sheet.version_id)
         .collect();
-    let from_sheet = !versions.is_empty();
+    // Also of a sheet that was not confirmed when the run was sent: what it says comes as differences (T-0288 S2d).
+    let from_sheet = used.is_some_and(|attendance| !attendance.sheets.is_empty());
     let (typed, mut by_hand) = read_draft(draft, base, from_sheet)?;
     // All his overtime is paid by hand: an hour typed here would be paid again, with the salary.
     let hand = overtime_by_hand(&payslip.facts.outside_run);
@@ -1693,8 +1694,11 @@ async fn build(
     .filter(|wage| *wage > 0);
     // Days of a month whose pay changed inside it have no one price, whether its payslip or a correction paid the change: only
     // the month calculated again knows what a day taken off costs (T-0280 S7).
-    let one_wage = !base.iter().any(|line| calc::is_salary_change(&line.code));
-    let mut full_wage = if one_wage {
+    let one_month_wage = !base.iter().any(|line| calc::is_salary_change(&line.code));
+    // Nor has a day taken off where some of the days it counted are of the month before and had another pay (T-0288).
+    let rates = used.and_then(|attendance| attendance.rates.as_ref());
+    let one_wage = one_month_wage && rates.is_none_or(|rates| rates.before_month.is_empty());
+    let mut full_wage = if one_month_wage {
         full_wage_of(tx, run.id, payslip, standing).await?
     } else {
         highest_wage_of(payslip, standing)

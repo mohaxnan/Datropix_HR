@@ -40,7 +40,8 @@ use uuid::Uuid;
 
 use crate::group_rights::{GroupRight, on_run};
 use crate::reopen::{self, PayrollRunReopenInput, ReopenTerms};
-use crate::runs::{self, RunStatus};
+use crate::runs::{self, Accepts, RunStatus};
+use crate::unconfirmed::MAX_MARK_CHARS;
 
 use crate::{Payroll, RUN_REOPEN, invalid};
 pub use jobs::operations::{Operation, OperationStatus};
@@ -56,8 +57,10 @@ pub const LOCK_JOB: JobKind = JobKind::from_static("payroll.run.lock");
 pub const REOPEN_JOB: JobKind = JobKind::from_static("payroll.run.reopen");
 /// Attempts of one operation's job: PAYROLL_BUSY, a server error or a lost worker take one each.
 pub const ATTEMPTS: u8 = 5;
-/// The longest `accept_repeats` mark kept with an operation.
-const MAX_MARK_CHARS: usize = 200;
+
+/// The marks an operation keeps of what its caller saw.
+const REPEATS: &str = "accept_repeats";
+const UNCONFIRMED: &str = "accept_unconfirmed";
 
 /// One long action of a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,8 +112,8 @@ impl RunAction {
     }
 }
 
-/// Queues `action` on `run_id` (see the module docs). `accept_repeats` is the review's mark
-/// (`reviewPayrollRun`), ignored by the other actions. A reopening has a reason: [`start_reopen`].
+/// Queues `action` on `run_id` (see the module docs). `accepts`: the marks of the review (`reviewPayrollRun`); a calculation takes the one
+/// of the people whose attendance is not confirmed, and the other actions none. A reopening has a reason: [`start_reopen`].
 pub async fn start(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -118,7 +121,7 @@ pub async fn start(
     action: RunAction,
     run_id: Uuid,
     idempotency_key: Uuid,
-    accept_repeats: Option<&str>,
+    accepts: Accepts<'_>,
 ) -> Result<Operation, AppError> {
     if action == RunAction::Reopen {
         return Err(invalid("reason", "REQUIRED"));
@@ -131,15 +134,19 @@ pub async fn start(
         Some(right) => on_run(&mut tx, caller, right, run_id).await?,
         None => caller.require(&mut tx, action.right()).await?,
     }
-    let request = match (action, accept_repeats) {
-        (RunAction::Review, Some(mark)) => {
-            if mark.chars().count() > MAX_MARK_CHARS {
-                return Err(invalid("accept_repeats", "OUT_OF_RANGE"));
-            }
-            json!({ "accept_repeats": mark })
+    let repeats = accepts.repeats.filter(|_| action == RunAction::Review);
+    let sent = [RunAction::Calculate, RunAction::Review].contains(&action);
+    let unconfirmed = accepts.unconfirmed.filter(|_| sent);
+    let mut request = json!({});
+    for (field, mark) in [(REPEATS, repeats), (UNCONFIRMED, unconfirmed)] {
+        let Some(mark) = mark else {
+            continue;
+        };
+        if mark.chars().count() > MAX_MARK_CHARS {
+            return Err(invalid(field, "OUT_OF_RANGE"));
         }
-        _ => json!({}),
-    };
+        request[field] = json!(mark);
+    }
     runs::load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
@@ -316,13 +323,24 @@ impl RunActionHandler {
             request_id: operation.request_id,
             ip: None,
         };
-        let accept_repeats = operation
-            .request
-            .get("accept_repeats")
-            .and_then(serde_json::Value::as_str);
+        let mark = |field| {
+            let kept = operation.request.get(field);
+            kept.and_then(serde_json::Value::as_str)
+        };
+        let accepts = Accepts {
+            repeats: mark(REPEATS),
+            unconfirmed: mark(UNCONFIRMED),
+        };
         let done = match action {
             RunAction::Calculate => {
-                Box::pin(runs::calculate_run(&self.module, &caller, &meta, run_id)).await
+                Box::pin(runs::calculate_run_with(
+                    &self.module,
+                    &caller,
+                    &meta,
+                    run_id,
+                    accepts.unconfirmed,
+                ))
+                .await
             }
             RunAction::Review => {
                 Box::pin(runs::review_with(
@@ -330,7 +348,7 @@ impl RunActionHandler {
                     &caller,
                     &meta,
                     run_id,
-                    accept_repeats,
+                    accepts,
                 ))
                 .await
             }

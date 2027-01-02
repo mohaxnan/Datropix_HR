@@ -360,6 +360,7 @@ async fn confirm_sheet(w: &World, entity: Uuid) {
     let input = SheetConfirmInput {
         facts_key: read.facts_key.unwrap(),
         without_effect: false,
+        left_out: false,
         reason: None,
     };
     sheet::confirm(&w.time, &owner, &meta(), entity, MONTH, &input)
@@ -988,7 +989,17 @@ async fn overtime_on_top_is_sent_only_on_purpose() {
     assert_eq!(block(&w, run).await.repeats_check, Some(seen.clone()));
     let hr = caller(&w.hr);
     let accept = async |mark: &str| {
-        payroll::runs::review_with(&w.module, &hr, &meta(), run, Some(mark)).await
+        payroll::runs::review_with(
+            &w.module,
+            &hr,
+            &meta(),
+            run,
+            payroll::runs::Accepts {
+                repeats: Some(mark),
+                unconfirmed: None,
+            },
+        )
+        .await
     };
 
     // Meanwhile a colleague enters overtime for somebody else who has none on the sheet: the same list.
@@ -2143,9 +2154,17 @@ async fn an_exemption_after_the_approval_stops_a_queued_lock() {
         send(&w, run).await.unwrap();
         approve(&w, run).await;
         let key = Uuid::now_v7();
-        let lock = run_operations::start(&w.module, &hr, &meta(), RunAction::Lock, run, key, None)
-            .await
-            .unwrap();
+        let lock = run_operations::start(
+            &w.module,
+            &hr,
+            &meta(),
+            RunAction::Lock,
+            run,
+            key,
+            payroll::runs::Accepts::default(),
+        )
+        .await
+        .unwrap();
         if exempted {
             exempt(&w, w.late, false, (1, 30)).await.unwrap();
         }

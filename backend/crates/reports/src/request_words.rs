@@ -16,19 +16,26 @@ pub(crate) enum Kind {
     LeaveType,
     /// One of [`CODES`], or several joined by commas.
     Code,
-    /// The Arabic name; the English one is the fact beside it.
-    EntityName,
+    /// The Arabic name; the English one is this fact.
+    Name(&'static str),
+    /// true or false.
+    YesNo,
 }
 
 /// (fact, Arabic, English, kind) in reading order.
 #[rustfmt::skip]
 pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
-    ("legal_entity_name_ar", "الكيان النظامي", "Legal entity", Kind::EntityName),
+    ("legal_entity_name_ar", "الكيان النظامي", "Legal entity", Kind::Name("legal_entity_name_en")),
+    ("pay_group_name_ar", "مجموعة الرواتب", "Pay group", Kind::Name("pay_group_name_en")),
     ("month", "الشهر", "Month", Kind::Months),
     ("employee_count", "عدد الموظفين", "Employees", Kind::Count),
+    ("left_out", "يُستبعد الكشف كله، فلا يحسب منه المسير شيئًا", "The whole sheet is left out: pay takes nothing of it", Kind::YesNo),
+    ("days_with_punches", "أيام فيها بصمات في الكشف", "Days with punches on the sheet", Kind::Count),
     ("gross_total", "إجمالي الاستحقاقات", "Total earnings", Kind::Money),
     ("deduction_total", "إجمالي الخصومات", "Total deductions", Kind::Money),
     ("net_total", "الصافي", "Net", Kind::Money),
+    ("left_out_people", "لا يصرف لهم هذا المسير", "Employees this run does not pay", Kind::Count),
+    ("paid_net_total", "صافي من يصرف لهم المسير", "Net of the employees it pays", Kind::Money),
     ("earlier_salary_people", "لهم رواتب أشهر سابقة تُصرف مع هذا الراتب", "Also paid: employees with an unpaid earlier salary", Kind::Count),
     ("earlier_salary_total", "مجموعها، وليس ضمن الصافي", "Their total, not part of the net", Kind::Money),
     ("above_half_count", "موظفون يُخصم منهم أكثر من نصف الأجر بحكم محكمة", "Employees deducted above half of the wage, by a court decision", Kind::Count),
@@ -37,6 +44,11 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("outside_run_total", "مجموع الإضافات خارج المسير، وليس ضمن الصافي", "Total outside the run, not part of the net", Kind::Money),
     ("outside_run_excess_people", "سُجّل لهم يدويًا أكثر من المستحق", "Employees with more recorded by hand than is due", Kind::Count),
     ("outside_run_excess", "مجموع الزيادة المسجلة يدويًا، ولا يستردها هذا المسير", "Total recorded by hand above what is due, not taken back by this run", Kind::Money),
+    ("attendance_left_out_people", "موظفون سجّلوا حضورًا لا يحسبه هذا المسير", "Employees whose punches this run leaves out", Kind::Count),
+    ("attendance_left_out_days", "أيام فيها بصمات لا يحسبها هذا المسير", "Days with punches this run leaves out", Kind::Count),
+    ("attendance_unconfirmed_people", "موظفون يُصرف لهم بلا حضور لأن كشفهم لم يُعتمد", "Employees paid without attendance: sheet not confirmed", Kind::Count),
+    ("attendance_unconfirmed_sheets", "كشوف حضور لم تُعتمد حين صُرف بلا حضورها", "Attendance sheets not confirmed when it was paid without them", Kind::Count),
+    ("attendance_unconfirmed_overtime_minutes", "دقائق إضافي في هذه الكشوف لا يصرفها هذا المسير", "Overtime minutes on these sheets that this run does not pay", Kind::Count),
     ("letter_type", "نوع الخطاب", "Letter type", Kind::Code),
     ("language", "لغة الخطاب", "Letter language", Kind::Code),
     ("leave_type_code", "نوع الإجازة", "Leave type", Kind::LeaveType),

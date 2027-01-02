@@ -2253,6 +2253,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"managers": [], "expected_version": 1})),
             OWNER,
         ),
+        // T-0288 S2b: nobody is named, so nothing moves.
+        case(
+            "PUT",
+            "/v1/payroll/pay-groups/{pay_group_id}/attendance-reviewer",
+            format!("/v1/payroll/pay-groups/{pay_group}/attendance-reviewer"),
+            Some(json!({"membership_id": null, "expected_version": 1})),
+            OWNER,
+        ),
         // T-0280 S1: the people of a group, who could join it, and who can be chosen as approver or manager.
         case(
             "GET",
@@ -2325,7 +2333,8 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
-        // T-0288: the cut-off day looked at, and the window of a month without any set (null), so nothing changes.
+        // T-0288: the cut-off day looked at, and the window of a month without any set (null), so nothing changes. The month
+        // is the one after the run that the row of the group's runs opens above: an earlier one is refused.
         case(
             "GET",
             "/v1/payroll/pay-groups/{pay_group_id}/settings/cutoff-preview",
@@ -2336,8 +2345,8 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "PUT",
             "/v1/payroll/pay-groups/{pay_group_id}/windows/{month}",
-            format!("/v1/payroll/pay-groups/{pay_group}/windows/2000-01"),
-            Some(json!({"to": null, "expected_version": 0})),
+            format!("/v1/payroll/pay-groups/{pay_group}/windows/2026-08"),
+            Some(json!({"to": null, "expected_version": 1})),
             ADMINS,
         ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.

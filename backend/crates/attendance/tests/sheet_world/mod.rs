@@ -676,6 +676,7 @@ pub fn with_key(facts_key: String) -> SheetConfirmInput {
     SheetConfirmInput {
         facts_key,
         without_effect: false,
+        left_out: false,
         reason: None,
     }
 }

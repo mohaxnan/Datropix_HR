@@ -124,7 +124,7 @@ pub async fn ready_days(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
+    let grants = read_grants(module, &mut tx, caller, of).await?;
     let scope = open_scope(module, &mut tx, of, range).await?;
     let people = in_reach(&mut tx, caller, &scope, &grants, None).await?;
     let records = records_of(module, &mut tx, &scope, &people).await?;

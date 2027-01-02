@@ -845,6 +845,7 @@ mod tests {
             days_before_joining: before,
             paid_leave_x100: 0,
             earlier_pay: Vec::new(),
+            days_before: Vec::new(),
             basic: 733_337,
             housing: 183_334,
             other: 20_001,
@@ -1197,6 +1198,7 @@ mod tests {
             days_before_joining: 0,
             paid_leave_x100: 0,
             earlier_pay: Vec::new(),
+            days_before: Vec::new(),
             absent_days: 5,
             ..joined_on_the_21st()
         };
@@ -1235,6 +1237,7 @@ mod tests {
                     days_before_joining: 30 - employed,
                     paid_leave_x100: 0,
                     earlier_pay: Vec::new(),
+                    days_before: Vec::new(),
                     absent_days: employed,
                     ..joined_on_the_21st()
                 };
