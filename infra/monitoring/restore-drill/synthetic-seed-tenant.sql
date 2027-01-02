@@ -479,6 +479,11 @@ INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_
 SELECT r.tenant_id, r.id, e.id, 'Synthetic note', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0280 S3m-3 (migration 0148): that amount, recorded as paid by hand.
+INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id)
+SELECT r.tenant_id, r.id, e.id, 'BONUS', 1000, DATE '2026-03-31', gen_random_uuid(), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
+FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
+WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, gosi_regime, days_in_period, employed_days,
                               gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts)
 SELECT e.tenant_id, r.id, e.id, e.employee_code, 'SAUDI_LEGACY', 31, 31, 1000000, 97500, 902500, 117500,

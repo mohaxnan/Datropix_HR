@@ -13336,7 +13336,7 @@ paths:
       description: |-
         How the item is set for the company, or for one pay group (T-0280 S3a): switch, payment way, way of working out and
         formula, one setting with one version. What the pay group does not state it takes from the company, and the company
-        from the built-in values: on, IN_RUN, FIXED_AMOUNT. `offered_...` and `may_switch` say what can be chosen here
+        from the built-in values: on, IN_RUN (the ready business trip and expense claim: OUTSIDE_RUN), FIXED_AMOUNT. `offered_...` and `may_switch` say what can be chosen here
         today. Needs `payroll.run.read`. 404 unknown item or pay group.
       parameters:
         - name: kind
@@ -15910,6 +15910,93 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/outside-payments:
+    get:
+      tags:
+        - payroll
+      operationId: listOutsidePayments
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "What the payslips of a LOCKED run pay by hand outside it, by person and item, and which of it is recorded as paid (T-0280). People the run leaves out are here too. Everybody in one answer, with the sums. Nothing is paid until somebody records it. Needs payroll.run.read. 404 unknown run; 409 `status` RUN_NOT_LOCKED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutsidePayments"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/outside-payments/record:
+    post:
+      tags:
+        - payroll
+      operationId: recordOutsidePayments
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OutsidePaymentInput"
+        required: true
+      responses:
+        "200":
+          description: "Records that these amounts were paid by hand: the whole list as it is now. All of them or none. The system sends no money, and no run, payslip or total changes. While a record stands the run is not reopened. Needs payroll.run.pay_outside; nobody records an amount of his own, the account owner excepted. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentInput. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutsidePayments"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/outside-payments/take-back:
+    post:
+      tags:
+        - payroll
+      operationId: takeBackOutsidePayments
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OutsidePaymentTakeBackInput"
+        required: true
+      responses:
+        "200":
+          description: "Takes records back, with a reason: the whole list as it is now, these amounts due again, the records in `taken_back`. All of them or none. Needs payroll.run.pay_outside; nobody takes back a record of his own amount, the account owner excepted. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentTakeBackInput. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutsidePayments"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/payments:
     get:
       tags:
@@ -16447,7 +16534,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason."
+          description: "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_PAID_BY_HAND (an amount outside it is recorded as paid by hand: take that record back first), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason."
           content:
             application/json:
               schema:
@@ -25267,7 +25354,7 @@ components:
         comparison, checks and payments. PREPARE = open a run or a trial run of the group, calculate it and send it for
         approval. EDIT_AMOUNTS = the additions, deductions and overtime of an open run. LOCK = lock an approved run.
         EXPORT = the bank transfer file and the run summary PDF. RECORD_PAYMENTS = record salaries as paid or received, and
-        take it back. CHANGE_SETTINGS = the calculation settings of the group.
+        take it back. PAY_OUTSIDE = record what was paid by hand outside a locked run, and take it back. CHANGE_SETTINGS = the calculation settings of the group.
       enum:
         - VIEW
         - PREPARE
@@ -25275,6 +25362,7 @@ components:
         - LOCK
         - EXPORT
         - RECORD_PAYMENTS
+        - PAY_OUTSIDE
         - CHANGE_SETTINGS
     GroupRole:
       type: string
@@ -42555,6 +42643,228 @@ components:
       enum:
         - IN_RUN
         - OUTSIDE_RUN
+    OutsidePaymentStatus:
+      type: string
+      description: "Where one amount outside the run is (T-0280). DUE: nobody recorded that it was paid. PAID: recorded as paid by hand. NOTHING_TO_PAY: zero or below."
+      enum:
+        - DUE
+        - PAID
+        - NOTHING_TO_PAY
+    OutsidePaymentAction:
+      type: string
+      description: "What the caller may do with one amount now."
+      enum:
+        - RECORD
+        - TAKE_BACK
+    OutsidePayment:
+      type: object
+      description: "One record that an amount was paid by hand."
+      required:
+        - id
+        - amount
+        - paid_on
+        - reference
+        - recorded_at
+        - recorded_by_membership_id
+        - recorded_by
+        - taken_back
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: "Send it to take the record back."
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "Halalas, > 0."
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+        reference:
+          type:
+            - string
+            - "null"
+        recorded_at:
+          $ref: "#/components/schemas/Timestamp"
+        recorded_by_membership_id:
+          type: string
+          format: uuid
+        recorded_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "The person behind it; null for a user without an employee record."
+        taken_back:
+          oneOf:
+            - $ref: "#/components/schemas/OutsidePaymentTakenBack"
+            - type: "null"
+          description: "Null while the record stands."
+    OutsidePaymentTakenBack:
+      type: object
+      description: "Who took a record back, when and why."
+      required:
+        - at
+        - by_membership_id
+        - by
+        - reason
+      properties:
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        by_membership_id:
+          type: string
+          format: uuid
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "Null for a user without an employee record."
+        reason:
+          type: string
+    OutsidePaymentItem:
+      type: object
+      description: "One item that one person gets outside the run."
+      required:
+        - employee
+        - code
+        - name_ar
+        - name_en
+        - amount
+        - status
+        - payment
+        - taken_back
+        - allowed_actions
+        - is_own
+      properties:
+        employee:
+          $ref: "#/components/schemas/PayslipEmployee"
+          description: "As in the payslip list of the run."
+        code:
+          type: string
+          description: "As in `facts.outside_run` of his payslip."
+        name_ar:
+          type: string
+          description: "Its name when the run was calculated; as it is now for an item that is no longer in the payslip."
+        name_en:
+          type: string
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "The sum of this item for him in this run, in halalas. 0 when only records that were taken back are left of it."
+        status:
+          $ref: "#/components/schemas/OutsidePaymentStatus"
+        payment:
+          oneOf:
+            - $ref: "#/components/schemas/OutsidePayment"
+            - type: "null"
+          description: "PAID only."
+        taken_back:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutsidePayment"
+          description: "The records that were taken back, newest first."
+        allowed_actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutsidePaymentAction"
+          description: "Empty for a reader, for his own amount (the account owner excepted) and when there is nothing to do."
+        is_own:
+          type: boolean
+          description: "The caller's own amount: somebody else records it, unless he is the account owner."
+    OutsidePaymentSum:
+      type: object
+      description: "How many items and their sum."
+      required:
+        - items
+        - amount
+      properties:
+        items:
+          type: integer
+          format: int64
+        amount:
+          $ref: "#/components/schemas/Money"
+    OutsidePayments:
+      type: object
+      description: "What is paid by hand outside a locked run, and how far that is."
+      required:
+        - run_id
+        - month
+        - due
+        - paid
+        - items
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        due:
+          $ref: "#/components/schemas/OutsidePaymentSum"
+        paid:
+          $ref: "#/components/schemas/OutsidePaymentSum"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutsidePaymentItem"
+          description: "Everybody, by employee code, then by item. Empty when the run has nothing outside it."
+    OutsidePaymentTarget:
+      type: object
+      description: "One amount to record, as the caller saw it."
+      additionalProperties: false
+      required:
+        - employee_id
+        - code
+        - expected_amount
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          description: "`code` of the item."
+        expected_amount:
+          $ref: "#/components/schemas/Money"
+          description: "`amount` of the item on the screen."
+    OutsidePaymentInput:
+      type: object
+      description: "The same day and reference for one amount or several. All of them or none. The money was handed over BEFORE this is saved. Refusals name the amount as `items[n]`: 400 OWN_AMOUNT, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, NOTHING_TO_PAY, STALE (another amount than `expected_amount`). 400 `items` REQUIRED (an empty list) or TOO_MANY."
+      additionalProperties: false
+      required:
+        - items
+        - paid_on
+        - idempotency_key
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutsidePaymentTarget"
+          description: "1–500 amounts."
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: "Today in Saudi Arabia or earlier (FUTURE_DATE), also before the month; not more than 366 days before it (TOO_EARLY)."
+        reference:
+          type:
+            - string
+            - "null"
+          description: "The number of the transfer or receipt, up to 60 characters (TOO_LONG)."
+        idempotency_key:
+          type: string
+          format: uuid
+          description: "A UUID made once per opened form and sent again with every retry: stored once, and a repeat answers with the amounts as they are now. With other content: 409 `idempotency_key` KEY_REUSED."
+    OutsidePaymentTakeBackInput:
+      type: object
+      description: "Takes records back: the amounts are due again. It brings no money back. All of them or none. Refusals name the record as `payment_ids[n]`: 400 OWN_AMOUNT, NOT_IN_RUN, DUPLICATE; 409 STALE when it was taken back already. Sent again by the same member with the same reason it changes nothing."
+      additionalProperties: false
+      required:
+        - payment_ids
+        - reason
+      properties:
+        payment_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "1–500 records. 400 `payment_ids` REQUIRED or TOO_MANY."
+        reason:
+          type: string
+          description: "10–300 characters (LENGTH)."
     OutsideRunAmount:
       type: object
       description: |-
@@ -46794,7 +47104,7 @@ components:
             $ref: "#/components/schemas/OutsideRunAmount"
           description: |-
             Additions recorded in the run and paid by hand outside it (T-0280), one per entry, and overtime that is: for
-            information only. They are in no line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over.
+            information only. They are in no line and no total of this payslip, are printed apart on its PDF. Whether they were handed over says listOutsidePayments.
             Not sent when there are none, and for payslips calculated before.
         insurable_wage:
           type:
@@ -48177,7 +48487,7 @@ components:
             $ref: "#/components/schemas/RunOutsideItem"
           description: |-
             What was recorded in the run and is paid by hand outside it (T-0280), by code: shown beside the run, in none of its
-            figures. Nothing says that it was handed over. Empty when there is none. Always sent.
+            figures. Whether it was handed over says listOutsidePayments. Empty when there is none. Always sent.
         outside_run_total:
           $ref: "#/components/schemas/Money"
           description: |-

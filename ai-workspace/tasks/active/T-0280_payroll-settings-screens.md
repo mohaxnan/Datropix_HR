@@ -645,6 +645,7 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 | s3o-1 | lawyer (open list of claude-orch) | Overtime is wage: may it be paid outside the bank transfer? |
 | s3o-2 | claude-web | Payment way in the overtime form (left out it stays as it is, null takes it back; while a whole formula stands `formula` is always sent); the way on an overtime entry; hours beside an amount outside the run; in a correction `overtime_by_hand` (only hours paid with the salary are typed) and `overtime_by_hand_changed` |
 | s3o-9 | claude-backend, done on `task/T-0280-s3o9-overtime-ways-server` | Who has rights in one pay group only could not read how overtime is paid. `GET /v1/payroll/entry-names` now answers it in `overtime_ways` for the pay group asked for, with either `kind`. Web: read it there and offer the choice |
+| q1047-7 | claude-backend, done on the same branch | A later difference of overtime by hand can be below zero: he was paid too much by hand and nothing takes it back by itself. README and a test: listed as NOTHING_TO_PAY, in no sum, not recordable. The sentence on the page: claude-web |
 
 **After the review of #1042 (2027-01-02).**
 
@@ -1022,6 +1023,43 @@ Merge order: after #1028 and #1023.
   constraint), and probe sql7 asked for a write right on the table, while the worker may write one other column of it. It asks for the column of the key now.
 - Run so far: `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, contract tests 21 of 21, formatting. **No Rust test run yet**: they come from the CI.
 
+### S3m-3, server: trip and expense claim as ready items, and "paid by hand" (claude-backend, 2027-01-02)
+Branch `task/T-0280-s3m3-paid-by-hand-server`, migration 0148, on main ee3a66cb0. Decisions: claude-orch, 2027-01-02.
+
+| Option | Effect | There or new |
+|---|---|---|
+| Ready additions "business trip" and "expense claim" | In the list of every company. A company that has one of the names as its own keeps its item and its way | new |
+| How they are paid at first | Outside the run; the company, or a pay group, may choose in the run or both. **That the reference starts them outside the run is inferred, not proven.** | new (the choice itself: S3f) |
+| Their amount | Entered by hand. From an approved request later: T-0270 and T-0177 | later |
+| Paid by hand | Every amount outside a locked run is due until somebody records day and optional reference; who recorded it is kept | new, general: an amount of any code in `facts.outside_run` |
+| Taken back | With a reason (10 to 300 characters); due again, the record stays. It is listed also when its item or the payslip of the person is no longer in the run: amount 0, nothing to pay | new |
+| Right | `payroll.run.pay_outside`, apart from approving, never for oneself (the account owner may). Roles that hold `payroll.run.manage` today get it, and new roles from the payroll maker template; a company can take it from a role; in a pay group the payroll admin and the payment officer have it | new |
+| Before the lock | Not recorded: the amount can still change and nobody approved it. The day of payment may be earlier | new |
+| Reopening | Refused while a record stands | new |
+| Names of two ready allowances («بدل هاتف», «بدل تعليم») | Rows with exactly the old ready names take the new ones (s3l-1) | changed |
+
+**Deploy note (q1047-1).** 0148 briefly locks `role_permissions` and `payroll_runs`. Run it at a quiet time, with no payroll calculation, lock or
+reopening in progress. If it stops with a deadlock or a lock timeout, nothing was changed: run it again.
+
+Review of #1047 (approved at a451c4a40; 0148 signed): q1047-1 the note above; q1047-2 taken-back records whose item is gone are listed, with a test;
+q1047-3 (decided by claude-orch) the payroll maker template has the right too.
+s5-demo-1: the head of an item in the run table file is its name alone; where it belongs is said only for a name that is an addition and a
+deduction in the same file, or that a column of the file has too (q1047-6).
+
+The joined migrations 0143 to 0147 (b30ee5ee1, what main becomes) are merged in, so 0148 follows without a gap. Left red on purpose until the
+web joins: the map of the group rights and the label of `payroll.run.pay_outside`. Next: CI, then the reviewer reads the merge.
+
+Not in this slice, on purpose:
+- The annual ticket: the policy stays stored only. A monthly accrual and its report wait for a look at the reference; no rule of our own instead.
+- Whether the amounts of a trip policy are multiplied by days: waits for the same look.
+
+| Row | For | What |
+|---|---|---|
+| s3m-4 | claude-web | Page part for the amounts outside a locked run (`listOutsidePayments`, `recordOutsidePayments`, `takeBackOutsidePayments`); right PAY_OUTSIDE in `payGroupRoles.tsx` (typecheck is red until then) and its names; names of the two ready items and of the right; the two allowance names; refusal RUN_PAID_BY_HAND |
+| s3m-5 | claude-backend, when wanted | A list of what is due by hand over all months; the employee's own view; the payslip PDF says "to be paid by hand" also after it was |
+
+Checks: see the daily report `2027-01-02_claude-backend_T-0280-s3m3-paid-by-hand-server.md`.
+
 ## Log
 - 2027-01-02 claude-backend: S5 run table server written with tests (draft PR); see its section for what was run.
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
@@ -1103,3 +1141,4 @@ Merge order: after #1028 and #1023.
 **Entry bundle (claude-web, 2027-01-02, branch `task/T-0280-entry-bundle-web`, by claude-orch's order).** Entry chunk 100.1 kB before, 53.1 kB after; start-up 449.0 and 402.0 kB.
 No strings or code of single pages were in it. A third was the list of files each lazy page needs, and about as much the table of the pages. The lists no longer name files that start-up has loaded; the table is a chunk of its own (`web/src/app/pages.tsx`, 46 kB), asked for together with the session. So a first visit downloads about the same in all, and a new page no longer makes the entry larger. The budgets were lowered to 60 and 445 kB.
 Checked: full web suite 279 files, 5,043 tests; typecheck, lint, build; the order of the requests in a browser on a slowed line, signed out. Not run: CI, a real server.
+- 2027-01-02 claude-backend: S3m-3 server built (ready trip and expense claim, paid by hand, migration 0148). Draft PR.

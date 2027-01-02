@@ -142,6 +142,13 @@ pub const METADATA: &[PermissionMeta] = &[
     // T-0244 S2: reopening a locked run; no default role holds it.
     m("payroll.run.reopen", false, true, &["payroll.run.read"]),
     m("payroll.run.export", false, true, &["payroll.run.read"]),
+    // T-0280 S3m-3: what was paid by hand outside a run.
+    m(
+        "payroll.run.pay_outside",
+        false,
+        true,
+        &["payroll.run.read"],
+    ),
     m(
         "payroll.component.manage",
         false,
@@ -445,6 +452,7 @@ impl RoleTemplate {
                 "payroll.run.read"
                     | "payroll.run.manage"
                     | "payroll.run.edit_amounts"
+                    | "payroll.run.pay_outside"
                     | "payroll.component.manage"
                     | "reports.payroll.read"
             ),
@@ -510,6 +518,8 @@ mod tests {
         let maker = RoleTemplate::PayrollMaker.codes(all.iter().copied());
         // T-0244 S3: a payroll maker keeps changing the amounts of his runs.
         assert!(maker.contains(&"payroll.run.edit_amounts".to_owned()));
+        // As the roles that existed at 0148: who prepares a run records what was paid by hand outside it.
+        assert!(maker.contains(&"payroll.run.pay_outside".to_owned()));
         assert!(!maker.contains(&"payroll.run.lock".to_owned()));
         assert!(!maker.contains(&"payroll.run.reopen".to_owned()));
         assert!(!maker.contains(&"payroll.run.export".to_owned()));

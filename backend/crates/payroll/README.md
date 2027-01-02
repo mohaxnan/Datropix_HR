@@ -387,7 +387,7 @@ way HOUSING is worked out is set here (next section).
 ## How a pay item is set, and formulas (src/item_settings.rs, src/item_rules.rs, src/formula/, T-0280 S3a, migration 0131)
 `/v1/payroll/pay-items/{kind}/{code}/setting` (`?pay_group_id=`), `…/formula-variables`, `…/formula-check`. ADR-0018 with amendment 1.
 - **One setting, two levels.** `payroll_item_settings`: one row per item and scope (company = `pay_group_id` NULL, or a pay group, which wins, value by
-  value) with switch, payment way, way of working out and formula, under one `version`. No row = built in: on, IN_RUN, FIXED_AMOUNT, so a company that
+  value) with switch, payment way, way of working out and formula, under one `version`. No row = built in: on, IN_RUN (`ItemWays::built_in`: OUTSIDE_RUN for two ready additions), FIXED_AMOUNT, so a company that
   exists is paid as before. The company's switch is `stopped_at` of the item (one truth); a trigger raises the version of this row with it.
 - **Only what has an effect can be chosen** (`offered_…`, 400 NOT_OFFERED): FORMULA for an allowance of the list and for HOUSING of the contract; OUTSIDE_RUN and BOTH for an addition (next section). Not yet:
   formulas of additions, a switch of an allowance per pay group. Deductions of attendance and leave: next section.
@@ -425,12 +425,14 @@ way HOUSING is worked out is set here (next section).
   PAYMENT_WAY_NOT_ALLOWED. A later change of the setting moves no entry and marks no run; only a change of the entry's way or item is checked again.
 - **Outside the run** = recorded, in nothing that is calculated: `runs::months_of` leaves it out, which the run and the corrections both use. So it is not in a line, gross, net, the bank file,
   the cost, the reports, the half-wage limit, the wage of the social insurance or of the end of service. It is in `facts.outside_run`, `RunColumns.outside_run`, the summary and the
-  Excel table (column OUTSIDE_RUN and a note). Nowhere does it say that it was paid: nobody records that yet.
+  Excel table (column OUTSIDE_RUN and a note). Whether it was paid is recorded apart (next section).
 - **On paper** (s3f-3): the payslip PDF shows them in a box of its own under the net (`payslip_pdf::outside_inputs`), the summary PDF in a section after the items. Both say "on record, to be paid by
   hand", outside every total. The approver of the run reads people and sum in the request (`outside_run_people`, `outside_run_total`), those of left-out people too.
 - **The switch per pay group** (`src/entry_switches.rs`, s3a-5): `enabled` of the group's row, for a ready type and an own name, wins over the company both ways; null = follows. Every place that
   refuses or offers a name takes `EntrySwitches`. Off is refused (`IN_OPEN_RUN`) while an open run it reaches has an amount, so no switch moves an amount and no run is marked.
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
+- **Business trip and expense claim** (S3m-3) start outside the run; the company may choose another way. Their amount is entered by hand until the approved
+  request brings it (T-0270, T-0177).
 - **Ready additions** (`entry_names::READY_ADDITIONS`): codes `ADD_READY_…`, which no company can have. A company that has one of these names as its own keeps it, and is not offered the ready one.
 - **Ready deductions of S3l** (`READY_DEDUCTIONS`, same rule): `DED_READY_PENALTY` for a penalty that was not recorded as a violation (a recorded one is taken by the discipline module, line
   `DISCIPLINARY_DEDUCTION`), and `DED_READY_ADJUSTMENT`. The penalty, and an own deduction called absence or social insurance, answer `also_taken_by_system`: a warning, the system may take it too, and then both lines are taken.
@@ -447,6 +449,17 @@ way HOUSING is worked out is set here (next section).
   `facts.outside_run` (code OVERTIME, with minutes), never in a line, the net or the bank file. Overtime is in no social insurance, end of service or leave pay, whichever way it is paid.
 - A **later difference** of a sheet goes the way its month went (`PaidDifference.by_hand`). A **correction** cannot type overtime of a month that paid all of it by hand (409 PAYMENT_WAY_NOT_ALLOWED). The preview of a correction shows the hours by hand and says when the data of today gives others.
 - It counts as pay in `inputs::pay`: a run whose amount by hand is outdated is neither sent nor locked.
+
+## What was paid by hand outside a run (src/outside_payments.rs, T-0280 S3m-3, migration 0148)
+`GET /v1/payroll/runs/{id}/outside-payments`, `POST …/record`, `POST …/take-back`.
+- **One amount** = one person, one code, one run: the sum of that code in `facts.outside_run` of his payslip, whatever it is for. A new kind of amount
+  outside the run is covered as soon as it stands there, with a code of its own. People the run leaves out are included.
+- **No record = due.** Only of a LOCKED run; the day of payment may be earlier. No run, payslip or total changes, and the system sends no money.
+- **Below zero** (q1047-7): a later difference of overtime by hand can be negative. He was then paid too much by hand, and NOTHING takes it back by itself: not this
+  run, not a later one, not the end of service. It is listed as NOTHING_TO_PAY, is in no sum and cannot be recorded; the company settles it with him.
+- **Taken back** with a reason: due again, the record stays in the history. A standing record keeps the run locked (409 RUN_PAID_BY_HAND, and a trigger).
+- The right is its own: `payroll.run.pay_outside`, or the role of a pay group with PAY_OUTSIDE. Nobody does it for himself, the account owner excepted.
+- Not built: a list over all months, the employee's own view and the payslip PDF (it says "to be paid by hand", also after it was).
 
 ## What a day or an hour taken off is priced from (src/attendance_items.rs, src/item_base.rs, T-0280 S3d, migration 0135)
 `GET /v1/payroll/attendance-items` (`?pay_group_id=`), `PUT …/{code}`, `POST …/{code}/base-check`. Unpaid leave, sick days below full pay, absence, lateness, early leave, short hours.

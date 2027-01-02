@@ -2264,6 +2264,9 @@
   read its own exit code, not that of `tail`. (2) A helper for sqlx takes `sql: &'static str`. (3) Before a new refusal, look what the lock does: it calculates again and refuses with INPUTS_CHANGED.
 - 2027-01-02 T-0280 S3l gaps of the pay items (#1035, no migration), S6b settings of a pay group (branch `task/T-0280-s6b-group-settings-server`, no migration). Lessons: (1) a plan card can be wrong about today: the hours of a day
   come from the contract, not from one company number (s6b-4). (2) A list that says "not possible" says why in the same answer. NEXT: rows s6b-1 to s6b-4.
+- 2027-01-02 T-0280 S3m-3 paid by hand (branch `task/T-0280-s3m3-paid-by-hand-server`, migration 0148). Lessons: (1) a record about an amount hangs on person, code and run, not on
+  the entry: overtime of the sheets has no entry. (2) A right added to a role of a pay group must also be held by who gives that role, so the migration gives it to the
+  holders of the older right. (3) In `tokio::join!` a borrowed temporary does not live long enough: bind it first.
 - 2027-01-02 T-0290 S-C settlement settings (branch `task/T-0290-settlement-settings-server`, migration 0156). Lessons: (1) a setting without an effect says so in the answer itself (`not_in_effect`), not
   only on the page. (2) Allowances are chosen by item code, not by id: HOUSING and OTHER of the contract have no row. NEXT: S-D, the list (migration 0157).
 - 2027-01-02 T-0290 S-D list of settlements (branch `task/T-0290-settlement-list-server`, migration 0157). Lessons: (1) a list ordered by people: take the ids in order from `people` and join them
