@@ -88,6 +88,7 @@ Decided while writing the contract:
 - On an open sheet the absence and the missing punch of an exempt day are settled: nobody is asked about them and they do not hold the confirmation.
 - Discipline: no code reads attendance today to propose a penalty, so nothing is to be switched off there.
 - A change of any special case marks the calculated runs of its days, also the two kinds of today: until now nothing told HR that such a run was old.
-- A sent run that takes attendance live (no sheet) is stopped at the lock with `INPUTS_CHANGED`, as after every other change of attendance. Only a confirmed
+- A sent run that takes attendance live (no sheet) is stopped at the lock with `INPUTS_CHANGED`, as after every other change of attendance. It goes back
+  to CALCULATED and asks for a new calculation, so nothing is paid by the old rule. That holds for a new, a changed and a deleted exemption, so none of them is refused (q1034-4). Only a confirmed
   sheet keeps its month.
 - The settlement of a leaver reads no attendance today; his last month is paid by the run.
