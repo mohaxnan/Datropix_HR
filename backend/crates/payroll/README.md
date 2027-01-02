@@ -806,10 +806,12 @@ RECALCULATED. Every file of an operation is removed `KEPT_DAYS` (7) after it was
 - Another nationality, or another birth date of a Saudi, marks the calculated runs (`time_locks::RecordFollows`).
 - The fixed monthly commission in the contribution wage (T-0291 S-E, 0173): a rate version says whether it counts
   (`GosiRate.counts_commission`), each law for itself; left out = as the version before. A ready version has no word on it
-  (`carry_commission`). `gosi::in_month` puts the amount entered for him into `GosiTerms.commission`, before the bounds and the days; the
+  (`carry_commission`): never read the column without it. `gosi::in_month` puts the amount entered for him into `GosiTerms.commission`, before the bounds and the days; the
   payslip keeps it in `facts.insurable_commission`. A commission typed into a run never counts (question for counsel). A version that
   changes what counts reaches no locked month (409 LOCKED_MONTH); other versions are taken from any day, as the page says.
-- A rate version entered after the calculation makes the calculated runs it holds for read `needs_recalculation` (`gosi::outdated`).
+- A new rate version marks the calculated runs it holds for `needs_recalculation` (`gosi::mark_runs`). Whatever calculates, checks or locks a
+  run holds the rates of the company (`gosi::hold_rates`, a shared lock until commit); entering a version takes them alone and never
+  waits: 409 PAYROLL_BUSY. So no version falls between the reading of a calculation and its commit, or beside a lock.
 - The list of the employees and their social insurance (`insurance_people.rs`, T-0291 S-B, `GET /v1/payroll/insurance/people` and
   `/export`): what the next run of each employee's pay group will take. It has no rule of its own: the law, the rates and the doubts are
   `gosi::in_month`, the amounts `GosiTerms::contribution`, both also used by the calculation; `insurance_people_db.rs` compares every row

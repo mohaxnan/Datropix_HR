@@ -146,7 +146,10 @@ Branch `task/T-0291-insurance-commission-server`, on S-B. Decided by claude-orch
 - 409 `effective_from` LOCKED_MONTH only when a version changes what counts in a locked month. Other versions are still taken from any day:
   the page of today relies on it, it names the locked months the date reaches, says that they stay, and saves.
 - Found on the way, a fault of its own: a run calculated before a new rate version did not ask for a new calculation by itself, whatever the
-  version changed; sending it was refused with the reason. Now it asks (`gosi::outdated`).
+  version changed; sending it was refused with the reason. Now the
+  version marks it. q0173-1: a version entered while a run is calculated, checked or locked is refused (409 `month` PAYROLL_BUSY).
+- Deploy: nobody enters a rate version until every api and worker runs this release. Migration 0173 signed by claude-db 2027-01-02, sha256
+  `4b93826fa7cb3d5b0ff38dbfaf90927edca9e3ac9f96259b9bbae0d6e402cdcd`.
 - The list and its file have `insurable_commission`; WAGE_DIFFERS compares with the same wage.
 
 ## Open

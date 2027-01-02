@@ -35,8 +35,6 @@
 //!   (an early pension), or without a birth date, what is due is an open question for counsel: the usual shares go on, and the
 //!   payslip says ASSUMED.
 
-use std::collections::HashSet;
-
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Months, NaiveDate, Utc};
@@ -50,6 +48,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::calc::GosiTerms;
+use crate::time_locks::busy;
 use crate::{
     COMPONENT_MANAGE, Payroll, RUN_READ, conflict, ensure_setup, field_error, query_failed,
 };
@@ -696,35 +695,82 @@ async fn refuse_locked_months(
     }
 }
 
-/// The runs among `calculated` with a payslip of a regime for which a version was entered after the calculation that holds in that month,
-/// or whose word on the commission does: only a later version entered by a person ends that, not a ready one.
-pub(crate) async fn outdated(
-    tx: &mut TenantTx,
-    calculated: &[Uuid],
-) -> Result<HashSet<Uuid>, AppError> {
-    if calculated.is_empty() {
-        return Ok(HashSet::new());
-    }
-    let runs: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT r.id FROM payroll_runs r WHERE r.tenant_id = $1 AND r.id = ANY($2) AND EXISTS ( \
-             SELECT 1 FROM payroll_gosi_rates g \
-             WHERE g.tenant_id = r.tenant_id AND g.created_at > r.calculated_at AND g.effective_from <= r.period_end \
-               AND NOT EXISTS (SELECT 1 FROM payroll_gosi_rates v \
-                 WHERE v.tenant_id = g.tenant_id AND v.regime = g.regime AND v.effective_from > g.effective_from \
-                   AND v.effective_from <= r.period_end AND NOT v.needs_verification) \
-               AND EXISTS (SELECT 1 FROM payroll_payslips p \
-                 WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.gosi_regime = g.regime))",
+/// What a calculation or the locking of a run takes before it reads the rates, until its transaction ends: a version is entered before
+/// all of it or after. It waits only for the instant a version is stored.
+pub(crate) async fn hold_rates(tx: &mut TenantTx) -> Result<(), AppError> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended('payroll.gosi_rates:' || $1::text, 0))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(calculated)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("hold the gosi rates"))?;
+    Ok(())
+}
+
+/// The other side of [`hold_rates`]. It never waits, for a calculation that holds the rates may need what this transaction holds: 409
+/// PAYROLL_BUSY.
+async fn change_rates(tx: &mut TenantTx) -> Result<(), AppError> {
+    let held: bool = sqlx::query_scalar(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended('payroll.gosi_rates:' || $1::text, 0))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("hold the gosi rates for a new version"))?;
+    if held { Ok(()) } else { Err(busy()) }
+}
+
+/// Marks the calculated runs, trial runs too, with a payslip of `regime` in whose month a version from `from` holds until `next`, the day
+/// another entered version begins. Called under [`change_rates`], so no calculation is between its reading and its commit. 409 PAYROLL_BUSY
+/// when somebody else works on one of them.
+async fn mark_runs(
+    tx: &mut TenantTx,
+    regime: GosiRegime,
+    from: NaiveDate,
+    next: Option<NaiveDate>,
+) -> Result<(), AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let reached: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT r.id FROM payroll_runs r \
+         WHERE r.tenant_id = $1 AND r.status = 'CALCULATED' AND NOT r.needs_recalculation \
+           AND r.period_end >= $2 AND ($3::date IS NULL OR r.period_end < $3) \
+           AND EXISTS (SELECT 1 FROM payroll_payslips p \
+                       WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.gosi_regime = $4)",
+    )
+    .bind(tenant)
+    .bind(from)
+    .bind(next)
+    .bind(regime.db_value())
     .fetch_all(&mut **tx)
     .await
-    .map_err(query_failed("find runs of an older gosi rate"))?;
-    Ok(runs.into_iter().collect())
+    .map_err(query_failed("find the runs a gosi rate reaches"))?;
+    let held: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE SKIP LOCKED",
+    )
+    .bind(tenant)
+    .bind(&reached)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("hold the runs a gosi rate reaches"))?;
+    if held.len() < reached.len() {
+        return Err(busy());
+    }
+    sqlx::query(
+        "UPDATE payroll_runs SET needs_recalculation = true \
+         WHERE tenant_id = $1 AND id = ANY($2) AND status = 'CALCULATED'",
+    )
+    .bind(tenant)
+    .bind(&held)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("mark the runs a gosi rate reaches"))?;
+    Ok(())
 }
 
 /// Needs `payroll.component.manage`. 409 when the regime already has a version from that date, and when it changes whether the commission
-/// counts in a month that is locked.
+/// counts in a month that is locked; 409 PAYROLL_BUSY while a run is being calculated, checked or locked. The calculated runs it reaches
+/// ask for a new calculation.
 /// Audited.
 pub async fn create(
     module: &Payroll,
@@ -772,13 +818,14 @@ pub async fn create(
         .await?;
     caller.require(&mut tx, COMPONENT_MANAGE).await?;
     ensure_setup(&mut tx).await?;
+    change_rates(&mut tx).await?;
     let versions = load_all(&mut tx).await?;
     let from = input.effective_from.as_naive();
     let counts_now =
         version_on(&versions, input.regime, from).is_some_and(|version| version.counts_commission);
     let counts_commission = input.counts_commission.unwrap_or(counts_now);
+    let next = next_entered(&versions, input.regime, from);
     if counts_commission != counts_now {
-        let next = next_entered(&versions, input.regime, from);
         refuse_locked_months(&mut tx, from, next).await?;
     }
     let id: Option<Uuid> = sqlx::query_scalar(
@@ -806,6 +853,7 @@ pub async fn create(
             "DUPLICATE",
         ));
     };
+    mark_runs(&mut tx, input.regime, from, next).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),

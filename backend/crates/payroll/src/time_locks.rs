@@ -573,7 +573,7 @@ fn is_lock_not_available(error: &sqlx::Error) -> bool {
 }
 
 /// 409 `PAYROLL_BUSY` (field `month`): a payroll run of that month is being processed right now.
-fn busy() -> AppError {
+pub(crate) fn busy() -> AppError {
     conflict(
         "A payroll run of this month is being processed right now; try again in a moment.",
         "month",

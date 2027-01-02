@@ -346,3 +346,67 @@ async fn a_new_rate_version_asks_for_a_calculation() {
     assert_eq!(slip.facts.insurable_wage, Some(700_000));
     w.db.drop_database().await;
 }
+
+/// q0173-1: a version never falls between the reading of a calculation and its commit. While something holds the rates, or works on a
+/// run the version reaches, it is refused and nothing is stored; and a calculation waits while a version is being stored.
+#[tokio::test]
+async fn a_version_and_a_calculation_never_pass_each_other() {
+    let w = world().await;
+    let run = w.open(w.default_group().await, JANUARY).await;
+    w.calculate(run).await;
+    let tenant = *w.tenant.tenant_id.as_uuid();
+    let stored = async || {
+        let list = gosi::list(&w.module, &caller(&w.owner)).await.unwrap();
+        list.items.len()
+    };
+    let before = stored().await;
+
+    let mut reading = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended('payroll.gosi_rates:' || $1::text, 0))",
+    )
+    .bind(tenant)
+    .execute(&mut *reading)
+    .await
+    .unwrap();
+    let busy = enter(&w, &version(1, 1, None)).await.unwrap_err();
+    assert_eq!(busy.details[0].code, "PAYROLL_BUSY");
+    reading.rollback().await.unwrap();
+
+    let mut working = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(tenant)
+        .bind(run)
+        .execute(&mut *working)
+        .await
+        .unwrap();
+    let busy = enter(&w, &version(1, 1, None)).await.unwrap_err();
+    assert_eq!(busy.details[0].code, "PAYROLL_BUSY");
+    working.rollback().await.unwrap();
+    assert_eq!(stored().await, before);
+    assert!(!w.run(run).await.needs_recalculation);
+
+    let mut storing = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('payroll.gosi_rates:' || $1::text, 0))",
+    )
+    .bind(tenant)
+    .execute(&mut *storing)
+    .await
+    .unwrap();
+    let release = async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let sql = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted \
+                   AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+        let waiting: i64 = sqlx::query_scalar(sql)
+            .fetch_one(&mut *storing)
+            .await
+            .unwrap();
+        storing.rollback().await.unwrap();
+        waiting
+    };
+    let (calculated, waiting) = tokio::join!(w.calculate(run), release);
+    assert_eq!(waiting, 1, "the calculation waits for the version");
+    assert!(!calculated.needs_recalculation);
+    w.db.drop_database().await;
+}

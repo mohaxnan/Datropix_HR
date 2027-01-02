@@ -731,8 +731,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
 
 /// A calculated run asks for a new calculation when it priced its overtime with another rule than the
 /// company has now (T-0218), when it was sent while one of its names was joined into another and is open
-/// again (T-0170), when its attendance sheet or the source of attendance changed (T-0149), when a GOSI rate version it must count
-/// with was entered since (T-0291), or when the release before T-0229 calculated it. Runs already
+/// again (T-0170), when its attendance sheet or the source of attendance changed (T-0149), or when the release before T-0229 calculated it. Runs already
 /// sent or approved are checked at the lock ([`crate::inputs`]); locked runs keep their figures.
 async fn flag_outdated(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
     let calculated: Vec<Uuid> = runs
@@ -756,7 +755,6 @@ pub(crate) async fn outdated(
     found.extend(attendance_month::outdated(tx, calculated).await?);
     found.extend(crate::name_join::runs_with_joined(tx, calculated).await?);
     found.extend(deduction_limit::outdated(tx, calculated).await?);
-    found.extend(crate::gosi::outdated(tx, calculated).await?);
     Ok(found)
 }
 
@@ -2125,6 +2123,7 @@ pub(crate) async fn months_of(
     let settings = tenancy::current_settings(tx).await?;
     // For an employee without any work pattern.
     let company_work_days = (7 - i64::try_from(settings.weekend_days.len()).unwrap_or(2)).max(1);
+    crate::gosi::hold_rates(tx).await?;
     let rates = crate::gosi::load_all(tx).await?;
 
     let facts: Vec<_> = people::directory::employees_employed_between(tx, from, to)
