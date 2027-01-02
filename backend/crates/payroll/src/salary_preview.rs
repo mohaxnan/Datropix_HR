@@ -116,6 +116,7 @@ pub struct SalaryDifferenceItem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct OutsideRunDifference {
+    /// The minutes of the month itself. 0 when only hours that changed after the month was closed were paid by hand.
     pub minutes: i64,
     /// At the pay that is recorded before the change.
     pub before: Money,
@@ -123,6 +124,26 @@ pub struct OutsideRunDifference {
     pub now: Money,
     /// What is still to be paid by hand; below zero when these hours are worth less now.
     pub difference: Money,
+}
+
+impl OutsideRunDifference {
+    fn new(minutes: i64, before: i64, now: i64) -> Self {
+        OutsideRunDifference {
+            minutes,
+            before: Money::from_halalas(before),
+            now: Money::from_halalas(now),
+            difference: Money::from_halalas(now - before),
+        }
+    }
+
+    /// As a correction keeps it (migration 0155): all three or none.
+    pub(crate) fn stored(
+        minutes: Option<i64>,
+        before: Option<i64>,
+        now: Option<i64>,
+    ) -> Option<Self> {
+        Some(Self::new(minutes?, before?, now?))
+    }
 }
 
 /// What one closed month owes him.
@@ -182,8 +203,8 @@ pub struct RecordedSalaryDifference {
     pub month: String,
     /// 0 when what rose and what fell are the same, or only hours paid by hand move.
     pub difference: Money,
-    /// His overtime of that month that was paid by hand, as the preview showed it. The correction does not pay it and no run
-    /// does: HR pays it by hand. Not sent otherwise.
+    /// His overtime of that month that was paid by hand, as the preview showed it. No run pays it: the run that pays the
+    /// correction names it among the amounts outside it, and HR pays it by hand. Not sent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outside_run: Option<OutsideRunDifference>,
 }
@@ -364,6 +385,7 @@ impl SalaryMonths<'_> {
                 parts: &parts,
                 insurable_wage_before: month.shown.insurable_wage_before,
                 insurable_wage_now: month.shown.insurable_wage_now,
+                outside_run: month.shown.outside_run,
             };
             let by = caller.principal.membership_id;
             let correction_id = record_raise(tx, &raised, (recorded.id, from), by).await?;
@@ -649,7 +671,7 @@ async fn worked_out(
         cannot(
             run,
             "NOT_IN_RUN",
-            "A closed month that paid this person no longer covers him today. Repair his data, or date the raise after it.",
+            "A closed month paid this person, but by today's data its run no longer covers him: two runs of one month paid him, or his pay group or legal entity was changed for that month. Put him back into that run's pay group for that month, or date the raise after it.",
         )
     })?;
     let facts = &closed.payslip.facts;
@@ -738,7 +760,7 @@ async fn difference_of(
     known: &[Known],
     settled: &[Repriced],
 ) -> Result<(SalaryDifferenceMonth, Vec<PayLine>), AppError> {
-    let outside_run = moved_by_hand(before.by_hand.as_ref(), now.by_hand.as_ref());
+    let outside_run = moved_by_hand(before.by_hand.as_ref(), now.by_hand.as_ref(), settled);
     let paid_differs = paid_differs(closed, before, known);
     let (before, now) = (&before.calculated, &now.calculated);
     let mut moved = moved(closed, before, now);
@@ -870,14 +892,18 @@ fn paid_of(lines: &[PayLine], kind: LineKind, code: &str) -> i64 {
     lines.iter().filter(of).map(|line| line.amount).sum()
 }
 
-fn moved_by_hand(before: Option<&PayLine>, now: Option<&PayLine>) -> Option<OutsideRunDifference> {
-    let (before, now) = before.zip(now)?;
-    (before.amount != now.amount).then(|| OutsideRunDifference {
-        minutes: now.quantity.unwrap_or_default(),
-        before: Money::from_halalas(before.amount),
-        now: Money::from_halalas(now.amount),
-        difference: Money::from_halalas(now.amount - before.amount),
-    })
+/// The hours of the month that were paid by hand, with those a later salary settled by hand.
+fn moved_by_hand(
+    before: Option<&PayLine>,
+    now: Option<&PayLine>,
+    settled: &[Repriced],
+) -> Option<OutsideRunDifference> {
+    let of_month = |line: Option<&PayLine>| line.map_or(0, |line| line.amount);
+    let later = |side: fn(&Repriced) -> i64| settled.iter().map(side).sum::<i64>();
+    let before = of_month(before) + later(|one| one.by_hand_before);
+    let minutes = now.and_then(|line| line.quantity).unwrap_or(0);
+    let now = of_month(now) + later(|one| one.by_hand_now);
+    (before != now).then(|| OutsideRunDifference::new(minutes, before, now))
 }
 
 /// Whether the pay that is recorded before the change gives other amounts than the month was paid with. What is typed, and
@@ -1086,7 +1112,7 @@ mod tests {
             month.overtime_by_hand(120).unwrap()
         };
         let (before, now) = (at(600_000), at(720_000));
-        let moved = moved_by_hand(Some(&before), Some(&now)).unwrap();
+        let moved = moved_by_hand(Some(&before), Some(&now), &[]).unwrap();
         // An hour is 25.00 and half of it again, then 30.00 and half.
         assert_eq!(
             (
@@ -1097,7 +1123,7 @@ mod tests {
             ),
             (120, 7_500, 9_000, 1_500)
         );
-        assert_eq!(moved_by_hand(Some(&now), Some(&now)), None);
+        assert_eq!(moved_by_hand(Some(&now), Some(&now), &[]), None);
     }
 
     /// A month of 30 days on basic pay alone, with minutes that no payslip counted.

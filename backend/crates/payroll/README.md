@@ -116,8 +116,17 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   minutes off cost comes off these lines, so none is below zero. A later correction of the month starts from the new pay and never
   moves its social insurance: the new insurable wage is reported by hand. Like every correction it keeps its month locked (the
   refusal to reopen names the change) and can be taken back, audited, until a run that has it is sent. Taken back, the same change never pays that month again (the unique key keeps the row, q1057-1): the way
-  out is a correction of the payslip from the data of today, which finds the new pay. Overtime paid by hand is in no correction: the answer names it again (`outside_run`) and HR pays it by hand.
+  out is a correction of the payslip from the data of today, which finds the new pay. Overtime paid by hand is in no amount of it: the correction keeps
+  the hours (`salary_change.outside_run`, migration 0155), the run that pays the correction names them among the amounts outside it
+  (`SALARY_DIFFERENCE_yyyy_mm` in `outside_run` of the payslip), also when nothing else is owed, and HR pays them by hand.
   Without `check`: 409 `MONTH_CLOSED`, as before.
+- **A day of that month that changes after the raise** is priced at the new pay (`attendance_rates` of the correction, 0155): given back or
+  taken, by the last raise that stands. What a salary had settled before the raise, the raise prices again and pays itself, once. Not
+  priced: a change HR settled outside payroll; its worth is his to settle again.
+- **Who may save it:** the rights below are enough, `payroll.run.edit_amounts` is not asked for (q1057-3). Whoever may change a salary decides what
+  is owed, never for himself, and the paying run still needs its approval, where he counts as a maker.
+- **Two closed runs of one month that paid him** (no run is made so today): his pay group of the month names one of them, so the other refuses the
+  raise (409 `effective_from` NOT_IN_RUN) instead of counting it twice. Way out: a later date, or a correction of the payslip by hand.
 - `expected_version` belongs to one date: read the salary again when the date changes.
 - Rights: `people.employee.write` + `payroll.run.read`, and `payroll.component.manage` when an allowance changes, company-wide. Never
   one's own (409 `OWN_RECORD`).
@@ -609,11 +618,14 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
   a month of 28 days keeps the same rest as one without a change, because a day costs at most a thirtieth (ADR-0018). The payslip says so in a note.
 - **Overtime is paid at the days that give the most for an hour**, by hand too: the hour may be from any of them, and the law of its day is the least.
   `overtime` on the line holds the wages that were used. A formula reads the pay of his last day and has the law of every day as its floor.
-- `facts.attendance.rates.stretches` keeps the days and their pay, so a day that changes later is priced as the month priced it. A correction
+- `facts.attendance.rates.stretches` keeps the days and their pay, so a day that changes later is priced as the month priced it, beside the
+  unpaid days no sheet counts (`days_beside`: taken off by hand, sick without pay), which took the lower pay too (q1056-7). A correction
   that starts from what was paid cannot type days taken off in such a month (409 WAGE_UNKNOWN), and days added only while no correction
   stands, for only the payslip keeps the wages; the month calculated again can. The lines that stand say whether the month is such a one,
   so a raise that was saved after the month was closed counts too.
 - Two contracts with days between them: the days of the first keep its pay; those without a contract are paid at the pay of the last day.
+- The lines of annual leave (`paid_leave_difference` OWN_LINES) show the leave at the pay of his last day, also for leave days before the change: the
+  total is right, only the split between salary and leave is moved (q1056-4).
 - Days added by hand are paid at the highest pay of the month, also after a cut, as overtime is; whoever wants another amount types it. The
   wage of social insurance stays at the pay of his last day.
 - Readers of lines: `PayLine::component()`, as for the days before joining.

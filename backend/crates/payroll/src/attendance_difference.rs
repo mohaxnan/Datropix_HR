@@ -31,7 +31,8 @@ use crate::attendance_month::{
     AttendanceRates, RaisedRates, deducted_minutes, late_rule_of, within_the_day,
 };
 use crate::calc::{
-    EARLY_LEAVE, EmployeeMonth, PayLine, SHORT_HOURS, SICK_LEAVE_REDUCED, SickReduction, calculate,
+    EARLY_LEAVE, EmployeeMonth, PayLine, SHORT_HOURS, SICK_LEAVE_REDUCED, SickReduction,
+    WHOLE_DAY_BP, calculate,
 };
 use crate::entry_ways::OutsideRunAmount;
 use crate::item_base::{ABSENCE, LATE, MISSING_PUNCH, OVERTIME, UNPAID_LEAVE};
@@ -120,6 +121,7 @@ pub(crate) fn outside_run(differences: &[PaidDifference]) -> Vec<OutsideRunAmoun
                 month_name(&difference.month, PayslipLanguage::En)
             ),
             amount: difference.by_hand,
+            correction: None,
             minutes: None,
             overtime: None,
             formula: None,
@@ -329,8 +331,11 @@ async fn priced_at(
         }
         taken
     };
-    let before = taken(&corrected.before, &lost_before);
-    let after = taken(&corrected.after, &lost_after);
+    let mut before = taken(&corrected.before, &lost_before);
+    let mut after = taken(&corrected.after, &lost_after);
+    // The sick days that change are in the two already.
+    let beside = (rates.days_beside - before.unpaid_sick_days()).max(0);
+    (before.beside, after.beside) = (beside, beside);
     if moves_an_unknown_base(&policy, &rates, &before, &after) {
         return Ok(None);
     }
@@ -394,12 +399,16 @@ pub(crate) async fn worth(
     Ok(found.map(|priced| (priced.amount(), priced.by_hand())))
 }
 
-/// Differences of one month that a salary settled, at two pays: halalas, below zero = taken, without what is settled by hand.
+/// Differences of one month that a salary settled, at two pays: halalas, below zero = taken.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Repriced {
     pub difference_ids: Vec<Uuid>,
+    /// Without the overtime that is settled by hand.
     pub before: i64,
     pub now: i64,
+    /// That overtime.
+    pub by_hand_before: i64,
+    pub by_hand_now: i64,
 }
 
 /// What salaries settled already for changed days of `month`, at the pay that holds for it until now and at `raise`. None when
@@ -435,6 +444,8 @@ pub(crate) async fn at_new_pay(
             difference_ids: ids,
             before: before.amount(),
             now: now.amount(),
+            by_hand_before: before.by_hand(),
+            by_hand_now: now.by_hand(),
         });
     }
     Ok(Some(out))
@@ -481,6 +492,8 @@ struct Taken {
     sick: BTreeMap<i32, i64>,
     minutes: Vec<[i64; 3]>,
     overtime: i64,
+    /// [`AttendanceRates::days_beside`] without the sick days of `sick`.
+    beside: i64,
 }
 
 impl Taken {
@@ -507,6 +520,10 @@ impl Taken {
             taken.overtime += day.overtime_accepted_minutes;
         }
         taken
+    }
+
+    fn unpaid_sick_days(&self) -> i64 {
+        self.sick.get(&WHOLE_DAY_BP).copied().unwrap_or(0)
     }
 
     /// Days without any pay.
@@ -561,7 +578,8 @@ impl Taken {
                 .collect(),
             overtime_minutes: self.overtime,
             days_added: 0,
-            days_deducted: 0,
+            // On both sides, so they cost nothing here; they only take the days of the lower pay before the others.
+            days_deducted: self.beside,
             additions: Vec::new(),
             deductions: Vec::new(),
             gosi: None,
@@ -889,6 +907,7 @@ mod tests {
         bases: BTreeMap::new(),
         switches: BTreeMap::new(),
         stretches: Vec::new(),
+        days_beside: 0,
         overtime_by_hand: false,
     };
 
@@ -1005,6 +1024,16 @@ mod tests {
             assert_eq!(pays(14, 0) - pays(15, 0), 20_000);
             assert_eq!(pays(0, 0) - pays(1, 0), 20_000);
             assert_eq!(pays(0, 60) - pays(0, 0), 5_625);
+            // Fifteen days taken off by hand used up the lower pay: one absence beside them cost 300.00 and comes back so.
+            let beside = |absent: i64| {
+                let taken = Taken {
+                    absent,
+                    beside: 15,
+                    ..Taken::default()
+                };
+                taken.pay(&policy, &kept)
+            };
+            assert_eq!(beside(0) - beside(1), 30_000);
         }
     }
 

@@ -1152,15 +1152,28 @@ impl EmployeeMonth {
     /// Days of the month that pay nothing, in hundredths: absence, unpaid leave, a missing punch, sick days without pay and days
     /// taken off by hand.
     fn unpaid_x100(&self) -> i64 {
-        let sick: i64 = self
-            .sick_reduced
-            .iter()
-            .filter(|sick| sick.deducted_bp == WHOLE_DAY_BP)
-            .map(|sick| sick.days)
-            .sum();
         self.absent_x100()
             + self.unpaid_leave_x100()
-            + (sick + self.not_worked_days + self.days_deducted) * DAY_X100
+            + (self.unpaid_sick_days() + self.not_worked_days + self.days_deducted) * DAY_X100
+    }
+
+    /// Sick days that pay nothing.
+    pub(crate) fn unpaid_sick_days(&self) -> i64 {
+        let whole = |sick: &&SickReduction| sick.deducted_bp == WHOLE_DAY_BP;
+        self.sick_reduced
+            .iter()
+            .filter(whole)
+            .map(|sick| sick.days)
+            .sum()
+    }
+
+    /// Of a month whose pay changed inside it, for its payslip to keep beside [`Self::wage_stretches`]: the unpaid days that come
+    /// from no attendance sheet. 0 without a change.
+    pub(crate) fn unpaid_beside_the_sheet(&self) -> i64 {
+        if self.earlier_pay.is_empty() {
+            return 0;
+        }
+        self.days_deducted + self.unpaid_sick_days()
     }
 
     /// What the days before the change move: for each component the pay of those days less what the new pay counts for them, by
@@ -1801,7 +1814,14 @@ fn at_most_all_of(fixed: i64, lines: &mut [PayLine]) {
         .filter(|line| of_days(line))
         .max_by_key(|line| (line.code != WORK_DAYS_DEDUCTED, line.amount));
     if let Some(line) = largest {
-        line.amount = (line.amount - (taken - fixed).max(0)).max(0);
+        let amount = (line.amount - (taken - fixed).max(0)).max(0);
+        if amount < line.amount {
+            line.amount = amount;
+            // The printed steps end at what is taken.
+            if let Some(rule) = &mut line.formula {
+                rule.lowered_to = Some(amount);
+            }
+        }
     }
 }
 

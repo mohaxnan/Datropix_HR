@@ -1857,6 +1857,49 @@ impl World {
         .await
     }
 
+    /// January, closed, with two hours of overtime that were paid by hand.
+    async fn january_with_hours_by_hand(&self) -> Uuid {
+        let by = caller(&self.hr);
+        let items = attendance_items::list(&self.module, &by, None)
+            .await
+            .unwrap();
+        let overtime = items.items.iter().find(|i| i.code == "OVERTIME").unwrap();
+        let way = AttendanceItemInput {
+            expected_version: overtime.version,
+            payment_way: Some(Some(PaymentWay::OutsideRun)),
+            ..AttendanceItemInput::default()
+        };
+        attendance_items::set(&self.module, &by, &meta(), "OVERTIME", None, &way)
+            .await
+            .unwrap();
+        let january = self.run("2027-01").await;
+        self.entry(
+            january,
+            RunEntryInput {
+                overtime_minutes: Some(120),
+                payment_way: Some(EntryPaymentWay::OutsideRun),
+                ..entry(EntryKind::Overtime)
+            },
+        )
+        .await;
+        self.calculate(january).await;
+        self.move_to(january, RunStatus::Locked).await;
+        january
+    }
+
+    /// (code, halalas) of what HR pays him by hand beside the run, by its payslip.
+    async fn by_hand_in(&self, run: Uuid) -> Vec<(String, i64)> {
+        let slip: serde_json::Value = serde_json::from_str(&self.payslip(run).await).unwrap();
+        let outside = slip["facts"]["outside_run"].as_array().cloned();
+        let of = |one: &serde_json::Value| {
+            (
+                one["code"].as_str().unwrap().to_owned(),
+                one["amount"].as_i64().unwrap(),
+            )
+        };
+        outside.unwrap_or_default().iter().map(of).collect()
+    }
+
     async fn typed_on_paid(
         &self,
         run: Uuid,
@@ -2118,29 +2161,7 @@ async fn a_raise_in_a_closed_month_is_refused_or_names_what_it_leaves_out() {
 #[tokio::test]
 async fn overtime_by_hand_and_pay_of_another_day_are_named() {
     let w = world().await;
-    let by = caller(&w.hr);
-    let items = attendance_items::list(&w.module, &by, None).await.unwrap();
-    let overtime = items.items.iter().find(|i| i.code == "OVERTIME").unwrap();
-    let way = AttendanceItemInput {
-        expected_version: overtime.version,
-        payment_way: Some(Some(PaymentWay::OutsideRun)),
-        ..AttendanceItemInput::default()
-    };
-    attendance_items::set(&w.module, &by, &meta(), "OVERTIME", None, &way)
-        .await
-        .unwrap();
-    let january = w.run("2027-01").await;
-    w.entry(
-        january,
-        RunEntryInput {
-            overtime_minutes: Some(120),
-            payment_way: Some(EntryPaymentWay::OutsideRun),
-            ..entry(EntryKind::Overtime)
-        },
-    )
-    .await;
-    w.calculate(january).await;
-    w.move_to(january, RunStatus::Locked).await;
+    w.january_with_hours_by_hand().await;
     let first = day(2027, 1, 1);
 
     let owed = w.owed(first, 720_000).await.unwrap();
@@ -2193,6 +2214,178 @@ async fn overtime_by_hand_and_pay_of_another_day_are_named() {
         .map(|one| one.1)
         .sum();
     assert_eq!(paid, 20_000);
+    // The run that pays the correction names the hours outside its total, once.
+    let owed = shown.months[0].outside_run.unwrap().difference.halalas();
+    let named = vec![("SALARY_DIFFERENCE_2027_01".to_owned(), owed)];
+    assert_eq!(w.by_hand_in(february).await, named);
+    w.calculate(february).await;
+    assert_eq!(w.by_hand_in(february).await, named);
+    w.move_to(february, RunStatus::Locked).await;
+    let march = w.calculated("2027-03").await;
+    assert!(w.by_hand_in(march).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// q1057-8: basic salary up, housing down by the same. The salary is the same, and two hours by hand are worth more: the
+/// correction owes nothing, and its hours wait for the run that names them.
+#[tokio::test]
+async fn hours_paid_by_hand_wait_for_a_run_also_when_nothing_else_is_owed() {
+    use payroll::corrections::PayslipCorrectionStatus::{InRun, Settled, Waiting};
+    let w = world().await;
+    let january = w.january_with_hours_by_hand().await;
+    let first = day(2027, 1, 1);
+    let mut input = w.form(first).await;
+    input.basic_salary = Money::from_halalas(BASIC + HOUSING);
+    input.housing_allowance = Money::ZERO;
+    let shown = w.preview_as(&w.hr, w.person, &input).await.unwrap();
+    assert_eq!(shown.total, Money::ZERO);
+    // Half of the basic hour on top: 12.50 before, 15.63 now.
+    let hours = shown.months[0].outside_run.unwrap();
+    assert!(hours.difference.halalas() > 0);
+    input.check = Some(shown.check);
+    let saved = w.change(&input).await.unwrap();
+    assert_eq!(saved.differences[0].difference, Money::ZERO);
+    assert_eq!(saved.differences[0].outside_run, Some(hours));
+
+    let of_january = async || {
+        let list = corrections::list(&w.module, &caller(&w.hr), january, w.person).await;
+        let [one] = &list.unwrap().items[..] else {
+            panic!("one correction");
+        };
+        let open = corrections::open(&w.module, &caller(&w.hr)).await.unwrap();
+        (
+            one.status,
+            one.salary_change.unwrap().outside_run,
+            open.items.len(),
+        )
+    };
+    assert_eq!(of_january().await, (Waiting, Some(hours), 1));
+    let february = w.calculated("2027-02").await;
+    let named = vec![(
+        "SALARY_DIFFERENCE_2027_01".to_owned(),
+        hours.difference.halalas(),
+    )];
+    assert!(w.differences_in(february).await.is_empty());
+    assert_eq!(w.by_hand_in(february).await, named);
+    assert_eq!(of_january().await, (InRun, Some(hours), 1));
+    w.move_to(february, RunStatus::Locked).await;
+    assert_eq!(of_january().await, (Settled, Some(hours), 0));
+    w.db.drop_database().await;
+}
+
+/// q1057-5: two saves of the same change at the same moment owe it once.
+#[tokio::test]
+async fn of_two_saves_of_one_raise_over_a_closed_month_one_wins() {
+    let w = world().await;
+    let january = w.calculated("2027-01").await;
+    w.move_to(january, RunStatus::Locked).await;
+    let mut input = w.form(day(2027, 1, 1)).await;
+    input.basic_salary = Money::from_halalas(720_000);
+    input.check = Some(w.preview_as(&w.hr, w.person, &input).await.unwrap().check);
+    let (one, two) = tokio::join!(
+        w.change_as(&w.hr, w.person, &input),
+        w.change_as(&w.officer, w.person, &input)
+    );
+    assert!(one.is_ok() != two.is_ok(), "{one:?} {two:?}");
+    assert_eq!(one.err().or(two.err()).unwrap().code, ErrorCode::Conflict);
+    let kept = "SELECT count(*) FROM payroll_payslip_corrections WHERE employee_id = $1";
+    assert_eq!(w.sql_i64(kept, w.person).await, 1);
+    w.db.drop_database().await;
+}
+
+/// q1057-5: a paying run that is deleted, or opened again, neither loses the difference nor pays it twice.
+#[tokio::test]
+async fn the_run_that_pays_a_raise_may_be_deleted_or_opened_again() {
+    let w = world().await;
+    let january = w.calculated("2027-01").await;
+    w.move_to(january, RunStatus::Locked).await;
+    let mut input = w.form(day(2027, 1, 1)).await;
+    input.basic_salary = Money::from_halalas(720_000);
+    input.check = Some(w.preview_as(&w.hr, w.person, &input).await.unwrap().check);
+    w.change(&input).await.unwrap();
+    let paid = async |run| -> i64 {
+        let lines = w.differences_in(run).await;
+        lines.iter().map(|one| one.1).sum()
+    };
+    let february = w.calculated("2027-02").await;
+    assert_eq!(paid(february).await, 120_000);
+    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), february)
+        .await
+        .unwrap();
+    let february = w.calculated("2027-02").await;
+    assert_eq!(paid(february).await, 120_000);
+    w.move_to(february, RunStatus::Locked).await;
+
+    let reopener = w.reopener().await;
+    let input = payroll::reopen::PayrollRunReopenInput {
+        reason: "Synthetic reason of a test".to_owned(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: false,
+    };
+    payroll::reopen::reopen(&w.module, &caller(&reopener), &meta(), february, &input)
+        .await
+        .unwrap();
+    w.calculate(february).await;
+    assert_eq!(paid(february).await, 120_000);
+    w.move_to(february, RunStatus::Locked).await;
+    let march = w.calculated("2027-03").await;
+    assert_eq!(paid(march).await, 0);
+    w.db.drop_database().await;
+}
+
+/// Two closed runs of one month that paid one person, as no run is made today: the raise is refused, never counted twice.
+#[tokio::test]
+async fn a_month_that_paid_him_in_two_runs_refuses_the_raise() {
+    let w = world().await;
+    let january = w.calculated("2027-01").await;
+    let group = payroll::pay_groups::PayGroupInput {
+        legal_entity_id: w.entity,
+        name_ar: "مجموعة".to_owned(),
+        name_en: None,
+    };
+    let group = payroll::pay_groups::create(&w.module, &caller(&w.hr), &meta(), &group)
+        .await
+        .unwrap();
+    let month = payroll::pay_groups::PayGroupRunInput {
+        month: "2027-01".to_owned(),
+        is_trial: false,
+    };
+    let second =
+        payroll::pay_groups::create_run(&w.module, &caller(&w.hr), &meta(), group.id, &month)
+            .await
+            .unwrap()
+            .id;
+    w.calculate(second).await;
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let copied = sqlx::query(
+        "INSERT INTO payroll_payslips SELECT (jsonb_populate_record(p,          jsonb_build_object('run_id', $2::uuid, 'id', gen_random_uuid()))).* \
+         FROM payroll_payslips p WHERE p.run_id = $1 AND p.employee_id = $3",
+    )
+    .bind(january)
+    .bind(second)
+    .bind(w.person)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(copied.rows_affected(), 1);
+    tx.commit().await.unwrap();
+    w.move_to(january, RunStatus::Locked).await;
+    w.move_to(second, RunStatus::Locked).await;
+    let error = w.owed(day(2027, 1, 1), 720_000).await.unwrap_err();
+    assert_problem(
+        &error,
+        ErrorCode::Conflict,
+        &[
+            ("effective_from", "NOT_IN_RUN"),
+            ("closed_month:2027-01", "LOCKED"),
+        ],
+    );
+    assert!(error.message.contains("two runs of one month"));
     w.db.drop_database().await;
 }
 

@@ -2548,6 +2548,7 @@ pub(crate) async fn calculate_up_to(
             room,
         );
         facts.carried_forward.extend(corrected.carried);
+        facts.outside_run.extend(corrected.outside_run);
         let mut warnings: Vec<&str> = Vec::new();
         for (code, amount) in &loans.carried {
             facts.carried_forward.push(CarriedLine {

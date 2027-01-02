@@ -42,6 +42,7 @@ use crate::correction_pdf;
 use crate::entry_names::{is_remembered, is_reserved_code, listed};
 use crate::entry_ways::OutsideRunAmount;
 use crate::item_base::{ABSENCE, BASE_ITEMS, ItemBase, LATE, UNPAID_LEAVE, days_at_their_base};
+
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name, name_then};
 use crate::payslips::{
     CarriedLine, CarryReason, PRINTED_WORDS, PayComponentName, Payslip, free_names_of_lines,
@@ -51,6 +52,7 @@ use crate::runs::{
     self, EntryKind, PayrollRun, RunStatus, entries_of, free_names_of, lock_later_open,
     lock_status, mark_stale, months_of, name_lines,
 };
+use crate::salary_preview::OutsideRunDifference;
 use crate::work_days::Employment;
 use crate::{
     Payroll, RUN_EDIT_AMOUNTS, RUN_MANAGE, RUN_READ, conflict, field_error, invalid, is_code,
@@ -70,6 +72,7 @@ macro_rules! correction_columns {
         "c.id, c.run_id, c.employee_id, c.seq, c.wrong_lines, c.right_lines, c.by_hand, c.monthly_wage, \
          c.net_difference, c.reason, c.consent_on, c.created_by_membership_id, c.created_at, c.cancelled_at, \
          c.cancel_reason, c.contract_pay_change_id, c.insurable_wage_before, c.insurable_wage_now, \
+         c.outside_run_minutes, c.outside_run_before, c.outside_run_now, \
          r.period_start \
          FROM payroll_payslip_corrections c \
          JOIN payroll_runs r ON r.tenant_id = c.tenant_id AND r.id = c.run_id "
@@ -307,7 +310,7 @@ pub struct PayslipCorrectionSettlement {
     pub month: String,
     /// Final only when LOCKED.
     pub run_status: RunStatus,
-    /// > 0; the direction is that of the correction.
+    /// The direction is that of the correction. 0: this run only names the hours that are paid by hand.
     pub amount: Money,
 }
 
@@ -359,6 +362,11 @@ pub struct PayslipCorrectionSalaryChange {
     /// At the new pay.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub insurable_wage_now: Option<Money>,
+    /// His overtime of that month that was paid by hand. The run that pays the correction names the difference among the
+    /// amounts outside it (`outside_run` of the payslip), and HR pays it by hand. In no amount of the correction. Not sent
+    /// when nothing of it moved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outside_run: Option<OutsideRunDifference>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -395,6 +403,12 @@ impl Stored {
     fn stands(&self) -> bool {
         self.cancel_reason != Some(PayslipCorrectionCancelReason::Mistake)
     }
+
+    /// It names hours that are paid by hand.
+    fn by_hand_moves(&self) -> bool {
+        self.salary_change
+            .is_some_and(|change| change.outside_run.is_some())
+    }
 }
 
 fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
@@ -421,6 +435,11 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
             id,
             insurable_wage_before: wage("insurable_wage_before")?,
             insurable_wage_now: wage("insurable_wage_now")?,
+            outside_run: OutsideRunDifference::stored(
+                row.try_get("outside_run_minutes")?,
+                row.try_get("outside_run_before")?,
+                row.try_get("outside_run_now")?,
+            ),
         }),
     };
     Ok(Stored {
@@ -500,9 +519,9 @@ async fn settlements_of(
     }
     let rows: Vec<(Uuid, Uuid, NaiveDate, String, i64)> = sqlx::query_as(
         "SELECT (l.line->'correction'->>'id')::uuid, r.id, r.period_start, r.status, \
-                SUM((l.line->>'amount')::bigint)::bigint \
+                COALESCE(SUM((l.line->>'amount')::bigint) FILTER (WHERE l.line ? 'kind'), 0)::bigint \
          FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
-         CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS l(line) \
+         CROSS JOIN LATERAL jsonb_array_elements(p.lines || COALESCE(p.facts->'outside_run', '[]'::jsonb)) AS l(line) \
          WHERE p.tenant_id = $1 AND p.employee_id = ANY($2) \
            AND l.line->'correction'->>'id' IN (SELECT unnest($3::uuid[])::text) \
          GROUP BY 1, r.id, r.period_start, r.status ORDER BY r.period_start, r.id",
@@ -540,6 +559,8 @@ pub(crate) struct Owed {
     pub amount: i64,
     /// Of a salary change: the lines it is paid on. Empty for a correction by hand.
     pub parts: Vec<SalaryPartOwed>,
+    /// Of a salary change: what its month adds to overtime that was paid by hand, when no run named it yet.
+    pub by_hand: Option<i64>,
 }
 
 /// One line of what a salary change owes for a closed month (T-0280 S7), as it was named when the change was saved.
@@ -568,13 +589,15 @@ pub(crate) async fn owed_for_run(
         NaiveDate,
         i64,
         Option<sqlx::types::Json<Vec<SalaryPartOwed>>>,
+        Option<i64>,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT c.id, c.employee_id, r.period_start, c.net_difference, c.salary_parts \
+        "SELECT c.id, c.employee_id, r.period_start, c.net_difference, c.salary_parts, \
+                c.outside_run_now - c.outside_run_before \
          FROM payroll_payslip_corrections c \
          JOIN payroll_runs r ON r.tenant_id = c.tenant_id AND r.id = c.run_id \
          WHERE c.tenant_id = $1 AND c.employee_id = ANY($2) AND c.cancelled_at IS NULL \
-           AND c.net_difference <> 0 AND r.period_start < $3 AND ($4::timestamptz IS NULL OR c.created_at <= $4) \
+           AND (c.net_difference <> 0 OR c.outside_run_now IS NOT NULL) AND r.period_start < $3 AND ($4::timestamptz IS NULL OR c.created_at <= $4) \
          ORDER BY c.employee_id, c.created_at, c.id FOR UPDATE OF c",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -588,13 +611,17 @@ pub(crate) async fn owed_for_run(
     let ids: Vec<Uuid> = rows.iter().map(|(id, ..)| *id).collect();
     let settled = settlements_of(tx, &ids, employees).await?;
     let mut owed: HashMap<Uuid, Vec<Owed>> = HashMap::new();
-    for (id, employee, start, difference, parts) in rows {
-        let elsewhere = settled.get(&id).map_or(0, |list| {
-            let others = list.iter().filter(|s| s.run_id != run_id);
-            others.map(|s| s.amount.halalas()).sum::<i64>()
-        });
+    for (id, employee, start, difference, parts, by_hand) in rows {
+        let held = settled.get(&id).into_iter().flatten();
+        let others: Vec<i64> = held
+            .filter(|s| s.run_id != run_id)
+            .map(|s| s.amount.halalas())
+            .collect();
+        let elsewhere: i64 = others.iter().sum();
+        // It goes with the lines of the correction, so the run that has those names it too.
+        let by_hand = by_hand.filter(|_| others.is_empty());
         let left = (difference.abs() - elsewhere).max(0);
-        if left > 0 {
+        if left > 0 || by_hand.is_some() {
             owed.entry(employee).or_default().push(Owed {
                 correction: CorrectedPayslip {
                     id,
@@ -603,6 +630,7 @@ pub(crate) async fn owed_for_run(
                 },
                 amount: left * difference.signum(),
                 parts: parts.map(|parts| parts.0).unwrap_or_default(),
+                by_hand,
             });
         }
     }
@@ -614,7 +642,7 @@ pub(crate) async fn owed_for_run(
 pub(crate) async fn held_by_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid>, AppError> {
     sqlx::query_scalar(
         "SELECT p.employee_id FROM payroll_payslips p \
-         CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS l(line) \
+         CROSS JOIN LATERAL jsonb_array_elements(p.lines || COALESCE(p.facts->'outside_run', '[]'::jsonb)) AS l(line) \
          WHERE p.tenant_id = $1 AND p.run_id = $2 AND l.line->'correction'->>'id' IS NOT NULL \
          GROUP BY p.employee_id, l.line->'correction'->>'id'",
     )
@@ -629,7 +657,7 @@ pub(crate) async fn held_by_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<U
 pub(crate) async fn makers_of_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid>, AppError> {
     sqlx::query_scalar(
         "SELECT DISTINCT c.created_by_membership_id FROM payroll_payslips p \
-         CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS l(line) \
+         CROSS JOIN LATERAL jsonb_array_elements(p.lines || COALESCE(p.facts->'outside_run', '[]'::jsonb)) AS l(line) \
          JOIN payroll_payslip_corrections c ON c.tenant_id = p.tenant_id AND c.employee_id = p.employee_id \
               AND c.id::text = l.line->'correction'->>'id' \
          WHERE p.tenant_id = $1 AND p.run_id = $2",
@@ -646,6 +674,8 @@ pub(crate) async fn makers_of_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec
 pub(crate) struct Allocated {
     pub lines: Vec<PayLine>,
     pub carried: Vec<CarriedLine>,
+    /// Paid by hand beside the run.
+    pub outside_run: Vec<OutsideRunAmount>,
 }
 
 impl Allocated {
@@ -683,6 +713,10 @@ pub(crate) fn allocate(owed: &[Owed], has_contract: bool, room: i64) -> Allocate
             out.carry(code, due, CarryReason::NoContract);
             continue;
         }
+        if let Some(amount) = item.by_hand {
+            out.outside_run
+                .push(salary_by_hand(amount, &item.correction));
+        }
         let now = if item.amount > 0 { due } else { due.min(room) };
         if item.amount < 0 {
             room -= now;
@@ -716,6 +750,27 @@ fn salary_line(part: &SalaryPartOwed, owed: &Owed) -> PayLine {
             ..owed.correction.clone()
         }),
         ..calc::line(CORRECTION_ADDED, LineKind::Earning, part.amount)
+    }
+}
+
+/// What a salary change adds to overtime of a closed month that was paid by hand: HR pays it by hand too.
+fn salary_by_hand(amount: i64, correction: &CorrectedPayslip) -> OutsideRunAmount {
+    let month = |language| month_name(&correction.month, language);
+    OutsideRunAmount {
+        code: format!("SALARY_DIFFERENCE_{}", correction.month.replace('-', "_")),
+        name_ar: format!(
+            "فرق العمل الإضافي بعد تغيير الراتب، {}",
+            month(PayslipLanguage::Ar)
+        ),
+        name_en: format!(
+            "Overtime difference after a salary change, {}",
+            month(PayslipLanguage::En)
+        ),
+        amount,
+        correction: Some(correction.clone()),
+        minutes: None,
+        overtime: None,
+        formula: None,
     }
 }
 
@@ -1830,6 +1885,8 @@ pub(crate) struct RaisedPayslip<'a> {
     pub parts: &'a [SalaryPartOwed],
     pub insurable_wage_before: Option<Money>,
     pub insurable_wage_now: Option<Money>,
+    /// His overtime that was paid by hand, when the new pay moves it.
+    pub outside_run: Option<OutsideRunDifference>,
 }
 
 /// Stores what the salary change `change_id` from `from` on owes for a closed month as a correction of its payslip: the next
@@ -1870,8 +1927,10 @@ pub(crate) async fn record_raise(
     sqlx::query_scalar(
         "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
          by_hand, monthly_wage, net_difference, employer_difference, reason, created_by_membership_id, \
-         contract_pay_change_id, salary_parts, insurable_wage_before, insurable_wage_now, attendance_rates) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, $12, $13, $14, $15, $16) RETURNING id",
+         contract_pay_change_id, salary_parts, insurable_wage_before, insurable_wage_now, attendance_rates, \
+         outside_run_minutes, outside_run_before, outside_run_now) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, $12, $13, $14, $15, $16, \
+                 $17, $18, $19) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(month.run.id)
@@ -1892,6 +1951,9 @@ pub(crate) async fn record_raise(
     .bind(month.insurable_wage_before.map(Money::halalas))
     .bind(month.insurable_wage_now.map(Money::halalas))
     .bind(sqlx::types::Json(month.rates))
+    .bind(month.outside_run.map(|hours| hours.minutes))
+    .bind(month.outside_run.map(|hours| hours.before.halalas()))
+    .bind(month.outside_run.map(|hours| hours.now.halalas()))
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("record what a salary change owes"))
@@ -1904,9 +1966,9 @@ pub(crate) async fn raises_of_run(
     run_id: Uuid,
 ) -> Result<Vec<(NaiveDate, bool)>, AppError> {
     sqlx::query_as(
-        "SELECT ch.effective_from, bool_and(c.cancelled_at IS NOT NULL OR c.net_difference = 0 OR EXISTS ( \
+        "SELECT ch.effective_from, bool_and(c.cancelled_at IS NOT NULL OR (c.net_difference = 0 AND c.outside_run_now IS NULL) OR EXISTS ( \
              SELECT 1 FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
-             CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS l(line) \
+             CROSS JOIN LATERAL jsonb_array_elements(p.lines || COALESCE(p.facts->'outside_run', '[]'::jsonb)) AS l(line) \
              WHERE p.tenant_id = c.tenant_id AND p.employee_id = c.employee_id AND r.status = 'LOCKED' \
                AND l.line->'correction'->>'id' = c.id::text)) \
          FROM payroll_payslip_corrections c \
@@ -2041,7 +2103,7 @@ pub async fn cancel(
                 "NOT_LEFT",
             ));
         }
-        if status_of(now.net_difference, None, &held).1 == 0 {
+        if status_of(now.net_difference, false, None, &held).1 == 0 {
             return Err(conflict(
                 "Nothing of this correction is owed any more.",
                 "reason",
@@ -2122,13 +2184,18 @@ pub async fn open(
     let rows = sqlx::query(concat!(
         "SELECT ",
         correction_columns!(),
-        "WHERE c.tenant_id = $1 AND c.cancelled_at IS NULL AND c.net_difference <> 0 \
-           AND abs(c.net_difference) > COALESCE(( \
+        "WHERE c.tenant_id = $1 AND c.cancelled_at IS NULL AND (abs(c.net_difference) > COALESCE(( \
                SELECT SUM((l.line->>'amount')::bigint) FROM payroll_payslips p \
                JOIN payroll_runs s ON s.tenant_id = p.tenant_id AND s.id = p.run_id AND s.status = 'LOCKED' \
                CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS l(line) \
                WHERE p.tenant_id = c.tenant_id AND p.employee_id = c.employee_id \
                  AND l.line->'correction'->>'id' = c.id::text), 0) \
+             OR (c.outside_run_now IS NOT NULL AND NOT EXISTS ( \
+               SELECT 1 FROM payroll_payslips p \
+               JOIN payroll_runs s ON s.tenant_id = p.tenant_id AND s.id = p.run_id AND s.status = 'LOCKED' \
+               CROSS JOIN LATERAL jsonb_array_elements(p.lines || COALESCE(p.facts->'outside_run', '[]'::jsonb)) AS l(line) \
+               WHERE p.tenant_id = c.tenant_id AND p.employee_id = c.employee_id \
+                 AND l.line->'correction'->>'id' = c.id::text))) \
          ORDER BY r.period_start, c.created_at, c.id LIMIT 1000"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -2181,7 +2248,12 @@ async fn views(
         .into_iter()
         .map(|c| {
             let settlements = settlements.remove(&c.id).unwrap_or_default();
-            let (status, owed) = status_of(c.net_difference, c.cancel_reason, &settlements);
+            let (status, owed) = status_of(
+                c.net_difference,
+                c.by_hand_moves(),
+                c.cancel_reason,
+                &settlements,
+            );
             let employee = people.get(&c.employee_id).cloned();
             let on_payslip = on_payslips.get(&(c.run_id, c.employee_id));
             let on_payslip = on_payslip.unwrap_or(&no_payslip);
@@ -2209,9 +2281,10 @@ async fn views(
         .collect()
 }
 
-/// (status, what locked runs have not settled).
+/// (status, what locked runs have not settled). `by_hand`: it names hours that are paid by hand.
 fn status_of(
     net_difference: i64,
+    by_hand: bool,
     closed: Option<PayslipCorrectionCancelReason>,
     settlements: &[PayslipCorrectionSettlement],
 ) -> (PayslipCorrectionStatus, i64) {
@@ -2231,7 +2304,9 @@ fn status_of(
         .map(|s| s.amount.halalas())
         .sum();
     let owed = (net_difference.abs() - locked).max(0);
-    let status = if owed == 0 {
+    // Hours that are paid by hand wait for the run that names them, also when nothing else is owed.
+    let named = !by_hand || settlements.iter().any(is_locked);
+    let status = if owed == 0 && named {
         PayslipCorrectionStatus::Settled
     } else if settlements.iter().any(|s| !is_locked(s)) {
         PayslipCorrectionStatus::InRun
@@ -2576,6 +2651,7 @@ mod tests {
             },
             amount,
             parts: Vec::new(),
+            by_hand: None,
         }
     }
 
@@ -2620,6 +2696,25 @@ mod tests {
         };
         let lines = allocate(&[rest], true, 0).lines;
         assert_eq!((lines.len(), lines[0].amount), (1, 50_000));
+        // Hours paid by hand are named beside the lines, also alone, and never in them.
+        let hours = Owed {
+            by_hand: Some(1_500),
+            ..owed(1, "2026-10", 0)
+        };
+        let named = allocate(std::slice::from_ref(&hours), true, 0);
+        assert!(named.lines.is_empty());
+        let [one] = &named.outside_run[..] else {
+            panic!("one amount by hand");
+        };
+        assert_eq!(
+            (one.code.as_str(), one.amount),
+            ("SALARY_DIFFERENCE_2026_10", 1_500)
+        );
+        assert_eq!(
+            one.correction.as_ref().map(|c| c.id),
+            Some(Uuid::from_u128(1))
+        );
+        assert!(allocate(&[hours], false, 0).outside_run.is_empty());
     }
 
     #[test]
@@ -2713,22 +2808,33 @@ mod tests {
             amount: Money::from_halalas(amount),
         };
         use PayslipCorrectionStatus::{Cancelled, InRun, Settled, Waiting};
-        assert_eq!(status_of(-100, None, &[]), (Waiting, 100));
+        assert_eq!(status_of(-100, false, None, &[]), (Waiting, 100));
         let calculated = part(RunStatus::Calculated, 100);
-        assert_eq!(status_of(-100, None, &[calculated]), (InRun, 100));
+        assert_eq!(status_of(-100, false, None, &[calculated]), (InRun, 100));
         let locked = part(RunStatus::Locked, 60);
         assert_eq!(
-            status_of(-100, None, std::slice::from_ref(&locked)),
+            status_of(-100, false, None, std::slice::from_ref(&locked)),
             (Waiting, 40)
         );
         let rest = part(RunStatus::Locked, 40);
-        assert_eq!(status_of(-100, None, &[locked, rest]), (Settled, 0));
-        assert_eq!(status_of(0, None, &[]), (Settled, 0));
+        assert_eq!(status_of(-100, false, None, &[locked, rest]), (Settled, 0));
+        assert_eq!(status_of(0, false, None, &[]), (Settled, 0));
+        // Only hours paid by hand: they wait for the run that names them, and a closed run is the end of it.
+        assert_eq!(status_of(0, true, None, &[]), (Waiting, 0));
+        let named = part(RunStatus::Calculated, 0);
+        assert_eq!(status_of(0, true, None, &[named]), (InRun, 0));
+        let named = part(RunStatus::Locked, 0);
+        assert_eq!(status_of(0, true, None, &[named]), (Settled, 0));
         assert_eq!(
-            status_of(100, Some(PayslipCorrectionCancelReason::Mistake), &[]),
+            status_of(
+                100,
+                false,
+                Some(PayslipCorrectionCancelReason::Mistake),
+                &[]
+            ),
             (Cancelled, 0)
         );
         let settled_by_hand = Some(PayslipCorrectionCancelReason::FinalSettlement);
-        assert_eq!(status_of(100, settled_by_hand, &[]), (Settled, 0));
+        assert_eq!(status_of(100, false, settled_by_hand, &[]), (Settled, 0));
     }
 }

@@ -568,8 +568,6 @@ pub fn reference(id: Uuid) -> String {
     format!("PS-{}", &simple[..8])
 }
 
-/// What every page of a payslip says while its run is not locked; empty afterwards. A trial run (T-0244 S9) says
-/// TRIAL: it is never locked.
 /// How days and hours were priced in a month whose pay changed inside it (T-0280 S7), when there are any; (Arabic, English).
 fn change_note<'a>(
     lines: &[PayLine],
@@ -590,6 +588,8 @@ fn change_note<'a>(
     })
 }
 
+/// What every page of a payslip says while its run is not locked; empty afterwards. A trial run (T-0244 S9) says
+/// TRIAL: it is never locked.
 fn draft_note(run: &PayrollRun, language: PayslipLanguage) -> &'static str {
     match (run.status, language) {
         (_, PayslipLanguage::Ar) if run.is_trial => "مسير تجريبي — لا يُرسل للاعتماد ولا يُقفل ولا يُصرف",
@@ -1535,6 +1535,7 @@ mod tests {
         let plain = inputs(&slip, PayslipLanguage::En);
         assert!(plain.get("outside").is_none());
         let amount = |name_ar: &str, name_en: &str, amount| OutsideRunAmount {
+            correction: None,
             code: "BONUS".to_owned(),
             name_ar: name_ar.to_owned(),
             name_en: name_en.to_owned(),

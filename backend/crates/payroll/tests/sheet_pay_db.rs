@@ -42,6 +42,8 @@ use payroll::open_differences::{
 use payroll::payslips::{CarryReason, Payslip};
 use payroll::run_attendance::{RunAttendance, RunAttendanceState};
 use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunStatus};
+use payroll::salary::{self, EmployeeSalaryChangeInput};
+use payroll::salary_preview::{self, EmployeeSalaryChangePreview};
 use payroll::time_locks::LockedMonths;
 use uuid::Uuid;
 
@@ -3150,5 +3152,112 @@ async fn overtime_of_the_sheet_goes_the_way_its_run_was_calculated_with() {
         .unwrap();
     let only = seen.differences.iter().map(|one| (one.amount, one.by_hand));
     assert_eq!(only.collect::<Vec<_>>(), [(0, Some(-7_083))]);
+    w.db.drop_database().await;
+}
+
+/// A new basic salary from 1 November, which is closed, as the owner saves it after looking at what it owes.
+async fn raised(w: &World, employee: Uuid, basic: i64) -> EmployeeSalaryChangePreview {
+    let owner = caller(&w.owner);
+    let from = CivilDate::from_naive(nov(1));
+    let now = salary::salary_on(&w.module, &owner, employee, Some(from))
+        .await
+        .unwrap();
+    let mut input = EmployeeSalaryChangeInput {
+        effective_from: from,
+        basic_salary: Money::from_halalas(basic),
+        housing_allowance: now.housing_allowance,
+        other_allowances: now.other_allowances,
+        allowances: Vec::new(),
+        reason: "Synthetic reason".to_owned(),
+        expected_version: now.version,
+        keep_later_changes: false,
+        check: None,
+    };
+    let shown = salary_preview::preview(&w.module, &owner, employee, &input)
+        .await
+        .unwrap();
+    input.check = Some(shown.check.clone());
+    salary::change(&w.module, &owner, &meta(), employee, &input)
+        .await
+        .unwrap();
+    shown
+}
+
+/// T-0280 S7: a day of a closed month changes after a raise reached back over it. Given back or taken, it has the price of the
+/// new pay: 7,500.00 a month is 250.00 a day, and it was 200.00.
+#[tokio::test]
+async fn a_day_that_changes_after_a_raise_has_the_price_of_the_new_pay() {
+    let w = world().await;
+    confirm(&w).await;
+    let november = paid_november(&w).await;
+    for employee in [w.absent, w.refused] {
+        let shown = raised(&w, employee, 650_000).await;
+        assert_eq!(shown.months.len(), 1);
+        assert!(shown.total.halalas() > 0);
+    }
+    let paid = payslip(&w, november, w.absent).await;
+    // He was there: the absence comes back at what it takes now.
+    let change = he_was_there(&w).await;
+    add_to_december(&w, change).await;
+    // And a day of leave without pay that was not known.
+    approved_leave(&w, w.refused, "unpaid", nov(8), nov(8)).await;
+    add_difference(&w, w.refused).await;
+
+    let december = run_of(&w, "2026-12").await;
+    let of = async |employee| line(&payslip(&w, december, employee).await, DIFFERENCE);
+    assert_eq!(of(w.absent).await, Some((None, 25_000)));
+    assert_eq!(
+        waits(&payslip(&w, december, w.refused).await),
+        [(DIFFERENCE, 25_000, CarryReason::ConsentMissing)]
+    );
+    consent(&w, december, w.refused, -25_000).await.unwrap();
+    calculate(&w, december).await;
+    assert_eq!(of(w.refused).await, Some((None, 25_000)));
+    assert_eq!(payslip(&w, november, w.absent).await, paid);
+    w.db.drop_database().await;
+}
+
+/// The other order: a salary settled the day at the old pay, then the raise comes. The raise itself pays what the day is worth
+/// more, and the next raise starts from there.
+#[tokio::test]
+async fn a_raise_prices_the_days_again_that_a_salary_settled_before_it() {
+    let w = world().await;
+    confirm(&w).await;
+    paid_november(&w).await;
+    let change = he_was_there(&w).await;
+    add_to_december(&w, change).await;
+    source(&w, "LIVE").await;
+    let december = run_of(&w, "2026-12").await;
+    let settled = line(&payslip(&w, december, w.absent).await, DIFFERENCE);
+    assert_eq!(settled, Some((None, 20_000)));
+    send(&w, december).await.unwrap();
+    approve_and_lock(&w, december).await.unwrap();
+
+    let day = |shown: &EmployeeSalaryChangePreview| {
+        let november = &shown.months[0];
+        assert_eq!(november.month, MONTH);
+        let item = november.items.iter().find(|one| one.code == DIFFERENCE);
+        let item = item.unwrap();
+        [item.before, item.now, item.difference].map(Money::halalas)
+    };
+    let first = raised(&w, w.absent, 650_000).await;
+    assert_eq!(day(&first), [20_000, 25_000, 5_000]);
+    let second = raised(&w, w.absent, 800_000).await;
+    assert_eq!(day(&second), [25_000, 30_000, 5_000]);
+
+    // January pays both raises and not the day once more.
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 2, 2, 9, 0, 0).unwrap());
+    let january = run_of(&w, "2027-01").await;
+    let slip = payslip(&w, january, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), None);
+    let differences = slip
+        .lines
+        .iter()
+        .filter(|line| line.code == "CORRECTION_ADDED");
+    assert_eq!(
+        differences.map(|line| line.amount).sum::<i64>(),
+        first.total.halalas() + second.total.halalas()
+    );
     w.db.drop_database().await;
 }

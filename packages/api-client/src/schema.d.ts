@@ -10949,6 +10949,11 @@ export interface components {
             };
             /**
              * Format: int64
+             * @description With `stretches`, days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
+             */
+            days_beside?: number;
+            /**
+             * Format: int64
              * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a month whose pay changed inside it, where the days taken off are laid on the days of the lower pay first and this is their average. Not sent otherwise.
              */
             days_wage?: number | null;
@@ -19579,9 +19584,11 @@ export interface components {
             amount: number;
             /**
              * @description The code of the addition; OVERTIME for all hours of this month that are paid by hand; the code of the line of an earlier
-             *     month for a later change of its overtime.
+             *     month for a later change of its overtime; SALARY_DIFFERENCE_yyyy_mm for what a salary change adds to the overtime of a
+             *     closed month.
              */
             code: string;
+            correction?: components["schemas"]["CorrectedPayslip"] | null;
             formula?: components["schemas"]["LineFormula"] | null;
             /**
              * Format: int64
@@ -19600,7 +19607,10 @@ export interface components {
             before: components["schemas"]["Money"];
             /** @description What is still to be paid by hand; below zero when these hours are worth less now. */
             difference: components["schemas"]["Money"];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The minutes of the month itself. 0 when only hours that changed after the month was closed were paid by hand.
+             */
             minutes: number;
             /** @description At the new pay. */
             now: components["schemas"]["Money"];
@@ -21828,10 +21838,12 @@ export interface components {
             insurable_wage_before: components["schemas"]["Money"] | null;
             /** @description At the new pay. */
             insurable_wage_now: components["schemas"]["Money"] | null;
+            /** @description His overtime of that month that was paid by hand. The run that pays the correction names the difference among the amounts outside it (`outside_run` of the payslip), and HR pays it by hand. In no amount of the correction. Not sent when nothing of it moved. */
+            outside_run?: components["schemas"]["OutsideRunDifference"];
         };
         /** @description What one run pays or takes of a correction. */
         PayslipCorrectionSettlement: {
-            /** @description > 0; the direction is that of the correction. */
+            /** @description The direction is that of the correction. 0 = this run only names the hours that are paid by hand. */
             amount: components["schemas"]["Money"];
             /** @description `YYYY-MM` of that run. */
             month: string;
@@ -21846,7 +21858,7 @@ export interface components {
          */
         PayslipCorrectionStart: "DATA" | "PAID";
         /**
-         * @description WAITING = something is owed and no run that is not locked yet has it. IN_RUN = a run that is not locked yet has it, or a part of it. SETTLED = nothing is owed: locked runs or the final settlement settled it, or it moved no money. CANCELLED = taken back as a mistake.
+         * @description WAITING = something is owed and no run that is not locked yet has it. IN_RUN = a run that is not locked yet has it, or a part of it. SETTLED = nothing is owed: locked runs or the final settlement settled it, or it moved no money. Hours that are paid by hand (`salary_change.outside_run`) wait in the same way for the run that names them, with `still_owed` 0. CANCELLED = taken back as a mistake.
          * @enum {string}
          */
         PayslipCorrectionStatus: "WAITING" | "IN_RUN" | "SETTLED" | "CANCELLED";
@@ -23063,7 +23075,7 @@ export interface components {
             difference: components["schemas"]["Money"];
             /** @description `YYYY-MM`. */
             month: string;
-            /** @description His overtime of that month that was paid by hand, as the preview showed it. The correction does not pay it and no run does, HR pays it by hand. Not sent otherwise. */
+            /** @description His overtime of that month that was paid by hand, as the preview showed it. No run pays it; the run that pays the correction names it among the amounts outside it, and HR pays it by hand. Not sent otherwise. */
             outside_run?: components["schemas"]["OutsideRunDifference"];
             /**
              * Format: uuid
