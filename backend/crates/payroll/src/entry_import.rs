@@ -130,6 +130,10 @@ pub struct EntryFileRow {
     /// The run already holds an entry of this employee with this name, with another amount or note: show
     /// it as a warning. The row is saved as one more entry; nothing is replaced.
     pub same_name_in_run: bool,
+    /// A deduction that the system may also take by itself: the code of that line, as in EntryName (T-0280). A warning. Not sent
+    /// for any other row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub also_taken_by_system: Option<String>,
     /// Empty unless REFUSED. `field`: employee_code, kind, name, amount,
     /// overtime_hours, overtime_minutes, note or row.
     pub problems: Vec<FieldError>,
@@ -455,7 +459,7 @@ impl Staff {
 struct Names {
     /// (kind, key of the Arabic or English name) → the name, and whether the company stopped using it.
     remembered: HashMap<(&'static str, String), (Remembered, bool)>,
-    /// (kind, key) of every Arabic name of the company, and of an English one that is also the name of a ready addition of S3f: it
+    /// (kind, key) of every Arabic name of the company, and of an English one that is also the name of a ready type of S3f or S3l: it
     /// comes before a listed type, as for a name typed by hand.
     own: HashSet<(&'static str, String)>,
     /// The ready types the company switched off (T-0280 S2): (kind, code).
@@ -509,7 +513,8 @@ impl Names {
                     [Some(known.name.1.as_str()), english]
                         .into_iter()
                         .flatten()
-                        .map(move |name| (kind.db_value(), match_key(name)))
+                        .flat_map(move |name| entry_names::own_keys(kind, name))
+                        .map(move |key| (kind.db_value(), key))
                 })
                 .collect(),
             stopped_types,
@@ -806,6 +811,7 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
         note: (!note.is_empty()).then(|| note.clone()),
         payment_way: EntryPaymentWay::InRun,
         same_name_in_run: false,
+        also_taken_by_system: None,
         problems: Vec::new(),
     };
 
@@ -903,6 +909,16 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
                         typed_item(name_ar)
                     }
                 };
+                let code = match &item {
+                    EntryItem::Code(code) => code,
+                    EntryItem::Name { .. } => "",
+                };
+                shown.also_taken_by_system = entry_names::taken_by_system(
+                    kind,
+                    code,
+                    Some(&shown.name_ar),
+                    shown.name_en.as_deref(),
+                );
                 // A name the company does not know yet has no setting either.
                 let way = match &item {
                     EntryItem::Code(code) => names.ways.of(kind, code),
@@ -1034,7 +1050,10 @@ mod tests {
                 ["1001", "حسم", "x", "1.234", "", ""],
                 "amount:TOO_MANY_DECIMALS",
             ),
-            (["1001", "حسم", "الغياب", "5", "", ""], "name:RESERVED_NAME"),
+            (
+                ["1001", "حسم", "التأخير", "5", "", ""],
+                "name:RESERVED_NAME",
+            ),
             (["1001", "حسم", "حسم آخر", "5", "", ""], "note:REQUIRED"),
             (
                 ["1001", "حسم", "اسم قديم", "5", "", ""],
