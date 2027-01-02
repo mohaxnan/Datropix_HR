@@ -3,7 +3,7 @@
 //! - **An addition for each.** [`add`] writes an addition with the ready item of the request and its amount, and a row that names the
 //!   request ([`SettlementEntryRequest`]). So the net, the document and the approval treat it like any other addition.
 //! - **HR takes them**, one by one or all: a draft can be made months before the last day, while runs still pay him. What is left is named on
-//!   the settlement ([`crate::open_attendance`]).
+//!   the settlement ([`crate::open_attendance`]). The months of his last salary that the settlement pays never have one (q1138-9).
 //! - **Once.** One request stands in one settlement that is not cancelled (unique index), and payroll leaves it out of every run
 //!   ([`payroll::Leavers::requests_in_settlement`]); [`payroll::trip_pay::take`] refuses what a run may have paid.
 //! - **Its amount is the one that was approved** (409 [`FROM_REQUEST`]); the note and the payout way can change.
@@ -17,6 +17,7 @@ use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
 use payroll::for_settlement;
+use payroll::last_salary;
 use payroll::runs::EntryKind;
 use payroll::trip_pay::{self, BUSINESS_TRIP, FLIGHT_TICKET, IN_SETTLEMENT};
 use serde::{Deserialize, Serialize};
@@ -201,7 +202,8 @@ pub async fn add(
         return Err(invalid("entries", "TOO_MANY"));
     }
     let him = (before.employee_id, before.last_working_day.as_naive());
-    let taken = trip_pay::take(&mut tx, him, &wanted).await?;
+    let salary = last_salary::paid_here(&before.salary_kept);
+    let taken = trip_pay::take(&mut tx, him, &salary, &wanted).await?;
     // The requests are held now, so another settlement either has them already or waits.
     for kind in SettlementRequestKind::ALL {
         let of_kind = taken.iter().filter(|one| one.code == kind.code());
@@ -257,7 +259,7 @@ pub async fn add(
         .map_err(query_failed("insert which request an addition pays"))?;
         added.push(entry_id);
     }
-    let after = recalculated(&mut tx, &before).await?;
+    let after = recalculated(module, &mut tx, &before).await?;
     for entry_id in added {
         let entry = entry_in(&after, entry_id).ok_or_else(AppError::internal)?;
         let facts = entry_facts(entry, &after);

@@ -14,8 +14,12 @@
 //! - **The approval** works the months out again. Another amount sends the settlement back; else each penalty and charge in them is
 //!   deducted ([`settle`]).
 //!
-//! Only a run can pay corrections of earlier payslips, months since he joined, business trips and given-back penalties: a month with one of
-//! them has the problem OTHER_AMOUNTS. What a run paid after the last working day is only said.
+//! Only a run can pay corrections of earlier payslips, months since he joined and given-back penalties: a month with one of them has the
+//! problem OTHER_AMOUNTS. What a run paid after the last working day is only said.
+//!
+//! **Approved business trips and flight tickets** are never in a month (q1138-9): the settlement names them and HR takes each into it
+//! ([`crate::trip_pay::take`]). The sending frees what the open runs of its months still carry ([`claim`]). One of these items typed by hand into
+//! the open run is an entry like any other and paid with the month; [`KeptSalaryMonth::typed_requests`] lets the settlement warn.
 
 use std::collections::HashSet;
 
@@ -34,6 +38,7 @@ use crate::payslips::{Payslip, PayslipSource, PayslipSourceKind, payslips_of};
 use crate::runs::{RunStatus, calculate_up_to, insert_run};
 use crate::sending::PayrollSendingStopCode;
 use crate::time_locks::{busy, is_lock_not_available};
+use crate::trip_pay::SalaryHere;
 use crate::windows::{Span, after, month_end};
 use crate::{Payroll, conflict, field_error, invalid, query_failed};
 
@@ -157,6 +162,9 @@ pub struct KeptSalaryMonth {
     /// The penalties and the custody charges in `lines`, each with its amount: what [`settle`] deducts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub taken: Vec<PayslipSource>,
+    /// The items of trips and tickets that somebody typed by hand into the run of the month, in the salary or outside it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub typed_requests: Vec<String>,
 }
 
 /// What the settlement does with one month.
@@ -337,6 +345,7 @@ fn without_amount(
             amount: 0,
         },
         taken: Vec::new(),
+        typed_requests: Vec::new(),
     }
 }
 
@@ -640,18 +649,18 @@ async fn read_payslip(
     Ok(())
 }
 
-/// A line that settles something else than the month: a run holds it and gives it back when it does not pay it, a settlement does not know it.
+/// A line that settles something else than the month: a run holds it and gives it back when it does not pay it, a settlement does not know
+/// it. An approved trip or ticket is none: the calculation for a settlement does not offer them.
 fn only_a_run_pays(payslip: &Payslip) -> bool {
     payslip.lines.iter().any(|line| {
         line.correction.is_some()
             || line.earlier_month.is_some()
-            || crate::trip_pay::pays(&line.code)
             || line.code == discipline::payroll::REFUND_LINE
     }) || payslip
         .facts
         .outside_run
         .iter()
-        .any(|one| one.correction.is_some() || crate::trip_pay::pays(&one.code))
+        .any(|one| one.correction.is_some())
 }
 
 /// The amounts of `payslip` without his loans (pure).
@@ -700,6 +709,12 @@ fn fill(payslip: &Payslip, one: &Open, kept: &mut KeptSalaryMonth) {
         None => (payslip.employed_days.into(), payslip.days_in_period.into()),
     };
     (month.attendance, month.attendance_to) = attendance_of(payslip, one.leaver);
+    let in_salary = lines.iter().map(|line| line.code.as_str());
+    let codes = in_salary.chain(facts.outside_run.iter().map(|one| one.code.as_str()));
+    kept.typed_requests = codes
+        .filter(|code| crate::trip_pay::pays(code))
+        .map(str::to_owned)
+        .collect();
     month.lines = lines;
     kept.taken = facts
         .sources
@@ -847,6 +862,16 @@ pub async fn hold(tx: &mut TenantTx, employee: Uuid, last_day: NaiveDate) -> Res
     .map_err(or_busy("hold the runs before a settlement is sent"))
 }
 
+/// The salary that `months` pay, for the trips and tickets beside it (pure).
+pub fn paid_here(months: &[KeptSalaryMonth]) -> SalaryHere {
+    let counting = months.iter().filter(|one| one.month.counts);
+    let days: Vec<NaiveDate> = counting.map(|one| one.month.to.as_naive()).collect();
+    SalaryHere {
+        to: days.iter().max().copied(),
+        months: days.into_iter().map(first_of).collect(),
+    }
+}
+
 /// The days of the months that count.
 fn days_of(months: &[KeptSalaryMonth]) -> (Vec<NaiveDate>, Vec<NaiveDate>) {
     months
@@ -856,8 +881,8 @@ fn days_of(months: &[KeptSalaryMonth]) -> (Vec<NaiveDate>, Vec<NaiveDate>) {
         .unzip()
 }
 
-/// The DRAFT `settlement` of `employee` is being sent: the days of its `months` are its own from now on, and the open runs that had him have to be
-/// calculated again. The caller holds [`hold`] and read `months` after it.
+/// The DRAFT `settlement` of `employee` is being sent: the days of its `months` are its own from now on, and the open runs that had him give
+/// back his trips and tickets and have to be calculated again. The caller holds [`hold`] and read `months` after it.
 pub async fn claim(
     tx: &mut TenantTx,
     (settlement, employee): (Uuid, Uuid),
@@ -880,7 +905,9 @@ pub async fn claim(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("claim the days of a last salary"))?;
-    recalculate_runs(tx, employee, months).await
+    let runs = runs_of(tx, employee, months).await?;
+    crate::trip_pay::let_go(tx, employee, &runs).await?;
+    mark(tx, &runs).await
 }
 
 /// The settlement came back to DRAFT, and the database gave its days back: the open runs of its `months` pay him again.
@@ -889,17 +916,18 @@ pub async fn release(
     employee: Uuid,
     months: &[KeptSalaryMonth],
 ) -> Result<(), AppError> {
-    recalculate_runs(tx, employee, months).await
+    let runs = runs_of(tx, employee, months).await?;
+    mark(tx, &runs).await
 }
 
-/// The calculated open runs of his pay groups in the months that count have to be calculated again.
-async fn recalculate_runs(
+/// The runs of his pay groups in the months that count.
+async fn runs_of(
     tx: &mut TenantTx,
     employee: Uuid,
     months: &[KeptSalaryMonth],
-) -> Result<(), AppError> {
+) -> Result<Vec<Uuid>, AppError> {
     let Some(person) = people::directory::employee_facts(tx, employee).await? else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let mut runs = Vec::new();
     for one in months.iter().filter(|one| one.month.counts) {
@@ -907,9 +935,10 @@ async fn recalculate_runs(
         let payer = payer(tx, &person, month, to).await?;
         runs.extend(run_of(tx, payer, month).await?.map(|run| run.id));
     }
-    mark(tx, &runs).await
+    Ok(runs)
 }
 
+/// Those that are calculated have to be calculated again.
 async fn mark(tx: &mut TenantTx, runs: &[Uuid]) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE payroll_runs SET needs_recalculation = true \

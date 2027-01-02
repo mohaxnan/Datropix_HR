@@ -130,6 +130,9 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 - `salary_months`: each month up to the last working day that no run paid, with the lines of a payslip, and the months a run keeps or paid too
   long. Which and how much is `payroll::last_salary`; here are the decision, the refusals, the warnings and the facts of the approval.
 - HR leaves a month out with a reason (then a run pays it) or pays one that was skipped. A month with a `problem` stops the sending.
+- No approved trip or ticket is in these months (q1138-9). As soon as one month counts, `unpaid_trips` and `unpaid_tickets` name every one that
+  began up to the last day, also one the open run of that month carries, and they stay named after the confirmation until HR took them in. A month that is
+  left out gives its trips back to the run; one that was taken stays taken. Their item typed by hand into the run of a month is paid with the month: BUSINESS_TRIP_BY_HAND / FLIGHT_TICKET_BY_HAND.
 - His loans are not in these months, for the settlement takes them whole; but an instalment keeps its room under the limits of the month.
 - Sending holds the open runs, calculates again (409 SALARY_CHANGED when the draft says something else) and claims the days. The approval
   calculates once more: another amount sends the settlement back, else the penalties and custody charges in it count as deducted.

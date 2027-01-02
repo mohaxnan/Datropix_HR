@@ -29163,7 +29163,7 @@ export interface components {
             unconfirmed_sheets?: components["schemas"]["UnconfirmedSheet"][];
             /** @description The same for his approved flight tickets and their item (ADD_READY_FLIGHT_TICKET, warning FLIGHT_TICKETS_UNPAID). Always sent. */
             unpaid_tickets?: components["schemas"]["SettlementUnpaidTickets"] | null;
-            /** @description Approved business trips of his that no payroll run has or will have, each with its days, and their sum. They are in no amount of this settlement until somebody takes them into it (`POST …/requests`): each is an addition of its own then, no longer here, and no run takes it until that addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while there is one. The item of business trips (ADD_READY_BUSINESS_TRIP) typed by hand still stands for every trip that began up to the last working day: no run takes them, and the warning is silent only when it is exactly their sum. Null when there is none. Filled where `attendance_differences` is. Always sent. */
+            /** @description Approved business trips of his that no payroll run has or will have, each with its days, and their sum. As soon as one of `salary_months` counts: every one that began up to the last working day, also one that the open run of such a month carries, for the months never pay a trip. They are in no amount of this settlement until somebody takes them into it (`POST …/requests`): each is an addition of its own then, no longer here, and no run takes it until that addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while there is one. The item of business trips (ADD_READY_BUSINESS_TRIP) typed by hand still stands for every trip that began up to the last working day: no run takes them, and the warning is silent only when it is exactly their sum. Null when there is none. Filled where `attendance_differences` is. Always sent. */
             unpaid_trips?: components["schemas"]["SettlementUnpaidTrips"] | null;
             /**
              * @description Monthly wage the award is based on: the rules' `wage_components` of the last contract and every recurring
@@ -29184,7 +29184,8 @@ export interface components {
              *     BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more and this settlement does not
              *     either; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition typed by hand is the item of business trips
              *     while a run that is not locked, or was locked after it was added, carries a trip of his, or those additions are more than his
-             *     unpaid trips: see that he is not paid twice. A run that was
+             *     unpaid trips; or that item was typed into the run of one of `salary_months` that counts, while a trip is unpaid: see that he is
+             *     not paid twice. A run that was
              *     never locked can be neither sent nor locked with it, 409 `run` INPUTS_CHANGED with SETTLED_BY_HAND, and lets it go when it is
              *     calculated again; one that was locked before keeps it. It stops nothing here; not in the list),
              *     FLIGHT_TICKETS_UNPAID (`unpaid_tickets`) and FLIGHT_TICKET_BY_HAND: the same two for approved flight tickets and their item,
@@ -29975,7 +29976,7 @@ export interface components {
          */
         SettlementSalaryMonthState: "UNPAID" | "SKIPPED" | "RUN_NOT_LOCKED" | "PAID_TOO_LONG";
         /**
-         * @description NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month was sent or locked without him. OVER_LIMIT: the deductions entered for him are above what may be taken of a month, or need his consent; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month, a business trip, flight tickets or a given-back penalty waits for him in the month, which only a run can pay. NOT_CALCULATED: the payroll calculation refuses the month; a run of it would be refused as well.
+         * @description NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month was sent or locked without him. OVER_LIMIT: the deductions entered for him are above what may be taken of a month, or need his consent; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month or a given-back penalty waits for him in the month, which only a run can pay. NOT_CALCULATED: the payroll calculation refuses the month; a run of it would be refused as well.
          * @enum {string}
          */
         SettlementSalaryProblem: "NO_CONTRACT" | "FORMULA_STOPPED" | "OTHER_LEGAL_ENTITY" | "RUN_CLOSED" | "OVER_LIMIT" | "OTHER_AMOUNTS" | "NOT_CALCULATED";

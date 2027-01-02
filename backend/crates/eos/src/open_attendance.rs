@@ -6,7 +6,8 @@
 //! - **Differences**: changed days that neither a run nor the settlement has ([`DIFFERENCES_OPEN`], `attendance_differences`): those the
 //!   settlement cannot price or that wait for an answer, and those that became known later. HR settles them; the overtime that waits is said
 //!   in minutes, for it is in no amount.
-//! - **Trips** that are approved and that no run pays any more, each with its days, and their sum (`unpaid_trips`, q1128-3). Somebody takes
+//! - **Trips** that are approved and that no run pays any more, each with its days, and their sum (`unpaid_trips`, q1128-3); all of them as soon
+//!   as the settlement pays a month of his salary, also one that the open run of that month still carries (q1138-9). Somebody takes
 //!   them into the settlement ([`crate::settlement_requests`], q1150-3): each is an addition of its own then, and no longer named here. The trip
 //!   item typed by hand stands for all of them (q1150-1). [`TRIPS_UNPAID`] as long as one is left and that item is not exactly their sum; [`TRIP_BY_HAND`] when a run carries a trip too and may still pay it, or was locked after the item was
 //!   typed, and when the item is more than they are: what is typed may be paid already (q1150-2).
@@ -17,6 +18,7 @@
 use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money};
+use payroll::last_salary;
 use payroll::open_differences::{self, InSettlement};
 use payroll::runs::EntryKind;
 use payroll::settlement_differences::SettlementDifferenceState;
@@ -39,13 +41,15 @@ pub const PAID_WITHOUT_SHEET: &str = "PAID_WITHOUT_SHEET";
 /// Warning: approved business trips of his that neither a payroll run nor this settlement pays.
 pub const TRIPS_UNPAID: &str = "BUSINESS_TRIPS_UNPAID";
 
-/// Warning: an addition typed by hand is the item of business trips, and a payroll run carries a trip of his too, or it is more than his unpaid trips.
+/// Warning: an addition typed by hand is the item of business trips, and a payroll run carries a trip of his too, or it is more than his unpaid trips; or that
+/// item was typed into the run of a month this settlement pays, and a trip is unpaid.
 pub const TRIP_BY_HAND: &str = "BUSINESS_TRIP_BY_HAND";
 
 /// Warning: approved flight tickets of his that neither a payroll run nor this settlement pays.
 pub const TICKETS_UNPAID: &str = "FLIGHT_TICKETS_UNPAID";
 
-/// Warning: an addition typed by hand is the item of flight tickets, and a payroll run carries a ticket request of his too, or it is more than his unpaid tickets.
+/// Warning: an addition typed by hand is the item of flight tickets, and a payroll run carries a ticket request of his too, or it is more than his unpaid tickets;
+/// or that item was typed into the run of a month this settlement pays, and a request is unpaid.
 pub const TICKET_BY_HAND: &str = "FLIGHT_TICKET_BY_HAND";
 
 /// Approved business trips that neither a payroll run nor this settlement pays.
@@ -216,7 +220,8 @@ async fn unpaid(tx: &mut TenantTx, s: &Settlement, code: &str) -> Result<Found, 
         .map(|entry| entry.created_at.as_datetime())
         .min();
     let by_hand: i64 = typed.iter().map(|entry| entry.amount.halalas()).sum();
-    let found = trip_pay::unpaid_of(tx, s.employee_id, code, since).await?;
+    let salary = last_salary::paid_here(&s.salary_kept);
+    let found = trip_pay::unpaid_of(tx, s.employee_id, code, since, &salary).await?;
     let mut free = found.free;
     if !free.is_empty() {
         let ids: Vec<Uuid> = free.iter().map(|one| one.id).collect();
@@ -237,7 +242,8 @@ async fn unpaid(tx: &mut TenantTx, s: &Settlement, code: &str) -> Result<Found, 
         .fetch_one(&mut **tx)
         .await
         .map_err(query_failed("read the requests of an earlier settlement"))?;
-        let settled = since.is_some();
+        // Typed here for all of them, or no run has him in its months any more.
+        let settled = since.is_some() || !salary.months.is_empty();
         free.retain(|one| {
             let began = one.began.as_naive();
             !taken.contains(&one.id)
@@ -245,12 +251,18 @@ async fn unpaid(tx: &mut TenantTx, s: &Settlement, code: &str) -> Result<Found, 
                 && (found.no_run || (settled && began <= last_day))
         });
     }
+    // Typed into the run of a month that is paid here: that may be one of these.
+    let in_a_month = s
+        .salary_kept
+        .iter()
+        .any(|one| one.month.counts && one.typed_requests.iter().any(|typed| typed == code));
     let sum: i64 = free.iter().map(|one| one.amount.halalas()).sum();
+    let count = free.len();
     Ok(Found {
         free,
         sum: Money::from_halalas(sum),
         by_hand: Money::from_halalas(by_hand),
-        beside: since.is_some() && (found.carried || by_hand > sum),
+        beside: (since.is_some() && (found.carried || by_hand > sum)) || (in_a_month && count > 0),
     })
 }
 

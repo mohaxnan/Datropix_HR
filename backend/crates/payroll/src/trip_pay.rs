@@ -80,10 +80,12 @@ struct Kind {
     lock: &'static str,
     /// Approved and not in a locked run, of the employees $2.
     unpaid: &'static str,
-    /// Of the employee $2, approved with an amount and on no run.
+    /// Of the employee $2, approved with an amount and on no run that keeps it: none, or one of the months $3 that lets it go.
     free: &'static str,
-    /// Does a run that is not locked, or was locked after $3, carry one of the employee $2?
+    /// Does a run that is not locked, or was locked after $3, carry one of the employee $2? Not one of the months $4 that lets it go.
     on_a_run: &'static str,
+    /// Those of the employee $2 leave the runs $3 that let them go.
+    let_go: &'static str,
     /// Carried by the run $2, of the employee $3.
     carried: &'static str,
     /// The run $2 carries exactly $3 in the salary and $4 outside it; $5: it lets none go.
@@ -99,6 +101,10 @@ struct Kind {
 
 /// `$from`: the first day a run has to reach. `$to`: the last one. `$began`: the day it counts from for a settlement that pays it by hand.
 macro_rules! kind {
+    // The run `r` is open and never was anything else, so it paid nobody: the one test of which run lets a request go to a settlement.
+    (@lets_go) => {
+        "r.status IN ('DRAFT', 'CALCULATED') AND r.reopen_count = 0 AND r.wps_exported_at IS NULL"
+    };
     (@to_pay $table:literal, $from:literal, $began:literal, $lock:literal) => {
         concat!(
             "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way, ", $began, " FROM ", $table, " \
@@ -119,15 +125,23 @@ macro_rules! kind {
                    AND (t.pay_run_id IS NULL OR r.status <> 'LOCKED')"
             ),
             free: concat!(
-                "SELECT id, ", $from, ", ", $to, ", ", $began, ", amount FROM ", $table, " \
-                 WHERE tenant_id = $1 AND employee_id = $2 AND status = 'APPROVED' AND amount > 0 AND pay_run_id IS NULL \
+                "SELECT id, ", $from, ", ", $to, ", ", $began, ", amount FROM ", $table, " AS t \
+                 WHERE tenant_id = $1 AND employee_id = $2 AND status = 'APPROVED' AND amount > 0 \
+                   AND (pay_run_id IS NULL OR EXISTS (SELECT 1 FROM payroll_runs r WHERE r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
+                     AND r.period_start = ANY($3) AND ", kind!(@lets_go), ")) \
                  ORDER BY 2, id"
             ),
             on_a_run: concat!(
                 "SELECT EXISTS (SELECT 1 FROM ", $table, " t \
                    JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
                  WHERE t.tenant_id = $1 AND t.employee_id = $2 AND t.status = 'APPROVED' AND t.amount > 0 \
-                   AND (r.status <> 'LOCKED' OR r.locked_at > $3))"
+                   AND (r.status <> 'LOCKED' OR r.locked_at > $3) \
+                   AND NOT (r.period_start = ANY($4) AND ", kind!(@lets_go), "))"
+            ),
+            let_go: concat!(
+                "UPDATE ", $table, " AS t SET pay_run_id = NULL, pay_way = NULL FROM payroll_runs r \
+                 WHERE t.tenant_id = $1 AND t.employee_id = $2 AND t.pay_run_id = ANY($3) \
+                   AND r.tenant_id = t.tenant_id AND r.id = t.pay_run_id AND ", kind!(@lets_go)
             ),
             carried: concat!(
                 "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way, ", $began, " FROM ", $table, " \
@@ -179,7 +193,7 @@ const TICKETS: Kind = kind!(
 /// Always in this order, so that two calculations lock the rows in the same one.
 const KINDS: [Kind; 2] = [TRIPS, TICKETS];
 
-/// Is `code` the item of a request that a run pays and holds ([`KINDS`])? A settlement does not pay such a line (q1138-9).
+/// Is `code` the item of a request that a run pays and holds ([`KINDS`])?
 pub(crate) fn pays(code: &str) -> bool {
     KINDS.iter().any(|kind| kind.code == code)
 }
@@ -338,7 +352,7 @@ pub struct FreeRequest {
 /// The approved requests of one kind of an employee, as his final settlement names them (q1128-3, q1151-3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unpaid {
-    /// No run has them, by their first day.
+    /// No run has them, or only one that lets them go, by their first day.
     pub free: Vec<FreeRequest>,
     /// He is in no later run, so none will take them.
     pub no_run: bool,
@@ -346,13 +360,41 @@ pub struct Unpaid {
     pub carried: bool,
 }
 
+/// The last salary that a settlement pays ([`crate::last_salary::paid_here`]): the first days of its months, and its last day. From its
+/// sending on no run has him in them, so what these runs carry of his is for the settlement too.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SalaryHere {
+    pub months: Vec<NaiveDate>,
+    pub to: Option<NaiveDate>,
+}
+
+/// Does no later run have him? He left, and his last salary is in a run that was sent, or in this settlement (`here`).
+async fn in_no_later_run(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    here: &SalaryHere,
+) -> Result<bool, AppError> {
+    let waits = corrections::waits_for(tx, &[employee_id]).await?;
+    if waits.get(&employee_id) == Some(&PayslipCorrectionWaitsFor::FinalSettlement) {
+        return Ok(true);
+    }
+    let Some(paid_to) = here.to else {
+        return Ok(false);
+    };
+    let person = people::directory::employee_facts(tx, employee_id).await?;
+    let end = person.and_then(|person| person.end_date);
+    Ok(end.is_some_and(|end| end <= paid_to))
+}
+
 /// The [`Unpaid`] requests of `employee_id` that are paid as `code`, [`BUSINESS_TRIP`] or [`FLIGHT_TICKET`]. `since`: when somebody first
-/// typed that item by hand. No permission check: the caller checks its own.
+/// typed that item by hand; `here`: the salary the settlement pays. An open run of these months that still carries one lets it go, so it is
+/// named too (q1138-9). No permission check: the caller checks its own.
 pub async fn unpaid_of(
     tx: &mut TenantTx,
     employee_id: Uuid,
     code: &str,
     since: Option<DateTime<Utc>>,
+    here: &SalaryHere,
 ) -> Result<Unpaid, AppError> {
     let kind = KINDS
         .iter()
@@ -362,6 +404,7 @@ pub async fn unpaid_of(
     let free: Vec<(Uuid, NaiveDate, NaiveDate, NaiveDate, i64)> = sqlx::query_as(kind.free)
         .bind(tenant)
         .bind(employee_id)
+        .bind(&here.months)
         .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("read the unpaid requests of a leaver"))?;
@@ -369,13 +412,11 @@ pub async fn unpaid_of(
         .bind(tenant)
         .bind(employee_id)
         .bind(since)
+        .bind(&here.months)
         .fetch_one(&mut **tx)
         .await
         .map_err(query_failed("find the runs with requests of a leaver"))?;
-    let no_run = !free.is_empty() && {
-        let waits = corrections::waits_for(tx, &[employee_id]).await?;
-        waits.get(&employee_id) == Some(&PayslipCorrectionWaitsFor::FinalSettlement)
-    };
+    let no_run = !free.is_empty() && in_no_later_run(tx, employee_id, here).await?;
     Ok(Unpaid {
         free: free
             .into_iter()
@@ -428,6 +469,7 @@ type Held = (
 pub async fn take(
     tx: &mut TenantTx,
     (employee_id, last_day): (Uuid, NaiveDate),
+    here: &SalaryHere,
     wanted: &[(&str, Uuid)],
 ) -> Result<Vec<TakenRequest>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
@@ -468,8 +510,7 @@ pub async fn take(
         held.extend(found.into_iter().map(|row| (kind.code, row)));
     }
     // Somebody who is in no later run is named every request of his, and nothing else could pay it.
-    let waits = corrections::waits_for(tx, &[employee_id]).await?;
-    let no_run = waits.get(&employee_id) == Some(&PayslipCorrectionWaitsFor::FinalSettlement);
+    let no_run = in_no_later_run(tx, employee_id, here).await?;
     let mut taken = Vec::with_capacity(wanted.len());
     for (code, id) in wanted {
         let field = format!("requests.{id}");
@@ -644,6 +685,25 @@ async fn release_of(tx: &mut TenantTx, kind: &Kind, run_id: Uuid) -> Result<Vec<
         .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("take approved requests off a run"))
+}
+
+/// The `runs`, which the caller holds, do not pay `employee_id` any more: his settlement pays their months (q1138-9). His requests are
+/// free, for the settlement or to be named on it. One that was ever locked keeps them until it is calculated again: it may have paid them.
+pub(crate) async fn let_go(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    runs: &[Uuid],
+) -> Result<(), AppError> {
+    for kind in &KINDS {
+        sqlx::query(kind.let_go)
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(employee_id)
+            .bind(runs)
+            .execute(&mut **tx)
+            .await
+            .map_err(query_failed("take the requests of a leaver off his runs"))?;
+    }
+    Ok(())
 }
 
 /// May the run that carries a request let it go? 409 `status` [`IN_PAYROLL`] when it was sent, approved or locked, BANK_FILE_EXPORTED

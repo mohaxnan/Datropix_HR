@@ -409,7 +409,9 @@ pub struct Settlement {
     /// about him is not known yet. Filled where `attendance_differences` is. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub unconfirmed_sheets: Vec<UnconfirmedSheet>,
-    /// Approved business trips of his that no payroll run has or will have, each with its days, and their sum. They are in no amount of this
+    /// Approved business trips of his that no payroll run has or will have, each with its days, and their sum. As soon as one of `salary_months`
+    /// counts: every one that began up to the last working day, also one that the open run of such a month carries, for the months never pay a
+    /// trip. They are in no amount of this
     /// settlement until somebody takes them into it (`POST …/requests`): each is an addition of its own then, no longer here, and no run takes
     /// it until that addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while there is one. The item of business
     /// trips (ADD_READY_BUSINESS_TRIP) typed by hand still stands for every trip that began up to the last working day: no run takes them,
@@ -476,8 +478,8 @@ pub struct Settlement {
     /// used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
     /// amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
     /// BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more and this settlement does not either; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition typed by hand is the item of business trips while a run
-    /// that is not locked, or was locked after it was added, carries a trip of his, or those additions are more than his unpaid trips: see
-    /// that he is not paid twice. A run that was never locked can be
+    /// that is not locked, or was locked after it was added, carries a trip of his, or those additions are more than his unpaid trips; or
+    /// that item was typed into the run of one of `salary_months` that counts, while a trip is unpaid: see that he is not paid twice. A run that was never locked can be
     /// neither sent nor locked with it, 409 `run` INPUTS_CHANGED with SETTLED_BY_HAND, and lets it go when it is calculated again; one that
     /// was locked before keeps it. It stops nothing here; not in the list),
     /// FLIGHT_TICKETS_UNPAID (`unpaid_tickets`) and FLIGHT_TICKET_BY_HAND: the same two for approved flight tickets and their item,
