@@ -33666,10 +33666,10 @@ export interface components {
          */
         TaskRuleStepNote: "ASSIGNEE_FALLBACK";
         /**
-         * @description OPENED / CONDITION_FALSE / NO_ASSIGNEE / NO_RECORD / NOT_SUPPORTED / SOURCE_CANCELLED (the request was cancelled before the step's turn) / WAITING (the task before it is not closed yet) / NOT_REACHED (the task before it never opened or was cancelled).
+         * @description OPENED / CONDITION_FALSE / NO_ASSIGNEE / NO_RECORD / NOT_SUPPORTED / SOURCE_CANCELLED (the request was cancelled before the step's turn) / WAITING (the task before it is not closed yet) / NOT_REACHED (the task before it never opened or was cancelled) / SUBJECT_NOT_TOLD (the task would go to the person the request is about, or to a role he holds, and he must not know of the request; show the reason without naming him).
          * @enum {string}
          */
-        TaskRuleStepOutcome: "OPENED" | "CONDITION_FALSE" | "NO_ASSIGNEE" | "NO_RECORD" | "NOT_SUPPORTED" | "SOURCE_CANCELLED" | "WAITING" | "NOT_REACHED";
+        TaskRuleStepOutcome: "OPENED" | "CONDITION_FALSE" | "NO_ASSIGNEE" | "NO_RECORD" | "NOT_SUPPORTED" | "SOURCE_CANCELLED" | "SUBJECT_NOT_TOLD" | "WAITING" | "NOT_REACHED";
         TaskSeries: {
             ends: components["schemas"]["TaskRepeatEnd"];
             /** Format: int32 */

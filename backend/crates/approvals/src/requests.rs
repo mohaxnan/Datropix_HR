@@ -864,6 +864,31 @@ pub async fn follow_up_facts(
     }))
 }
 
+/// The requests about the member `me` of the kinds he must not know of (`subject_told`), and the records they are for, in the
+/// caller's transaction: for whoever leaves them out of what it shows him.
+pub async fn untold_about(
+    tx: &mut TenantTx,
+    org: &dyn crate::org::OrgDirectory,
+    me: Uuid,
+) -> Result<Vec<Uuid>, AppError> {
+    let subject_ref = org.subject_of_membership(tx, me).await?;
+    sqlx::query_scalar(
+        "SELECT x.id FROM approval_requests r JOIN approval_request_types t \
+           ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
+           CROSS JOIN LATERAL (VALUES (r.id), (r.entity_ref)) AS x (id) \
+         WHERE r.tenant_id = $1 AND (r.subject_ref = $2 OR r.subject_membership_id = $3) \
+           AND r.requester_membership_id <> $3 AND t.code = ANY($4) AND x.id IS NOT NULL \
+         ORDER BY x.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(subject_ref)
+    .bind(me)
+    .bind(crate::kinds::untold_codes())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find the requests a person is not told of"))
+}
+
 /// The membership that submitted request `id` (in the caller's transaction, no permission check):
 /// for module rules such as "the person who recorded a violation never decides its objection"
 /// (discipline, T-0142). `None` for an unknown request.
@@ -1193,6 +1218,10 @@ pub async fn cancel(
     let request = engine::load(&mut tx, id, true)
         .await?
         .ok_or_else(AppError::not_found)?;
+    let me = caller.principal.membership_id;
+    if request.requester != me && untold_subject(engine, &mut tx, &request, me).await? {
+        return Err(AppError::not_found());
+    }
     let requester_may = requester_may_cancel(&mut tx, caller, &request).await?;
     if !requester_may {
         let target = subject_target(engine, &mut tx, &request).await?;
@@ -1915,7 +1944,7 @@ pub(crate) async fn untold_subject(
     request: &RequestRow,
     me: Uuid,
 ) -> Result<bool, AppError> {
-    if crate::kinds::kind(&request.type_code).is_none_or(|kind| kind.subject_told) {
+    if crate::kinds::subject_told(&request.type_code) {
         return Ok(false);
     }
     Ok(request.subject_membership == Some(me)
@@ -2357,6 +2386,9 @@ pub struct WaitingRequest {
     pub request_type_code: String,
     /// The employee the request is about (`None`: a subject that is not an employee).
     pub employee_id: Option<Uuid>,
+    /// The user of that person when the request was sent, and whether he may know of it (`subject_told` of its kind).
+    pub subject_membership: Option<Uuid>,
+    pub subject_told: bool,
     /// Whom or what the notice names (T-0191: a payroll run names no person).
     pub about: crate::notices::NoticeSubject,
     /// Activation number of the active step (a reassigned step is a new activation).
@@ -2397,6 +2429,8 @@ pub async fn waiting_since(
             request_id: request.id,
             request_type_code: request.type_code.clone(),
             employee_id: crate::notices::employee_of(&request),
+            subject_membership: request.subject_membership,
+            subject_told: crate::notices::may_know(&request),
             about: crate::notices::subject_of(tx, &request).await?,
             activation: request.activation,
             submitted_at: request.submitted_at,

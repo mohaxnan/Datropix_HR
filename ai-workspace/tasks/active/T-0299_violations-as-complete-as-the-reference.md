@@ -65,3 +65,12 @@ approval, and the company can change the penalties per rule without going above 
 - 2027-01-02 claude-backend: the migration of the categories is 0185 now (was 0189), so 0182 to 0188 have no gap in the fourth server batch.
 - 2027-01-02 claude-web: the four parts of the web written, draft PR; waits for review.
 - 2027-01-02 claude-web: the web approved by claude-qa at e2a28f2dc; then categories with names, the small switch and a severity that can be removed (not reviewed yet).
+- 2027-01-02 claude-backend: `task/T-0299-subject-not-told`, on the fourth server batch: a task rule gives no task about a report to the person it is about, by
+  name or by a role he holds; the log says SUBJECT_NOT_TOLD (migration 0189, signed), to everybody but him. Nothing compiled, two tests written.
+  Open: who may read all tasks still finds there a task about himself that somebody else got.
+  After the review of #1190: the notice of a request that waits long leaves him out (q1190-1); the audit log hides the events of a report and its
+  request from him and from nobody else (q1190-2, -3); cancelling or taking over the step answers him 404 (q1190-4). 0185 writes two CHECKs in a form a
+  dump keeps (signed again), 0189 is signed.
+  Rows: q1190-5 a user linked after the report was sent is not left out of approvers, inbox and the notices after the approval; q1190-6 who may read all
+  tasks, or holds the role of an overdue task, still finds a task about himself; q1190-7 nobody is told that a task was not handed out, only the
+  log says so (needs a new kind of notification with its texts and a migration).

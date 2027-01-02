@@ -22,8 +22,9 @@ CREATE TABLE discipline_categories (
     tenant_id  uuid        NOT NULL REFERENCES tenants (id),
     -- The same form as discipline_violation_types.category (0022). It never changes.
     code       text        NOT NULL CHECK (code ~ '^[A-Z][A-Z0-9_]{1,39}$'),
-    name_ar    text        NOT NULL CHECK (char_length(name_ar) BETWEEN 1 AND 100 AND btrim(name_ar) <> ''),
-    name_en    text        NOT NULL CHECK (char_length(name_en) BETWEEN 1 AND 100 AND btrim(name_en) <> ''),
+    -- BETWEEN stands last: in front, a dump writes the three conditions flat, and a restored database would differ in text.
+    name_ar    text        NOT NULL CHECK (btrim(name_ar) <> '' AND char_length(name_ar) BETWEEN 1 AND 100),
+    name_en    text        NOT NULL CHECK (btrim(name_en) <> '' AND char_length(name_en) BETWEEN 1 AND 100),
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),

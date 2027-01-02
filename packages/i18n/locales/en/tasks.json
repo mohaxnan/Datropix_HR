@@ -859,6 +859,7 @@
       "NO_RECORD": "Not opened: the record that completes it does not exist.",
       "NOT_SUPPORTED": "Not opened: its condition does not work yet.",
       "SOURCE_CANCELLED": "Not opened: the request was no longer approved when its turn came.",
+      "SUBJECT_NOT_TOLD": "Not opened: whoever would get it must not know of this request.",
       "WAITING": "Waiting for task {{n}} to be done.",
       "NOT_REACHED": "Will not open: task {{n}} before it never opened or was cancelled.",
       "other": "Not opened."

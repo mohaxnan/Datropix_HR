@@ -96,6 +96,7 @@ async fn record_stores_who_what_and_only_changed_non_secret_values() {
         &caller,
         &AuditFilter::default(),
         &PageRequest::new(None, None).unwrap(),
+        &[],
     )
     .await
     .unwrap();
@@ -175,7 +176,7 @@ async fn list_filters_paginates_and_stays_inside_the_tenant() {
         let all = all.clone();
         let db = db.app_user().clone();
         async move {
-            audit::list(&db, &caller, &filter, &all)
+            audit::list(&db, &caller, &filter, &all, &[])
                 .await
                 .unwrap()
                 .items
@@ -244,6 +245,7 @@ async fn list_filters_paginates_and_stays_inside_the_tenant() {
             &caller_a,
             &AuditFilter::default(),
             &PageRequest::new(Some(1), cursor).unwrap(),
+            &[],
         )
         .await
         .unwrap();
@@ -264,6 +266,7 @@ async fn list_filters_paginates_and_stays_inside_the_tenant() {
             ..Default::default()
         },
         &all,
+        &[],
     )
     .await
     .unwrap_err();
@@ -286,6 +289,7 @@ async fn reading_the_log_needs_the_permission() {
         },
         &AuditFilter::default(),
         &PageRequest::new(None, None).unwrap(),
+        &[],
     )
     .await
     .unwrap_err();

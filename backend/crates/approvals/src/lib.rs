@@ -25,6 +25,7 @@
 
 pub mod after_actions;
 pub mod audience;
+pub mod audit_view;
 pub mod bulk;
 pub mod chain;
 pub mod condition;

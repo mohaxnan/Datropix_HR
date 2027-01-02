@@ -686,6 +686,11 @@ pub fn decision_jobs() -> Vec<DecisionJob> {
     found
 }
 
+/// May the person a request of `code` is about know of it (`subject_told`)? Always of a type the company made.
+pub fn subject_told(code: &str) -> bool {
+    kind(code).is_none_or(|kind| kind.subject_told)
+}
+
 /// The kinds the person they are about must not learn of from the approvals (`subject_told`).
 pub(crate) fn untold_codes() -> Vec<&'static str> {
     REQUEST_KINDS

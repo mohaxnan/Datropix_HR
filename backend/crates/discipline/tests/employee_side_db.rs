@@ -92,6 +92,7 @@ const REGISTRY: Registry = Registry::new(&[
     payroll::PERMISSIONS,
     custody::PERMISSIONS,
     discipline::PERMISSIONS,
+    audit::PERMISSIONS,
 ]);
 
 struct World {
@@ -2420,6 +2421,185 @@ async fn nobody_learns_of_or_decides_a_report_about_himself() {
             .unwrap_err(),
     ] {
         assert_eq!(error.code, ErrorCode::Forbidden);
+    }
+    w.db.drop_database().await;
+}
+
+/// T-0299: an action of the path and the settings of the type tell the members of a role and named people of an approved
+/// report, never the person it is about, although he holds the role, is named and is meant as the subject.
+#[tokio::test]
+async fn neither_a_path_action_nor_a_role_tells_the_person_a_report_is_about() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let accused: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'SAU13', 'موظف', 'تجريبي', 'Synthetic', 'Officer', 'SAU', 'MALE', '2020-01-01', $2) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    people::directory::seed_user_link(&mut tx, accused, w.hr2.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let boss = manager(&w).await;
+    let report = reports::create(
+        &w.discipline,
+        &caller(&boss),
+        &meta(),
+        &report_of(accused, None),
+    )
+    .await
+    .unwrap();
+    let request = report.approval_request_id.unwrap();
+
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let after = serde_json::json!({
+        "notify_subject_on_approve": true, "notify_role_codes": ["hr_admin"],
+        "notify_membership_ids": [w.hr2.membership_id],
+    });
+    let actions = serde_json::json!([{
+        "kind": "EMAIL", "text_en": "Synthetic text",
+        "to": {"subject": true, "role_codes": ["hr_admin"], "membership_ids": [w.hr2.membership_id]},
+    }]);
+    for (statement, value) in [
+        (
+            "UPDATE approval_request_types t SET after_approval = $3 FROM approval_requests r \
+             WHERE r.tenant_id = $1 AND r.id = $2 AND t.tenant_id = $1 AND t.id = r.request_type_id",
+            after,
+        ),
+        (
+            "UPDATE approval_chains c SET after_actions = $3 FROM approval_requests r \
+             WHERE r.tenant_id = $1 AND r.id = $2 AND c.tenant_id = $1 AND c.id = r.chain_id",
+            actions,
+        ),
+    ] {
+        let done = sqlx::query(statement)
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(request)
+            .bind(value)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(done.rows_affected(), 1);
+    }
+    tx.commit().await.unwrap();
+
+    assert!(
+        decide_all(&w.generic, &w, request, Decision::Approve)
+            .await
+            .is_none()
+    );
+    // Before the report becomes a violation: from then on he is charged and told of that.
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let written = approvals::after_actions::run(&w.generic, &mut tx, request)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(written, 1);
+    // The other HR admin has the notice of the type and that of the path.
+    let approved = kinds_for(&w, w.hr.membership_id)
+        .await
+        .into_iter()
+        .filter(|kind| kind == "REQUEST_APPROVED")
+        .count();
+    assert_eq!(approved, 2);
+    assert!(kinds_for(&w, w.hr2.membership_id).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// T-0299 (q1190-2 to -4): the audit log hides the report and its request from the person it is about, an HR admin or an owner, and
+/// nobody else; the request answers him as one that does not exist.
+#[tokio::test]
+async fn the_audit_log_does_not_tell_the_person_a_report_is_about() {
+    let w = world().await;
+    let boss = manager(&w).await;
+    let mut reported = Vec::new();
+    for (code, who) in [("SAU13", w.hr2), ("SAU14", w.owner)] {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let employee: Uuid = sqlx::query_scalar(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, legal_entity_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Officer', 'SAU', 'MALE', '2020-01-01', $3) RETURNING id",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(code)
+        .bind(w.entity)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        people::directory::seed_user_link(&mut tx, employee, who.membership_id)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let report = reports::create(
+            &w.discipline,
+            &caller(&boss),
+            &meta(),
+            &report_of(employee, None),
+        )
+        .await
+        .unwrap();
+        reported.push((who, report.id, report.approval_request_id.unwrap()));
+    }
+    let read = async |who: &Principal, filter: audit::AuditFilter, limit: u32| {
+        let page = PageRequest::new(Some(limit), None).unwrap();
+        approvals::audit_view::list(&w.generic, &caller(who), &filter, &page)
+            .await
+            .unwrap()
+    };
+    let about = |id: Uuid| audit::AuditFilter {
+        entity_id: Some(id),
+        ..audit::AuditFilter::default()
+    };
+    let everything = audit::AuditFilter::default;
+    let whole = read(&w.hr, everything(), 200).await;
+    assert!(!whole.page.has_more());
+    for (who, report, request) in &reported {
+        let names = |event: &audit::AuditEventView| {
+            let text = serde_json::to_string(event).unwrap();
+            text.contains(&report.to_string()) || text.contains(&request.to_string())
+        };
+        let hidden = whole.items.iter().filter(|event| names(event)).count();
+        assert!(hidden >= 2);
+        let his = read(who, everything(), 200).await;
+        assert!(!his.items.iter().any(names));
+        assert_eq!(his.items.len(), whole.items.len() - hidden);
+        // A page is as full as any other, so it shows no gap.
+        assert_eq!(read(who, everything(), 1).await.items.len(), 1);
+        for id in [*report, *request] {
+            assert!(read(who, about(id), 50).await.items.is_empty());
+            assert!(!read(&w.hr, about(id), 50).await.items.is_empty());
+        }
+        let cancelled = approvals::requests::cancel(
+            &w.generic,
+            &caller(who),
+            &meta(),
+            *request,
+            &approvals::requests::CancelInput { comment: None },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(cancelled.code, ErrorCode::NotFound);
+        let decided = approvals::stand_in::decide_for(
+            &w.generic,
+            &caller(who),
+            &meta(),
+            *request,
+            &approvals::stand_in::DecideForInput {
+                decision: Decision::Approve,
+                activation: 1,
+                reason: "Synthetic reason of a test.".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(decided.code, ErrorCode::NotFound);
     }
     w.db.drop_database().await;
 }

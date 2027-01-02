@@ -11,7 +11,7 @@
 //! | CUSTODY_RETURN_DUE | an item is expected back within 7 days, then within 1 (T-0154) | the employee |
 //! | CUSTODY_RETURN_OVERDUE | the expected return has passed and the item is still out (T-0154) | who may take it back (`custody.assignment.manage` over him), not he himself |
 //! | SALARY_RECEIPT_REMINDER | a recorded salary payment is unanswered `payroll.receipt_reminder_days` after it (T-0150) | the employee, once |
-//! | APPROVAL_PENDING_LONG | a request waits `approval_pending_days` after it was submitted | its approver(s) + HR |
+//! | APPROVAL_PENDING_LONG | a request waits `approval_pending_days` after it was submitted | its approver(s) + HR, never the person it is about when he must not know of it |
 //! | APPROVAL_REMINDER | the step of a request reaches its time limit within `approvals.remind_before_days` (T-0206) | whoever may decide it |
 //! | OBJECTION_UNANSWERED | an objection to a penalty is still open after its answer deadline (T-0142) | its deciders + the employee |
 //!
@@ -235,6 +235,17 @@ pub async fn scan(
                 }
             }
             None => recipients.extend(audience.hr.company_wide()),
+        }
+        // Of some kinds the person it is about must not know (`approvals::kinds`, T-0299).
+        if !request.subject_told {
+            let user = match request.employee_id {
+                Some(employee_id) => audience.subject(tx, employee_id).await?,
+                None => None,
+            }
+            .and_then(|subject| subject.membership_id);
+            recipients.retain(|member| {
+                Some(*member) != user && Some(*member) != request.subject_membership
+            });
         }
         scanned.alerts += 1;
         scanned.created += alerts::notify(tx, &notice, &recipients).await?;
