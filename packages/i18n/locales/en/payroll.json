@@ -3084,7 +3084,8 @@
         "GROUP_OFF": "This group is off and nobody can be moved into it. Turn it on first.",
         "ALREADY_IN_GROUP": "This group already pays this employee in that month; there is nothing to move.",
         "NOT_IN_LEGAL_ENTITY": "This employee is not an employee of this legal entity in that month or later.",
-        "MOVED_MEANWHILE": "He was moved to another group after you opened the list, so nothing was changed. Reload the list and check his group now."
+        "MOVED_MEANWHILE": "He was moved to another group after you opened the list, so nothing was changed. Reload the list and check his group now.",
+        "SHEET_CONFIRMED": "The attendance sheet of their current group or of this group is confirmed for that month or a later one. Open the sheet again first, or choose a later month."
       }
     },
     "run": {
@@ -5542,7 +5543,57 @@
         "other": "In the policy “{{policy}}”, hours a day: {{n}}. If you choose him he leaves it."
       }
     },
-    "insuranceAbout": "The rates taken from the employee and those the company pays, and from which date they hold."
+    "insuranceAbout": "The rates taken from the employee and those the company pays, and from which date they hold.",
+    "cutoff": {
+      "name": "Cut-off date",
+      "none": "The whole calendar month",
+      "about": "The last day whose absence, lateness, overtime and unpaid leave go into the run of the month; later days go into the next run. In a shorter month it is the last day.",
+      "preview": "Attendance days of the coming runs",
+      "salary": "The salary of the month does not change: it is always for the calendar month.",
+      "counting": "Counting the days of the coming runs…",
+      "days_one": "one day",
+      "days_other": "{{count}} days",
+      "first": {
+        "short_one": "The first period has one day only, so its deductions and overtime are for one day.",
+        "short_other": "The first period has only {{count}} days, so its deductions and overtime are for these days alone.",
+        "long_one": "The first period is longer than a month.",
+        "long_other": "The first period has {{count}} days, longer than a month, so its deductions and overtime may be higher."
+      },
+      "err": {
+        "OUT_OF_RANGE": "Choose a day from 1 to 31.",
+        "GROUP_RUN_OPEN": "The group has a run that is not locked yet. Lock it or skip its month, then change the cut-off date.",
+        "SHEET_CONFIRMED": "The attendance sheet is confirmed for the first month the change reaches, or for a later one. Open the sheet again, then change the cut-off date."
+      },
+      "move": {
+        "title": "The groups have different cut-off dates",
+        "text": "No attendance day is counted twice or lost; the period of the first month may be shorter or longer than usual."
+      }
+    },
+    "window": {
+      "next": "Attendance days of the open or the next run",
+      "byHand": "The last day of this month was set by hand.",
+      "change": "Change for this month",
+      "title": "Attendance period: {{month}}",
+      "about": "The attendance days that go into the run of this month alone. The cut-off date of the other months stays.",
+      "from": "Start of the period",
+      "to": "End of the period",
+      "length_one": "One day, {{from}}",
+      "length_other": "{{count}} days from {{from}}",
+      "effect": "The period of the next month starts on the day after. An open run of this month has to be calculated again.",
+      "save": "Confirm",
+      "back": "Back to the cut-off date (day {{n}} of each month)",
+      "backMonth": "Back to the last day of the month",
+      "changed": "Somebody else changed the settings of the group after you opened them, so your change was not saved. Check the days, then confirm again.",
+      "passed": "The period of this month cannot change: its run was sent or locked, or a run of another month is open.",
+      "denied": "Changing the attendance period needs the right to the settings of the group.",
+      "err": {
+        "OUT_OF_RANGE": "Choose a day of the same month.",
+        "SHEET_CONFIRMED": "The attendance sheet is confirmed for this month or a later one. Open it again first.",
+        "GROUP_RUN_SENT": "The run of this month was sent for approval or locked, so its days do not change.",
+        "LATER_MONTH_OPENED": "The group has a run of a later month, so the days of this month do not change.",
+        "NEXT_MONTH_COUNTED": "The next month of one of its people was counted in a run of another group from a different day. Choose a last day that leaves no days between the two periods and repeats none."
+      }
+    }
   },
   "unread": {
     "done": "I have read this",

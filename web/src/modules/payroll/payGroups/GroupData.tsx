@@ -14,7 +14,9 @@ import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { RenameGroupDialog, SwitchGroupDialog } from './GroupDialogs';
 import { AttendanceCard, PayDayRow, SharingCard } from './GroupSettingsCards';
-import { type GroupSettings, PAY_DAY, SHARING, SOURCE } from './groupSettingsModel';
+import { CutoffRow } from './CutoffRow';
+import { cutoffShown } from './cutoffModel';
+import { CUTOFF, type GroupSettings, PAY_DAY, SHARING, SOURCE } from './groupSettingsModel';
 import { payGroupsApi } from './payGroupsApi';
 import { usePaidInSar } from './usePaidInSar';
 import type { PayGroup } from './payGroupsModel';
@@ -44,14 +46,20 @@ export function GroupData(props: DataProps) {
 
 function Settings({ settings, onSettings, ...props }: DataProps & { settings: GroupSettings; onSettings: (after: GroupSettings) => void }) {
   const payDay = useSavedPart(PAY_DAY, settings, onSettings);
+  const cutoff = useSavedPart(CUTOFF, settings, onSettings);
   const source = useSavedPart(SOURCE, settings, onSettings);
   const sharing = useSavedPart(SHARING, settings, onSettings);
-  const guard = useLeaveGuard(payDay.dirty || source.dirty || sharing.dirty, PAYROLL_PATHS.payGroups);
+  const guard = useLeaveGuard(payDay.dirty || cutoff.dirty || source.dirty || sharing.dirty, PAYROLL_PATHS.payGroups);
   return (
     <>
       <Cards
         {...props}
-        payDay={<PayDayRow settings={settings} editing={payDay} />}
+        payDay={
+          <>
+            {cutoffShown(settings) ? <CutoffRow settings={settings} editing={cutoff} onSettings={onSettings} /> : null}
+            <PayDayRow settings={settings} editing={payDay} />
+          </>
+        }
         below={
           <>
             <AttendanceCard settings={settings} editing={source} />

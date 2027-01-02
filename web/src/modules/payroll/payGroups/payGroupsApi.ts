@@ -28,6 +28,12 @@ export const payGroupsApi = {
   /** Replaces all of them: a field left out is refused. Needs `payroll.component.manage` or the role PAYROLL_ADMIN of the group. */
   setSettings: (client: ApiClient, payGroupId: string, body: Schemas['PayGroupSettingsInput']) =>
     client.PUT('/v1/payroll/pay-groups/{pay_group_id}/settings', { params: ofGroup(payGroupId), body }),
+  /** The days of the next three months with this cut-off day; null = the calendar month. Saves nothing (T-0288). */
+  cutoffPreview: (client: ApiClient, payGroupId: string, day: number | null) =>
+    client.GET('/v1/payroll/pay-groups/{pay_group_id}/settings/cutoff-preview', { params: { ...ofGroup(payGroupId), query: day === null ? {} : { day } } }),
+  /** Another last day for one month, or with `to: null` the cut-off day again (T-0288). Answers the settings. */
+  setWindow: (client: ApiClient, payGroupId: string, month: string, body: Schemas['PayGroupWindowInput']) =>
+    client.PUT('/v1/payroll/pay-groups/{pay_group_id}/windows/{month}', { params: { path: { pay_group_id: payGroupId, month } }, body }),
   /** Who can be chosen as approver or manager; needs `approvals.type.manage` or `platform.role.assign`. */
   candidates: (client: ApiClient, payGroupId: string, cursor?: string) =>
     client.GET('/v1/payroll/pay-groups/{pay_group_id}/candidates', { params: { ...ofGroup(payGroupId), query: { cursor, limit: 100 } } }),

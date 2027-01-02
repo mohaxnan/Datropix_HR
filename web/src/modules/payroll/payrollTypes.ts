@@ -26,6 +26,8 @@ export interface PayrollRun {
   month: string;
   period_start: string;
   period_end: string;
+  /** The days whose attendance and unpaid leave it counts: its month, or from one cut-off day to the next (T-0288). Absent from a server of the release before. */
+  attendance_window?: Schemas['AttendanceWindow'];
   status: RunStatus;
   approval_request_id: string | null;
   employee_count: number;
