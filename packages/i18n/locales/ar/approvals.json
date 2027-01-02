@@ -1354,6 +1354,9 @@
         "leave": {
           "leave_type_code": "نوع الإجازة"
         },
+        "leave_change": {
+          "leave_type_code": "نوع الإجازة"
+        },
         "short_absence": {
           "from_time": "وقت البداية",
           "to_time": "وقت النهاية",

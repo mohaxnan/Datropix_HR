@@ -57,7 +57,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
   const person = usePersonLabel();
   const fields = conditionFields(form?.fields ?? []);
   const catalogue = useConditionCatalogue(type, fields);
-  const wording = withUnusedFields(catalogue, conditionFields(unusedFields));
+  const wording = withUnusedFields(catalogue, unusedFields);
   const names = useConditionNames(wording, chains.flatMap((chain) => rowsOfModel(conditionModel(chain.condition as Record<string, unknown> | null, { lists: true }))));
   const { sentence } = useConditionWords(wording, names);
   // A path saved while a built-in type still took fields (q1180-1): say that its condition asks for one nobody fills in.

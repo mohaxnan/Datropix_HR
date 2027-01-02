@@ -1307,7 +1307,8 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         const type = db.types.find((candidate) => candidate.id === params.id);
         if (!type) throw new MockError(404, 'NOT_FOUND');
         const forms = db.forms[type.id];
-        return HttpResponse.json(conditionFacts(type, forms?.draft ?? forms?.published.at(-1)?.fields ?? []));
+        // A built-in type takes no fields, so the list has none of those stored before.
+        return HttpResponse.json(conditionFacts(type, type.module ? [] : (forms?.draft ?? forms?.published.at(-1)?.fields ?? [])));
       }),
     ),
     http.post('*/v1/approvals/request-types/:id/chains', async ({ request, params }) =>

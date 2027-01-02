@@ -142,6 +142,22 @@ export const BUILTIN_FACTS: Readonly<Record<string, Readonly<Record<string, Entr
     penalty_kind: ['WRITTEN_WARNING', 'DEDUCTION', 'SUSPENSION', 'DISMISSAL_WITH_AWARD', 'DISMISSAL_WITHOUT_AWARD', 'WITHHOLD_RAISE', 'DEFER_PROMOTION'],
     deduction_amount: 'AMOUNT',
   },
+  violation_report: {
+    violation_code: { reference: 'VIOLATION' },
+    severity: ['LOW', 'MEDIUM', 'HIGH'],
+  },
+  leave_change: {
+    leave_request_id: 'TEXT',
+    kind: ['CANCEL', 'EARLY_RETURN', 'EXTEND', 'CONFIRM_RETURN'],
+    leave_type_code: { reference: 'LEAVE_TYPE' },
+    days: 'NUMBER',
+    start_date: 'DATE',
+    end_date_before: 'DATE',
+    end_date_after: 'DATE',
+    return_date: 'DATE',
+    pay_may_differ: 'YES_NO',
+  },
+  flight_ticket: { ticket_year: 'NUMBER', ticket_count: 'NUMBER', family_members: 'NUMBER', hire_date: 'DATE', ticket_paid_this_year: 'YES_NO' },
   resignation: {
     last_working_day: 'DATE',
     notice_required_days: 'NUMBER',

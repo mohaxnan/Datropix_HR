@@ -1322,6 +1322,9 @@
         "leave": {
           "leave_type_code": "Leave type"
         },
+        "leave_change": {
+          "leave_type_code": "Leave type"
+        },
         "short_absence": {
           "from_time": "Start time",
           "to_time": "End time",
