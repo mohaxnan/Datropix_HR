@@ -2551,6 +2551,23 @@ mod tests {
         }
     }
 
+    /// Two half days of one code are one day, and a day and a half keeps its half (q1057-4).
+    #[test]
+    fn half_days_of_one_code_add_up() {
+        let days_of = |x100: i64| PayLine {
+            quantity: Some(x100 / calc::DAY_X100),
+            quantity_x100: Some(x100),
+            unit: Some(LineUnit::Days),
+            ..calc::line(ABSENCE, LineKind::Deduction, 10_000)
+        };
+        let days = |lines: &[PayLine]| {
+            let (_, whole, _) = side(lines, LineKind::Deduction, ABSENCE);
+            (whole, part_days(lines, LineKind::Deduction, ABSENCE))
+        };
+        assert_eq!(days(&[days_of(50), days_of(50)]), (Some(1), None));
+        assert_eq!(days(&[days_of(50), days_of(100)]), (Some(1), Some(150)));
+    }
+
     #[test]
     fn typed_values_replace_their_line_and_nothing_else() {
         let (base, none) = (paid(), BTreeSet::new());

@@ -3667,7 +3667,7 @@ mod tests {
             lowered_to: None,
         };
         // Transport is a tenth of the basic wage; absence is priced from the basic wage alone.
-        let at = |basic: i64| {
+        let priced = |basic: i64, of_days: i64| {
             let mut month = EmployeeMonth {
                 basic,
                 housing: 0,
@@ -3686,7 +3686,7 @@ mod tests {
             month.bases.insert(
                 ABSENCE.to_owned(),
                 ItemBase {
-                    monthly: Exact::from_halalas(basic),
+                    monthly: Exact::from_halalas(of_days),
                     rule: rule(),
                     problem: None,
                     own: None,
@@ -3694,6 +3694,7 @@ mod tests {
             );
             month
         };
+        let at = |basic: i64| priced(basic, basic);
         let mut input = at(900_000);
         input.set_earlier_pay(vec![EarlierPay::of(&at(600_000), 10)]);
         input.absent_days = 1;
@@ -3702,6 +3703,27 @@ mod tests {
         assert_eq!((line.amount, line.component()), (-10_000, "TRANSPORT"));
         assert_eq!(amount_of(&result, SALARY_CHANGE_BASIC), -100_000);
         assert_eq!(amount_of(&result, ABSENCE), 20_000);
+        assert_eq!(steps_end_at(&result), None, "nothing was lowered");
+
+        // A month of 31 days without a paid one: the cap takes the line down, and the printed steps end there too (q1056-8).
+        let whole = |basic: i64| EmployeeMonth {
+            days_in_period: 31,
+            employed_days: 31,
+            absent_days: 31,
+            ..priced(basic, basic + basic / 10)
+        };
+        let mut input = whole(900_000);
+        input.set_earlier_pay(vec![EarlierPay::of(&whole(900_000), 10)]);
+        let result = calculate(&input);
+        let amount = amount_of(&result, ABSENCE);
+        assert_eq!(result.net, 0);
+        assert_eq!(steps_end_at(&result), Some(amount));
+    }
+
+    /// Where the printed steps of the absence end when they give more than the line.
+    fn steps_end_at(result: &Calculated) -> Option<i64> {
+        let rule = line_of(result, ABSENCE).formula.as_ref();
+        rule.unwrap().lowered_to
     }
 
     /// An allowance that ended has only the line of its days; two changes are one line.
