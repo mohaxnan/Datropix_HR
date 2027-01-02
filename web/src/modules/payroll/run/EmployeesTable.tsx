@@ -409,7 +409,8 @@ export function EmployeesTable({
     const ids = new Set(those.map(({ payslip }) => payslip.employee_id));
     const waits = entered.filter((entry) => ids.has(entry.employee_id) && month.isNew(entry) && !isOutside(entry)).map(itemOf);
     const every = new Map(fullBands([], []).map(({ band, columns }) => [band, columns.filter(isItemColumn)] as const));
-    return withoutEmpty(standard, every, emptyFor(those.map(({ payslip, amounts }) => ({ amounts, withheld: isWithheld(payslip) })), waits, amountsInRun), waits);
+    const hasTotal = (band: Band) => those.some(({ payslip, sums }) => totalAmount(band === 'additions' ? 'additionTotal' : 'deductionTotal', payslip, sums) !== 0);
+    return withoutEmpty(standard, every, emptyFor(those.map(({ payslip, amounts }) => ({ amounts, withheld: isWithheld(payslip) })), waits, amountsInRun), waits, hasTotal);
   };
   const empties = hidesEmpty(view);
   const standardBands = grouped ? fullBands(extraOf(view).filter((id) => extras.includes(id)), empties && !old ? [...view.hidden, ...emptyItems] : view.hidden) : [];

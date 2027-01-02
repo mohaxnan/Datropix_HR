@@ -121,18 +121,34 @@ export function useGroupPeople(month: string) {
   };
 }
 
+interface ComingWindows {
+  windows: ReadonlyMap<string, PayWindow>;
+  /** The groups whose settings could not be read; not those the reader may not read. */
+  failed: readonly string[];
+}
+const NO_WINDOWS: ComingWindows = { windows: new Map(), failed: [] };
+
 /**
  * The days whose attendance the run of this month will count, of each group that has no run of it yet (T-0278). The server names them
- * for the month a group runs next only, in the settings of each group; of another month, and where they cannot be read, nothing is said.
+ * for the month a group runs next only, in the settings of each group; of another month nothing is said. A group whose runs take no
+ * attendance, by its own choice or by that of the company, has none (q1177-1).
  */
-export function useComingWindows(groupIds: readonly string[], month: string, /** Another value reads them again. */ turn: unknown): ReadonlyMap<string, PayWindow> {
+export function useComingWindows(groupIds: readonly string[], month: string, /** Another value reads them again. */ turn: unknown): ComingWindows & { reload: () => void } {
   const client = useApiClient();
   const asked = groupIds.join();
-  const { state } = useApiLoad<ReadonlyMap<string, PayWindow>>(async () => {
-    const answers = await Promise.all(asked.split(',').filter(Boolean).map((id) => callApi(() => payGroupsApi.settings(client, id))));
-    const found = answers.flatMap((answer) => (answer.ok && answer.data.next_window?.month === month ? [[answer.data.pay_group_id, answer.data.next_window] as const] : []));
-    return { data: new Map(found), response: new Response() };
+  const { state, reload } = useApiLoad<ComingWindows>(async () => {
+    const answers = await Promise.all(asked.split(',').filter(Boolean).map(async (id) => ({ id, answer: await callApi(() => payGroupsApi.settings(client, id)) })));
+    const windows = new Map<string, PayWindow>();
+    const failed: string[] = [];
+    for (const { id, answer } of answers) {
+      if (!answer.ok) {
+        if (answer.failure.kind !== 'denied') failed.push(id);
+        continue;
+      }
+      const { next_window: next, attendance_source: own, company_attendance_source: company } = answer.data;
+      if (next?.month === month && (own ?? company) !== 'NONE') windows.set(id, next);
+    }
+    return { data: { windows, failed }, response: new Response() };
   }, [client, asked, month, turn]);
-  return state.status === 'ready' ? state.data : NO_WINDOWS;
+  return { ...(state.status === 'ready' ? state.data : NO_WINDOWS), reload };
 }
-const NO_WINDOWS: ReadonlyMap<string, PayWindow> = new Map();

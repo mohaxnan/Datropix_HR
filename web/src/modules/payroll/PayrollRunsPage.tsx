@@ -26,6 +26,7 @@ import type { PayrollRun } from './payrollTypes';
 import { useLegalEntities } from './payrollUi';
 import { UnderpaidSickLine } from './UnderpaidSickLeave';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { usePayrunTranslation } from './usePayrunTranslation';
 import { WaitingMoneyLines } from './waiting/OpenSalaries';
 import { RolesGate, useGroupRights } from './groupRights';
 
@@ -47,6 +48,7 @@ export function PayrollRunsPage() {
 
 function Landing({ query: { entity, group, month: wanted, newMonth, view }, only }: { query: ReturnType<typeof readRunsQuery>; /** Only the groups in this state. */ only: GroupState | null }) {
   const { t } = usePayrollTranslation();
+  const { t: later } = usePayrunTranslation();
   const { can } = usePermissions();
   const { may } = useGroupRights();
   const today = useTodayCivilDate();
@@ -91,6 +93,7 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
   // Asked for the late ones, a group nobody can tell about yet is not "none": it is waited for, or shown as not known.
   const shown = only ? named.filter((row) => hasState(row, month, only) || (only === 'late' && unsure(row))) : named;
   const someUnsure = only === 'late' && shown.some(unsure);
+  const unknownDays = shown.filter(({ group: item }) => coming.failed.includes(item.id));
   const reading = state.status === 'loading' || entities.load.state.status === 'loading' || (someUnsure && people.loading) || (named.length === 0 && found.loading);
   const employees = employeesIn(shown, people.people);
   /** The month overview is not here, and some group has no other number. */
@@ -176,6 +179,14 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
           </Button>
         </InlineMessage>
       ) : null}
+      {data && !reading && unknownDays.length > 0 ? (
+        <InlineMessage tone="warning" role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 basis-60">{later('timeline.windows.failed', { names: unknownDays.map((row) => rowName(row).name).join(t('landing.health.join')) })}</p>
+          <Button type="button" variant="outline" className="max-md:h-11" onClick={coming.reload}>
+            {later('timeline.windows.retry')}
+          </Button>
+        </InlineMessage>
+      ) : null}
       <h2 className="sr-only">{t('landing.groups', { month: monthLabel(month) })}</h2>
       {state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />
@@ -203,7 +214,7 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
       ) : view === 'list' ? (
         <GroupList rows={shown} month={month} today={today} nameOf={rowName} people={people.people} payDates={people.payDates} withoutSheet={people.withoutSheet} stepPeople={people.stepPeople} tasks={tasks} />
       ) : (
-        <Timeline rows={shown} month={month} today={today} nameOf={rowName} entityName={entities.name} stepPeople={people.stepPeople} steps={people.steps} people={people.people} payDates={people.payDates} coming={coming} withoutSheet={people.withoutSheet} tasks={tasks} />
+        <Timeline rows={shown} month={month} today={today} nameOf={rowName} entityName={entities.name} stepPeople={people.stepPeople} steps={people.steps} people={people.people} payDates={people.payDates} coming={coming.windows} withoutSheet={people.withoutSheet} tasks={tasks} />
       )}
       {tasks.dialogs}
     </>

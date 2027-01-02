@@ -25,7 +25,7 @@
     "sheetEarly": "The attendance sheet opens once the days of this period begin.",
     "people": {
       "title": "Employees of {{group}} in {{month}}",
-      "about": "The run of the month pays these people, as the group stands now. Who has no pay appears in the left-out list after the first calculation.",
+      "about": "The people of the group in this month, as it stands now. Whom the run does not pay appears in the left-out list after the first calculation.",
       "name": "Employee name",
       "code": "Employee number",
       "unit": "Department",
@@ -36,6 +36,11 @@
       "moreLoading": "Loading…",
       "moreFailed": "The rest could not be loaded. Try again."
     },
-    "leftOutLater": "Who the run leaves out is not known before the first calculation. Start the run and calculate it; then everybody left out is shown here with the reason."
+    "leftOutLater": "Who the run leaves out is not known before the first calculation. Start the run and calculate it; then everybody left out is shown here with the reason.",
+    "countedIf": "If the run takes attendance, absence, lateness, overtime and unpaid leave up to {{date}} go into the run of {{month}}; later days go into the next run. The salary itself is for the whole calendar month.",
+    "windows": {
+      "failed": "The attendance days of these groups could not be loaded, so the timeline does not show them: {{names}}",
+      "retry": "Try again"
+    }
   }
 }

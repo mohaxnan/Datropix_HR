@@ -1,5 +1,6 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -32,7 +33,7 @@ beforeEach(() => {
 });
 
 /** The first employee has a bonus, the second a fine. */
-function setup(design: 'old' | 'new') {
+function setup(design: 'old' | 'new', nothingSent = false) {
   window.localStorage.setItem(viewKey('member-1'), JSON.stringify({ ...DEFAULT_VIEW, since: 13, design }));
   const people = createPeopleDb({ count: 5 });
   const db = createPayrollDb({ people });
@@ -49,7 +50,8 @@ function setup(design: 'old' | 'new') {
   give(0, 'BONUS', 'EARNING');
   give(1, 'TRAFFIC_FINE', 'DEDUCTION');
   window.history.replaceState(null, '', `/payroll/runs/${run.id}`);
-  const client = createMockApiClient([...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  if (nothingSent) for (const slip of slips) slip.lines = [];
+  const client = createMockApiClient([...(nothingSent ? [http.get('*/v1/payroll/runs/:runId/columns', () => HttpResponse.error())] : []), ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
   const names = slips.map(({ employee_id }) => people.employees.find(({ id }) => id === employee_id)!.full_name_ar);
   return { names, ...renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR }) };
 }
@@ -102,6 +104,18 @@ describe('columns nobody has', () => {
     expect(withoutEmpty(all, every, emptyFor([row({ 'EARNING:BONUS': -5, 'DEDUCTION:LATE': 0 })], [], new Set()))).toEqual([{ band: 'additions', columns: ['EARNING:BONUS', 'additionTotal'] }]);
     const entered = ['DEDUCTION:LATE'];
     expect(withoutEmpty(all, every, emptyFor([row({})], entered, new Set()), entered)).toEqual([{ band: 'deductions', columns: ['DEDUCTION:LATE', 'deductionTotal'] }]);
+  });
+
+  it('a total that is not 0 stays although no item is known: the columns failed and no lines were sent (q1177-2)', () => {
+    const none = new Map<Band, ColumnId[]>([['additions', []], ['deductions', []]]);
+    const totals = [{ band: 'additions' as const, columns: ['additionTotal' as const] }, { band: 'deductions' as const, columns: ['deductionTotal' as const] }];
+    expect(withoutEmpty(totals, none, emptyFor([row({}, true)], [], new Set()), [], (band) => band === 'deductions')).toEqual([totals[1]]);
+  });
+
+  it('old look: the deductions stay in that case', async () => {
+    setup('old', true);
+    await waitFor(() => expect(heads()).toContain('إجمالي الخصومات'));
+    expect(screen.getByText(/^تعذّر تحميل أعمدة المسير/)).toBeInTheDocument();
   });
 
   it('whose items were not sent may have those of the run: their columns stay', () => {

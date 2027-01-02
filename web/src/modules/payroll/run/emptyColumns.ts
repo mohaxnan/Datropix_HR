@@ -19,12 +19,12 @@ export function emptyFor(rows: readonly AmountsOfRow[], entered: readonly string
 
 const GO_WHOLE: Partial<Record<Band, string>> = { additions: 'EARNING:', deductions: 'DEDUCTION:' };
 
-/** The bands without the empty items; additions or deductions nobody has go with their total. `every`: the items of each band, also those the reader hid, whose total stays. `entered`: with one of these the total stays too, and says that it waits. */
-export function withoutEmpty(bands: readonly BandColumns[], every: ReadonlyMap<Band, readonly ColumnId[]>, isEmpty: (id: string) => boolean, entered: readonly string[] = []): BandColumns[] {
+/** The bands without the empty items; additions or deductions nobody has go with their total. `every`: the items of each band, also those the reader hid, whose total stays. `entered`: with one of these the total stays too, and says that it waits. `hasTotal`: the total of the band is not 0, or not known, for somebody: then it stays although no item of it is known (q1177-2). */
+export function withoutEmpty(bands: readonly BandColumns[], every: ReadonlyMap<Band, readonly ColumnId[]>, isEmpty: (id: string) => boolean, entered: readonly string[] = [], hasTotal: (band: Band) => boolean = () => false): BandColumns[] {
   return bands
     .filter(({ band }) => {
       const kind = GO_WHOLE[band];
-      return !kind || !(every.get(band) ?? []).every(isEmpty) || entered.some((id) => id.startsWith(kind));
+      return !kind || hasTotal(band) || !(every.get(band) ?? []).every(isEmpty) || entered.some((id) => id.startsWith(kind));
     })
     .map(({ band, columns }) => ({ band, columns: columns.filter((id) => !isItemColumn(id) || !isEmpty(id)) }));
 }

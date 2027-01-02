@@ -59,10 +59,10 @@ export function AttendanceBar({ days, run, group, name, today, steps, tasks }: {
 export function ComingBar({ days, coming, group, name, today, steps, tasks }: { days: readonly string[]; coming: PayWindow; group: PayGroup; name: string; today: string; steps: MonthSteps | null; tasks: GroupTasks }) {
   const state: DaysState = steps?.attendance === 'DONE' ? 'collected' : coming.from <= today && today <= coming.to ? 'collecting' : 'period';
   const sheet = TIME_PATHS.sheet(group.legal_entity_id, coming.month, isCalendarMonth(coming) ? null : group.id);
-  return <DaysBar days={days} period={coming} month={coming.month} state={state} group={group} name={name} today={today} sheet={sheet} mayChange={tasks.mayWindow(group, null)} tasks={tasks} className="top-5.5" />;
+  return <DaysBar days={days} period={coming} month={coming.month} state={state} group={group} name={name} today={today} sheet={sheet} mayChange={tasks.mayWindow(group, null)} tasks={tasks} takesAttendance className="top-5.5" />;
 }
 
-function DaysBar({ days, period: own, month, state, group, name, today, sheet, mayChange, tasks, className }: { days: readonly string[]; period: Pick<AttendanceDays, 'from' | 'to'>; month: string; state: DaysState; group: PayGroup; name: string; today: string; /** The address of their attendance sheet. */ sheet: string; mayChange: boolean; tasks: GroupTasks; /** In which line of the row it stands. */ className: string }) {
+function DaysBar({ days, period: own, month, state, group, name, today, sheet, mayChange, tasks, takesAttendance = false, className }: { days: readonly string[]; period: Pick<AttendanceDays, 'from' | 'to'>; month: string; state: DaysState; group: PayGroup; name: string; today: string; /** The address of their attendance sheet. */ sheet: string; mayChange: boolean; tasks: GroupTasks; /** Known to be so; an existing run keeps the source it was opened with, and the page is not told which. */ takesAttendance?: boolean; /** In which line of the row it stands. */ className: string }) {
   const { t } = usePayrollTranslation();
   const { t: words } = usePayrunTranslation();
   const monthLabel = useMonthLabel();
@@ -118,7 +118,7 @@ function DaysBar({ days, period: own, month, state, group, name, today, sheet, m
                     {t('paySettings.cutoff.days', { count: windowDays(own.from, own.to) })} · {text}
                   </span>
                 </p>
-                <p className="mt-2">{words('timeline.counted', { date: period.dayMonth(own.to), month: monthLabel(month) })}</p>
+                <p className="mt-2">{words(takesAttendance ? 'timeline.counted' : 'timeline.countedIf', { date: period.dayMonth(own.to), month: monthLabel(month) })}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {mayChange ? (
                     <Popover.Close asChild>

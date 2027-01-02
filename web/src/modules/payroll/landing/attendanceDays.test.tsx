@@ -5,7 +5,7 @@ import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { ThemeScopeProvider } from '@/lib/themeScope';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { groupSettingsOf } from '@/mocks/payGroupPageMock';
-import { addPayGroup } from '@/mocks/payGroupsMock';
+import { addPayGroup, payGroupsOf } from '@/mocks/payGroupsMock';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
@@ -59,6 +59,8 @@ describe('on the page of the runs', () => {
     await user.click(row.getByRole('button', { name: new RegExp(`^فترة المتغيرات: ${DAYS}`) }));
     const popover = await screen.findByRole('dialog', { name: 'فترة المتغيرات' });
     expect(popover).toHaveTextContent('25 يومًا');
+    // The run keeps the source it was opened with, and the page is not told which: the sentence has its condition (q1177-1).
+    expect(popover).toHaveTextContent('إن كان المسير يأخذ من الحضور');
     expect(within(popover).getByRole('link', { name: 'عرض كشف الحضور' })).toHaveAttribute('href', `/time/sheet?entity=${api.run.legal_entity_id}&group=${api.group.id}&month=2026-12`);
     await user.click(within(popover).getByRole('button', { name: 'تغيير تاريخ الاستقطاع' }));
     // The settings are read first, in a dialog of their own.
@@ -111,6 +113,7 @@ describe('before the run is started', () => {
     await user.click(button);
     const popover = within(await screen.findByRole('dialog', { name: 'فترة المتغيرات' }));
     expect(popover.getByText('تاريخ الاستقطاع 25 ديسمبر')).toBeInTheDocument();
+    expect(popover.queryByText(/إن كان المسير/)).toBeNull();
     expect(popover.getByText(/حتى 25 ديسمبر تدخل في مسير ديسمبر 2026/)).toBeInTheDocument();
     expect(popover.getByRole('link', { name: 'عرض كشف الحضور' })).toHaveAttribute('href', expect.stringContaining(`group=${api.group.id}&month=2026-12`));
     await user.click(popover.getByRole('button', { name: 'تغيير تاريخ الاستقطاع' }));
@@ -137,6 +140,33 @@ describe('before the run is started', () => {
     const row = await factoryRow();
     await waitFor(() => expect(row.getAllByText(/^لم يبدأ مسير الرواتب/).length).toBeGreaterThan(0));
     expect(row.queryByRole('button', { name: /^فترة المتغيرات/ })).toBeNull();
+    // ... and that they could not be read is said, by name (q1177-4).
+    const said = (await screen.findByText(/^تعذّر تحميل أيام الحضور لهذه المجموعات/)).closest<HTMLElement>('[role="alert"]')!;
+    expect(said).toHaveTextContent(FACTORY);
+    expect(within(said).getByRole('button', { name: 'حاول مرة أخرى' })).toBeInTheDocument();
+  });
+
+  it.each(['the group', 'the company'])('runs that take no attendance, chosen by %s, have no bar of it (q1177-1)', async (whose) => {
+    const api = await waiting();
+    const settings = groupSettingsOf(api.payroll, api.group.id);
+    if (whose === 'the group') settings.attendance_source = 'NONE';
+    else payGroupsOf(api.payroll).companySource = 'NONE';
+    const asked = vi.fn();
+    const client = createMockApiClient([http.get('*/v1/payroll/pay-groups/:id/settings', ({ params }) => void asked(params.id)), ...createPeopleHandlers(api.people), ...createPayrollHandlers(api.payroll)]);
+    const first = show({ ...api, client });
+    await factoryRow();
+    await waitFor(() => expect(asked).toHaveBeenCalledWith(api.group.id));
+    // Time for the answer to reach the page.
+    await new Promise((done) => setTimeout(done, 100));
+    const row = await factoryRow();
+    expect(row.queryByRole('button', { name: /^فترة المتغيرات/ })).toBeNull();
+    expect(row.queryByText(/جارٍ جمع بيانات الحضور/)).toBeNull();
+    expect(row.getAllByText(/^لم يبدأ مسير الرواتب/).length).toBeGreaterThan(0);
+    first.unmount();
+    // Its own choice goes before that of the company.
+    settings.attendance_source = 'LIVE';
+    show(api);
+    expect(await bar()).toBeInTheDocument();
   });
 
   it('the people of the group are listed, and the list of those left out says when it is known', async () => {
