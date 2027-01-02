@@ -646,7 +646,7 @@ async fn discipline_end_to_end() {
     let page = PageRequest::new(None, None).unwrap();
 
     // --- the table: seeded on first use, readable by everyone -------------------------------------
-    let table = discipline::types::list(&w.discipline, &staff)
+    let table = discipline::types::list(&w.discipline, &staff, None)
         .await
         .unwrap();
     assert_eq!(table.items.len(), discipline::rules::DEFAULT_TYPES.len());
@@ -1095,7 +1095,7 @@ async fn discipline_end_to_end() {
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
-    let foreign = discipline::types::list(&w.discipline, &caller(&stranger))
+    let foreign = discipline::types::list(&w.discipline, &caller(&stranger), None)
         .await
         .unwrap();
     assert!(foreign.items.iter().all(|t| t.needs_verification));
@@ -1111,7 +1111,9 @@ async fn absence_of_11_to_14_days_dismisses_at_the_third_offence() {
     let w = world().await;
     let hr = caller(&w.hr);
     let steps = async || -> Vec<PenaltyKind> {
-        let table = discipline::types::list(&w.discipline, &hr).await.unwrap();
+        let table = discipline::types::list(&w.discipline, &hr, None)
+            .await
+            .unwrap();
         let row = table.items.into_iter().find(|t| t.code == CODE).unwrap();
         row.penalties.iter().map(|p| p.kind).collect()
     };
@@ -1456,7 +1458,7 @@ async fn the_company_chooses_what_a_penalty_is_priced_from() {
             .unwrap()
     };
     // Its first step takes money.
-    let of_money = discipline::types::list(&w.discipline, &hr)
+    let of_money = discipline::types::list(&w.discipline, &hr, None)
         .await
         .unwrap()
         .items
@@ -1644,7 +1646,7 @@ async fn a_penalty_is_priced_by_the_group_of_the_day_of_the_violation() {
             .unwrap();
     }
     // Its first step takes money.
-    let code = discipline::types::list(&w.discipline, &hr)
+    let code = discipline::types::list(&w.discipline, &hr, None)
         .await
         .unwrap()
         .items
