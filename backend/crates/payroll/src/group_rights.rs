@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    COMPONENT_MANAGE, RUN_EDIT_AMOUNTS, RUN_EXPORT, RUN_LOCK, RUN_MANAGE, RUN_READ, payments,
-    query_failed,
+    COMPONENT_MANAGE, RUN_EDIT_AMOUNTS, RUN_EXPORT, RUN_LOCK, RUN_MANAGE, RUN_PAY_OUTSIDE,
+    RUN_READ, payments, query_failed,
 };
 
 /// One thing a role allows, on the runs of its pay group only.
@@ -38,6 +38,8 @@ pub enum GroupRight {
     Export,
     /// Record salaries as paid or received, and take it back.
     RecordPayments,
+    /// Record what was paid by hand outside a locked run, and take it back.
+    PayOutside,
     /// The calculation settings of the group.
     ChangeSettings,
 }
@@ -53,6 +55,7 @@ impl GroupRight {
             GroupRight::Lock => RUN_LOCK,
             GroupRight::Export => RUN_EXPORT,
             GroupRight::RecordPayments => payments::PAYMENT_RECORD,
+            GroupRight::PayOutside => RUN_PAY_OUTSIDE,
             GroupRight::ChangeSettings => COMPONENT_MANAGE,
         }
     }
@@ -107,6 +110,7 @@ impl GroupRole {
                 GroupRight::Lock,
                 GroupRight::Export,
                 GroupRight::RecordPayments,
+                GroupRight::PayOutside,
                 GroupRight::ChangeSettings,
             ],
             GroupRole::RunExecutor => &[
@@ -119,7 +123,11 @@ impl GroupRole {
             GroupRole::RunViewer | GroupRole::PayrollAccountant => {
                 &[GroupRight::View, GroupRight::Export]
             }
-            GroupRole::PaymentOfficer => &[GroupRight::View, GroupRight::RecordPayments],
+            GroupRole::PaymentOfficer => &[
+                GroupRight::View,
+                GroupRight::RecordPayments,
+                GroupRight::PayOutside,
+            ],
         }
     }
 
@@ -303,6 +311,7 @@ mod tests {
             assert!(changing.iter().all(|right| !role.gives(*right)), "{role:?}");
         }
         assert!(!GroupRole::RunExecutor.gives(GroupRight::RecordPayments));
+        assert!(!GroupRole::RunExecutor.gives(GroupRight::PayOutside));
         assert!(!GroupRole::RunExecutor.gives(GroupRight::ChangeSettings));
         assert!(!GroupRole::RunViewer.gives(GroupRight::RecordPayments));
     }

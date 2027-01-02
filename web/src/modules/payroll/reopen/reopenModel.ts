@@ -16,11 +16,12 @@ export const REOPEN_BY_HAND = 'REOPENED_BY_HAND';
 export const RUN_ENTITY = 'payroll_run';
 
 /** Why the server keeps the run locked (409 `run`), or why the dialog cannot go on. */
-export type ReopenRefusal = 'payments' | 'corrections' | 'laterSent' | 'settled' | 'notLocked' | 'stale' | 'gone' | 'denied';
+export type ReopenRefusal = 'payments' | 'paidByHand' | 'corrections' | 'laterSent' | 'settled' | 'notLocked' | 'stale' | 'gone' | 'denied';
 
 /** The `run` detail codes that keep a run locked for good, each with its sentence. */
 const KEPT_LOCKED: Record<string, ReopenRefusal> = {
   RUN_HAS_PAYMENTS: 'payments',
+  RUN_PAID_BY_HAND: 'paidByHand',
   RUN_HAS_CORRECTIONS: 'corrections',
   LATER_RUN_SENT: 'laterSent',
   RUN_SETTLED_DEDUCTIONS: 'settled',

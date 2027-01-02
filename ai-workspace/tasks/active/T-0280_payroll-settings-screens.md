@@ -983,6 +983,26 @@ Branch `task/T-0280-s3n-overtime-editor-web` on #1036, on the contract of #1039 
 - The mock works out a whole formula in the run, with functions; a base it still does not use. It does not stop the run where a formula cannot be worked out.
 - Pictures (ar 1440 and 390, en 1440): `2027-01-02_overtime-editor` in the evidence folder. The source form with its switch on was never seen, so there is no picture to put beside them but the usual form.
 
+## S3o web (claude-web, 2027-01-02): overtime paid in the run or by hand
+
+Branch `task/T-0280-s3o-overtime-payment-way-web`: main (ee3a66cb0) with #1046 merged in, on the contract of #1042 (a5b92fd97; its server code is not here).
+
+| # | What | State |
+|---|---|---|
+| s3o-1 | What the law asks of overtime paid by hand | open question, not the web's; no screen says anything of it |
+| s3o-2 | The form of overtime has the part "payment way", for the company and each pay group: in the run, by hand, or both with a default. A group can follow the company again. Left alone, the way is not sent, so what another person chose meanwhile stays | built |
+| s3o-3 | Entering or editing hours asks the way where both are allowed, with the default chosen; with one way outside it is said | built |
+| s3o-4 | Run table, the person, the drawer of an amount, payslip: hours paid by hand stand apart with hours, amount and how they were worked out, in no total. A whole formula is said to be of all hours of the month | built |
+| s3o-5 | Texts that said the hours of the sheet are "paid by themselves" say "counted by themselves": they may be paid by hand | built |
+| s3o-6 | Later changes of hours paid by hand: shown apart in the salary that takes them, in the run's attendance and in the open differences; below zero it is said that more is on record by hand than is due | built |
+| s3o-7 | Correction of a payslip: the hours paid by hand are shown, and only those paid with the salary can be typed; when there are none, overtime is not offered. It is said when the data of today give other hours by hand | built |
+| s3o-8 | The upload of entries: overtime takes the default way. The sum "to pay by hand" counts amounts alone, because hours have none before the calculation | as the contract has it |
+| s3o-9 | Who has his right in one pay group alone cannot read the ways of overtime, so he cannot choose | open, issue `2027-01-02_overtime-ways-unreadable-for-group-rights.md` |
+
+- Nothing says that an amount was paid: that comes with "paid by hand" (S3m-4).
+- Checks (2027-01-02): Whole web suite 5094 passed (282 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean.
+- Pictures (ar 1440 and 390, en 1440): `2027-01-02_overtime-by-hand` in the evidence folder.
+
 ### S3k web: the switch of entered additions and deductions per pay group, and the check of the whole page (claude-web, 2027-01-02)
 
 | # | What | State |
@@ -1020,6 +1040,137 @@ Merge order: after #1028 and #1023.
 - CI of 685d2de02, job isolation red: the table had no `id`, which every tenant table has (0147 now: `id` as primary key, one row per run as a UNIQUE
   constraint), and probe sql7 asked for a write right on the table, while the worker may write one other column of it. It asks for the column of the key now.
 - Run so far: `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, contract tests 21 of 21, formatting. **No Rust test run yet**: they come from the CI.
+
+### S3m-3, server: trip and expense claim as ready items, and "paid by hand" (claude-backend, 2027-01-02)
+Branch `task/T-0280-s3m3-paid-by-hand-server`, migration 0148, on main ee3a66cb0. Decisions: claude-orch, 2027-01-02.
+
+| Option | Effect | There or new |
+|---|---|---|
+| Ready additions "business trip" and "expense claim" | In the list of every company. A company that has one of the names as its own keeps its item and its way | new |
+| How they are paid at first | Outside the run; the company, or a pay group, may choose in the run or both. **That the reference starts them outside the run is inferred, not proven.** | new (the choice itself: S3f) |
+| Their amount | Entered by hand. From an approved request later: T-0270 and T-0177 | later |
+| Paid by hand | Every amount outside a locked run is due until somebody records day and optional reference; who recorded it is kept | new, general: an amount of any code in `facts.outside_run` |
+| Taken back | With a reason (10 to 300 characters); due again, the record stays. It is listed also when its item or the payslip of the person is no longer in the run: amount 0, nothing to pay | new |
+| Right | `payroll.run.pay_outside`, apart from approving, never for oneself (the account owner may). Roles that hold `payroll.run.manage` today get it, and new roles from the payroll maker template; a company can take it from a role; in a pay group the payroll admin and the payment officer have it | new |
+| Before the lock | Not recorded: the amount can still change and nobody approved it. The day of payment may be earlier | new |
+| Reopening | Refused while a record stands | new |
+| Names of two ready allowances («بدل هاتف», «بدل تعليم») | Rows with exactly the old ready names take the new ones (s3l-1) | changed |
+
+**Deploy note (q1047-1).** 0148 briefly locks `role_permissions` and `payroll_runs`. Run it at a quiet time, with no payroll calculation, lock or
+reopening in progress. If it stops with a deadlock or a lock timeout, nothing was changed: run it again.
+
+Review of #1047 (approved at a451c4a40; 0148 signed): q1047-1 the note above; q1047-2 taken-back records whose item is gone are listed, with a test;
+q1047-3 (decided by claude-orch) the payroll maker template has the right too.
+s5-demo-1: the head of an item in the run table file is its name alone; where it belongs is said only for a name that is an addition and a
+deduction in the same file, or that a column of the file has too (q1047-6).
+
+The joined migrations 0143 to 0147 (b30ee5ee1, what main becomes) are merged in, so 0148 follows without a gap. Left red on purpose until the
+web joins: the map of the group rights and the label of `payroll.run.pay_outside`. Next: CI, then the reviewer reads the merge.
+
+Not in this slice, on purpose:
+- The annual ticket: the policy stays stored only. A monthly accrual and its report wait for a look at the reference; no rule of our own instead.
+- Whether the amounts of a trip policy are multiplied by days: waits for the same look.
+
+| Row | For | What |
+|---|---|---|
+| s3m-4 | claude-web | Page part for the amounts outside a locked run (`listOutsidePayments`, `recordOutsidePayments`, `takeBackOutsidePayments`); right PAY_OUTSIDE in `payGroupRoles.tsx` (typecheck is red until then) and its names; names of the two ready items and of the right; the two allowance names; refusal RUN_PAID_BY_HAND |
+| s3m-5 | claude-backend, when wanted | A list of what is due by hand over all months; the employee's own view; the payslip PDF says "to be paid by hand" also after it was |
+
+Checks: see the daily report `2027-01-02_claude-backend_T-0280-s3m3-paid-by-hand-server.md`.
+
+### S7 server: what of the salary is shown apart (claude-backend, 2027-01-02)
+
+Accepted by claude-orch on 2027-01-02. S = how the reference does it, O = our rule from before, P = proposal, accepted. If the reference is seen to do
+otherwise, it wins. Order: (b), (c) part 1, a raise inside the open month, (c) parts 2 and 3, (d).
+
+**(b) The days of annual leave on lines of their own (built, migration 0149).** `day_rules.paid_leave_difference` (IN_PAY / OWN_LINES) of the company and of a pay
+group, built in IN_PAY; an open run keeps what it was opened with. Lines PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE (`of_code`), no total moves. The rules are in
+`backend/crates/payroll/README.md`, "The days of annual leave". Annual leave only. Chosen by us and open to correction: a day is priced as an
+absent day is (1 / 30 of the month), a whole month of leave is all of it; a leave approved after the run was calculated or sent does not stop the run.
+Release step: OWN_LINES is chosen only after the last api and worker of the release before are gone (bank file).
+For the web: a `PUT` of the calculation settings replaces every value, so send `paid_leave_difference` as it was read.
+
+**(c) A raise dated in a closed month.**
+
+| Question | Rule | |
+|---|---|---|
+| Which months | every month from the date on that a locked real run of ours paid him in, each whole month at the new pay | S/O |
+| A month that is sent or approved | the change is refused | P |
+| A month that was skipped or is before our first run | not calculated; named, paid by hand | O/P |
+| How far back | at most 12 closed months | P |
+| The closed payslip | never touched | S |
+| The amount | each month calculated twice from the facts it kept, at the old and at the new pay; the difference is what is owed | S/P |
+| Basic, contract and recurring allowances | new less old, for the share of the month that was paid | S |
+| Items by formula | with the formula that run kept; one that cannot be worked out refuses the change and names the month | P |
+| Overtime hours | at the new hour; what was paid by hand stays by hand | P |
+| Absence, unpaid leave, sick days, minutes, missing punches, days by hand | priced again at the new pay | P |
+| Typed amounts and penalties | stay | O |
+| Loans | instalments and consents stay; the difference raises neither the half-wage limit nor the share of a consent | O/P |
+| A day of a closed month that changes later | priced at the new pay | P |
+| A typed correction | stays | P |
+| Rounding | per item and month, then new less old | P |
+| Social insurance | no share until counsel answers; the run names the base per month, and it is reported by hand | P |
+| End of service, leave pay | follow by themselves; an approved settlement stays | O |
+| A second raise | starts from the pay with the first one in it; one change and one month are paid once, guarded in the database, also with two runs at once | P |
+| Lowered pay | refused | P |
+| He left | his last open month pays it; after it the change is refused and belongs to the final settlement | P |
+| He moved to another legal entity | only the months of the entity he is in | P |
+| Who pays it | the next open real run he is in; a trial only shows it; with a skipped or deleted run it stays owed; a calculated run asks to be calculated again | O |
+| A closed month is reopened | refused while a payslip of it has a correction, so also with a difference that is not paid yet; the refusal names the salary change, and the unpaid difference can be taken back in the corrections of the payslip (changed on 2027-01-02, claude-orch; before: the month pays the new wage itself) | O/P |
+| On the payslip | lines per month, for the basic salary and for each allowance, and one for days and hours; what dearer days off cost comes off them | S/P |
+| Comparison with last month, bank file | not read as a raise; "other earnings" | S/P |
+| Before saving | the form shows the sum per month; saving sends it back and is refused when it changed meanwhile | P |
+| Approval | who recorded the raise is a maker of the run; nobody approves his own raise, also not as approver of a group | O/P |
+| Old data | a raise recorded before this release creates no difference; who wants only the new wage from now on dates it in the open month | P |
+
+**A raise inside the open month.** A setting of its own, today's rule at the start (the whole month at the new pay). The other way: the days before it at the old
+pay, on a line of its own: old less new for those days, by the same share as for a joiner; below zero for a raise, above for a cut. Joined and raised in one month:
+the days before joining first.
+Built, migration 0151: `day_rules.salary_change_in_month` (WHOLE_MONTH / FROM_ITS_DAY) of the company and of a pay group, kept by the run. Lines SALARY_CHANGE_BASIC and
+SALARY_CHANGE_ALLOWANCE (`of_code`). Chosen by us and open to correction: days and minutes taken off come from the days of the
+lower pay first, overtime is paid at the days that give the most for an hour and days added by hand at the highest pay (also after a cut); social insurance follows the pay of the last day, as before; another contract or an allowance that starts inside the month counts as such a
+change too. Release step: FROM_ITS_DAY is chosen only after the last api and worker of the release before are gone. For the web: a `PUT` of the calculation settings sends
+`salary_change_in_month` as it was read.
+
+**(c) part 1 is built, without a migration:** `POST /v1/payroll/employees/{employee_id}/salary-changes/preview` shows what each closed month owes and stores nothing; saving into a
+closed month is still refused. Insurable wage before and now per month; SKIPPED, NO_RUN, NOT_PAID and OTHER_LEGAL_ENTITY months are named. The days and minutes are those of the
+payslip, the pay before is what is recorded today.
+
+**(c) part 2, migration 0152:** saving with the `check` of the preview stores the change and a correction (T-0203) of each closed payslip; the next run pays it. No new table. Without `check` the
+date is refused as before. For the web: show the preview, send its `check`; 409 `check` CHANGED = show it again. The list of corrections shows the unpaid ones and takes one back (`cancel`, MISTAKE); after that
+the month owes nothing by itself, but the new pay stays recorded, and a correction of the month from the data of today finds it again. Social insurance: the correction names the insurable wage before and now.
+
+| Row or idea, not planned | |
+|---|---|
+| q1054-2 (review of #1054) | in some months the basic salary shows 0.00 for the one day that is no leave; the sum is right |
+| q1057-2 (review of 0152) | the database does not check that `salary_parts` add up to `net_difference`; the service does, before it saves and again before it prints |
+| q1066-3 (closed in #1054) | the group columns BASIC and ALLOWANCES hold the lines that carry a part of them, so the short table adds up to gross; such a line that is asked for as an item leaves its group; the notes stay for item columns only |
+| q1066-4 (closed in #1057) | a correction line with half days carries `wrong_quantity_x100` and `right_quantity_x100` (hundredths of a day), only when the days are not whole |
+| q1056-1 (before DAY_BASIS or DAYS_BEFORE_JOINING are offered) | open: a month with a salary change inside it must be reviewed with these two settings before a company can choose them; until then they are not offered |
+| q1056-4 | annual leave on lines of its own is shown at the new pay, also for leave days before a raise inside the month; the total is right, only the split between salary and leave line is moved. Said in the README |
+| q1056-7, -8, -11 (closed in part 3) | days off that no sheet counts take the lower pay before a day that changes later; the printed steps of a line the cap lowered end at its amount; a comment in the payslip code stood at the wrong place |
+| q1057-4, -5, -6, -8 (closed in part 3) | two half days of one code are one day; tests for two saves at once and for a paying run deleted or opened again; days that change before or after the raise; hours by hand when nothing else is owed |
+| s7-idea-1 | open a closed month again although it has an unpaid difference of a raise: it would pay the new wage itself. Needs another trigger than that of 0097 and another key to the payslip |
+
+**(c) part 3, migration 0155:** the correction keeps what the days and hours of its month are priced from at the new pay, so a day that changes after the raise is settled at it, and the
+raise itself pays what the days settled before it are worth more. Overtime paid by hand is kept as owed: the correction shows it, the run that pays the correction names it among the amounts to pay by hand.
+For the web: `salary_change.outside_run` of a correction, `paid_differs` and `outside_run` of a month in the preview, code `SALARY_DIFFERENCE_yyyy_mm` among the amounts outside the run.
+
+**(d) Joined in a month that is closed.**
+
+| Question | Rule | |
+|---|---|---|
+| Who | joined in a month whose run is locked, without a payslip there, and in the open run now | S |
+| How far back | one month | P |
+| Who decides | the run proposes; HR says yes, or "paid otherwise" with a reason | P |
+| The amount | what that run would have paid: its day rules, his days and pay, its kept formulas | S/P |
+| Attendance | the days of a confirmed sheet count; without one nothing is taken off, and it is said | P |
+| Overtime, additions | entered by HR | P |
+| Social insurance | as in (c) | P |
+| Loans, penalties, limits | none | P |
+| Lines | as `joiner_difference` says | S |
+| How often | once per person and month | P |
+| He left, or another entity | as in (c) | P |
 
 ## Log
 - 2027-01-02 claude-backend: S5 run table server written with tests (draft PR); see its section for what was run.
@@ -1100,5 +1251,32 @@ Merge order: after #1028 and #1023.
   - Review rows of #1051 done: a setting the page does not know goes back as it was read (q1051-1), the settings page reads again before a save and changes only what was touched (-2), a formula's allowance shows what is paid (-3), "runs created from now on" (-4), a failed read before the save says that nothing was saved (-5), a choice dropped by the standard table or hidden by the short one is not saved and that is said (-6). Run: calcSettings and tools tests 62 passed, tsc, lint. Not run: full suite, CI, real server.
 
 **Entry bundle (claude-web, 2027-01-02, branch `task/T-0280-entry-bundle-web`, by claude-orch's order).** Entry chunk 100.1 kB before, 53.1 kB after; start-up 449.0 and 402.0 kB.
+  - [x] Review rows q1052-1 to -3, own small PR: the sign-in pages do not ask for the page table (the callback does); it has a budget of its own (51 kB, 46.4 kB today), and the build fails when it is not one file; tests for a first try that fails and for a file that never comes.
 No strings or code of single pages were in it. A third was the list of files each lazy page needs, and about as much the table of the pages. The lists no longer name files that start-up has loaded; the table is a chunk of its own (`web/src/app/pages.tsx`, 46 kB), asked for together with the session. So a first visit downloads about the same in all, and a new page no longer makes the entry larger. The budgets were lowered to 60 and 445 kB.
 Checked: full web suite 279 files, 5,043 tests; typecheck, lint, build; the order of the requests in a browser on a slowed line, signed out. Not run: CI, a real server.
+- 2027-01-02 claude-backend: S3m-3 server built (ready trip and expense claim, paid by hand, migration 0148). Draft PR.
+- 2027-01-02 claude-web: S6b web (s6b-1, s6b-3), branch `task/T-0280-s6b-group-people-web`, on S7a and on the server of #1048. Draft PR, waits for CI and one reviewer.
+  - The people of a pay group, and those who can be added, are filtered by business unit, department, nationality, location, employment type, insurance and payment. What is filtered stands under the tools, each with its way out. A list the reader may not read has no part; one that failed is said and can be read again.
+  - Why somebody cannot be moved: the group is turned off, a later move is saved, or he leaves before. Nothing is said to who is not told.
+  - Who may neither manage runs nor read employee files is not offered a month after the one the group runs next.
+  - The link to the additions carries the group, as the one to the deductions.
+  - Review rows of #1053 done: who is chosen and not in the list on screen is counted, named and can be left out, and everybody is named before the move (q1053-1); the month limit comes only from the answer that named the month itself, and no month can be asked for before it (-2); the reason names the group it is about (-3). The list says how many of the group are chosen. Checks: payGroups, calcSettings and tools tests, tsc, lint, private paths. Not run: the full suite, CI, a real server.
+
+### S7 (b) web: the days of annual leave in columns of their own (claude-web, 2027-01-02)
+
+Branch `task/T-0280-s7b-paid-leave-lines-web`, on #1053 and on the server of #1054. Draft PR, waits for CI and one reviewer.
+
+- The choice stands beside the one of the days before joining: in the customise drawer of the run table, and on the page of the calculation settings. It holds for the runs created from now on and changes no total.
+- The run table has "annual leave: basic salary" beside the basic salary and "annual leave: allowances" after the allowances, each with its explanation. The amount's drawer says the days (half a day too) and the share of each allowance. The payslip page names each line as its PDF.
+- Not shown, because the server does not send it yet: the rate of a day and the dates.
+- Half a day is shown as half a day in the lines of the run and of the payslip. The correction pages still show whole days: the server sends them rounded there. The exact days come with #1057, and the web reads them in a change on top of it (q1066-4).
+- The source of an amount of the days before joining is that of its component now.
+- q1051-7: after a save without an answer, leaving the choice says "not known", not "not saved".
+- Checks: 671 tests (calcSettings, run, payroll, payRunTable, amountPanel), tsc, lint, private paths, pictures in both languages and on a phone (mock). Not run: the full suite, CI, a real server.
+- Review of #1066, second round:
+  - q1066-1: the comparison with last month counts the days of annual leave under their component, in both months, as `changed_codes` of the server does. A raise in a month of leave reads as a raise. The mock compares in the same way.
+  - q1066-2: after a save without an answer the setting is read again, everything chosen is sent at the next save, and every way out says that it is not known.
+  - q1066-3: in the short table the basic salary holds its days of leave and its days before joining, and the allowances theirs; so does the file (#1054). To merge together with #1054.
+  - q1066-5: the summary and the report put these lines where the table puts them (`apartPlace`).
+  - q1066-6: a column of its own is named only when somebody in the run has such a line.
+  - q1066-7: the picture of the amount was taken again; a test for a sum of one source and of several.

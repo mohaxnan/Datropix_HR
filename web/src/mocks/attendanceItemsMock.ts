@@ -1,9 +1,10 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { type FormulaPart, type FormulaWords, type Vocabulary, frameAround, problemsOf, sameParts } from '@/modules/payroll/formula/formulaModel';
 import type { AttendanceItem, AttendanceItemInput, PayItem } from '@/modules/payroll/payrollTypes';
-import { FULL_WAGE, OVERTIME_WORDS, VARIABLES, refused, sentence } from './formulaMock';
+import { FULL_WAGE, OVERTIME_WORDS, VARIABLES, overtimeWays, refused, sentence } from './formulaMock';
 import { payGroupsOf } from './payGroupsMock';
 import type { PayrollDb } from './payrollHandlers';
+import { type AdditionWays, START_WAYS, sameWays, waysInput, waysOf } from '@/modules/payroll/paySettings/items/additionWays';
 
 /**
  * What attendance, leave and violations work out (T-0280 S3d, S3h, backend `attendance_items.rs`): what each is priced from and its
@@ -17,6 +18,8 @@ interface Stated {
   /** In place of a base: overtime alone. */
   formula?: FormulaPart[] | null;
   enabled: boolean | null;
+  /** How overtime is paid; null: nothing is stated. */
+  ways?: AdditionWays | null;
   /** Of the company alone. */
   description?: string | null;
 }
@@ -108,6 +111,9 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       may_switch: maySwitch,
       may_switch_on: maySwitch,
       has_effect: source === 'CONFIRMED_SHEET' || LOCKED.includes(code) || (source === 'LIVE' && !fromSheet),
+      ...(waysInput(code === 'OVERTIME' ? overtimeWays(db.payItems, group) : START_WAYS) as Required<Pick<AttendanceItem, 'payment_way' | 'default_payment_way'>>),
+      payment_way_inherited: !own?.ways,
+      offered_payment_ways: code === 'OVERTIME' ? ['IN_RUN', 'OUTSIDE_RUN', 'BOTH'] : ['IN_RUN'],
       setting_key: SETTINGS[code] ?? null,
       formula: { parts: formula, sentence: sentence(db, code, formula, nameOf) },
     };
@@ -133,6 +139,8 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       if (input.enabled != null && !now.may_switch) return refused(400, { field: 'enabled', code: 'NOT_OFFERED' });
       if (input.description != null && group) return refused(400, { field: 'description', code: 'NOT_OFFERED' });
       if (input.description && [...input.description.trim()].length > 500) return refused(400, { field: 'description', code: 'TOO_LONG' });
+      if (input.payment_way && input.payment_way !== 'IN_RUN' && code !== 'OVERTIME') return refused(400, { field: 'payment_way', code: 'NOT_OFFERED' });
+      if (input.default_payment_way && !(input.payment_way && waysOf(input.payment_way).includes(input.default_payment_way))) return refused(400, { field: 'default_payment_way', code: 'NOT_ALLOWED' });
       let base = (input.base as FormulaPart[] | null | undefined) ?? null;
       let formula = (input.formula as FormulaPart[] | null | undefined) ?? null;
       if (base && formula) return refused(400, { field: 'formula', code: 'NOT_ALLOWED' });
@@ -151,9 +159,10 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       const before = scopes.get(group);
       const enabled = input.enabled ?? null;
       const description = input.description == null ? (before?.description ?? null) : input.description.trim() || null;
-      const same = (before?.enabled ?? null) === enabled && samePartsOrNone(before?.base, base) && samePartsOrNone(before?.formula, formula);
+      const ways = input.payment_way === undefined ? (before?.ways ?? null) : input.payment_way ? { ways: waysOf(input.payment_way), default: input.default_payment_way ?? waysOf(input.payment_way)[0]! } : null;
+      const same = sameWays(before?.ways ?? null, ways) && (before?.enabled ?? null) === enabled && samePartsOrNone(before?.base, base) && samePartsOrNone(before?.formula, formula);
       if (!same || description !== (before?.description ?? null)) {
-        scopes.set(group, { version: now.version + 1, base, formula, enabled, description });
+        scopes.set(group, { version: now.version + 1, base, formula, enabled, description, ways });
         attendance.set(code, scopes);
         if (!same && code !== 'DISCIPLINARY_DEDUCTION') for (const run of db.runs) if (run.status === 'CALCULATED' && (!group || run.pay_group_id === group)) run.needs_recalculation = true;
       }

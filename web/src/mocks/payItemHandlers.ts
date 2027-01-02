@@ -52,6 +52,8 @@ const ABOUT_TYPE: Record<string, readonly [ar: string, en: string]> = {
   ADD_READY_RAMADAN: ['مكافأة بمناسبة شهر رمضان', 'A bonus for the month of Ramadan'],
   ADD_READY_EID: ['مكافأة بمناسبة العيد', 'A bonus for Eid'],
   ADD_READY_TRIP_EXPENSES: ['تعويض ما صرفه الموظف في رحلة عمل', 'Money back for what the employee spent on a business trip'],
+  ADD_READY_BUSINESS_TRIP: ['ما يستحقه الموظف عن رحلة عمل كلفه بها صاحب العمل', 'What the employee is due for a business trip he was sent on'],
+  ADD_READY_EXPENSE_CLAIM: ['مبلغ دفعه الموظف عن العمل ويُعاد إليه', 'Money the employee paid for work and gets back'],
   ALLOWANCE_DIFFERENCE: ['فرق في بدل لم يُصرف كاملًا', 'The missing part of an allowance that was not paid in full'],
   PRIOR_UNDERPAYMENT: ['مبلغ مستحق للموظف من شهر سابق ولم يُصرف فيه', 'An amount the employee was due in an earlier month and did not get'],
   DED_READY_PENALTY: [
@@ -71,9 +73,9 @@ const READY_ALLOWANCES: Record<string, { name_ar: string; name_en: string; fixed
   TRANSPORT: { name_ar: 'بدل مواصلات', name_en: 'Transportation', fixed: true, older: ['بدل النقل'] },
   COMMISSION_ALLOWANCE: { name_ar: 'عمولة', name_en: 'Commission', fixed: true, off: true },
   PAY_READY_REMOTE_WORK: { name_ar: 'بدل العمل عن بعد', name_en: 'Remote work allowance', own: ['REMOTE_WORK'] },
-  PAY_READY_MOBILE: { name_ar: 'بدل الهاتف', name_en: 'Mobile allowance', own: ['PHONE', 'MOBILE'] },
+  PAY_READY_MOBILE: { name_ar: 'بدل هاتف', name_en: 'Mobile allowance', own: ['PHONE', 'MOBILE'] },
   PAY_READY_FOOD: { name_ar: 'بدل الطعام', name_en: 'Food allowance', own: ['FOOD'] },
-  PAY_READY_EDUCATION: { name_ar: 'بدل التعليم', name_en: 'Education allowance', own: ['EDUCATION', 'EDUCATIONAL'] },
+  PAY_READY_EDUCATION: { name_ar: 'بدل تعليم', name_en: 'Education allowance', own: ['EDUCATION', 'EDUCATIONAL'] },
   PAY_READY_COST_OF_LIVING: { name_ar: 'بدل غلاء المعيشة', name_en: 'Cost of living allowance', own: ['COST_OF_LIVING'] },
 };
 /** The items of the first card, in its order. */

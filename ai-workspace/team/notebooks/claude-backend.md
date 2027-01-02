@@ -38,6 +38,9 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02 T-0290 S-A (#1059, legal limits of the end-of-service rules, no migration) and T-0291 S-A (#1064, migration 0153, insurance facts of a person): pushed as drafts, not compiled
+  locally, CI run 53268118690 and 53269009793. Traps: the shares of a person come from `payroll::gosi::of_person`, never from `terms_on` alone; people tells payroll of a changed fact through the port
+  `OpenPayRuns`; a change of `gosi_prior_periods` now needs `gosi_change_reason`, so #1064 is released together with its page.
 - 2027-01-02 T-0280 overtime editor (#1039), overtime in the run or by hand (#1042, migration 0146, on top of #1039) and the rest of the run page (#1044, migration 0147, from main): written, NOT compiled,
   they wait for the build slot. Traps: overtime of a month is priced over ALL its hours, by hand = all − what the run pays (`EmployeeMonth::overtime_by_hand`); the sheets' overtime has no entry, so its way is kept in
   `payroll_runs.sheet_overtime_way`; every `PayrollRun { .. }` literal in unit tests needs a new field, also in `reports/src/handover.rs`; a new tenant table goes into `tests/isolation/src/registry.rs`,
@@ -2264,3 +2267,15 @@
   read its own exit code, not that of `tail`. (2) A helper for sqlx takes `sql: &'static str`. (3) Before a new refusal, look what the lock does: it calculates again and refuses with INPUTS_CHANGED.
 - 2027-01-02 T-0280 S3l gaps of the pay items (#1035, no migration), S6b settings of a pay group (branch `task/T-0280-s6b-group-settings-server`, no migration). Lessons: (1) a plan card can be wrong about today: the hours of a day
   come from the contract, not from one company number (s6b-4). (2) A list that says "not possible" says why in the same answer. NEXT: rows s6b-1 to s6b-4.
+- 2027-01-02 T-0280 S3m-3 paid by hand (branch `task/T-0280-s3m3-paid-by-hand-server`, migration 0148). Lessons: (1) a record about an amount hangs on person, code and run, not on
+  the entry: overtime of the sheets has no entry. (2) A right added to a role of a pay group must also be held by who gives that role, so the migration gives it to the
+  holders of the older right. (3) In `tokio::join!` a borrowed temporary does not live long enough: bind it first.
+- 2027-01-02 T-0285 hour rate policies (branch `task/T-0285-hour-policies-server`, migration 0150). Lessons: (1) what prices an hour is kept in three places: the line (`OvertimeBasis`), the attendance of the payslip
+  (`AttendanceRates`, for later differences) and the run (`payroll_runs.hour_policies`, for a locked run that is opened again); a new factor goes into all three. (2) The test policy of attendance gives 30 minutes free.
+- 2027-01-02 q1034-6: confirming a sheet ends what no longer holds (`end_stale`). "The day has no row" is not "the day changed": a day that is not judged (exempt from punching) keeps its decisions. A test that goes through several states of
+  one month finds this; one state at a time does not.
+- 2027-01-02 A database test that never ends with every connection idle: a transaction is still open when `drop_database` closes the pool, which waits for it for ever. `drop(tx)` or commit first.
+- 2027-01-02 T-0280 S7 (leave lines #1054, raise in a closed month #1055 and #1057, raise inside the month #1056). Lessons: (1) before a new table, ask whether an old one is the same thing: what a raise owes for a
+  closed month is a correction of that payslip (T-0203), so who made it, one run at a time, skipped and deleted runs and the final settlement came for free. (2) Every key of a tenant table needs an `FkProbe`
+  in `tests/isolation/src/registry.rs`, also one added to an old table. (3) A `check` over what was shown must leave out ids and codes that are made at writing: a preview that rolls back makes others. (4) Money
+  that moves to another line is a change for everything that compares lines by code (`changed_codes`): ask each reader. (5) Four slices on top of each other without a compiler cost three CI rounds for three one-line errors.

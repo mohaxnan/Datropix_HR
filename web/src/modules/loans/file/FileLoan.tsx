@@ -175,7 +175,7 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
         />
       ) : null}
       {dialog === 'forgive' ? (
-        <ForgiveDialog {...dialogProps} requestWaits={approved !== null} onForgiven={(result, changed, held) => saved(result.loan, doneText.forgiven(held, result, changed), changed ? 'warning' : 'success')} />
+        <ForgiveDialog {...dialogProps} requestWaits={approved !== null} onForgiven={(result, changed, held) => saved(result.loan, doneText.forgiven(held, result, changed && 'otherReason'), changed ? 'warning' : 'success')} />
       ) : null}
     </>
   );

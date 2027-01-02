@@ -93,6 +93,7 @@ function changesOf(entry: RunEntry, next: RunEntryInput, valueOnly: boolean): Om
   const out: Omit<RunEntryUpdate, 'expected_version'> = {};
   if (entry.kind === 'OVERTIME') {
     if (next.overtime_minutes !== entry.overtime_minutes) out.overtime_minutes = next.overtime_minutes;
+    if (next.payment_way && next.payment_way !== (entry.payment_way ?? 'IN_RUN')) out.payment_way = next.payment_way;
   } else if (next.days) {
     if (next.days !== entry.days) out.days = next.days;
     // Work days are priced by the calculation, so they are in the run.
@@ -112,6 +113,7 @@ function changesOf(entry: RunEntry, next: RunEntryInput, valueOnly: boolean): Om
 type Employees = Parameters<typeof EmployeeSelect>[0]['employees'];
 
 /** What a form may say of the net: the amount enters it, stays outside it, moves between the two, or nobody knows yet. */
+/** UNKNOWN: the server has not said how the item is paid, so nothing is said of the net (q1063-5). */
 export type EntryPays = 'RUN' | 'OUTSIDE' | 'MOVES' | 'UNKNOWN';
 
 /**
@@ -253,15 +255,16 @@ export function EntryDialog({
   const double = values.kind === 'DEDUCTION' ? (takenLine(names.items.find((one) => one.code === code)?.also_taken_by_system) ?? takenAlready(values.name)) : null;
   const isNew = !overtime && !inDays && !code && names.settled && values.name.trim() !== '';
   // How an addition is paid (T-0280 S3f): the ways of the item in this pay group, and the one this entry has already.
-  const asksWay = values.kind === 'ADDITION' && !inDays;
-  const { ways, failed: waysFailed } = useEntryWays({ asks: asksWay, code, name: values.name, isNew, names, group: run?.pay_group_id });
+  const asksWay = overtime || (values.kind === 'ADDITION' && !inDays);
+  const itemCode = overtime ? 'OVERTIME' : code;
+  const { ways, failed: waysFailed } = useEntryWays({ asks: asksWay, code: itemCode, name: values.name, isNew, names, group: run?.pay_group_id });
   const had = editing && !editing.days && asksWay ? (editing.payment_way ?? 'IN_RUN') : null;
-  const kept = had && code === editing?.code ? had : null;
+  const kept = had && itemCode === editing?.code ? had : null;
   const wayOptions = ways ? ALL_WAYS.filter((one) => ways.ways.includes(one) || one === kept) : [];
   const way = !ways ? kept : ([values.way, had].find((one) => one && wayOptions.includes(one)) ?? ways.default);
   // Work days are always in the run; while the ways cannot be read an entry keeps its own on the server.
   const paidBy = asksWay ? (way ?? had) : 'IN_RUN';
-  const pays: EntryPays = !paidBy ? (waysFailed ? 'UNKNOWN' : 'RUN') : editing && paidBy !== (editing.payment_way ?? 'IN_RUN') ? 'MOVES' : paidBy === 'OUTSIDE_RUN' ? 'OUTSIDE' : 'RUN';
+  const pays: EntryPays = !paidBy ? 'UNKNOWN' : editing && paidBy !== (editing.payment_way ?? 'IN_RUN') ? 'MOVES' : paidBy === 'OUTSIDE_RUN' ? 'OUTSIDE' : 'RUN';
   // The English name is only useful beside a new Arabic one; a hidden field is never sent.
   const asksEnglish = !overtime && !inDays && !code && /\p{Script=Arabic}/u.test(values.name);
 
@@ -502,11 +505,14 @@ export function EntryDialog({
   const minutes = parseOvertime(values.hours);
   const month = run ? monthLabel(run.month) : '';
   let preview: string | null = null;
-  if (run && overtime && minutes !== null) preview = t('pre.overtime', { hours: formatHours(minutes), month });
+  if (run && overtime && minutes !== null) {
+    const sentence = waysFailed ? (had ? 'pre.overtimeKept' : 'pre.overtimeUnknown') : way === 'OUTSIDE_RUN' ? 'pre.overtimeOutside' : way ? 'pre.overtime' : null;
+    if (sentence) preview = t(sentence, { hours: formatHours(minutes), month, ...(had ? { way: t(`paySettings.items.pay.way.${had}`) } : {}) });
+  }
   else if (run && days !== null) preview = t(`pre.days.${values.kind}`, { days: t('payslip.days', { count: days }), month });
   else if (run && !overtime && shownName && amount !== null) {
     // Until the server says how the item is paid nothing is promised of the salary.
-    const sentence = values.kind === 'DEDUCTION' ? 'pre.deduction' : way === 'OUTSIDE_RUN' ? 'pre.outside' : way ? 'pre.addition' : !waysFailed ? null : had ? 'pre.additionKept' : 'pre.additionUnknown';
+    const sentence = values.kind === 'DEDUCTION' ? 'pre.deduction' : waysFailed ? (had ? 'pre.additionKept' : 'pre.additionUnknown') : way === 'OUTSIDE_RUN' ? 'pre.outside' : way ? 'pre.addition' : null;
     if (sentence) preview = t(sentence, { amount: formatSar(amount), month, type: asTyped(shownName), ...(had ? { way: t(`paySettings.items.pay.way.${had}`) } : {}) });
   }
   const sameFor = (employee_id: string) =>
@@ -719,7 +725,7 @@ export function EntryDialog({
               {understood === null ? null : <RiyalText>{t('drawer.understood', { amount: understood })}</RiyalText>}
             </p>
           ) : null}
-          {asksWay ? <EntryWayField options={wayOptions} standard={ways?.default ?? null} value={way} error={errors.way ? t(errors.way) : undefined} onChange={(next) => set('way', next)} /> : null}
+          {asksWay ? <EntryWayField options={wayOptions} standard={ways?.default ?? null} value={way} overtime={overtime} error={errors.way ? t(errors.way) : undefined} onChange={(next) => set('way', next)} /> : null}
           {/*
             Beside the hours, before saving (walk 10, fault 5): at the end of the dialog it stood below the files and
             the preview, out of sight. Always mounted, so a screen reader announces it when the answer comes.
@@ -815,6 +821,11 @@ export function EntryDialog({
                 {amount !== null && !overtime ? <RiyalText>{t('many.total', { amount: formatSar(amount * group.length) })}</RiyalText> : null}
               </p>
             ) : null}
+          </InlineMessage>
+        ) : preview && waysFailed ? (
+          // A drawer repeats nothing it shows already, but that the way is not known is said there as well (q1063-1).
+          <InlineMessage tone="info">
+            <RiyalText>{preview}</RiyalText>
           </InlineMessage>
         ) : null}
         {twice.length > 0 && !saved ? (

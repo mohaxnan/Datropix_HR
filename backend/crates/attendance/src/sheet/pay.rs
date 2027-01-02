@@ -294,6 +294,43 @@ pub async fn added_differences(
         .collect())
 }
 
+/// The days of `employee` in `month` (its first day) whose difference HR settled outside payroll, in their order.
+pub async fn settled_outside(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+) -> Result<Vec<NaiveDate>, AppError> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT d.work_date FROM time_sheet_differences d \
+         JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
+         JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
+         WHERE d.tenant_id = $1 AND d.employee_id = $2 AND s.month = $3 AND d.status = 'SETTLED_OUTSIDE' \
+         ORDER BY d.work_date",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(month)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the days settled outside payroll"))
+}
+
+/// The confirmed version each of `differences` was measured against.
+pub async fn versions_of(
+    tx: &mut TenantTx,
+    differences: &[Uuid],
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, version_id FROM time_sheet_differences WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(differences)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the versions of differences"))?;
+    Ok(rows.into_iter().collect())
+}
+
 /// A changed day that HR has not decided, or added to a salary (T-0231). Whether a salary paid it already,
 /// only payroll knows.
 #[derive(Debug, Clone, PartialEq, Eq)]

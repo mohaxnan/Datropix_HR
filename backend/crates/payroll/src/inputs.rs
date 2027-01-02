@@ -29,7 +29,10 @@ use uuid::Uuid;
 
 use crate::attendance_difference;
 use crate::attendance_month::Basis;
-use crate::calc::{EARLY_LEAVE, LineKind, LineUnit, SHORT_HOURS, WORK_DAYS_ADDED};
+use crate::calc::{
+    DAY_X100, EARLY_LEAVE, LineKind, LineUnit, SHORT_HOURS, WORK_DAYS_ADDED, days_x100_of,
+    is_paid_leave,
+};
 use crate::item_base::MISSING_PUNCH;
 use crate::payslips::{CarryReason, Payslip, payslips_of};
 use crate::runs::{PayrollRun, calculate_up_to};
@@ -52,7 +55,7 @@ const NO_INPUT: [&str; 7] = [
 /// thought of counts and costs a second look, never a wrong payslip. Whoever makes the calculation
 /// read more takes its name out. The attendance sheet is missing on purpose: payroll will read it
 /// (T-0149 part 3).
-const NO_INPUT_ACTIONS: [&str; 53] = [
+const NO_INPUT_ACTIONS: [&str; 58] = [
     "discipline.violation.acknowledge",
     "discipline.violation.record",
     "discipline.violation.statement",
@@ -62,6 +65,11 @@ const NO_INPUT_ACTIONS: [&str; 53] = [
     "loans.loan.statement",
     "payroll.calculation_setting.update",
     "payroll.entry_file.template",
+    "payroll.hour_policy.create",
+    "payroll.hour_policy.delete",
+    "payroll.hour_policy.update",
+    "payroll.outside_payment.record",
+    "payroll.outside_payment.take_back",
     "payroll.pay_group.create",
     "payroll.pay_group.update",
     "payroll.pay_group.update_approval",
@@ -368,12 +376,27 @@ type Priced<'a> = (LineKind, &'a str, i64, Option<i64>, Option<i32>);
 /// (code, minutes, amount) of what is paid by hand, outside the run.
 type ByHand<'a> = (&'a str, Option<i64>, i64);
 
-/// Everything of a payslip that is pay, is to be paid by hand, or is carried to a later month; without names, in one order.
+/// Everything of a payslip that is pay, is to be paid by hand, or is carried to a later month; without names, in one order. The days of
+/// annual leave are put back into the component they are of: a leave approved after the calculation moves no money, so a run
+/// that was sent or approved stays as it is (T-0280 S7).
 fn pay(p: &Payslip) -> (i32, Vec<Priced<'_>>, BTreeMap<&str, i64>, Vec<ByHand<'_>>) {
     let mut lines: Vec<Priced<'_>> = p
         .lines
         .iter()
-        .map(|l| (l.kind, l.code.as_str(), l.amount, l.quantity, l.rate_bp))
+        .filter(|l| !is_paid_leave(&l.code))
+        .map(|l| {
+            let leave = p.lines.iter().find(|leave| {
+                is_paid_leave(&leave.code) && leave.component() == l.code && leave.kind == l.kind
+            });
+            let (amount, quantity) = match leave {
+                Some(leave) => {
+                    let days = days_x100_of(l).unwrap_or(0) + days_x100_of(leave).unwrap_or(0);
+                    (l.amount + leave.amount, Some(days / DAY_X100))
+                }
+                None => (l.amount, l.quantity),
+            };
+            (l.kind, l.code.as_str(), amount, quantity, l.rate_bp)
+        })
         .collect();
     lines.sort_unstable();
     let mut carried = BTreeMap::new();
@@ -472,6 +495,8 @@ mod tests {
             days_in_period: 30,
             employed_days: 30,
             days_before_joining: 0,
+            paid_leave_x100: 0,
+            earlier_pay: Vec::new(),
             basic: 1_000_000,
             housing: 250_000,
             other: 0,
@@ -481,6 +506,7 @@ mod tests {
             days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
+            policy_hours: None,
             absent_days: 1,
             not_worked_days: 0,
             late_minutes: 0,
@@ -548,6 +574,8 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                gosi_basis: None,
+                gosi_reduction: None,
                 outside_run: Vec::new(),
                 words: 1,
             },
@@ -645,6 +673,31 @@ mod tests {
         }
     }
 
+    /// T-0280 S7: days of annual leave shown apart move no money, so they are no change; a raise beside them is one.
+    #[test]
+    fn annual_leave_shown_apart_is_no_change_of_the_pay() {
+        use crate::calc::{DayRules, PaidLeaveDifference};
+        let with = |leave_x100, basic| {
+            let mut input = month();
+            (input.paid_leave_x100, input.basic) = (leave_x100, basic);
+            input.rules = DayRules {
+                paid_leave_difference: PaidLeaveDifference::OwnLines,
+                ..DayRules::default()
+            };
+            slip(1, &input)
+        };
+        let before = with(0, 1_000_000);
+        for leave_x100 in [50, 150, 1_000, 3_000] {
+            let after = with(leave_x100, 1_000_000);
+            assert_ne!(before.lines, after.lines);
+            assert!(reasons(&before, &after).is_empty(), "{leave_x100}");
+            assert!(reasons(&after, &before).is_empty(), "{leave_x100}");
+            assert_eq!(fixed_pay(&before), fixed_pay(&after));
+            let raised = with(leave_x100, 1_100_000);
+            assert_eq!(reasons(&after, &raised), ["WAGE_CHANGED"]);
+        }
+    }
+
     /// T-0253 S2: half a day more or less is a change of the leave or of the attendance.
     #[test]
     fn half_a_day_is_a_change_too() {
@@ -724,6 +777,7 @@ mod tests {
     #[test]
     fn an_amount_outside_the_run_is_compared_too() {
         let by_hand = |code: &str, minutes, amount| crate::entry_ways::OutsideRunAmount {
+            correction: None,
             code: code.to_owned(),
             name_ar: "قديم".to_owned(),
             name_en: "Old".to_owned(),

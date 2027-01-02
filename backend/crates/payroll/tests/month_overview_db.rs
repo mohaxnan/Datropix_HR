@@ -316,7 +316,7 @@ async fn two_groups_of_a_month_one_without_a_run() {
 
     // A DRAFT run: nothing is calculated yet, so nobody knows who is left out.
     let draft = row(&w, run.pay_group_id, "2027-01").await;
-    assert_eq!((draft.people_count, draft.left_out), (2, None));
+    assert_eq!((draft.people_count, draft.left_out), (Some(2), None));
     assert_eq!(draft.next_step, Some(PayrollMonthStepCode::Calculate));
 
     let calculated = calculate(&w, run.id).await;
@@ -332,7 +332,7 @@ async fn two_groups_of_a_month_one_without_a_run() {
     let main = &found.items[0];
     assert!(main.is_default);
     assert_eq!(main.legal_entity_id, w.entity);
-    assert_eq!((main.people_count, main.left_out), (2, Some(0)));
+    assert_eq!((main.people_count, main.left_out), (Some(2), Some(0)));
     assert_eq!(main.next_step, Some(PayrollMonthStepCode::Send));
     assert_eq!(main.blocked_by, None);
     // The run is the one of the run list, field by field.
@@ -340,7 +340,7 @@ async fn two_groups_of_a_month_one_without_a_run() {
 
     let other = &found.items[1];
     assert_eq!(other.name_ar, "مجموعة الفرع");
-    assert_eq!((other.people_count, other.left_out), (1, None));
+    assert_eq!((other.people_count, other.left_out), (Some(1), None));
     assert_eq!(other.run, None);
     assert_eq!(other.next_step, Some(PayrollMonthStepCode::Calculate));
 
@@ -383,10 +383,14 @@ async fn an_employee_who_moved_is_counted_once_in_every_month() {
         ("2027-03", 2, 1),
         ("2019-12", 0, 0),
     ] {
-        assert_eq!(row(&w, main, month).await.people_count, in_main, "{month}");
+        assert_eq!(
+            row(&w, main, month).await.people_count,
+            Some(in_main),
+            "{month}"
+        );
         assert_eq!(
             row(&w, branch, month).await.people_count,
-            in_branch,
+            Some(in_branch),
             "{month}"
         );
     }
@@ -453,7 +457,7 @@ async fn a_skipped_month_has_no_step_and_blocks_nothing() {
     let skipped = row(&w, january.pay_group_id, "2027-01").await;
     assert_eq!(skipped.run.unwrap().status, RunStatus::Skipped);
     assert_eq!((skipped.next_step, skipped.left_out), (None, None));
-    assert_eq!(skipped.people_count, 3);
+    assert_eq!(skipped.people_count, Some(3));
     assert_eq!(
         row(&w, january.pay_group_id, "2027-02").await.blocked_by,
         None
@@ -512,7 +516,8 @@ async fn left_out_is_what_the_exclusions_of_the_run_say() {
     assert_eq!(exclusions.total, 1);
     assert_eq!(shown.left_out, Some(exclusions.total));
     assert_eq!(
-        shown.people_count, 4,
+        shown.people_count,
+        Some(4),
         "he is a person of the group all the same"
     );
     w.db.drop_database().await;
@@ -587,7 +592,7 @@ async fn held_and_leaving_people_count_as_the_calculated_run_counts_them() {
         .await
         .unwrap();
     let before = row(&w, run.pay_group_id, "2027-01").await;
-    assert_eq!((before.people_count, before.left_out), (3, None));
+    assert_eq!((before.people_count, before.left_out), (Some(3), None));
     let calculated = calculate(&w, run.id).await;
     let page = PageRequest::new(None, None).unwrap();
     let slips = payroll::payslips::list(&w.module, &hr, run.id, &page)
@@ -604,8 +609,11 @@ async fn held_and_leaving_people_count_as_the_calculated_run_counts_them() {
     let exclusions = payroll::exclusions::of_run(&w.module, &hr, run.id)
         .await
         .unwrap();
-    assert_eq!(i64::from(calculated.employee_count), shown.people_count);
-    assert_eq!(shown.people_count, 3);
+    assert_eq!(
+        Some(i64::from(calculated.employee_count)),
+        shown.people_count
+    );
+    assert_eq!(shown.people_count, Some(3));
     assert_eq!(shown.left_out, Some(exclusions.total));
     assert_eq!(exclusions.total, 1);
     assert_eq!(
@@ -617,7 +625,10 @@ async fn held_and_leaving_people_count_as_the_calculated_run_counts_them() {
         w.people[0]
     );
     // He is no person of the next month.
-    assert_eq!(row(&w, run.pay_group_id, "2027-02").await.people_count, 2);
+    assert_eq!(
+        row(&w, run.pay_group_id, "2027-02").await.people_count,
+        Some(2)
+    );
     w.db.drop_database().await;
 }
 
@@ -716,7 +727,7 @@ async fn nobody_reads_beyond_what_the_run_list_gives_him() {
     let empty = read(&w, &w.hr, Some(second), "2027-01").await.unwrap();
     assert_eq!(
         (empty.items[0].people_count, empty.items[0].run.is_some()),
-        (0, false)
+        (Some(0), false)
     );
 
     // Another company: its own groups only, and nothing under this company's legal entity.

@@ -698,6 +698,28 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
                  SELECT p.tenant_id, p.id, e.id FROM p, e",
     },
+    // T-0285 (0150): each number of hours exists once per company, so a free one is taken; the employee is a new one.
+    TenantTable {
+        name: "payroll_hour_policies",
+        insert: "INSERT INTO payroll_hour_policies (tenant_id, name_ar, name_ar_key, hours) \
+                 SELECT $1, 'qa ' || $2::text, 'qa ' || $2::text, \
+                 (SELECT min(h) FROM generate_series(3, 12) h WHERE NOT EXISTS (SELECT 1 FROM payroll_hour_policies o \
+                 WHERE o.tenant_id = $1 AND o.hours = h))",
+    },
+    TenantTable {
+        name: "payroll_hour_policy_employees",
+        insert: "WITH p AS (INSERT INTO payroll_hour_policies (tenant_id, name_ar, name_ar_key, hours) \
+                 SELECT $1, 'qa emp ' || $2::text, 'qa emp ' || $2::text, \
+                 (SELECT min(h) FROM generate_series(3, 12) h WHERE NOT EXISTS (SELECT 1 FROM payroll_hour_policies o \
+                 WHERE o.tenant_id = $1 AND o.hours = h)) \
+                 RETURNING tenant_id, id), \
+                 e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'hour_' || left(md5($2::text), 12), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
+                 FROM legal_entities LIMIT 1 RETURNING id) \
+                 INSERT INTO payroll_hour_policy_employees (tenant_id, policy_id, employee_id) \
+                 SELECT p.tenant_id, p.id, e.id FROM p, e",
+    },
     // T-0121 payroll tables: dates derive from the user id (unique per runtime role); the run of
     // an entry / payslip is created in the same statement.
     TenantTable {
@@ -880,6 +902,16 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
                  INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
                  SELECT r.tenant_id, r.id, e.id, 'Synthetic', m.id FROM r, employees e, user_memberships m LIMIT 1",
+    },
+    // T-0280 S3m-3 (0148): an amount of a run that was paid by hand.
+    TenantTable {
+        name: "payroll_outside_payments",
+        insert: "WITH r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                 SELECT $1, id, DATE '2080-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2099-01-01' \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id) \
+                 SELECT r.tenant_id, r.id, e.id, 'BONUS', 100, DATE '2026-01-31', gen_random_uuid(), m.id \
+                 FROM r, employees e, user_memberships m LIMIT 1",
     },
     // T-0280 S5 (0147): what the last file of entries of a run did.
     TenantTable {
@@ -1756,6 +1788,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
          SELECT $1, r.id, e.id, 'Synthetic', $3 FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id \
          WHERE r.tenant_id = $1",
+        "INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id) \
+         SELECT $1, r.id, e.id, 'BONUS', 100, DATE '2026-03-31', gen_random_uuid(), $3 FROM payroll_runs r \
+         JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $1",
         "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, \
          gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
          SELECT $1, r.id, e.id, e.employee_code, 31, 31, 100000, 0, 100000, 0, '[]', '{}' \
@@ -1807,6 +1842,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          WHERE p.tenant_id = $1 AND c.tenant_id = $1",
         "INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
          SELECT $1, p.id, e.id FROM payroll_trip_policies p, employees e WHERE p.tenant_id = $1 AND e.tenant_id = $1 LIMIT 1",
+        // T-0285: an hour policy with an employee.
+        "INSERT INTO payroll_hour_policies (tenant_id, name_ar, name_ar_key, hours) VALUES ($1, 'Synthetic hours', 'synthetic hours', 8)",
+        "INSERT INTO payroll_hour_policy_employees (tenant_id, policy_id, employee_id) \
+         SELECT $1, p.id, e.id FROM payroll_hour_policies p, employees e WHERE p.tenant_id = $1 AND e.tenant_id = $1 LIMIT 1",
         // T-0244 S5 safeguards: a penalty the skipped month gave back.
         "INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
          SELECT $1, r.id, now(), 'PENALTY', gen_random_uuid(), e.id, 100 FROM payroll_runs r, employees e \

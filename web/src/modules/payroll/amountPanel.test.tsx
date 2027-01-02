@@ -13,7 +13,7 @@ import { itemSums, linesOf } from './amountParts';
 import { PayrollRunPage } from './PayrollRunPage';
 import { payrollApi } from './payrollApi';
 import { formatSar, payslipColumns } from './payrollModel';
-import type { PayLine, RunEntriesInput, RunEntryInput, RunTableInput } from './payrollTypes';
+import type { PayLine, Payslip, RunEntriesInput, RunEntryInput, RunTableInput } from './payrollTypes';
 import { DEFAULT_VIEW, saveView } from './tableView';
 import { confirmWith, exportChoices, exportTable, pickPeople, toggleColumns, filterBy } from './run/runPageTestKit';
 
@@ -22,7 +22,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 
-async function setup(entries: Array<Partial<RunEntryInput> & { who: number }> = [], locale: 'ar' | 'en' = 'ar') {
+async function setup(entries: Array<Partial<RunEntryInput> & { who: number }> = [], locale: 'ar' | 'en' = 'ar', alter?: (now: Payslip, before: Payslip) => void) {
   const people = createPeopleDb({ count: 8 });
   const db = createPayrollDb({ people });
   const sent: { tables: RunTableInput[]; prints: unknown[]; bulk: RunEntriesInput[] } = { tables: [], prints: [], bulk: [] };
@@ -44,6 +44,11 @@ async function setup(entries: Array<Partial<RunEntryInput> & { who: number }> = 
     await payrollApi.addEntry(client, run.id, { employee_id: paid[who]!.id, kind: 'DEDUCTION', code: 'PHONE_BILL', amount: 5_000, ...body });
   }
   await payrollApi.calculate(client, run.id);
+  if (alter) {
+    const now = db.payslips.get(run.id)![0]!;
+    const before = db.runs.filter((one) => one.legal_entity_id === run.legal_entity_id && one.month < run.month).sort((a, b) => b.month.localeCompare(a.month))[0]!;
+    alter(now, db.payslips.get(before.id)!.find((slip) => slip.employee_id === now.employee_id)!);
+  }
   const view = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR, locale });
   await screen.findByRole('table', {}, { timeout: 10_000 });
   const slipOf = (id: string) => db.payslips.get(run.id)!.find((slip) => slip.employee_id === id)!;
@@ -122,6 +127,26 @@ describe('the parts of an amount', () => {
     expect(items.map((item) => item.textContent).join(' ')).toContain('300.00');
   });
 
+  it('a raise in a month with leave shown apart is a raise, not a cut (q1066-1)', async () => {
+    const line = (code: string, amount: number, of_code?: string) => ({ code, kind: 'EARNING', amount, quantity: null, unit: null, rate_bp: null, ...(of_code ? { of_code } : {}) }) as PayLine;
+    const pay = (slip: Payslip, lines: PayLine[]) => {
+      const sum = lines.reduce((all, { amount }) => all + amount, 0);
+      Object.assign(slip, { lines, gross_amount: sum, net_amount: sum, deduction_amount: 0 });
+    };
+    const page = await setup([], 'ar', (now, before) => {
+      pay(before, [line('BASIC', 1_000_000), line('HOUSING', 250_000), line('OTHER', 30_000)]);
+      pay(now, [line('BASIC', 733_333), line('HOUSING', 200_000), line('OTHER', 20_000), line('PAID_LEAVE_BASIC', 366_667, 'BASIC'), line('PAID_LEAVE_ALLOWANCE', 100_000, 'HOUSING'), line('PAID_LEAVE_ALLOWANCE', 10_000, 'OTHER')]);
+    });
+    const buttons = within(document.querySelector<HTMLElement>('tr[data-employee]')!).getAllByRole('button').filter((button) => 'amount' in button.dataset);
+    await page.user.click(buttons.at(-1)!);
+    const panel = within(await screen.findByRole('dialog'));
+    const items = (await panel.findAllByText(/كان .*أصبح/)).map((one) => one.textContent!);
+    // Basic and housing went up; the third did not change.
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatch(/10,000\.00.*11,000\.00/);
+    expect(items[1]).toMatch(/2,500\.00.*3,000\.00/);
+  });
+
   it('the total of the run opens into its items, with how many people have each', async () => {
     const page = await setup([{ who: 0 }, { who: 1, amount: 7_500 }, { who: 1, code: 'TRAFFIC_FINE', amount: 100 }]);
     const total = within(screen.getByRole('table')).getByRole('row', { name: /المبلغ الإجمالي/ });
@@ -141,6 +166,10 @@ describe('the parts of an amount', () => {
       }
     }
     const line = (code: string, amount: number) => ({ code, kind: 'DEDUCTION', amount }) as PayLine;
+    // What is shown apart of the basic pay is in the basic pay, as in the file (q1066-3).
+    const apart = Object.entries({ BASIC: 70, PAID_LEAVE_BASIC: 30, JOINER_DIFFERENCE_BASIC: -5, HOUSING: 20, PAID_LEAVE_ALLOWANCE: 10, JOINER_DIFFERENCE_ALLOWANCE: -1 }).map(([code, amount]) => ({ ...line(code, amount), kind: 'EARNING' as const }));
+    expect(payslipColumns({ lines: apart, gross_amount: 124, net_amount: 124 })).toMatchObject({ basic: 95, allowances: 29, overtime: 0 });
+    expect(linesOf(apart, 'basic')).toHaveLength(3);
     const slips = [{ lines: [line('LATE', 33), line('LATE', 34)] }, { lines: [line('LATE', 1)] }];
     expect(itemSums(slips, (lines) => [...lines])).toMatchObject([{ people: 2, amount: 68 }]);
     // The days before joining of two allowances in one row are not those of the first one (q1009-8).

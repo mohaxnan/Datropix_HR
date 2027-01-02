@@ -5,7 +5,7 @@
 //! While it is open its payslips are not the employees' (their own payslips read LOCKED runs only).
 //!
 //! Only while nothing has happened since the lock that the reopened run would make wrong (409, `run` detail):
-//! a payment of it was recorded ([`HAS_PAYMENTS`]), one of its payslips was corrected ([`HAS_CORRECTIONS`]), a
+//! a payment of it was recorded ([`HAS_PAYMENTS`]), an amount outside it stands as paid by hand ([`PAID_BY_HAND`]), one of its payslips was corrected ([`HAS_CORRECTIONS`]), a
 //! later run of the legal entity was sent ([`LATER_RUN_SENT`]), or the lock settled a loan installment, a penalty or
 //! refund, a custody charge, or a court hold (SALARY_HELD, checked by the service only) ([`SETTLED_DEDUCTIONS`]): the
 //! lock marks those as deducted for good and keeps no record
@@ -28,7 +28,7 @@ use std::ops::RangeInclusive;
 
 use access::Caller;
 use audit::{Actor, AuditEvent, RequestMeta};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use kernel::{AppError, Money, PageInfo, PageRequest, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -41,7 +41,7 @@ use crate::group_rights::{GroupRight, on_run};
 use crate::runs::{
     PayrollRun, RUN_REOPENED, RunStatus, load, lock_later_open, lock_status, mark_stale,
 };
-use crate::{Payroll, RUN_REOPEN, conflict, invalid, query_failed};
+use crate::{Payroll, RUN_REOPEN, conflict, field_error, invalid, query_failed};
 
 /// Characters of the reason, after trimming.
 pub const REASON: RangeInclusive<usize> = 10..=500;
@@ -49,6 +49,8 @@ pub const REASON: RangeInclusive<usize> = 10..=500;
 pub const NOT_LOCKED: &str = "RUN_NOT_LOCKED";
 /// 409 `run`: a payment of the run is recorded, or something was paid with it.
 pub const HAS_PAYMENTS: &str = "RUN_HAS_PAYMENTS";
+/// 409 `run`: an amount outside the run is recorded as paid by hand (T-0280). Once that record is taken back the run can be reopened.
+pub const PAID_BY_HAND: &str = "RUN_PAID_BY_HAND";
 /// 409 `run`: a payslip of the run was corrected.
 pub const HAS_CORRECTIONS: &str = "RUN_HAS_CORRECTIONS";
 /// 409 `run`: a later run of the same legal entity was sent for approval.
@@ -158,8 +160,9 @@ fn settled_line_codes() -> [&'static str; 6] {
 }
 
 /// Needs `payroll.run.reopen`. 400 `reason` LENGTH; 404 unknown run (also another company's); 409
-/// `expected_reopen_count` STALE_VERSION, `status` RUN_NOT_LOCKED, `run` RUN_HAS_PAYMENTS / RUN_HAS_CORRECTIONS /
-/// LATER_RUN_SENT / RUN_SETTLED_DEDUCTIONS, `acknowledge_bank_file` BANK_FILE_EXPORTED. Under the row locks of the run and
+/// `expected_reopen_count` STALE_VERSION, `status` RUN_NOT_LOCKED, `run` RUN_HAS_PAYMENTS / RUN_PAID_BY_HAND / RUN_HAS_CORRECTIONS /
+/// LATER_RUN_SENT / RUN_SETTLED_DEDUCTIONS, with RUN_HAS_CORRECTIONS also `salary_change:<YYYY-MM-DD>` UNPAID / SETTLED for
+/// each salary change that left a difference there, `acknowledge_bank_file` BANK_FILE_EXPORTED. Under the row locks of the run and
 /// of every later run of its legal entity (s776-1: a later run sent meanwhile waits, or is seen as sent); the payslips
 /// are copied first ([`ReopenedPayslip`]); audited with before, after and the reason.
 pub async fn reopen(
@@ -235,6 +238,9 @@ async fn reopen_with(
     }
     lock_later_of_entity(&mut tx, &run).await?;
     let found = in_the_way(&mut tx, &run).await?;
+    if matches!(found.blocker, Some((_, HAS_CORRECTIONS))) {
+        return Err(corrected(&found.raises));
+    }
     if let Some((message, code)) = found.blocker {
         return Err(conflict(message, "run", code));
     }
@@ -443,6 +449,30 @@ struct InTheWay {
     blocker: Option<(&'static str, &'static str)>,
     /// The bank file of this locked version was exported.
     bank_file_exported: bool,
+    /// The salary changes that left a difference here, each with its first day and whether it is settled; only with
+    /// [`HAS_CORRECTIONS`].
+    raises: Vec<(NaiveDate, bool)>,
+}
+
+/// [`HAS_CORRECTIONS`] with the salary changes among the corrections named: nobody knows such a correction by looking for what
+/// was corrected by hand (T-0280 S7).
+fn corrected(raises: &[(NaiveDate, bool)]) -> AppError {
+    let open = raises.iter().find(|(_, settled)| !settled);
+    let message = match open.or(raises.first()) {
+        None => "A payslip of this payroll run was corrected: it stays locked.".to_owned(),
+        Some((from, false)) => format!(
+            "A salary change from {from} left a difference for this payroll run that is not paid yet: it stays locked. Correct the payslip instead. The difference can be taken back in the corrections of the payslip."
+        ),
+        Some((from, true)) => format!(
+            "A salary change from {from} left a difference for this payroll run: it stays locked. Correct the payslip instead."
+        ),
+    };
+    let mut error = conflict(&message, "run", HAS_CORRECTIONS);
+    error.details.extend(raises.iter().map(|(from, settled)| {
+        let state = if *settled { "SETTLED" } else { "UNPAID" };
+        field_error(format!("salary_change:{from}"), state)
+    }));
+    error
 }
 
 async fn in_the_way(tx: &mut db::TenantTx, run: &PayrollRun) -> Result<InTheWay, AppError> {
@@ -471,10 +501,16 @@ async fn in_the_way(tx: &mut db::TenantTx, run: &PayrollRun) -> Result<InTheWay,
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("check what keeps a run locked"))?;
+    let by_hand = crate::outside_payments::any_standing(tx, run.id).await?;
     let blocker = if paid {
         Some((
             "A payment of this payroll run is recorded: it stays locked. Correct a payslip instead.",
             HAS_PAYMENTS,
+        ))
+    } else if by_hand {
+        Some((
+            "An amount outside this payroll run is recorded as paid by hand: it stays locked until that record is taken back.",
+            PAID_BY_HAND,
         ))
     } else if corrected {
         Some((
@@ -494,9 +530,15 @@ async fn in_the_way(tx: &mut db::TenantTx, run: &PayrollRun) -> Result<InTheWay,
     } else {
         None
     };
+    let raises = if corrected {
+        crate::corrections::raises_of_run(tx, run.id).await?
+    } else {
+        Vec::new()
+    };
     Ok(InTheWay {
         blocker,
         bank_file_exported: exported,
+        raises,
     })
 }
 

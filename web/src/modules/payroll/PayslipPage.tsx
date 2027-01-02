@@ -13,8 +13,10 @@ import { usePdfLanguage } from '@/modules/me/meUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { OvertimeRow } from './OvertimeExplanation';
+import { overtimeMinutes } from './overtimeHours';
 import { BaseProblems, LineFormulaRow, WarningDetail } from './formula/LineFormula';
 import { useRunOwner } from './payGroups/PayGroupUi';
+import { PersonByHand } from './outsidePayments/outsidePaymentsUi';
 import { OutsideRunSection } from './OutsideRun';
 import { PAYROLL_PATHS } from './paths';
 import { PaymentBlock } from './payments/PaymentBlock';
@@ -25,7 +27,7 @@ import { CarriedForwardSection, DamageLineNote } from './CarriedForward';
 import { isOpenRun } from './entryMonth';
 import { carriedOf, formatHours, linesOfKind, warningText } from './payrollModel';
 import type { PayLine } from './payrollTypes';
-import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
+import { Sar, quantityText, useLegalEntities, useLineLabel } from './payrollUi';
 import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { CorrectionPaperButton, PayslipCorrectionsSection } from './PayslipCorrections';
@@ -86,14 +88,9 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   const deductions = linesOfKind(slip.lines, 'DEDUCTION');
   const employer = linesOfKind(slip.lines, 'EMPLOYER');
   const fromSheet = slip.facts.attendance?.overtime_minutes ?? 0;
+  const { byHand } = overtimeMinutes(slip.facts);
   const draft = current.status !== 'APPROVED' && current.status !== 'LOCKED';
 
-  const quantity = (line: PayLine) =>
-    line.quantity === null || line.unit === null
-      ? null
-      : line.unit === 'DAYS'
-        ? t('payslip.days', { count: line.quantity })
-        : t('payslip.hours', { h: formatHours(line.quantity) });
 
   const section = (title: string, lines: PayLine[], total: number | null) => (
     <section className="break-inside-avoid">
@@ -130,7 +127,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
                     ) : null}
                     <DamageLineNote code={line.code} />
                   </th>
-                  <td className="py-1.5 text-muted-foreground">{quantity(line) ?? '—'}</td>
+                  <td className="py-1.5 text-muted-foreground">{quantityText(line, t) ?? '—'}</td>
                   <td className="py-1.5 text-end">
                     <Sar halalas={line.amount} />
                   </td>
@@ -252,7 +249,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
         ) : null}
 
         {/* Not part of the net either; on paper as in the server's PDF (T-0280 S3f). */}
-        <OutsideRunSection facts={slip.facts} heading="h2" />
+        <OutsideRunSection facts={slip.facts} heading="h2">{current.status === 'LOCKED' ? <PersonByHand run={current} employeeId={slip.employee_id} /> : null}</OutsideRunSection>
 
         {/* Under the net and not part of it: unpaid salaries of earlier months that are handed over with this one. */}
         <EarlierSalaries net={slip.net_amount} earlier={slip.payment?.earlier} />
@@ -281,6 +278,11 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
                 {fromSheet > 0 ? (
                   <span className="block text-xs text-muted-foreground">
                     {t('fact.fromSheet')}: <bdi dir="ltr">{formatHours(fromSheet)}</bdi>
+                  </span>
+                ) : null}
+                {byHand > 0 ? (
+                  <span className="block text-xs text-muted-foreground">
+                    {t('fact.byHand')}: <bdi dir="ltr">{formatHours(byHand)}</bdi>
                   </span>
                 ) : null}
               </dd>

@@ -32,7 +32,7 @@ fn signed(halalas: i64) -> String {
 }
 
 /// An amount of a line with its days or minutes, when it is counted.
-fn counted(amount: i64, quantity: Option<i64>, unit: Option<LineUnit>, ar: bool) -> String {
+fn counted(amount: i64, quantity: Option<String>, unit: Option<LineUnit>, ar: bool) -> String {
     let unit = match (unit, ar) {
         (Some(LineUnit::Days), true) => "يوم",
         (Some(LineUnit::Days), false) => "days",
@@ -47,11 +47,23 @@ fn counted(amount: i64, quantity: Option<i64>, unit: Option<LineUnit>, ar: bool)
 }
 
 fn row(line: &PayslipCorrectionLine, ar: bool) -> Value {
-    let side = |amount: i64, quantity| counted(amount, quantity, line.unit, ar);
+    let side = |amount: i64, quantity: Option<i64>, x100: Option<i64>| {
+        let exact = x100.map(payslip_pdf::days_text);
+        let quantity = exact.or_else(|| quantity.map(|whole| whole.to_string()));
+        counted(amount, quantity, line.unit, ar)
+    };
     json!([
         if ar { &line.name_ar } else { &line.name_en },
-        side(line.wrong_amount.halalas(), line.wrong_quantity),
-        side(line.right_amount.halalas(), line.right_quantity),
+        side(
+            line.wrong_amount.halalas(),
+            line.wrong_quantity,
+            line.wrong_quantity_x100
+        ),
+        side(
+            line.right_amount.halalas(),
+            line.right_quantity,
+            line.right_quantity_x100
+        ),
         signed(line.difference.halalas()),
     ])
 }
@@ -99,6 +111,8 @@ fn notes(correction: &PayslipCorrection, language: PayslipLanguage) -> Vec<Strin
     let mut notes: Vec<String> = correction
         .settlements
         .iter()
+        // A run that only names hours paid by hand has nothing of the difference.
+        .filter(|part| part.amount.halalas() != 0)
         .map(|part| {
             let month = month_name(&part.month, language);
             let amount = format_money(part.amount.halalas());
@@ -133,6 +147,15 @@ fn notes(correction: &PayslipCorrection, language: PayslipLanguage) -> Vec<Strin
         }
     };
     notes.extend(rest.map(str::to_owned));
+    let by_hand = correction.salary_change.and_then(|one| one.outside_run);
+    if let Some(hours) = by_hand {
+        let amount = signed(hours.difference.halalas());
+        notes.push(if ar {
+            format!("فرق ساعات العمل الإضافي المصروفة يدويًا: {amount} ريال. ليس في المبالغ أعلاه ولا يُصرف في المسير.")
+        } else {
+            format!("Overtime that was paid by hand: SAR {amount} of difference. It is in no amount above, and no run pays it.")
+        });
+    }
     if correction.cancel_reason == Some(PayslipCorrectionCancelReason::FinalSettlement) {
         notes.push(if ar {
             "انتهت خدمة الموظف، وسُوّي المتبقي من الفرق في المخالصة النهائية.".to_owned()
@@ -195,9 +218,7 @@ pub(crate) fn inputs(
     });
     let changed = correction.figures.lines.iter().filter(|line| {
         // The employer's share is a note: it is no part of his pay.
-        line.kind != LineKind::Employer
-            && (line.wrong_amount != line.right_amount
-                || line.wrong_quantity != line.right_quantity)
+        line.kind != LineKind::Employer && line.changed()
     });
     let rows: Vec<Value> = changed.map(|line| row(line, ar)).collect();
     let date = format_date(generated_on);
@@ -283,6 +304,8 @@ mod tests {
             wrong_quantity: Some(2),
             // An amount of zero is a line that is not there.
             right_quantity: (right > 0).then_some(2),
+            wrong_quantity_x100: None,
+            right_quantity_x100: None,
             unit: Some(LineUnit::Days),
         }
     }
@@ -328,6 +351,7 @@ mod tests {
             ),
             cancelled_at: None,
             cancel_reason: None,
+            salary_change: None,
         }
     }
 

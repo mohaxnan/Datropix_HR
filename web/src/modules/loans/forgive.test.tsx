@@ -222,21 +222,21 @@ describe('a forgiving whose answer never came', () => {
     await write(' And more.');
     back();
     await api.user.click(dialog.getByRole('button', { name: LOOK }));
-    expect(await screen.findByText(/The reason that was sent first stays\. What you wrote after it was not saved\..*calculate that run again\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/The recorded reason is not the one you wrote here, and yours was not saved\..*calculate that run again\.$/)).toBeInTheDocument();
   });
 
   it('closed without an answer, the loan itself says that it was forgiven and which run to calculate again, until it is read (q1050-4)', async () => {
     const { api, dialog, back } = await inDoubt();
     back();
     await api.user.click(dialog.getByRole('button', { name: 'Do not forgive' }));
-    expect(await screen.findByText(/^This was already forgiven the first time: 9,000\.00 SAR\..*calculate that run again\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^9,000\.00 SAR of this loan is forgiven: by what you sent first, or by somebody else meanwhile\..*calculate that run again\.$/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Forgive the rest' })).toBeNull();
     await api.user.click(screen.getByRole('button', { name: 'Understood' }));
-    expect(screen.queryByText(/^This was already forgiven the first time/)).toBeNull();
+    expect(screen.queryByText(/SAR of this loan is forgiven/)).toBeNull();
     api.unmount();
     api.show();
     await screen.findByText(/^What was left was forgiven/);
-    expect(screen.queryByText(/^This was already forgiven the first time/)).toBeNull();
+    expect(screen.queryByText(/SAR of this loan is forgiven/)).toBeNull();
   });
 
   it('goes again with its key; with another reason after it arrived late, the first reason stands and that is said', async () => {
@@ -250,7 +250,7 @@ describe('a forgiving whose answer never came', () => {
     await loansApi.forgive(api.client, api.long.id, api.sent[0]!);
     await write(' And more.');
     await press();
-    const said = await screen.findByText(/^This was already forgiven the first time: 9,000\.00 SAR\. The reason that was sent first stays\. What you wrote after it was not saved\./);
+    const said = await screen.findByText(/^9,000\.00 SAR of this loan is forgiven: by what you sent first, or by somebody else meanwhile\. The recorded reason is not the one you wrote here, and yours was not saved\./);
     expect(said.closest('[class*="warning"]')).not.toBeNull();
     expect(new Set(api.sent.map(({ idempotency_key }) => idempotency_key)).size).toBe(1);
     expect(api.loans.events.get(api.long.id)!.filter(({ kind }) => kind === 'FORGIVEN').map(({ reason }) => reason)).toEqual([REASON]);

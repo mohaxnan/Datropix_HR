@@ -24,6 +24,8 @@ export interface PayGroupsMock {
   members: Array<Pick<Placement, 'employee_id' | 'pay_group_id' | 'from_month'>>;
   /** false = the caller does not hold `payroll.run.manage` (403 on every change). */
   manageAllowed: boolean;
+  /** false = the caller does not hold `people.employee.read`; without the right before it he is not told who leaves and when. */
+  filesAllowed: boolean;
   /** false = the caller does not hold `payroll.run.read` (403 on the list). */
   readAllowed: boolean;
   seq: number;
@@ -57,11 +59,11 @@ export interface TeamMock {
 
 /** As the server's `GroupRole::rights`. */
 export const ROLE_RIGHTS: Record<GroupRole, Array<Schemas['GroupRight']>> = {
-  PAYROLL_ADMIN: ['VIEW', 'PREPARE', 'EDIT_AMOUNTS', 'LOCK', 'EXPORT', 'RECORD_PAYMENTS', 'CHANGE_SETTINGS'],
+  PAYROLL_ADMIN: ['VIEW', 'PREPARE', 'EDIT_AMOUNTS', 'LOCK', 'EXPORT', 'RECORD_PAYMENTS', 'PAY_OUTSIDE', 'CHANGE_SETTINGS'],
   RUN_EXECUTOR: ['VIEW', 'PREPARE', 'EDIT_AMOUNTS', 'LOCK', 'EXPORT'],
   RUN_VIEWER: ['VIEW', 'EXPORT'],
   PAYROLL_ACCOUNTANT: ['VIEW', 'EXPORT'],
-  PAYMENT_OFFICER: ['VIEW', 'RECORD_PAYMENTS'],
+  PAYMENT_OFFICER: ['VIEW', 'RECORD_PAYMENTS', 'PAY_OUTSIDE'],
 };
 export const GROUP_ROLES = Object.keys(ROLE_RIGHTS) as GroupRole[];
 
@@ -71,7 +73,7 @@ const stores = new WeakMap<PayrollDb, PayGroupsMock>();
 export function payGroupsOf(db: PayrollDb): PayGroupsMock {
   let store = stores.get(db);
   if (!store) {
-    store = { groups: [], members: [], manageAllowed: true, readAllowed: true, seq: 0, teams: new Map(), directory: () => [], mayApproval: true, assigns: GROUP_ROLES, cannotDecide: new Set(), settings: new Map(), settingsAllowed: true, companySource: 'CONFIRMED_SHEET', emailReady: true };
+    store = { groups: [], members: [], manageAllowed: true, filesAllowed: true, readAllowed: true, seq: 0, teams: new Map(), directory: () => [], mayApproval: true, assigns: GROUP_ROLES, cannotDecide: new Set(), settings: new Map(), settingsAllowed: true, companySource: 'CONFIRMED_SHEET', emailReady: true };
     stores.set(db, store);
   }
   return store;

@@ -49,6 +49,8 @@ export const PAYROLL_PATHS = {
   openSalaries: '/payroll/open-payments',
   /** Who was paid from a locked run; `tab` = `paid`, `none` or `all`, without it who is still due (T-0150). */
   payments: (runId: string, tab?: string) => `/payroll/runs/${encodeURIComponent(runId)}/payments${tab ? `?tab=${tab}` : ''}`,
+  /** What a locked run leaves to be paid by hand, and which of it was paid (T-0280 S3m-4). */
+  outsidePayments: (runId: string) => `/payroll/runs/${encodeURIComponent(runId)}/outside-payments`,
 } as const;
 
 const ID = '[0-9a-f-]{36}';
@@ -62,6 +64,11 @@ export function readHandoverPath(pathname: string): string | null {
 export function readCorrectPath(pathname: string): { runId: string; employeeId: string } | null {
   const found = new RegExp(`^/payroll/runs/(${ID})/payslips/(${ID})/correct/*$`, 'i').exec(pathname);
   return found ? { runId: found[1]!, employeeId: found[2]! } : null;
+}
+
+/** `/payroll/runs/<run>/outside-payments` → the run id, else null. */
+export function readOutsidePaymentsPath(pathname: string): string | null {
+  return new RegExp(`^/payroll/runs/(${ID})/outside-payments/*$`, 'i').exec(pathname)?.[1] ?? null;
 }
 
 /** `/payroll/runs/<run>/payments` → the run id, else null. */

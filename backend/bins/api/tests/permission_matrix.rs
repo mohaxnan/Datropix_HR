@@ -377,8 +377,13 @@ const MONTH_ORDER_ELSEWHERE: [(&str, &str); 4] = [
 /// T-0278 S0: a salary change needs the version read just before it, so one body fits one caller only. Every default role
 /// (owner, hr_admin and hr_officer allowed through `people.employee.write` + `payroll.run.read`; manager, employee 403)
 /// and another company (404) are in crates/payroll tests/salary_db.rs.
-const SALARY_CHANGE_ELSEWHERE: [(&str, &str); 1] =
-    [("POST", "/v1/payroll/employees/{employee_id}/salary-changes")];
+const SALARY_CHANGE_ELSEWHERE: [(&str, &str); 2] = [
+    ("POST", "/v1/payroll/employees/{employee_id}/salary-changes"),
+    (
+        "POST",
+        "/v1/payroll/employees/{employee_id}/salary-changes/preview",
+    ),
+];
 
 /// T-0280 S2: a name exists once, and a deleted item is gone, so one request fits one caller only. Every default role (owner,
 /// hr_admin allowed through `payroll.component.manage`; hr_officer, manager, employee 403) and another company (404) are in
@@ -405,6 +410,13 @@ const TRIP_POLICIES_ELSEWHERE: [(&str, &str); 5] = [
     ("PUT", "/v1/payroll/trip-policies/{policy_id}"),
     ("DELETE", "/v1/payroll/trip-policies/{policy_id}"),
     ("POST", "/v1/payroll/trip-cities"),
+];
+
+/// T-0285: as the trip policies. In crates/payroll tests/hour_policies_db.rs.
+const HOUR_POLICIES_ELSEWHERE: [(&str, &str); 3] = [
+    ("POST", "/v1/payroll/hour-policies"),
+    ("PUT", "/v1/payroll/hour-policies/{policy_id}"),
+    ("DELETE", "/v1/payroll/hour-policies/{policy_id}"),
 ];
 
 /// T-0279 S4: a name exists once, and a deleted type is gone, so one request fits one caller only. Who may (owner, hr_admin;
@@ -923,6 +935,8 @@ struct PayrollIds {
     /// LOCKED (2026-03), the employee's payment recorded.
     paid: Uuid,
     paid_payslip: Uuid,
+    /// T-0280 S3m-3: both runs have an amount outside the run; in `paid` it is recorded as paid by hand.
+    paid_by_hand: Uuid,
     /// T-0229: a court decision of somebody else, to end.
     court_decision: Uuid,
     /// T-0244 S7: an open salary hold of that other employee (from 2030-01, so no run is touched), to release.
@@ -2052,6 +2066,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         unpaid_payslip,
         paid,
         paid_payslip,
+        paid_by_hand,
         court_decision,
         salary_hold,
         salary_holder,
@@ -2648,6 +2663,20 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/payroll/hour-policies",
+            "/v1/payroll/hour-policies".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/hour-policies/employees",
+            "/v1/payroll/hour-policies/employees".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
             "/v1/payroll/trip-cities",
             "/v1/payroll/trip-cities".to_owned(),
             None,
@@ -2824,6 +2853,31 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
                 "payslips": [{"payslip_id": paid_payslip, "expected_version": 5}],
                 "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
             })),
+            ADMINS,
+        ),
+        // T-0280 S3m-3: what was paid by hand outside a locked run.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/outside-payments",
+            format!("/v1/payroll/runs/{unpaid}/outside-payments"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/outside-payments/record",
+            format!("/v1/payroll/runs/{unpaid}/outside-payments/record"),
+            Some(json!({
+                "items": [{"employee_id": employee, "code": "ADD_READY_BUSINESS_TRIP", "expected_amount": 40_000}],
+                "paid_on": "2026-04-28", "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/outside-payments/take-back",
+            format!("/v1/payroll/runs/{paid}/outside-payments/take-back"),
+            Some(json!({ "payment_ids": [paid_by_hand], "reason": "Synthetic reason" })),
             ADMINS,
         ),
         case(
@@ -3116,6 +3170,25 @@ async fn payroll_ids(
             .await
             .unwrap()
             .id;
+        // T-0280 S3m-3: an amount he gets by hand outside the run.
+        let trip = payroll::runs::RunEntryInput {
+            employee_id,
+            kind: payroll::runs::EntryKind::Addition,
+            code: Some("ADD_READY_BUSINESS_TRIP".into()),
+            name_ar: None,
+            name_en: None,
+            amount: Some(kernel::Money::from_halalas(40_000)),
+            overtime_minutes: None,
+            days: None,
+            note: None,
+            idempotency_key: None,
+            consent_on: None,
+            payment_way: None,
+            reason: None,
+        };
+        payroll::runs::add_entry(&module, &as_owner, &meta, id, &trip)
+            .await
+            .unwrap();
         payroll::runs::calculate_run(&module, &as_owner, &meta, id)
             .await
             .unwrap();
@@ -3142,6 +3215,25 @@ async fn payroll_ids(
     let [(unpaid, unpaid_payslip), (paid, paid_payslip)] = locked[..] else {
         panic!("two locked runs");
     };
+    let by_hand = payroll::outside_payments::record(
+        &module,
+        &as_owner,
+        &meta,
+        paid,
+        &payroll::outside_payments::OutsidePaymentInput {
+            items: vec![payroll::outside_payments::OutsidePaymentTarget {
+                employee_id,
+                code: "ADD_READY_BUSINESS_TRIP".into(),
+                expected_amount: kernel::Money::from_halalas(40_000),
+            }],
+            paid_on: kernel::CivilDate::from_ymd(2026, 3, 30).unwrap(),
+            reference: None,
+            idempotency_key: Uuid::now_v7(),
+        },
+    )
+    .await
+    .unwrap();
+    let paid_by_hand = by_hand.items[0].payment.as_ref().unwrap().id;
     payroll::payments::record(
         &module,
         &as_owner,
@@ -3294,6 +3386,7 @@ async fn payroll_ids(
         unpaid_payslip,
         paid,
         paid_payslip,
+        paid_by_hand,
         court_decision,
         salary_hold,
         salary_holder: other,
@@ -5185,7 +5278,10 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "PUT",
             "/v1/people/employees/{employee_id}/payroll-details",
             format!("/v1/people/employees/{employee}/payroll-details"),
-            Some(json!({"salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true})),
+            Some(json!({
+                "salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true,
+                "gosi_change_reason": "As GOSI shows it"
+            })),
         ),
         // T-0116 s788-1: a whole account number has its own right, held by HR admin by default.
         Case {
@@ -7068,6 +7164,7 @@ fn the_matrix_lists_every_documented_operation() {
             unpaid_payslip: Uuid::nil(),
             paid: Uuid::nil(),
             paid_payslip: Uuid::nil(),
+            paid_by_hand: Uuid::nil(),
             court_decision: Uuid::nil(),
             salary_hold: Uuid::nil(),
             salary_holder: Uuid::nil(),
@@ -7139,6 +7236,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(PAY_ITEMS_ELSEWHERE.iter())
         .chain(TICKET_POLICY_ELSEWHERE.iter())
         .chain(TRIP_POLICIES_ELSEWHERE.iter())
+        .chain(HOUR_POLICIES_ELSEWHERE.iter())
         .chain(LOAN_TYPES_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
         .chain(FILE_UPDATE_OWNED.iter())

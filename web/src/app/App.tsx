@@ -139,7 +139,8 @@ export function App() {
   if (isPublicPath(pathname)) return <PublicRoute />;
   if (isInvitePath(pathname)) return <InviteRoute />;
   // Side by side with the session, so that the page does not wait for it afterwards. A failure shows where the page is.
-  loadPages().catch(() => undefined);
+  // Not on the sign-in pages, where nobody is signed in yet, except the one that opens the session (q1052-1).
+  if (!isAuthPath(pathname) || normalizePath(pathname) === AUTH_PATHS.callback) loadPages().catch(() => undefined);
   return (
     <SessionProvider>
       <Routes />

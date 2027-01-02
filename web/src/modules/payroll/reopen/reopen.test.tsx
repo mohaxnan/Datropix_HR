@@ -152,6 +152,17 @@ describe('reopening a locked run (T-0244 S2)', () => {
     expect(dialog.queryByRole('textbox', { name: REASON })).toBeNull();
   });
 
+  it('409 run RUN_PAID_BY_HAND: says what to take back first, with the way there, and nothing of a correction', async () => {
+    const api = setup({ extra: [refusedWith('run', 'RUN_PAID_BY_HAND')] });
+    const { user, dialog } = await openDialog(api);
+    await user.type(dialog.getByRole('textbox', { name: REASON }), WHY);
+    await user.click(dialog.getByRole('button', { name: CONFIRM }));
+    const alert = within(await dialog.findByRole('alert'));
+    expect(alert.getByText(/دُفع يدويًا\. ألغِ ذلك التسجيل أولًا/)).toBeInTheDocument();
+    expect(alert.getByRole('link', { name: 'سجل ما يُصرف يدويًا' })).toHaveAttribute('href', `/payroll/runs/${api.locked.id}/outside-payments`);
+    expect(alert.queryByText(/صحّح القسيمة الخاطئة/)).toBeNull();
+  });
+
   it('the mock keeps a run locked as the server does: settled loan lines, a later run sent, a correction', () => {
     const api = setup();
     expect(keptLocked(api.payroll, api.locked)).toBeNull();

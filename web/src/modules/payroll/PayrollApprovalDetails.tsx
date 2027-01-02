@@ -217,7 +217,7 @@ function Figures({ facts, run, entity: fromRun }: { facts: Facts; run: FromRun |
     ...(facts.earlierPeople ? [{ label: t('approval.earlierPeople'), value: <span className="tabular-nums">{facts.earlierPeople}</span> }] : []),
     ...(facts.earlierTotal ? [{ label: t('approval.earlierTotal'), value: <Sar halalas={facts.earlierTotal} unit /> }] : []),
     ...(facts.outsidePeople ? [{ label: t('approval.outsidePeople'), value: <span className="tabular-nums">{facts.outsidePeople}</span> }] : []),
-    ...(facts.outsideTotal ? [{ label: t('approval.outsideTotal'), value: <Sar halalas={facts.outsideTotal} unit /> }] : []),
+    ...(facts.outsideTotal || (facts.outsidePeople && facts.outsideTotal === 0) ? [{ label: t('approval.outsideTotal'), value: <Sar halalas={facts.outsideTotal} unit /> }] : []),
   ];
   return (
     <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">

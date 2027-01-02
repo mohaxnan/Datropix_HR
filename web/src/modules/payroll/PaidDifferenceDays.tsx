@@ -20,7 +20,7 @@ type Paid = PayslipAttendance['differences'][number];
  */
 export function PaidDifferenceDays({ differences }: { differences: readonly Paid[] }) {
   const { can } = useRecordRights();
-  const shown = differences.filter(({ amount, difference_ids }) => amount !== 0 && difference_ids.length > 0);
+  const shown = differences.filter(({ amount, by_hand, difference_ids }) => (amount !== 0 || !!by_hand) && difference_ids.length > 0);
   if (shown.length === 0 || !(can(PERMISSION.timeSheetReview) || can(PERMISSION.timeSheetManage))) return null;
   return (
     <>

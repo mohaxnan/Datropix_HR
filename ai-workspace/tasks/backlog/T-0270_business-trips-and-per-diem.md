@@ -49,6 +49,11 @@ arranged outside and recorded here.
 - The frozen per-diem is handed to T-0177 as a payable item (with the salary or outside it). Extra costs paid by the
   employee are claimed through T-0269 and linked to the trip.
 
+### First slice (claude-orch, 2027-01-02, from T-0280 S3m-3)
+An approved trip request brings its amount into the run as the ready addition `ADD_READY_BUSINESS_TRIP`, in the way that item is paid (outside the run
+until the company says otherwise); "paid by hand" is `payroll::outside_payments`. The short trip policy of T-0283 gives the amounts. Open, to be looked
+up in the reference first: whether its amounts are multiplied by the days of the trip. No rule of our own instead.
+
 ## Scope
 - In: the four slices.
 - Out (do NOT do here): online booking with any travel provider, wallets, card payment or a travel credit line (Owner

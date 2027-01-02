@@ -88,6 +88,11 @@ Server part, draft PR on `task/T-0284-exempt-deductions-server`, with main 5846f
   - Existing data: what a past confirmation ended stays ended, nobody is told, nothing is repaired by itself. It can be found, not with certainty: the end carries no reason, but
     it has the very time of the confirmation (`time_sheet_decisions.ended_at = time_sheet_versions.confirmed_at` of the same sheet). Those also hold the decisions ended rightly because the day
     had changed; of them the ones to look at have an audit event `time.employee_rule.delete` or `.update` of the same employee later on, whose state before has `punch_exempt` and covers the day, and no decision in force on the day.
+- q1034-7 (the repair needs a new confirmation) cannot be met another way: a special case over a confirmed day is refused with `SHEET_CONFIRMED` whether it is added, changed, ended or deleted. The test asks it.
+- q1034-8: the accepted overtime of the year reads a confirmed month from its confirmed days; a public holiday inside an exemption counts there. In an open month it can still be too low by such a holiday. A figure HR sees, no pay.
+- Not covered (q1034-9): a decision also ends at the confirmation when another passing change stood on the day, a leave that is approved, confirmed and then cancelled, or a week of an hours-per-week pattern partly exempt, for
+  the waived minutes of its last day.
+- q1032-6: the locked months are asked about the whole last week of an hours-per-week pattern. q1032-7: an exemption entered after the approval stops a lock that waits in the queue, run by the worker in its own role.
 - Next: first CI run: tests of attendance, payroll, reports, api (slot from claude-orch), clippy, contract check against the server, web typecheck and
   `schedule.test.tsx`. Then the tab of exempt employees in the pay settings (claude-web), which still offers `punch_exempt` only.
 

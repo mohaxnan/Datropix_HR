@@ -3,18 +3,21 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
+import { InsuranceBasis } from './InsuranceBasis';
 import { CarriedForwardSection, DamageLineNote } from '../CarriedForward';
 import { DeleteEntryDialog, EntryDialog } from '../EntryDialog';
 import { EntryFilesButton, EntryFilesDialog } from '../EntryFiles';
 import { isWithheld } from '../groupedTable';
 import { isOutside } from '../EntryWayField';
 import type { UncalculatedChanges } from '../runEntries';
-import { entriesOfLine, lineSource } from '../lineSource';
+import { entriesOfLine, isPartOfComponent, lineSource } from '../lineSource';
+import { OutsideOvertimeSteps } from '../OutsideRun';
 import { OvertimeSteps } from '../OvertimeExplanation';
+import { outsideOvertime } from '../overtimeHours';
 import { LineFormula, StoppedNote } from '../formula/LineFormula';
 import { PRIOR_OVERPAYMENT, carriedOf, formatHours, formatSar, itemKey } from '../payrollModel';
 import type { PayLine, Payslip, RunEntry } from '../payrollTypes';
-import { CorrectedNote, Sar, entryText } from '../payrollUi';
+import { CorrectedNote, Sar, entryText, quantityText } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { useDateFormatters } from '@/lib/date';
 import { EntryTrail } from './EntryTrail';
@@ -98,6 +101,8 @@ export function AmountDrawer({
   /** Its formula could not be worked out: there is no line, and nobody entered it by hand either. */
   const stopped = !withheld && lines.length === 0 && payslip.facts.formula_stops?.some(({ code }) => code === line.code) === true;
   const source = lines[0] ? lineSource(lines[0], entries, payslip.facts) : stopped ? 'component' : 'entered';
+  /** The days of several allowances, some of the contract and some added to it: no one source for the sum. */
+  const mixed = isPartOfComponent(line.code) && new Set(lines.map((one) => lineSource(one, entries, payslip.facts))).size > 1;
   /** The entries of the month could not be read. */
   const unread = month.entries.state.status === 'failed';
   const byHand = source === 'entered' || source === 'sheetAndEntered';
@@ -105,30 +110,40 @@ export function AmountDrawer({
   const gone = entriesOfLine(line, changes.gone.filter((entry) => entry.employee_id === person.id)).length > 0;
   /** The same item paid by hand outside the run: in no amount here (T-0280 S3f). */
   const outside = mine.filter((entry) => isOutside(entry) && entry.code === line.code && line.kind === 'EARNING');
+  /** Hours have no amount of their own: what those paid by hand came to, the calculation says. */
+  const apart = line.code === 'OVERTIME' && line.kind === 'EARNING' ? outsideOvertime(payslip.facts) : null;
   /** Neither calculated nor entered: no source to name. */
   const sourceless = lines.length === 0 && entries.length === 0 && !stopped && !gone && !unread;
   /** Nothing of this item in this month. */
-  const none = sourceless && !withheld && carried.length === 0 && outside.length === 0;
+  const none = sourceless && !withheld && carried.length === 0 && outside.length === 0 && !apart;
   const mayTrail = usePermissions().can(PERMISSION.payrollRunRead);
   // An amount newly entered outside changes nothing here, unless the line is what was moved out of the run.
   const outdated = byHand && (entries.some(isNew) || (lines.length > 0 && outside.some(isNew)) || gone || (entries.length === 0 && !unread && !sourceless && run.needs_recalculation));
-  const quantity = lines.length === 1 ? lines[0]! : null;
+  // All the allowances of his are for the same days.
+  const sameDays = isPartOfComponent(line.code) && new Set(lines.map((one) => one.quantity_x100 ?? (one.quantity ?? 0) * 100)).size === 1;
+  const quantity = lines.length === 1 || sameDays ? lines[0]! : null;
   // The column stands for every type of loan; his own has its name.
   const title = quantity?.code === 'LOAN_PAYOUT' ? lineLabel(quantity) : label;
   const facts: Fact[] = [
     { label: t('drawer.amount'), value: withheld ? <NoValue why={t('drawer.notKnown')} /> : <Sar halalas={amount} unit /> },
-    // Several loans paid out in one run: each with the name of its type.
-    ...(lines.length > 1 && line.code === 'LOAN_PAYOUT' ? lines.map((one) => ({ label: lineLabel(one), value: <Sar halalas={one.amount} unit /> })) : []),
+    // Several loans paid out in one run: each with the name of its type. The days of several allowances: each by itself.
+    ...(lines.length > 1 && (line.code === 'LOAN_PAYOUT' || isPartOfComponent(line.code)) ? lines.map((one) => ({ label: lineLabel(one), value: <Sar halalas={one.amount} unit /> })) : []),
     ...(quantity?.quantity != null && quantity.unit
       ? [
           {
             label: t(quantity.unit === 'DAYS' ? 'drawer.days' : 'drawer.hours'),
-            value: quantity.unit === 'DAYS' ? t('payslip.days', { count: quantity.quantity }) : t('payslip.hours', { h: formatHours(quantity.quantity) }),
+            value: quantityText(quantity, t),
           },
         ]
       : []),
     ...(quantity?.rate_bp != null ? [{ label: t('drawer.rate'), value: <bdi dir="ltr">{(quantity.rate_bp / 100).toFixed(2)}%</bdi> }] : []),
-    ...(stopped || sourceless || withheld ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
+    ...(line.code === 'GOSI_EMPLOYEE' && !withheld && payslip.social_insurance
+      ? [
+          ...(payslip.social_insurance.insurable_wage === null ? [] : [{ label: t('person.insurance.wage'), value: <Sar halalas={payslip.social_insurance.insurable_wage} unit /> }]),
+          { label: t('person.insurance.employer'), value: <Sar halalas={payslip.social_insurance.employer_share} unit /> },
+        ]
+      : []),
+    ...(stopped || sourceless || withheld || mixed ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
   ];
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
   // Of several entries each says its own value; one alone says the calculated amount when it is another.
@@ -149,13 +164,20 @@ export function AmountDrawer({
       {none ? <p className="text-sm text-muted-foreground">{t('drawer.none')}</p> : null}
       {withheld ? <InlineMessage tone="warning">{t('drawer.withheld')}</InlineMessage> : null}
       <FactRows facts={facts} />
-      {outside.length > 0 ? <InlineMessage>{t('outsideRun.also', { amount: formatSar(outside.reduce((sum, entry) => sum + (entry.amount ?? 0), 0)) })}</InlineMessage> : null}
+      {apart ? (
+        <>
+          <InlineMessage>{t('outsideRun.alsoOvertime', { hours: t('payslip.hours', { h: formatHours(apart.minutes ?? 0) }), amount: formatSar(apart.amount) })}</InlineMessage>
+          <OutsideOvertimeSteps item={apart} facts={payslip.facts} />
+        </>
+      ) : null}
+      {line.code !== 'OVERTIME' && outside.length > 0 ? <InlineMessage>{t('outsideRun.also', { amount: formatSar(outside.reduce((sum, entry) => sum + (entry.amount ?? 0), 0)) })}</InlineMessage> : null}
       <CarriedForwardSection lines={carried} />
       {/* About an amount that is there: not with the 0.00 of somebody who has none of it. */}
       {lines.length > 0 ? <DamageLineNote code={line.code} /> : null}
       {lines.length > 0 && line.code === 'LOAN_PAYOUT' ? <InlineMessage>{t(run.is_trial ? 'runLoans.payout.trial' : 'runLoans.payout.about')}</InlineMessage> : null}
       {lines.map((one, index) => (one.overtime ? <OvertimeSteps key={index} line={one} basis={one.overtime} /> : null))}
       {lines.map((one, index) => (one.formula ? <LineFormula key={index} basis={one.formula} code={one.code} /> : null))}
+      {line.code === 'GOSI_EMPLOYEE' && !withheld ? <InsuranceBasis payslip={payslip} /> : null}
       <StoppedNote payslip={payslip} code={line.code} />
       {entries.map((entry) => (
         <div key={entry.id} className="flex flex-col gap-2 text-sm" data-entry={entry.id}>

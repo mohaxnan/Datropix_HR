@@ -130,7 +130,8 @@ export function sorted<Row>(rows: readonly Row[], down: boolean, valueOf: (row: 
 export const FILTER_FACTS = ['payment', 'bank', 'nationality', 'location', 'department', 'jobTitle', 'employmentKind'] as const;
 export type FilterFact = (typeof FILTER_FACTS)[number];
 /** The values wanted of each fact: one of them is enough, and every fact counts. Remembered per person (`run/tableAddress.ts`), and always said over the table. */
-export type Filters = Partial<Record<FilterFact, readonly string[]>>;
+export type Filters = FactFilters<FilterFact>;
+export type FactFilters<Fact extends string> = Partial<Record<Fact, readonly string[]>>;
 /** What there is to choose from, for the facts the server sends. */
 export type FilterOptions = Partial<Record<FilterFact, readonly FilterOption[]>>;
 

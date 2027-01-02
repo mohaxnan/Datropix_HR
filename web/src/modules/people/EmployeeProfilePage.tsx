@@ -267,7 +267,7 @@ export function EmployeeProfilePage({ id }: { id: string }) {
         <Tabs.Content value="pay" className={cn('rounded-card', focusRingClasses)}>
           <Suspense fallback={<LoadingState lines={4} />}>
             <div className="flex flex-col gap-6">
-              <PayrollDetailsSection employeeId={employee.id} />
+              <PayrollDetailsSection employeeId={employee.id} saudi={employee.nationality === 'SAU'} />
               <PayTab employee={{ id: employee.id, legal_entity_id: employee.legal_entity_id, name, code: employee.employee_code }} />
               <EmployeeLoans key={employee.id} person={{ id: employee.id, full_name_ar: employee.full_name_ar, full_name_en: employee.full_name_en, employee_code: employee.employee_code, active: employee.status === 'ACTIVE' }} />
             </div>

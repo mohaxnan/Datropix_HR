@@ -207,6 +207,18 @@ describe.each(GROUP_ROLES)('the role %s in one group', (role) => {
     expect(api.refused()).toEqual([]);
   });
 
+  it('what is paid by hand outside a locked run: read by all, recorded by who pays (S3m-4)', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, role);
+    Object.assign(api.factoryRun, { status: 'LOCKED', locked_at: '2026-12-28T09:00:00Z' });
+    api.db.payslips.get(api.factoryRun.id)!.at(-1)!.facts.outside_run = [{ code: 'BONUS', name_ar: 'مكافأة', name_en: 'Bonus', amount: 500_00 }];
+    api.open(PAYROLL_PATHS.outsidePayments(api.factoryRun.id));
+    await screen.findByText('لم يُسجَّل دفعه');
+    expect(!!screen.queryByRole('button', { name: /^سجّل الدفع/ })).toBe(rights.pays);
+    expect(!!screen.queryByText(/^للاطلاع فقط/)).toBe(!rights.pays);
+    expect(api.manager.refused).toEqual([]);
+  });
+
   it('the payslip of a locked run: the payment is recorded by who pays, and carried by none (q988-2)', async () => {
     const api = setup();
     api.manager.roles.set(api.factory.id, role);
@@ -281,6 +293,7 @@ describe('what a role does not open', () => {
     ['the settings of another group', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.payGroup(api.secret.id)],
     ['a run of another group', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.run(api.secretRun.id)],
     ['its payments', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.payments(api.secretRun.id)],
+    ['what it pays by hand', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.outsidePayments(api.secretRun.id)],
     ['a run that is not there', () => PAYROLL_PATHS.run('5f000000-0000-4000-8000-00000000ffff')],
     ['a new group', () => PAYROLL_PATHS.newGroup],
     ['its calculation settings', () => PAYROLL_PATHS.calculationSettings],
@@ -315,7 +328,7 @@ describe('what a role does not open', () => {
   });
 
   it('with every payroll right of the company nobody asks for a role', async () => {
-    const all = [PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.payrollRunLock, PERMISSION.payrollRunExport, PERMISSION.payrollComponentManage];
+    const all = [PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.payrollRunPayOutside, PERMISSION.payrollRunLock, PERMISSION.payrollRunExport, PERMISSION.payrollComponentManage];
     const api = setup({ codes: all, roleCodes: ['payroll_manager'] });
     api.manager.company = true;
     api.open(PAYROLL_PATHS.runs);

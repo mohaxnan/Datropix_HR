@@ -1,5 +1,6 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
 import { type CallOutcome, type ClientResult, NETWORK_FAILURE, failureFromResponse } from '@/lib/apiResult';
+import type { OutsidePaymentInput, OutsidePaymentTakeBackInput } from './outsidePayments/outsidePaymentsModel';
 import type { SalaryCarryInput, SalaryPaymentInput, SalaryPaymentUndoInput, SalaryReceiptInput } from './payments/paymentsModel';
 import type {
   CompanyEntryNamePatch,
@@ -36,6 +37,9 @@ import type {
   RunTableInput,
   TicketCostInput,
   TicketPolicyInput,
+  HourPolicyEmployeeQuery,
+  HourPolicyInput,
+  HourPolicyUpdate,
   TripCandidateQuery,
   TripPolicyInput,
   TripPolicyUpdate,
@@ -269,6 +273,15 @@ export const payrollApi = {
   setTicketPolicy: (client: ApiClient, body: TicketPolicyInput) => client.PUT('/v1/payroll/ticket-policy', { body }),
   setTicketCost: (client: ApiClient, nationality: string, body: TicketCostInput) =>
     client.PUT('/v1/payroll/ticket-policy/costs/{nationality}', { params: { path: { nationality } }, body }),
+  /** The hour rate policies by hours (T-0285). */
+  hourPolicies: (client: ApiClient) => client.GET('/v1/payroll/hour-policies'),
+  addHourPolicy: (client: ApiClient, body: HourPolicyInput) => client.POST('/v1/payroll/hour-policies', { body }),
+  replaceHourPolicy: (client: ApiClient, policyId: string, body: HourPolicyUpdate) =>
+    client.PUT('/v1/payroll/hour-policies/{policy_id}', { params: { path: { policy_id: policyId } }, body }),
+  deleteHourPolicy: (client: ApiClient, policyId: string, expectedVersion: number) =>
+    client.DELETE('/v1/payroll/hour-policies/{policy_id}', { params: { path: { policy_id: policyId }, query: { expected_version: expectedVersion } } }),
+  /** Everybody active with the policy he was placed in, or with `policy_id` who was placed in that one. */
+  hourPolicyEmployees: (client: ApiClient, query: HourPolicyEmployeeQuery) => client.GET('/v1/payroll/hour-policies/employees', { params: { query } }),
   /** The business trip policies with their destinations and how many employees each has (T-0283). */
   tripPolicies: (client: ApiClient) => client.GET('/v1/payroll/trip-policies'),
   /** One of them, with the names of its employees. */
@@ -358,6 +371,11 @@ export const payrollApi = {
     client.GET('/v1/payroll/runs/{run_id}/mudad-check', { params: { path: { run_id: runId }, query: { wage_type: wageType } } }),
   /** Who was paid from a LOCKED run: everybody in one answer (T-0150). Recording sends no money. */
   payments: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/payments', { params: run(runId) }),
+  outsidePayments: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/outside-payments', { params: run(runId) }),
+  recordOutsidePayments: (client: ApiClient, runId: string, body: OutsidePaymentInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/outside-payments/record', { params: run(runId), body }),
+  takeBackOutsidePayments: (client: ApiClient, runId: string, body: OutsidePaymentTakeBackInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/outside-payments/take-back', { params: run(runId), body }),
   recordPayments: (client: ApiClient, runId: string, body: SalaryPaymentInput) =>
     client.POST('/v1/payroll/runs/{run_id}/payments/record', { params: run(runId), body }),
   undoPayments: (client: ApiClient, runId: string, body: SalaryPaymentUndoInput) =>
