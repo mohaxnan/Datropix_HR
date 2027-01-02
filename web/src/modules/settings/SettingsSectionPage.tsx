@@ -12,6 +12,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { OvertimeDayRuns, OvertimeDayWarning } from './OvertimeDayHelp';
 import { SettingControl, formatSettingValue } from './SettingControl';
+import { useLeaveTypeNames } from './useLeaveTypeNames';
 import { SettingsHistory } from './SettingsHistory';
 import {
   ATTENDANCE_SOURCE_KEY,
@@ -29,6 +30,7 @@ import {
   dependentsAfterDeciding,
   errorsByKey,
   i18nKeyOf,
+  LEAVE_TYPES_KEY,
   isShown,
   privacyContactMissing,
   shownIsDefault,
@@ -86,6 +88,7 @@ export function SettingsSectionPage({ def, frame }: { def: SectionDef; frame?: S
   // A key that means nothing with the other values on screen is hidden, and its unsaved value is not sent (T-0252 S3).
   const shown = dependentsAfterDeciding(settings).filter((setting) => isShown(setting, settings, drafts));
   const pending = changesFor(shown, drafts);
+  const leaveTypes = useLeaveTypeNames(keys.includes(LEAVE_TYPES_KEY));
   const readOnly = settings.length > 0 && settings.every((s) => !s.can_change);
 
   // Leaving with unsaved changes: the browser's own "leave site?" prompt.
@@ -215,7 +218,7 @@ export function SettingsSectionPage({ def, frame }: { def: SectionDef; frame?: S
   const label = (key: string) => t(`settings.key.${i18nKeyOf(key)}.label`, { defaultValue: key });
   const byKey = new Map(settings.map((s) => [s.key, s]));
   const reviewValue = (setting: SettingView, value: unknown, isDefault: boolean) => {
-    const text = formatSettingValue(t, setting.key, value);
+    const text = formatSettingValue(t, setting.key, value, leaveTypes);
     return isDefault ? t('settings.review.default', { value: text }) : text;
   };
   const startsDeducting = pending.some((change) => DEDUCTION_KEYS.has(change.key) && DEDUCTING.has(change.value));
@@ -284,6 +287,7 @@ export function SettingsSectionPage({ def, frame }: { def: SectionDef; frame?: S
                 onChange={(value) => setDraft(setting.key, value)}
                 onRestoreDefault={() => setDraft(setting.key, null)}
                 details={details(setting)}
+                leaveTypes={leaveTypes}
                 highlighted={highlight === setting.key}
               />
             ))}
@@ -361,7 +365,7 @@ export function SettingsSectionPage({ def, frame }: { def: SectionDef; frame?: S
         </DialogContent>
       </Dialog>
 
-      <SettingsHistory open={historyOpen} onOpenChange={setHistoryOpen} keys={keys} />
+      <SettingsHistory open={historyOpen} onOpenChange={setHistoryOpen} keys={keys} leaveTypes={leaveTypes} />
     </>
   );
 }

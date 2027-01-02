@@ -1,5 +1,6 @@
 import { SearchIcon, UsersIcon } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
+import { useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -21,19 +22,27 @@ import { formatDaysX100, requestableTypes } from './leaveModel';
 import { LEAVE_PAGE_SIZE, leaveApi } from './leaveApi';
 import type { LeaveRequest, LeaveStatus } from './leaveTypes';
 import { BalanceCards, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
+import { LeaveChangesPanel, LeaveNotBackPanel, useLeaveChange } from './LeaveChanges';
 import { LeaveRequestTable } from './MyLeavePage';
 import { RequestLeaveDialog } from './RequestLeaveDialog';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
 const EMPLOYEE_PAGE = 25;
-type View = 'balances' | 'requests';
+type View = 'balances' | 'requests' | 'changes' | 'notBack';
 
 /** `/leave/balances` — HR: every employee's balances (filters: name/code, unit, status), adjust, request on behalf; all requests. */
 export function LeaveBalancesPage() {
   const { t } = useLeaveTranslation();
-  const [view, setView] = useState<View>('balances');
+  const search = useLocationSearch();
+  const linked = new URLSearchParams(search).get('tab') === 'changes';
+  const [view, setView] = useState<View>(linked ? 'changes' : 'balances');
+  useEffect(() => {
+    if (linked) setView('changes');
+  }, [linked]);
   const leaveTypes = useLeaveTypes();
   const mayFile = usePermissions().can(PERMISSION.leaveSubmitOnBehalf);
+  const me = useMyEmployee();
+  const myId = me.state.status === 'ready' ? (me.state.data.employee_id ?? null) : undefined;
   return (
     <>
       <PageHeader title={t('hr.title')} subtitle={t('hr.subtitle')} />
@@ -47,9 +56,19 @@ export function LeaveBalancesPage() {
         tabs={[
           { key: 'balances', label: t('hr.tab.balances') },
           { key: 'requests', label: t('hr.tab.requests') },
+          { key: 'changes', label: t('change.list') },
+          { key: 'notBack', label: t('change.notBack.title') },
         ]}
       />
-      {view === 'balances' ? <BalancesView /> : <RequestsView />}
+      {view === 'balances' ? (
+        <BalancesView />
+      ) : view === 'requests' ? (
+        <RequestsView />
+      ) : view === 'changes' ? (
+        <LeaveChangesPanel key={search} typeName={leaveTypes.name} />
+      ) : (
+        <LeaveNotBackPanel typeName={leaveTypes.name} me={myId} />
+      )}
     </>
   );
 }
@@ -262,8 +281,18 @@ function EmployeeLeaveDrawer({
   const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
   const mayCancel = useMayCancelLeave();
   const me = useMyEmployee();
-  const covered = dialog !== null || cancelling !== null;
+  const myId = me.state.status === 'ready' ? (me.state.data.employee_id ?? null) : undefined;
   const [notice, setNotice] = useState<string | null>(null);
+  const change = useLeaveChange({
+    typeName: leaveTypes.name,
+    onSent: (message) => {
+      setNotice(message);
+      balances.reload();
+      requests.reload();
+    },
+    onStale: requests.reload,
+  });
+  const covered = dialog !== null || cancelling !== null || change.isOpen;
   const balanceItems = balances.state.status === 'ready' ? balances.state.data.items : [];
   const offered = requestableTypes(leaveTypes.list, employee.gender);
 
@@ -307,13 +336,15 @@ function EmployeeLeaveDrawer({
                 caption={t('hr.requestsOf')}
                 emptyText={t('my.noRequests')}
                 cancel={{ offered: mayCancel, open: setCancelling }}
-                me={me.state.status === 'ready' ? me.state.data.employee_id : null}
+                me={myId ?? null}
                 onChanged={requests.reload}
+                onChange={myId === undefined ? undefined : (leave, kind) => change.open({ leave, kind, own: myId === employee.id, employeeId: employee.id, employeeName: name })}
               />
             </div>
           )}
         </DrawerContent>
       </Dialog>
+      {change.dialog}
       {cancelling ? (
         <CancelLeaveDialog
           request={cancelling}
@@ -374,10 +405,25 @@ function RequestsView() {
     [client, status],
   );
   const names = useEmployeeNames();
+  const nameOf = (id: string) => {
+    const employee = names.get(id);
+    return employee ? pick(employee.full_name_ar, employee.full_name_en) : t('hr.unknownEmployee');
+  };
   const me = useMyEmployee();
+  const myId = me.state.status === 'ready' ? (me.state.data.employee_id ?? null) : undefined;
+  const [notice, setNotice] = useState<string | null>(null);
+  const change = useLeaveChange({
+    typeName: leaveTypes.name,
+    onSent: (message) => {
+      setNotice(message);
+      list.reload();
+    },
+    onStale: list.reload,
+  });
 
   return (
     <>
+      <Notice text={notice} />
       <div className="mb-4 max-w-xs">
         <Field label={t('hr.filter.requestStatus')}>
           {(control) => (
@@ -403,16 +449,15 @@ function RequestsView() {
             typeName={leaveTypes.name}
             caption={t('hr.tab.requests')}
             emptyText={t('hr.noRequests')}
-            me={me.state.status === 'ready' ? me.state.data.employee_id : null}
+            me={myId ?? null}
+            onChange={myId === undefined ? undefined : (leave, kind) => change.open({ leave, kind, own: leave.employee_id === myId, employeeId: leave.employee_id, employeeName: nameOf(leave.employee_id) })}
             onChanged={(changed) => list.update((items) => items.map((item) => (item.id === changed.id ? changed : item)))}
-            employeeName={(id) => {
-              const employee = names.get(id);
-              return employee ? pick(employee.full_name_ar, employee.full_name_en) : t('hr.unknownEmployee');
-            }}
+            employeeName={nameOf}
           />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
+      {change.dialog}
     </>
   );
 }

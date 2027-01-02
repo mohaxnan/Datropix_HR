@@ -33,6 +33,7 @@ import { APPROVALS_PATHS } from './paths';
 import { SentForLine, useSentForName } from './forWhom';
 import { DecisionDialog } from './RequestDialogs';
 import { RequestFactsLine } from './requestFactsUi';
+import { isLeaveChangeApproval } from '@/modules/leave/leaveChangeModel';
 import { eventKey } from './stepRecord';
 import { usePaged } from './usePaged';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
@@ -44,6 +45,9 @@ const DECISIONS = [
   { decision: 'RETURN', key: 'return' },
   { decision: 'REJECT', key: 'reject' },
 ] as const satisfies ReadonlyArray<{ decision: Decision; key: string }>;
+
+/** A leave, or a change of one (T-0153): its line starts with the leave type. */
+const namesALeave = (request: ApprovalRequest) => isLeaveApproval(request) || isLeaveChangeApproval(request);
 
 /** Leave type names are loaded only when the inbox holds leave requests. */
 function MaybeLeaveNames({ enabled, children }: { enabled: boolean; children: ReactNode }) {
@@ -132,7 +136,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
         {typeName(request)}
       </Link>
       <SentForLine request={request} />
-      {isLeaveApproval(request) ? <LeaveFactsLine facts={request.facts} /> : null}
+      {namesALeave(request) ? <LeaveFactsLine facts={request.facts} /> : null}
       {isCorrectionApproval(request) ? <CorrectionFactsLine facts={request.facts} /> : null}
       <RequestFactsLine request={request} />
       <span className="block text-xs font-normal text-muted-foreground">
@@ -183,7 +187,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
           description={overdueOnly ? t('inbox.emptyOverdue') : t('inbox.empty')}
         />
       ) : (
-        <MaybeLeaveNames enabled={rows.some(isLeaveApproval)}>
+        <MaybeLeaveNames enabled={rows.some(namesALeave)}>
         <div ref={listRef}>
         {narrow ? (
           <ul aria-label={t('inbox.caption')} className="flex flex-col gap-3">

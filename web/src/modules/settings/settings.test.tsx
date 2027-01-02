@@ -41,9 +41,15 @@ function patchedSettings(base: SettingView[], changes: Array<{ key: string; valu
   });
 }
 
+const LEAVE_TYPES = [
+  { code: 'ANNUAL', name_ar: 'إجازة سنوية', name_en: 'Annual leave' },
+  { code: 'UNPAID', name_ar: 'إجازة بدون أجر', name_en: 'Unpaid leave' },
+];
+
 function api(overrides: Parameters<typeof fakeApi>[0] = {}, settings: SettingView[] = allSettings()) {
   return fakeApi({
     'GET /v1/tenancy/settings': () => jsonResponse(200, { settings }),
+    'GET /v1/leave/types': () => jsonResponse(200, { items: LEAVE_TYPES }),
     'PATCH /v1/tenancy/settings': (request) => {
       const changes = (request.body as { changes: Array<{ key: string; value?: unknown }> }).changes;
       return jsonResponse(200, { settings: patchedSettings(settings, changes) });
@@ -319,6 +325,28 @@ describe('section page (spec 08 §2.2)', () => {
         ],
       }),
     );
+  });
+
+  it('the company ticks the leave types that need a confirmed return; off hides the choice (T-0153)', async () => {
+    const { client, requests } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('leave')} />, { client, locale: 'en' });
+    const types = await screen.findByRole('group', { name: 'Leave types that need a confirmed return' });
+    expect(await within(types).findByRole('checkbox', { name: 'Annual leave' })).toBeChecked();
+    expect(within(types).getByText('Default: Annual leave')).toBeInTheDocument();
+    await user.click(within(types).getByRole('checkbox', { name: 'Unpaid leave' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const review = await screen.findByRole('dialog');
+    expect(within(review).getByText(/Annual leave.*Annual leave, Unpaid leave/)).toBeInTheDocument();
+    await user.click(within(review).getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(requests.find((request) => request.method === 'PATCH')?.body).toEqual({ changes: [{ key: 'leave.return_confirmation_types', value: ['ANNUAL', 'UNPAID'] }] }));
+    await user.click(screen.getByRole('checkbox', { name: 'Ask for a confirmed return from leave' }));
+    expect(screen.queryByRole('group', { name: 'Leave types that need a confirmed return' })).not.toBeInTheDocument();
+  });
+
+  it('without the names of the leave types the choice is not offered', async () => {
+    const { client } = api({ 'GET /v1/leave/types': () => errorResponse(500, 'INTERNAL') });
+    renderScreen(<SettingsSectionPage def={def('leave')} />, { client, locale: 'en' });
+    expect(await screen.findByText(/The leave types could not be loaded/)).toBeInTheDocument();
   });
 
   it('the leave request window in Arabic, and a refused value is said under it', async () => {

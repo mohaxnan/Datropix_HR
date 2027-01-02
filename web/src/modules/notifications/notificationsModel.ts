@@ -60,6 +60,10 @@ export const KNOWN_KINDS = [
   'LOAN_CONSENT_ANSWERED',
   // T-0221: HR took back an approved leave of his (its first day only; the reason stays on the leave).
   'LEAVE_CANCELLED',
+  // T-0153: somebody else's change of his approved leave was approved (`state` = its kind).
+  'LEAVE_CHANGED',
+  // T-0153: an approved change was not applied (`state` = why): to HR, who asked for it and the employee.
+  'LEAVE_CHANGE_NOT_APPLIED',
   // T-0207: HR took back an approved short absence of his (its day only; the reason stands on the request).
   'SHORT_ABSENCE_WITHDRAWN',
   // The same of an approved overtime request.
@@ -121,10 +125,11 @@ function profile(employeeId: string, tab?: ProfileTab): string {
  * screen he has no permission for. BANK_ACCOUNT_CHANGED and the daily-scan alerts go to HR → the HR
  * screens. `managesCustody`: an HR reader of CUSTODY_UNACKNOWLEDGED opens the employee's custody tab.
  * `managesEmail` (`alerts.email.manage`): only then does EMAIL_DELIVERY_FAILING link (e-mail settings or mail log, both need it).
+ * `readsLeave` (reads the leave of other people, not only his own): LEAVE_CHANGE_NOT_APPLIED opens everyone's change requests, not his own leave.
  */
 export function notificationHref(
   n: Notification,
-  { managesCustody = false, managesEmail = false }: { managesCustody?: boolean; managesEmail?: boolean } = {},
+  { managesCustody = false, managesEmail = false, readsLeave = false }: { managesCustody?: boolean; managesEmail?: boolean; readsLeave?: boolean } = {},
 ): string | null {
   const employeeId = n.employee?.id ?? null;
   switch (n.entity_type) {
@@ -189,6 +194,8 @@ export function notificationHref(
       // The other loan notices go to the borrower: his own loans.
       return LOANS_PATHS.mine;
     case 'LEAVE_REQUEST':
+      // His own are in that list too. Not applied = closed, so the list opens on the closed ones.
+      if (n.kind === 'LEAVE_CHANGE_NOT_APPLIED' && readsLeave) return '/leave/balances?tab=changes&status=CANCELLED';
       // T-0221: LEAVE_CANCELLED goes to the employee: his own leave, where the reason stands.
       return '/leave/mine';
     case 'EMAIL_SENDING':
@@ -222,6 +229,9 @@ const STEP_TAKEN = ['HANDED_OVER', 'APPROVED', 'REJECTED', 'RETURNED'] as const;
 
 /** The four punch reminders (`state` of PUNCH_REMINDER, T-0265). */
 const PUNCH_REMINDERS = ['BEFORE_START', 'BEFORE_LATE', 'BEFORE_END', 'AFTER_END'] as const;
+
+/** What was changed in his leave, and why an approved change was not applied (`state`, T-0153). */
+const LEAVE_CHANGE_STATES = { LEAVE_CHANGED: ['EXTEND', 'EARLY_RETURN', 'CONFIRM_RETURN'], LEAVE_CHANGE_NOT_APPLIED: ['PAYROLL_LOCKED', 'LEAVE_CHANGED'] } as const;
 
 /** What became of a charge for a custody item (`decision`). */
 const CHARGE_DECIDED = ['ACCEPTED', 'REDUCED', 'REJECTED', 'WAIVED'] as const;
@@ -320,6 +330,11 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'CUSTODY_CHARGE_DECIDED': {
       const what = CHARGE_DECIDED.find((known) => known === p.decision);
       return { key: `kind.CUSTODY_CHARGE_DECIDED${what ? `_${what}` : ''}` };
+    }
+    case 'LEAVE_CHANGED':
+    case 'LEAVE_CHANGE_NOT_APPLIED': {
+      const what = LEAVE_CHANGE_STATES[n.kind].find((known) => known === p.state);
+      return { key: `kind.${n.kind}${what ? `_${what}` : ''}` };
     }
     case 'LOAN_FORGIVEN':
       return { key: p.decision === 'PART' ? 'kind.LOAN_FORGIVEN_PART' : 'kind.LOAN_FORGIVEN' };

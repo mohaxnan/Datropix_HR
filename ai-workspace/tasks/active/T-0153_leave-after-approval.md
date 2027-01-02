@@ -86,6 +86,16 @@ Decided here (safe until the reference is read):
 - A locked month stays as paid: unpaid leave is listed by T-0294, a day of a confirmed sheet becomes a difference; a changed sick day in a locked run is refused, and when the month is locked after the last approval the change is not applied and HR is told (q0184-1).
 - The employee is always told when a change somebody else asked for is applied.
 
+### Web part (2027-01-02, branch `task/T-0153-leave-return-web`, on the server branch `task/T-0153-leave-return-server`)
+- My leave: the follow-ups the server allows on each row (ask to cancel, extend, return early, confirm the return), one plain
+  dialog for the four, the waiting request under the state, and my change requests.
+- Leave balances (HR and managers): the same actions in the requests list and the employee's drawer, and two new parts:
+  leave change requests (filter by state and kind) and return not confirmed.
+- Approvals: words and card of the request type `leave_change`, and why a last approval is refused.
+- Settings, Leave: confirmed return on or off, the leave types it holds for, days for extending and an early return.
+- Days, balance and payroll runs are shown only as the server's preview answers them; the screen works out nothing.
+- At 32dd484dc: typecheck and lint pass, 916 tests in 50 files of leave, approvals, settings, tasks admin and notifications pass. At 7ab497244: lint, 498 tests of leave, today, app shell and mocks, and the build in its budgets. The word test then refused two keys without Arabic; they are gone in the last commit, and words (33), typecheck, lint and the leave and notification tests pass again on it. The build was not repeated.
+
 Open rows:
 - **q1176-5**: a payslip correction made after the decision job began and before it holds the run has the effect the lock had (q1176-1): in a month without a confirmed sheet the change looks older than the correction, and the list of late differences does not show it. `unconfirmed::leave_taken` has the check for sheets.
 - **q1176-6** (review of `c0c22fcf4`): in a month paid from live attendance a changed paid leave is calculated again at every reading of the list, also after its correction.
@@ -98,3 +108,4 @@ Open rows:
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): addition for the leave history on the file (imported leaves apart, allowed follow-ups per row) from the deep read of 2026-12-25. Docs only; nothing built or run.
 - 2027-01-02 claude-backend: claimed for the server part; contract, migration 0184, code and tests pushed on `task/T-0153-leave-return-server`.
+- 2027-01-02 claude-web: web part built against the contract at c0c22fcf4; mocks only, not run against a real server.

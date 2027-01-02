@@ -12,6 +12,7 @@ import { RamadanRanges, ramadanHijriYear } from './RamadanRanges';
 import {
   CHOICES,
   DATE_KEYS,
+  LEAVE_TYPES_KEY,
   ATTENDANCE_SOURCE_KEY,
   MONTH_DAY_KEYS,
   NO_LIMIT,
@@ -38,11 +39,14 @@ export function integerInput(text: string): number | string {
 
 type Translate = TFunction<'admin'>;
 
+/** Names of the company's leave types by code, in the order of the server. */
+export type LeaveTypeNames = ReadonlyMap<string, string>;
+
 // With the payroll texts: read only where this setting is shown.
 const AttendanceSourceHelp = lazy(() => import('@/modules/payroll/AttendanceSourceHelp').then((m) => ({ default: m.AttendanceSourceHelp })));
 
 /** A setting value as words, in the active language (for "Default: …" and read-only values). */
-export function formatSettingValue(t: Translate, key: string, value: unknown): string {
+export function formatSettingValue(t: Translate, key: string, value: unknown, leaveTypes?: LeaveTypeNames | null): string {
   if (value === null || value === undefined || value === '') return t('settings.value.none');
   if (REQUEST_WINDOW_KEYS.has(key) && typeof value === 'number') {
     const side = key.endsWith('past_days') ? 'past' : 'future';
@@ -92,6 +96,10 @@ export function formatSettingValue(t: Translate, key: string, value: unknown): s
       })
       .join(t('settings.list_separator', { defaultValue: ', ' }));
   }
+  if (key === LEAVE_TYPES_KEY && Array.isArray(value)) {
+    if (value.length === 0) return t('settings.leave_types.none');
+    return value.map((code) => leaveTypes?.get(String(code)) ?? String(code)).join(t('settings.list_separator', { defaultValue: ', ' }));
+  }
   if (Array.isArray(value)) return value.join(', ');
   return String(value);
 }
@@ -112,6 +120,8 @@ interface SettingControlProps {
   onRestoreDefault: () => void;
   /** Extra lines under the default ("affects", last change — spec 08 §2.2); part of the description. */
   details?: ReactNode;
+  /** For the setting that lists leave types; null = their names could not be read. */
+  leaveTypes?: LeaveTypeNames | null;
   /** Brief highlight after arriving from search (a ring, no motion). */
   highlighted?: boolean;
 }
@@ -128,6 +138,7 @@ export function SettingControl({
   onChange,
   onRestoreDefault,
   details,
+  leaveTypes,
   highlighted = false,
 }: SettingControlProps) {
   const { t, i18n } = useAdminTranslation();
@@ -153,6 +164,7 @@ export function SettingControl({
   const groupLike =
     radioLike ||
     setting.key === 'work.weekend_days' ||
+    setting.key === LEAVE_TYPES_KEY ||
     setting.key === RAMADAN_KEY ||
     MONTH_DAY_KEYS.has(setting.key) ||
     REQUEST_WINDOW_KEYS.has(setting.key);
@@ -161,7 +173,7 @@ export function SettingControl({
 
   const meta = (
     <p id={metaId} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-      <span>{t('settings.default', { value: formatSettingValue(t, setting.key, setting.default_value) })}</span>
+      <span>{t('settings.default', { value: formatSettingValue(t, setting.key, setting.default_value, leaveTypes) })}</span>
       {!isDefault ? (
         <span className="rounded-badge border border-info-border bg-info-bg px-2 py-0.5 font-medium text-info-fg">
           {t('settings.changed')}
@@ -275,7 +287,7 @@ export function SettingControl({
     if (readOnly) {
       return (
         <p id={id} className="text-sm">
-          {formatSettingValue(t, setting.key, value)}
+          {formatSettingValue(t, setting.key, value, leaveTypes)}
         </p>
       );
     }
@@ -430,6 +442,34 @@ export function SettingControl({
             );
           })}
         </div>
+      );
+    }
+    if (setting.key === LEAVE_TYPES_KEY && leaveTypes) {
+      const selected = Array.isArray(value) ? value.map(String) : [];
+      // A chosen type that the list does not hold stays visible, so that it can be taken out.
+      const codes = [...leaveTypes.keys(), ...selected.filter((code) => !leaveTypes.has(code))];
+      return (
+        <div className="flex flex-wrap gap-x-6 gap-y-1">
+          {codes.map((code) => (
+            <label key={code} className="inline-flex min-h-(--control-height) items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={selected.includes(code)}
+                disabled={busy}
+                onChange={(event) => onChange(codes.filter((other) => (other === code ? event.target.checked : selected.includes(other))))}
+                className="size-4 accent-primary"
+              />
+              {leaveTypes.get(code) ?? code}
+            </label>
+          ))}
+        </div>
+      );
+    }
+    if (setting.key === LEAVE_TYPES_KEY) {
+      return (
+        <p id={id} className="text-sm text-muted-foreground">
+          {t(leaveTypes === null ? 'settings.leave_types.failed' : 'settings.leave_types.loading')}
+        </p>
       );
     }
     if (setting.value_type === 'INTEGER') {

@@ -8,7 +8,7 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
-import { formatSettingValue } from './SettingControl';
+import { type LeaveTypeNames, formatSettingValue } from './SettingControl';
 import { i18nKeyOf } from './settingsModel';
 
 type AuditEvent = Schemas['AuditEventView'];
@@ -63,11 +63,13 @@ export function SettingsHistory({
   open,
   onOpenChange,
   keys,
+  leaveTypes,
   source,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   keys: readonly string[];
+  leaveTypes?: LeaveTypeNames | null;
   source?: HistorySource;
 }) {
   const { t, i18n } = useAdminTranslation();
@@ -145,7 +147,7 @@ export function SettingsHistory({
     load.status === 'ready'
       ? historyRows(source ? load.events.flatMap((event) => source.read(event) ?? []) : load.events, keySet).filter((row) => !filter || row.key === filter)
       : [];
-  const shown = (key: string, value: unknown) => (source && value == null ? source.unset : formatSettingValue(t, key, value));
+  const shown = (key: string, value: unknown) => (source && value == null ? source.unset : formatSettingValue(t, key, value, leaveTypes));
 
   function actor(event: AuditEvent): string {
     if (event.actor_kind !== 'USER') return t('settings.history_by_system');

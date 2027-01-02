@@ -25,6 +25,7 @@ import { LEAVE_APPROVAL_TYPE_CODE } from '@/modules/leave/leaveTypes';
 import { type FilesDb, takeFiles } from './filesHandlers';
 import type { Employee } from '@/modules/people/peopleTypes';
 import { type ApprovalsDb, MOCK_COLLEAGUE, MOCK_ME, MOCK_TYPE_DEFAULTS, assignMock, submitMockRequest } from './approvalsHandlers';
+import { type LeaveChangesDb, addLeaveChangeType, createLeaveChangeHandlers, withChanges } from './leaveChangeHandlers';
 import { createPeopleDb, employeeId } from './peopleData';
 
 /**
@@ -85,6 +86,8 @@ export interface LeaveDb {
   calendarReach?: 'COMPANY' | 'TEAM' | 'SELF' | 'NONE';
   /** T-0254 S2: requests sent before the counted dates were kept; the calendar leaves `counted_dates` out for them. */
   withoutCountedDates?: Set<string>;
+  /** T-0153: the requests to change an approved leave, and the company's two settings of them. */
+  changes?: LeaveChangesDb;
   today: string;
   seq: number;
 }
@@ -335,6 +338,7 @@ export function createLeaveDb({
       updated_at: T0,
     });
   }
+  if (approvals) addLeaveChangeType(approvals);
   if (withRequests && employees.length > 3) {
     const month = today.slice(0, 7);
     const day = (n: number) => `${month}-${String(n).padStart(2, '0')}`;
@@ -376,7 +380,7 @@ export function seed(
 
 // --- rules ---------------------------------------------------------------------------------------
 
-class MockError extends Error {
+export class MockError extends Error {
   readonly status: number;
   readonly code: string;
   readonly details: Array<{ field: string; code: string }>;
@@ -387,7 +391,7 @@ class MockError extends Error {
     this.details = details;
   }
 }
-const invalid = (field: string, code: string) => new MockError(400, 'VALIDATION_FAILED', [{ field, code }]);
+export const invalid = (field: string, code: string) => new MockError(400, 'VALIDATION_FAILED', [{ field, code }]);
 
 function dayOfWeek(date: string): number {
   return new Date(`${date}T00:00:00Z`).getUTCDay();
@@ -420,7 +424,7 @@ export function countDays(db: LeaveDb, leaveType: LeaveType, start: string, end:
 }
 
 /** Hundredths of a day a request takes from a balance: 50 for a half day (T-0253), else its days. */
-const x100 = (request: LeaveRequest) => request.days_x100 ?? request.days * 100;
+export const x100 = (request: LeaveRequest) => request.days_x100 ?? request.days * 100;
 
 const DEFAULT_SHIFT: ReadonlyArray<readonly [string, string]> = [['08:00', '16:00']];
 const MINUTES_PER_DAY = 1440;
@@ -484,14 +488,14 @@ function halfDayTypeProblem(version: LeaveType): string | null {
   return version.pay_bp === 10000 ? null : 'NEEDS_FULL_PAY';
 }
 
-function findType(db: LeaveDb, code: string): LeaveType {
+export function findType(db: LeaveDb, code: string): LeaveType {
   const found = db.types.filter((t) => t.code === code).sort((a, b) => (a.effective_from < b.effective_from ? 1 : -1));
   const current = found.find((t) => t.effective_from <= db.today) ?? found[0];
   if (!current) throw invalid('leave_type_code', 'NOT_FOUND');
   return current;
 }
 
-function syncStatus(db: LeaveDb, request: LeaveRequest) {
+export function syncStatus(db: LeaveDb, request: LeaveRequest) {
   if (!db.approvals || !request.approval_request_id || request.status !== 'PENDING') return;
   const approval = db.approvals.requests.find((r) => r.id === request.approval_request_id);
   if (!approval) return;
@@ -630,7 +634,7 @@ function toTakeBack(db: LeaveDb, id: unknown): LeaveRequest {
   return found;
 }
 
-const conflict = (field: string, code: string) => new MockError(409, 'CONFLICT', [{ field, code }]);
+export const conflict = (field: string, code: string) => new MockError(409, 'CONFLICT', [{ field, code }]);
 
 const runsWith = (db: LeaveDb, request: LeaveRequest) =>
   db.payRuns.filter((run) => run.period_start <= request.end_date && run.period_end >= request.start_date);
@@ -1065,7 +1069,7 @@ function errorBody(status: number, code: string, details: Array<{ field: string;
   return HttpResponse.json({ error: { code, message: code, request_id: '0b8e6f5c-1d2a-4c3b-9e8f-7a6b5c4d3e2f', details } }, { status });
 }
 
-async function guard(run: () => Response | Promise<Response>): Promise<Response> {
+export async function guard(run: () => Response | Promise<Response>): Promise<Response> {
   try {
     return await run();
   } catch (error) {
@@ -1081,6 +1085,7 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
     return found;
   };
   return [
+    ...createLeaveChangeHandlers(db),
     http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: db.me, requestable_types: requestableOf(db) })),
     http.get('*/v1/leave/types', () => {
       const codes = [...new Set(db.types.map((t) => t.code))];
@@ -1223,13 +1228,13 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
       const limit = Math.min(Number(url.searchParams.get('limit') ?? 50) || 50, 200);
       const offset = Number(url.searchParams.get('cursor') ?? 0) || 0;
       const has_more = offset + limit < items.length;
-      return HttpResponse.json({ items: items.slice(offset, offset + limit).map((r) => withPaper(db, r)), page: { has_more, next_cursor: has_more ? String(offset + limit) : null } });
+      return HttpResponse.json({ items: items.slice(offset, offset + limit).map((r) => withChanges(db, withPaper(db, r))), page: { has_more, next_cursor: has_more ? String(offset + limit) : null } });
     }),
     http.get('*/v1/leave/requests/:id', ({ params }) => {
       const found = db.requests.find((r) => r.id === params.id);
       if (!found) return errorBody(404, 'NOT_FOUND');
       syncStatus(db, found);
-      return HttpResponse.json(withPaper(db, found));
+      return HttpResponse.json(withChanges(db, withPaper(db, found)));
     }),
     http.get('*/v1/leave/requests/:id/cancellation', ({ params }) =>
       guard(() => {

@@ -32,6 +32,7 @@ export function hasSomethingToEdit(request: Pick<ApprovalRequest, 'form_version'
  */
 const AFTER_CANCEL = [
   'leave',
+  'leave_change',
   'attendance_correction',
   'short_absence',
   'overtime_request',

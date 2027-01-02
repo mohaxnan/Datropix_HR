@@ -2495,3 +2495,10 @@
 - A 204 of the client has no data and `callApi` takes that for a failure: return `{ data: true, response }` (see `remove` in `companyTasks.ts`).
 - A new settings page needs its link in `settingsSections.ts`, its place in `paySettings/menuModel.ts`, and its path in `lib/themeScope.tsx`; without the second the menu marks another page.
 - `role="alert"` on a notice of one's own breaks tests of the page around it that look for the only alert.
+
+## 2027-01-02 — T-0153: changes of an approved leave (branch `task/T-0153-leave-return-web`)
+- `modules/leave/LeaveChangeDialog.tsx` is one dialog for the four kinds; which button shows comes only from `follow_ups` of the leave.
+- Days, balance and runs come only from the preview. When an extension lacks balance, the days left come from `day-count` with the new last day.
+- A page of a list may be shorter than its limit: show "empty" only when `has_more` is false.
+- A setting that lists leave types: `LEAVE_TYPES_KEY` with `useLeaveTypeNames`; a key that means nothing without another goes in `SHOWN_WHEN`.
+- The mock's leave codes are upper case (`ANNUAL`), the server's lower case: never compare with a code in a screen.

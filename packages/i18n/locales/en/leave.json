@@ -656,7 +656,7 @@
     "actionRow": "Cancel approved leave: {{type}} from {{from}}",
     "title": "Cancel an approved leave",
     "titleFor": "Cancel an approved leave: {{name}}",
-    "hint": "For a leave that was entered by mistake. Check the effect first, then write the reason and confirm.",
+    "hint": "For a leave that was entered by mistake. It takes effect at once, without approval, and closes a change request that waits on this leave. Check the effect first, then write the reason and confirm.",
     "keep": "Keep the leave",
     "confirm": "Confirm cancellation",
     "saving": "Cancelling…",
@@ -694,11 +694,134 @@
     "refused": {
       "OWN_LEAVE": "This is your own leave. Nobody cancels their own approved leave; ask another HR administrator.",
       "NOT_APPROVED": "This leave is not approved now, so it cannot be cancelled here. Close this window to see its current status.",
-      "PAYROLL_LOCKED": "This leave cannot be cancelled, because one of its days is in a locked payroll run. Record the correction as an entry in next month's run.",
+      "PAYROLL_LOCKED": "This leave cannot be cancelled, because one of its days is in a locked payroll run. Record the correction as an entry in next month's run. Unless it is sick leave, you can also send \"Ask to cancel the leave\" for approval; the locked salary stays as it is.",
       "PAYROLL_BUSY": "The payroll run is being processed now. Nothing was cancelled; try again shortly.",
       "DAYS_NOT_COUNTED": "The days of this leave are not in the used days of the balance (leave imported from the previous system), so it cannot be cancelled here. Nothing changed.",
       "LENGTH": "Write the reason in {{min}} to {{max}} characters."
     }
+  },
+  "change": {
+    "action": {
+      "CANCEL": "Ask to cancel the leave",
+      "EARLY_RETURN": "Return early",
+      "EXTEND": "Extend the leave",
+      "CONFIRM_RETURN": "Confirm the return"
+    },
+    "hint": {
+      "CANCEL": "The request goes through approval. The whole leave is cancelled once it is approved.",
+      "EARLY_RETURN": "For coming back to work before the last day of the leave. The leave ends before the day of return.",
+      "EXTEND": "For a later last day of the leave.",
+      "CONFIRM_RETURN": "Records the day work started again after the leave."
+    },
+    "leave": "{{type}}: {{from}} to {{to}}",
+    "date": {
+      "EARLY_RETURN": "First day back at work",
+      "EXTEND": "New last day of the leave",
+      "CONFIRM_RETURN": "Day of return to work"
+    },
+    "range": {
+      "EARLY_RETURN": "The day of return is after {{start}} and not later than {{end}}.",
+      "EXTEND": "The new last day is after {{end}}.",
+      "CONFIRM_RETURN": "The day of return is after {{end}} and not in the future."
+    },
+    "expected": "Expected day of return: {{date}}",
+    "counting": "Working out the effect…",
+    "effect": "Effect once approved",
+    "now": "Now",
+    "after": "Once approved",
+    "lastDay": "Last day",
+    "noLeave": "No leave",
+    "leaveDays": "Days of leave",
+    "balance": "Available balance",
+    "runs": "Payroll runs with a changed day",
+    "noRuns": "No payroll run has a changed day.",
+    "run": {
+      "mine": {
+        "DRAFT": "This month is not calculated yet.",
+        "CALCULATED": "If the pay changes, this month is calculated again before it is locked.",
+        "LOCKED": "The pay of this month is locked and does not change. If there is a difference, HR looks at it."
+      },
+      "hr": {
+        "DRAFT": "Not calculated yet; it will use the leave as it stands then.",
+        "CALCULATED": "It must be calculated again if this request changes the pay.",
+        "LOCKED": "Locked; it does not change. If there is a difference, it is listed for you to decide."
+      }
+    },
+    "reason": "Reason",
+    "reasonHint": "{{min}} to {{max}} characters.",
+    "reasonHintFor": "{{min}} to {{max}} characters. The employee can read the reason.",
+    "send": "Send for approval",
+    "sending": "Sending…",
+    "sent": {
+      "CANCEL": "The cancellation was sent for approval. The leave stays as it is until then.",
+      "EARLY_RETURN": "The early return was sent for approval. The leave stays as it is until then.",
+      "EXTEND": "The extension was sent for approval. The leave stays as it is until then.",
+      "CONFIRM_RETURN": "The return was sent for approval."
+    },
+    "waiting": "Waiting for approval: {{change}}",
+    "returnedOn": "Back at work: {{date}}",
+    "refused": {
+      "NOT_APPROVED": "This leave is not approved now, so it cannot be changed.",
+      "CHANGE_OPEN": "A request to change this leave is waiting for approval already. Another one can be sent after it is decided or withdrawn.",
+      "NOT_OPEN": "This request is not available for this leave now.",
+      "PAYROLL_LOCKED": "The request cannot be sent, because one of the changed days of this sick leave is in a locked payroll run.",
+      "IN_FUTURE": "The return is confirmed after it happened, so the day cannot be in the future.",
+      "BALANCE_LEFT": "The available balance is not enough for the added days. Available for them: {{days}}.",
+      "PAPER_REQUIRED": "With the extension this leave needs a paper. Add it to the leave itself first, then send the extension."
+    },
+    "asked": {
+      "back": "Back on {{date}}",
+      "until": "Until {{date}}"
+    },
+    "moreDays": "{{days}} more",
+    "fewerDays": "{{days}} fewer",
+    "sameDays": "No change",
+    "col": {
+      "change": "Requested change",
+      "leave": "Leave",
+      "days": "Days of leave",
+      "sentAt": "Sent on"
+    },
+    "byPunch": "Opened automatically by the first punch after the leave.",
+    "approvalLink": "View approval path: {{change}}, leave from {{from}}",
+    "list": "Leave change requests",
+    "listMine": "My leave change requests",
+    "noneTitle": "No requests",
+    "none": "No change requests match these filters.",
+    "noneMine": "You have no requests to change your leave.",
+    "unread": "Could not load the change requests of this leave.",
+    "notBack": {
+      "title": "Return not confirmed",
+      "intro": "Employees whose leave ended and whose return is not confirmed yet. This list is for follow-up only: it records no absence and changes no pay.",
+      "noneTitle": "Nobody on the list",
+      "none": "No leave that ended is waiting for a confirmed return. The list is also empty while confirming the return is off in the leave settings.",
+      "expected": "Expected day of return",
+      "punch": "First punch after the leave",
+      "noPunch": "None yet"
+    },
+    "payMayDiffer": {
+      "request": "This change touches a day of a locked payroll month. The salary of that month stays as it is and may not match the leave after approval.",
+      "mine": "After this change, the salary you were paid may not match your leave.",
+      "hr": "After this change, the locked salary may not match the leave. Check the payslip of that month once it is approved."
+    },
+    "notApplied": {
+      "mine": {
+        "PAYROLL_LOCKED": "Approved, but not applied: the payroll month was locked first. The leave stays as it was. HR was told; ask them about the pay of that month.",
+        "LEAVE_CHANGED": "Approved, but not applied: the leave was cancelled first."
+      },
+      "hr": {
+        "PAYROLL_LOCKED": "Approved, but not applied: the payroll month was locked first. The leave stays as it was. If the pay must change, add an entry to the next run.",
+        "LEAVE_CHANGED": "Approved, but not applied: the leave was cancelled first."
+      }
+    },
+    "absence": "After an early return, every working day taken out of the leave without a punch counts as absence.",
+    "applying": "The request is approved, and the change is being applied to the leave.",
+    "approvalTitle": "Leave change details",
+    "leaveBefore": "Leave when it was sent",
+    "newLastDay": "Last day with the change",
+    "returnDate": "Day of return",
+    "noReason": "No reason was given",
+    "untilApproved": "The leave stays as it is until this request is approved."
   },
   "sickPaper": {
     "title": "One question about “{{name}}”",

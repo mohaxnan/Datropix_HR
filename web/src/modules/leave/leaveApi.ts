@@ -5,6 +5,8 @@ import type {
   EmployeeBalanceYearInput,
   EmployeeEntitlementInput,
   HolidayInput,
+  LeaveChangeInput,
+  LeaveChangeKind,
   LeaveEntitlementInput,
   LeaveEntitlementRecalculationInput,
   LeaveRequestInput,
@@ -65,6 +67,21 @@ export const leaveApi = {
   /** Takes it back. Pressed again: the same answer, nothing happens twice. */
   cancelApproved: (client: ApiClient, id: string, reason: string) =>
     client.POST('/v1/leave/requests/{leave_request_id}/cancellation', { params: { path: { leave_request_id: id } }, body: { reason } }),
+  /** T-0153: the changes of one leave, and which change the reader may send now. */
+  changesOf: (client: ApiClient, id: string) =>
+    client.GET('/v1/leave/requests/{leave_request_id}/changes', { params: { path: { leave_request_id: id } } }),
+  /** What a change would do once approved. Changes nothing. */
+  previewChange: (client: ApiClient, id: string, body: LeaveChangeInput) =>
+    client.POST('/v1/leave/requests/{leave_request_id}/changes/preview', { params: { path: { leave_request_id: id } }, body }),
+  /** Waits for approval; the leave stays as it is until then. */
+  submitChange: (client: ApiClient, id: string, body: LeaveChangeInput) =>
+    client.POST('/v1/leave/requests/{leave_request_id}/changes', { params: { path: { leave_request_id: id } }, body }),
+  /** Everyone the reader's `leave.request.read` covers and himself. A page can be short: read on while `page.has_more`. */
+  listChanges: (client: ApiClient, query: { employee_id?: string; status?: LeaveStatus; kind?: LeaveChangeKind; cursor?: string } = {}) =>
+    client.GET('/v1/leave/changes', { params: { query: compact({ limit: LEAVE_PAGE_SIZE, ...query }) } }),
+  /** Who has not confirmed the return from an annual leave that ended; the same reach. */
+  listNotBack: (client: ApiClient, query: { cursor?: string } = {}) =>
+    client.GET('/v1/leave/not-back', { params: { query: compact({ limit: LEAVE_PAGE_SIZE, ...query }) } }),
   listHolidays: (client: ApiClient, year: number) => client.GET('/v1/leave/holidays', { params: { query: { year } } }),
   createHoliday: (client: ApiClient, body: HolidayInput) => client.POST('/v1/leave/holidays', { body }),
   updateHoliday: (client: ApiClient, id: string, body: HolidayInput) =>
