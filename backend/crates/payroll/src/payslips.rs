@@ -17,7 +17,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::attendance_month::PayslipAttendance;
-use crate::calc::{DaysX100, GosiTerms, LineKind, PayLine, mul_div};
+use crate::calc::{DaysX100, GosiTerms, LineKind, PayLine, is_paid_leave, mul_div};
 use crate::deduction_limit::PayslipDeductionLimit;
 use crate::entry_ways::OutsideRunAmount;
 use crate::gosi::{GosiRegime, terms_on};
@@ -240,7 +240,7 @@ fn old_insurable_wage(payslip: &Payslip, terms: Option<GosiTerms>) -> Option<i64
         .lines
         .iter()
         .filter(|line| line.kind == LineKind::Earning && line.correction.is_none())
-        .filter(|line| ["BASIC", "HOUSING"].contains(&line.code.as_str()))
+        .filter(|line| ["BASIC", "HOUSING"].contains(&line.component()))
         .map(|line| line.amount)
         .sum();
     let share_of = |kind: LineKind, code: &str, rate: i32| {
@@ -1518,7 +1518,8 @@ pub struct ComparisonItem {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub current_gross: Option<Money>,
     /// The line codes whose amount differs, sorted. A name that was joined into another one counts as that
-    /// one, also in a month that still carries it.
+    /// one, also in a month that still carries it. PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE count as the component they are a
+    /// part of: leave shown apart changes nothing (T-0280 S7).
     pub changed_codes: Vec<String>,
 }
 
@@ -1683,7 +1684,13 @@ fn changed_codes(old: Option<&Payslip>, new: Option<&Payslip>) -> Vec<String> {
     let sums = |p: Option<&Payslip>| -> HashMap<(String, LineKind), i64> {
         let mut map = HashMap::new();
         for line in p.map_or(&[][..], |p| p.lines.as_slice()) {
-            *map.entry((line.code.clone(), line.kind)).or_default() += line.amount;
+            // The days of annual leave shown apart are still that pay (T-0280 S7): a month of leave is no cut of it.
+            let code = if is_paid_leave(&line.code) {
+                line.component()
+            } else {
+                &line.code
+            };
+            *map.entry((code.to_owned(), line.kind)).or_default() += line.amount;
         }
         map
     };
@@ -1733,6 +1740,24 @@ mod tests {
             serde_json::json!({ "absent": 50, "unpaid_leave": 150 })
         );
         assert_eq!(serde_json::from_value::<PayslipFacts>(sent).unwrap(), half);
+    }
+
+    #[test]
+    fn leave_shown_apart_is_no_change_of_pay() {
+        use crate::calc::{PaidLeaveDifference, leave_lines};
+        let with = |way: PaidLeaveDifference| Payslip {
+            lines: leave_lines(way),
+            ..slip(1, "E-1", 1_320_000, 0)
+        };
+        let month = with(PaidLeaveDifference::InPay);
+        let apart = with(PaidLeaveDifference::OwnLines);
+        assert_ne!(month.lines, apart.lines);
+        assert!(changed_codes(Some(&month), Some(&apart)).is_empty());
+        // A cut of the basic wage is one, and named as the basic wage.
+        let mut less = apart.clone();
+        let leave = less.lines.iter_mut().find(|l| l.code == "PAID_LEAVE_BASIC");
+        leave.unwrap().amount -= 1;
+        assert_eq!(changed_codes(Some(&apart), Some(&less)), ["BASIC"]);
     }
 
     fn run() -> PayrollRun {

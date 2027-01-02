@@ -28,8 +28,8 @@ use uuid::Uuid;
 
 use crate::attendance_month::{self, Basis, Entered, RunMonth};
 use crate::calc::{
-    self, Calculated, EmployeeMonth, LineKind, PayLine, SickReduction, calculate, deduction_budget,
-    manual_deductions, monthly_penalty_cap,
+    self, Calculated, EmployeeMonth, LineKind, PaidLeaveDifference, PayLine, SickReduction,
+    calculate, deduction_budget, manual_deductions, monthly_penalty_cap,
 };
 use crate::company_names::{self, EntryLegalWarning};
 use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differences};
@@ -108,7 +108,7 @@ macro_rules! run_columns {
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
          reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial, pay_group_id, \
-         day_basis, proration, joiner_difference, attendance_source, pay_date, payslips_shared_from"
+         day_basis, proration, joiner_difference, paid_leave_difference, attendance_source, pay_date, payslips_shared_from"
     };
 }
 
@@ -820,6 +820,7 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
     let day_basis: String = row.try_get("day_basis")?;
     let proration: String = row.try_get("proration")?;
     let joiner_difference: String = row.try_get("joiner_difference")?;
+    let paid_leave_difference: String = row.try_get("paid_leave_difference")?;
     let attendance_source: Option<String> = row.try_get("attendance_source")?;
     let pay_date: Option<NaiveDate> = row.try_get("pay_date")?;
     let start: NaiveDate = row.try_get("period_start")?;
@@ -871,6 +872,10 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
                 .ok_or_else(|| sqlx::Error::Decode("unknown proration".into()))?,
             joiner_difference: crate::calc::JoinerDifference::from_db(&joiner_difference)
                 .ok_or_else(|| sqlx::Error::Decode("unknown joiner difference".into()))?,
+            paid_leave_difference: crate::calc::PaidLeaveDifference::from_db(
+                &paid_leave_difference,
+            )
+            .ok_or_else(|| sqlx::Error::Decode("unknown paid leave difference".into()))?,
         },
         pay_date: pay_date.map(CivilDate::from_naive),
         payslips_shared_from: row.try_get("payslips_shared_from")?,
@@ -2126,6 +2131,13 @@ pub(crate) async fn months_of(
         })
         .collect();
     let mut sick = leave::payroll::sick_reduced_days(tx, &employed).await?;
+    // Annual leave is paid as work is: its days are read only when the run shows them on lines of their own (T-0280 S7).
+    let paid_leave = match run.day_rules.paid_leave_difference {
+        PaidLeaveDifference::InPay => HashMap::new(),
+        PaidLeaveDifference::OwnLines => {
+            leave::payroll::annual_paid_days_x100(tx, &employed).await?
+        }
+    };
     month_read
         .leave_as_confirmed(module, tx, &mut unpaid, &mut sick)
         .await?;
@@ -2233,6 +2245,7 @@ pub(crate) async fn months_of(
             days_in_period,
             employed_days,
             days_before_joining,
+            paid_leave_x100: paid_leave.get(&employee.id).copied().unwrap_or(0),
             basic: contract.basic_salary,
             housing: contract.housing_allowance,
             other: contract.other_allowances,
