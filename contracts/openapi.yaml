@@ -26186,7 +26186,11 @@ paths:
         once the request is approved, and for whom: those of its type, then those of its approval path. A
         forecast on the data of today: what is changed before the approval counts. `waiting` false with no
         items when the request does not wait for approval; once it is approved its tasks are read from the
-        task pages.
+        task pages. Nobody is told more than by the request itself (`withheld` true): the person it is about
+        gets no items when somebody else sent it; a reader from whom a fact is withheld (an amount, the exact
+        share of a wage) gets no task that depends on a fact or an amount, whether it would open or not.
+        Without `tasks.rule.manage` a `doer` with `missing` true has no `person`: the answer says which role
+        gets the task, not why.
       parameters:
         - name: request_id
           in: path
@@ -67308,11 +67312,14 @@ components:
           description: Whether it opens depends on the answer of that task.
     UpcomingTasks:
       type: object
-      required: [waiting, items]
+      required: [waiting, withheld, items]
       properties:
         waiting:
           type: boolean
           description: "The request waits for approval. False: `items` is empty."
+        withheld:
+          type: boolean
+          description: The list is not whole for this reader. Say only that, never what is left out.
         items:
           type: array
           items:

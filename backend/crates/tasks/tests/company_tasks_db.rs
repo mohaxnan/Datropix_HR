@@ -12,6 +12,7 @@ use access::testing::{
 };
 use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use approvals::config::{RequestTemplate, RequestTypeInput};
+use approvals::requests::{RequestReader, RequestStatus};
 use approvals::{Approvals, MembershipDirectory};
 use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
@@ -285,19 +286,25 @@ async fn happened(w: &World, event: DomainEvent) {
 
 /// A request of [`TYPE`] sent by the staff member on `path`, decided; its event has not happened yet.
 async fn request(w: &World, path: Uuid) -> Uuid {
+    request_with(w, path, json!({})).await
+}
+
+/// [`request`] with facts.
+async fn request_with(w: &World, path: Uuid, facts: Value) -> Uuid {
     let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
         .await
         .unwrap();
     let id = sqlx::query_scalar(
         "INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
            chain_id, chain_version, steps, status, decided_at, facts) \
-         VALUES ($1, $2, $3, $4, $5, 1, '[]', 'APPROVED', now(), '{}') RETURNING id",
+         VALUES ($1, $2, $3, $4, $5, 1, '[]', 'APPROVED', now(), $6) RETURNING id",
     )
     .bind(w.tenant.tenant_id.as_uuid())
     .bind(w.request_type)
     .bind(w.staff.membership_id)
     .bind(w.staff_employee)
     .bind(path)
+    .bind(facts)
     .fetch_one(&mut *tx)
     .await
     .unwrap();
@@ -317,8 +324,20 @@ async fn approved(w: &World, path: Uuid) -> Uuid {
     id
 }
 
+/// A reader from whom nothing of a waiting request is withheld.
+const PARTY: RequestReader = RequestReader {
+    status: RequestStatus::InApproval,
+    sees_answers: true,
+    facts_hidden: false,
+};
+
+/// What the request says to who manages the rules.
 async fn forecast(w: &World, request: Uuid) -> UpcomingTasks {
-    tasks::upcoming::of_request(&w.module, &w.tenant, request)
+    told(w, &w.owner, request, PARTY).await
+}
+
+async fn told(w: &World, who: &Principal, request: Uuid, reader: RequestReader) -> UpcomingTasks {
+    tasks::upcoming::of_request(&w.module, &caller(who), request, reader)
         .await
         .unwrap()
 }
@@ -799,7 +818,7 @@ async fn only_who_manages_rules_may_and_another_company_sees_none_of_it() {
         .unwrap_err();
     assert_eq!(details(&refused), [("assignee.membership_id", "NOT_FOUND")]);
     let id = request(&w, w.path_a).await;
-    let hidden = tasks::upcoming::of_request(&w.module, &other, id).await;
+    let hidden = tasks::upcoming::of_request(&w.module, &caller(&foreign), id, PARTY).await;
     assert_eq!(hidden.unwrap_err().code, ErrorCode::NotFound);
 
     // Nothing of ours changed.
@@ -934,6 +953,80 @@ async fn a_role_is_kept_by_the_task_it_does_and_freed_when_the_task_is_removed()
         .await
         .unwrap();
     delete().await.unwrap();
+    w.db.drop_database().await;
+}
+
+/// q1168-1 to q1168-3.
+#[tokio::test]
+async fn a_reader_is_told_no_more_of_the_coming_tasks_than_of_the_request() {
+    let w = world().await;
+    let rule = async |name: &str, min_amount: Option<i64>, condition: Value| {
+        let rule: tasks::model::TaskRuleInput = serde_json::from_value(json!({
+            "event_code": "REQUEST_APPROVED", "name_ar": "بعد الموافقة", "name_en": "After approval",
+            "condition": {"request_type_codes": [TYPE], "min_amount": min_amount},
+            "lines": [{"title": name, "assignee": person(&w.second), "condition": condition,
+                       "due": {"kind": "AFTER_EVENT", "days": 1}}],
+        }))
+        .unwrap();
+        tasks::rules::create(&w.module, &caller(&w.admin), &meta(), &rule)
+            .await
+            .unwrap();
+    };
+    rule("Big amount", Some(1_000_000), Value::Null).await;
+    let long = json!({"field": "request.days", "op": "gte", "value": 10});
+    rule("Many days", None, long).await;
+    let task = add(&w, "مهمة المسار", &person(&w.first)).await;
+    set(&w, w.path_a, &[task.id], 0).await.unwrap();
+    let above = json!({"amount": 2_000_000, "days": 12});
+    let below = json!({"amount": 500_000, "days": 3});
+    let above = request_with(&w, w.path_a, above).await;
+    let below = request_with(&w, w.path_a, below).await;
+
+    let whole = told(&w, &w.staff, above, PARTY).await;
+    assert!(whole.waiting && !whole.withheld);
+    assert_eq!(whole.items.len(), 3);
+    assert_eq!(told(&w, &w.staff, below, PARTY).await.items.len(), 1);
+
+    // A fact is hidden from him: both requests look the same, so neither tells about a limit.
+    let hidden = RequestReader {
+        facts_hidden: true,
+        ..PARTY
+    };
+    let seen = told(&w, &w.officer, above, hidden).await;
+    assert!(seen.withheld);
+    assert_eq!(seen.items.len(), 1);
+    assert_eq!(seen.items[0].title_ar, "مهمة المسار");
+    assert_eq!(told(&w, &w.officer, below, hidden).await, seen);
+
+    // The person a request is about, sent by somebody else, reads none of it.
+    let about_him = RequestReader {
+        sees_answers: false,
+        ..PARTY
+    };
+    let none = told(&w, &w.staff, above, about_him).await;
+    assert!(none.waiting && none.withheld && none.items.is_empty());
+    let decided = RequestReader {
+        status: RequestStatus::Approved,
+        ..PARTY
+    };
+    let none = told(&w, &w.staff, above, decided).await;
+    assert!(!none.waiting && !none.withheld && none.items.is_empty());
+
+    // The colleague has left: only who manages the rules is told so, the others which role gets the task.
+    leaves(&w, &w.first, "2026-12-15").await;
+    let doer = async |who: &Principal| told(&w, who, below, PARTY).await.items.remove(0).doer;
+    let to_staff = doer(&w.staff).await;
+    assert!(to_staff.person.is_none());
+    assert_eq!(to_staff.stand_in.as_ref().unwrap().code, "hr_admin");
+    let to_admin = doer(&w.admin).await;
+    assert_eq!(
+        to_admin.person.as_ref().unwrap().membership_id,
+        w.first.membership_id
+    );
+    // To him it looks the same as a task nobody is named for yet.
+    let cleared = change(&w, &task, &Value::Null).await.unwrap();
+    assert!(cleared.assignee.person.is_none());
+    assert_eq!(doer(&w.staff).await, to_staff);
     w.db.drop_database().await;
 }
 

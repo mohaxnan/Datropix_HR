@@ -1693,13 +1693,25 @@ pub async fn get(
     })
 }
 
-/// The status of request `id` for whoever may open it: the rule of [`get`], for another part of its page
-/// (T-0236: the tasks that will follow). 404 unknown, 403 for anybody else.
-pub async fn status_for_reader(
+/// What one reader of a request may be told beside its page (T-0209: the tasks that will follow).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RequestReader {
+    pub status: RequestStatus,
+    /// `false` = he may open the request but not what was answered in it: the person it is about when
+    /// somebody else sent it.
+    pub sees_answers: bool,
+    /// A fact of the request is withheld from him ([`withhold_pay`], the share of a wage): nothing that
+    /// depends on facts may be told.
+    pub facts_hidden: bool,
+}
+
+/// What `caller` may be told of request `id`, by the rules of [`get`]. 404 unknown, 403 for whoever may
+/// not open it.
+pub async fn reader_of(
     engine: &Approvals,
     caller: &Caller<'_>,
     id: Uuid,
-) -> Result<RequestStatus, AppError> {
+) -> Result<RequestReader, AppError> {
     let mut tx = engine
         .database
         .begin_tenant(&caller.principal.tenant)
@@ -1708,9 +1720,29 @@ pub async fn status_for_reader(
     let request = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::not_found)?;
-    sees_answers(engine, &mut tx, caller, &request).await?;
+    let sees_answers = sees_answers(engine, &mut tx, caller, &request).await?;
+    let me = caller.principal.membership_id;
+    let involved = request.requester == me
+        || request.subject_membership == Some(me)
+        || authority(engine, &mut tx, &request, &caller.principal, engine.now())
+            .await?
+            .is_some()
+        || acted_on(&mut tx, id, me).await?;
+    let mut view = to_api(&request);
+    if !involved {
+        withhold_pay(engine, &mut tx, caller, &request, &mut view).await?;
+    }
+    crate::shares::band(engine, &mut tx, caller, std::slice::from_mut(&mut view)).await?;
+    let facts_hidden = request
+        .facts
+        .keys()
+        .any(|key| view.facts.get(key).is_none());
     tx.commit().await?;
-    Ok(request.status)
+    Ok(RequestReader {
+        status: request.status,
+        sees_answers,
+        facts_hidden,
+    })
 }
 
 /// Leaves the amounts out of `view` for a reader who is no party to the request and lacks the module's
