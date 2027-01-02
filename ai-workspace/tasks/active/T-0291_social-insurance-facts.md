@@ -77,6 +77,10 @@ after every api and worker runs this release.
    is answered 400 REQUIRED until W1 is out. Everything else on that page goes on working.
 4. 0149 to 0152 belong to open branches: the gapless migration test is red until they are merged.
 
+## Money review of S-A2
+- q1078-9: the latest facts again, from before other facts, were taken for a moved date: the 409 did not name them and KEEP dropped
+  them. Now a date is moved only when nothing else begins after it. Two cases and every timeline over five months are unit tests.
+
 ## For the join with the salary changes (#1056, #1057, #1077)
 - q0162-4: every place that saves a correction stores `gosi_regime` and `gosi_reduction` of what stands, as `give_back_held()` does
   (`record_raise()` too), with a test: a correction that changes the insurance facts, a raise, another correction. claude-backend does

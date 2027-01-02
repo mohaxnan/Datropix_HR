@@ -328,6 +328,7 @@ mod tests {
             ),
             cancelled_at: None,
             cancel_reason: None,
+            insurance_fact_changed: false,
         }
     }
 

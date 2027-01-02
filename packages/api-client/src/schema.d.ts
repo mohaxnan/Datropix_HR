@@ -21128,7 +21128,8 @@ export interface components {
             foreign_bank_name?: string | null;
             /**
              * @description From when `gosi_registered` and `gosi_case` apply: the first day of a month (NOT_MONTH_START), also one ahead. Sent with other
-             *     facts, they apply from it and the months before it keep theirs. Sent with the recorded facts, their date is corrected.
+             *     facts, they apply from it and the months before it keep theirs. Sent with the recorded facts, their date is
+             *     corrected, unless other facts begin after it (`gosi_later_facts`).
              *     Null: from the beginning, for every month that is not locked; a correction by the data of today or a reopening of a locked
              *     month uses them too. Omitted: the recorded date stays; REQUIRED when one is recorded and one of the two facts changes.
              *     After 100 changes kept for earlier months no further one (TOO_MANY).
