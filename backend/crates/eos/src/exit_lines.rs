@@ -59,6 +59,8 @@ pub enum CompensationBasis {
     RemainingTerm,
     /// Art. 77(3): two months' wage, because (1) or (2) gave less.
     Minimum,
+    /// The formula of his pay group, which gives more than the law (T-0290 S-B).
+    GroupFormula,
 }
 
 impl CompensationBasis {
@@ -68,6 +70,7 @@ impl CompensationBasis {
             CompensationBasis::YearsOfService => "15_DAYS_PER_YEAR",
             CompensationBasis::RemainingTerm => "REMAINING_TERM",
             CompensationBasis::Minimum => "MINIMUM_2_MONTHS",
+            CompensationBasis::GroupFormula => "GROUP_FORMULA",
         }
     }
 }

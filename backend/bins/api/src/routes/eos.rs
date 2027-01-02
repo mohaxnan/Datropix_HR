@@ -20,6 +20,10 @@ use eos::exit_list::{self, ExitCaseFilter, ExitCasePage, ExitCaseSort, ExitCaseS
 use eos::settlement_amounts::{
     SettlementAmountHistory, SettlementAmountInput, SettlementEntryInput, SettlementEntryUpdate,
 };
+use eos::settlement_formulas::{
+    GroupSettlementFormulas, SettlementFormulaInput, SettlementFormulaPreview,
+    SettlementFormulaPreviewInput, SettlementFormulas,
+};
 use eos::settlement_list::{SettlementFilter, SettlementOrder, SettlementSort, parse_statuses};
 use eos::settlement_payments::{SettlementPaymentInput, SettlementPaymentReversalInput};
 use eos::settlement_remarks::{SettlementRemarkInput, SettlementRemarkUpdate};
@@ -278,6 +282,85 @@ pub async fn set_group_leave_pay(
             &input,
         )
         .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/eos/settlement-formulas",
+    tag = "eos",
+    operation_id = "getSettlementFormulas",
+    responses(
+        (status = 200, description = "The formulas each pay group states for its settlements, every version, with what a formula may be made of and the company's rules written as one. Needs `eos.settlement.read`. A group without a version is paid by the rules. Settlements are calculated with them (`in_effect`, always true).", body = SettlementFormulas),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_settlement_formulas(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<SettlementFormulas>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_formulas::get(&module(&state), &caller).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct SettlementFormulaGroupPath {
+    pub pay_group_id: Uuid,
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/eos/settlement-formulas/groups/{pay_group_id}",
+    tag = "eos",
+    operation_id = "createSettlementFormulaVersion",
+    params(SettlementFormulaGroupPath),
+    request_body = SettlementFormulaInput,
+    responses(
+        (status = 201, description = "Saved; the group as it is now. Needs `eos.rule.manage`. A formula that gives less than the Labour Law in a fixed case is refused (400 `parts` BELOW_LEGAL_MINIMUM).", body = GroupSettlementFormulas),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_settlement_formula_version(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementFormulaGroupPath>,
+    ApiJson(input): ApiJson<SettlementFormulaInput>,
+) -> Result<(StatusCode, ApiJson<GroupSettlementFormulas>), ApiError> {
+    let caller = caller(&state, principal);
+    let saved = eos::settlement_formulas::create(
+        &module(&state),
+        &caller,
+        &meta,
+        path.pay_group_id,
+        &input,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, ApiJson(saved)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/eos/settlement-formulas/preview",
+    tag = "eos",
+    operation_id = "previewSettlementFormula",
+    request_body = SettlementFormulaPreviewInput,
+    responses(
+        (status = 200, description = "What the formula says and gives with typed numbers, and the first case in which it is too low. Needs `eos.settlement.read`; nothing is saved and no employee is read.", body = SettlementFormulaPreview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_settlement_formula(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiJson(input): ApiJson<SettlementFormulaPreviewInput>,
+) -> Result<ApiJson<SettlementFormulaPreview>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_formulas::preview(&module(&state), &caller, &input).await?,
     ))
 }
 

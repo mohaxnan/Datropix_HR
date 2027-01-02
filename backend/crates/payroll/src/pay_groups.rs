@@ -898,6 +898,22 @@ pub(crate) async fn employee_group_at(
     group_at(tx, employee_id, legal_entity_id, month, default).await
 }
 
+/// The group of each of `people` (employee, his legal entity) on `day`: the one that pays him in the month of that day. No permission
+/// check: for a module above that made its own. Missing default groups are made.
+pub async fn of_people_on(
+    tx: &mut TenantTx,
+    day: NaiveDate,
+    people: &[(Uuid, Uuid)],
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let defaults: HashMap<Uuid, Uuid> = all(tx, None)
+        .await?
+        .into_iter()
+        .filter(|group| group.is_default)
+        .map(|group| (group.legal_entity_id, group.id))
+        .collect();
+    groups_of_people(tx, day.with_day(1).unwrap_or(day), people, &defaults).await
+}
+
 /// The group that pays each of `employees` in the month starting `month` for `legal_entity_id` (its default group made
 /// when missing): THE rule for "the employee's group in a run's month", for every reader that judges a month per pay
 /// group. In SQL the same rule is [`run_pays`].

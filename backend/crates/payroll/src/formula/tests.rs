@@ -388,6 +388,33 @@ fn codes_and_texts_are_their_own() {
 }
 
 #[test]
+fn a_variable_can_be_a_condition_and_an_item_without_a_code_is_unknown() {
+    let text = "IF( fixed_term_contract , 1 , 2 )";
+    for (is, halalas) in [(true, 100), (false, 200)] {
+        let with = Values {
+            variables: BTreeMap::from([(Variable::FixedTermContract, Value::Condition(is))]),
+            items: BTreeMap::new(),
+        };
+        assert_eq!(pays(text, &with), Ok(halalas));
+    }
+    for (text, code) in [
+        ("fixed_term_contract + 1", ProblemCode::NumberExpected),
+        ("fixed_term_contract", ProblemCode::ResultNotNumber),
+    ] {
+        assert_eq!(read(text).unwrap_err()[0].code, code, "{text}");
+    }
+    let nobody = Vocabulary {
+        own: String::new(),
+        ..known()
+    };
+    let unnamed = [Part::Item {
+        code: String::new(),
+    }];
+    let problems = Formula::read(&unnamed, Limits::WHOLE, Some(&nobody)).unwrap_err();
+    assert_eq!(problems[0].code, ProblemCode::UnknownItem);
+}
+
+#[test]
 fn the_size_is_bounded_at_both_ends() {
     let chain = |values: usize| vec!["1"; values].join(" + ");
     // 30 values and 29 signs are 59 parts.

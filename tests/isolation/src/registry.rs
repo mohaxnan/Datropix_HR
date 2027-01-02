@@ -1390,6 +1390,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT g.tenant_id, g.id, 'BASIC_PLUS', '{HOUSING}', p.membership_id FROM g, p"
         ),
     },
+    TenantTable {
+        name: "public.eos_settlement_formulas",
+        insert: with_params!(
+            employee_cte!(),
+            ", g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                    SELECT l.tenant_id, l.id, left('Synthetic ' || p.marker, 100) FROM l, p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO eos_settlement_formulas (tenant_id, pay_group_id, formula, effective_from, seq, created_by_membership_id) \
+             SELECT g.tenant_id, g.id, 'AWARD', DATE '2026-01-01', 1, p.membership_id FROM g, p"
+        ),
+    },
     // T-0290 S-G (0158): what hangs on a DRAFT settlement, made in the same statement.
     TenantTable {
         name: "public.eos_settlement_entries",
@@ -4195,6 +4206,19 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.eos_group_leave_pay.eos_group_leave_pay_updated_by_fk",
         target: FkTarget::Membership,
         statement: "UPDATE eos_group_leave_pay SET updated_by_membership_id = $1::uuid WHERE tenant_id = $2",
+    },
+    FkProbe {
+        constraint: "public.eos_settlement_formulas.eos_settlement_formulas_group_fk",
+        target: FkTarget::PayGroup,
+        statement: "INSERT INTO eos_settlement_formulas (tenant_id, pay_group_id, formula, effective_from, seq, created_by_membership_id) \
+                    SELECT $2, $1::uuid, 'ART_77', DATE '2026-01-01', 1, $3",
+    },
+    FkProbe {
+        constraint: "public.eos_settlement_formulas.eos_settlement_formulas_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO eos_settlement_formulas (tenant_id, pay_group_id, formula, effective_from, seq, created_by_membership_id) \
+                    SELECT $2, g.id, 'ART_77', DATE '2026-01-01', 2, $1::uuid FROM payroll_pay_groups g \
+                    WHERE g.tenant_id = $2 ORDER BY g.id LIMIT 1",
     },
     // T-0290 S-G (0158): an entry, an edit and a remark belong to a settlement and a person of the same company.
     FkProbe {

@@ -819,6 +819,16 @@ SELECT g.tenant_id, g.id, 'BASIC_PLUS', '{HOUSING}', m.id
 FROM payroll_pay_groups AS g
 CROSS JOIN LATERAL (SELECT u.id FROM user_memberships AS u WHERE u.tenant_id = g.tenant_id ORDER BY u.id LIMIT 1) AS m
 WHERE g.tenant_id = :'tenant'::uuid AND NOT g.is_default;
+-- T-0290 S-B (migration 0166): that group states a formula for its leave balance and takes it back.
+INSERT INTO eos_settlement_formulas (tenant_id, pay_group_id, formula, effective_from, seq, parts, created_by_membership_id)
+SELECT g.tenant_id, g.id, 'LEAVE_BALANCE', v.effective_from, v.seq, v.parts, m.id
+FROM payroll_pay_groups AS g
+CROSS JOIN LATERAL (SELECT u.id FROM user_memberships AS u WHERE u.tenant_id = g.tenant_id ORDER BY u.id LIMIT 1) AS m
+CROSS JOIN (VALUES
+    (DATE '2026-01-01', 1, '[{"type": "VARIABLE", "key": "LEAVE_WAGE"}]'::jsonb),
+    (DATE '2026-06-01', 2, NULL)
+) AS v (effective_from, seq, parts)
+WHERE g.tenant_id = :'tenant'::uuid AND NOT g.is_default;
 -- T-0251 S1 (migrations 0114, 0126, 0149, 0151): the company states its payroll day basis (the built-in value) and lines of their own
 -- for the days before joining and for annual leave, and the second pay group its proration. The runs below take them when they are inserted.
 INSERT INTO payroll_calculation_settings (tenant_id, day_basis, joiner_difference, paid_leave_difference, salary_change_in_month)

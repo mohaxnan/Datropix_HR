@@ -29,12 +29,14 @@ use uuid::Uuid;
 
 use crate::decision::LOAN_PAYOUT_IN_PAYROLL;
 use crate::exit_lines::{self, CompensationBasis, CompensationTerm, SettlementExit};
+use crate::formula_rules::{self, SettlementFormulaKind, SettlementFormulaUse, StatedFormula};
 use crate::rule_versions::{self, EosRulesUse, rules_on};
 use crate::rules::{
     EosInput, EosLine, EosLineKind, EosRuleBelowLaw, EosRules, QuantityUnit, TerminationType,
     calculate as calculate_award,
 };
 use crate::settlement_amounts::{self, ByHand, SettlementEdit, SettlementEntry, refuse_own};
+use crate::settlement_formulas;
 use crate::settlement_makers::NO_FREE_APPROVER;
 use crate::settlement_payments::{self, SettlementPayment, SettlementPaymentReversal};
 use crate::settlement_remarks::SettlementRemark;
@@ -87,6 +89,10 @@ pub const NO_CONTRACT: &str = "NO_CONTRACT";
 /// Warning, and 409 `rules` at the sending: a value in the rules version of his last working day, saved before versions were
 /// checked, is below the legal minimum ([`Settlement::rules_below_law`], T-0290).
 pub const RULES_BELOW_LAW: &str = "RULES_BELOW_LAW";
+/// A formula of his pay group gives him less than the rules: the rules pay ([`Settlement::formulas`], T-0290 S-B).
+pub const GROUP_FORMULA_RAISED: &str = "GROUP_FORMULA_RAISED";
+/// A formula of his pay group cannot be worked out for him: the rules pay.
+pub const GROUP_FORMULA_STOPPED: &str = "GROUP_FORMULA_STOPPED";
 /// Warning on one that is read and not confirmed yet: the rules version it was calculated with was corrected since (T-0290). A
 /// draft takes the correction at its next calculation; one already sent keeps its amounts, and its approver knows: rejected or withdrawn it is a draft again.
 pub const RULES_CORRECTED: &str = "RULES_CORRECTED";
@@ -186,6 +192,9 @@ struct Calculation {
     /// The law's Art. 77 compensation, for the type that has one. Absent in rows calculated before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     compensation_calculated: Option<i64>,
+    /// What the formulas of his pay group did (T-0290 S-B). Absent when it stated none, and in rows calculated before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    formulas: Vec<SettlementFormulaUse>,
 }
 
 /// One un-returned custody item of the employee on the settlement (T-0125).
@@ -258,7 +267,7 @@ pub struct Settlement {
     pub award_fraction: String,
     /// The award that is paid: `award_calculated`, or the amount of `award_edit`.
     pub award_amount: Money,
-    /// What the law and the rules of the company give, calculated. Always sent.
+    /// What the rules of the company give, or the formula of his pay group when that is more. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub award_calculated: Money,
     /// Somebody set another amount for the award (`PUT …/amounts`). Absent: nobody did. Show both amounts beside each other.
@@ -268,7 +277,7 @@ pub struct Settlement {
     pub leave_days_x100: i64,
     /// The pay of the leave balance that is paid: `leave_calculated`, or the amount of `leave_edit`.
     pub leave_encashment: Money,
-    /// Calculated from the leave balance. Always sent.
+    /// Calculated from the leave balance, by the rules or by the formula of his pay group when that is more. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub leave_calculated: Money,
     /// As `award_edit`, for the leave balance.
@@ -307,13 +316,13 @@ pub struct Settlement {
     /// Art. 77: the compensation for a termination without a valid reason (line
     /// ART_77_COMPENSATION), type ART_77_UNLAWFUL only: `contract_compensation` when HR typed it,
     /// else 15 days' wage per year of service (indefinite contract) or the wage of the rest of the
-    /// term (fixed term), at least two months' wage. Always sent.
+    /// term (fixed term), at least two months' wage; or the formula of his pay group when that is more. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub compensation: Money,
     /// The compensation the contract fixes, typed by HR; absent = the law's amount is calculated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contract_compensation: Option<Money>,
-    /// The law's compensation (Art. 77), also while `contract_compensation` is paid instead. Absent for every other type, and while a
+    /// The law's compensation (Art. 77), also while `contract_compensation` or a higher formula of his pay group is paid instead. Absent for every other type, and while a
     /// settlement calculated by an earlier release pays the contract's amount.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compensation_calculated: Option<Money>,
@@ -361,7 +370,8 @@ pub struct Settlement {
     /// The exit case the settlement belongs to (the column; `exit` is what was calculated from it).
     #[serde(skip)]
     pub(crate) exit_case_id: Option<Uuid>,
-    /// The calculated lines. With an edited amount AWARD_EDITED / LEAVE_EDITED (EARNING or DEDUCTION) carry the difference to the
+    /// The calculated lines. AWARD_BY_FORMULA and LEAVE_BY_FORMULA are what a formula of his pay group gives above the lines of the
+    /// rules (`formulas`). With an edited amount AWARD_EDITED / LEAVE_EDITED (EARNING or DEDUCTION) carry the difference to the
     /// calculated one. The lines and `entries` together are the net.
     pub lines: Vec<EosLine>,
     /// The rules version used.
@@ -375,6 +385,11 @@ pub struct Settlement {
     /// list; it stops no approval and changes no amount.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules_below_law: Vec<EosRuleBelowLaw>,
+    /// The formulas of his pay group that were in force on the last working day, and what each gave him, as calculated: at most one
+    /// for the award, the leave balance and the compensation. Each `raised` or with a `problem` is said to whoever reads or decides it.
+    /// Not sent when his group stated none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub formulas: Vec<SettlementFormulaUse>,
     /// LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
     /// NO_CONTRACT (blocks sending), RULES_BELOW_LAW (`rules_below_law`: blocks sending until a lawful rules version applies
     /// to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
@@ -394,7 +409,9 @@ pub struct Settlement {
     /// addition or deduction also stands for him in a payroll run that is not locked, as an entry or as a monthly amount of his: he
     /// would get or lose it twice. Worked out anew when the settlement or its document is read, until it is confirmed; in the list as
     /// of its calculation), NO_FREE_APPROVER (it waits for its approval, and everybody it waits for had a hand in its amounts: hand
-    /// the step to another person, or the account owner decides it; also in the answer of the sending, not in the list).
+    /// the step to another person, or the account owner decides it; also in the answer of the sending, not in the list),
+    /// GROUP_FORMULA_RAISED (a formula of his pay group gives him less than the rules of the company: he is paid by the rules),
+    /// GROUP_FORMULA_STOPPED (one cannot be worked out for him: the rules pay). Neither stops anything; see `formulas`.
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -688,6 +705,26 @@ pub fn service_period(from: NaiveDate, to: NaiveDate) -> ServicePeriod {
     }
 }
 
+/// The formulas that the pay group of `person` (employee, his legal entity) states on `last_day`.
+async fn formulas_of(
+    tx: &mut TenantTx,
+    person: (Uuid, Uuid),
+    last_day: NaiveDate,
+) -> Result<BTreeMap<SettlementFormulaKind, StatedFormula>, AppError> {
+    if !settlement_formulas::any_stated(tx).await? {
+        return Ok(BTreeMap::new());
+    }
+    let groups: Vec<Uuid> = payroll::pay_groups::of_people_on(tx, last_day, &[person])
+        .await?
+        .into_values()
+        .collect();
+    Ok(settlement_formulas::stated_on(tx, &groups, last_day)
+        .await?
+        .into_iter()
+        .map(|((_, kind), stated)| (kind, stated))
+        .collect())
+}
+
 /// The settlement of `employee_id` ending on `last_day` (no permission check, no write).
 async fn compute(
     tx: &mut TenantTx,
@@ -745,26 +782,68 @@ async fn compute(
         warnings.push("ATTENDANCE_DIFFERENCES_OPEN");
     }
     let service_days = (last_day - facts.hire_date).num_days() + 1;
-    let result = calculate_award(
-        &rules,
-        &EosInput {
-            service_days,
-            termination,
-            wage,
-            leave_available_x100: leave.map_or(0, |days| days.x100),
-            leave_available_exact: leave.map(|days| days.exact),
-            loan_outstanding: owed.free,
-        },
-    );
+    let input = EosInput {
+        service_days,
+        termination,
+        wage,
+        leave_available_x100: leave.map_or(0, |days| days.x100),
+        leave_available_exact: leave.map(|days| days.exact),
+        loan_outstanding: owed.free,
+    };
+    let result = calculate_award(&rules, &input);
     // Un-returned custody (T-0125): charged items are deducted; the rest blocks sending unless HR
     // waived it with a reason.
     let outstanding = custody::clearance::outstanding_of(tx, employee_id).await?;
     let (custody, custody_charges, custody_deduction, custody_warning) =
         resolve_custody(&outstanding, charges, waived);
     warnings.extend(custody_warning);
+    let unlawful = termination == TerminationType::Art77Unlawful;
+    // The contract that covers the last working day (the one the wage above comes from), never a later one.
+    let contract = if exit_case_id.is_some() || unlawful {
+        exit_lines::contract_on(tx, employee_id, last_day).await?
+    } else {
+        None
+    };
+    // `Some(end)` = a fixed term (no notice, R-NT-05; Art. 77(2) pays the rest of it).
+    let fixed_term = contract.filter(|c| c.fixed_term).map(|c| c.end_date);
+    let term_days =
+        fixed_term.map(|end| end.map_or(0, |end| exit_lines::remaining_term_days(last_day, end)));
+    // The formulas of his pay group on his last working day (T-0290 S-B): never less than the rules give him.
+    let stated = formulas_of(tx, (employee_id, facts.legal_entity_id), last_day).await?;
+    let person = formula_rules::Person {
+        termination,
+        basic: wage.basic,
+        service_days,
+        leave_exact: input.leave_exact(),
+        term_days,
+        days_per_year: rules.days_per_year,
+        stated: &|kind| stated.get(&kind),
+    };
+    let (award_formula, leave_formula) = person.of_result(&rules, &result);
     let mut lines = result.lines;
+    let mut by_formula = |used: Option<&SettlementFormulaUse>, by_rules: i64, code: &str| {
+        let calculated = used.map_or(by_rules, |used| used.calculated.halalas());
+        if calculated > by_rules {
+            lines.push(EosLine {
+                code: code.to_owned(),
+                kind: EosLineKind::Earning,
+                amount: calculated - by_rules,
+                quantity: None,
+                unit: None,
+                rate: None,
+                wage_base: None,
+            });
+        }
+        calculated
+    };
+    let award = by_formula(award_formula.as_ref(), result.award, "AWARD_BY_FORMULA");
+    let leave_pay = by_formula(
+        leave_formula.as_ref(),
+        result.leave_encashment,
+        "LEAVE_BY_FORMULA",
+    );
     // What somebody set by hand (T-0290 S-G); the calculated amounts stay in `calculation`.
-    let applied = by_hand.apply(result.award, result.leave_encashment);
+    let applied = by_hand.apply(award, leave_pay);
     warnings.extend(applied.warnings);
     lines.extend(applied.lines);
     if custody_deduction > 0 {
@@ -783,15 +862,6 @@ async fn compute(
         Some(case_id) => exit_lines::facts_of(tx, case_id).await?,
         None => None,
     };
-    let unlawful = termination == TerminationType::Art77Unlawful;
-    // The contract that covers the last working day (the one the wage above comes from), never a later one.
-    let contract = if case.is_some() || unlawful {
-        exit_lines::contract_on(tx, employee_id, last_day).await?
-    } else {
-        None
-    };
-    // `Some(end)` = a fixed term (no notice, R-NT-05; Art. 77(2) pays the rest of it).
-    let fixed_term = contract.filter(|c| c.fixed_term).map(|c| c.end_date);
     let exit_wage = wage.of(&exit_lines::EXIT_WAGE_COMPONENTS);
     let notice = case
         .as_ref()
@@ -800,10 +870,8 @@ async fn compute(
     let owed_calculated = notice.map_or(0, |n| n.exit.notice_owed_calculated.halalas());
     let contract_compensation = said.contract_compensation.filter(|_| unlawful);
     let compensated = unlawful.then(|| {
-        let term = match fixed_term {
-            Some(end) => CompensationTerm::Fixed {
-                remaining_days: end.map_or(0, |end| exit_lines::remaining_term_days(last_day, end)),
-            },
+        let term = match term_days {
+            Some(remaining_days) => CompensationTerm::Fixed { remaining_days },
             None => CompensationTerm::Indefinite {
                 service_days,
                 days_per_year: rules.days_per_year,
@@ -813,7 +881,39 @@ async fn compute(
         (of(contract_compensation), of(None).amount)
     });
     let compensation_calculated = compensated.map(|(_, by_law)| by_law);
-    let compensated = compensated.map(|(paid, _)| paid);
+    let compensation_formula = compensation_calculated
+        .and_then(|by_law| person.use_of(SettlementFormulaKind::Art77, exit_wage, by_law));
+    let compensated = compensated.map(|(paid, by_law)| match &compensation_formula {
+        // The amount of his contract stands before the formula.
+        Some(used) if contract_compensation.is_none() && used.calculated.halalas() > by_law => {
+            exit_lines::Compensation {
+                amount: used.calculated.halalas(),
+                basis: CompensationBasis::GroupFormula,
+                days: None,
+            }
+        }
+        _ => paid,
+    });
+    let formulas: Vec<SettlementFormulaUse> = [award_formula, leave_formula, compensation_formula]
+        .into_iter()
+        .flatten()
+        .collect();
+    let typed = contract_compensation.is_some();
+    let mut said_of = formulas.iter().filter(|used| used.counts(typed));
+    for (code, yes) in [
+        (
+            GROUP_FORMULA_RAISED,
+            said_of.clone().any(|used| used.raised),
+        ),
+        (
+            GROUP_FORMULA_STOPPED,
+            said_of.any(|used| used.problem.is_some()),
+        ),
+    ] {
+        if yes {
+            warnings.push(code);
+        }
+    }
     let compensation = compensated.map_or(0, |c| c.amount);
     // A confirmation holds for the amounts HR saw (`confirmed_for`), never for new ones.
     let notice_owed_confirmed = said.deduct_notice_owed
@@ -876,6 +976,7 @@ async fn compute(
     if both_lines {
         warnings.push(NOTICE_AND_COMPENSATION_BOTH);
     }
+    // `result.net` has what the rules give: the formulas and the amounts set by hand are on top of it.
     let by_hand_more = applied.award - result.award + applied.leave - result.leave_encashment
         + by_hand.additions
         - by_hand.deductions;
@@ -917,10 +1018,10 @@ async fn compute(
             custody,
             exit: notice.map(|n| n.exit),
             wage_parts: Some(last.parts(&rules)),
-            award_calculated: (applied.award != result.award).then_some(result.award),
-            leave_calculated: (applied.leave != result.leave_encashment)
-                .then_some(result.leave_encashment),
+            award_calculated: (applied.award != award).then_some(award),
+            leave_calculated: (applied.leave != leave_pay).then_some(leave_pay),
             compensation_calculated,
+            formulas,
         },
         additions: by_hand.additions,
         deductions: by_hand.deductions,
@@ -2140,6 +2241,7 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
         rules_effective_from: CivilDate::from_naive(calculation.rules_effective_from),
         rules_version_id: calculation.rules_version_id,
         rules_below_law: calculation.rules_below_law,
+        formulas: calculation.formulas,
         warnings: row.try_get("warnings")?,
         approval_request_id: row.try_get("approval_request_id")?,
         note: row.try_get("note")?,
