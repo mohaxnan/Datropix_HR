@@ -124,7 +124,7 @@ describe('how overtime is paid', () => {
     open(setup(), '&item=OVERTIME', 'en');
     await screen.findByRole('button', { name: 'Save changes' });
     const pay = within(document.getElementById('item-payment')!.closest('section')!);
-    expect(pay.getByText('Choose how the pay of overtime reaches the employee.')).toBeInTheDocument();
+    expect(pay.getByText('It decides how the pay of overtime reaches the employee.')).toBeInTheDocument();
     expect(pay.getByText(/^Hours of the attendance sheet take the default way/)).toBeInTheDocument();
   });
 });

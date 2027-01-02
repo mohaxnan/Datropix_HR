@@ -30,6 +30,8 @@ export function useSavedPart<T, D>(part: SavedPart<T, D>, answer: T, onAnswer: (
   const [note, setNote] = useState<SaveNote>(null);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
+  /** Sent, and nobody knows whether it was saved: the server may have this or what was there before. */
+  const unsure = useRef<{ value: D } | null>(null);
   const value = edit?.value ?? saved;
   const dirty = edit !== null && !part.same(edit.value, saved);
   const conflict = dirty && !part.same(edit.base, saved);
@@ -45,16 +47,34 @@ export function useSavedPart<T, D>(part: SavedPart<T, D>, answer: T, onAnswer: (
     setNote(null);
   }
 
+  /** Chosen and saved in one: nothing waits for a button. */
+  async function put(next: D) {
+    if (busy.current) return;
+    const base = edit?.base ?? saved;
+    setEdit({ base, value: next });
+    // Somebody else's change is still asked about: this one waits with it.
+    if (conflict) return;
+    // What is shown as saved is only known to be so while no save is in doubt.
+    if (part.same(next, saved) && !unsure.current) return discard();
+    await run(next, base);
+  }
+
   /** `over`: the reader saw what somebody else saved and puts his own change in its place. */
   async function save({ over = false } = {}) {
     if (busy.current || !dirty || (conflict && !over)) return;
     const mine = edit.value;
     const base = over ? saved : edit.base;
+    if (over) setEdit({ base, value: mine });
+    await run(mine, base);
+  }
+
+  async function run(mine: D, base: D) {
     busy.current = true;
     setSaving(true);
     setNote(null);
-    if (over) setEdit({ base, value: mine });
-    setNote(await send(mine, base));
+    const came = await send(mine, base);
+    unsure.current = came?.kind === 'lost' ? { value: mine } : came?.kind === 'refused' ? unsure.current : null;
+    setNote(came);
     busy.current = false;
     setSaving(false);
   }
@@ -78,15 +98,15 @@ export function useSavedPart<T, D>(part: SavedPart<T, D>, answer: T, onAnswer: (
         setEdit(null);
         return { kind: 'saved' };
       }
-      // Somebody else changed this part: `conflict` tells it.
-      if (!part.same(now, base)) return null;
+      // Somebody else changed this part: `conflict` tells it. The own save that was in doubt is nobody else's.
+      if (!part.same(now, base) && !(unsure.current && part.same(now, unsure.current.value))) return null;
       if (!stale) return { kind: 'notSaved' };
       if (attempt === TRIES) return { kind: 'refused', failure: outcome.failure };
       known = fresh.data;
     }
   }
 
-  return { saved, value, dirty, conflict, saving, note, change, discard, save };
+  return { saved, value, dirty, conflict, saving, note, change, put, discard, save };
 }
 
 export type Editing<D> = ReturnType<typeof useSavedPart<unknown, D>>;
