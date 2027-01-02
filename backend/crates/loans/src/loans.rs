@@ -492,6 +492,10 @@ pub struct Loan {
     /// Forgiven by the company (T-0279 S4): no longer owed and never paid, so not in `repaid`. 0 when nothing was. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub forgiven: Money,
+    /// What is still owed although the rest was forgiven: a payroll run held it then, and deducts it, or gives it back open when it
+    /// is returned or deleted; then it can be forgiven too. 0 once the loan is closed. Null when nothing was forgiven. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub open_after_forgiving: Option<Money>,
     /// Still to be repaid: paid-out ACTIVE loans only, 0 otherwise.
     pub outstanding: Money,
     /// Approved but not paid out yet (stage AWAITING_PAYOUT): the amount to pay out, not owed yet.
@@ -1681,6 +1685,7 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         approval_request_id: row.try_get("approval_request_id")?,
         repaid: Money::from_halalas(repaid),
         forgiven: Money::from_halalas(forgiven),
+        open_after_forgiving: (forgiven > 0).then(|| Money::from_halalas(outstanding)),
         outstanding: Money::from_halalas(outstanding),
         awaiting_payout_amount: awaiting_payout.then(|| Money::from_halalas(open)),
         note: row.try_get("note")?,
