@@ -13,7 +13,6 @@ use people::directory::EmployeeFacts;
 use people::entities::entity_histories;
 use uuid::Uuid;
 
-use super::places::unknown_to;
 use super::read::{lines_of, totals_of};
 use super::{
     MyAttendanceDifference, MyAttendanceMonth, MyAttendanceMonthItem, Person, Records, Scope,
@@ -142,9 +141,7 @@ async fn sheets_of_month(
         .collect();
     let places = module.payroll_locks.sheet_places(tx, from).await?;
     for group in &places.groups {
-        if group.people.contains_key(&person.id)
-            && !unknown_to(tx, group, from).await?.contains(&person.id)
-        {
+        if group.people.contains_key(&person.id) {
             sheets.insert(group.of());
             return Ok(sheets);
         }

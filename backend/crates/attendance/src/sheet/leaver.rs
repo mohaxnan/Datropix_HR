@@ -23,7 +23,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::days::SheetDay;
-use super::places::{Places, on_no_sheet, under_review, unknown_to};
+use super::places::{Places, on_no_sheet, under_review};
 use super::read::rows_of_day;
 use super::{
     Scope, SheetItemState, SheetItemType, SheetOf, Stored, last_day, reconcile, records_with,
@@ -246,9 +246,8 @@ async fn sheets_of(
     let mut sheets = BTreeSet::new();
     let places = locks.sheet_places(tx, month).await?;
     for group in &places.groups {
-        if group.people.contains_key(&employee)
-            && !unknown_to(tx, group, month).await?.contains(&employee)
-        {
+        // Also when its confirmed sheet does not know him: then all his days of it are open.
+        if group.people.contains_key(&employee) {
             sheets.insert(group.of());
         }
     }

@@ -9,10 +9,10 @@
 //!   second rule here. A CONFIRMED sheet keeps it (`time_sheet_people`), so a confirmed day never changes its sheet, whatever the group
 //!   chooses later.
 //! - A day that is confirmed on another sheet already is left out of an open one.
-//! - Somebody recorded after the sheet of his pay group was confirmed is not on it: his days of that month stand on the sheet of his
-//!   legal entity, as a difference when that one is confirmed too. So no day falls between the two.
+//! - Somebody recorded after the sheet of his pay group was confirmed stands on no other sheet: his run says he was left out, and the
+//!   sheet of the group is opened and confirmed again to count him (q1096-3).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
@@ -21,7 +21,7 @@ use people::directory::EmployeeFacts;
 use people::entities::EntityHistory;
 use uuid::Uuid;
 
-use super::{Person, Stored, Version, days_in, last_day, stored_sheet};
+use super::{Person, Stored, Version, days_in, last_day};
 use crate::{PayrollLocks, query_failed};
 
 type Span = (NaiveDate, NaiveDate);
@@ -99,7 +99,8 @@ pub(super) struct Places {
     only: Option<HashMap<Uuid, Span>>,
     /// Stand on the sheet of a pay group this month.
     elsewhere: HashSet<Uuid>,
-    /// Days before the month that stand here too, from this one on.
+    /// The first day that stands here, when it is not simply that of the month: one before it, or (on a confirmed sheet) a later one
+    /// because the days before stand on another sheet.
     early: HashMap<Uuid, NaiveDate>,
     /// Days of another confirmed sheet: those it stored, and those of people it has no day of (`time_sheet_people`).
     taken: HashSet<(Uuid, NaiveDate)>,
@@ -124,12 +125,8 @@ impl Places {
             let people = own.as_ref().map(|group| group.people.clone());
             places.only = Some(people.unwrap_or_default());
         } else {
+            // Also whoever was recorded after the sheet of his group was confirmed: no run of his would read his days here (q1096-3).
             places.elsewhere = all.elsewhere;
-            for group in &all.groups {
-                for employee in unknown_to(tx, group, month).await? {
-                    places.elsewhere.remove(&employee);
-                }
-            }
         }
         places.early = all
             .early
@@ -164,7 +161,6 @@ impl Places {
                 (Some(days), Some(only)) => {
                     only.insert(employee, days);
                 }
-                // Of somebody left out the first day can be in the month: then it says nothing here.
                 (Some((first, _)), None) => {
                     places.early.insert(employee, first);
                 }
@@ -205,7 +201,10 @@ impl Places {
                 .early
                 .get(&employee)
                 .is_some_and(|first| *first <= date),
-            None => history.on(date) == entity,
+            None => {
+                let begun = self.early.get(&employee).is_none_or(|first| *first <= date);
+                begun && history.on(date) == entity
+            }
         }
     }
 
@@ -226,9 +225,15 @@ impl Places {
         if self.elsewhere.contains(&facts.id) {
             return None;
         }
-        let in_month = days_in(facts, history, entity, (month, to));
-        let early = self.early.get(&facts.id).and_then(|first| {
-            let first = (*first).max(facts.hire_date);
+        let first = self.early.get(&facts.id).copied();
+        let in_month = days_in(
+            facts,
+            history,
+            entity,
+            (first.map_or(month, |first| first.max(month)), to),
+        );
+        let early = first.and_then(|first| {
+            let first = first.max(facts.hire_date);
             let before = month.pred_opt().unwrap_or(month).min(to);
             let last = facts.end_date.map_or(before, |end| end.min(before));
             (first <= last).then_some((first, last))
@@ -273,14 +278,15 @@ impl Places {
         }
     }
 
-    /// Writes the places beside `version`, in the transaction that confirms the sheet. `silent` = the people without a confirmed
-    /// day on it: left out, or all of them on a sheet without effect.
+    /// Writes the places of `people`, everybody on the sheet, beside `version`, in the transaction that confirms it. `silent` = without a
+    /// confirmed day on it: left out, or anybody on a sheet without effect.
     pub(super) async fn keep(
         &self,
         tx: &mut TenantTx,
         (entity, month): (Uuid, NaiveDate),
         version: Uuid,
-        silent: &[&Person],
+        people: &[Person],
+        silent: impl Fn(Uuid) -> bool,
     ) -> Result<(), AppError> {
         let end = last_day(month);
         // A day of another confirmed sheet is not his here: when that one is opened again, it must find it. The days of a sheet follow
@@ -293,15 +299,6 @@ impl Places {
                 .collect();
             days.first().copied().zip(days.last().copied())
         };
-        // On the sheet of a pay group everybody is written down.
-        let silent: HashMap<Uuid, Span> = silent
-            .iter()
-            .filter(|_| self.only.is_none())
-            .filter_map(|one| {
-                let days = self.days((entity, month), &one.facts, &one.history, end)?;
-                Some((one.facts.id, own(one.facts.id, days)?))
-            })
-            .collect();
         let mut employees = Vec::new();
         let mut first_days: Vec<Option<NaiveDate>> = Vec::new();
         let mut last_days: Vec<Option<NaiveDate>> = Vec::new();
@@ -318,18 +315,23 @@ impl Places {
                 self.elsewhere
                     .iter()
                     .for_each(|employee| add(*employee, None));
-                self.early
-                    .iter()
-                    .filter(|(employee, _)| {
-                        !self.elsewhere.contains(*employee) && !silent.contains_key(*employee)
-                    })
-                    .for_each(|(employee, first)| {
-                        let before = month.pred_opt().unwrap_or(month);
-                        add(*employee, own(*employee, (*first, before)));
-                    });
-                silent
-                    .iter()
-                    .for_each(|(employee, days)| add(*employee, Some(*days)));
+                for one in people {
+                    let employee = one.facts.id;
+                    let days = self.days((entity, month), &one.facts, &one.history, end);
+                    let here = days.and_then(|days| own(employee, days));
+                    // Only his hire date is later than the month: when it is corrected, the new days stand here too (q1096-8).
+                    let joined = days.is_some_and(|(first, _)| first == one.facts.hire_date);
+                    let whole = here == days && joined && !self.early.contains_key(&employee);
+                    // Everybody whose days are not simply those of the month, without one that stands elsewhere (q1096-2).
+                    if here != days || self.early.contains_key(&employee) || silent(employee) {
+                        add(
+                            employee,
+                            here.map(|(first, last)| {
+                                (if whole { first.min(month) } else { first }, last)
+                            }),
+                        );
+                    }
+                }
             }
         }
         if employees.is_empty() {
@@ -389,9 +391,7 @@ pub(super) async fn of_day(
         let all = locks.sheet_places(tx, month).await?;
         for group in &all.groups {
             let his = group.people.get(&employee);
-            if his.is_some_and(|(first, last)| (*first..=*last).contains(&date))
-                && !unknown_to(tx, group, month).await?.contains(&employee)
-            {
+            if his.is_some_and(|(first, last)| (*first..=*last).contains(&date)) {
                 return Ok(SheetKey {
                     of: group.of(),
                     month,
@@ -433,6 +433,15 @@ pub(super) async fn under_review(
     .map_err(query_failed("read the days of a person on sheets under review"))
 }
 
+async fn has_no_version(
+    tx: &mut TenantTx,
+    of: SheetOf,
+    month: NaiveDate,
+) -> Result<bool, AppError> {
+    let stored = stored_sheet(tx, of, month).await?;
+    Ok(stored.is_none_or(|stored| stored.version.is_none()))
+}
+
 /// The days of `month` of `employee` that stand on no sheet, confirmed or open. A pay group with a cut-off day begins with its first
 /// run, on the first of a month: what its days leave out before that run is on none, and he is not on the sheet of his legal entity.
 pub(super) async fn on_no_sheet(
@@ -448,20 +457,20 @@ pub(super) async fn on_no_sheet(
     let next = month.checked_add_months(Months::new(1)).unwrap_or(month);
     let later = locks.sheet_places(tx, next).await?;
     let mut stands: Vec<Span> = Vec::new();
+    // What payroll says holds for an open sheet only. One with a version shows what it was confirmed with, read below, whatever days
+    // the group counts since; one that waits for its approval is read by [`under_review`].
     for (places, of) in [(&here, month), (&later, next)] {
         for group in &places.groups {
-            let Some(days) = group.people.get(&employee) else {
-                continue;
-            };
-            if !unknown_to(tx, group, of).await?.contains(&employee) {
+            if let Some(days) = group.people.get(&employee)
+                && has_no_version(tx, group.of(), of).await?
+            {
                 stands.push(*days);
-            } else if of == month {
-                // His days of the month stand on the sheet of his legal entity.
-                return Ok(Vec::new());
             }
         }
     }
-    if let Some((_, first)) = later.early.get(&employee) {
+    if let Some((entity, first)) = later.early.get(&employee)
+        && has_no_version(tx, (*entity).into(), next).await?
+    {
         stands.push((*first, last_day(month)));
     }
     let confirmed: Vec<Span> = sqlx::query_as(
@@ -514,29 +523,6 @@ async fn without_days(
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find the sheet of a day without numbers"))
-}
-
-/// The people of `group` its confirmed sheet does not know; nobody while it is open.
-pub(super) async fn unknown_to(
-    tx: &mut TenantTx,
-    group: &GroupSheet,
-    month: NaiveDate,
-) -> Result<Vec<Uuid>, AppError> {
-    let stored = stored_sheet(tx, group.of(), month).await?;
-    let Some(version) = stored.and_then(|stored| stored.version) else {
-        return Ok(Vec::new());
-    };
-    let kept: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT employee_id FROM time_sheet_people WHERE tenant_id = $1 AND version_id = $2",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(version.id)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read the people of a pay group's sheet"))?;
-    let known: BTreeSet<Uuid> = kept.into_iter().collect();
-    let people = group.people.keys().copied();
-    Ok(people.filter(|one| !known.contains(one)).collect())
 }
 
 /// The days that stand confirmed on another sheet than the one of `of` and `month`, of the months a day of it can also be in.
@@ -594,5 +580,20 @@ mod tests {
         };
         assert_eq!(early.first(day(4, 1)), Some(day(3, 26)));
         assert_eq!(Places::default().first(day(4, 1)), None);
+    }
+
+    #[test]
+    fn a_day_before_the_first_one_kept_stands_on_another_sheet() {
+        let (one, entity) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let history = EntityHistory::new(entity, Vec::new());
+        let places = Places {
+            early: HashMap::from([(one, day(2, 26))]),
+            ..Places::default()
+        };
+        let here = |date| places.here((entity, day(2, 1)), one, &history, date);
+        assert_eq!(
+            [here(day(2, 25)), here(day(2, 26)), here(day(2, 28))],
+            [false, true, true]
+        );
     }
 }

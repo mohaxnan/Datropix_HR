@@ -70,6 +70,33 @@ pub async fn unpaid_leave(w: &World, who: usize, from: NaiveDate, to: NaiveDate)
     tx.commit().await.unwrap();
 }
 
+/// From `date` on another contract pays him `basic` a month.
+pub async fn paid_from(w: &World, who: usize, date: NaiveDate, basic: i64) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let (tenant, employee) = (*w.tenant.tenant_id.as_uuid(), w.people[who]);
+    sqlx::query(
+        "UPDATE contracts SET contract_type = 'FIXED', end_date = $3 WHERE tenant_id = $1 AND employee_id = $2",
+    )
+    .bind(tenant)
+    .bind(employee)
+    .bind(date.pred_opt())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
+         housing_allowance) VALUES ($1, $2, 'INDEFINITE', $3, 48, $4, 0)",
+    )
+    .bind(tenant)
+    .bind(employee)
+    .bind(date)
+    .bind(basic)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
 pub async fn sql(w: &World, query: &'static str, id: Uuid) -> Result<(), sqlx::Error> {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(query)

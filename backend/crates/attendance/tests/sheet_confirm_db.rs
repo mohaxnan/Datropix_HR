@@ -140,6 +140,7 @@ async fn a_sheet_is_confirmed_once_everything_is_decided() {
         let input = SheetConfirmInput {
             facts_key: key.clone(),
             without_effect: true,
+            left_out: false,
             reason: reason.map(str::to_owned),
         };
         confirm_input(&w, &w.hr, w.entity, MONTH, &input)
@@ -309,6 +310,7 @@ async fn a_month_without_punches_is_confirmed_with_no_effect() {
     let input = SheetConfirmInput {
         facts_key: open.facts_key.unwrap(),
         without_effect: true,
+        left_out: false,
         reason: Some(REASON.into()),
     };
     confirm_input(&w, &w.hr, entity, MONTH, &input)

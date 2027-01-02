@@ -616,6 +616,93 @@ async fn days_paid_before_they_had_been_are_reviewed() {
     );
 }
 
+/// T-0288 S2d: a run was sent without a monthly sheet that is open to this day. The settlement says so, and once the sheet is confirmed what
+/// it changed; nobody calculates the settlement again for it. It stops nothing.
+#[tokio::test]
+async fn a_sheet_that_is_open_after_its_run_was_sent_is_said() {
+    use eos::open_attendance::{DIFFERENCES_OPEN, PAID_WITHOUT_SHEET, UnconfirmedSheet};
+    let w = world().await;
+    let worker = employee(&w, "S939", "INDEFINITE").await;
+    let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    let before = settlement(&w, id).await;
+    assert!(before.unconfirmed_sheets.is_empty() && !warned(&before, PAID_WITHOUT_SHEET));
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let run: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+         VALUES ($1, $2, DATE '2026-11-01', DATE '2026-11-30', $3) RETURNING id",
+    )
+    .bind(t)
+    .bind(w.entity)
+    .bind(w.hr.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, gross_amount, \
+         deduction_amount, net_amount, employer_contribution, lines, facts) \
+         VALUES ($1, $2, $3, 'S939', 30, 30, 100, 0, 100, 0, '[]', $4)",
+    )
+    .bind(t)
+    .bind(run)
+    .bind(worker)
+    .bind(serde_json::json!({ "attendance": { "sheets": [
+        { "legal_entity_id": w.entity, "pay_group_id": null, "version_id": null },
+    ] } }))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE payroll_runs SET status = 'CALCULATED', attendance_accepted_at = now(), attendance_accepted_by_membership_id = $2, \
+         attendance_accepted_people = 1, attendance_accepted_check = 'synthetic' WHERE id = $1",
+    )
+    .bind(run)
+    .bind(w.hr.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE payroll_runs SET status = 'REVIEWED' WHERE id = $1")
+        .bind(run)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let open = settlement(&w, id).await;
+    assert!(warned(&open, PAID_WITHOUT_SHEET) && !warned(&open, DIFFERENCES_OPEN));
+    let wanted = UnconfirmedSheet {
+        month: "2026-11".to_owned(),
+        legal_entity_id: w.entity,
+        pay_group_id: None,
+        run_id: run,
+        from: day(2026, 11, 1),
+        to: day(2026, 11, 30),
+    };
+    assert_eq!(open.unconfirmed_sheets, [wanted]);
+    assert_eq!(open.attendance_differences, None);
+
+    let november = (day(2026, 11, 1), day(2026, 11, 30));
+    let sheet = sheet_of(&w, november, None, &[(worker, true)]).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_before, day_after) \
+         SELECT $1, current_version_id, $2, DATE '2026-11-08', 'PUNCH', '{}', '{}' FROM time_sheets WHERE id = $3",
+    )
+    .bind(t)
+    .bind(worker)
+    .bind(sheet)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let confirmed = settlement(&w, id).await;
+    assert!(!warned(&confirmed, PAID_WITHOUT_SHEET) && warned(&confirmed, DIFFERENCES_OPEN));
+    assert!(confirmed.unconfirmed_sheets.is_empty());
+    // This payslip keeps no prices, so the day has no amount.
+    let sum = confirmed.attendance_differences.unwrap();
+    assert_eq!((sum.count, sum.without_amount), (1, 1));
+    assert_eq!(confirmed.net_amount, before.net_amount);
+}
+
 /// A pay group that counts to the 25th: his days stand on two of its sheets, each of them here once. It had no run yet, so December
 /// begins on the first and the last five days of November stand on no sheet: they are reviewed here all the same.
 #[tokio::test]

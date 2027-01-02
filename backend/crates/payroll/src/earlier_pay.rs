@@ -32,6 +32,19 @@ pub(crate) struct Stretch {
     pub recurring: Vec<(String, i64)>,
 }
 
+impl Stretch {
+    /// `basis` with this pay, before its formulas are worked out.
+    pub(crate) fn month(self, basis: &EmployeeMonth) -> EmployeeMonth {
+        EmployeeMonth {
+            basic: self.pay.basic_salary,
+            housing: self.pay.housing_allowance,
+            other: self.pay.other_allowances,
+            recurring: self.recurring,
+            ..basis.clone()
+        }
+    }
+}
+
 /// By employee; nobody without a change inside `from..=to`.
 pub(crate) async fn stretches(
     tx: &mut TenantTx,
@@ -45,17 +58,48 @@ pub(crate) async fn stretches(
         .filter(|e| e.contract.is_some())
         .filter_map(|e| Some((e.id, e.hire_date.max(from), *last_days.get(&e.id)?)))
         .collect();
+    let found = of_spans(tx, &spans, false).await?;
+    Ok(found
+        .into_iter()
+        .map(|(employee, stretches)| {
+            (
+                employee,
+                stretches.into_iter().map(|(_, one)| one).collect(),
+            )
+        })
+        .collect())
+}
+
+/// The pay of every day of `spans`, which end before the month that counts them begins (T-0288), with the days of each stretch.
+pub(crate) async fn of_days_before(
+    tx: &mut TenantTx,
+    spans: &[(Uuid, NaiveDate, NaiveDate)],
+) -> Result<HashMap<Uuid, Vec<DatedStretch>>, AppError> {
+    of_spans(tx, spans, true).await
+}
+
+/// (first day, last day) of a stretch with its pay.
+pub(crate) type DatedStretch = ((NaiveDate, NaiveDate), Stretch);
+
+/// The stretches of each span in their order, without the one after the last change unless `to_the_end`.
+async fn of_spans(
+    tx: &mut TenantTx,
+    spans: &[(Uuid, NaiveDate, NaiveDate)],
+    to_the_end: bool,
+) -> Result<HashMap<Uuid, Vec<DatedStretch>>, AppError> {
     let mut starts: HashMap<Uuid, BTreeSet<NaiveDate>> = HashMap::new();
-    let of_contracts = people::payroll::pay_starts(tx, &spans).await?;
-    let of_allowances = allowance_starts(tx, &spans).await?;
+    let of_contracts = people::payroll::pay_starts(tx, spans).await?;
+    let of_allowances = allowance_starts(tx, spans).await?;
     for (employee, day) in of_contracts.into_iter().chain(of_allowances) {
         starts.entry(employee).or_default().insert(day);
     }
-    // (person, days, last day, the day after it) of each stretch: the n-th of everybody is read together.
-    let mut rounds: Vec<Vec<(Uuid, i64, NaiveDate, NaiveDate)>> = Vec::new();
-    for (employee, first, _) in &spans {
+    // (person, first day, last day) of each stretch: the n-th of everybody is read together.
+    let mut rounds: Vec<Vec<(Uuid, NaiveDate, NaiveDate)>> = Vec::new();
+    for (employee, first, last) in spans {
         let mut begins = *first;
-        for (round, next) in starts.remove(employee).into_iter().flatten().enumerate() {
+        let starts = starts.remove(employee).into_iter().flatten();
+        let end = last.succ_opt().filter(|_| to_the_end);
+        for (round, next) in starts.chain(end).enumerate() {
             let Some(last) = next.pred_opt() else {
                 continue;
             };
@@ -63,25 +107,26 @@ pub(crate) async fn stretches(
                 rounds.push(Vec::new());
             }
             if let Some(of_round) = rounds.get_mut(round) {
-                of_round.push((*employee, (next - begins).num_days(), last, next));
+                of_round.push((*employee, begins, last));
             }
             begins = next;
         }
     }
-    let mut found: HashMap<Uuid, Vec<Stretch>> = HashMap::new();
+    let mut found: HashMap<Uuid, Vec<DatedStretch>> = HashMap::new();
     let mut without: HashMap<Uuid, i64> = HashMap::new();
     for round in rounds {
-        let days: Vec<(Uuid, NaiveDate)> =
-            round.iter().map(|(id, _, last, _)| (*id, *last)).collect();
+        let days: Vec<(Uuid, NaiveDate)> = round.iter().map(|(id, _, last)| (*id, *last)).collect();
         let pays = people::payroll::pay_on(tx, &days).await?;
         let mut recurring = recurring_on(tx, &days).await?;
-        for (employee, days, _, until) in round {
+        for (employee, first, last) in round {
+            let days = (last - first).num_days() + 1;
+            let until = last.succ_opt().unwrap_or(last);
             let Some(pay) = pays.get(&employee) else {
                 match found
                     .get_mut(&employee)
                     .and_then(|of_his| of_his.last_mut())
                 {
-                    Some(before) => {
+                    Some((_, before)) => {
                         before.without_contract += days;
                         before.until = until;
                     }
@@ -89,13 +134,17 @@ pub(crate) async fn stretches(
                 }
                 continue;
             };
-            found.entry(employee).or_default().push(Stretch {
+            let stretch = Stretch {
                 days,
                 without_contract: without.remove(&employee).unwrap_or(0),
                 until,
                 pay: *pay,
                 recurring: recurring.remove(&employee).unwrap_or_default(),
-            });
+            };
+            found
+                .entry(employee)
+                .or_default()
+                .push(((first, last), stretch));
         }
     }
     Ok(found)

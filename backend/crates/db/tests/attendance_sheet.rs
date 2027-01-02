@@ -909,3 +909,66 @@ async fn two_sheets_confirmed_at_once_never_share_a_day() {
         db.drop_database().await;
     }
 }
+
+/// T-0288 S2d: who was paid without a sheet is written beside its version in force, never changed, and not beside a version that was opened.
+#[tokio::test]
+async fn who_was_paid_without_a_sheet_stands_beside_the_version_in_force() {
+    const NEWEST: &str = "INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id) \
+         SELECT $1, v.id, d.employee_id FROM time_sheet_versions v, time_sheet_days d \
+         WHERE v.tenant_id = $1 ORDER BY v.version_no DESC LIMIT 1";
+
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    for role in [db.app_user(), db.app_worker()] {
+        let mut tx = role.begin_tenant(&a.context()).await.unwrap();
+        for change in [
+            "UPDATE time_sheet_unpaid_people SET employee_id = employee_id WHERE tenant_id = $1",
+            "DELETE FROM time_sheet_unpaid_people WHERE tenant_id = $1",
+        ] {
+            assert_refused(&mut tx, change, &a, PRIVILEGE_OR_RLS).await;
+        }
+        run(&mut tx, REOPEN, &a).await;
+        assert_refused(&mut tx, NEWEST, &a, CHECK_VIOLATION).await;
+        run(&mut tx, VERSION_2, &a).await;
+        assert_refused(&mut tx, NEWEST, &a, CHECK_VIOLATION).await;
+        run(&mut tx, CONFIRM_VERSION_2, &a).await;
+        run(&mut tx, NEWEST, &a).await;
+        tx.rollback().await.unwrap();
+    }
+    db.drop_database().await;
+}
+
+/// T-0288 S2d: whom a run pays without attendance is said before it is sent.
+#[tokio::test]
+async fn whom_a_run_pays_without_attendance_stays_once_it_was_sent() {
+    const NEW_RUN: &str = "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+         SELECT $1, id, DATE '2031-05-01', DATE '2031-05-31' FROM legal_entities LIMIT 1";
+    const YES: &str = "UPDATE payroll_runs SET attendance_accepted_at = now(), attendance_accepted_by_membership_id = $3, \
+         attendance_accepted_people = 2, attendance_accepted_check = 'a mark' \
+         WHERE tenant_id = $1 AND period_start = DATE '2031-05-01'";
+    const NO: &str = "UPDATE payroll_runs SET attendance_accepted_at = NULL, attendance_accepted_by_membership_id = NULL, \
+         attendance_accepted_people = NULL, attendance_accepted_check = NULL \
+         WHERE tenant_id = $1 AND period_start = DATE '2031-05-01'";
+    const HALF: &str = "UPDATE payroll_runs SET attendance_accepted_check = NULL \
+         WHERE tenant_id = $1 AND period_start = DATE '2031-05-01'";
+    const CALCULATED: &str = "UPDATE payroll_runs SET status = 'CALCULATED', calculated_at = now() \
+         WHERE tenant_id = $1 AND period_start = DATE '2031-05-01'";
+    const SENT: &str = "UPDATE payroll_runs SET status = 'REVIEWED', reviewed_at = now() \
+         WHERE tenant_id = $1 AND period_start = DATE '2031-05-01'";
+
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    for step in [NEW_RUN, YES, NO, CALCULATED, YES] {
+        run(&mut tx, step, &a).await;
+    }
+    assert_refused(&mut tx, HALF, &a, CHECK_VIOLATION).await;
+    run(&mut tx, SENT, &a).await;
+    assert_refused(&mut tx, NO, &a, CHECK_VIOLATION).await;
+    // Sent back, it is calculated again.
+    for step in [CALCULATED, NO] {
+        run(&mut tx, step, &a).await;
+    }
+    tx.rollback().await.unwrap();
+    db.drop_database().await;
+}

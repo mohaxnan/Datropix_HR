@@ -801,6 +801,10 @@ SELECT v.tenant_id, v.id, e.id, DATE '2026-03-02', DATE '2026-03-31'
 FROM time_sheet_versions AS v JOIN employees AS e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = :'tenant'::uuid;
 UPDATE time_sheets SET current_version_id = (SELECT v.id FROM time_sheet_versions AS v WHERE v.sheet_id = time_sheets.id)
 WHERE tenant_id = :'tenant'::uuid;
+-- T-0288 S2d (migration 0172): and his run was sent before it was confirmed.
+INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id)
+SELECT v.tenant_id, v.id, e.id
+FROM time_sheet_versions AS v JOIN employees AS e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = :'tenant'::uuid;
 INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_before, day_after)
 SELECT tenant_id, version_id, employee_id, work_date, 'PUNCH', '{"status": "ABSENT"}', '{"status": "PRESENT"}'
 FROM time_sheet_days WHERE tenant_id = :'tenant'::uuid;

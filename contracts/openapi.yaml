@@ -1796,7 +1796,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The employee is paid by this group from `from_month` on, until his next move. Only for a month that no run of his old or new group covers yet: 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>` = that run's status), so a month never changes its group once a run of it exists. Also 409 MONTH_OPENED for a month before the latest live run of this group, whatever his next move is (the detail names that latest run): a group never adds a run before its latest one. 404 unknown group; 400 `from_month` INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY; 409 `pay_group_id` GROUP_OFF or ALREADY_IN_GROUP; 409 `expected_pay_group_id` MOVED_MEANWHILE when it was sent and another group pays him in that month by now. Needs payroll.run.manage. Audited."
+          description: "The employee is paid by this group from `from_month` on, until his next move. Only for a month that no run of his old or new group covers yet: 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>` = that run's status), so a month never changes its group once a run of it exists. Also 409 MONTH_OPENED for a month before the latest live run of this group, whatever his next move is (the detail names that latest run): a group never adds a run before its latest one. 409 `from_month` SHEET_CONFIRMED when one of the two groups has its own attendance sheet (`cutoff_day`) and a sheet of it or of the legal entity is confirmed for that month or a later one: open it again first. 404 unknown group; 400 `from_month` INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY; 409 `pay_group_id` GROUP_OFF or ALREADY_IN_GROUP; 409 `expected_pay_group_id` MOVED_MEANWHILE when it was sent and another group pays him in that month by now. Needs payroll.run.manage. Audited."
           content:
             application/json:
               schema:
@@ -1932,7 +1932,7 @@ paths:
         required: true
       responses:
         "201":
-          description: "A new DRAFT run (or trial run) of the group: the rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` for the runs of this group. A live run: 409 `month` MEMBER_MONTH_UNRUN while somebody is placed in the group from an earlier month it has no run for (detail `unrun_month:<YYYY-MM>` = the oldest: run or skip it first). 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited."
+          description: "A new DRAFT run (or trial run) of the group: the rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` for the runs of this group. A live run: 409 `month` MEMBER_MONTH_UNRUN while somebody is placed in the group from an earlier month it has no run for (detail `unrun_month:<YYYY-MM>` = the oldest: run or skip it first). 409 `month` NEXT_MONTH_COUNTED when the next month of somebody of the group was counted already, by a sent or locked run of another group, from another day than the one after the last day of this month (a detail `employee:<id>` for each: set the last day by hand first). 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited."
           content:
             application/json:
               schema:
@@ -1987,7 +1987,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The settings after the change; it replaces all of them. The pay day shows on the open runs at once and changes no amount. The attendance source reaches the runs opened from now on: an open run keeps what it was opened with. Sharing off hides every payslip of the group from its employees, old ones too; the days count for the runs locked from now on. **The cut-off day** counts from the next month without a run: `next_window` has its days, and the first one is shorter or longer than a month. The salary stays that of the calendar month; absence, lateness, unpaid leave and reduced sick days follow the days of the run, and together they never take more than the salary of the month (warning ATTENDANCE_OVER_SALARY, the rest in `facts.attendance.window.not_taken`; no later run takes it). With such days the group has an attendance sheet of its own (`pay_group_id` of the routes of the sheet), which can be confirmed from the day after its last day; everybody else stays on the sheet of the legal entity. Not for use yet and not complete: a day of the month before is priced with the pay of this month, also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. The same warning names the days of a month that had no run or was skipped: they are not counted by themselves. 404 unknown group; 400 `pay_day`, `cutoff_day` (1-31), `payslip_sharing.share_after_days` (0-31) OUT_OF_RANGE; 409 `expected_version` STALE_VERSION; `cutoff_day` GROUP_RUN_OPEN (a run of the group is neither locked nor skipped), SHEET_CONFIRMED (the attendance sheet of the group, or the one of its legal entity, is confirmed for the first month without a run or a later one: open it again first). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new values."
+          description: "The settings after the change; it replaces all of them. The pay day shows on the open runs at once and changes no amount. The attendance source reaches the runs opened from now on: an open run keeps what it was opened with. Sharing off hides every payslip of the group from its employees, old ones too; the days count for the runs locked from now on. **The cut-off day** counts from the next month without a run: `next_window` has its days, and the first one is shorter or longer than a month. The salary stays that of the calendar month; absence, lateness, unpaid leave and reduced sick days follow the days of the run, and together they never take more than the salary of the month (warning ATTENDANCE_OVER_SALARY, the rest in `facts.attendance.window.not_taken`; no later run takes it). With such days the group has an attendance sheet of its own (`pay_group_id` of the routes of the sheet), which can be confirmed from the day after its last day; everybody else stays on the sheet of the legal entity. Not complete yet: no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. The same warning names the days of a month that had no run or was skipped: they are not counted by themselves. 404 unknown group; 400 `pay_day`, `cutoff_day` (1-31), `payslip_sharing.share_after_days` (0-31) OUT_OF_RANGE; 409 `expected_version` STALE_VERSION; `cutoff_day` GROUP_RUN_OPEN (a run of the group is neither locked nor skipped), SHEET_CONFIRMED (the attendance sheet of the group, or the one of its legal entity, is confirmed for the first month without a run or a later one: open it again first). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new values."
           content:
             application/json:
               schema:
@@ -9317,11 +9317,12 @@ paths:
       description: |-
         Which attendance sheets of a month the caller may work on: one entry per legal entity with at least one person in
         his reach. Needs one of `time.sheet.review`, `time.sheet.manage`, `time.sheet.confirm`. A legal entity where he
-        reaches nobody is not listed. The open rows are in `getTimeSheet`. 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
+        reaches nobody is not listed. The open rows are in `getTimeSheet`. Of a month that has not begun only the sheets
+        of pay groups whose days of it have begun. 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
       parameters:
         - name: month
           in: query
-          description: "`YYYY-MM`, at most the current month."
+          description: "`YYYY-MM`, at most the current month; the one after it when the days of a pay group for it have begun."
           required: true
           schema:
             type: string
@@ -13765,11 +13766,42 @@ paths:
         required: true
       responses:
         "200":
-          description: "The settings of the group with their new `version` (T-0288). The last day whose attendance this one month counts is another one; the cut-off day of the group stays, and the month after begins on the day after. The first day follows from the month before and cannot be chosen. An open run of the month has to be calculated again. The attendance sheet of the group has the same days. Not for use yet and not complete: a day of the month before is priced with the pay of this month, also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. The same warning names the days of a month that had no run or was skipped: they are not counted by themselves. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (more than a year ahead), `to` OUT_OF_RANGE (not a day of that month); 409 `expected_version` STALE_VERSION, `month` GROUP_RUN_SENT (the run was sent or ever locked), LATER_MONTH_OPENED, `to` SHEET_CONFIRMED (the attendance sheet of the group, or the one of its legal entity, is confirmed for this month or a later one: open it again first). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new day."
+          description: "The settings of the group with their new `version` (T-0288). The last day whose attendance this one month counts is another one; the cut-off day of the group stays, and the month after begins on the day after. The first day follows from the month before and cannot be chosen. An open run of the month has to be calculated again. The attendance sheet of the group has the same days. Not complete yet: no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. The same warning names the days of a month that had no run or was skipped: they are not counted by themselves. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (more than a year ahead), `to` OUT_OF_RANGE (not a day of that month); 409 `expected_version` STALE_VERSION, `month` GROUP_RUN_SENT (the run was sent or ever locked), LATER_MONTH_OPENED, NEXT_MONTH_COUNTED (the next month of somebody, in another pay group, was counted from another day than the one after this: a detail `employee:<id>` for each), `to` SHEET_CONFIRMED (the attendance sheet of the group, or the one of its legal entity, is confirmed for this month or a later one: open it again first). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new day."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayGroupSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-groups/{pay_group_id}/attendance-reviewer:
+    put:
+      tags:
+        - payroll
+      operationId: setPayGroupAttendanceReviewer
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayGroupAttendanceReviewerInput"
+        required: true
+      responses:
+        "200":
+          description: The group after the change. The named member reads, decides and confirms the attendance sheets of this group only, beside whoever has the permissions, from the next request on and only for a month in which the group has a sheet of its own (`cutoff_day`); null = nobody is named. listTimeSheets shows him the sheets he reviews. His own days stay with somebody else. Needs platform.role.assign, and to hold for the whole company time.attendance.read, time.sheet.review, time.sheet.manage and time.sheet.confirm (403). 409 `expected_version` STALE_VERSION; 400 `membership_id` NOT_FOUND (not an active member). 404 unknown group. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroupPeople"
         default:
           description: Any error, in the standard error format.
           content:
@@ -15724,22 +15756,35 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: accept_unconfirmed
+          in: query
+          description: |-
+            Pays the people of sheets that are not confirmed without attendance, so that the run can be sent (T-0288): the mark of exactly
+            these people, `unconfirmed.check` of `GET …/attendance` or of the 409 ATTENDANCE_NOT_CONFIRMED. Without it the calculation is
+            the trial it always was, and an earlier yes is taken back.
+          required: false
+          schema:
+            type: string
         - name: Idempotency-Key
           in: header
           description: "With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never runs the action twice; with another run, other parameters or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED."
           required: false
           schema:
-            type: [string, "null"]
+            type:
+              - string
+              - "null"
             format: uuid
         - name: Prefer
           in: header
           description: "`respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4)."
           required: false
           schema:
-            type: [string, "null"]
+            type:
+              - string
+              - "null"
       responses:
         "200":
-          description: "The run, CALCULATED, with fresh payslips and totals. Also reopens a REVIEWED run whose approval request is RETURNED; any other run that is not open: 409 `status` RUN_NOT_OPEN."
+          description: "The run, CALCULATED, with fresh payslips and totals. Also reopens a REVIEWED run whose approval request is RETURNED; any other run that is not open: 409 `status` RUN_NOT_OPEN. With `accept_unconfirmed` attendance takes and pays nothing for the people on sheets that are not confirmed; 409 `accept_unconfirmed` CHANGED when they are others than those of the mark, with the details `unconfirmed_people:<number>` and `unconfirmed_check:<mark>` of now (T-0288)."
           content:
             application/json:
               schema:
@@ -17693,22 +17738,34 @@ paths:
           required: false
           schema:
             type: string
+        - name: accept_unconfirmed
+          in: query
+          description: |-
+            The people of sheets that are not confirmed are paid without attendance (T-0288): the mark the run was calculated with,
+            `attendance_accepted.check` of `GET …/attendance`. Without it, or with another one, such a run is refused.
+          required: false
+          schema:
+            type: string
         - name: Idempotency-Key
           in: header
           description: "With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never runs the action twice; with another run, other parameters or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED."
           required: false
           schema:
-            type: [string, "null"]
+            type:
+              - string
+              - "null"
             format: uuid
         - name: Prefer
           in: header
           description: "`respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4)."
           required: false
           schema:
-            type: [string, "null"]
+            type:
+              - string
+              - "null"
       responses:
         "200":
-          description: "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open and ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` SENDING_STOPPED with `employee:<code>` details DEDUCTIONS_OVER_HALF, CONSENT_MISSING or CONTRACT_ENDED: the law does not allow it as it is; names, amounts and what to do are in listPayrollSendingStops. 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
+          description: "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open, with the details `unconfirmed_people:<number>` and `unconfirmed_check:<mark>` of the people on it: calculate the run with `accept_unconfirmed=<mark>` and repeat it here to send it without their attendance (T-0288); 409 `accept_unconfirmed` CHANGED with the same details when they are others by then; 409 `run` ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again), or when the sheet of its pay group has other days than the run (`days:<from>/<to>`; `unpaid_month:<YYYY-MM>` names an earlier month whose sheet is confirmed and that has no run: pay or skip it first, T-0288); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` SENDING_STOPPED with `employee:<code>` details DEDUCTIONS_OVER_HALF, CONSENT_MISSING or CONTRACT_ENDED: the law does not allow it as it is; names, amounts and what to do are in listPayrollSendingStops. 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
           content:
             application/json:
               schema:
@@ -26928,6 +26985,13 @@ components:
           items:
             $ref: "#/components/schemas/PayGroupApprover"
           description: In their order; kept while `approval_required` is false.
+        attendance_reviewer:
+          oneOf:
+            - $ref: "#/components/schemas/PayGroupAttendanceReviewer"
+              description: |-
+                The one member named to review and confirm the attendance sheets of this group, beside whoever has the permission; null =
+                nobody is named. He counts only while the group has a sheet of its own (`cutoff_day`). Always sent.
+            - type: "null"
         managers:
           type: array
           items:
@@ -26936,6 +27000,9 @@ components:
         may_change_approval:
           type: boolean
           description: This reader may change the switch and the approvers.
+        may_change_attendance_reviewer:
+          type: boolean
+          description: This reader may name and take away the attendance reviewer. Always sent.
         pay_group_id:
           type: string
           format: uuid
@@ -27169,8 +27236,8 @@ components:
           description: |-
             The cut-off day (T-0288): 1-31, the last day in a shorter month. A run counts absence, lateness, unpaid leave and reduced
             sick days up to this day of its month, and the next run from the day after; the salary stays that of the calendar month.
-            Null = the calendar month. **Not for use yet; not complete:** a day of the month before is priced with the pay of this month,
-            also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of
+            Null = the calendar month. A day of the month before is priced with the pay in force on it.
+            **Not complete yet:** no run counts the attendance of a leaver from the day after the cut-off of
             his last month to his last day; his payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days.
             Somebody who joins after the cut-off is paid in his own month. Always sent.
         email_ready:
@@ -38105,47 +38172,37 @@ components:
     TimeSheet:
       type: object
       description: The attendance sheet of one legal entity or of one of its pay groups for a month, for the people in the caller's reach.
-      required: [legal_entity_id, month, from, to, computed_to, closes_on, status, month_running, reopened,
-        version_no, confirmed_at, confirmed_by, counts, policy, no_punches, suspicious_days, team_reviews,
-        without_effect, facts_key, pay_run_state, differences]
+      required:
+        - legal_entity_id
+        - month
+        - from
+        - to
+        - computed_to
+        - closes_on
+        - status
+        - month_running
+        - reopened
+        - version_no
+        - confirmed_at
+        - confirmed_by
+        - counts
+        - policy
+        - no_punches
+        - suspicious_days
+        - team_reviews
+        - without_effect
+        - facts_key
+        - pay_run_state
+        - differences
       properties:
-        legal_entity_id:
-          type: string
-          format: uuid
-        pay_group:
-          description: Set on the sheet of a pay group; null on the sheet of the legal entity. Always sent.
-          oneOf:
-            - $ref: "#/components/schemas/SheetPayGroup"
-            - type: "null"
-        month:
-          type: string
-          description: "`YYYY-MM`."
-        from:
+        closes_on:
           $ref: "#/components/schemas/CivilDate"
-          description: "The first day it judges: of a pay group it can be a day of the month before."
-        to:
-          $ref: "#/components/schemas/CivilDate"
-          description: The last day of the month; of a pay group the last day it counts.
+          description: The last day this sheet judges (setting `time.sheet_close_day`).
         computed_to:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
+              description: The last judged day (at most yesterday and `closes_on`); null when no day is over.
             - type: "null"
-          description: The last judged day (at most yesterday and `closes_on`); null when no day is over.
-        closes_on:
-          $ref: "#/components/schemas/CivilDate"
-          description: The last day this sheet judges (setting `time.sheet_close_day`; default the end of the month).
-        status:
-          $ref: "#/components/schemas/SheetStatus"
-        month_running:
-          type: boolean
-          description: Days that this sheet judges are not over yet.
-        reopened:
-          type: boolean
-          description: Open again after a confirmation.
-        version_no:
-          type: [integer, "null"]
-          format: int32
-          description: The last confirmed version; null before the first.
         confirmed_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -38153,15 +38210,60 @@ components:
         confirmed_by:
           oneOf:
             - $ref: "#/components/schemas/EmployeeRef"
+              description: Null when it is not confirmed, or when the user has no employee record.
             - type: "null"
-          description: Null when it is not confirmed, or when the user has no employee record.
         counts:
           $ref: "#/components/schemas/SheetCounts"
-        policy:
-          $ref: "#/components/schemas/SheetPolicy"
+        differences:
+          $ref: "#/components/schemas/SheetDifferenceCounts"
+        facts_key:
+          type:
+            - string
+            - "null"
+          description: |-
+            The numbers of the sheet as one text; sent back to confirm it. Null on a confirmed sheet and
+            when the caller does not read everybody on the sheet.
+        from:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The first day it judges: of a pay group it can be a day of the month before."
+        left_out:
+          type: boolean
+          description: Confirmed and left out of pay as a whole although people punched; `without_effect` is true then too (T-0288). Always sent.
+        legal_entity_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        month_running:
+          type: boolean
+          description: Days that this sheet judges are not over yet.
         no_punches:
           type: boolean
           description: Nobody in reach has a punch or an approved correction in the judged days.
+        pay_group:
+          oneOf:
+            - $ref: "#/components/schemas/SheetPayGroup"
+              description: Set on the sheet of a pay group; null on the sheet of the legal entity. Always sent.
+            - type: "null"
+        pay_run_state:
+          $ref: "#/components/schemas/SheetPayRunState"
+        policy:
+          $ref: "#/components/schemas/SheetPolicy"
+        reopened:
+          type: boolean
+          description: Open again after a confirmation.
+        review_request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            The approval request this confirmed sheet still waits for (setting `time.sheet_review_by_chain`, T-0244
+            S6). While it is there the numbers do not change, but a pay run does not read the sheet as confirmed.
+            Absent once the chain approved, and on a sheet confirmed without a chain.
+        status:
+          $ref: "#/components/schemas/SheetStatus"
         suspicious_days:
           type: array
           items:
@@ -38171,26 +38273,19 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SheetTeamReview"
-          description: One entry per direct manager of the people in reach. A caller who may only review sees his own.
+          description: One entry per direct manager of the people in reach.
+        to:
+          $ref: "#/components/schemas/CivilDate"
+          description: The last day of the month; of a pay group the last day it counts.
+        version_no:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: The last confirmed version; null before the first.
         without_effect:
           type: boolean
           description: Confirmed with no effect on pay.
-        facts_key:
-          type: [string, "null"]
-          description: >-
-            The numbers of the sheet as one text; sent back to confirm it. Null on a confirmed sheet and when the caller
-            does not read everybody on the sheet.
-        pay_run_state:
-          $ref: "#/components/schemas/SheetPayRunState"
-        differences:
-          $ref: "#/components/schemas/SheetDifferenceCounts"
-        review_request_id:
-          type: [string, "null"]
-          format: uuid
-          description: >-
-            The approval request this confirmed sheet still waits for (setting `time.sheet_review_by_chain`, T-0244 S6).
-            While it is there the numbers do not change, but a pay run does not read the sheet as confirmed. Absent once
-            the chain approved, and on a sheet confirmed without a chain.
     SheetCounts:
       type: object
       description: Rows and people of the sheet in reach. People left out count only in `employees` and `excluded`.
@@ -39102,17 +39197,26 @@ components:
     SheetConfirmInput:
       type: object
       description: Confirm the sheet as it was read.
-      required: [facts_key]
+      required:
+        - facts_key
       properties:
         facts_key:
           type: string
           description: The `facts_key` of the sheet.
+        left_out:
+          type: boolean
+          description: |-
+            Leave the whole sheet out of pay although people punched (T-0288): pay takes nothing from attendance for anybody on it, and a day
+            corrected later opens no difference. Needs `reason`. Opening the sheet again undoes it.
+            403 `left_out` OWN_RECORD (and `without_effect`) for whoever stands on the sheet himself, except the account owner.
+        reason:
+          type:
+            - string
+            - "null"
+          description: 3-300 characters; only with `without_effect` or `left_out`.
         without_effect:
           type: boolean
           description: A month without any punch, confirmed with no effect on pay. Needs `reason`.
-        reason:
-          type: [string, "null"]
-          description: 3–300 characters; only with `without_effect`.
       additionalProperties: false
     SheetReopenInput:
       type: object
@@ -39148,34 +39252,46 @@ components:
     SheetEvent:
       type: object
       description: One entry of the history.
-      required: [kind, at, actor, version_no, closed_through, without_effect, reason]
+      required:
+        - kind
+        - at
+        - actor
+        - version_no
+        - closed_through
+        - without_effect
+        - reason
       properties:
-        kind:
-          $ref: "#/components/schemas/SheetEventKind"
-        at:
-          $ref: "#/components/schemas/Timestamp"
         actor:
           oneOf:
             - $ref: "#/components/schemas/EmployeeRef"
+              description: Null when the user has no employee record.
             - type: "null"
-          description: Null when the user has no employee record.
-        version_no:
-          type: [integer, "null"]
-          format: int32
-          description: Null on TEAM_REVIEWED; the same for the next one.
+        at:
+          $ref: "#/components/schemas/Timestamp"
         closed_through:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
+              description: The last day that version judged.
             - type: "null"
-          description: The last day that version judged.
+        kind:
+          $ref: "#/components/schemas/SheetEventKind"
+        left_out:
+          type: boolean
+          description: Left out of pay as a whole although people punched; `without_effect` is true then too (T-0288). Always sent.
+        reason:
+          type:
+            - string
+            - "null"
+          description: Why it was reopened, or confirmed without effect.
+        version_no:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: Null on TEAM_REVIEWED; the same for the next one.
         without_effect:
           type: boolean
           description: Confirmed with no effect on pay.
-        reason:
-          type: [string, "null"]
-          description: >-
-            Why it was reopened, or confirmed without effect. When the approval chain opened it (T-0244 S6): the code
-            `REVIEW_RETURNED`, `REVIEW_REJECTED` or `REVIEW_CANCELLED`, and `actor` is who had sent the sheet.
     SheetHistory:
       type: object
       required: [items]
@@ -39250,13 +39366,18 @@ components:
           description: Overtime minutes an approved request asks for; null = none (T-0207). With `overtime_waiting_minutes` the smaller of the two is the proposal.
     SheetDifferenceCause:
       type: string
-      description: >-
-        PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing
-        day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his
-        service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it;
-        SHORT_ABSENCE = a short absence was approved or taken back (T-0207); OVERTIME_REQUEST = the same of an overtime
-        request (T-0207).
-      enum: [PUNCH, CORRECTION, LEAVE, HOLIDAY, AFTER_CLOSE, EXCLUSION, EMPLOYMENT, SHORT_ABSENCE, OVERTIME_REQUEST]
+      description: Why a closed day changed.
+      enum:
+        - PUNCH
+        - CORRECTION
+        - LEAVE
+        - HOLIDAY
+        - AFTER_CLOSE
+        - EXCLUSION
+        - EMPLOYMENT
+        - SHORT_ABSENCE
+        - OVERTIME_REQUEST
+        - PAID_BEFORE
     SheetDifferenceStatus:
       type: string
       description: VOID = the day went back to what was paid, or its sheet was reopened.
@@ -44086,6 +44207,142 @@ components:
           description: "Halalas: what these days cost above the salary of the month. It was not taken, and no later run takes it."
         to:
           $ref: "#/components/schemas/CivilDate"
+    PayBefore:
+      type: object
+      description: Days of the month before with the pay in force on them, which is another one than this month pays (T-0288).
+      required:
+        - from
+        - to
+        - monthly_wage
+        - days_wage
+        - monthly_basic
+      properties:
+        bases:
+          type: object
+          description: |-
+            What a day or an hour of an item was priced from then when it is not `days_wage`, by the code of its line. Not sent when
+            there is none.
+          additionalProperties:
+            $ref: "#/components/schemas/ItemBase"
+          propertyNames:
+            type: string
+        days_wage:
+          type: integer
+          format: int64
+          description: "Halalas: the monthly wage a day or a minute taken off then is priced from."
+        from:
+          $ref: "#/components/schemas/CivilDate"
+        monthly_basic:
+          type: integer
+          format: int64
+          description: Halalas.
+        monthly_wage:
+          type: integer
+          format: int64
+          description: "Halalas: the full monthly wage then."
+        to:
+          $ref: "#/components/schemas/CivilDate"
+    PayGroupAttendanceReviewer:
+      type: object
+      description: Who reviews the attendance sheets of the group (T-0288 S2b).
+      required:
+        - membership_id
+        - employee
+        - active
+      properties:
+        active:
+          type: boolean
+          description: "false: he left or lost his access, so somebody with the permission confirms the sheet."
+        employee:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: Null for a user without an employee record.
+            - type: "null"
+        membership_id:
+          type: string
+          format: uuid
+    PayGroupAttendanceReviewerInput:
+      type: object
+      description: The attendance reviewer of a pay group.
+      required:
+        - membership_id
+        - expected_version
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` that was read.
+        membership_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: An active member; null = nobody is named.
+      additionalProperties: false
+    RunAttendanceAccepted:
+      type: object
+      description: Somebody chose to pay the people of open sheets without attendance (T-0288).
+      required:
+        - people
+        - check
+        - at
+        - by
+      properties:
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: Null for a user without an employee record.
+            - type: "null"
+        check:
+          type: string
+          description: The mark it was said about.
+        people:
+          type: integer
+          format: int64
+    RunSheetLeftOut:
+      type: object
+      description: The punches of a sheet that was left out as a whole (T-0288), of the people of this run.
+      required:
+        - people_with_punches
+        - days_with_punches
+      properties:
+        days_with_punches:
+          type: integer
+          format: int64
+          description: Their days with a punch, those of everybody together.
+        people_with_punches:
+          type: integer
+          format: int64
+          description: Those who punched on one of its days.
+    RunUnconfirmedAttendance:
+      type: object
+      description: The people of a run who stand on a sheet that is not confirmed, as it was last calculated (T-0288).
+      required:
+        - people
+        - employees
+        - check
+        - overtime_minutes
+      properties:
+        check:
+          type: string
+          description: |-
+            The mark of exactly these people and sheets: sent as `accept_unconfirmed` to calculate the run without their attendance, and again
+            to send it.
+        employees:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
+          description: By employee code, at most 10 of them.
+        overtime_minutes:
+          type: integer
+          format: int64
+          description: "Overtime of theirs that the sheets show until now, accepted or not: a run that is sent this way does not pay it."
+        people:
+          type: integer
+          format: int64
+          description: How many.
     TripCity:
       type: object
       description: A city a trip policy can name.
@@ -47932,6 +48189,11 @@ components:
         - next_step
         - blocked_by
       properties:
+        attendance_unconfirmed:
+          type: boolean
+          description: |-
+            The run of the month pays people without attendance because their sheet is not confirmed, and the sheet of the group still is not
+            (T-0288): what it says about them becomes differences once somebody confirms it. Always sent.
         blocked_by:
           oneOf:
             - $ref: "#/components/schemas/PayrollUnclosedMonth"
@@ -50279,16 +50541,28 @@ components:
             $ref: "#/components/schemas/ItemBase"
           propertyNames:
             type: string
+        before_month:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayBefore"
+          description: |-
+            The days of the month before that this month counted and that had another pay, with that pay (T-0288): such a day is taken
+            off, and priced when it changes later, by it. Not sent when there are none.
+        days_beside:
+          type: integer
+          format: int64
+          description: |-
+            With `stretches`: days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took
+            the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
         days_wage:
           type:
             - integer
             - "null"
           format: int64
           description: |-
-            Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a
-            month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a
-            month whose pay changed inside it, where the days taken off are laid on the days of the lower pay first and this is their
-            average. Not sent otherwise.
+            Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a month worked in
+            part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a month whose pay
+            changed inside it, where the days taken off are laid on the days of the lower pay first and this is their average.
         monthly_basic:
           type: integer
           format: int64
@@ -50318,17 +50592,11 @@ components:
             he had none.
         stretches:
           type: array
-          description: >-
-            The days of the month with the pay in force on them, in their order, when the run paid a change of pay from its day
-            (T-0280 S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one.
           items:
             $ref: "#/components/schemas/WageStretch"
-        days_beside:
-          type: integer
-          format: int64
-          description: >-
-            With `stretches`, days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took
-            the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
+          description: |-
+            The days of the month with the pay in force on them, in their order, when the run paid a change of pay from its day (T-0280
+            S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one.
         switches:
           type: object
           description: |-
@@ -51156,23 +51424,23 @@ components:
         - differences
         - repeats_check
       properties:
-        waiting_differences:
+        attendance_accepted:
+          oneOf:
+            - $ref: "#/components/schemas/RunAttendanceAccepted"
+              description: |-
+                Set when the last calculation took and paid nothing of attendance for them, because somebody said so (T-0288). What the sheet says
+                about them when it is confirmed later becomes differences. Always sent.
+            - type: "null"
+        differences:
           type: array
           items:
-            $ref: "#/components/schemas/RunWaitingDifference"
-          description: Differences against employees that this run does not take yet, by employee code (T-0229).
-        source:
-          $ref: "#/components/schemas/SheetAttendanceSource"
-          description: "What the company chose; for a run that was sent, approved or locked: what it was calculated from."
-        state:
-          $ref: "#/components/schemas/RunAttendanceState"
-        sheets:
+            $ref: "#/components/schemas/RunAttendanceDifference"
+          description: Differences of earlier months, by employee code.
+        left_out:
           type: array
           items:
-            $ref: "#/components/schemas/RunAttendanceSheet"
-          description: |-
-            The sheet of the run's legal entity, and those of people who moved to it in the month. Empty unless the
-            source is CONFIRMED_SHEET.
+            $ref: "#/components/schemas/EmployeeRef"
+          description: "People the sheet does not count: paid without any effect of attendance."
         overtime:
           type: array
           items:
@@ -51180,21 +51448,45 @@ components:
           description: |-
             Overtime from the sheet, by employee code: show it read-only beside the entries, and warn before another
             overtime entry of the same person. Empty before the first calculation.
-        left_out:
-          type: array
-          items:
-            $ref: "#/components/schemas/EmployeeRef"
-          description: "People the sheet does not count: paid without any effect of attendance."
-        differences:
-          type: array
-          items:
-            $ref: "#/components/schemas/RunAttendanceDifference"
-          description: Differences of earlier months, by employee code.
+        reminded_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: |-
+                When they were last reminded (remindPayrollRunAttendance, or the reminder of the review's request); null when
+                `waits_for_count` is 0, when nobody was, or when one of several open sheets had no reminder yet (T-0278).
+                Always sent.
+            - type: "null"
         repeats_check:
-          type: [string, "null"]
+          type:
+            - string
+            - "null"
           description: |-
             The mark of who may be paid twice in the last calculation, for what and how much: sent back as
             `accept_repeats` when HR finds this list right. Null when nobody is.
+        sheets:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunAttendanceSheet"
+          description: |-
+            The sheet of the run's legal entity, and those of people who moved to it in the month. Empty unless the
+            source is CONFIRMED_SHEET.
+        source:
+          $ref: "#/components/schemas/SheetAttendanceSource"
+          description: "What its pay group chose when the run was opened (T-0280), else what the company chooses; for a run that was sent, approved or locked: what it was calculated from."
+        state:
+          $ref: "#/components/schemas/RunAttendanceState"
+        unconfirmed:
+          oneOf:
+            - $ref: "#/components/schemas/RunUnconfirmedAttendance"
+              description: |-
+                Whose sheets are not confirmed (T-0288): of the last calculation while the run is open, and of a run that was sent without them as
+                long as one of these sheets is open. Null when there is nobody. Always sent.
+            - type: "null"
+        waiting_differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunWaitingDifference"
+          description: Differences against employees that this run does not take yet, by employee code (T-0229).
         waits_for:
           type: array
           items:
@@ -51211,14 +51503,6 @@ components:
         waits_for_you:
           type: boolean
           description: The caller is one of them (T-0278). Always sent.
-        reminded_at:
-          oneOf:
-            - $ref: "#/components/schemas/Timestamp"
-            - type: "null"
-          description: |-
-            When they were last reminded (remindPayrollRunAttendance, or the reminder of the review's request); null when
-            `waits_for_count` is 0, when nobody was, or when one of several open sheets had no reminder yet (T-0278).
-            Always sent.
     RunAttendanceState:
       type: string
       description: |-
@@ -51255,30 +51539,6 @@ components:
         - confirmed_by
         - without_effect
       properties:
-        legal_entity_id:
-          type: string
-          format: uuid
-        pay_group_id:
-          type: [string, "null"]
-          format: uuid
-          description: >-
-            Set on the sheet of the pay group itself, when it counts other days than the calendar month (T-0288); null on the one of the legal entity. Always sent.
-        from:
-          $ref: "#/components/schemas/CivilDate"
-          description: "The days the sheet judges: while it is OPEN these are the days that are not confirmed (T-0288). Always sent."
-        to:
-          $ref: "#/components/schemas/CivilDate"
-        waits_for:
-          type: array
-          items:
-            $ref: "#/components/schemas/EmployeeRef"
-          description: "Who can confirm this one while it is OPEN, as in `waits_for` of the run: by employee code, at most 10 (T-0288). Always sent."
-        status:
-          $ref: "#/components/schemas/SheetStatus"
-        version_no:
-          type: [integer, "null"]
-          format: int32
-          description: Null while it is open.
         confirmed_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -51288,9 +51548,45 @@ components:
             - $ref: "#/components/schemas/EmployeeRef"
               description: Null while it is open, and for a user without an employee record.
             - type: "null"
+        from:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The days the sheet judges: while it is OPEN these are the days that are not confirmed (T-0288). Always sent."
+        left_out:
+          oneOf:
+            - $ref: "#/components/schemas/RunSheetLeftOut"
+              description: |-
+                Set when the whole sheet was left out on purpose although people punched: what this run does not take (T-0288). `without_effect`
+                is true then too. Always sent.
+            - type: "null"
+        legal_entity_id:
+          type: string
+          format: uuid
+        pay_group_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            Set on the sheet of the pay group itself, when it counts other days than the calendar month (T-0288); null on the one of the
+            legal entity. Always sent.
+        status:
+          $ref: "#/components/schemas/SheetStatus"
+        to:
+          $ref: "#/components/schemas/CivilDate"
+        version_no:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: Null while it is open.
+        waits_for:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
+          description: "Who can confirm this one while it is OPEN, as in `waits_for` of the run: by employee code, at most 10 (T-0288). Always sent."
         without_effect:
           type: boolean
-          description: "Confirmed for a month without any punch: attendance changes no pay."
+          description: "Confirmed without effect: attendance changes no pay."
     RunAttendanceOvertime:
       type: object
       description: Overtime of one person in the last calculation.
@@ -56705,6 +57001,16 @@ components:
         attendance_sheet:
           $ref: "#/components/schemas/SettlementSheet"
           description: "The review of his days before the settlement (`…/attendance-sheet`). Always sent."
+        attendance_differences:
+          oneOf:
+            - $ref: "#/components/schemas/OpenDifferenceSum"
+            - type: "null"
+          description: "Changed attendance days of his that no run has, and what they are worth now (warning ATTENDANCE_DIFFERENCES_OPEN). Nobody pays or takes them by himself. Filled where `owed_months` is, except in the answer of that operation; null when there is none. Always sent."
+        unconfirmed_sheets:
+          type: array
+          description: "Monthly sheets that are still open although a run was sent without them (warning PAID_WITHOUT_SHEET), oldest first. What they will say about him is not known yet. Filled where `attendance_differences` is. Always sent."
+          items:
+            $ref: "#/components/schemas/UnconfirmedSheet"
         award_amount:
           $ref: "#/components/schemas/Money"
           description: "The award that is paid: `award_calculated`, or the amount of `award_edit`."
@@ -56961,7 +57267,9 @@ components:
             amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
             CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
             ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
-            they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
+            they are not in `net_amount`, `attendance_differences` says what they are worth), PAID_WITHOUT_SHEET (`unconfirmed_sheets`: a
+            monthly sheet of his is open although his run was sent without it; what it will say is not known; it stops nothing; not in the
+            list), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
             NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount changed: blocks sending while a
             debt is left, until HR deducts it or not on the exit lines), NOTICE_AND_COMPENSATION_BOTH (blocks sending until
             HR confirmed it), PAID_BEFORE_LAST_DAY (the recorded payment is dated before the last working day),
@@ -56983,10 +57291,34 @@ components:
             EARLIER_MONTH_OWED
             (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one is left), EARLIER_MONTH_PAID_LESS (an
             addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`).
+    UnconfirmedSheet:
+      type: object
+      description: A monthly sheet that is not confirmed, of days a sent run paid without it.
+      required: [ month, legal_entity_id, pay_group_id, run_id, from, to ]
+      properties:
+        month:
+          type: string
+          pattern: "^\\d{4}-\\d{2}$"
+          description: "`YYYY-MM`, of the run and the sheet."
+        legal_entity_id:
+          type: string
+          format: uuid
+        pay_group_id:
+          type: [string, "null"]
+          format: uuid
+          description: "The pay group whose own sheet it is; null = the sheet of the legal entity."
+        run_id:
+          type: string
+          format: uuid
+        from:
+          $ref: "#/components/schemas/CivilDate"
+          description: His days that the run counted, at most up to the last working day.
+        to:
+          $ref: "#/components/schemas/CivilDate"
     OwedEarlierMonth:
       type: object
       description: One month somebody is still owed.
-      required: [ month, closed_run_id, state, amount, run_id ]
+      required: [ month, closed_run_id, state, amount, run_id, decision_id ]
       properties:
         month:
           type: string
@@ -57007,6 +57339,10 @@ components:
           type: [string, "null"]
           format: uuid
           description: "The run whose payslip has it: an open one (DECIDED_NOT_PAID) or the sent one (RUN_NOT_LOCKED). Null when no calculated run does: after he left maybe none ever will."
+        decision_id:
+          type: [string, "null"]
+          format: uuid
+          description: "The decision that a run pays it; null when it is UNDECIDED. An answer of the settlement names it in `replaces`."
     OwedEarlierMonthState:
       type: string
       description: "UNDECIDED: nobody decided. DECIDED_NOT_PAID: a run is to pay it, and no sent, approved or locked run does. RUN_NOT_LOCKED: a run that was sent or approved pays it and can still be sent back; only the payment of the settlement waits until it is locked."
@@ -57077,7 +57413,7 @@ components:
         replaces:
           type: [string, "null"]
           format: uuid
-          description: "The `id` of the answer in `answered_months` that this one replaces; null when the month has none there. Another one is in force by now, or that one is not any more: 409 ANSWERED_MEANWHILE."
+          description: "What this answer replaces: the `id` of the month in `answered_months`, or its `decision_id` in `owed_months` (a run was to pay it); null when nobody decided. Something else stands by now: 409 ANSWERED_MEANWHILE."
       additionalProperties: false
     SettlementAmountChange:
       type: object

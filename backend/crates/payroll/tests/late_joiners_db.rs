@@ -796,6 +796,7 @@ async fn whoever_left_is_named_until_somebody_answers() {
         state: OwedEarlierMonthState::Undecided,
         amount: None,
         run_id: None,
+        decision_id: None,
     };
     assert_eq!(owed(&w, late).await, std::slice::from_ref(&undecided));
 
@@ -847,6 +848,7 @@ async fn what_a_settlement_pays_no_run_pays() {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    let decision = late_joiners::owed_to(&mut tx, late).await.unwrap()[0].decision_id;
     let hr = caller(&w.hr);
     let actor = audit::Actor::from_principal(&hr.principal);
     let (by, entry) = ((&actor, w.hr.membership_id), Uuid::now_v7());
@@ -857,8 +859,20 @@ async fn what_a_settlement_pays_no_run_pays() {
         month: "2027-01",
         paid_by: Some((entry, Money::from_halalas(50_000))),
         reason: REASON,
-        replaces: None,
+        replaces: decision,
     };
+    // q1111-5: that a run is to pay it is not taken back by somebody who did not see it.
+    let unseen = SettlementAnswer {
+        replaces: None,
+        ..answer
+    };
+    let refusal = late_joiners::answer_for_settlement(&mut tx, by, &meta(), unseen).await;
+    refused(
+        refusal,
+        ErrorCode::Conflict,
+        "replaces",
+        "ANSWERED_MEANWHILE",
+    );
     // The run that has it is open: the decision is taken back, and the run is calculated again without it.
     late_joiners::answer_for_settlement(&mut tx, by, &meta(), answer)
         .await
@@ -938,12 +952,15 @@ async fn a_settlement_reads_what_is_still_owed() {
     let february = w.open(w.default_group().await, "2027-02").await;
     let check = list(&w, february).await[0].check.clone();
     let decided = decide(&w, (february, late), &pay(check)).await.unwrap();
+    let decision_id = owed(&w, late).await[0].decision_id;
+    assert!(decision_id.is_some());
     let wanted = |run_id| OwedEarlierMonth {
         month: "2027-01".into(),
         closed_run_id: january.id,
         state: OwedEarlierMonthState::DecidedNotPaid,
         amount: Some(decided.total),
         run_id,
+        decision_id,
     };
     assert_eq!(owed(&w, late).await, [wanted(None)]);
     w.calculate(february).await;

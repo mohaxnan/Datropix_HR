@@ -65,6 +65,10 @@ pub struct PayrollMonthGroup {
     /// sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub pay_date: Option<CivilDate>,
+    /// The run of the month pays people without attendance because their sheet is not confirmed, and the sheet of the group still is not
+    /// (T-0288): what it says about them becomes differences once somebody confirms it. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub attendance_unconfirmed: bool,
 }
 
 /// Every active pay group in one month.
@@ -167,7 +171,11 @@ pub async fn overview(
                 Some(run) => run.attendance_source,
                 None => group.attendance_source,
             };
-            let sheet_required = chosen.unwrap_or(company) == SheetAttendanceSource::ConfirmedSheet;
+            let from_sheet = chosen.unwrap_or(company) == SheetAttendanceSource::ConfirmedSheet;
+            let without = run
+                .as_ref()
+                .is_some_and(|run| run.unconfirmed_accepted.is_some());
+            let sheet_required = from_sheet && !without;
             let requests_waiting = waiting.get(&group.id).copied().unwrap_or(0);
             PayrollMonthGroup {
                 pay_group_id: group.id,
@@ -192,6 +200,7 @@ pub async fn overview(
                         .and_then(|day| pay_date(from, day))
                         .map(CivilDate::from_naive),
                 },
+                attendance_unconfirmed: from_sheet && without && confirmed.is_none(),
                 run,
             }
         })

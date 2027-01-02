@@ -299,7 +299,7 @@ pub async fn sheet(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
+    let grants = read_grants(module, &mut tx, caller, of).await?;
     let scope = open_scope(module, &mut tx, of, range).await?;
     let mut people = people_of(&mut tx, caller, &scope, None).await?;
     let everyone = covers_all(&grants, caller, &people);
@@ -379,6 +379,7 @@ pub(super) async fn header(
         suspicious_days: suspicious_days(people, records),
         team_reviews,
         without_effect: confirmed.is_some_and(|version| version.without_effect),
+        left_out: confirmed.is_some_and(|version| version.left_out),
         facts_key: None,
         pay_run_state,
         differences,
@@ -485,7 +486,7 @@ pub async fn employees(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
+    let grants = read_grants(module, &mut tx, caller, of).await?;
     let scope = open_scope(module, &mut tx, of, range).await?;
     let only = searched(&mut tx, filter.q.as_deref()).await?;
     let mut people = in_reach(&mut tx, caller, &scope, &grants, only.as_ref()).await?;
@@ -613,7 +614,7 @@ pub async fn items(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
+    let grants = read_grants(module, &mut tx, caller, of).await?;
     let scope = open_scope(module, &mut tx, of, range).await?;
     let mut only = searched(&mut tx, filter.q.as_deref()).await?;
     if let Some(employee) = filter.employee_id {
