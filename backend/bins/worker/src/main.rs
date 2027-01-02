@@ -297,6 +297,14 @@ fn registry(
         },
         JobOptions::default(),
     )?;
+    // The company wants an attendance sheet for every final settlement: those of the drafts that exist are asked for (T-0326).
+    registry.register_job(
+        eos::settlement_sheet_job::ASK_JOB,
+        eos::settlement_sheet_job::AskHandler {
+            module: eos::Eos::new(database.clone(), Arc::new(kernel::SystemClock)),
+        },
+        JobOptions::default(),
+    )?;
     // Custody requests (T-0154): approved → waits for the hand-over (the custody officers are told);
     // rejected / cancelled → closed.
     registry.register_job(

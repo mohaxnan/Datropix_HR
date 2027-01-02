@@ -81,8 +81,8 @@ pub use differences::{
 };
 pub use export::{SheetExport, export_data, record_export};
 pub use leaver::{
-    LeaverDay, LeaverDayItem, LeaverDays, holders_over, may_confirm_days_of, may_read_days_of,
-    unreviewed_days,
+    LeaverDay, LeaverDayItem, LeaverDays, LeaverRequest, LeaverRequestKind, holders_over,
+    holders_over_each, may_confirm_days_of, may_read_days_of, unreviewed_days,
 };
 pub use list::{
     confirmed_at, confirmed_days, first_days, last_confirmed_of, months_confirmed, sheets,
@@ -929,6 +929,7 @@ async fn confirmed_records(
             missing_punch: value.missing_punch,
             no_pattern: row.try_get("no_pattern").map_err(read())?,
             worked_minutes: i64::from(worked),
+            planned_minutes: 0,
             late_minutes: value.late_minutes,
             exact_late_minutes: value.late_minutes,
             early_leave_minutes: value.early_leave_minutes,

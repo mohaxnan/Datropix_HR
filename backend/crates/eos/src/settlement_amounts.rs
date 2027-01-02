@@ -1182,6 +1182,7 @@ pub(crate) fn facts_of(s: &Settlement) -> serde_json::Map<String, serde_json::Va
     for (name, value) in settlement_differences::facts_of(s)
         .into_iter()
         .chain(crate::last_salary::facts_of(s))
+        .chain(crate::settlement_sheets::facts_of(s))
     {
         facts.insert(name.to_owned(), json!(value));
     }

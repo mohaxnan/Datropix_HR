@@ -980,6 +980,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             eos::get_eos_settlement_attendance,
             eos::ask_eos_settlement_attendance
         ))
+        .routes(routes!(eos::list_eos_settlement_sheets))
         .routes(routes!(eos::confirm_eos_settlement_attendance))
         .routes(routes!(eos::dismiss_eos_settlement_attendance))
         .routes(routes!(eos::hand_over_eos_settlement_attendance))

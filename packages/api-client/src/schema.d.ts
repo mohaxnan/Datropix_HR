@@ -41633,7 +41633,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Saved; everything as it is now. Needs `eos.rule.manage`. From now on a settlement is sent only with a confirmed attendance sheet when `final_needs_sheet` is set; one that was sent goes on. */
+            /** @description Saved; everything as it is now. Needs `eos.rule.manage`. When `final_needs_sheet` is set the system asks for the attendance sheet of every final settlement, also of the drafts that exist, and a settlement is sent only once its sheet is confirmed or dismissed; one that was sent goes on. */
             200: {
                 headers: {
                     [name: string]: unknown;

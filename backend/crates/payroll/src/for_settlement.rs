@@ -11,8 +11,11 @@ use kernel::AppError;
 use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
+pub use crate::pay_group_people::active_reviewer_of;
+pub use attendance::SHEET_CONFIRM;
 pub use attendance::sheet::{
-    LeaverDay, LeaverDayItem, LeaverDays, holders_over, may_confirm_days_of, may_read_days_of,
+    LeaverDay, LeaverDayItem, LeaverDays, LeaverRequest, LeaverRequestKind, SheetDifferenceCause,
+    holders_over, holders_over_each, may_confirm_days_of, may_read_days_of,
 };
 
 use crate::entry_names::{self, EntryItem, EntryNameList};
@@ -192,6 +195,20 @@ pub async fn in_open_runs(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("find the items of a settlement in open runs"))
+}
+
+/// The first day attendance is counted from in the month of `last_day` in `pay_group_id`: the day after its last cut-off, or the first of
+/// the month. Never before he was hired.
+pub async fn counted_from(
+    tx: &mut TenantTx,
+    pay_group_id: Uuid,
+    last_day: NaiveDate,
+    hire_date: NaiveDate,
+) -> Result<NaiveDate, AppError> {
+    let month = last_day.with_day(1).ok_or_else(AppError::internal)?;
+    let own = crate::windows::own_days(tx, pay_group_id, month).await?;
+    let first = own.map_or(month, |own| own.days.0);
+    Ok(first.max(hire_date).min(last_day))
 }
 
 /// The days of his attendance up to `last_day` that are not reviewed yet: on no confirmed monthly sheet and counted by no locked run, from

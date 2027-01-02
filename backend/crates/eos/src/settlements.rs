@@ -528,6 +528,10 @@ pub struct Settlement {
     /// when they were confirmed): each blocks sending while the company asks for the sheet (`final_needs_sheet`); once it was sent it
     /// is only said, the second one until it is paid. NO_SHEET_REVIEWER (the sheet waits, and nobody but the leaver can confirm
     /// it: hand it to somebody). These three are said by the settlement and its document, not in the list,
+    /// ATTENDANCE_LEFT_OUT (`attendance_sheet.left_out`: the sheet was dismissed, so these days are neither added nor deducted),
+    /// ATTENDANCE_OVERTIME_UNPAID (`attendance_sheet.overtime_unpaid_minutes`: overtime of his is in no amount here, so the receipt must
+    /// not say that he received everything). Both stop nothing and are said by the settlement and its document in every state, also
+    /// once it is paid,
     /// EARLIER_MONTH_OWED (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one
     /// is left; said where `owed_months` is filled, and by one that came back to DRAFT because of it), EARLIER_MONTH_PAID_LESS (an
     /// addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`; said there too),
@@ -1516,7 +1520,9 @@ async fn create_for(
     .await
     .map_err(query_failed("insert settlement"))?;
     let id = id.ok_or_else(open_settlement)?;
-    load(tx, id).await?.ok_or_else(AppError::internal)
+    let mut created = load(tx, id).await?.ok_or_else(AppError::internal)?;
+    settlement_sheets::ask_by_system(module, tx, &mut created, created_by).await?;
+    Ok(created)
 }
 
 fn open_settlement() -> AppError {
@@ -1532,7 +1538,7 @@ fn warning_texts(warnings: &[&str]) -> Vec<String> {
 }
 
 /// Needs `eos.settlement.manage`. 404 unknown; 409 NOT_DRAFT. Recalculates with today's data (and
-/// the new terms, when given). Audited.
+/// the new terms, when given). The system asks for the attendance sheet when the company wants one and no decision fits. Audited.
 pub async fn recalculate(
     module: &Eos,
     caller: &Caller<'_>,
@@ -1566,6 +1572,8 @@ pub async fn recalculate(
     }
     let mut after =
         recalculate_in(module, &mut tx, &before, termination, last_day.as_naive()).await?;
+    let me = caller.principal.membership_id;
+    settlement_sheets::ask_by_system(module, &mut tx, &mut after, Some(me)).await?;
     open_leaves::say(&mut tx, &mut after).await?;
     audit::record(
         &mut tx,
