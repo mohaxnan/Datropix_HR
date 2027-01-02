@@ -8,7 +8,8 @@
 //!   in minutes, for it is in no amount.
 //! - **Trips** that are approved and that no run pays any more, each with its days, and their sum (`unpaid_trips`, q1128-3). The settlement does
 //!   not pay them by itself yet: somebody adds the trip item to it, and from then on no run takes them (q1150-1). [`TRIPS_UNPAID`] as long as
-//!   that item is less than they are; [`TRIP_BY_HAND`] when a run carries a trip too and may still pay it, or was locked after the item was typed.
+//!   that item is not exactly their sum; [`TRIP_BY_HAND`] when a run carries a trip too and may still pay it, or was locked after the item was
+//!   typed, and when the item is more than they are: what is typed may be paid already (q1150-2).
 //! - All are worked out anew at each reading, in every state of the settlement: a sheet can be confirmed, and a day can change, after he was
 //!   paid (q1139-1). They stop nothing and change no amount.
 
@@ -32,10 +33,10 @@ pub const DIFFERENCES_OPEN: &str = "ATTENDANCE_DIFFERENCES_OPEN";
 /// Warning: a monthly sheet of his is open although his run was sent without it.
 pub const PAID_WITHOUT_SHEET: &str = "PAID_WITHOUT_SHEET";
 
-/// Warning: approved business trips of his that no payroll run pays any more, and the trip item of the settlement is less than they are.
+/// Warning: approved business trips of his that no payroll run pays any more, and the trip item of the settlement is not exactly their sum.
 pub const TRIPS_UNPAID: &str = "BUSINESS_TRIPS_UNPAID";
 
-/// Warning: an addition of the settlement is the item of business trips, and a payroll run carries a trip of his too.
+/// Warning: an addition of the settlement is the item of business trips, and a payroll run carries a trip of his too, or it is more than his unpaid trips.
 pub const TRIP_BY_HAND: &str = "BUSINESS_TRIP_BY_HAND";
 
 /// Approved business trips that no payroll run pays any more.
@@ -46,7 +47,8 @@ pub struct SettlementUnpaidTrips {
     pub count: i64,
     /// Their sum.
     pub amount: Money,
-    /// Sum of the additions of this settlement that are the item of business trips. Less than `amount`: BUSINESS_TRIPS_UNPAID. 0 = none.
+    /// Sum of the additions of this settlement that are the item of business trips. Another sum than `amount`: BUSINESS_TRIPS_UNPAID;
+    /// more: BUSINESS_TRIP_BY_HAND too. 0 = none.
     pub by_hand: Money,
     /// Each of them, by its first day. Nothing says which ones `by_hand` is for.
     pub trips: Vec<SettlementUnpaidTrip>,
@@ -129,7 +131,7 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
     }
     if s.unpaid_trips
         .as_ref()
-        .is_some_and(|trips| trips.by_hand.halalas() < trips.amount.halalas())
+        .is_some_and(|trips| trips.by_hand != trips.amount)
     {
         s.warnings.push(TRIPS_UNPAID.to_owned());
     }
@@ -139,7 +141,7 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
     Ok(())
 }
 
-/// Fills `unpaid_trips`. Returns whether a run carries a trip of his beside the trip item of this settlement.
+/// Fills `unpaid_trips`. Returns whether what the trip item of this settlement pays may be paid by a run too.
 async fn say_trips(tx: &mut TenantTx, s: &mut Settlement) -> Result<bool, AppError> {
     let typed: Vec<_> = s
         .entries
@@ -175,9 +177,10 @@ async fn say_trips(tx: &mut TenantTx, s: &mut Settlement) -> Result<bool, AppErr
             before.is_none_or(|to| first > to) && (found.no_run || (settled && first <= last_day))
         });
     }
+    let sum: i64 = trips.iter().map(|trip| trip.amount.halalas()).sum();
     s.unpaid_trips = (!trips.is_empty()).then(|| SettlementUnpaidTrips {
         count: i64::try_from(trips.len()).unwrap_or(i64::MAX),
-        amount: Money::from_halalas(trips.iter().map(|trip| trip.amount.halalas()).sum()),
+        amount: Money::from_halalas(sum),
         by_hand: Money::from_halalas(by_hand),
         trips: trips
             .iter()
@@ -189,5 +192,5 @@ async fn say_trips(tx: &mut TenantTx, s: &mut Settlement) -> Result<bool, AppErr
             })
             .collect(),
     });
-    Ok(since.is_some() && found.carried)
+    Ok(since.is_some() && (found.carried || by_hand > sum))
 }

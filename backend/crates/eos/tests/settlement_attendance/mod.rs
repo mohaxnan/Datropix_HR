@@ -1208,7 +1208,7 @@ async fn settled_by_hand(w: &World, who: &Leaver) -> Option<CivilDate> {
 }
 
 /// q1128-3: approved trips that no run pays any more are named with their sum, and change no amount. The item typed by hand
-/// is for them: the warning stays while it is less, and no run takes them (q1150-1). One that a run carries is not among them, but whoever
+/// is for them: the warning stays while it is another sum, and no run takes them (q1150-1). One that a run carries is not among them, but whoever
 /// types the item meanwhile is warned, also once that run is locked.
 #[tokio::test]
 async fn approved_trips_that_no_run_pays_are_named() {
@@ -1279,7 +1279,11 @@ async fn approved_trips_that_no_run_pays_are_named() {
     trip(&w, &paid, Some(30_000), Some(november)).await;
     let draft = draft_of(&w, &paid).await;
     types_a_trip(&w, draft.id, 20_000).await;
-    assert_eq!(trips_of(&w, draft.id).await, (None, false, false));
+    assert_eq!(
+        trips_of(&w, draft.id).await,
+        (None, false, true),
+        "a locked run may have paid it"
+    );
     assert!(settled_by_hand(&w, &paid).await.is_some());
     let typed = read(&w, draft.id).await.entries.pop().unwrap();
     let key = (draft.id, typed.id);
@@ -1287,4 +1291,12 @@ async fn approved_trips_that_no_run_pays_are_named() {
         .await
         .unwrap();
     assert_eq!(settled_by_hand(&w, &paid).await, None);
+
+    // More by hand than the trip that waits: it may be meant for something else.
+    trip(&w, &paid, Some(30_000), None).await;
+    types_a_trip(&w, draft.id, 50_000).await;
+    assert_eq!(
+        trips_of(&w, draft.id).await,
+        (Some((1, 30_000)), true, true)
+    );
 }

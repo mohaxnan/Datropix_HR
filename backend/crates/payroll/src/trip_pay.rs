@@ -12,7 +12,7 @@
 //!
 //! The switch of the item stops new requests ([`crate::trip_switch`]), never the payment of an approved trip.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
@@ -79,7 +79,8 @@ const HOLD_TRIPS: &str = concat!(trips_to_pay!(), " FOR UPDATE");
 /// transaction ends; a trial run only reads them, and those another run carries are not its own.
 ///
 /// What a settlement pays by hand is in no run, also not in one that is returned or reopened (`Leavers::settled_by_hand`, q1150-1). Only a
-/// run with `kept` holds on to what it carries: it may have paid it, and the settlement warns.
+/// run that was locked before holds on to what it carries: it may have paid it, and the settlement warns. Any other lets it go, so the
+/// check of sending and locking ([`crate::inputs`]) refuses a run that still pays it; [`settled_meanwhile`] gives the reason.
 pub(crate) async fn for_run(
     tx: &mut TenantTx,
     leavers: Option<&dyn Leavers>,
@@ -104,7 +105,8 @@ pub(crate) async fn for_run(
         let people: Vec<Uuid> = rows.iter().map(|row| row.1).collect();
         let settled = leavers.settled_by_hand(tx, &people, BUSINESS_TRIP).await?;
         rows.retain(|row| {
-            (kept && row.4.is_some()) || settled.get(&row.1).is_none_or(|to| row.6 > *to)
+            (run.reopen_count > 0 && row.4.is_some())
+                || settled.get(&row.1).is_none_or(|to| row.6 > *to)
         });
     }
     if rows.is_empty() {
@@ -126,6 +128,36 @@ pub(crate) async fn for_run(
             Ok(entry(run.id, row, stored.unwrap_or(way)))
         })
         .collect()
+}
+
+/// Whose trip `run` carries although a settlement pays it by hand since: the next calculation lets it go.
+pub(crate) async fn settled_meanwhile(
+    tx: &mut TenantTx,
+    leavers: Option<&dyn Leavers>,
+    run: &PayrollRun,
+) -> Result<HashSet<Uuid>, AppError> {
+    let Some(leavers) = leavers.filter(|_| run.reopen_count == 0) else {
+        return Ok(HashSet::new());
+    };
+    let carried: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT employee_id, MIN(first_day) FROM payroll_trips \
+         WHERE tenant_id = $1 AND pay_run_id = $2 AND status = 'APPROVED' GROUP BY employee_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read whose trips a run carries"))?;
+    if carried.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let people: Vec<Uuid> = carried.iter().map(|(who, _)| *who).collect();
+    let settled = leavers.settled_by_hand(tx, &people, BUSINESS_TRIP).await?;
+    Ok(carried
+        .into_iter()
+        .filter(|(who, first)| settled.get(who).is_some_and(|to| first <= to))
+        .map(|(who, _)| who)
+        .collect())
 }
 
 /// Marks the entries typed by hand as [`BUSINESS_TRIP`] for somebody whose approved trip is not paid yet: that one comes into a run by
