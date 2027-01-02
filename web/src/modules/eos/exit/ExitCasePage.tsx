@@ -1,4 +1,4 @@
-import { CircleCheckIcon, CircleXIcon, FileXIcon, HistoryIcon, PencilIcon } from 'lucide-react';
+import { ArchiveIcon, CircleCheckIcon, CircleXIcon, FileXIcon, HistoryIcon, PencilIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -20,10 +20,10 @@ import { Money, SettlementStatusBadge } from '../eosUi';
 import { EOS_PATHS } from '../paths';
 import { PaymentBadge } from '../payment/PaymentSection';
 import { useEosTranslation } from '../useEosTranslation';
-import { CancelDialog, ConfirmDialog } from './CaseDialogs';
+import { CancelDialog, CloseDialog, ConfirmDialog } from './CaseDialogs';
 import { CaseHistory, CaseProgress } from './CaseParts';
 import { exitApi } from './exitApi';
-import { type ExitCase, MISSING_TO_CONFIRM, cancelBlock, dueState, editBlock, isOpen, paymentOf, stagesOf } from './exitModel';
+import { type ExitCase, MISSING_TO_CONFIRM, cancelBlock, closing, dueState, editBlock, isOpen, paymentOf, stagesOf } from './exitModel';
 import { ExitStatusBadge, Fact, FactCard } from './exitUi';
 
 /** `/eos/exits/<id>`: one exit case: why, when, the notice, what follows, its history, and confirming, changing or cancelling it. */
@@ -58,7 +58,7 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
   const asked = new URLSearchParams(useLocationSearch());
   const first = asked.get('new') === '1' && c.status === 'DRAFT' ? 'exit.case.saved' : asked.get('saved') === '1' ? 'exit.edit.done' : null;
   const [said, setSaid] = useState<{ text: string; tone: 'success' | 'warning' } | null>(first ? { text: t(first), tone: 'success' } : null);
-  const [dialog, setDialog] = useState<'confirm' | 'cancel' | null>(null);
+  const [dialog, setDialog] = useState<'confirm' | 'cancel' | 'close' | null>(null);
   const own = me.state.status === 'ready' && me.state.data.employee_id === c.employee_id;
   const employee = usePersonName(c.employee_id, false);
   const takeover = usePersonName(c.takeover_employee_id ?? c.employee_id, false);
@@ -87,6 +87,8 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
   const resignation = request.state.status === 'ready' ? request.state.data : null;
   // Overdue is what the server says of the day alone: with the payment recorded there is nothing to note.
   const warnings = c.warnings.filter((code) => code !== 'PAYMENT_OVERDUE' || (settlement.state.status !== 'loading' && dueState(c, paid) !== null));
+  // It closes by itself when it is paid; where no payment will, somebody closes it.
+  const closes = mayChange && known ? closing(c, paid) : null;
   const shown = { exitCase: c, name };
   const close = (unsure: boolean) => {
     setDialog(null);
@@ -97,7 +99,7 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
     onChange(now);
     setSaid({ text: t(key), tone });
   };
-  const start = (which: 'confirm' | 'cancel') => {
+  const start = (which: 'confirm' | 'cancel' | 'close') => {
     setSaid(null);
     setDialog(which);
   };
@@ -130,6 +132,12 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
                   {t('exit.confirm.open')}
                 </Button>
               ) : null}
+              {closes ? (
+                <Button type="button" className="max-md:h-11" onClick={() => start('close')}>
+                  <ArchiveIcon aria-hidden="true" />
+                  {t('exit.close.open')}
+                </Button>
+              ) : null}
               {blocked ? null : (
                 <Button type="button" variant="outline" className="max-md:h-11" onClick={() => start('cancel')}>
                   <CircleXIcon aria-hidden="true" />
@@ -146,7 +154,16 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
         {cancelled ? null : known ? <CaseProgress stages={stages} /> : <LoadingState lines={2} />}
         {handles && own && open ? <InlineMessage tone="info">{t('exit.form.own')}</InlineMessage> : null}
         {c.status === 'DRAFT' ? <InlineMessage tone="info">{t('exit.case.draft')}</InlineMessage> : null}
+        {c.status === 'COMPLETED' ? (
+          <InlineMessage tone="success">
+            <p>{c.completed_at ? t('exit.case.completedOn', { date: dates.instant(c.completed_at) }) : t('exit.case.completed')}</p>
+            {c.close_reason ? <p>{t('exit.case.closedByHand', { reason: t(`exit.close.reasons.${c.close_reason}`) })}</p> : null}
+            {c.close_note ? <p className="whitespace-pre-line wrap-anywhere">{c.close_note}</p> : null}
+          </InlineMessage>
+        ) : null}
         {c.status === 'IN_PROGRESS' && active !== false ? <InlineMessage tone="info">{t('exit.case.inProgress')}</InlineMessage> : null}
+        {/* Completing a case pays nobody and closes no file. */}
+        {c.status === 'COMPLETED' && active ? <InlineMessage tone="warning">{t('exit.case.stillActive')}</InlineMessage> : null}
         {held.length > 0 ? (
           <InlineMessage tone="info">
             {held.map((key) => (
@@ -168,7 +185,10 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
             </h2>
             <ul className="flex list-disc flex-col gap-1 ps-5">
               {warnings.map((code) => (
-                <li key={code}>{t(`exit.warning.${code}`, { defaultValue: code, date: dates.civil(c.due_by) })}</li>
+                <li key={code}>
+                  {t(`exit.warning.${code}`, { defaultValue: code, date: dates.civil(c.due_by) })}
+                  {code === 'EMPLOYEE_OWES' && c.employee_owes ? <> {t('exit.close.owes')} <Money halalas={c.employee_owes} unit /></> : null}
+                </li>
               ))}
             </ul>
           </section>
@@ -254,6 +274,7 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
       </div>
       {history ? <CaseHistory exitCase={c} onClose={() => setHistory(false)} /> : null}
       {dialog === 'confirm' ? <ConfirmDialog {...shown} onClose={close} onDone={(now) => finish(now, 'exit.confirm.done', 'success')} onMoved={(now, maybeMine) => finish(now, maybeMine ? 'exit.case.movedMaybe' : 'exit.confirm.changed', 'warning')} /> : null}
+      {dialog === 'close' && closes ? <CloseDialog {...shown} why={closes} onClose={close} onDone={(now) => finish(now, 'exit.close.done', 'success')} onMoved={(now, maybeMine) => finish(now, maybeMine ? 'exit.case.movedMaybe' : 'exit.close.changed', 'warning')} /> : null}
       {dialog === 'cancel' ? <CancelDialog {...shown} onClose={close} onDone={(now) => finish(now, 'exit.cancel.done', 'success')} onMoved={(now, maybeMine) => finish(now, maybeMine ? 'exit.case.movedMaybe' : 'exit.cancel.changed', 'warning')} /> : null}
     </>
   );
