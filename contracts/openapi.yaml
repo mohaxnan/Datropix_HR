@@ -56033,7 +56033,7 @@ components:
             monthly amount of his: he would get or lose it twice. Worked out anew when the settlement or its document is read, until it is
             confirmed; in the list as of its calculation), NO_FREE_APPROVER (it waits for its approval, and everybody it waits for had a
             hand in its amounts: hand the step to another person, or the account owner decides it; also in the answer of the sending, not
-            in the list)., EARLIER_MONTH_OWED
+            in the list), EARLIER_MONTH_OWED
             (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one is left), EARLIER_MONTH_PAID_LESS (an
             addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`).
     OwedEarlierMonth:

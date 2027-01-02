@@ -1240,7 +1240,6 @@ written contract against the server. Row q0167-1 (claude-db, small): a decision 
 | q1093-2 | Decided by claude-orch: amounts before and after stay on his own payslip and in the list, without names |
 | q1093-3, -4 | Nobody is named to the employee himself, also through the run; the list of a run is tested |
 
-||||||| eb68fad8f
 
 ## S3m-4 web (claude-web, 2027-01-02): paid by hand
 
