@@ -1,5 +1,5 @@
 //! The company's own list of tasks (T-0209, migration 0179): each has a name, the module it is listed
-//! under and one assignee, a person or a role. An approval path picks from this list
+//! under and at most one assignee, a person or a role. An approval path picks from this list
 //! ([`crate::chain_tasks`]) and keeps only which task it picked, so changing the assignee here counts for
 //! every path, for the tasks opened from then on; a task that is open already keeps who does it.
 //!
@@ -177,7 +177,11 @@ pub struct CompanyTaskInput {
     pub details: Option<String>,
     #[serde(default)]
     pub due_days: Option<i32>,
-    pub assignee: TaskAssigneeSpec,
+    /// `null` = nobody yet: the task may stand on a path and opens for the stand-in role. Never left out, so
+    /// an edit does not clear it by accident.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub assignee: Option<TaskAssigneeSpec>,
     #[serde(default)]
     pub version: Option<i32>,
 }
@@ -406,7 +410,16 @@ pub async fn list(module: &Tasks, caller: &Caller<'_>) -> Result<CompanyTaskList
 
 // --- writing ------------------------------------------------------------------------------------
 
+/// How a task without an assignee is kept: a person nobody named, whom the stand-in replaces
+/// ([`crate::doers`]).
+const NOBODY: TaskAssigneeSpec = TaskAssigneeSpec {
+    kind: TaskAssigneeKind::Person,
+    membership_id: None,
+    role_id: None,
+};
+
 struct Clean {
+    assignee: TaskAssigneeSpec,
     name_ar: String,
     name_en: String,
     details: Option<String>,
@@ -451,8 +464,11 @@ async fn clean(
     if !(0..=DUE_DAYS_MAX).contains(&due_days) {
         problems.push(field_error("due_days", "OUT_OF_RANGE"));
     }
-    let spec = &input.assignee;
+    let assignee = input.assignee.unwrap_or(NOBODY);
+    let spec = &assignee;
     match spec.kind {
+        // `{"kind": "PERSON"}` alone is a person left out by mistake, not "nobody yet".
+        _ if input.assignee.is_none() => {}
         TaskAssigneeKind::Person | TaskAssigneeKind::Role => {
             if spec.kind == TaskAssigneeKind::Person && spec.role_id.is_some() {
                 problems.push(field_error("assignee.role_id", "NOT_ALLOWED"));
@@ -460,7 +476,7 @@ async fn clean(
             if spec.kind == TaskAssigneeKind::Role && spec.membership_id.is_some() {
                 problems.push(field_error("assignee.membership_id", "NOT_ALLOWED"));
             }
-            if kept != Some(spec) {
+            if kept != Some(spec) || *spec == NOBODY {
                 let before = problems.len();
                 crate::templates::check_assignee_spec(tx, spec, "assignee", &mut problems).await?;
                 if problems.len() == before
@@ -475,6 +491,7 @@ async fn clean(
     }
     if problems.is_empty() {
         Ok(Clean {
+            assignee,
             name_ar,
             name_en,
             details,
@@ -552,9 +569,9 @@ pub async fn create(
     .bind(&clean.name_en)
     .bind(&clean.details)
     .bind(clean.due_days)
-    .bind(input.assignee.kind.db_value())
-    .bind(input.assignee.membership_id)
-    .bind(input.assignee.role_id)
+    .bind(clean.assignee.kind.db_value())
+    .bind(clean.assignee.membership_id)
+    .bind(clean.assignee.role_id)
     .bind(caller.principal.membership_id)
     .fetch_one(&mut *tx)
     .await
@@ -606,9 +623,9 @@ pub async fn update(
     .bind(&clean.name_en)
     .bind(&clean.details)
     .bind(clean.due_days)
-    .bind(input.assignee.kind.db_value())
-    .bind(input.assignee.membership_id)
-    .bind(input.assignee.role_id)
+    .bind(clean.assignee.kind.db_value())
+    .bind(clean.assignee.membership_id)
+    .bind(clean.assignee.role_id)
     .execute(&mut *tx)
     .await
     .map_err(query_failed("update company task"))?;

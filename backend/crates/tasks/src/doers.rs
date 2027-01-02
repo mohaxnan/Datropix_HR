@@ -2,6 +2,7 @@
 //! (T-0209). One answer for the engine, which opens the task, and for the pages that say it beforehand:
 //! - a named person who has left (his access is off, or his last working day has passed) gets no task: it
 //!   opens in the pool of the HR admins, or of the owners when nobody active is an HR admin;
+//! - a task nobody is named for yet opens in the same pool;
 //! - a role keeps its task when nobody holds it now: it waits in the pool, and the pages say so.
 
 use std::collections::HashSet;
@@ -20,7 +21,8 @@ use crate::store::Refs;
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TaskDoer {
     pub kind: TaskAssigneeKind,
-    /// The person, when he is known now. `null` for a role and for who will approve last.
+    /// The person, when he is known now. `null` for a role, for who will approve last, and (kind PERSON) when
+    /// nobody is named yet.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub person: Option<TaskMember>,
     #[cfg_attr(feature = "openapi", schema(required = true))]

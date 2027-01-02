@@ -25722,7 +25722,8 @@ paths:
         is about); `details` TOO_LONG (4000); `due_days` OUT_OF_RANGE (0–365, 3 when left out);
         `assignee.kind` NOT_ALLOWED (only PERSON or ROLE); `assignee.membership_id` / `assignee.role_id`
         REQUIRED, NOT_FOUND, NOT_ALLOWED (the id of the other kind); `assignee.membership_id` HAS_LEFT (his
-        last working day has passed). Audited.
+        last working day has passed). `assignee` null = nobody yet (then `assignee.missing` is true and
+        `assignee.stand_in` says who gets the task meanwhile). Audited.
       requestBody:
         content:
           application/json:
@@ -66465,7 +66466,8 @@ components:
         Who does a task, and what happens when he is not there. A named person who has left (his access is off, or his
         last working day has passed) gets no task: it opens in the pool of `stand_in`, the HR admins, or the owners
         when no HR admin is active. The log of the rules then says ASSIGNEE_FALLBACK. A role that nobody active holds
-        keeps its task in the pool (`missing` true, `stand_in` null).
+        keeps its task in the pool (`missing` true, `stand_in` null). Kind PERSON with `person` null = nobody is
+        named yet: the task opens for `stand_in` too.
       required: [kind, person, role, missing, stand_in]
       properties:
         kind:
@@ -66573,7 +66575,13 @@ components:
           type: [integer, "null"]
           format: int32
         assignee:
-          $ref: "#/components/schemas/TaskAssigneeSpec"
+          description: >-
+            Null = nobody yet, named later. Such a task may stand on any approval path, also one in use: until
+            somebody is named it opens for the HR admins, or the owners when no HR admin is active. Never left
+            out (400), so an edit does not clear it by accident.
+          oneOf:
+            - $ref: "#/components/schemas/TaskAssigneeSpec"
+            - type: "null"
         version:
           type: [integer, "null"]
           format: int32

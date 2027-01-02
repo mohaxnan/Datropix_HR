@@ -51,7 +51,8 @@ CREATE TABLE company_tasks (
     updated_at                timestamptz NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),
     CONSTRAINT company_tasks_seed_once UNIQUE (tenant_id, seed_code),
-    CONSTRAINT company_tasks_person CHECK ((assignee_kind = 'PERSON') = (assignee_membership_id IS NOT NULL)),
+    -- PERSON without a person = nobody does it yet: it opens for the stand-in role (the HR admins).
+    CONSTRAINT company_tasks_person CHECK (assignee_kind = 'PERSON' OR assignee_membership_id IS NULL),
     CONSTRAINT company_tasks_role CHECK ((assignee_kind = 'ROLE') = (assignee_role_id IS NOT NULL)),
     CONSTRAINT company_tasks_removed_is_off CHECK (removed_at IS NULL OR NOT active),
     CONSTRAINT company_tasks_assignee_membership_fk FOREIGN KEY (tenant_id, assignee_membership_id)
@@ -64,7 +65,7 @@ CREATE TABLE company_tasks (
 CREATE TRIGGER company_tasks_updated_at BEFORE UPDATE ON company_tasks
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 COMMENT ON TABLE company_tasks IS
-    'Tenant-owned. The named tasks of the company: module, name, one assignee (a person or a role), due days, on or off (T-0209).';
+    'Tenant-owned. The named tasks of the company: module, name, at most one assignee (a person or a role), due days, on or off (T-0209).';
 
 ALTER TABLE company_tasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE company_tasks FORCE ROW LEVEL SECURITY;
