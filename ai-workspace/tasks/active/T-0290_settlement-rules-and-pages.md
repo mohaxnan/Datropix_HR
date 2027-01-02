@@ -371,7 +371,8 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | Web: list, choice, warnings, five facts | open (claude-web; the list was handed over 2027-01-02) |
 | q1128-3 (from #1128) | written there, clippy clean, tests not run: `unpaid_trips` with BUSINESS_TRIPS_UNPAID, and BUSINESS_TRIP_BY_HAND (rest of q1128-4). Warnings only, no line; a trip that still waits for its decision is not named |
 | q1144-9 | written there, clippy clean, tests not run: state AFTER_SETTLEMENT of an open difference (`Leavers::settled_to`). A day nobody decided stays UNDECIDED |
-| s8c-1 (review) | fixed: the open list also counts a day that a payslip took; test written, not run. s8c-3 fixed, s8c-4 worded |
+| s8c-1 (review) | fixed: the open list also counts a day that a payslip took; test written, not run. s8c-3 fixed, s8c-5 (the text of AFTER_SETTLEMENT) corrected. Money path approved, subject to green CI |
+| s8c-4 | open: a day the company does not take back stays in the open list for good |
 | s8c-2 | open, worded in LEFT_OUT: a day settled by hand and left out counts as nothing when it changes again. Keeping an unpriced one unpriced has to hold at the approval too, where only the claim is known, or the settlement goes back to DRAFT each time |
 | Not in it | Months without a sheet and days nobody judged have no difference: T-0294 shows them by itself |
 | For the lawyer (Q26, Art. 88) | **open**: may money paid by mistake for changed attendance days be taken from the last dues without his written consent, and does the half of Art. 93 hold for them? On claude-orch's list |

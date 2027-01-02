@@ -50,7 +50,7 @@ pub enum OpenDifferenceState {
     /// sent with.
     FinalSettlement,
     /// The same, but his final settlement is confirmed without it, so nothing takes it by itself: pay or take it by hand, then mark it as
-    /// settled outside on the attendance sheet. One the company does not take back needs only that mark.
+    /// settled outside on the attendance sheet. One the company does not take back is left as it is.
     AfterSettlement,
     /// A calculated run has it. It is settled when that run is locked.
     InRun,
