@@ -134,6 +134,7 @@ describe('a request on behalf of an employee opens the staff screen of that empl
 describe('the staff screens with an employee chosen (T-0190)', () => {
   it('loan: the dialog names the employee and files for that employee', async () => {
     const api = setup();
+    api.loans.decidesPayout = false;
     const { user } = open(api, `/loans/manage?for=${api.chosen.id}`, <LoansPage />, [...BASE, PERMISSION.loansRead, PERMISSION.loansRequestOnBehalf]);
     const dialog = within(await screen.findByRole('dialog', { name: `Request a loan on behalf of ${api.chosen.full_name_en}` }));
     expect(dialog.getByLabelText(/^Employee/)).toHaveValue(`${api.chosen.full_name_en} · ${api.chosen.employee_code}`);

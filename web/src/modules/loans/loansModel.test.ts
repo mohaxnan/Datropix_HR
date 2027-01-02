@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PERMISSION } from '@/lib/permissions';
 import { loansResources } from '@datropix/i18n/loans';
-import { ABOUT, EMPTY_LOAN_FORM, EMPTY_PAYMENT, installmentPlan, loanActions, parseCount, REFUSALS, refusalKey, repaidPercent, validateLoan, validatePayment } from './loansModel';
+import { ABOUT, EMPTY_LOAN_FORM, EMPTY_PAYMENT, installmentPlan, monthlyPlan, loanActions, parseCount, REFUSALS, refusalKey, repaidPercent, validateLoan, validatePayment } from './loansModel';
 import type { LoanInstallment, LoanStage } from './loanTypes';
 
 describe('installment plan', () => {
@@ -47,9 +47,18 @@ describe('request form', () => {
     expect(body).toMatchObject({ kind: 'ADVANCE', principal: 50_000, installment_count: 1 });
   });
 
+  it('by what a month takes: the months follow, and the last one takes the rest', () => {
+    const by = { ...EMPTY_LOAN_FORM, loan_type_id: 't1', by: 'amount' as const, amount: '1000', first_month: '2027-01' };
+    expect(validateLoan({ ...by, monthly: '300' }, ctx).body).toEqual({ kind: 'LOAN', loan_type_id: 't1', principal: 100_000, monthly_amount: 30_000, first_month: '2027-01', note: null });
+    expect(monthlyPlan(100_000, 30_000, '2027-01').map(({ amount }) => amount)).toEqual([30_000, 30_000, 30_000, 10_000]);
+    expect(validateLoan({ ...by, monthly: '1001' }, ctx).errors).toEqual({ monthly: 'request.error.monthlyAbove' });
+    expect(validateLoan({ ...by, monthly: '8' }, ctx).errors).toEqual({ monthly: 'request.error.monthlySmall' });
+    expect(validateLoan({ ...by, monthly: '' }, ctx).errors).toEqual({ monthly: 'form.required' });
+  });
+
   it('builds the body from Arabic-Indic digits', () => {
     const { errors, body } = validateLoan(
-      { employee_id: 'e1', loan_type_id: 't1', kind: 'LOAN', amount: '٣٠٠٠٫٥٠', installments: '٦', first_month: '2027-01', note: ' سفر ' },
+      { employee_id: 'e1', loan_type_id: 't1', kind: 'LOAN', amount: '٣٠٠٠٫٥٠', by: 'count', installments: '٦', monthly: '', first_month: '2027-01', note: ' سفر ', guarantors: '', payout_way: '', payout_due_on: '', files: '' },
       { ...ctx, onBehalf: true },
     );
     expect(errors).toEqual({});

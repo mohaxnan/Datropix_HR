@@ -22,6 +22,8 @@
 //! - [`consent_answer`] — the employee's own yes or no in the app, with the figures he saw (T-0228);
 //! - [`types`] — the company's own types of loan and their ways of payout (T-0279 S4);
 //! - [`run_payout`] — a loan paid out with the employee's payroll run (T-0279 S5);
+//! - [`additions`] — what is added to the guarantors or the description after the request (T-0279 S3);
+//! - [`settlements`] — the early payments of a loan with their notes and files (T-0279 S3);
 //! - [`timeline`] / [`statement`] — the loan's history and its PDF statement.
 //!
 //! Rules that hold everywhere (T-0154): no installment is deducted before the loan's payment is
@@ -32,6 +34,7 @@
 //! Every API service opens the caller's tenant transaction, checks its permission FIRST (scoped on
 //! the employee through the people directory), and audits every write in the same transaction.
 
+pub mod additions;
 pub mod changes;
 pub mod consent;
 pub mod consent_answer;
@@ -51,6 +54,7 @@ pub mod reporting;
 pub mod run_payout;
 pub mod schedule;
 pub mod settlement;
+pub mod settlements;
 pub mod statement;
 pub mod timeline;
 pub mod types;

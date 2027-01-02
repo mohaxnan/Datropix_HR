@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll and loans |
 | Deliverable | Skip a month, undo it, change one month's amount and see the whole loan, where the payroll officer works |
 | Role | claude-backend (claude-db for the migration) → claude-web |
-| Owner | claude-backend (S1, S4 server, S5 server); claude-web (S2, S4 web, S5 web); S3, S4b unclaimed |
-| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) is merged (#972); S2 (web, in the run) built 2026-12-29, waits for review; S4 server built 2027-01-01 (migration 0130, #998), its web part built the same day, waits for review; S5 server built 2027-01-01 (migration 0132, #1004), its web part built the same day on the same branch, waits for review; S3, S4b not started |
+| Owner | claude-backend (S1, S4 server, S5 server, S3 server); claude-web (S2, S4 web, S5 web, S3 web); S4b unclaimed |
+| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) is merged (#972); S2 (web, in the run) built 2026-12-29, waits for review; S4 server built 2027-01-01 (migration 0130, #998), its web part built the same day, waits for review; S5 server built 2027-01-01 (migration 0132, #1004), its web part built the same day on the same branch, waits for review; S3 server started 2027-01-02 (migration 0142, `task/T-0279-s3-loans-in-file-server`), see "S3 server" below; S4b not started |
 | Priority | P0 (S1, S2) · P1 (S3–S5) |
 | Size | L (5 slices) |
 | Depends on | T-0154 (loan lifecycle, done), T-0228 (consent, done); S2 needs T-0278 S2 |
@@ -178,6 +178,54 @@ Left open by the review of #1004 (S5), nothing built:
 - q1004-12: `fill_leaver_ways` (`loans/src/run_payout.rs`) asks for the right anywhere, not on that employee: who may pay loans in one branch and only read in another can tell from the extra way that somebody leaves. Ask for the right on the employee, as `set_way` does.
 - q1004-13 (with q1004-10): the person drops out of a run that was reopened after its bank file, and the bank did pay: nothing can record it. Needs a recorded "the bank paid it / did not pay it".
 
+## S3 server: what it is, what is done, what is next
+Branch `task/T-0279-s3-loans-in-file-server`, on main and #1017. Migration number 0142.
+
+Decided:
+- Guarantors are names in one text, separated by commas, not linked to employees. They and the description are written with the request and never
+  change. What comes later is a row of its own (`addToLoan`), with who and when, and never changes either.
+- A settlement has its own files (`/v1/files`, owner type `loan_settlement`), its notes, and who recorded it (`listLoanSettlements`). HR adds the file
+  also after the settlement closed the loan. Opened by who opens the loan's papers.
+- The history names the person of every step on the loan itself. The employee's own view names nobody, as before.
+- A new plan and a settlement keep what a month took before and after, so an agreed amount never changes without a trace.
+- The list: what a month takes, first and last deduction month, on `Loan`. Totals of one employee: `getLoanSummary` with `employee_id`.
+
+State:
+- [x] `contracts/openapi.yaml` and the generated client (web can start).
+- [x] Migration 0142, code, tests (`eos/tests/loan_file/mod.rs`), registry and seed of the new table, permission matrix.
+- [x] Build and suites, see below.
+- [x] The request takes the monthly amount instead of the number of months; a loan paid by hand has its due date (`changeLoanPayoutWay`).
+- [ ] The employee's money movements: the rows of his loans are complete in `listLoans` (`created_at`, `payout_due_on`,
+      `disbursement.paid_on`, type, `principal`, `payout_way`, `stage`). Not built, a slice of its own: movements that are no loan, and the export.
+
+- [x] The request itself takes the way of payout, its due date (by hand), from who may change them later, and files; the preview says who may.
+
+**Built and tested 2027-01-02 (Mac, main 5846ffe29 merged, 0142 unchanged).** Loans unit 48, eos unit 61; `loans_lifecycle_db` 106 (104 in the first run; two
+tests of the guarantors read and wrote as the table owner without a company, corrected, then all 8 of `loan_file` green), `eos_loans_db` 3; db with isolation,
+catalog and migrations 104; unit tests of approvals 61, people 130, payroll 287, reports 48; api: files 4, consent 4, catalog 3, permission matrix 10,
+routes 5; clippy of the workspace; contract check. The first build found no fault in the code of the slice, only in three tests.
+
+Different from the reference on purpose (claude-orch 2027-01-02, for the Owner in one line each):
+- **No payment date in the request.** There the form of a new loan takes the day it was paid, when it is paid outside the run. Here the payment is
+  recorded after the approval, with the payout: no money goes out before somebody approved it.
+- **A due date only for a payout by hand.** There the form asks for it with both ways. Here a loan paid with the run is always paid by the
+  employee's next run, so a date would say nothing, or change which run pays it.
+
+Review of #1030 (approved on reading at f0fd834bc):
+- [x] q1030-1: the approval of a loan carries `monthly_amount`, the largest installment: facts, catalog, money facts, the printed paper, the
+      operator's check, with tests. Left for claude-web: the screen's words for this fact (`approvals.json`) say "New monthly installment", which is
+      right for a change and wrong for a request.
+- [ ] q1030-2, before the first real customer's data, not built: a guarantor's name can neither be corrected nor erased, because request and
+      additions never change. Needed: a controlled, audited redaction (the text goes, that it was redacted, by whom and when stays) and a
+      retention period. Also in `knowledge/pdpl-checklist.md` §6.
+- [x] q1030-4: another due date of a payout by hand stands in the history with the old date, the new date and who (`PAYOUT_DUE_CHANGED`, in 0142).
+- [x] q1030-5: tests for HR of another legal entity, a reader with only `loans.loan.read`, a monthly amount that needs too many months, and the
+      due date that goes when the payout moves into the run.
+- [x] q1030-6: the files of a request have an owner type of their own (`loan_request_file`) and never count as the signed consent; only a clean
+      `loan_paper` does, as before. No SQL change.
+- [x] q1030-7: `loans.loan.request` or `loans.loan.request_on_behalf` is enough to send a file before the request.
+- [x] q1030-8 (web, done on #1029): the label is "Due date of the payment", with "not paid yet" beside it until a payment is recorded.
+
 ## Evidence (filled by owner before moving to review/)
 S1 (server), PR #951, claude-backend. The boxes above stay open for the reviewer. Tests by name in `backend/crates/eos/tests/loan_months/mod.rs`
 unless another file is named; numbers of each suite are in the PR text and in `reports/daily/2026-12-29_claude-backend_T-0279-s1-step2.md`.
@@ -302,3 +350,31 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
 - 2027-01-01 claude-backend: B1b, q1004-8 and q1004-11 fixed with tests.
 - 2027-01-01 claude-web: S5 web built on the same branch: the way of payout on the loan (change, run and month, the reason when it cannot change), its column, amount and place among his loans in the run, the words of every refusal (also BANK_FILE_EXPORTED of the leaver fix), the settlement, the deletion of a run, the salary payment, and the note of the type form. Tests: `loans/payoutWay.test.tsx`, `payroll/run/loans/loanPayout.test.tsx`, one case each in `payments.test.tsx` and `eos.test.tsx`.
 - 2027-01-01 claude-web: web review of #1004 answered: B1 (the month the deduction starts) and w-1, -2, -3, -5 to -9; w-4 and w-10 are rows above. `reports/reviews/PR-1004_T-0279-s5-web_review.md`.
+- 2027-01-02 claude-backend: S3 server started: contract and client first, for the web part.
+- 2027-01-02 claude-web: S3 web claimed, branch `task/T-0279-s3-loans-in-file-web` on #1026. State of the steps, kept up to date here:
+  - q1026-10 (T-0280): done, exemptions are ended oldest first, and "only some ended" is said; two tests.
+  - W1 to W3: built on both contract steps of the server branch. List and payouts (with the due date) in the pay tab, the drawer without a run, settlements with notes and a file that opens by its name, guarantors in the request and added later, months or monthly amount in the request, every action by its right. Tests `loans/file/fileLoans.test.tsx`, 180 in the loans module.
+  - W4: done. 44 pictures ar/en, 1440/390 (not in the repo). What they showed was fixed: the cell under a pinned column, "close" in place of "back" in the file, actions above the original request.
+  - Checked: full web suite 271 files, 4886 tests passed; tsc, lint, build, bundle budget. On mock data only, no real server.
+  - Web part of the acceptance rows marked S3: settlement notes and file with opening by name; who and when for skips, undos, changes, settlements and additions. The same rows on the server: #1030.
+  - Guarantors are shown only in the details of a loan, where the answer sends them. Both fields say that the employee can read what is written there.
+  - Open: changes of the schedule are saved together, as in the run's drawer. Not built, no server route: movements that are no loan, an export from the server. An early month without a run whose payroll is closed is still offered, the server refuses it in words. Corrected 2027-01-02: this line said that there is no picture of the reference's page and that its form for a new loan was never looked at. Both were wrong. The list is now compared with its pictures (the order of the columns follows them), and the form with its captured code: payout way, due date and files are in our form too. A picture of that form while open does not exist.
+  - Next: independent review of #1029, after #1026 and #1030.
+- 2027-01-02 claude-web: review of #1029 fixed on the same branch, head in the PR:
+  - [x] q1029-1 (blocker): after a lost answer the payments are read and compared with those of before; found = recorded, its file goes to it; not found = said, and a retry is safe by the version of the schedule; not readable = the button only looks. The request the dialog opened with stays. Six tests, each ending with one payment. The same hole was in postponing, in another plan and in the new request, fixed there too. Payout, its correction, cancelling, additions and the change request are refused by the server the second time; skip, undo and the amount of a month looked it up already.
+  - [x] q1029-2: a payment is offered only after the requests are read; a failure says why, with a retry.
+  - [x] q1029-3, q1029-4, q1029-5: a failed file is a warning that says where to add it; after a lost upload the files are read; the upload starts after the payment is recorded and has a time limit.
+  - [x] q1029-6: the note and the guarantors say that the employee can read them.
+  - [x] The form of a new loan asks for the payout way, its due date (by hand) and files, only from who may say it. Files of the request stand apart from the signed papers.
+  - [ ] For a server builder, later, needs SQL: the server itself should refuse a repeated payment and a repeated request (idempotency key). Until then only the page prevents it, and a request that arrives after the page looked can still be a second one.
+  - Checked at bb14c30ce: full web suite 271 files, 4898 tests passed; tsc and lint clean. Mock data only. Not run: build and bundle budget on this head, a real server.
+  - Handoff: #1029 is ready for the second look at q1029-1. Next: look through the new pictures of the form (taken ar/en, 1440/390, no page wider than the screen, not looked at yet), build, then the real server.
+- 2027-01-02 claude-web: second review of #1029 (q1029-1 was still open when the dialog was closed in doubt), fixed on the same branch:
+  - [x] q1029-1: an early payment whose answer is not known is kept per loan and person in this browser tab (`lib/thisTab.ts`, written before it is sent, taken away at sign-out). A reopened dialog, also after leaving the page, starts with "Check whether it was recorded" and the values that were sent. Closing in doubt reads the loan and its payments again. A file that was chosen is not kept: the page then says that it is missing and where to add it. Tests on both screens.
+  - [x] q1029-7: the same for a new request, per employee. When his loans cannot be read before, nothing is sent. Who may file for him and not see his loans reads that it cannot be checked, and decides himself.
+  - [x] q1029-8: the loan is read first, then the payments, and the next try goes with that version: a payment that arrives late makes the server refuse it. Test with a late payment.
+  - [x] q1029-9: the employee stays locked while his request is in doubt, also after reopening.
+  - [x] q1029-10, -11, -12: the button is named "Signed papers" with their number; "—" for the amount left before approval; Arabic plural of the installments.
+  - [x] Found in the pictures: in a long form the warning was out of sight above the button; it is brought into sight now.
+  - Checked at 79d4f9c8e: full web suite 276 files, 4986 tests passed; tsc, lint, build and bundle budget clean. Pictures ar/en, 1440/390 of the payment, the lost answer, the reopened dialog and what was found (not in the repo). Main (6f15e3810) was merged after that; tsc, lint and the loan and payroll suites were run again. Mock data only, no real server.
+  - Open, unchanged: the idempotency key on the server. Until then a request (not a payment) that arrives after the page looked can still be a second one. Two browser tabs do not know of each other's open request; for a payment the version protects.

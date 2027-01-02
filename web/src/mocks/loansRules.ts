@@ -1,10 +1,12 @@
 import type { Schemas } from '@datropix/api-client';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInstallment } from '@/modules/loans/loanTypes';
-import { MAX_INSTALLMENTS, installmentPlan } from '@/modules/loans/loansModel';
-import { changeMonth, refreshSkips } from './loanMonths';
+import { MAX_INSTALLMENTS, NOTE_MAX, installmentPlan, requestedPlan } from '@/modules/loans/loansModel';
+import { isEarlyPayment } from '@/modules/payroll/run/loans/loanPlan';
+import { fileCounts } from './filesHandlers';
+import { changeMonth, loanActor, refreshSkips } from './loanMonths';
 import { SHARE_LIMIT_BP, WAGE, answerConsent, askConsent, bandOf, consentCheck, consentProblem, consentQuestion, heaviest, shareOf, stops } from './loansConsent';
-import { waysOf } from './loanTypeHandlers';
+import { chosenType, ofEntity, waysOf } from './loanTypeHandlers';
 import { type LoansDb, loanUuid } from './loansHandlers';
 
 /**
@@ -38,8 +40,11 @@ const now = () => new Date().toISOString();
 export const isFree = (item: LoanInstallment) => item.status === 'SCHEDULED' && !item.payroll_run_id;
 export const sumOf = (items: ReadonlyArray<{ amount: number }>) => items.reduce((sum, item) => sum + item.amount, 0);
 
+/** Steps somebody takes on the loan itself: the server names him, and nobody in the employee's own view. */
+const STEPS: readonly Event['kind'][] = ['DISBURSED', 'DISBURSEMENT_CORRECTED', 'PAYOUT_SET_IN_RUN', 'PAYOUT_SET_OUTSIDE', 'PAYOUT_DUE_CHANGED', 'POSTPONED', 'RESCHEDULED', 'SETTLED_EARLY', 'CANCELLED', 'GUARANTORS_ADDED', 'DESCRIPTION_ADDED'];
+
 export function record(db: LoansDb, loan: Loan, kind: Event['kind'], more: Partial<Event> = {}) {
-  const entry: Event = { at: now(), kind, month: null, to_month: null, amount: null, count: null, reason: null, change_request_id: null, ...more };
+  const entry: Event = { at: now(), kind, month: null, to_month: null, amount: null, count: null, reason: null, change_request_id: null, ...(STEPS.includes(kind) && loan.employee_id !== db.meEmployeeId ? { actor: loanActor(db) } : {}), ...more };
   db.events.set(loan.id, [...(db.events.get(loan.id) ?? []), entry]);
 }
 
@@ -53,11 +58,13 @@ const needsConsent = (db: LoansDb, loan: Loan) => {
 /** The eligibility line and the schedule of a request; waiting loans count too, because all of them may run. */
 export function previewLoan(db: LoansDb, employeeId: string, input: Schemas['LoanInput']): Schemas['LoanPreview'] {
   const open = db.loans.filter((one) => one.employee_id === employeeId && (one.status === 'PENDING' || one.status === 'ACTIVE'));
-  const plan = installmentPlan(input.principal, input.installment_count, input.first_month);
+  const plan = requestedPlan(input);
   const share = shareOf(heaviest(plan, open).together);
   const largest = Math.ceil((Math.max(...plan.map((item) => item.amount)) * 10_000) / WAGE);
   let left = input.principal;
+  const payout = payoutChoice(db, { ...input, employee_id: employeeId });
   return {
+    ...(payout ? { payout } : {}),
     eligible: true,
     checks: [{ code: 'INSTALLMENT_SHARE', outcome: share > SHARE_LIMIT_BP ? 'WARN' : 'PASS', actual: share, limit: SHARE_LIMIT_BP, band: bandOf(share) }],
     schedule: plan.map((item) => ({ ...item, balance_after: (left -= item.amount) })),
@@ -72,6 +79,19 @@ export function previewLoan(db: LoansDb, employeeId: string, input: Schemas['Loa
       outstanding: one.outstanding,
       monthly_amount: one.installments.find((item) => item.status === 'SCHEDULED')?.amount ?? 0,
     })),
+  };
+}
+
+/** What a month takes, and the first and last of them: as `monthly_amount` of the contract. */
+function ofMonths(loan: Loan): Pick<Loan, 'monthly_amount' | 'first_deduction_month' | 'last_deduction_month'> {
+  const rows = loan.installments.filter((item) => item.state !== 'RESCHEDULED' && !isEarlyPayment(item, loan.installments));
+  const open = rows.filter((item) => item.status === 'SCHEDULED');
+  const counts = new Map<number, number>();
+  for (const { amount } of open.length > 0 ? open : rows) counts.set(amount, (counts.get(amount) ?? 0) + 1);
+  return {
+    monthly_amount: [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null,
+    first_deduction_month: rows[0]?.due_month ?? null,
+    last_deduction_month: rows.at(-1)?.due_month ?? null,
   };
 }
 
@@ -100,6 +120,7 @@ export function refresh(db: LoansDb, loan: Loan, via: Loan['completed_via'] = 'P
   else delete loan.awaiting_payout_amount;
   loan.in_payroll = sumOf(open.filter((item) => item.payroll_run_id));
   refreshSkips(db, loan);
+  Object.assign(loan, ofMonths(loan));
   loan.next_installment = open[0] ? { due_month: open[0].due_month, amount: open[0].amount } : null;
 }
 
@@ -172,14 +193,47 @@ function letGo(db: LoansDb, loan: Loan) {
   loan.payout_run_id = null;
 }
 
-function setPayoutWay(db: LoansDb, loan: Loan, { payout_way: way }: Schemas['LoanPayoutWayInput']) {
+/** Two years before or after today. */
+const isNear = (db: LoansDb, day: string) => Math.abs(Date.parse(day) - Date.parse(db.today)) <= 731 * 86_400_000;
+
+/** What the sender of a request may say about its payout (`run_payout::start_of`): nothing about his own. */
+function payoutChoice(db: LoansDb, input: Schemas['LoanInput']): Schemas['LoanPayoutChoice'] | null {
+  const type = chosenType(db, input);
+  const person = db.people.employees.find(({ id }) => id === input.employee_id);
+  if (!type || !person || person.id === db.meEmployeeId || db.decidesPayout === false) return null;
+  const { payout_ways, default_payout } = ofEntity(db, type, person.legal_entity_id);
+  return { payout_ways, default_payout };
+}
+
+/** Why the payout of a request is not taken; only the request itself, not its preview, misses a due date. */
+export function payoutProblem(db: LoansDb, input: Schemas['LoanInput'], sending = false): Refusal | null {
+  const { payout_way: way, payout_due_on: due } = input;
+  const choice = payoutChoice(db, input);
+  if (!choice && db.decidesPayout === false && (way || due)) return new Refusal(403, []);
+  if (!choice) return way ? invalid('payout_way', 'OWN_LOAN') : due ? invalid('payout_due_on', 'OWN_LOAN') : null;
+  if (way && !choice.payout_ways.includes(way)) return invalid('payout_way', 'NOT_ALLOWED');
+  if (due && (way ?? choice.default_payout) === 'IN_RUN') return invalid('payout_due_on', 'NOT_ALLOWED');
+  if (due && !isNear(db, due)) return invalid('payout_due_on', 'OUT_OF_RANGE');
+  return sending && way === 'OUTSIDE' && !due ? invalid('payout_due_on', 'REQUIRED') : null;
+}
+
+function setPayoutWay(db: LoansDb, loan: Loan, { payout_way: way, payout_due_on: due }: Schemas['LoanPayoutWayInput']) {
   notOwn(db, loan);
   if (loan.stage !== 'AWAITING_APPROVAL' && loan.stage !== 'AWAITING_PAYOUT') throw conflict('status', 'NOT_AWAITING_PAYOUT');
-  if (way === loan.payout_way) return;
-  if (!waysOf(db, loan).includes(way)) throw invalid('payout_way', 'NOT_ALLOWED');
+  if (due && way === 'IN_RUN') throw invalid('payout_due_on', 'NOT_ALLOWED');
+  if (due && !isNear(db, due)) throw invalid('payout_due_on', 'OUT_OF_RANGE');
+  if (way !== loan.payout_way && !waysOf(db, loan).includes(way)) throw invalid('payout_way', 'NOT_ALLOWED');
+  const was = loan.payout_due_on ?? null;
+  const next = way === 'IN_RUN' ? null : due === undefined ? was : due;
+  const moved = () => {
+    loan.payout_due_on = next;
+    if (next !== was) record(db, loan, 'PAYOUT_DUE_CHANGED', { ...(was ? { due_before: was } : {}), ...(next ? { due_after: next } : {}) });
+  };
+  if (way === loan.payout_way) return moved();
   letGo(db, loan);
   loan.payout_way = way;
   record(db, loan, way === 'IN_RUN' ? 'PAYOUT_SET_IN_RUN' : 'PAYOUT_SET_OUTSIDE');
+  moved();
 }
 
 /** He leaves: his unpaid loans come off the open runs and are paid by hand; one that a sent run carries stays (`leaves`). */
@@ -351,12 +405,15 @@ function reschedule(db: LoansDb, loan: Loan, input: PlanInput, reason: string | 
   // His own request for this plan is his consent to its installments.
   if (changeId) db.consents.set(loan.id, Math.max(...plan.after.map((item) => item.amount)));
   const month = plan.before[0]?.due_month ?? null;
+  const installment_before = loan.monthly_amount;
   replaceFree(loan, plan.after);
   record(db, loan, 'RESCHEDULED', {
     month,
     to_month: plan.after[0]?.due_month ?? null,
     amount: plan.free_balance,
     count: plan.after.length,
+    installment_before,
+    installment_after: plan.after[0]?.amount ?? null,
     reason,
     change_request_id: changeId,
   });
@@ -394,9 +451,17 @@ function settle(db: LoansDb, loan: Loan, input: Schemas['SettleInput'] | null): 
     for (let left = rest; left > 0; left -= monthly) planned.push({ due_month: shiftMonth(due_month, planned.length), amount: Math.min(monthly, left) });
     replaceFree(loan, planned, { amount, due_month });
   }
-  record(db, loan, 'SETTLED_EARLY', { amount, change_request_id: input?.change_request_id ?? null });
+  const installment_before = loan.monthly_amount;
+  Object.assign(loan, ofMonths(loan));
+  const open = loan.installments.some((item) => item.status === 'SCHEDULED');
+  record(db, loan, 'SETTLED_EARLY', { amount, installment_before, installment_after: open ? loan.monthly_amount : null, change_request_id: input?.change_request_id ?? null });
   refresh(db, loan, 'EARLY_SETTLEMENT');
-  return { settled_amount: amount, left_in_payroll: loan.in_payroll, payment_id: input ? loanUuid('a4000000', ++db.seq) : null, loan };
+  const payment_id = input ? loanUuid('a4000000', ++db.seq) : null;
+  if (input && payment_id) {
+    const settlement: Schemas['LoanSettlement'] = { id: payment_id, amount, paid_on: input.paid_on, method: input.method, reference: input.reference ?? null, effect: amount === free ? null : (input.effect ?? 'FEWER_INSTALLMENTS'), note: input.note ?? null, recorded_at: now(), recorded_by: loanActor(db), file_count: 0, unusable_file_count: 0 };
+    db.settlements.set(loan.id, [...(db.settlements.get(loan.id) ?? []), settlement]);
+  }
+  return { settled_amount: amount, left_in_payroll: loan.in_payroll, payment_id, loan };
 }
 
 function requestChange(db: LoansDb, loan: Loan, input: Schemas['LoanChangeInput']): Change {
@@ -481,6 +546,21 @@ function direct(db: LoansDb, loan: Loan, input: { reason: string; schedule_versi
   return reason;
 }
 
+/** More guarantors or description: nothing that stands is changed. */
+function addWords(db: LoansDb, loan: Loan, input: Schemas['LoanAdditionInput']) {
+  notOwn(db, loan);
+  const words = [['guarantor_names', 'GUARANTORS', 'GUARANTORS_ADDED'], ['note', 'DESCRIPTION', 'DESCRIPTION_ADDED']] as const;
+  const given = words.flatMap(([key, field, kind]) => (input[key]?.trim() ? [{ key, field, kind, text: input[key].trim() }] : []));
+  if (given.length === 0) throw invalid('guarantor_names', 'REQUIRED');
+  for (const { key, text } of given) if (text.length > NOTE_MAX) throw invalid(key, 'TOO_LONG');
+  if (loan.status !== 'PENDING' && loan.status !== 'ACTIVE') throw conflict('loan_id', 'LOAN_CLOSED');
+  for (const { key, field, text } of given) if (loan.additions?.some((one) => one.field === field && one.text === text)) throw conflict(key, 'ALREADY_ADDED');
+  for (const { field, kind, text } of given) {
+    loan.additions = [...(loan.additions ?? []), { id: loanUuid('a5000000', ++db.seq), field, text, added_at: now(), added_by: loanActor(db) }];
+    record(db, loan, kind, { text });
+  }
+}
+
 /** One call on one loan: the answer body, or a `Refusal`. */
 export function actOnLoan(db: LoansDb, loan: Loan, call: string, body: unknown, requestId: string): object {
   refresh(db, loan);
@@ -536,6 +616,11 @@ export function actOnLoan(db: LoansDb, loan: Loan, call: string, body: unknown, 
     case 'post /change-amount':
       changeMonth(db, loan, 'amount', body as Schemas['ChangeLoanMonthAmountInput'], '');
       break;
+    case 'post /additions':
+      addWords(db, loan, body as Schemas['LoanAdditionInput']);
+      break;
+    case 'get /settlements':
+      return { items: (db.settlements.get(loan.id) ?? []).map((one) => ({ ...one, ...fileCounts(db.files, 'loan_settlement', one.id) })) };
     case 'get /timeline':
       return { items: db.events.get(loan.id) ?? [] };
   }

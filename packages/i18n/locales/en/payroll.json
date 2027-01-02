@@ -4004,7 +4004,8 @@
     "tabs": "Parts of the loan",
     "tab": {
       "info": "Basic information",
-      "schedule": "Schedule"
+      "schedule": "Schedule",
+      "settlements": "Early payments"
     },
     "info": {
       "status": "Status",
@@ -4014,7 +4015,6 @@
       "next": "Next installment",
       "first": "Deduction starts",
       "last": "Last month",
-      "note": "Description",
       "afterRun": "After the month of the run that pays it",
       "afterMonth": "After {{month}}",
       "startsAfter": "Installments start only after the month of this run, because it pays the loan. Their months move later when the payout is recorded.",
@@ -5223,7 +5223,8 @@
         "refused": "Not changed:",
         "unknown": "The server did not answer, so we do not know whether it was saved:",
         "untried": "We did not get to them:",
-        "done": "Done:"
+        "done": "Done:",
+        "some": "Only some of their exemptions ended, and they are still exempt:"
       },
       "added_one": "One employee was added to the exemption.",
       "added_other": "{{count}} employees were added to the exemption.",
