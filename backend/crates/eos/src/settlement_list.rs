@@ -150,9 +150,9 @@ macro_rules! found {
 impl Search {
     fn bound<'q>(
         &'q self,
-        sql: &'static str,
+        query: sqlx::query::Query<'q, sqlx::Postgres, PgArguments>,
     ) -> sqlx::query::Query<'q, sqlx::Postgres, PgArguments> {
-        sqlx::query(sql)
+        query
             .bind(self.tenant)
             .bind(&self.people)
             .bind(self.statuses.as_deref())
@@ -164,7 +164,7 @@ impl Search {
     }
 
     async fn count(&self, tx: &mut TenantTx) -> Result<i64, AppError> {
-        self.bound(concat!("SELECT count(*)", found!()))
+        self.bound(sqlx::query(concat!("SELECT count(*)", found!())))
             .fetch_one(&mut **tx)
             .await
             .and_then(|row| row.try_get(0))
@@ -181,7 +181,7 @@ impl Search {
     ) -> Result<Vec<(Settlement, i64)>, AppError> {
         let (after_key, after_id) = after.unzip();
         let rows = self
-            .bound(concat!(
+            .bound(sqlx::query(concat!(
                 "SELECT ",
                 settlement_columns!(),
                 ", sort_key FROM (SELECT s.*, CASE $9::text \
@@ -191,7 +191,7 @@ impl Search {
                 found!(),
                 ") AS listed WHERE $11::bigint IS NULL OR (sort_key * $10::bigint, id) > ($11 * $10, $12::uuid) \
                  ORDER BY sort_key * $10, id LIMIT $13"
-            ))
+            )))
             .bind(filter.sort.key())
             .bind(filter.order.sign())
             .bind(after_key)
