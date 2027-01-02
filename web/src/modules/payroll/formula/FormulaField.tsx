@@ -19,7 +19,7 @@ const UNFINISHED: ReadonlySet<string> = new Set(['EMPTY', 'ENDS_WITH_OPERATOR', 
  * Digits and signs are typed, names come from the lists. The field decides nothing: `problems` comes from who holds the value.
  * `whole`: functions, conditions and comparisons too, from a third list or typed by their English names (T-0280 S3n).
  */
-export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, frame, sentence: ofServer, whole = false, foldable = false, notes = true, onDropped, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; /** Fixed parts around what is written here: the sentence says the whole. */ frame?: Frame | null; /** The whole formula in words as the server says it, where the fixed part is not known here; null: not known yet. */ sentence?: string | null; whole?: boolean; /** The sentence opens and closes. */ foldable?: boolean; /** What its variables mean, under it; false: whoever holds it says that elsewhere. */ notes?: boolean; /** True while the field says that letters were dropped: what he typed is not all in the value. */ onDropped?: (dropped: boolean) => void; onChange: (parts: readonly FormulaPart[]) => void }) {
+export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, frame, sentence: ofServer, whole = false, foldable = false, unfolded = false, notes = true, onDropped, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; /** Fixed parts around what is written here: the sentence says the whole. */ frame?: Frame | null; /** The whole formula in words as the server says it, where the fixed part is not known here; null: not known yet. */ sentence?: string | null; whole?: boolean; /** The sentence opens and closes. */ foldable?: boolean; /** It is open at first. */ unfolded?: boolean; /** What its variables mean, under it; false: whoever holds it says that elsewhere. */ notes?: boolean; /** True while the field says that letters were dropped: what he typed is not all in the value. */ onDropped?: (dropped: boolean) => void; onChange: (parts: readonly FormulaPart[]) => void }) {
   const { t } = usePayrollTranslation();
   const forwardKey = Direction.useDirection() === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
   const names = useFormulaNames(known);
@@ -251,7 +251,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
       ) : checking ? (
         <p className="text-xs text-muted-foreground">{checking}</p>
       ) : null}
-      {sentence ? <FormulaSentence id={`${id}-sentence`} text={sentence} foldable={foldable} /> : null}
+      {sentence ? <FormulaSentence id={`${id}-sentence`} text={sentence} foldable={foldable} unfolded={unfolded} /> : null}
       {notes ? <FormulaNotes known={known} parts={value} /> : null}
     </div>
   );
@@ -273,10 +273,10 @@ export function FormulaNotes({ known, parts }: { known: Vocabulary; parts: reado
   );
 }
 
-/** The formula in words; a long one is folded first. `foldable`: behind its title, closed at first. */
-export function FormulaSentence({ id, text, title, foldable = false }: { id?: string; text: string; title?: string; foldable?: boolean }) {
+/** The formula in words; a long one is folded first. `foldable`: behind its title, closed at first unless `unfolded`. */
+export function FormulaSentence({ id, text, title, foldable = false, unfolded = false }: { id?: string; text: string; title?: string; foldable?: boolean; unfolded?: boolean }) {
   const { t } = usePayrollTranslation();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(unfolded);
   const long = text.length >= LONG_SENTENCE;
   if (foldable) {
     return (

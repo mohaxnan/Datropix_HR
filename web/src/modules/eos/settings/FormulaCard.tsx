@@ -8,7 +8,7 @@ import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { FormulaField, FormulaNotes, FormulaSentence } from '@/modules/payroll/formula/FormulaField';
-import { type FormulaPart, type Vocabulary, problemsOf, sameParts, withNamesApart } from '@/modules/payroll/formula/formulaModel';
+import { type FormulaPart, type Vocabulary, aroundHead, headOf, problemsOf, restOf, sameParts, withNamesApart } from '@/modules/payroll/formula/formulaModel';
 import { formatDaysX100 } from '@/modules/leave/leaveModel';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { eosApi } from '../eosApi';
@@ -60,7 +60,8 @@ export function FormulaCard({
   const versions = versionsOf(group, kind);
   const [from, setFrom] = useState(today);
   // What is changed is what would count on that day: also a version of a later day can be replaced or ended.
-  const standing = versionOn(versions, from || today)?.stated ?? null;
+  const onDay = versionOn(versions, from || today);
+  const standing = onDay?.stated ?? null;
   const stated = standing?.parts ?? null;
   /** Without a formula of its own the card opens on that of the rules, to be changed: as long as it stands as it is, nothing is to be saved. */
   const [way, setWay] = useState<Way>('FORMULA');
@@ -68,11 +69,17 @@ export function FormulaCard({
   // Another day was chosen, or the page was read again: where nothing was written the card shows what stands now, so an older formula is
   // never saved unasked. What was written stays.
   const stands = stated ?? base.rules_formula.parts;
+  /** Of a formula that is "wage × the rest of the rules" the box holds the wage alone, and the sentence says all of it. Any other stands in the box whole. */
+  const rest = restOf(base.rules_formula.parts);
+  const [inWhole, setInWhole] = useState(() => headOf(stands, rest) === null);
+  /** The wage as it is being written, with what it made of the formula: it may have no brackets to be found by yet. */
+  const [written, setWritten] = useState<{ head: readonly FormulaPart[]; rest: readonly FormulaPart[]; parts: readonly FormulaPart[] } | null>(null);
   const [seen, setSeen] = useState({ parts: stands, own: stated !== null });
   if (seen.own !== (stated !== null) || !sameParts(seen.parts, stands)) {
     setSeen({ parts: stands, own: stated !== null });
     if (way === 'FORMULA' ? sameParts(parts, seen.parts) : !seen.own || !stated) {
       setParts(stands);
+      setInWhole(headOf(stands, rest) === null);
       if (stated) setWay('FORMULA');
     }
   }
@@ -83,6 +90,7 @@ export function FormulaCard({
   const [doubt, setDoubt] = useState<SettlementFormulaInput | null>(null);
   /** Letters were dropped from the field, perhaps by the very press on "save". */
   const dropped = useRef(false);
+  const section = useRef<HTMLElement>(null);
 
   const known: Vocabulary = { words: base.words, own: null, items: new Map() };
   const shown = way === 'FORMULA' ? parts : base.rules_formula.parts;
@@ -90,10 +98,21 @@ export function FormulaCard({
   /** What stands in the card is what the rules give. */
   const asRules = way === 'RULES' || (!stated && !changed);
   const inForce = versionOn(versions, today);
-  const local = way === 'FORMULA' ? problemsOf(parts, known) : [];
+  const later = nextAfter(versions, today);
+  const head = inWhole || !rest ? null : written?.parts === parts && sameParts(written.rest, rest) ? written.head : headOf(parts, rest);
+  const frame = head && rest ? aroundHead(head, rest) : null;
+  /** The place in the box; what is wrong outside of it is said without one. */
+  const inBox = <P extends { at: number | null }>(problem: P): P => {
+    if (!head || !frame || problem.at === null) return problem;
+    const at = problem.at - frame.before.length;
+    return { ...problem, at: at >= 0 && at < head.length ? at : null };
+  };
+  // The wage must stand by itself: brackets that close what is around it would change the rest.
+  const alone = way === 'FORMULA' && head ? problemsOf(head, known) : [];
+  const local = way !== 'FORMULA' ? [] : alone.length > 0 ? alone : problemsOf(parts, known).map(inBox);
   // The rules are shown as they are today, so their example is of today too.
   const { answer, asking, failed } = usePreview(kind, shown, asRules ? '' : from, local.length === 0);
-  const problems = local.length > 0 ? local : (answer?.problems ?? []).map(({ at, code }) => ({ at, code }));
+  const problems = local.length > 0 ? local : (answer?.problems ?? []).map(({ at, code }) => inBox({ at, code }));
   const blocked = way === 'FORMULA' && (problems.length > 0 || asking || (answer !== null && !answer.valid));
   const until = nextAfter(versions, from);
   const replaced = versions.some(({ effective_from }) => effective_from === from);
@@ -149,7 +168,7 @@ export function FormulaCard({
   const busy = disabled || saving;
   const preview = problems.length === 0 ? <PreviewText kind={kind} article={base.article} byRules={asRules} answer={answer} asking={asking} /> : null;
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 md:px-6">
+    <section ref={section} aria-labelledby={id} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 md:px-6">
       <div>
         <h3 id={id} className="text-base font-semibold">
           {t(`settings.formula.title.${kind}`)}
@@ -158,7 +177,10 @@ export function FormulaCard({
         <p className="mt-2 text-sm" data-in-force="">
           <span className="text-muted-foreground">{t('settings.formula.today')}</span>{' '}
           <strong className="font-semibold">{inForce?.stated ? t('settings.formula.todayOwn', { date: dates.civil(inForce.effective_from) }) : t('settings.formula.ways.RULES')}</strong>
-          {inForce?.stated || !mayChange ? null : <span className="text-muted-foreground"> {t('settings.formula.todayRules')}</span>}
+          {/* Only while the box holds what the line names; on another day it holds what counts from then on. */}
+          {!inForce?.stated && asRules && !changed && mayChange ? <span className="text-muted-foreground"> {t('settings.formula.todayRules')}</span> : null}
+          {onDay && onDay.id !== inForce?.id && !changed ? <span> {t('settings.formula.shownFrom', { date: dates.civil(onDay.effective_from) })}</span> : null}
+          {later && (!onDay || onDay.effective_from < later) ? <span> {t('settings.formula.laterFrom', { date: dates.civil(later) })}</span> : null}
         </p>
       </div>
       <Field label={t('settings.formula.way')} required>
@@ -181,20 +203,29 @@ export function FormulaCard({
       </Field>
       {way === 'FORMULA' && mayChange ? (
         <FormulaField
+          key={head ? 'wage' : 'whole'}
           label={t('settings.formula.label')}
           known={known}
-          value={parts}
+          value={head ?? parts}
+          frame={frame}
           problems={problems}
           checking={failed ? t('settings.formula.unchecked') : null}
           shown={changed && !asking && local.length === 0}
           disabled={busy}
           whole
           foldable={folds}
+          unfolded={head !== null}
           notes={false}
           onDropped={(now) => (dropped.current = now)}
           onChange={(next) => {
             touch();
-            setParts(next);
+            if (!head || !rest) return setParts(next);
+            const around = aroundHead(next, rest);
+            // Back to what stands, also where that has brackets of its own: then nothing is changed.
+            const back = headOf(stands, rest);
+            const made = back && sameParts(next, back) ? stands : [...around.before, ...next, ...around.after];
+            setWritten({ head: next, rest, parts: made });
+            setParts(made);
           }}
         />
       ) : (
@@ -206,6 +237,21 @@ export function FormulaCard({
           />
         </>
       )}
+      {way === 'FORMULA' && mayChange && head ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="self-start max-md:h-11"
+          disabled={busy || alone.length > 0}
+          onClick={() => {
+            setInWhole(true);
+            requestAnimationFrame(() => section.current?.querySelector<HTMLElement>('[data-formula] input')?.focus());
+          }}
+        >
+          {t('settings.formula.editWhole')}
+        </Button>
+      ) : null}
       {changed ? preview : null}
       {mayChange && changed && from && (replaced || from !== today) ? (
         <InlineMessage tone={replaced ? 'warning' : 'info'}>

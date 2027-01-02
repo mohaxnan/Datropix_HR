@@ -1531,7 +1531,10 @@
       "more": "A worked example, the first day and the versions",
       "moreRead": "A worked example and the versions",
       "counts": "what you save counts from {{date}}",
-      "pickDay": "choose the first day"
+      "pickDay": "choose the first day",
+      "editWhole": "Edit the whole formula",
+      "shownFrom": "What is shown here counts from {{date}}.",
+      "laterFrom": "Another saved version counts from {{date}}."
     },
     "pickGroup": "Choose the group",
     "groupGone": "The pay group in the link is not there. Choose a group to see its settings."
