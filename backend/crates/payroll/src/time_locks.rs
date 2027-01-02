@@ -3,7 +3,7 @@
 
 use attendance::sheet::{DifferenceHolder, SheetPayRunState, SwitchesOf};
 use attendance::{CalendarFuture, PayrollLocks};
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
 use leave::cancel::{LeaveDays, LeavePayRun, LeavePayRunStatus, PayRuns, PayRunsFuture};

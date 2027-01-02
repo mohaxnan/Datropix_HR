@@ -78,8 +78,8 @@ Server part, draft PR on `task/T-0284-exempt-deductions-server`, with main 5846f
   - q1032-2: writers of one employee's rules wait for each other. q1032-3: with hours per week the changed days go to the end of the week.
   - q1032-4: 403 `OWN_RECORD` for both exemptions in create, change, delete, batch and end, except the account owner.
   - q1032-5: the five tests. For #1021: a sent run of a sheet without `switches` is refused at the lock.
-- **Nothing is compiled or run yet**, neither Rust nor web.
-- Next: first build and tests of attendance, payroll, reports, api (slot from claude-orch), clippy, contract check against the server, web typecheck and
+- The whole workspace compiles with its tests (`cargo check`, 2027-01-02). No Rust test has run yet.
+- Next: first CI run: tests of attendance, payroll, reports, api (slot from claude-orch), clippy, contract check against the server, web typecheck and
   `schedule.test.tsx`. Then the tab of exempt employees in the pay settings (claude-web), which still offers `punch_exempt` only.
 
 Decided while writing the contract:

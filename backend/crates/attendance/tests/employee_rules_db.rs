@@ -182,7 +182,7 @@ fn codes(answer: &EmployeeRuleBatchResult) -> Vec<(Uuid, Option<RuleRefusalCode>
         .collect()
 }
 
-async fn count(w: &World, sql: &str) -> i64 {
+async fn count(w: &World, sql: &'static str) -> i64 {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query_scalar(sql).fetch_one(&mut *tx).await.unwrap()
 }
@@ -299,7 +299,7 @@ async fn a_batch_answers_for_each_employee() {
         count(&w, "SELECT count(*) FROM time_employee_rules").await,
         3
     );
-    let audited = "SELECT count(*) FROM audit_log WHERE action = 'time.employee_rule.create'";
+    let audited = "SELECT count(*) FROM audit_events WHERE action = 'time.employee_rule.create'";
     assert_eq!(count(&w, audited).await, 3);
 
     // What is wrong with the call itself is one 400.
