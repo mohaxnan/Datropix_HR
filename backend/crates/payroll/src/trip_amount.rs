@@ -85,10 +85,7 @@ pub enum TripProblem {
 }
 
 impl TripProblem {
-    pub const ALL: [TripProblem; 2] = [
-        TripProblem::NoTripPolicy,
-        TripProblem::CityNotInPolicy,
-    ];
+    pub const ALL: [TripProblem; 2] = [TripProblem::NoTripPolicy, TripProblem::CityNotInPolicy];
 
     pub const fn code(self) -> &'static str {
         match self {
@@ -275,12 +272,21 @@ mod tests {
         let all = [true; 3];
         let day = policy(TripStayBasis::PerDay, 0);
         // Three days: 3 x 400, 3 x 150, 3 x 90.50.
-        assert_eq!(of(&day, 12, all), (3, vec![120_000, 45_000, 27_150], 192_150));
+        assert_eq!(
+            of(&day, 12, all),
+            (3, vec![120_000, 45_000, 27_150], 192_150)
+        );
         let night = policy(TripStayBasis::PerNight, 0);
-        assert_eq!(of(&night, 12, all), (3, vec![80_000, 45_000, 27_150], 152_150));
+        assert_eq!(
+            of(&night, 12, all),
+            (3, vec![80_000, 45_000, 27_150], 152_150)
+        );
         // There and back on one day: no night.
         assert_eq!(of(&night, 10, all), (1, vec![0, 15_000, 9_050], 24_050));
-        assert_eq!(of(&day, 12, [false, true, false]), (3, vec![45_000], 45_000));
+        assert_eq!(
+            of(&day, 12, [false, true, false]),
+            (3, vec![45_000], 45_000)
+        );
         assert_eq!(of(&day, 12, [false; 3]), (3, vec![], 0));
     }
 

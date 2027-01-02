@@ -3409,6 +3409,14 @@ pub const FK_PROBES: &[FkProbe] = &[
                     withdrawn_by_membership_id = $1::uuid, withdraw_reason = 'Synthetic reason' WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM payroll_trips WHERE tenant_id = $2 AND status = 'APPROVED' ORDER BY id LIMIT 1)",
     },
+    // 0180: who set what the trip pays.
+    FkProbe {
+        constraint: "public.payroll_trips.payroll_trips_amount_set_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_trips SET paid_outside_run = true, amount_note = 'Synthetic note', amount_set_at = now(), \
+                    amount_set_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_trips WHERE tenant_id = $2 AND status = 'APPROVED' AND pay_run_id IS NULL ORDER BY id LIMIT 1)",
+    },
     FkProbe {
         constraint: "public.payroll_trips.payroll_trips_run_fk",
         target: FkTarget::PayrollRun,

@@ -1,7 +1,6 @@
-//! Business trips (T-0270, migration 0173): the request and its approval chain, the amount that is not settled yet, how an approved
-//! amount reaches a payroll run once, cancelling, rights and tenant isolation. What a trip does to attendance is in
-//! tests/sheet_pay_db.rs. While the rule of the amount is open no approval writes one, so the tests of the money write an approved
-//! trip as the decision job would. Synthetic data only.
+//! Business trips (T-0270, migrations 0173 and 0180): the request and its approval chain, the amount of the policy or of HR and who may
+//! approve it, how an approved amount reaches a payroll run once, cancelling, rights and tenant isolation. What a trip does to attendance
+//! is in tests/sheet_pay_db.rs. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod group_world;
@@ -26,13 +25,13 @@ use payroll::pay_groups::{PayGroupMemberInput, PayGroupRunInput};
 use payroll::pay_items::PayItemKind;
 use payroll::payslips::Payslip;
 use payroll::runs::{EntryKind, RunEntryInput};
-use payroll::trip_amount::{TripAllowance, TripAllowances, TripProblem};
+use payroll::trip_amount::{TripAllowances, TripProblem};
 use payroll::trip_policies::{
     self, TripCityInput, TripDestinationInput, TripPolicy, TripPolicyInput, TripPolicyUpdate,
     TripStayBasis,
 };
 use payroll::trips::{
-    self, AmountGuard, Trip, TripFilter, TripInput, TripStatus, TripWithdrawInput,
+    self, AmountGuard, Trip, TripAmountInput, TripFilter, TripInput, TripStatus, TripWithdrawInput,
 };
 use uuid::Uuid;
 
@@ -121,15 +120,30 @@ async fn withdraw(w: &World, who: &Principal, id: Uuid) -> Result<Trip, AppError
     trips::withdraw(&w.module, &caller(who), &meta(), id, &input).await
 }
 
-/// The decision of `who` with the guard the api wires, without the job that applies it.
+/// The decision of `who`, who sees the trip as it is now.
 async fn answers(
     w: &World,
     who: &Principal,
     trip: &Trip,
     decision: Decision,
 ) -> Result<(), AppError> {
+    let amount = read(w, trip.id).await.amount;
+    answers_seeing(w, who, trip, decision, amount.map(Money::halalas)).await
+}
+
+/// The decision of `who`, who saw this amount, as the api wires it, without the job that applies it.
+async fn answers_seeing(
+    w: &World,
+    who: &Principal,
+    trip: &Trip,
+    decision: Decision,
+    amount: Option<i64>,
+) -> Result<(), AppError> {
+    let seen = payroll::agreed::SeenAmount(amount.map(Money::from_halalas));
     let engine = w.module.attendance.approvals.clone();
-    let engine = engine.with_decide_guard(Arc::new(AmountGuard));
+    let engine = engine
+        .with_decide_guard(Arc::new(AmountGuard))
+        .with_last_approval(Arc::new(seen));
     let id = trip.approval_request_id.unwrap();
     let seen = approvals::requests::get(&engine, &caller(who), id)
         .await
@@ -142,6 +156,26 @@ async fn answers(
     approvals::requests::decide(&engine, &caller(who), &meta(), id, &input)
         .await
         .map(|_| ())
+}
+
+/// What HR says about the amount; the note goes with an amount or "paid outside".
+async fn sets(
+    w: &World,
+    who: &Principal,
+    trip: Uuid,
+    amount: Option<i64>,
+    outside: bool,
+) -> Result<Trip, AppError> {
+    let input = TripAmountInput {
+        amount: amount.map(Money::from_halalas),
+        paid_outside_run: outside,
+        note: (amount.is_some() || outside).then(|| WHY.to_owned()),
+    };
+    trips::set_amount(&w.module, &caller(who), &meta(), trip, &input).await
+}
+
+fn halalas(trip: &Trip) -> Option<i64> {
+    trip.amount.map(Money::halalas)
 }
 
 /// A trip of that person, approved with `amount` as the decision job would write it.
@@ -219,23 +253,26 @@ async fn a_request_says_what_is_wrong_with_it_and_waits_in_the_chain() {
     let none = trips::form(&w.module, &hr, Some(him)).await.unwrap();
     assert!(none.policy.is_none() && none.destinations.is_empty());
     let (_, city) = policy(&w, &w.people[..2], [50_000, 20_000, 0]).await;
-    let input = form(Some(w.people[2]), city, day(5, 2), day(5, 4));
+    let without = form(Some(w.people[2]), city, day(5, 2), day(5, 4));
     let (broken, conflict) = (ErrorCode::ValidationFailed, ErrorCode::Conflict);
-    refused(
-        ask(&w, &w.hr, &input).await,
-        conflict,
-        "employee_id",
-        "NO_TRIP_POLICY",
-    );
+    // No policy has him: he can ask for any city of the company, and HR types what the trip pays.
+    let form_of_third = trips::form(&w.module, &hr, Some(w.people[2])).await;
+    let form_of_third = form_of_third.unwrap();
+    assert!(form_of_third.policy.is_none() && !form_of_third.destinations[0].in_policy);
+    let free = ask(&w, &w.hr, &without).await.unwrap();
+    assert_eq!(free.problem, Some(TripProblem::NoTripPolicy));
+    assert!(free.amount.is_none() && free.working.is_none() && free.may_change_amount);
 
+    let farther = self::city(&w, "Another city").await;
     let form_of_him = trips::form(&w.module, &hr, Some(him)).await.unwrap();
     assert_eq!(form_of_him.policy.unwrap().name, "Synthetic trips");
     assert_eq!(form_of_him.stay_basis, Some(TripStayBasis::PerNight));
     let choice = &form_of_him.destinations[0];
-    assert_eq!(choice.city.id, city);
+    assert!(choice.city.id == city && choice.in_policy);
+    let other = &form_of_him.destinations[1];
+    assert!(other.city.id == farther && !other.in_policy && other.destination.is_none());
     let amounts = choice.destination.as_ref().unwrap();
     assert_eq!(amounts.total.halalas(), 70_000);
-    assert_eq!(form_of_him.open_allowances, TripAllowance::ALL);
 
     let good = form(Some(him), city, day(5, 2), day(5, 4));
     for (input, code, field, why) in [
@@ -289,9 +326,9 @@ async fn a_request_says_what_is_wrong_with_it_and_waits_in_the_chain() {
                 city_id: nowhere,
                 ..good.clone()
             },
-            conflict,
+            broken,
             "city_id",
-            "CITY_NOT_IN_POLICY",
+            "NOT_FOUND",
         ),
     ] {
         refused(ask(&w, &w.hr, &input).await, code, field, why);
@@ -302,13 +339,17 @@ async fn a_request_says_what_is_wrong_with_it_and_waits_in_the_chain() {
         (trip.status, trip.calendar_days, trip.purpose.as_str()),
         (TripStatus::Pending, 3, "Synthetic purpose")
     );
-    // What it would pay is shown, and why it cannot be approved yet; the policy pays 0 for food, so food stops nothing.
-    assert_eq!(trip.problem, Some(TripProblem::TripAmountRuleOpen));
-    assert_eq!(
-        trip.open_allowances,
-        [TripAllowance::Accommodation, TripAllowance::Transport]
-    );
-    assert!(trip.amounts_shown && trip.terms.is_some() && trip.amount.is_none());
+    // What it would pay and how that is worked out: the policy pays one travel day, so no night.
+    assert!(trip.amounts_shown && trip.terms.is_some() && trip.problem.is_none());
+    assert_eq!(halalas(&trip), Some(20_000));
+    let working = trip.working.as_ref().unwrap();
+    let parts: Vec<(i32, i64)> = working
+        .parts
+        .iter()
+        .map(|part| (part.units, part.amount.halalas()))
+        .collect();
+    assert_eq!((working.counted_days, working.total.halalas()), (1, 20_000));
+    assert_eq!(parts, [(0, 0), (1, 20_000), (1, 0)]);
     assert!(
         !trip.may_withdraw,
         "one that waits is cancelled in its request"
@@ -367,52 +408,56 @@ async fn a_request_says_what_is_wrong_with_it_and_waits_in_the_chain() {
     w.db.drop_database().await;
 }
 
+/// q1151-2: until the approval the amount follows the policy; the approver says which one he saw, and that one is paid.
 #[tokio::test]
-async fn the_last_approval_waits_for_the_rule_and_everything_else_goes_on() {
+async fn the_approver_approves_the_amount_he_saw() {
     let w = world().await;
     let other = member(&w, DefaultRole::HrAdmin).await;
     let him = w.people[0];
     let (stored, city) = policy(&w, &[him], [50_000, 20_000, 10_000]).await;
+    let week = |amounts| TripDestinationInput {
+        travel_days: 7,
+        ..place(city, amounts)
+    };
+    pays(&w, &stored, &[him], &[week([50_000, 20_000, 10_000])]).await;
     let new = async |first, last| {
         ask(&w, &w.hr, &form(Some(him), city, first, last))
             .await
             .unwrap()
     };
+    let changed = |answer| refused(answer, ErrorCode::Conflict, "seen_amount", "AMOUNT_CHANGED");
+
+    // Two nights, three days of transport and food.
     let trip = new(day(5, 2), day(5, 4)).await;
-    let error = answers(&w, &other, &trip, Decision::Approve)
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, ErrorCode::Conflict);
-    let details: Vec<(&str, &str)> = error
-        .details
-        .iter()
-        .map(|one| (one.field.as_str(), one.code.as_str()))
-        .collect();
-    assert_eq!(
-        details,
-        [
-            ("trip", "TRIP_AMOUNT_RULE_OPEN"),
-            ("allowance", "ACCOMMODATION"),
-            ("allowance", "TRANSPORT"),
-            ("allowance", "FOOD")
-        ]
-    );
-    assert!(error.message.contains("can stay as it is"), "{error:?}");
+    assert_eq!(halalas(&trip), Some(190_000));
+    let approve = Decision::Approve;
+    changed(answers_seeing(&w, &other, &trip, approve, None).await);
+    pays(&w, &stored, &[him], &[week([50_000, 20_000, 0])]).await;
+    changed(answers_seeing(&w, &other, &trip, approve, Some(190_000)).await);
     drain(&w).await;
     assert_eq!(read(&w, trip.id).await.status, TripStatus::Pending);
 
-    // Sent back: it waits. Refused, and cancelled by who asked: both end it, and its days are free again.
-    answers(&w, &other, &trip, Decision::Return).await.unwrap();
+    // Sent back: it waits. Refused, and cancelled by who asked: both end it whatever he saw, and its days are free again.
+    answers_seeing(&w, &other, &trip, Decision::Return, None)
+        .await
+        .unwrap();
     drain(&w).await;
     assert_eq!(read(&w, trip.id).await.status, TripStatus::Pending);
     let second = new(day(6, 2), day(6, 2)).await;
-    answers(&w, &other, &second, Decision::Reject)
+    answers_seeing(&w, &other, &second, Decision::Reject, None)
         .await
         .unwrap();
     drain(&w).await;
     let rejected = read(&w, second.id).await;
     assert_eq!(rejected.status, TripStatus::Rejected);
     assert!(rejected.problem.is_none() && rejected.decided_at.is_some());
+    assert!(rejected.amount.is_none() && !rejected.may_change_amount);
+    refused(
+        sets(&w, &other, second.id, Some(1_000), false).await,
+        ErrorCode::Conflict,
+        "status",
+        "NOT_OPEN",
+    );
     refused(
         withdraw(&w, &w.hr, second.id).await,
         ErrorCode::Conflict,
@@ -432,57 +477,298 @@ async fn the_last_approval_waits_for_the_rule_and_everything_else_goes_on() {
     drain(&w).await;
     assert_eq!(read(&w, third.id).await.status, TripStatus::Cancelled);
 
-    // A city the policy no longer has, and nobody's policy: each says what to do.
-    let fourth = new(day(6, 2), day(6, 2)).await;
-    let elsewhere = place(self::city(&w, "Another city").await, [0, 0, 0]);
-    pays(&w, &stored, &[him], &[elsewhere]).await;
-    refused(
-        answers(&w, &other, &fourth, Decision::Approve).await,
-        ErrorCode::Conflict,
-        "trip",
-        "CITY_NOT_IN_POLICY",
-    );
-    pays(&w, &stored, &[], &[elsewhere]).await;
-    refused(
-        answers(&w, &other, &fourth, Decision::Approve).await,
-        ErrorCode::Conflict,
-        "trip",
-        "NO_TRIP_POLICY",
-    );
-    let waits = read(&w, fourth.id).await;
-    assert_eq!(waits.problem, Some(TripProblem::NoTripPolicy));
-    assert!(waits.terms.is_none());
-
-    // A policy that pays nothing there leaves nothing open: approved with 0, and no run ever carries it.
-    pays(&w, &stored, &[him], &[place(city, [0, 0, 0])]).await;
-    answers(&w, &other, &fourth, Decision::Approve)
+    // What he saw is paid, whatever the policy says before the job has applied his approval. Nobody types in between.
+    let fourth = new(day(6, 2), day(6, 3)).await;
+    answers_seeing(&w, &other, &fourth, approve, Some(90_000))
         .await
         .unwrap();
+    pays(&w, &stored, &[him], &[week([1, 1, 1])]).await;
+    let between = read(&w, fourth.id).await;
+    assert_eq!(
+        (between.status, halalas(&between), between.may_change_amount),
+        (TripStatus::Pending, Some(90_000), false)
+    );
+    refused(
+        sets(&w, &other, fourth.id, Some(1_000), false).await,
+        ErrorCode::Conflict,
+        "status",
+        "BEING_APPROVED",
+    );
     drain(&w).await;
     let done = read(&w, fourth.id).await;
     assert_eq!(
-        (done.status, done.amount, done.problem),
-        (TripStatus::Approved, Some(Money::from_halalas(0)), None)
+        (done.status, halalas(&done), done.problem),
+        (TripStatus::Approved, Some(90_000), None)
     );
-    assert!(done.may_withdraw && done.terms.is_some());
+    assert_eq!(done.working.unwrap().total.halalas(), 90_000);
 
-    // The policy changed between the last approval and the job that applies it: approved, nothing is paid, and it says why.
-    let fifth = new(day(7, 2), day(7, 2)).await;
-    answers(&w, &other, &fifth, Decision::Approve)
+    // A policy that pays nothing there: approved with 0, and no run ever carries it.
+    pays(&w, &stored, &[him], &[week([0, 0, 0])]).await;
+    let nothing = new(day(7, 2), day(7, 2)).await;
+    answers(&w, &other, &nothing, approve).await.unwrap();
+    drain(&w).await;
+    assert_eq!(halalas(&read(&w, nothing.id).await), Some(0));
+    w.db.drop_database().await;
+}
+
+/// HR may type another amount with a note. Whoever did does not give the last approval, the account owner excepted.
+#[tokio::test]
+async fn whoever_changed_the_amount_does_not_approve_it() {
+    let w = world().await;
+    let him = w.people[0];
+    let (_, city) = policy(&w, &[him], [0, 20_000, 10_000]).await;
+    let new = async |on| {
+        ask(&w, &w.hr, &form(Some(him), city, on, on))
+            .await
+            .unwrap()
+    };
+    // What the only HR admin asks for goes to the owner, who may do both.
+    let first = new(day(5, 2)).await;
+    sets(&w, &w.owner, first.id, Some(45_000), false)
         .await
         .unwrap();
-    pays(&w, &stored, &[him], &[place(city, [1, 0, 0])]).await;
+    answers(&w, &w.owner, &first, Decision::Approve)
+        .await
+        .unwrap();
     drain(&w).await;
-    let without = read(&w, fifth.id).await;
+    let done = read(&w, first.id).await;
+    assert_eq!(
+        (done.status, halalas(&done)),
+        (TripStatus::Approved, Some(45_000))
+    );
+    assert!(done.terms.is_some(), "the policy's words stay beside it");
+
+    let one = member(&w, DefaultRole::HrAdmin).await;
+    let two = member(&w, DefaultRole::HrAdmin).await;
+    let second = new(day(5, 3)).await;
+    let (broken, input) = (
+        ErrorCode::ValidationFailed,
+        TripAmountInput {
+            amount: Some(Money::from_halalas(45_000)),
+            paid_outside_run: false,
+            note: None,
+        },
+    );
+    let wrong = [
+        (input.clone(), "note", "INVALID_LENGTH"),
+        (
+            TripAmountInput {
+                note: Some(" ab ".into()),
+                ..input.clone()
+            },
+            "note",
+            "INVALID_LENGTH",
+        ),
+        (
+            TripAmountInput {
+                amount: Some(Money::from_halalas(-1)),
+                ..input.clone()
+            },
+            "amount",
+            "OUT_OF_RANGE",
+        ),
+        (
+            TripAmountInput {
+                amount: Some(Money::from_halalas(1_000_000_001)),
+                ..input
+            },
+            "amount",
+            "OUT_OF_RANGE",
+        ),
+    ];
+    for (input, field, why) in wrong {
+        let answer = trips::set_amount(&w.module, &caller(&one), &meta(), second.id, &input).await;
+        refused(answer, broken, field, why);
+    }
+    let typed = sets(&w, &one, second.id, Some(45_000), false)
+        .await
+        .unwrap();
+    assert_eq!(
+        (typed.status, halalas(&typed)),
+        (TripStatus::Pending, Some(45_000))
+    );
+    assert_eq!(typed.working.as_ref().unwrap().total.halalas(), 30_000);
+    let change = typed.amount_change.as_ref().unwrap();
+    assert_eq!(
+        (change.by_membership_id, change.note.as_str()),
+        (one.membership_id, WHY)
+    );
+    let again = sets(&w, &one, second.id, Some(45_000), false).await;
+    assert_eq!(again.unwrap(), typed, "sent twice");
+
+    // Back to the policy's amount: he changed it all the same.
+    let back = sets(&w, &one, second.id, None, false).await.unwrap();
+    assert_eq!(halalas(&back), Some(30_000));
+    assert!(back.amount_change.is_none());
+    refused(
+        answers(&w, &one, &second, Decision::Approve).await,
+        ErrorCode::Conflict,
+        "member",
+        "CHANGED_THE_AMOUNT",
+    );
+    sets(&w, &one, second.id, Some(1_000), false).await.unwrap();
+    refused(
+        answers_seeing(&w, &two, &second, Decision::Approve, Some(30_000)).await,
+        ErrorCode::Conflict,
+        "seen_amount",
+        "AMOUNT_CHANGED",
+    );
+    answers(&w, &two, &second, Decision::Approve).await.unwrap();
+    drain(&w).await;
+    assert_eq!(halalas(&read(&w, second.id).await), Some(1_000));
+    refused(
+        sets(&w, &w.owner, second.id, Some(2_000), false).await,
+        ErrorCode::Conflict,
+        "amount",
+        "ALREADY_APPROVED",
+    );
+
+    // The amounts are audited, the note is not.
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let audited: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE action = 'payroll.trip.amount' AND entity_id = $1 ORDER BY occurred_at, id",
+    )
+    .bind(second.id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(audited.len(), 3);
+    assert_eq!(
+        audited[0],
+        serde_json::json!({ "typed_amount": 45_000, "paid_outside_run": false })
+    );
+    drop(tx);
+    w.db.drop_database().await;
+}
+
+/// A trip never waits for a policy: it is approved without an amount, and somebody who had no part in it types what it pays, once.
+#[tokio::test]
+async fn a_trip_without_a_policy_is_approved_and_hr_types_what_it_pays() {
+    let w = world().await;
+    let other = member(&w, DefaultRole::HrAdmin).await;
+    let third = member(&w, DefaultRole::HrAdmin).await;
+    let him = w.people[0];
+    let (stored, city) = policy(&w, &[him], [0, 20_000, 10_000]).await;
+    let run = w.open(w.default_group().await, "2027-04").await;
+    let input = form(Some(him), city, day(4, 2), day(4, 2));
+    let trip = ask(&w, &w.hr, &input).await.unwrap();
+    let elsewhere = place(self::city(&w, "Another city").await, [0, 0, 0]);
+    pays(&w, &stored, &[him], &[elsewhere]).await;
+    assert_eq!(
+        read(&w, trip.id).await.problem,
+        Some(TripProblem::CityNotInPolicy)
+    );
+    pays(&w, &stored, &[], &[elsewhere]).await;
+    let waits = read(&w, trip.id).await;
+    assert_eq!(waits.problem, Some(TripProblem::NoTripPolicy));
+    assert!(waits.terms.is_none() && waits.amount.is_none());
+    answers(&w, &other, &trip, Decision::Approve).await.unwrap();
+    drain(&w).await;
+    let without = read(&w, trip.id).await;
     assert_eq!(
         (without.status, without.amount, without.problem),
-        (
-            TripStatus::Approved,
-            None,
-            Some(TripProblem::TripAmountRuleOpen)
-        )
+        (TripStatus::Approved, None, Some(TripProblem::NoTripPolicy))
     );
-    assert!(without.terms.is_none() && without.open_allowances.is_empty());
+    let need_one = async || {
+        let filter = TripFilter {
+            needs_amount: true,
+            ..TripFilter::default()
+        };
+        let page = PageRequest::new(None, None).unwrap();
+        trips::list(&w.module, &caller(&w.hr), &filter, &page)
+            .await
+            .unwrap()
+            .total
+    };
+    assert_eq!(need_one().await, 1);
+    w.calculate(run).await;
+    assert_eq!(carrier(&w, trip.id).await, None);
+
+    // Nobody sees this amount before it is paid but who approves the run, so not who asked or decided.
+    for party in [&w.hr, &other] {
+        refused(
+            sets(&w, party, trip.id, Some(40_000), false).await,
+            ErrorCode::Conflict,
+            "member",
+            "PARTY_TO_THE_TRIP",
+        );
+    }
+    let typed = sets(&w, &third, trip.id, Some(40_000), false)
+        .await
+        .unwrap();
+    assert_eq!((halalas(&typed), typed.problem), (Some(40_000), None));
+    assert_eq!(need_one().await, 0);
+    assert!(w.run(run).await.needs_recalculation);
+    w.calculate(run).await;
+    assert_eq!(trip_amounts(&payslip(&w, run, 0).await).1, [40_000]);
+    assert_eq!(carrier(&w, trip.id).await, Some(run));
+    refused(
+        sets(&w, &third, trip.id, Some(50_000), false).await,
+        ErrorCode::Conflict,
+        "amount",
+        "ALREADY_APPROVED",
+    );
+    w.db.drop_database().await;
+}
+
+/// He got the money outside payroll: no run pays it. That can be said, and taken back, until a run with it was sent.
+#[tokio::test]
+async fn a_trip_that_was_paid_outside_payroll_is_in_no_run() {
+    let w = world().await;
+    let (_, city) = policy(&w, &w.people, [50_000, 20_000, 10_000]).await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    let trip = approved(&w, 0, city, (day(1, 10), day(1, 12)), 30_000).await;
+    w.calculate(run).await;
+    assert_eq!(carrier(&w, trip).await, Some(run));
+
+    let outside = sets(&w, &w.hr, trip, None, true).await.unwrap();
+    assert!(outside.payment.is_none());
+    assert_eq!(halalas(&outside), Some(30_000), "what was approved stays");
+    assert!(w.run(run).await.needs_recalculation);
+    w.calculate(run).await;
+    assert_eq!(trip_amounts(&payslip(&w, run, 0).await), (vec![], vec![]));
+    assert_eq!(carrier(&w, trip).await, None);
+
+    sets(&w, &w.hr, trip, None, false).await.unwrap();
+    assert!(w.run(run).await.needs_recalculation);
+    w.calculate(run).await;
+    assert_eq!(carrier(&w, trip).await, Some(run));
+    locked(&w, run).await;
+    refused(
+        sets(&w, &w.hr, trip, None, true).await,
+        ErrorCode::Conflict,
+        "status",
+        "IN_PAYROLL",
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn nobody_sets_the_amount_of_his_own_trip_or_without_the_right() {
+    let w = world().await;
+    let (_, city) = policy(&w, &w.people, [50_000, 20_000, 10_000]).await;
+    let him = member(&w, DefaultRole::HrAdmin).await;
+    let employee = member(&w, DefaultRole::Employee).await;
+    w.link(w.people[0], &him).await;
+    w.link(w.people[1], &employee).await;
+    let trip = ask(&w, &him, &form(None, city, day(5, 2), day(5, 3)))
+        .await
+        .unwrap();
+    assert!(!trip.may_change_amount);
+    refused(
+        sets(&w, &him, trip.id, Some(1_000), false).await,
+        ErrorCode::Forbidden,
+        "trip_id",
+        "OWN_RECORD",
+    );
+    forbidden(
+        sets(&w, &employee, trip.id, Some(1_000), false).await,
+        "without the right",
+    );
+    let unknown = sets(&w, &w.hr, Uuid::now_v7(), Some(1_000), false).await;
+    assert_eq!(unknown.unwrap_err().code, ErrorCode::NotFound);
     w.db.drop_database().await;
 }
 
@@ -1150,6 +1436,20 @@ async fn the_database_keeps_what_was_decided() {
             "the amount",
         ),
         (
+            "UPDATE payroll_trips SET typed_amount = 1, amount = 1, amount_note = 'abc', amount_set_at = now(), \
+             amount_set_by_membership_id = requested_by_membership_id WHERE id = $1",
+            "another amount typed",
+        ),
+        (
+            "UPDATE payroll_trips SET paid_outside_run = true, amount_note = 'abc', amount_set_at = now(), \
+             amount_set_by_membership_id = requested_by_membership_id WHERE id = $1",
+            "paid outside and in a run",
+        ),
+        (
+            "UPDATE payroll_trips SET agreed = '{}' WHERE id = $1",
+            "what the approver saw",
+        ),
+        (
             "UPDATE payroll_trips SET status = 'PENDING', decided_at = NULL, terms = NULL, amount = NULL, pay_run_id = NULL, \
              pay_way = NULL WHERE id = $1",
             "the decision",
@@ -1172,10 +1472,14 @@ async fn the_database_keeps_what_was_decided() {
         let code = error.as_database_error().and_then(|one| one.code());
         assert_eq!(code.as_deref(), Some("23514"), "{what}");
     }
-    // Neither role deletes a trip, and the api never writes an amount.
-    for statement in [
-        "DELETE FROM payroll_trips WHERE id = $1",
-        "UPDATE payroll_trips SET amount = 1 WHERE id = $1",
+    // Neither role deletes a trip, the api does not decide, and it writes no approved amount anew.
+    for (statement, expected) in [
+        ("DELETE FROM payroll_trips WHERE id = $1", "42501"),
+        (
+            "UPDATE payroll_trips SET decided_at = now() WHERE id = $1",
+            "42501",
+        ),
+        ("UPDATE payroll_trips SET amount = 1 WHERE id = $1", "23514"),
     ] {
         let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
         let error = sqlx::query(statement)
@@ -1184,7 +1488,7 @@ async fn the_database_keeps_what_was_decided() {
             .await
             .unwrap_err();
         let code = error.as_database_error().and_then(|one| one.code());
-        assert_eq!(code.as_deref(), Some("42501"), "{statement}");
+        assert_eq!(code.as_deref(), Some(expected), "{statement}");
     }
     w.db.drop_database().await;
 }

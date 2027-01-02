@@ -1034,11 +1034,7 @@ pub async fn withdraw(
 // --- the approval --------------------------------------------------------------------------------------------------------
 
 /// The approval approved the request: the approver saw `seen`, and that is what it pays ([`crate::agreed`]).
-pub(crate) async fn agree(
-    tx: &mut TenantTx,
-    id: Uuid,
-    seen: Option<i64>,
-) -> Result<(), AppError> {
+pub(crate) async fn agree(tx: &mut TenantTx, id: Uuid, seen: Option<i64>) -> Result<(), AppError> {
     let Some(ticket) = hold(tx, id)
         .await?
         .filter(|ticket| ticket.status == TripStatus::Pending)

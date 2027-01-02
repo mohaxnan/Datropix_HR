@@ -701,18 +701,19 @@ async fn shown(
             let may_withdraw = viewer.may_withdraw(caller, &trip, subject, today);
             let (problem, terms, amount) = match (trip.status, &trip.agreed) {
                 // Approved a moment ago; the job has not applied it yet.
-                (TripStatus::Pending, Some(agreed)) => (
-                    agreed.problem,
-                    agreed.terms.clone(),
-                    agreed.amount,
-                ),
+                (TripStatus::Pending, Some(agreed)) => {
+                    (agreed.problem, agreed.terms.clone(), agreed.amount)
+                }
                 (TripStatus::Pending, None) => {
                     let figure = trip.figure(policies.get(&trip.employee_id))?;
                     (figure.problem, figure.terms, figure.amount)
                 }
                 _ => (trip.problem, trip.terms.clone(), trip.amount),
             };
-            let working = terms.as_ref().map(|terms| trip.working(terms)).transpose()?;
+            let working = terms
+                .as_ref()
+                .map(|terms| trip.working(terms))
+                .transpose()?;
             let may_change_amount = viewer.sees_amounts(caller, trip.employee_id, subject)
                 && viewer.own != Some(trip.employee_id)
                 && viewer.manages(caller, subject)
@@ -739,17 +740,16 @@ async fn shown(
                 terms: terms.filter(|_| amounts_shown),
                 working: working.filter(|_| amounts_shown),
                 amount: amount.filter(|_| amounts_shown).map(Money::from_halalas),
-                amount_change: trip
-                    .change
-                    .filter(|_| amounts_shown)
-                    .map(|change| TripAmountChange {
+                amount_change: trip.change.filter(|_| amounts_shown).map(|change| {
+                    TripAmountChange {
                         amount: change.typed.map(Money::from_halalas),
                         paid_outside_run: change.outside,
                         note: change.note,
                         at: Timestamp::from_datetime(change.at),
                         by: refs.get(&change.by).cloned(),
                         by_membership_id: change.by,
-                    }),
+                    }
+                }),
                 may_change_amount,
                 payment: trip.payment.filter(|_| amounts_shown),
                 may_withdraw,
