@@ -552,6 +552,16 @@ INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_work
                              award_amount, leave_encashment, loan_deduction, net_amount, calculation)
 SELECT tenant_id, id, 'CONTRACT_END', DATE '2026-12-31', 365, 1250000, 625000, 0, 300000, 325000, '{"lines": []}'
 FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0290 S-G (migration 0160): what somebody put into each settlement by hand, while it is a draft.
+INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id)
+SELECT s.tenant_id, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, 'Synthetic', gen_random_uuid(), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
+INSERT INTO eos_settlement_edits (tenant_id, settlement_id, part, calculated, amount, reason, edited_by_membership_id)
+SELECT s.tenant_id, s.id, 'AWARD', 100, 90, left('Synthetic reason ' || 'Synthetic', 300), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
+INSERT INTO eos_settlement_remarks (tenant_id, settlement_id, body, idempotency_key, created_by_membership_id)
+SELECT s.tenant_id, s.id, left('Synthetic', 300), gen_random_uuid(), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
 -- T-0152 S2 (migration 0118): each settlement confirmed (the way the approval decision moves it) and its one payment.
 UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = :'tenant'::uuid;
 UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = :'tenant'::uuid;

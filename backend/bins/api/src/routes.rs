@@ -866,6 +866,22 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::recalculate_eos_settlement))
         .routes(routes!(eos::resolve_eos_settlement_custody))
         .routes(routes!(eos::resolve_eos_settlement_exit_lines))
+        // T-0290 S-G: what somebody puts into a draft by hand.
+        .routes(routes!(eos::list_eos_settlement_items))
+        .routes(routes!(eos::add_eos_settlement_entry))
+        .routes(routes!(
+            eos::change_eos_settlement_entry,
+            eos::delete_eos_settlement_entry
+        ))
+        .routes(routes!(
+            eos::get_eos_settlement_amount_history,
+            eos::set_eos_settlement_amount
+        ))
+        .routes(routes!(eos::add_eos_settlement_remark))
+        .routes(routes!(
+            eos::change_eos_settlement_remark,
+            eos::delete_eos_settlement_remark
+        ))
         .routes(routes!(eos::record_eos_settlement_payment))
         .routes(routes!(eos::reverse_eos_settlement_payment))
         .routes(routes!(eos::submit_eos_settlement))

@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod last_wage;
+mod settlement_by_hand;
 
 use std::sync::Arc;
 
@@ -254,8 +255,8 @@ async fn confirmed_settlement(w: &World, code: &str) -> (Uuid, Settlement) {
 async fn net_adds_up(w: &World, id: Uuid) -> bool {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query_scalar(
-        "SELECT net_amount = award_amount + leave_encashment + notice_pay + compensation \
-                             - loan_deduction - custody_deduction - notice_owed \
+        "SELECT net_amount = award_amount + leave_encashment + notice_pay + compensation + additions_total \
+                             - loan_deduction - custody_deduction - notice_owed - deductions_total \
          FROM eos_settlements WHERE id = $1",
     )
     .bind(id)

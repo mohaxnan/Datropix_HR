@@ -102,15 +102,27 @@ Files: backend/crates/eos/** · backend/crates/reports (one file) · `people::in
 1. **A case closes.** Nothing writes `COMPLETED` today, so somebody who left and was paid stays among the open cases. When his
    settlement is recorded as fully paid, the case becomes COMPLETED in the same transaction; when that payment is undone, it is
    IN_PROGRESS again. Both write a history row (with who did it) and an audit row.
-   - **Needs a migration** (number to be asked): the trigger `exit_cases_check` of 0074 refuses COMPLETED -> IN_PROGRESS, the history
+   - **Needs a migration**: 0161, given by claude-orch (next free 0162). The reasons: the trigger `exit_cases_check` of 0074 refuses COMPLETED -> IN_PROGRESS, the history
      knows no kind for the two moves, and the cases that are already paid have to be closed once.
    - Undoing is refused while the person has another open case (a later exit after a return): one open case per employee stays.
    - Who reads the open states has to know the closed one too: `access::roles` does not count a leaving owner as the one who keeps the
      company owned, only while his case is open; and the profile reads the open case only, so it would show nothing after the payment.
-   - To decide: a settlement with nothing to pay (net of 0 or below) has no payment, so its case would never close. Proposed: it
-     closes when that settlement is confirmed.
+   - Decided by claude-orch (2027-01-02): a net of 0 closes the case when the settlement is confirmed. Below 0 the employee owes the
+     company and the case is the only place that shows it: it stays open, marked with the amount he owes, until somebody with
+     `eos.exit.manage` closes it with a note (received, waived or other). The migration closes once the cases already paid and those
+     with a net of 0 and a confirmed settlement; those below 0 stay open.
+   - Test: closing and reopening the case of a leaving owner never leaves the company without an owner who can sign in.
 2. **The history names who did it** (`events[]`), as the payments do; null = the system. No migration.
 3. **Counts per state** of the cases in the answer of the list, for the filters in force without the state. No migration.
+4. **The list of cases** (asked for by claude-orch, 2027-01-02), cut into S-H2 after 1 to 3:
+   - each case: `updated_at` (from its history) and the progress of its tasks (done and total of its plan);
+   - search by name and number; filters by last day, legal reason, who ended it, state of the settlement, source, organisation unit,
+     job, location, legal entity, attendance state; sort by last working day;
+   - counts for five groups that can be ticked together: last day this week, waiting to start, under way, completed, cancelled. The
+     counts of 3 are built as these groups from the start.
+   Likely no migration: the filters read what the modules already give; an index or a grant would be 0162 (to be asked).
+5. Later, a slice of its own: documents of the case, and undoing a completed case beyond the undone payment.
+6. Waits for T-0152 S4: a filter by the state of his access, because no case closes the access yet.
 
 ## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; after S-G, not started)
 - Per pay group the company writes the WHOLE formula of the award, of the leave balance and of the Art. 77 compensation, years and

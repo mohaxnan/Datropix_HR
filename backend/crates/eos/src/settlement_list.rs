@@ -16,7 +16,10 @@ use uuid::Uuid;
 use crate::settlements::{
     Settlement, SettlementPage, SettlementStatus, settlement_columns, to_settlement,
 };
-use crate::{Eos, SETTLEMENT_EXPORT, SETTLEMENT_READ, invalid, query_failed, settlement_payments};
+use crate::{
+    Eos, SETTLEMENT_EXPORT, SETTLEMENT_READ, invalid, query_failed, settlement_amounts,
+    settlement_payments,
+};
 
 pub const LIST_EXPORTED: Action = Action::new("eos.settlement.export");
 /// Settlements of one file; more is 400 `last_day_from` TOO_MANY_ROWS (choose a shorter period).
@@ -326,6 +329,7 @@ pub async fn list(
     };
     let mut items: Vec<Settlement> = rows.into_iter().map(|(item, _)| item).collect();
     settlement_payments::fill(&mut tx, &mut items).await?;
+    settlement_amounts::fill(&mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(SettlementPage { items, page, total })
 }
@@ -352,6 +356,7 @@ pub async fn export_rows(
         .await?;
     let mut items: Vec<Settlement> = rows.into_iter().map(|(item, _)| item).collect();
     settlement_payments::fill(&mut tx, &mut items).await?;
+    settlement_amounts::fill(&mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(items)
 }

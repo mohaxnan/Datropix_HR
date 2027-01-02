@@ -89,6 +89,7 @@ pub mod entry_names;
 mod entry_switches;
 pub mod entry_ways;
 pub mod exclusions;
+pub mod for_settlement;
 pub mod formula;
 pub mod full_month;
 pub mod gosi;
