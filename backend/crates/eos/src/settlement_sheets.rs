@@ -98,7 +98,8 @@ pub fn parse_states(text: Option<&str>) -> Result<Vec<SettlementSheetState>, App
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SettlementSheet {
-    /// Of the newest request.
+    /// Of the newest request. One that still waited when the settlement was decided or cancelled counts as NOT_ASKED: nobody has to do
+    /// anything.
     pub state: SettlementSheetState,
     /// It is confirmed, and the days are not those of today. In the list only another last working day counts: what changed in a day is
     /// said by the settlement itself and by its attendance sheet.
@@ -263,7 +264,8 @@ pub(crate) async fn fill(
         .collect();
     for settlement in settlements {
         if let Some((state, last_day)) = found.remove(&settlement.id) {
-            let state = SettlementSheetState::from_db(&state).ok_or_else(AppError::internal)?;
+            let stored = SettlementSheetState::from_db(&state).ok_or_else(AppError::internal)?;
+            let state = shown_state(settlement, stored);
             settlement.attendance_sheet = SettlementSheet {
                 state,
                 changed: state == SettlementSheetState::Confirmed
@@ -318,6 +320,15 @@ fn is_open(s: &Settlement) -> bool {
         s.status,
         SettlementStatus::Draft | SettlementStatus::PendingApproval
     )
+}
+
+/// A request that nobody can decide any more waits for nobody (q0170-1). The filter of the list says the same in SQL.
+fn shown_state(s: &Settlement, stored: SettlementSheetState) -> SettlementSheetState {
+    if stored == SettlementSheetState::Pending && !is_open(s) {
+        SettlementSheetState::NotAsked
+    } else {
+        stored
+    }
 }
 
 /// Says on a settlement that is read what is missing of its attendance sheet: [`ATTENDANCE_SHEET_MISSING`] and [`NO_SHEET_REVIEWER`]
@@ -508,7 +519,7 @@ async fn answer(
         settlement_id: s.id,
         employee: name(Some(s.employee_id)),
         last_working_day: s.last_working_day,
-        state: standing.state,
+        state: shown_state(s, standing.state),
         changed: standing.changed,
         required: needs_sheet(tx).await?,
         satisfied: standing.satisfied,

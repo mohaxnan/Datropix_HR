@@ -27904,7 +27904,7 @@ export interface components {
         SettlementSheet: {
             /** @description It is confirmed, and the days are not those of today. In the list only another last working day counts: what changed in a day is said by the settlement itself and by its attendance sheet. */
             changed: boolean;
-            /** @description Of the newest request. */
+            /** @description Of the newest request. One that still waited when the settlement was decided or cancelled counts as NOT_ASKED: nobody has to do anything. */
             state: components["schemas"]["SettlementSheetState"];
         };
         /** @description Confirms the days that were shown. */

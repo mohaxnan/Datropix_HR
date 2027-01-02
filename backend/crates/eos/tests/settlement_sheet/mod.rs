@@ -153,6 +153,49 @@ fn every_day(from: CivilDate, to: CivilDate) -> Vec<NaiveDate> {
         .collect()
 }
 
+/// q0170-1: a request that still waits when the settlement is decided or cancelled waits for nobody any more, in the list as well.
+#[tokio::test]
+async fn a_request_of_a_decided_settlement_waits_for_nobody() {
+    let w = world().await;
+    let mut asked = Vec::new();
+    for code in ["S921", "S922"] {
+        let worker = employee(&w, code, "INDEFINITE").await;
+        let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+        ask(&w, id).await.unwrap();
+        asked.push(id);
+    }
+    let (paid, cancelled) = (asked[0], asked[1]);
+    submit(&w, paid).await.unwrap();
+    let pending = [SettlementSheetState::Pending];
+    assert_eq!(listed(&w, &pending).await.len(), 2, "both can be decided");
+    run(
+        &w,
+        "UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = $1 AND id = $2",
+        paid,
+    )
+    .await;
+    assert_eq!(listed(&w, &pending).await, [cancelled]);
+    run(
+        &w,
+        "UPDATE eos_settlements SET status = 'CANCELLED' WHERE tenant_id = $1 AND id = $2",
+        cancelled,
+    )
+    .await;
+    assert!(listed(&w, &pending).await.is_empty());
+    let rest = listed(&w, &[SettlementSheetState::NotAsked]).await;
+    for id in asked {
+        assert!(rest.contains(&id));
+        assert_eq!(
+            settlement(&w, id).await.attendance_sheet.state,
+            SettlementSheetState::NotAsked
+        );
+        let shown = read(&w, &w.owner, id).await.unwrap();
+        assert_eq!(shown.state, SettlementSheetState::NotAsked);
+        assert!(shown.waits_for.is_empty() && !shown.may_decide && !shown.no_reviewer);
+        assert_eq!(shown.requests.len(), 1, "the history keeps it");
+    }
+}
+
 /// Asked for, dismissed with a reason, asked for again, confirmed. The history, the list, the notices and the audit log say it.
 #[tokio::test]
 async fn it_is_asked_for_dismissed_asked_for_again_and_confirmed() {
