@@ -3465,6 +3465,72 @@ mod tests {
         }
     }
 
+    /// T-0286, acceptance: by 24 or 26 days one day of absence, one of unpaid leave and two hours of overtime in any month. Basic
+    /// 12 000.00: a day off is lowered to 400.00, a day added gives 500.00 or 461.54, two hours of eight a day at 150 % give
+    /// 12 000 / 24 / 8 x 3 = 187.50 or 12 000 / 26 / 8 x 3 = 173.08.
+    #[test]
+    fn a_fixed_number_of_days_gives_more_and_never_takes_more() {
+        for (day_basis, added, overtime) in [
+            (DayBasis::Days24, 50_000, 18_750),
+            (DayBasis::Days26, 46_154, 17_308),
+        ] {
+            assert_eq!(DayBasis::from_db(day_basis.as_db()), Some(day_basis));
+            for days in [28, 29, 30, 31] {
+                let rules = DayRules {
+                    day_basis,
+                    ..THIRTY
+                };
+                let mut input = EmployeeMonth {
+                    basic: 1_200_000,
+                    housing: 0,
+                    other: 0,
+                    recurring: Vec::new(),
+                    weekly_hours: 48,
+                    work_days_per_week: 6,
+                    ..month_of(days, days, rules)
+                };
+                input.absent_days = 1;
+                input.unpaid_leave_days = 1;
+                input.days_added = 1;
+                input.overtime_minutes = 120;
+                let result = calculate(&input);
+                assert_eq!(amount_of(&result, "ABSENCE"), 40_000);
+                assert_eq!(amount_of(&result, "UNPAID_LEAVE"), 40_000);
+                assert_eq!(amount_of(&result, WORK_DAYS_ADDED), added);
+                assert_eq!(amount_of(&result, "OVERTIME"), overtime);
+            }
+        }
+    }
+
+    /// T-0286, acceptance: all unpaid days of a month together never cost more than its fixed pay, for each basis that somebody chose,
+    /// a full month and a part of one. By 30 the days of a month of 31 still cost a day more (q953-2).
+    #[test]
+    fn all_days_off_never_cost_more_than_the_month() {
+        for day_basis in [DayBasis::CalendarDays, DayBasis::Days24, DayBasis::Days26] {
+            let rules = DayRules {
+                day_basis,
+                ..THIRTY
+            };
+            for days in 28..=31 {
+                for employed in [1, 13, 16, days - 1, days] {
+                    let mut input = month_of(days, employed, rules);
+                    input.absent_days = employed - employed / 2;
+                    input.unpaid_leave_days = employed / 2;
+                    let result = calculate(&input);
+                    let fixed = result.gross;
+                    let taken = amount_of(&result, "ABSENCE") + amount_of(&result, "UNPAID_LEAVE");
+                    assert!(
+                        taken <= fixed,
+                        "{day_basis:?} {employed} of {days}: {taken} > {fixed}"
+                    );
+                }
+            }
+        }
+        let mut thirty = month_of(31, 31, THIRTY);
+        thirty.absent_days = 31;
+        assert_eq!(amount_of(&calculate(&thirty), "ABSENCE"), 1_343_333);
+    }
+
     /// T-0286: the hour of overtime is an hour of the day the company chose, and of 1 / 30 where that gives more. 12 000.00 basic,
     /// two hours of eight a day at 150 %.
     #[test]

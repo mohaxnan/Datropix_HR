@@ -808,15 +808,6 @@ mod tests {
                     .collect::<Vec<_>>()
             })
         };
-        for value in [DayBasis::Days30, DayBasis::CalendarDays] {
-            let refused = code(CalculationSettingsInput {
-                day_basis: Some(value),
-                ..CalculationSettingsInput::default()
-            });
-            let expected = (!OFFERED_DAY_BASES.contains(&value))
-                .then(|| vec!["day_basis:NOT_OFFERED".to_owned()]);
-            assert_eq!(refused, expected);
-        }
         for value in PRORATIONS {
             let refused = code(CalculationSettingsInput {
                 proration: Some(value),
@@ -826,6 +817,38 @@ mod tests {
                 .then(|| vec!["proration:NOT_OFFERED".to_owned()]);
             assert_eq!(refused, expected);
         }
+    }
+
+    /// T-0286: the page says beside each day basis in which months a day off would cost more than 1 / 30, and what the run does.
+    #[test]
+    fn a_day_basis_says_where_the_law_lowers_a_day_taken_off() {
+        let said: Vec<_> = answer(None, Stated::default(), Stated::default())
+            .day_basis_choices
+            .into_iter()
+            .map(|choice| {
+                let cost = choice.day_cost;
+                let day = |day: DayDivisors| (day.chosen, day.taken_off, day.added);
+                let (shortest, longest) = (cost.by_month[0], cost.by_month[3]);
+                assert_eq!((shortest.days_in_month, longest.days_in_month), (28, 31));
+                assert_eq!(cost.deducted_above_thirtieth, !cost.months.is_empty());
+                (choice.day_basis, cost.months, day(shortest), day(longest))
+            })
+            .collect();
+        let every = vec![28, 29, 30, 31];
+        assert_eq!(
+            said,
+            [
+                (DayBasis::Days30, vec![], (30, 30, 30), (30, 30, 30)),
+                (
+                    DayBasis::CalendarDays,
+                    vec![28, 29],
+                    (28, 30, 28),
+                    (31, 31, 30)
+                ),
+                (DayBasis::Days24, every.clone(), (24, 30, 24), (24, 30, 24)),
+                (DayBasis::Days26, every, (26, 30, 26), (26, 30, 26)),
+            ]
+        );
     }
 
     /// T-0278 S7: the screen says beside each value where it pays less than the days of the calendar. Since T-0286 none does: the
