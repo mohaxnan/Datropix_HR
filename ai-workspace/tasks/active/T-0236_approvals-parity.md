@@ -106,6 +106,10 @@ This changes two earlier choices: AUTO_APPROVE on a last step (T-0147) and the l
 approved by silence until now. Open question for the reference: which group is meant when a person is in several.
 Not compiled and no test run yet (waits for the build queue).
 
+**Release note.** A time limit no longer approves a request by itself. Stored approval paths whose last step is skipped
+or approved after the time limit, and paths of requests that carry money with such a limit on any step, must be changed
+at their next save or publish. Until then the step goes up the line when its time is over. (claude-orch accepted this 2027-01-02.)
+
 The text before it was built:
 Region manager, business unit manager, group manager: each needs its own entity in people first (table, admin screen,
 employee assignment, RLS, isolation test) — a people card per entity, then one variant + one row per kind here
