@@ -28,11 +28,14 @@ export function useDoneText() {
       if (next.in_payroll === next.outstanding) return t('settle.donePartial', { remaining: formatSar(next.in_payroll) });
       return t('settle.donePart', { amount: formatSar(settled_amount), remaining: formatSar(next.outstanding) });
     },
-    /** `held` = what payroll runs held before it; `changed`: forgiven by an earlier try, whose reason stands. */
-    forgiven(held: readonly number[], { loan: next, forgiven_amount, left_in_payroll: left, repeated }: LoanForgiving, changed: boolean): string {
+    /**
+     * `held` = what payroll runs held before it. `found`: seen on the loan after an answer was lost, so it may be somebody else's (q1050-8);
+     * `otherReason`: and its reason is not the one written now. `repeated` comes from the server, which knows the try by its key.
+     */
+    forgiven(held: readonly number[], { loan: next, forgiven_amount, left_in_payroll: left, repeated }: LoanForgiving, found: false | 'found' | 'otherReason'): string {
       return [
-        t(repeated || changed ? 'forgive.already' : next.stage === 'FORGIVEN' ? 'forgive.done' : 'forgive.donePart', { amount: formatSar(forgiven_amount) }),
-        ...(changed ? [t('forgive.firstReason')] : []),
+        t(found ? 'forgive.found' : repeated ? 'forgive.already' : next.stage === 'FORGIVEN' ? 'forgive.done' : 'forgive.donePart', { amount: formatSar(forgiven_amount) }),
+        ...(found === 'otherReason' ? [t('forgive.foundReason')] : []),
         ...(left > 0 ? [t('forgive.left', { amount: formatSar(left) })] : []),
         ...(leftARun(held, next) ? [t('forgive.recalculate')] : []),
       ].join(' ');
