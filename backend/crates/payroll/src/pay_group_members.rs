@@ -120,30 +120,56 @@ pub struct PayGroupPersonPage {
     pub page: PageInfo,
 }
 
-/// The month the group runs next: that of its latest live run while it is open, the one after it once it is locked or
+/// The month each group runs next: that of its latest live run while it is open, the one after it once it is locked or
 /// skipped, and this month for a group that never ran.
-async fn next_month(
+pub(crate) struct NextMonths {
+    of: HashMap<Uuid, NaiveDate>,
+    never_ran: NaiveDate,
+}
+
+impl NextMonths {
+    /// One query, however many groups there are.
+    pub(crate) async fn of(
+        tx: &mut TenantTx,
+        groups: &[Uuid],
+        today: NaiveDate,
+    ) -> Result<Self, AppError> {
+        use chrono::Datelike;
+        let latest: Vec<(Uuid, NaiveDate, String)> = sqlx::query_as(
+            "SELECT DISTINCT ON (pay_group_id) pay_group_id, period_start, status FROM payroll_runs \
+             WHERE tenant_id = $1 AND pay_group_id = ANY($2) AND NOT is_trial ORDER BY pay_group_id, period_start DESC",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(groups)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("find the latest run of pay groups"))?;
+        let next = |(group, start, status): (Uuid, NaiveDate, String)| {
+            let month = match RunStatus::from_db(&status) {
+                Some(RunStatus::Locked | RunStatus::Skipped) => after(start),
+                _ => start,
+            };
+            (group, month)
+        };
+        Ok(NextMonths {
+            of: latest.into_iter().map(next).collect(),
+            never_ran: today.with_day(1).unwrap_or(today),
+        })
+    }
+
+    pub(crate) fn month(&self, group: Uuid) -> NaiveDate {
+        self.of.get(&group).copied().unwrap_or(self.never_ran)
+    }
+}
+
+/// May the caller know who leaves, and when? Only who moves people (`payroll.run.manage`) or reads their files
+/// (`people.employee.read`). Everybody else gets no list, number or hint about a month after the one the group runs next: the
+/// difference to the month before names the leaver (q1048-1, q1048-3).
+pub(crate) async fn knows_leavers(
     tx: &mut TenantTx,
-    group: Uuid,
-    today: NaiveDate,
-) -> Result<NaiveDate, AppError> {
-    use chrono::Datelike;
-    let latest: Option<(NaiveDate, String)> = sqlx::query_as(
-        "SELECT period_start, status FROM payroll_runs WHERE tenant_id = $1 AND pay_group_id = $2 AND NOT is_trial \
-         ORDER BY period_start DESC LIMIT 1",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(group)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(query_failed("find the latest run of a pay group"))?;
-    Ok(match latest {
-        None => today.with_day(1).unwrap_or(today),
-        Some((start, status)) => match RunStatus::from_db(&status) {
-            Some(RunStatus::Locked | RunStatus::Skipped) => after(start),
-            _ => start,
-        },
-    })
+    caller: &Caller<'_>,
+) -> Result<bool, AppError> {
+    Ok(holds(tx, caller, RUN_MANAGE).await? || holds(tx, caller, people::EMPLOYEE_READ).await?)
 }
 
 fn after(month: NaiveDate) -> NaiveDate {
@@ -238,12 +264,13 @@ pub async fn list(
         }
     }
     let entity = group.legal_entity_id;
-    let knows_leavers = holds(&mut tx, caller, RUN_MANAGE).await?
-        || holds(&mut tx, caller, people::EMPLOYEE_READ).await?;
+    let knows_leavers = knows_leavers(&mut tx, caller).await?;
     let month = match month {
         Some(month) if knows_leavers => month,
         asked => {
-            let next = next_month(&mut tx, pay_group_id, module.today()).await?;
+            let next = NextMonths::of(&mut tx, &[pay_group_id], module.today())
+                .await?
+                .month(pay_group_id);
             if asked.is_some_and(|month| month > next) {
                 return Err(invalid("month", "OUT_OF_RANGE"));
             }

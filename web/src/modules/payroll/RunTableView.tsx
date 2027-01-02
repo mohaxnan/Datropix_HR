@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, Columns3Icon, EllipsisVerticalIcon, FileDiffIcon, FunnelIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
+import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, Columns3Icon, EllipsisVerticalIcon, FileDiffIcon, FunnelIcon, SlidersHorizontalIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { useOptionalSession } from '@/modules/auth/session';
 import { type ColumnId, FILTER_FACTS, type FilterFact, type FilterOptions, type Filters, type Sort, type SortBy, type TableView, changedChoices, loadView, nextSort, saveView, withoutLostSort } from './tableView';
 import { TABLE_PARAMS, sortInAddress, writeSort } from './run/tableAddress';
+import { ActiveFilters } from './run/ActiveFilters';
 import { FilterDrawer } from './run/FilterDrawer';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -214,43 +215,7 @@ export function TableTools({
         ) : null}
       </div>
       {filtering ? <FilterDrawer filters={filters} options={options} onFilters={onFilters} checks={checks} onClose={() => setFiltering(false)} /> : null}
-      {active.length > 0 ? (
-        <ul aria-label={t('view.active')} className="flex basis-full flex-wrap gap-2">
-          {active.map(({ key, label, remove }) => (
-            <li key={key}>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="max-w-full max-md:h-11"
-                onClick={() => {
-                  remove();
-                  filterButton.current?.focus();
-                }}
-              >
-                <span className="sr-only">{t('view.remove')}</span> <span className="truncate">{label}</span>
-                <XIcon aria-hidden="true" />
-              </Button>
-            </li>
-          ))}
-          {onClear ? (
-            <li>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="max-md:h-11"
-                onClick={() => {
-                  onClear();
-                  filterButton.current?.focus();
-                }}
-              >
-                {t('view.clear')}
-              </Button>
-            </li>
-          ) : null}
-        </ul>
-      ) : null}
+      <ActiveFilters active={active} onClear={onClear} clearLabel={t('view.clear')} button={filterButton} />
     </>
   );
 }

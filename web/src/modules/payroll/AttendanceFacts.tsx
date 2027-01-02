@@ -60,9 +60,9 @@ export function AttendanceFacts({ payslip }: { payslip: Pick<Payslip, 'facts'> }
       {attendance.left_out ? <p className="text-xs text-muted-foreground">{t('fact.leftOut')}</p> : null}
       {attendance.differences
         .filter(({ amount }) => amount === 0)
-        .map(({ month }) => (
+        .map(({ month, by_hand }) => (
           <p key={month} className="text-xs text-muted-foreground">
-            {t('fact.noAmount', { month: monthLabel(month) })}
+            {t(by_hand ? 'fact.onlyByHand' : 'fact.noAmount', { month: monthLabel(month) })}
           </p>
         ))}
       <PaidDifferenceDays differences={attendance.differences} />

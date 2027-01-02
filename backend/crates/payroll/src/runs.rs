@@ -28,8 +28,9 @@ use uuid::Uuid;
 
 use crate::attendance_month::{self, Basis, Entered, RunMonth};
 use crate::calc::{
-    self, Calculated, EmployeeMonth, LineKind, PayLine, SickReduction, calculate, deduction_budget,
-    manual_deductions, monthly_penalty_cap,
+    self, Calculated, EarlierPay, EmployeeMonth, LineKind, PaidLeaveDifference, PayLine,
+    SalaryChangeInMonth, SickReduction, calculate, deduction_budget, manual_deductions,
+    monthly_penalty_cap,
 };
 use crate::company_names::{self, EntryLegalWarning};
 use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differences};
@@ -108,7 +109,8 @@ macro_rules! run_columns {
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
          reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial, pay_group_id, \
-         day_basis, proration, joiner_difference, attendance_source, pay_date, payslips_shared_from"
+         day_basis, proration, joiner_difference, paid_leave_difference, salary_change_in_month, attendance_source, \
+         pay_date, payslips_shared_from"
     };
 }
 
@@ -820,6 +822,8 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
     let day_basis: String = row.try_get("day_basis")?;
     let proration: String = row.try_get("proration")?;
     let joiner_difference: String = row.try_get("joiner_difference")?;
+    let paid_leave_difference: String = row.try_get("paid_leave_difference")?;
+    let salary_change_in_month: String = row.try_get("salary_change_in_month")?;
     let attendance_source: Option<String> = row.try_get("attendance_source")?;
     let pay_date: Option<NaiveDate> = row.try_get("pay_date")?;
     let start: NaiveDate = row.try_get("period_start")?;
@@ -871,6 +875,14 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
                 .ok_or_else(|| sqlx::Error::Decode("unknown proration".into()))?,
             joiner_difference: crate::calc::JoinerDifference::from_db(&joiner_difference)
                 .ok_or_else(|| sqlx::Error::Decode("unknown joiner difference".into()))?,
+            paid_leave_difference: crate::calc::PaidLeaveDifference::from_db(
+                &paid_leave_difference,
+            )
+            .ok_or_else(|| sqlx::Error::Decode("unknown paid leave difference".into()))?,
+            salary_change_in_month: crate::calc::SalaryChangeInMonth::from_db(
+                &salary_change_in_month,
+            )
+            .ok_or_else(|| sqlx::Error::Decode("unknown salary change in a month".into()))?,
         },
         pay_date: pay_date.map(CivilDate::from_naive),
         payslips_shared_from: row.try_get("payslips_shared_from")?,
@@ -2073,6 +2085,8 @@ pub(crate) struct Months {
     attendance: RunMonth,
     /// The formulas of the allowances it was worked out with (T-0280).
     rules: crate::item_rules::RunRules,
+    /// The hour policies it was worked out with (T-0285).
+    policy_hours: crate::hour_policies::PolicyHours,
     /// How the overtime of the sheets is paid, for the run to keep (T-0280).
     sheet_overtime: EntryPaymentWay,
 }
@@ -2126,12 +2140,27 @@ pub(crate) async fn months_of(
         })
         .collect();
     let mut sick = leave::payroll::sick_reduced_days(tx, &employed).await?;
+    // Annual leave is paid as work is: its days are read only when the run shows them on lines of their own (T-0280 S7).
+    let paid_leave = match run.day_rules.paid_leave_difference {
+        PaidLeaveDifference::InPay => HashMap::new(),
+        PaidLeaveDifference::OwnLines => {
+            leave::payroll::annual_paid_days_x100(tx, &employed).await?
+        }
+    };
     month_read
         .leave_as_confirmed(module, tx, &mut unpaid, &mut sick)
         .await?;
     let last_days = crate::components::last_paid_days(&employees, to);
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
+    // The pay of the days before a change inside the month, where the run pays a change from its day (T-0280 S7).
+    let mut earlier = match run.day_rules.salary_change_in_month {
+        SalaryChangeInMonth::WholeMonth => HashMap::new(),
+        SalaryChangeInMonth::FromItsDay => {
+            crate::earlier_pay::stretches(tx, &employees, from, to).await?
+        }
+    };
     let rules = crate::item_rules::of_run(tx, run.id, run.pay_group_id, kept).await?;
+    let policy_hours = crate::hour_policies::of_run(tx, run.id, &ids, kept).await?;
     let item_names = crate::item_rules::names_of(&crate::components::current_names(tx).await?);
     let spoken_rules = rules.in_words(item_names);
     let sheet_overtime = sheet_overtime_way(tx, run.id, run.pay_group_id, kept).await?;
@@ -2233,6 +2262,8 @@ pub(crate) async fn months_of(
             days_in_period,
             employed_days,
             days_before_joining,
+            paid_leave_x100: paid_leave.get(&employee.id).copied().unwrap_or(0),
+            earlier_pay: Vec::new(),
             basic: contract.basic_salary,
             housing: contract.housing_allowance,
             other: contract.other_allowances,
@@ -2242,6 +2273,7 @@ pub(crate) async fn months_of(
             days_wage: None,
             weekly_hours: i64::from(contract.weekly_hours),
             work_days_per_week,
+            policy_hours: policy_hours.get(&employee.id).copied(),
             absent_days: if takes_absence {
                 attendance.absent_days
             } else {
@@ -2280,7 +2312,25 @@ pub(crate) async fn months_of(
             rules: run.day_rules,
         });
         if let Some(month) = &mut month {
+            let entered = month.clone();
             facts.formula_stops = spoken_rules.apply(month);
+            let mut before = Vec::new();
+            for stretch in earlier.remove(&employee.id).unwrap_or_default() {
+                let mut then = EmployeeMonth {
+                    basic: stretch.pay.basic_salary,
+                    housing: stretch.pay.housing_allowance,
+                    other: stretch.pay.other_allowances,
+                    recurring: stretch.recurring,
+                    ..entered.clone()
+                };
+                for stop in spoken_rules.apply(&mut then) {
+                    if !facts.formula_stops.contains(&stop) {
+                        facts.formula_stops.push(stop);
+                    }
+                }
+                before.push(EarlierPay::of(&then, stretch.days));
+            }
+            month.set_earlier_pay(before);
             facts.outside_run.extend(
                 month
                     .overtime_by_hand(by_hand)
@@ -2296,7 +2346,7 @@ pub(crate) async fn months_of(
             first_day: CivilDate::from_naive(first),
             last_day: CivilDate::from_naive(last),
             monthly_wage: month.as_ref().map_or(0, EmployeeMonth::monthly_wage),
-            days_wage: month.as_ref().and_then(|month| month.days_wage),
+            days_wage: month.as_ref().and_then(EmployeeMonth::kept_days_wage),
             days_of_thirty: month.as_ref().and_then(EmployeeMonth::days_of_thirty),
         });
         let entered = Entered {
@@ -2323,6 +2373,7 @@ pub(crate) async fn months_of(
         people,
         attendance: month_read,
         rules,
+        policy_hours,
         sheet_overtime,
     })
 }
@@ -2349,6 +2400,7 @@ pub(crate) async fn calculate_up_to(
         people: mut prepared,
         attendance: month_read,
         rules,
+        policy_hours,
         sheet_overtime,
     } = months_of(module, tx, &run, &entries, basis, None).await?;
     let ids: Vec<Uuid> = prepared.iter().map(|p| p.employee.id).collect();
@@ -2684,7 +2736,7 @@ pub(crate) async fn calculate_up_to(
         "UPDATE payroll_runs SET status = 'CALCULATED', employee_count = $3, gross_total = $4, \
          deduction_total = $5, net_total = $6, employer_contribution_total = $7, warning_count = $8, \
          needs_recalculation = false, calculated_at = now(), item_rules = $9, item_switches = $10, \
-         sheet_overtime_way = $11 WHERE tenant_id = $1 AND id = $2",
+         hour_policies = $11, sheet_overtime_way = $12 WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -2702,6 +2754,7 @@ pub(crate) async fn calculate_up_to(
             .transpose()
             .map_err(|_| AppError::internal())?,
     )
+    .bind(crate::hour_policies::to_keep(&policy_hours)?)
     .bind(sheet_overtime.as_db())
     .execute(&mut **tx)
     .await

@@ -1,5 +1,6 @@
 import { ArrowLeftIcon, FunnelIcon } from 'lucide-react';
 import { Fragment, type ReactNode, useMemo, useRef, useState } from 'react';
+import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import type { LoadState } from '@/lib/apiResult';
@@ -8,6 +9,7 @@ import { usePick } from '@/modules/approvals/approvalsUi';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { runGroupTotals } from '../groupedTable';
+import { PAYROLL_PATHS } from '../paths';
 import { formatSar } from '../payrollModel';
 import type { PayrollRun, PayslipEmployee, RunColumns } from '../payrollTypes';
 import { Sar } from '../payrollUi';
@@ -269,7 +271,13 @@ function Figures({
       )}
       {showsCost ? <p className="mt-3 text-sm text-muted-foreground">{part ? t('runPage.figures.costOfPart', { n: cost.people }) : t('runPage.figures.costOf', { count: cost.people })}</p> : null}
       {showsCost ? <LoansApart loans={cost.loans} className="mt-1" /> : null}
-      <OutsideApart total={read ? read.outside_run_total : summary?.outside_run} items={read ? read.outside_run : summary?.outside_run_items} leftOut={read ? read.outside_run_left_out : summary?.outside_run_left_out} className="mt-1" />
+      <OutsideApart total={read ? read.outside_run_total : summary?.outside_run} items={read ? read.outside_run : summary?.outside_run_items} leftOut={read ? read.outside_run_left_out : summary?.outside_run_left_out} className="mt-1">
+        {run.status === 'LOCKED' ? (
+          <Link href={PAYROLL_PATHS.outsidePayments(run.id)} className="text-primary underline-offset-4 hover:underline max-md:py-3">
+            {t('byHand.open')}
+          </Link>
+        ) : null}
+      </OutsideApart>
       {leftOut > 0 && !showsCost ? <p className="mt-3 text-sm text-muted-foreground">{part ? t('runPage.figures.withLeftOutPart', { n: leftOut }) : t('runPage.figures.withLeftOut', { count: leftOut })}</p> : null}
       {/* The month is said only where it is not the one before, which everybody expects. */}
       {!old && previous && previous.month !== shiftMonth(run.month, -1) ? (

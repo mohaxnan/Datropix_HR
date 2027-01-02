@@ -171,8 +171,8 @@ async fn fingerprint(w: &World) -> Vec<(String, String)> {
     for (table, sql) in [
         (
             "runs",
-            // Without the columns 0131, 0135 and 0146 add.
-            "SELECT COALESCE(string_agg((to_jsonb(t) - 'item_rules' - 'item_switches' - 'sheet_overtime_way')::text, '|' ORDER BY id), '') FROM payroll_runs t",
+            // Without the columns 0131, 0135, 0146, 0149, 0150 and 0151 add.
+            "SELECT COALESCE(string_agg((to_jsonb(t) - 'item_rules' - 'item_switches' - 'sheet_overtime_way' - 'paid_leave_difference' - 'hour_policies' - 'salary_change_in_month')::text, '|' ORDER BY id), '') FROM payroll_runs t",
         ),
         (
             "payslips",
@@ -402,7 +402,7 @@ async fn the_ready_names_reach_only_what_nobody_named() {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
-    assert_eq!(made, ("بدل التعليم".into(), "Education allowance".into()));
+    assert_eq!(made, ("بدل تعليم".into(), "Education allowance".into()));
     drop(tx);
     w.db.drop_database().await;
 }

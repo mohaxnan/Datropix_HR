@@ -185,9 +185,9 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
           </span>
         </label>
         <div className="flex flex-wrap gap-2">
-          <FormulaPicker label={t('formula.addVariable')} search={t('formula.searchVariable')} empty={t('formula.noVariable')} choices={variables} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onClosed={focus} />
-          <FormulaPicker label={t('formula.addSign')} search={t('formula.searchSign')} empty={t('formula.noSign')} choices={signs} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onClosed={focus} />
-          {whole ? <FormulaPicker label={t('formula.addFunction')} search={t('formula.searchFunction')} empty={t('formula.noFunction')} choices={functions} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onClosed={focus} /> : null}
+          <FormulaPicker label={t('formula.addVariable')} search={t('formula.searchVariable')} empty={t('formula.noVariable')} choices={variables} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onChosen={focus} />
+          <FormulaPicker label={t('formula.addSign')} search={t('formula.searchSign')} empty={t('formula.noSign')} choices={signs} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onChosen={focus} />
+          {whole ? <FormulaPicker label={t('formula.addFunction')} search={t('formula.searchFunction')} empty={t('formula.noFunction')} choices={functions} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onChosen={focus} /> : null}
           <Button
             type="button"
             variant="ghost"

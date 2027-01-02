@@ -5,6 +5,8 @@ import { grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
+// Loaded with the file: the page loads it late, and the wait of the first test would pay for that.
+import '@/modules/payroll/paySettings/PaySections';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { renderScreen } from '@/test/fakeApi';
 
@@ -50,7 +52,7 @@ describe('the payment card of an addition', () => {
     expect(inRun).toBeDisabled();
     expect(pay.getByRole('checkbox', { name: OUT })).not.toBeChecked();
     // Nothing says that money outside the run was paid.
-    expect(pay.getByRole('checkbox', { name: OUT })).toHaveAccessibleDescription(/لا يدخل في صافي الراتب.*ولا يُسجَّل هنا أنه دُفع/);
+    expect(pay.getByRole('checkbox', { name: OUT })).toHaveAccessibleDescription(/لا يدخل في صافي الراتب.*تسجّل دفعه بعد قفل المسير/);
     await user.click(pay.getByRole('button', { name: new RegExp(OUT) }));
     expect(pay.getByRole('checkbox', { name: OUT })).toBeDisabled();
     await save(user);
@@ -163,7 +165,9 @@ describe('the ready additions', () => {
     await waitFor(() => expect(row('ADD_READY_EID')).not.toBeNull());
     expect(row('ADD_READY_EID')).toHaveTextContent('مكافأة العيد');
     expect(row('ADD_READY_EID')).toHaveTextContent('مكافأة بمناسبة العيد');
-    expect(document.querySelectorAll('[data-item^="ADD_READY_"]')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-item^="ADD_READY_"]')).toHaveLength(10);
+    expect(row('ADD_READY_BUSINESS_TRIP')).toHaveTextContent('ما يستحقه الموظف عن رحلة عمل كلفه بها صاحب العمل');
+    expect(row('ADD_READY_EXPENSE_CLAIM')).toHaveTextContent('مبلغ دفعه الموظف عن العمل ويُعاد إليه');
     view.unmount();
     api.db.entryNames.push({ code: 'NAME_EID', kind: 'ADDITION', name_ar: 'مكافأة العيد', name_en: null, listed: false });
     open(api, null);

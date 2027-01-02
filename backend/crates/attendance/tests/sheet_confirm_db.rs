@@ -1709,6 +1709,11 @@ async fn decisions_wait_while_he_is_exempt_from_punching() {
     assert_eq!(person(&w, &w.owner, he).await.totals, exempt);
     assert_eq!(this_year().await, 0);
 
+    // q1034-7: it is never taken back under a confirmed month, so the decisions always come back by a new confirmation.
+    let error = attendance::rules::delete(&w.module, &owner, &meta, rule.id)
+        .await
+        .unwrap_err();
+    refused(&error, ErrorCode::Conflict, "SHEET_CONFIRMED");
     reopen(&w, &w.owner).await.unwrap();
     attendance::rules::delete(&w.module, &owner, &meta, rule.id)
         .await

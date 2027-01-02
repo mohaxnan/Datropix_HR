@@ -5,6 +5,7 @@ import { type FormulaPart, type FormulaProblem, type FormulaWords, type FormulaP
 import { payGroupsApi } from '../../payGroups/payGroupsApi';
 import { payrollApi } from '../../payrollApi';
 import type { AttendanceItem } from '../../payrollTypes';
+import { type AdditionWays, sameWays, statedWays, waysInput } from './additionWays';
 import { isUnsure, says } from './itemChanges';
 
 // What attendance, leave and violations work out, for the company or one pay group (T-0280 S3d, server: `payroll::attendance_items`).
@@ -17,6 +18,8 @@ export interface Stated {
   enabled: boolean | null;
   /** The words of the company, empty: none. Left out they stay as they are; a pay group has none of its own. */
   description?: string;
+  /** How overtime is paid; null: as the company. Left out it stays as it is. */
+  paid?: AdditionWays | null;
 }
 export const statedOf = (item: AttendanceItem): Stated => ({
   base: item.base_inherited || item.whole_formula ? null : item.base,
@@ -30,7 +33,9 @@ function samePrice(now: AttendanceItem, { base, formula }: Stated): boolean {
   if (base) return !now.base_inherited && !now.whole_formula && sameParts(now.base, base);
   return now.base_inherited;
 }
-const sameStated = (now: AttendanceItem, wanted: Stated) => (wanted.description === undefined || wanted.description === (now.description ?? '')) && statedOf(now).enabled === wanted.enabled && samePrice(now, wanted);
+const sameStated = (now: AttendanceItem, wanted: Stated) =>
+  (wanted.paid === undefined || sameWays(statedWays(now), wanted.paid)) &&
+  (wanted.description === undefined || wanted.description === (now.description ?? '')) && statedOf(now).enabled === wanted.enabled && samePrice(now, wanted);
 
 /** What a base and a whole formula may be made of now; `whole` null: none can be written. */
 export interface Words {
@@ -83,6 +88,7 @@ export async function changeAttendanceItem(client: ApiClient, item: AttendanceIt
       ...(item.code === 'OVERTIME' ? { formula: wanted.formula ? [...wanted.formula] : null } : {}),
       ...(item.may_switch ? { enabled: wanted.enabled } : {}),
       ...(wanted.description === undefined ? {} : { description: wanted.description }),
+      ...(wanted.paid === undefined ? {} : waysInput(wanted.paid)),
     }),
   );
   if (sent.ok) return { kind: 'saved', item: sent.data };

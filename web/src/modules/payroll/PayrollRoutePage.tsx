@@ -4,7 +4,8 @@ import { LoadingState } from '@/components/states';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { CorrectPayslipPage } from './CorrectPayslipPage';
 import { HandoverPage } from './HandoverPage';
-import { PAYROLL_PATHS, readCorrectPath, readGroupRunsPath, readHandoverPath, readPaymentsPath, readPayrollPath } from './paths';
+import { PAYROLL_PATHS, readCorrectPath, readGroupRunsPath, readHandoverPath, readOutsidePaymentsPath, readPaymentsPath, readPayrollPath } from './paths';
+import { OutsidePaymentsPage } from './outsidePayments/OutsidePaymentsPage';
 import { PaymentsPage } from './payments/PaymentsPage';
 import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
@@ -13,7 +14,7 @@ import { RolesGate } from './groupRights';
 const GroupRunsPage = lazy(() => import('./landing/GroupRunsPage').then((module) => ({ default: module.GroupRunsPage })));
 const CreateGroupPage = lazy(() => import('./landing/CreateGroupPage').then((module) => ({ default: module.CreateGroupPage })));
 
-/** `/payroll/runs/groups/<group>`, `/payroll/runs/new-group`, `/payroll/runs/<run>`, `…/handover`, `…/payments`, `…/payslips/<employee>` and `…/correct`: the ids come from the path. */
+/** `/payroll/runs/groups/<group>`, `/payroll/runs/new-group`, `/payroll/runs/<run>`, `…/handover`, `…/payments`, `…/outside-payments`, `…/payslips/<employee>` and `…/correct`: the ids come from the path. */
 export function PayrollRoutePage() {
   const pathname = usePathname();
   const group = readGroupRunsPath(pathname);
@@ -26,6 +27,8 @@ export function PayrollRoutePage() {
   if (correct) return <CorrectPayslipPage key={pathname} {...correct} />;
   const paymentsRun = readPaymentsPath(pathname);
   if (paymentsRun) return <RolesGate key={pathname}><PaymentsPage runId={paymentsRun} /></RolesGate>;
+  const outsideRun = readOutsidePaymentsPath(pathname);
+  if (outsideRun) return <RolesGate key={pathname}><OutsidePaymentsPage runId={outsideRun} /></RolesGate>;
   const ids = readPayrollPath(pathname);
   if (!ids) return <NotFoundPage />;
   // The page of a group asks for the role itself; a run is opened or refused by the server.

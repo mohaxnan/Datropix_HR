@@ -5428,10 +5428,7 @@ async fn the_salary_table_downloads_as_it_was_asked_for() {
     let above = format!("{:?}", &rows[..head]);
     assert!(above.contains(&format!("2 of {} in the run", slips.len())));
     assert!(above.contains("not approved yet"));
-    assert_eq!(
-        rows[head][4],
-        Data::String("Of deductions: =1+1".to_owned())
-    );
+    assert_eq!(rows[head][4], Data::String("=1+1".to_owned()));
     assert_eq!(rows[head + 1][0], Data::String("EGY01".to_owned()));
     assert_eq!(rows[head + 1][2], riyals(expat));
     assert_eq!(rows[head + 1][3], Data::String("Egypt".to_owned()));
@@ -5484,7 +5481,7 @@ async fn the_salary_table_downloads_as_it_was_asked_for() {
             text("Total fixed pay"),
             text("Total additions"),
             text("Gross pay"),
-            text("Of deductions: =1+1"),
+            text("=1+1"),
             text("Total deductions"),
         ]
     );

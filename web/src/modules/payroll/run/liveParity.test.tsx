@@ -99,6 +99,19 @@ describe('the sign in the head of a column', () => {
     expect(columnRule('EARNING:JOINER_DIFFERENCE_BASIC', rules)).toEqual(['joiner.basic', 'difference.calendar']);
     expect(columnRule('EARNING:JOINER_DIFFERENCE_ALLOWANCE', { ...rules, proration: 'DAYS_BEFORE_JOINING' })).toEqual(['joiner.allowances', 'difference.beforeJoining']);
     expect(columnRule('EARNING:HOUSING', rules)).toEqual([]);
+    // The days of annual leave, apart or not (T-0280 S7).
+    const apart = { ...rules, paid_leave_difference: 'OWN_LINES' } as const;
+    expect(basic(rules)).not.toContain('basic.leaveColumn');
+    expect(basic(apart)).toEqual(['basic.full', 'part.calendar', 'basic.leaveColumn', 'basic.unpaidDays']);
+    expect(columnRule('EARNING:HOUSING', apart, 'amount')).toContain('allowance.leaveColumn');
+    expect(columnRule('EARNING:HOUSING', apart, 'formula')).toEqual(['allowance.formula']);
+    // Nobody in the run has such a line: no column is pointed to. The short table has those days in the basic pay itself.
+    const nobody = () => false;
+    expect(columnRule('EARNING:HOUSING', apart, 'amount', nobody)).not.toContain('allowance.leaveColumn');
+    expect(columnRule('EARNING:BASIC', { ...apart, joiner_difference: 'OWN_LINES' }, undefined, nobody).join()).not.toMatch(/Column/);
+    expect(columnRule('basic', { ...apart, joiner_difference: 'OWN_LINES' }).join()).not.toMatch(/Column/);
+    expect(columnRule('EARNING:PAID_LEAVE_BASIC', apart)).toEqual(['leave.basic', 'leave.thirty', 'leave.whole']);
+    expect(columnRule('EARNING:PAID_LEAVE_ALLOWANCE', { ...apart, day_basis: 'CALENDAR_DAYS' })).toEqual(['leave.allowances', 'leave.calendar', 'leave.whole']);
   });
 });
 

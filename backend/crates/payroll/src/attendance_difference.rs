@@ -434,19 +434,31 @@ impl Taken {
     fn month(&self, policy: &SheetPolicy, rates: &AttendanceRates) -> EmployeeMonth {
         let (late_minutes, minutes) =
             within_the_day(&self.minutes, rates.weekly_hours, rates.work_days_per_week);
+        // A month whose pay changed inside it: its days as they were, so that a day costs here what it cost there.
+        let (last, earlier) = match rates.stretches.split_last() {
+            Some((last, earlier)) => (Some(last), earlier),
+            None => (None, &[][..]),
+        };
+        let days = last.map_or(30, |_| rates.stretches.iter().map(|one| one.days).sum());
         EmployeeMonth {
-            days_in_period: 30,
-            employed_days: 30,
+            days_in_period: days,
+            employed_days: days,
             days_before_joining: 0,
+            paid_leave_x100: 0,
+            earlier_pay: earlier
+                .iter()
+                .map(|one| one.as_earlier_pay(&rates.bases))
+                .collect(),
             basic: rates.monthly_basic,
             housing: 0,
             other: rates.monthly_wage - rates.monthly_basic,
             recurring: Vec::new(),
             by_formula: BTreeMap::new(),
             bases: rates.bases.clone(),
-            days_wage: rates.days_wage,
+            days_wage: last.map_or(rates.days_wage, |last| Some(last.days_wage)),
             weekly_hours: rates.weekly_hours,
             work_days_per_week: rates.work_days_per_week,
+            policy_hours: rates.policy_hours,
             absent_days: self.absent,
             not_worked_days: self.not_worked,
             late_minutes,
@@ -763,10 +775,12 @@ mod tests {
         monthly_basic: 500_000,
         weekly_hours: 40,
         work_days_per_week: 5,
+        policy_hours: None,
         overtime_day: OvertimeDayRule::EightOrContract,
         overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
         bases: BTreeMap::new(),
         switches: BTreeMap::new(),
+        stretches: Vec::new(),
         overtime_by_hand: false,
     };
 
@@ -782,6 +796,25 @@ mod tests {
         let unpaid = HashSet::from(["unpaid".to_owned()]);
         let policy = policy(SheetDeductionRule::MinuteRate);
         Taken::of(&policy, &days, &unpaid, &HashMap::new()).pay(&policy, &RATES)
+    }
+
+    /// T-0285: 70 minutes late, 30 of them free, given back in a month that took them at 12 hours a day: 6 000 / 30 / 12 x 40/60, not 16.67.
+    #[test]
+    fn a_difference_is_priced_with_the_hour_policy_of_its_month() {
+        let rates = AttendanceRates {
+            policy_hours: Some(12),
+            ..RATES
+        };
+        // As the payslip keeps it.
+        let kept = serde_json::from_value(serde_json::to_value(&rates).unwrap()).unwrap();
+        assert_eq!(rates, kept);
+        let policy = policy(SheetDeductionRule::MinuteRate);
+        let late = Taken {
+            minutes: vec![[70, 0, 0]],
+            ..Taken::default()
+        };
+        let gap = |rates| Taken::default().pay(&policy, rates) - late.pay(&policy, rates);
+        assert_eq!((gap(&kept), gap(&RATES)), (1_111, 1_667));
     }
 
     /// A month priced from the basic salary: a day given back is the 166.67 that were taken, not the 200.00 of the full wage.
@@ -842,6 +875,48 @@ mod tests {
         assert!(moves(&unknown, &one, &none));
         assert!(!moves(&unknown, &late, &none));
         assert!(!moves(&rates, &one, &none));
+    }
+
+    /// 6 000.00 and 9 000.00 from the 16th, sixteen absent days: the last one cost a day of the higher pay, and it is given back at
+    /// that; the next one at a day of the lower. Overtime that comes later is at the days that give the most.
+    #[test]
+    fn a_day_of_a_month_with_a_raise_is_given_back_as_it_was_taken() {
+        use crate::calc::WageStretch;
+        let stretch = |days: i64, wage: i64| WageStretch {
+            days,
+            monthly_wage: wage,
+            days_wage: wage,
+            monthly_basic: wage,
+        };
+        for stretches in [
+            vec![stretch(15, 600_000), stretch(15, 900_000)],
+            vec![stretch(15, 900_000), stretch(15, 600_000)],
+        ] {
+            let last = stretches[1].monthly_wage;
+            let rates = AttendanceRates {
+                monthly_wage: last,
+                monthly_basic: last,
+                days_wage: Some(618_750),
+                stretches,
+                ..RATES
+            };
+            let kept: AttendanceRates =
+                serde_json::from_value(serde_json::to_value(&rates).unwrap()).unwrap();
+            assert_eq!(rates, kept);
+            let policy = policy(SheetDeductionRule::MinuteRate);
+            let pays = |absent: i64, overtime: i64| {
+                let taken = Taken {
+                    absent,
+                    overtime,
+                    ..Taken::default()
+                };
+                taken.pay(&policy, &kept)
+            };
+            assert_eq!(pays(15, 0) - pays(16, 0), 30_000);
+            assert_eq!(pays(14, 0) - pays(15, 0), 20_000);
+            assert_eq!(pays(0, 0) - pays(1, 0), 20_000);
+            assert_eq!(pays(0, 60) - pays(0, 0), 5_625);
+        }
     }
 
     /// An absence given back and two hours of overtime more: the day in the salary, the hours by hand.

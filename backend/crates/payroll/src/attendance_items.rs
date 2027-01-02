@@ -150,8 +150,8 @@ pub struct AttendanceItemList {
     pub formula_words: Option<FormulaWords>,
 }
 
-/// What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` stays as it
-/// is when it is left out.
+/// What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` and `description` stay as they
+/// are when they are left out.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]

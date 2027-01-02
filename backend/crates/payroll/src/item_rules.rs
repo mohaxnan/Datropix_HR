@@ -328,7 +328,7 @@ impl SpokenRules<'_> {
                 values.push(value_of(Variable::DaysInMonth, Exact::whole(days)));
             }
             if rule.by_the_hour() {
-                values.push(value_of(Variable::HoursInDay, month.hours_in_day()));
+                values.push(value_of(Variable::HoursInDay, month.hours_taken_off()));
             }
             let base = ItemBase {
                 monthly,
@@ -843,6 +843,8 @@ mod tests {
             days_in_period: days,
             employed_days: employed,
             days_before_joining: before,
+            paid_leave_x100: 0,
+            earlier_pay: Vec::new(),
             basic: 733_337,
             housing: 183_334,
             other: 20_001,
@@ -852,6 +854,7 @@ mod tests {
             days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
+            policy_hours: None,
             absent_days: 2,
             not_worked_days: 0,
             late_minutes: 35,
@@ -1191,6 +1194,8 @@ mod tests {
         let full = EmployeeMonth {
             employed_days: 30,
             days_before_joining: 0,
+            paid_leave_x100: 0,
+            earlier_pay: Vec::new(),
             absent_days: 5,
             ..joined_on_the_21st()
         };
@@ -1227,6 +1232,8 @@ mod tests {
                 let month = EmployeeMonth {
                     employed_days: employed,
                     days_before_joining: 30 - employed,
+                    paid_leave_x100: 0,
+                    earlier_pay: Vec::new(),
                     absent_days: employed,
                     ..joined_on_the_21st()
                 };
@@ -1294,6 +1301,49 @@ mod tests {
             item_base::whole(item_base::OVERTIME, &full),
         )]);
         assert!(in_force(&stated, None).is_empty());
+    }
+
+    /// T-0285: a whole formula reads the hours of his policy, at most 8, and the floor of the law holds under it. Overtime paid by
+    /// hand is priced with the same hours and the same floor.
+    #[test]
+    fn a_policy_of_hours_reaches_the_whole_formula_and_overtime_by_hand() {
+        let full = [var(Variable::FullPackage)];
+        let mut whole = item_base::whole(item_base::OVERTIME, &full).unwrap();
+        whole.extend([op(Operator::Plus), number("0")]);
+        let rules = rules(&[(item_base::OVERTIME, whole)]);
+        // A contract day of 6 hours: the law prices overtime by it, and 12 hours of a policy give less.
+        for (hours, weekly_hours, raised) in [(6, 48, false), (12, 48, false), (12, 36, true)] {
+            let plain = EmployeeMonth {
+                overtime_minutes: 120,
+                policy_hours: Some(hours),
+                weekly_hours,
+                work_days_per_week: 6,
+                ..month(30, 30, 0, DayRules::default())
+            };
+            let mut own = plain.clone();
+            assert!(rules.in_words(BTreeMap::new()).apply(&mut own).is_empty());
+            let by_hand = |month: &EmployeeMonth| {
+                let none = EmployeeMonth {
+                    overtime_minutes: 0,
+                    ..month.clone()
+                };
+                none.overtime_by_hand(120).unwrap()
+            };
+            let (by_hand_plain, by_hand_own) = (by_hand(&plain), by_hand(&own));
+            let line = |month: &EmployeeMonth| {
+                let mut lines = calculate(month).lines.into_iter();
+                lines.find(|line| line.code == item_base::OVERTIME).unwrap()
+            };
+            let (plain, own) = (line(&plain), line(&own));
+            assert_eq!(own.amount, plain.amount, "{hours} {weekly_hours}");
+            assert_eq!(by_hand_plain.amount, plain.amount);
+            assert_eq!(by_hand_own.amount, plain.amount);
+            let least = raised.then_some(plain.amount);
+            assert_eq!(plain.overtime.unwrap().raised_to, least);
+            assert_eq!(by_hand_plain.overtime.unwrap().raised_to, least);
+            assert_eq!(own.formula.unwrap().raised_to, least);
+            assert_eq!(by_hand_own.formula.unwrap().raised_to, least);
+        }
     }
 
     /// IF(HOURS > 2, 100, 1) × HOURS, and the floor of the law under it: two hours are 2 × (10 077.82 + 50 % of 7 333.37) ÷ 240.

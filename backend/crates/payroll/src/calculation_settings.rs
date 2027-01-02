@@ -1,9 +1,10 @@
 //! Payroll calculation settings (card T-0251 S1, migration 0114): choices that were fixed in the code, as a company
 //! default with an optional value per pay group.
 //!
-//! - Three settings today, the day rules of a run ([`crate::calc::DayRules`]): the day basis (what the monthly wage is
-//!   divided by for the wage of a day), the proration (how a month worked in part is paid) and how the payslip shows the
-//!   days before joining ([`JoinerDifference`], T-0278 S7: lines only, never what is paid). The built-in values
+//! - Four settings today, the day rules of a run ([`crate::calc::DayRules`]): the day basis (what the monthly wage is
+//!   divided by for the wage of a day), the proration (how a month worked in part is paid), and how the payslip shows the
+//!   days before joining ([`JoinerDifference`], T-0278 S7) and the days of annual leave ([`PaidLeaveDifference`], T-0280
+//!   S7): lines only, never what is paid. The built-in values
 //!   are the behaviour before the settings existed, so a company that never opens them sees no change.
 //! - A scope states a value or not: a pay group that states nothing follows the company default, and the company
 //!   the built-in value. The answer marks what is inherited.
@@ -33,13 +34,16 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::calc::{DayBasis, DayRules, JoinerDifference, Proration, paid_share};
+use crate::calc::{
+    DayBasis, DayRules, JoinerDifference, PaidLeaveDifference, Proration, SalaryChangeInMonth,
+    paid_share,
+};
 use crate::group_rights::{GroupRight, on_group};
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, invalid, query_failed};
 
 pub const CALCULATION_SETTINGS_UPDATED: Action = Action::new("payroll.calculation_setting.update");
 
-/// 400 detail code (fields `day_basis`, `proration`, `joiner_difference`): a value the settings do not offer (yet).
+/// 400 detail code (fields `day_basis`, `proration`, `joiner_difference`, `paid_leave_difference`): a value the settings do not offer (yet).
 pub const NOT_OFFERED: &str = "NOT_OFFERED";
 
 /// The day bases a company may choose today (see the module text).
@@ -48,8 +52,15 @@ pub const OFFERED_DAY_BASES: &[DayBasis] = &[DayBasis::Days30];
 pub const OFFERED_PRORATIONS: &[Proration] = &[Proration::CalendarDays];
 
 /// The ways to show the days before joining a company may choose today.
+pub const OFFERED_SALARY_CHANGES_IN_MONTH: &[SalaryChangeInMonth] = &[
+    SalaryChangeInMonth::WholeMonth,
+    SalaryChangeInMonth::FromItsDay,
+];
 pub const OFFERED_JOINER_DIFFERENCES: &[JoinerDifference] =
     &[JoinerDifference::InPay, JoinerDifference::OwnLines];
+/// The ways to show the days of annual leave a company may choose today.
+pub const OFFERED_PAID_LEAVE_DIFFERENCES: &[PaidLeaveDifference] =
+    &[PaidLeaveDifference::InPay, PaidLeaveDifference::OwnLines];
 const PRORATIONS: [Proration; 3] = [
     Proration::CalendarDays,
     Proration::DayBasis,
@@ -152,6 +163,25 @@ pub struct CalculationSettings {
     /// The values of `joiner_difference` that can be chosen. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub offered_joiner_differences: Vec<JoinerDifference>,
+    /// How the payslips of the runs opened from now on show the days of annual leave (T-0280 S7). It changes no net. Always
+    /// sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub paid_leave_difference: PaidLeaveDifference,
+    /// `paid_leave_difference` is not stated here, as `proration_inherited`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub paid_leave_difference_inherited: bool,
+    /// The values of `paid_leave_difference` that can be chosen. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub offered_paid_leave_differences: Vec<PaidLeaveDifference>,
+    /// What the runs opened from now on pay for the days before a salary change inside the month (T-0280 S7). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub salary_change_in_month: SalaryChangeInMonth,
+    /// `salary_change_in_month` is not stated here, as `proration_inherited`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub salary_change_in_month_inherited: bool,
+    /// The values of `salary_change_in_month` that can be chosen. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub offered_salary_changes_in_month: Vec<SalaryChangeInMonth>,
 }
 
 /// What the company or a pay group states from now on. It replaces what was stated: a value that is null or left
@@ -166,6 +196,10 @@ pub struct CalculationSettingsInput {
     pub proration: Option<Proration>,
     /// One of `offered_joiner_differences`, or null (T-0278 S7).
     pub joiner_difference: Option<JoinerDifference>,
+    /// One of `offered_paid_leave_differences`, or null (T-0280 S7).
+    pub paid_leave_difference: Option<PaidLeaveDifference>,
+    /// One of `offered_salary_changes_in_month`, or null (T-0280 S7).
+    pub salary_change_in_month: Option<SalaryChangeInMonth>,
 }
 
 /// What one scope states.
@@ -174,6 +208,8 @@ struct Stated {
     day_basis: Option<DayBasis>,
     proration: Option<Proration>,
     joiner_difference: Option<JoinerDifference>,
+    paid_leave_difference: Option<PaidLeaveDifference>,
+    salary_change_in_month: Option<SalaryChangeInMonth>,
 }
 
 impl Stated {
@@ -182,6 +218,8 @@ impl Stated {
             day_basis: input.day_basis,
             proration: input.proration,
             joiner_difference: input.joiner_difference,
+            paid_leave_difference: input.paid_leave_difference,
+            salary_change_in_month: input.salary_change_in_month,
         }
     }
 
@@ -191,6 +229,8 @@ impl Stated {
             "day_basis": self.day_basis,
             "proration": self.proration,
             "joiner_difference": self.joiner_difference,
+            "paid_leave_difference": self.paid_leave_difference,
+            "salary_change_in_month": self.salary_change_in_month,
         })
     }
 }
@@ -199,6 +239,8 @@ fn to_stated(row: &sqlx::postgres::PgRow) -> Result<Stated, sqlx::Error> {
     let day_basis: Option<String> = row.try_get("day_basis")?;
     let proration: Option<String> = row.try_get("proration")?;
     let joiner_difference: Option<String> = row.try_get("joiner_difference")?;
+    let paid_leave_difference: Option<String> = row.try_get("paid_leave_difference")?;
+    let salary_change_in_month: Option<String> = row.try_get("salary_change_in_month")?;
     Ok(Stated {
         day_basis: day_basis
             .map(|value| {
@@ -218,12 +260,25 @@ fn to_stated(row: &sqlx::postgres::PgRow) -> Result<Stated, sqlx::Error> {
                     .ok_or_else(|| sqlx::Error::Decode("unknown joiner difference".into()))
             })
             .transpose()?,
+        paid_leave_difference: paid_leave_difference
+            .map(|value| {
+                PaidLeaveDifference::from_db(&value)
+                    .ok_or_else(|| sqlx::Error::Decode("unknown paid leave difference".into()))
+            })
+            .transpose()?,
+        salary_change_in_month: salary_change_in_month
+            .map(|value| {
+                SalaryChangeInMonth::from_db(&value)
+                    .ok_or_else(|| sqlx::Error::Decode("unknown salary change in a month".into()))
+            })
+            .transpose()?,
     })
 }
 
 macro_rules! stated_of_scope {
     () => {
-        "SELECT day_basis, proration, joiner_difference FROM payroll_calculation_settings \
+        "SELECT day_basis, proration, joiner_difference, paid_leave_difference, salary_change_in_month \
+         FROM payroll_calculation_settings \
          WHERE tenant_id = $1 AND pay_group_id IS NOT DISTINCT FROM $2"
     };
 }
@@ -309,6 +364,18 @@ fn answer(pay_group_id: Option<Uuid>, own: Stated, company: Stated) -> Calculati
             .unwrap_or(built_in.joiner_difference),
         joiner_difference_inherited: own.joiner_difference.is_none(),
         offered_joiner_differences: OFFERED_JOINER_DIFFERENCES.to_vec(),
+        paid_leave_difference: own
+            .paid_leave_difference
+            .or(company.paid_leave_difference)
+            .unwrap_or(built_in.paid_leave_difference),
+        paid_leave_difference_inherited: own.paid_leave_difference.is_none(),
+        offered_paid_leave_differences: OFFERED_PAID_LEAVE_DIFFERENCES.to_vec(),
+        salary_change_in_month: own
+            .salary_change_in_month
+            .or(company.salary_change_in_month)
+            .unwrap_or(built_in.salary_change_in_month),
+        salary_change_in_month_inherited: own.salary_change_in_month.is_none(),
+        offered_salary_changes_in_month: OFFERED_SALARY_CHANGES_IN_MONTH.to_vec(),
     }
 }
 
@@ -334,6 +401,8 @@ pub(crate) async fn day_rules(
         day_basis: settings.day_basis,
         proration: settings.proration,
         joiner_difference: settings.joiner_difference,
+        paid_leave_difference: settings.paid_leave_difference,
+        salary_change_in_month: settings.salary_change_in_month,
     })
 }
 
@@ -356,6 +425,18 @@ fn offered(input: &CalculationSettingsInput) -> Result<(), AppError> {
         .is_some_and(|value| !OFFERED_JOINER_DIFFERENCES.contains(&value))
     {
         return Err(invalid("joiner_difference", NOT_OFFERED));
+    }
+    if input
+        .paid_leave_difference
+        .is_some_and(|value| !OFFERED_PAID_LEAVE_DIFFERENCES.contains(&value))
+    {
+        return Err(invalid("paid_leave_difference", NOT_OFFERED));
+    }
+    if input
+        .salary_change_in_month
+        .is_some_and(|value| !OFFERED_SALARY_CHANGES_IN_MONTH.contains(&value))
+    {
+        return Err(invalid("salary_change_in_month", NOT_OFFERED));
     }
     Ok(())
 }
@@ -409,11 +490,14 @@ pub async fn set(
     let after = Stated::of(input);
     if after != before {
         let id: Uuid = sqlx::query_scalar(
-            "INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, day_basis, proration, joiner_difference) \
-             VALUES ($1, $2, $3, $4, $5) \
+            "INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, day_basis, proration, joiner_difference, \
+               paid_leave_difference, salary_change_in_month) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7) \
              ON CONFLICT ON CONSTRAINT payroll_calculation_settings_scope \
              DO UPDATE SET day_basis = EXCLUDED.day_basis, proration = EXCLUDED.proration, \
-               joiner_difference = EXCLUDED.joiner_difference \
+               joiner_difference = EXCLUDED.joiner_difference, \
+               paid_leave_difference = EXCLUDED.paid_leave_difference, \
+               salary_change_in_month = EXCLUDED.salary_change_in_month \
              RETURNING id",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -421,6 +505,8 @@ pub async fn set(
         .bind(after.day_basis.map(DayBasis::as_db))
         .bind(after.proration.map(Proration::as_db))
         .bind(after.joiner_difference.map(JoinerDifference::as_db))
+        .bind(after.paid_leave_difference.map(PaidLeaveDifference::as_db))
+        .bind(after.salary_change_in_month.map(SalaryChangeInMonth::as_db))
         .fetch_one(&mut *tx)
         .await
         .map_err(query_failed("write calculation settings"))?;
@@ -451,6 +537,8 @@ mod tests {
         day_basis: Some(DayBasis::CalendarDays),
         proration: Some(Proration::DayBasis),
         joiner_difference: None,
+        paid_leave_difference: None,
+        salary_change_in_month: None,
     };
 
     #[test]
@@ -574,15 +662,37 @@ mod tests {
         assert_eq!(built_in.joiner_difference, JoinerDifference::InPay);
     }
 
+    /// T-0280 S7.
+    #[test]
+    fn a_silent_group_shows_annual_leave_as_the_company_does() {
+        let company = Stated {
+            paid_leave_difference: Some(PaidLeaveDifference::OwnLines),
+            ..Stated::default()
+        };
+        let group = answer(Some(Uuid::from_u128(7)), Stated::default(), company);
+        assert_eq!(group.paid_leave_difference, PaidLeaveDifference::OwnLines);
+        assert!(group.paid_leave_difference_inherited);
+        let stated = Stated {
+            paid_leave_difference: Some(PaidLeaveDifference::InPay),
+            ..Stated::default()
+        };
+        let group = answer(Some(Uuid::from_u128(7)), stated, company);
+        assert_eq!(group.paid_leave_difference, PaidLeaveDifference::InPay);
+        assert!(!group.paid_leave_difference_inherited && group.joiner_difference_inherited);
+        let built_in = answer(None, Stated::default(), Stated::default());
+        assert_eq!(built_in.paid_leave_difference, PaidLeaveDifference::InPay);
+    }
+
     #[test]
     fn the_audit_row_names_every_value() {
         assert_eq!(
             CALENDAR.as_json(),
-            json!({"day_basis": "CALENDAR_DAYS", "proration": "DAY_BASIS", "joiner_difference": null})
+            json!({"day_basis": "CALENDAR_DAYS", "proration": "DAY_BASIS", "joiner_difference": null,
+                "paid_leave_difference": null, "salary_change_in_month": null})
         );
         assert_eq!(
             Stated::default().as_json(),
-            json!({"day_basis": null, "proration": null, "joiner_difference": null})
+            json!({"day_basis": null, "proration": null, "joiner_difference": null, "paid_leave_difference": null, "salary_change_in_month": null})
         );
     }
 }

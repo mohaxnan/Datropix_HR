@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
 import { type PeopleFilter, payGroupsApi } from './payGroupsApi';
+import { type PeopleFilters, peopleQuery } from './peopleFilterModel';
 
 /** How many people the list reads at a time; more on demand. */
 export const PLACE_LIST_SIZE = 50;
@@ -19,13 +20,16 @@ export function useMemberPages(groupId: string, { month, who }: Asked) {
   const client = useApiClient();
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState<PeopleFilters>({});
   // The list is asked for when the typing pauses, not at every letter.
   useEffect(() => {
     const timer = setTimeout(() => setSearch(typed.trim()), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [typed]);
 
-  const query = { month, who, q: search || undefined, limit: PLACE_LIST_SIZE };
+  const wanted = peopleQuery(filters);
+  const filtered = Object.keys(wanted).length > 0;
+  const query = { month, who, q: search || undefined, ...wanted, limit: PLACE_LIST_SIZE };
   const asked = JSON.stringify([groupId, query]);
   const { state, reload } = useApiLoad(() => payGroupsApi.members(client, groupId, query), [client, asked]);
   const first = state.status === 'ready' ? state.data : null;
@@ -61,8 +65,11 @@ export function useMemberPages(groupId: string, { month, who }: Asked) {
     reload,
     typed,
     setTyped,
-    /** A search is on: nobody in the list means nobody who matches. */
-    searched: search !== '',
+    filters,
+    setFilters,
+    filtered,
+    /** A search or a filter is on: nobody in the list means nobody who matches. */
+    searched: search !== '' || filtered,
     people,
     month: first?.month ?? null,
     total: first?.total ?? 0,

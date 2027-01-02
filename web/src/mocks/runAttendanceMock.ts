@@ -29,7 +29,7 @@ export interface AttendanceMock {
   /** What was found on days exempt from attendance deductions, by employee id (T-0284). */
   exempt: Map<string, NonNullable<PayslipAttendance['exempt']>>;
   /** Differences of earlier months added to the month that is calculated, by employee id. */
-  differences: Map<string, { month: string; amount: number }[]>;
+  differences: Map<string, { month: string; amount: number; /** Overtime its month paid by hand (T-0280 S3o). */ by_hand?: number }[]>;
   /** The last locked run took attendance from another place. */
   sourceBefore: RunAttendance['source'] | null;
   /** Who can confirm the open sheet, and whether the caller is one of them. */
@@ -81,7 +81,7 @@ export function attendanceOf(db: PayrollDb, run: PayrollRun, employeeId: string,
     overtime_waiting_minutes: 0,
     not_priced: [],
     ...(fromSheet && !left && db.attendance.exempt.has(employeeId) ? { exempt: db.attendance.exempt.get(employeeId)! } : {}),
-    differences: due.map(({ month, amount }) => ({ month, amount, sheet_id: SHEET_ID, difference_ids: [SHEET_ID], consent_on: consentOf({ month, amount }) ?? null })),
+    differences: due.map(({ month, amount, by_hand }) => ({ month, amount, ...(by_hand ? { by_hand } : {}), sheet_id: SHEET_ID, difference_ids: [SHEET_ID], consent_on: consentOf({ month, amount }) ?? null })),
     waiting: waits.map(({ month, amount }) => ({ difference: { month, amount, sheet_id: SHEET_ID, difference_ids: [SHEET_ID] }, reason: 'CONSENT_MISSING' as const })),
   };
   const lines = due
@@ -216,7 +216,7 @@ function read(db: PayrollDb, run: PayrollRun): RunAttendance {
     repeats_check: repeatsCheck(db, run),
     left_out: slips.filter(({ facts }) => facts.attendance?.left_out).map(({ employee_id }) => person(employee_id)),
     differences: slips.flatMap(({ employee_id, facts }) =>
-      (facts.attendance?.differences ?? []).map(({ month, amount, consent_on }) => ({ employee: person(employee_id), month, amount, ...(consent_on ? { consent_on } : {}) })),
+      (facts.attendance?.differences ?? []).map(({ month, amount, by_hand, consent_on }) => ({ employee: person(employee_id), month, amount, ...(by_hand ? { by_hand } : {}), ...(consent_on ? { consent_on } : {}) })),
     ),
     waiting_differences: slips.flatMap(({ employee_id, facts }) =>
       (facts.attendance?.waiting ?? []).map(({ difference: { month, amount }, reason }) => ({ employee: person(employee_id), month, amount, reason })),

@@ -4,7 +4,9 @@ import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { isMonth } from '@/modules/payroll/paths';
 import type { PayrollRun } from '@/modules/payroll/payrollTypes';
 import { defaultGroupOf, groupIdOfRun, groupOfEmployee, payGroupsOf } from './payGroupsMock';
-import type { PayrollDb } from './payrollHandlers';
+import { storedDetails } from './payrollDetailsMock';
+import { paidTo } from './payrollExportMock';
+import { type PayrollDb, contractOf } from './payrollHandlers';
 
 /**
  * The reads and the settings behind the page of one pay group (T-0280 S1), as `pay_group_members.rs`,
@@ -88,8 +90,8 @@ function nextMonth(db: PayrollDb, groupId: string): string {
 
 const movesOf = (db: PayrollDb, employeeId: string) => payGroupsOf(db).members.filter((row) => row.employee_id === employeeId).sort((a, b) => a.from_month.localeCompare(b.from_month));
 
-/** The first month from `month` on that a move is accepted for (as `movable_from`). */
-function movableFrom(db: PayrollDb, employee: Employee, month: string, old: string, target: string): string | null {
+/** The first month from `month` on that a move is accepted for, or why there is none (as `movable_from` and `not_movable`). */
+function movableFrom(db: PayrollDb, employee: Employee, month: string, old: string, target: string): Pick<Schemas['PayGroupPerson'], 'movable_from' | 'not_movable'> {
   const next = movesOf(db, employee.id).find((row) => row.from_month > month)?.from_month;
   const first = db.runs
     .filter((run) => run.month >= month)
@@ -98,7 +100,39 @@ function movableFrom(db: PayrollDb, employee: Employee, month: string, old: stri
       return ([old, target].includes(group) && (!next || run.month < next)) || (group === target && !run.is_trial);
     })
     .reduce((last, run) => (shiftMonth(run.month, 1) > last ? shiftMonth(run.month, 1) : last), month);
-  return (!next || first < next) && (!employee.end_date || employee.end_date >= `${first}-01`) ? first : null;
+  const why = next && first >= next ? 'LATER_MOVE' : employee.end_date && employee.end_date < `${first}-01` ? 'LEAVES_BEFORE' : null;
+  return { movable_from: why ? null : first, not_movable: why };
+}
+
+/** The filters of the list and what each finds a person by, in his record of today; the rest are ids of the company. */
+const FIXED_VALUES: Record<string, readonly string[]> = { employment_type: ['FULL_TIME', 'PART_TIME'], payment_method: ['BANK_TRANSFER', 'NO_BANK_ACCOUNT', 'CASH'], insurance: ['REGISTERED', 'NOT_REGISTERED'] };
+function filterBy(db: PayrollDb, query: URLSearchParams): { found: (one: Employee) => boolean } | { refused: ReturnType<typeof invalid> } {
+  const ids: Record<string, readonly string[]> = {
+    org_unit_id: db.people.orgUnits.map(({ id }) => id),
+    work_location_id: db.people.job.locations.map(({ id }) => id),
+    business_unit_id: db.people.catalogues.units.map(({ id }) => id),
+  };
+  const wanted = [...Object.keys(FIXED_VALUES), ...Object.keys(ids), 'nationality'].filter((name) => query.has(name)).map((name) => [name, query.get(name)!.split(',')] as const);
+  for (const [name, values] of wanted) {
+    if (values.length > 100) return { refused: invalid(name, 'TOO_MANY') };
+    const known = FIXED_VALUES[name]?.includes.bind(FIXED_VALUES[name]) ?? ((value: string) => value === 'NONE' || (ids[name]?.includes(value) ?? (value === 'NON_SAUDI' || /^[A-Z]{3}$/.test(value))));
+    if (!values.every((value) => known(value))) return { refused: invalid(name, 'INVALID_VALUE') };
+  }
+  return {
+    found: (one) => {
+      const to = paidTo(db, one.id);
+      const own: Record<string, string | null> = {
+        org_unit_id: one.org_unit_id ?? null,
+        work_location_id: db.people.job.places.get(one.id) ?? null,
+        business_unit_id: one.business_unit_id ?? null,
+        nationality: one.nationality ?? null,
+        employment_type: contractOf(db, one.id)?.employment_kind ?? 'FULL_TIME',
+        payment_method: to === 'CASH' ? 'CASH' : to === 'MISSING_ACCOUNT' ? 'NO_BANK_ACCOUNT' : 'BANK_TRANSFER',
+        insurance: storedDetails(db.people, one.id).gosi_registered_wage === null ? 'NOT_REGISTERED' : 'REGISTERED',
+      };
+      return wanted.every(([name, values]) => values.some((value) => value === (own[name] ?? 'NONE') || (value === 'NON_SAUDI' && own[name] !== null && own[name] !== 'SAU')));
+    },
+  };
 }
 
 export function createPayGroupPageHandlers(db: PayrollDb): RequestHandler[] {
@@ -140,10 +174,15 @@ export function createPayGroupPageHandlers(db: PayrollDb): RequestHandler[] {
       const group = find(params.groupId);
       if (!group) return error(404, 'NOT_FOUND');
       const month = query.get('month') ?? nextMonth(db, group.id);
+      const told = store.manageAllowed || store.filesAllowed;
+      if (!told && month > nextMonth(db, group.id)) return invalid('month', 'OUT_OF_RANGE');
+      const filter = filterBy(db, query);
+      if ('refused' in filter) return filter.refused;
       const home = defaultGroupOf(db, group.legal_entity_id).id;
       const people = db.people.employees
         .filter((one) => one.legal_entity_id === group.legal_entity_id && (!one.end_date || one.end_date >= `${month}-01`) && (others || one.hire_date < `${shiftMonth(month, 1)}-01`))
         .filter((one) => (groupOfEmployee(db, one.id, group.legal_entity_id, month) === group.id) !== others)
+        .filter(filter.found)
         .filter((one) => finds(query, [one.employee_code, one.full_name_ar, one.full_name_en]))
         .sort((a, b) => a.employee_code.localeCompare(b.employee_code));
       const page = pageOf(people, query, ({ id }) => id);
@@ -161,7 +200,7 @@ export function createPayGroupPageHandlers(db: PayrollDb): RequestHandler[] {
           pay_group_id: current,
           since_month: moves.findLast((row) => row.from_month <= month)?.from_month ?? null,
           next_move: next ? { pay_group_id: next.pay_group_id, from_month: next.from_month } : null,
-          movable_from: current !== target && (!others || group.active) ? movableFrom(db, one, month, current, target) : null,
+          ...(!told || current === target ? { movable_from: null, not_movable: null } : others && !group.active ? { movable_from: null, not_movable: 'GROUP_OFF' as const } : movableFrom(db, one, month, current, target)),
         };
       });
       return HttpResponse.json({ month, total: people.length, items, page: page.page } satisfies Schemas['PayGroupPersonPage']);

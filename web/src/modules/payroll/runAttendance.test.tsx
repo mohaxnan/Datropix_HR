@@ -80,7 +80,7 @@ describe('where the run takes attendance from', () => {
     );
     await user.click(region.getByText('Overtime from the sheet for 1 employee'));
     expect(await region.findByText(/From the sheet: 2:00 h/)).toBeInTheDocument();
-    expect(region.queryByText(/both are paid/)).toBeNull();
+    expect(region.queryByText(/both are counted/)).toBeNull();
   });
 
   it('a confirmed sheet: by whom, when and which version; who is left out and what an earlier month adds', async () => {
@@ -339,7 +339,7 @@ describe('sending', () => {
     await api.overtime();
     await api.calculate();
     const { user } = api.show();
-    expect(await (await openAttendance(user)).findByText(/both are paid/)).toBeInTheDocument();
+    expect(await (await openAttendance(user)).findByText(/both are counted/)).toBeInTheDocument();
     await user.keyboard('{Escape}');
     await send(user);
     const dialog = await screen.findByRole('dialog', { name: 'The run was not sent: something may be paid twice' });
@@ -347,7 +347,7 @@ describe('sending', () => {
     expect(within(dialog).getByText('Overtime from the attendance sheet: 2:00 h')).toBeInTheDocument();
     expect(within(dialog).getByText('Overtime entered by hand: 2:00 h')).toBeInTheDocument();
     const paid = api.slip().lines.find((line) => line.code === 'OVERTIME')!.amount;
-    expect(within(dialog).getByText(/^Paid now for all the overtime/)).toHaveTextContent(sar(paid));
+    expect(within(dialog).getByText(/^In the salary now for overtime/)).toHaveTextContent(sar(paid));
     const buttons = within(dialog).getAllByRole('button').map((button) => button.textContent || button.getAttribute('aria-label'));
     expect(buttons.slice(0, 2)).toEqual(['Review the entries by hand', 'Both are right']);
     await user.click(within(dialog).getByRole('button', { name: 'Review the entries by hand' }));
@@ -568,7 +568,7 @@ describe('adding overtime', () => {
       return screen.findByRole('dialog');
     };
     const shown = api.show();
-    expect(await within(await open(shown.user)).findByText(/^Overtime accepted on the attendance sheet is paid by itself/)).toBeInTheDocument();
+    expect(await within(await open(shown.user)).findByText(/^Overtime accepted on the attendance sheet is counted by itself/)).toBeInTheDocument();
     shown.unmount();
     api.db.attendance.source = 'LIVE';
     await api.calculate();

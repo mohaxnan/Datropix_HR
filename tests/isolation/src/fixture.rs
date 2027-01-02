@@ -129,12 +129,15 @@ pub struct Tenant {
     pub employment_event: Uuid,
     /// T-0244 S7: an open salary hold (court order) of the tenant's employee.
     pub salary_hold: Uuid,
+    /// T-0280 S7: a salary change of his (the key of a correction it made).
+    pub contract_pay_change: Uuid,
     /// T-0244 S4 follow-ups: a queued operation of the owner (on a job of its own).
     pub async_operation: Uuid,
     /// T-0250 S1: a pay group (not the default) of the tenant's legal entity.
     pub pay_group: Uuid,
     /// T-0283: a trip policy and a trip city of this tenant (trip policy FK probes).
     pub trip_policy: Uuid,
+    pub hour_policy: Uuid,
     pub trip_city: Uuid,
     /// T-0250 S3: an approval chain that belongs to that pay group.
     pub approval_chain: Uuid,
@@ -647,9 +650,11 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         contract: Uuid::nil(),
         employment_event: Uuid::nil(),
         salary_hold: Uuid::nil(),
+        contract_pay_change: Uuid::nil(),
         async_operation: Uuid::nil(),
         pay_group: Uuid::nil(),
         trip_policy: Uuid::nil(),
+        hour_policy: Uuid::nil(),
         trip_city: Uuid::nil(),
         approval_chain: Uuid::nil(),
         only_user: Uuid::nil(),
@@ -1273,17 +1278,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .await
     .expect("contract review");
     // T-0278 S0: his salary changed from a date.
-    sqlx::query(
+    tenant.contract_pay_change = sqlx::query_scalar(
         "INSERT INTO contract_pay_changes (tenant_id, contract_id, change_no, effective_from, basic_salary, \
          housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id) \
-         VALUES ($1, $2, 1, DATE '2026-06-01', 110000, 0, 0, left($3, 300), $4, $5)",
+         VALUES ($1, $2, 1, DATE '2026-06-01', 110000, 0, 0, left($3, 300), $4, $5) RETURNING id",
     )
     .bind(id)
     .bind(tenant.contract)
     .bind(&tenant.marker)
     .bind(tenant.employment_event)
     .bind(tenant.owner_membership)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
     .expect("salary change");
     // T-0244 S7: his salary held on a court order (the release probe closes it).
@@ -1333,6 +1338,15 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("trip policy");
+    // T-0285: an hour policy, as well.
+    tenant.hour_policy = sqlx::query_scalar(
+        "INSERT INTO payroll_hour_policies (tenant_id, name_ar, name_ar_key, hours) VALUES ($1, left($2, 100), 'fixture', 9) RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("hour policy");
     tenant.trip_city = sqlx::query_scalar(
         "INSERT INTO payroll_trip_cities (tenant_id, name, name_key) VALUES ($1, left($2, 100), 'fixture') RETURNING id",
     )

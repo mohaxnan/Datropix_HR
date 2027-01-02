@@ -173,7 +173,7 @@
     "returned": "The run itself is corrected, then sent for approval as a new request. This request is not sent again; its history is kept.",
     "earlierPeople": "Also paid: employees with an unpaid earlier salary",
     "earlierTotal": "Their total, not part of the net",
-    "outsidePeople": "Employees with additions to pay by hand outside the run",
+    "outsidePeople": "Employees with amounts to pay by hand outside the run",
     "outsideTotal": "Total outside the run, not part of the net"
   },
   "totals": {
@@ -290,12 +290,17 @@
     "way": {
       "label": "Payment way",
       "standard": "default",
-      "onlyOutside": "This addition is to be paid by hand outside the run. The amount is recorded here and is not part of the net pay, and nothing records that it was paid.",
+      "onlyOutside": "This addition is to be paid by hand outside the run. The amount is recorded here and is not part of the net pay. Its payment is recorded after the run is locked.",
       "about": {
         "IN_RUN": "The amount is added to the employee's salary.",
         "OUTSIDE_RUN": "The amount is recorded in the run and is not part of the net pay. The company pays it itself."
       },
-      "outside": "Outside the run"
+      "outside": "Outside the run",
+      "onlyOutsideOvertime": "Overtime is to be paid by hand outside the run. Its amount is worked out here and is not part of the net pay. Its payment is recorded after the run is locked.",
+      "aboutOvertime": {
+        "IN_RUN": "The pay of the hours is added to the employee's salary.",
+        "OUTSIDE_RUN": "The amount of the hours is worked out and shown in the run, and is not part of the net pay. The company pays it itself."
+      }
     }
   },
   "form": {
@@ -307,9 +312,12 @@
     "invalid": "This value isn't valid."
   },
   "beforeJoining": "Days before joining: {{name}}",
+  "onLeave": "Annual leave: {{name}}",
   "line": {
     "JOINER_DIFFERENCE_BASIC": "Days before joining: basic salary",
     "JOINER_DIFFERENCE_ALLOWANCE": "Days before joining: allowances",
+    "PAID_LEAVE_BASIC": "Annual leave: basic salary",
+    "PAID_LEAVE_ALLOWANCE": "Annual leave: allowances",
     "WORK_DAYS_ADDED": "Work days added",
     "WORK_DAYS_DEDUCTED": "Work days deducted",
     "CORRECTION_ADDED": "Correction of an earlier payslip",
@@ -358,7 +366,9 @@
     "ADD_READY_RETENTION": "Retention bonus",
     "ADD_READY_RAMADAN": "Ramadan bonus",
     "ADD_READY_EID": "Eid bonus",
-    "ADD_READY_TRIP_EXPENSES": "Business trip expenses"
+    "ADD_READY_TRIP_EXPENSES": "Business trip expenses",
+    "ADD_READY_BUSINESS_TRIP": "Business trip",
+    "ADD_READY_EXPENSE_CLAIM": "Expense claim"
   },
   "pay": {
     "contractTitle": "Contract components",
@@ -438,7 +448,9 @@
     "rules": {
       "EIGHT_OR_CONTRACT": "8 hours, or the contract's day when it is shorter",
       "CONTRACT": "the contract's day as it is"
-    }
+    },
+    "policy": "Hours of a day by his hour rate policy at the time: {{n}}. At most 8 of them count for overtime.",
+    "raised": "Raised to what the law gives for his contract: {{amount}}"
   },
   "fact": {
     "absent": "Absent days",
@@ -468,7 +480,9 @@
       "title": "Exempt days: nothing deducted for attendance",
       "days_one": "Found on one of the exempt days:",
       "days_other": "Found on {{count}} of the exempt days:"
-    }
+    },
+    "byHand": "Of these, to be paid by hand outside the run",
+    "onlyByHand": "The attendance difference of {{month}} is overtime to be paid by hand outside the run, so it is not in the amount of this salary."
   },
   "warning": {
     "NO_IBAN": "No IBAN: the employee won't be in the WPS file.",
@@ -488,7 +502,7 @@
     "ATTENDANCE_NOT_CONFIRMED": "The attendance sheet of this month is not confirmed yet, so these numbers are a trial. Confirm the sheet, then calculate again before you send the run.",
     "ATTENDANCE_SOURCE_CHANGED": "This run takes attendance from another place than the last locked run did. Compare the salary with last month before you send the run.",
     "ATTENDANCE_LEFT_OUT": "The attendance sheet does not count this employee's days, so the salary is paid with no effect from attendance.",
-    "OVERTIME_TWICE": "This employee has overtime accepted on the attendance sheet and overtime entered by hand in this run. Both are paid. Delete the entry if it is for the same hours.",
+    "OVERTIME_TWICE": "This employee has overtime accepted on the attendance sheet and overtime entered by hand in this run. Both are counted. Delete the entry if it is for the same hours.",
     "ADDED_DAYS_MAY_REPEAT": "Days were added by hand, and an attendance difference in this salary pays a day back. Check that the same day is not paid twice.",
     "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference was added to this salary, but its month was not paid from the attendance sheet, so nothing was paid or taken for it. Settle it by hand.",
     "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against this employee is not taken: the date of his written consent is not recorded. It waits and is not lost. Record the date, then calculate again.",
@@ -501,7 +515,7 @@
     "ATTENDANCE_PARTIAL": "This run was calculated before the month ended: attendance is counted only up to the day before the calculation.",
     "ATTENDANCE_NOT_CONFIRMED": "The attendance sheet of this month was not confirmed when the run was calculated.",
     "ATTENDANCE_SOURCE_CHANGED": "This run took attendance from another place than the last locked run before it.",
-    "OVERTIME_TWICE": "This employee has overtime accepted on the attendance sheet and overtime entered by hand in this run. Both are paid.",
+    "OVERTIME_TWICE": "This employee has overtime accepted on the attendance sheet and overtime entered by hand in this run. Both are counted.",
     "NET_NEGATIVE": "Deductions are larger than the salary, so the net is below zero.",
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone are more than half the wage.",
     "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against this employee is not taken: the date of his written consent was not recorded when the run was calculated. It waits and is not lost.",
@@ -1002,7 +1016,10 @@
     "dup": "This month already has an item with the same type and amount. Save only if this is another one.",
     "outside": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}”, to be paid by hand outside the run. It is not part of the net pay or the bank file.",
     "additionUnknown": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}”, paid in the default way of this item. That way could not be read just now.",
-    "additionKept": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}” and keeps its payment way: {{way}}. The ways of this item could not be read just now."
+    "additionKept": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}” and keeps its payment way: {{way}}. The ways of this item could not be read just now.",
+    "overtimeOutside": "Overtime ({{hours}}) will be recorded in the {{month}} run, to be paid by hand outside the run. The system prices it when the run is calculated. It is not part of the net pay or the bank file.",
+    "overtimeKept": "Overtime ({{hours}}) will be recorded in the {{month}} run and keeps its payment way: {{way}}. The ways of overtime could not be read just now.",
+    "overtimeUnknown": "Overtime ({{hours}}) will be recorded in the {{month}} run, paid in the default way of overtime. That way could not be read just now."
   },
   "err": {
     "closed": "The run's status changed before saving, and the item wasn't saved. Choose the month again; what you typed is still here.",
@@ -1039,7 +1056,7 @@
     "why": "Additions, deductions or overtime for many employees? Add them all from one Excel file.",
     "open": "Add items from an Excel file",
     "about": "Choose the file to see what will happen to every row. Nothing is saved until you press the save button.",
-    "step1Text": "It has a row for every employee in the run. Fill in the type, item name and amount for those who have an item this month (for overtime, only the time in hours and minutes: two and a half hours = 2:30), and leave the other rows as they are. For a second item, copy the employee's row. If your run takes attendance from the confirmed sheet, leave out overtime accepted there: it is paid by itself.",
+    "step1Text": "It has a row for every employee in the run. Fill in the type, item name and amount for those who have an item this month (for overtime, only the time in hours and minutes: two and a half hours = 2:30), and leave the other rows as they are. For a second item, copy the employee's row. If your run takes attendance from the confirmed sheet, leave out overtime accepted there: it is counted by itself.",
     "template": "Download the template",
     "templateDone": "Template downloaded. Fill it in, save it in Excel, then choose it here.",
     "choose": "Choose the file",
@@ -1353,7 +1370,8 @@
       "LATER_CORRECTION": "A later correction starts from this one. Cancel the later one first.",
       "NOT_LEFT": "The employee has not left: the next payroll run settles the difference.",
       "NOTHING_OWED": "Nothing is left to settle.",
-      "CLOSED": "This correction was closed already."
+      "CLOSED": "This correction was closed already.",
+      "PAYMENT_WAY_NOT_ALLOWED": "All overtime of this month is paid by hand outside the run, so it cannot be typed here. A correction is only for what was paid with the salary."
     },
     "sectionTitle": "Correct this payslip",
     "sectionHelp": "Found a mistake after the lock? What is right is kept beside the payslip, and the difference goes into a later run.",
@@ -1407,6 +1425,12 @@
         "next": "Goes into a later run ({{n}})"
       },
       "none": "There is no correction of this kind."
+    },
+    "byHand": {
+      "text": "Overtime to be paid by hand outside the run: {{hours}}, {{amount}} SAR. This correction does not change it.",
+      "none": "This payslip has no overtime to be paid by hand.",
+      "typeRest": "If you type the hours of overtime here, type only those paid with the salary.",
+      "changed": "By the data of today the hours paid by hand, or their amount, are not those of the payslip. This correction does not settle that difference."
     }
   },
   "hist": {
@@ -1573,7 +1597,7 @@
       "DEDUCTED_DAYS_MAY_REPEAT": "The same day may be deducted twice",
       "UNPAID_DAYS_OVER_EMPLOYMENT": "More days deducted than employed",
       "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "Deductions by hand exceed half the wage",
-      "OVERTIME_TWICE": "The same overtime may be paid twice",
+      "OVERTIME_TWICE": "The same overtime may be counted twice",
       "ADDED_DAYS_MAY_REPEAT": "The same day may be paid twice",
       "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference is not settled"
     }
@@ -1713,7 +1737,8 @@
       "insurance": "No social insurance",
       "nobodyInsured": "Nobody has social insurance",
       "someWages": "Not kept for some"
-    }
+    },
+    "insurance": "Social insurance"
   },
   "view": {
     "filter": "Filter",
@@ -1818,7 +1843,7 @@
       "UNPAID_DAYS_OVER_EMPLOYMENT": "Days deducted by hand, absence and unpaid leave add up to more than the days employed this month. Review the days deducted by hand.",
       "OTHER": "The calculation of this salary has a warning that needs a look. Open the place named here and review it.",
       "ATTENDANCE_LEFT_OUT": "The attendance sheet does not count this employee's days, so the salary is paid with no effect from attendance. Review the days on the sheet.",
-      "OVERTIME_TWICE": "There is overtime accepted on the attendance sheet and overtime entered by hand in the run, and both are paid. Delete the entry if it is for the same hours.",
+      "OVERTIME_TWICE": "There is overtime accepted on the attendance sheet and overtime entered by hand in the run, and both are counted. Delete the entry if it is for the same hours.",
       "ADDED_DAYS_MAY_REPEAT": "Days were added by hand, and an attendance difference in this salary pays a day back. Check that the same day is not paid twice.",
       "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference was added to this salary, but its month was not paid from the attendance sheet, so nothing is paid or taken for it. Settle it by hand.",
       "CONSENT_MISSING": "An amount was entered to take back an earlier overpayment, and the date of his written consent is not recorded. Record it in the run, or delete the entry.",
@@ -1844,7 +1869,7 @@
       "UNPAID_DAYS_OVER_EMPLOYMENT": "More days deducted than employed",
       "OTHER": "Another warning",
       "ATTENDANCE_LEFT_OUT": "Left out of the attendance sheet",
-      "OVERTIME_TWICE": "Overtime perhaps paid twice",
+      "OVERTIME_TWICE": "Overtime perhaps counted twice",
       "ADDED_DAYS_MAY_REPEAT": "Days perhaps paid twice",
       "ATTENDANCE_DIFFERENCE_NOT_PAID": "Attendance difference not settled",
       "CONSENT_MISSING": "Taken back without recorded consent",
@@ -1978,27 +2003,27 @@
     "leftOut_other": "{{count}} employees are left out of the sheet and paid with no effect from attendance",
     "overtime_one": "Overtime from the sheet for 1 employee",
     "overtime_other": "Overtime from the sheet for {{count}} employees",
-    "overtimeNote": "It is paid by itself, so do not enter it in the run. Read only here; it is changed on the attendance sheet.",
+    "overtimeNote": "It is counted by itself, so do not enter it in the run. Read only here; it is changed on the attendance sheet.",
     "accepted": "From the sheet: {{h}}",
     "entered": "Entered by hand: {{h}}",
-    "both": "both are paid",
+    "both": "both are counted",
     "differences_one": "1 attendance difference from an earlier month",
     "differences_other": "{{count}} attendance differences from earlier months",
     "difference": "Attendance difference, {{month}}",
     "help": "How does attendance affect pay?",
-    "inPanel": "Overtime from the attendance sheet: {{h}}. It is paid by itself and is changed on the sheet, not here.",
-    "hint": "Overtime accepted on the attendance sheet is paid by itself. Enter only what is not on the sheet.",
-    "warnOne": "This employee has overtime accepted on the attendance sheet ({{h}}), and it is paid by itself. What you enter here is paid on top of it.",
-    "warnMany": "These employees have overtime accepted on the attendance sheet, and it is paid by itself: {{names}}. What you enter here is paid on top of it."
+    "inPanel": "Overtime from the attendance sheet: {{h}}. It is counted by itself and is changed on the sheet, not here.",
+    "hint": "Overtime accepted on the attendance sheet is counted by itself. Enter only what is not on the sheet.",
+    "warnOne": "This employee has overtime accepted on the attendance sheet ({{h}}), and it is counted by itself. What you enter here is counted on top of it.",
+    "warnMany": "These employees have overtime accepted on the attendance sheet, and it is counted by itself: {{names}}. What you enter here is counted on top of it."
   },
   "twice": {
     "title": "The run was not sent: something may be paid twice",
-    "body_one": "The pay of 1 employee has an entry by hand beside what the attendance sheet pays by itself:",
-    "body_other": "The pay of {{count}} employees has an entry by hand beside what the attendance sheet pays by itself:",
+    "body_one": "The pay of 1 employee has an entry by hand beside what the attendance sheet counts by itself:",
+    "body_other": "The pay of {{count}} employees has an entry by hand beside what the attendance sheet counts by itself:",
     "fix": "If the entry is for the same hours or days, delete it, recalculate and send the run again.",
     "overtimeSheet": "Overtime from the attendance sheet: {{h}}",
     "overtimeEntered": "Overtime entered by hand: {{h}}",
-    "overtimeSum": "Paid now for all the overtime:",
+    "overtimeSum": "In the salary now for overtime:",
     "daysEntered": "Days added by hand ({{days}}):",
     "review": "Review the entries by hand",
     "both": "Both are right",
@@ -2244,7 +2269,8 @@
       "allStates": "All",
       "emptyTitle": "No attendance differences waiting",
       "empty": "Every day that changed after its sheet was confirmed was paid or taken by a locked salary, or settled outside payroll.",
-      "noneFoundTitle": "No differences for this choice"
+      "noneFoundTitle": "No differences for this choice",
+      "nothingInRun": "No amount in the run"
     },
     "pay": {
       "title": "Not paid yet",
@@ -2661,7 +2687,7 @@
     "laterRuns": "Open runs of later months need a new calculation.",
     "versionKept": "The payslips of the locked version are kept as they were and can be read later from the run page.",
     "whenNot": "When the run stays locked",
-    "whenNotText": "A run is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold, or gave penalty amounts back. Then correct the wrong payslip instead.",
+    "whenNotText": "A run is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold, or gave penalty amounts back. Then correct the wrong payslip instead. When an amount outside the run is recorded as paid by hand, take that record back first.",
     "reason": "Reason for reopening",
     "reasonHint": "Say what is wrong and what will be corrected. The reason is shown in the audit log only.",
     "reasonHintBank": "Say what is wrong and what will be corrected, and what happens to the bank file that was exported. The reason is shown in the audit log only.",
@@ -2692,7 +2718,8 @@
       "notLocked": "The run is no longer locked: someone else may have just reopened it. The page shows the run as it is now.",
       "stale": "Someone else changed this run after the page was opened. The page shows the run as it is now; check it and try again.",
       "gone": "This run was not found. Go back to the list of runs.",
-      "denied": "You do not have the right to reopen locked runs."
+      "denied": "You do not have the right to reopen locked runs.",
+      "paidByHand": "An amount outside this run is recorded as paid by hand. First take that record back on the page of what is paid by hand, then reopen the run."
     },
     "correctInstead": "Correct the wrong payslip instead: open the employee's payslip from the run table and choose \"Correct this payslip\". The difference is paid in the next open run.",
     "history": {
@@ -3158,6 +3185,19 @@
       "valueAbout": {
         "IN_PAY": "The basic salary and each allowance show the amount paid.",
         "OWN_LINES": "The basic salary and each allowance show the full month, and what isn't paid for the days before joining stands below zero in a column beside them. An allowance worked out by a formula shows only what is paid."
+      }
+    },
+    "paid_leave_difference": {
+      "title": "Days of annual leave",
+      "about": "How the pay for the approved days of annual leave in the month is shown.",
+      "not": "It changes neither the gross, the deductions nor the net.",
+      "value": {
+        "IN_PAY": "In the basic salary and the allowances",
+        "OWN_LINES": "In a column of their own"
+      },
+      "valueAbout": {
+        "IN_PAY": "The basic salary and each allowance include the pay for the days of leave.",
+        "OWN_LINES": "The basic salary and each allowance are shown without the days of leave, and the pay for those days stands in a column beside them. An allowance worked out by a formula stays whole in its own column."
       }
     },
     "run": {
@@ -3922,7 +3962,8 @@
       "splitInherited": "The group follows the company's setting now. Choosing another one gives it its own.",
       "splitSaved": "How differences are shown was saved for the group. It holds for the runs created from now on.",
       "splitUnsure": "There was no answer, so we don't know whether the way differences are shown was saved. Press save again: repeating it does no harm.",
-      "splitDropped": "The way to show differences that you chose wasn't saved; the group's stays as it was."
+      "splitDropped": "The way to show differences that you chose wasn't saved; the group's stays as it was.",
+      "splitNotKnown": "There was no answer when how differences are shown was saved, so we don't know whether it was saved. Open “Customise view” to see what holds."
     },
     "filter": {
       "title": "Filter the run",
@@ -3930,7 +3971,9 @@
       "clear": "Clear all filters",
       "apply": "Apply",
       "entriesOff": "The kinds of items couldn't be loaded, so people with additions or deductions can't be picked out now. Refresh the page and try again.",
-      "limit": "You reached the limit: {{max}} values of this part. Remove one to choose another."
+      "limit": "You reached the limit: {{max}} values of this part. Remove one to choose another.",
+      "find": "Search in: {{name}}",
+      "findNone": "No choice with this name."
     },
     "leftOut": {
       "reason": "Reason",
@@ -4360,7 +4403,31 @@
       },
       "actions": "Actions",
       "profile": "Open the file of {{name}}",
-      "salary": "Edit the salary of {{name}}"
+      "salary": "Edit the salary of {{name}}",
+      "noMatchFilter": "Nobody matches the current filters.",
+      "lastMonth": "You can view months up to {{month}} only. For a later one you need the right to manage runs or to read employee files.",
+      "why": {
+        "GROUP_OFF": "He cannot be moved to “{{group}}” because it is turned off.",
+        "LATER_MOVE": "There is no month he can be moved to “{{group}}” in before his saved move.",
+        "LEAVES_BEFORE": "He leaves before the first month he could be moved to “{{group}}” in."
+      },
+      "filter": {
+        "title": "Filter the employees",
+        "about": "By the employee's record today. A department does not include those under it.",
+        "off": "{{name}} (turned off)",
+        "loading": "Loading the other choices…",
+        "failed": "Some of the filter choices could not be loaded.",
+        "insurance": {
+          "REGISTERED": "Insurance wage recorded",
+          "NOT_REGISTERED": "No insurance wage recorded"
+        },
+        "button": "Filter employees"
+      },
+      "away": "Chosen and not in the list on screen: {{n}}",
+      "clearAway": "Leave them out",
+      "notHere": "not in the list on screen",
+      "chosenOf": "Chosen: {{n}} of {{total}}",
+      "clearChosen": "Clear the choice"
     },
     "roles": {
       "link": "See and change the approval path"
@@ -4401,6 +4468,7 @@
         "LOCK": "Lock the run after its approval",
         "EXPORT": "Download the bank file and the run summary",
         "RECORD_PAYMENTS": "Record salaries as paid or received, and take it back",
+        "PAY_OUTSIDE": "Record what was paid by hand outside a locked run, and take it back",
         "CHANGE_SETTINGS": "Change the calculation settings of the group",
         "other": "Another right this version of the page does not know"
       },
@@ -4789,10 +4857,10 @@
         },
         "limit": {
           "TAKEN": "Never more is deducted than the same days or minutes at the full wage. When the formula gives more, that limit is deducted.",
-          "OVERTIME": "When the overtime hour is worked out from something other than the full wage, the law sets the least it pays: the hour of the full wage and 50% of the hour of the basic salary, on a day of at most 8 hours. When the formula gives less, this is paid.",
+          "OVERTIME": "When the overtime hour is worked out from something other than the full wage, the law sets the least it pays: the hour of the full wage and 50% of the hour of the basic salary, on a day of at most 8 hours. When the formula gives less, this minimum counts.",
           "PENALTY": "It holds for violations recorded after it is saved. Penalties recorded before keep their amount. A penalty day is never more than a day of the full wage.",
-          "OVERTIME_FULL": "The hour is worked out from the full wage now, so the hours of its day follow the setting “How an hour is counted”.",
-          "OVERTIME_WHOLE": "Whatever the formula is, the law sets the least an overtime hour pays: the hour of the full wage and 50% of the hour of the basic salary, on a day of at most 8 hours. When the formula gives less, this is paid, and the payslip says so. When it cannot be worked out for an employee, the run cannot be sent until that is corrected."
+          "OVERTIME_FULL": "The hour is worked out from the full wage now. For whoever has no hour policy the hours of the day follow the setting “How an hour is counted”. For the others they are the hours of their policy, at most 8.",
+          "OVERTIME_WHOLE": "Whatever the formula is, the law sets the least an overtime hour pays: the hour of the full wage and 50% of the hour of the basic salary, on a day of at most 8 hours. When the formula gives less, this minimum counts, and the payslip says so. When it cannot be worked out for an employee, the run cannot be sent until that is corrected."
         },
         "group": "Pay group",
         "groupHint": "Choose a group to see what holds for it and to change it for that group alone. What is not set for the group follows the company.",
@@ -4858,7 +4926,7 @@
         },
         "about": {
           "IN_RUN": "The amount is added to the salary of the employee in the run.",
-          "OUTSIDE_RUN": "The amount is recorded in the run and is not in the net salary. The company pays it itself, and nothing here says that it was paid."
+          "OUTSIDE_RUN": "The amount is recorded in the run and is not in the net salary. The company pays it itself, then records the payment after the run is locked."
         },
         "companyOne": "The way of the company: {{way}}.",
         "companyBoth": "The company allows both ways. Default: {{way}}.",
@@ -4876,7 +4944,14 @@
             "part": "A part of what you changed in “{{name}}” was saved. No answer came for the rest, so we do not know whether all of its payment way was saved. Open it and check.",
             "none": "No answer came from the server, so we do not know whether the payment way of “{{name}}” was saved. Open it and check."
           }
-        }
+        },
+        "questionOvertime": "Choose how the pay of overtime reaches the employee.",
+        "noteOvertime": "Hours of the attendance sheet take the default way when the run is calculated. Hours entered before keep their way; change it by editing that entry while the run is open.",
+        "aboutOvertime": {
+          "IN_RUN": "The pay of the hours is added to the salary of the employee in the run.",
+          "OUTSIDE_RUN": "The hours are priced and their amount is shown in the run, but it is not in the net salary or the bank file. The company pays it itself, then records the payment after the run is locked."
+        },
+        "nowPaid": "payment way: {{way}}"
       },
       "groupSwitch": {
         "list": "The list is the same for every pay group. Turning an item on or off here is for this group alone.",
@@ -5049,7 +5124,7 @@
     },
     "policies": {
       "hours": "How an hour is counted",
-      "hoursAbout": "The hours of a day that the day wage is divided by, for the rate of an overtime hour. A change counts at once: an open run with overtime asks to be calculated again when it is sent, a sent run is not locked if its amount would change, and a locked run stays as it is.",
+      "hoursAbout": "For whoever has no hour rate policy. The hours of a day that the day wage is divided by, for the rate of an overtime hour. A change counts at once: an open run with overtime asks to be calculated again when it is sent, a sent run is not locked if its amount would change, and a locked run stays as it is.",
       "paying": "Paying the wage",
       "payingAbout": "Confirming that a wage was received, and the exemption for paying in cash.",
       "rules": "Deductions from attendance",
@@ -5312,6 +5387,74 @@
       "added_other": "{{count}} employees were added to the exemption.",
       "removed_one": "One employee was removed from exemption.",
       "removed_other": "{{count}} employees were removed from exemption."
+    },
+    "hours": {
+      "title": "Hour rate policies",
+      "about": "How many hours a day has when an hour of work is priced, and for whom.",
+      "add": "Add a policy",
+      "addTitle": "Add an hour rate policy",
+      "editTitle": "Edit the hour rate policy",
+      "name": "Policy",
+      "nameAr": "Name in Arabic",
+      "nameEn": "Name in English",
+      "hours": "Hours a day",
+      "hoursHint": "3 to 12. Each number belongs to one policy.",
+      "choose": "Choose",
+      "usedBy": "{{n}} (in the policy “{{policy}}”)",
+      "people": "Employees",
+      "actions": "Actions",
+      "default": "Default",
+      "isDefault": "Make it the default policy",
+      "defaultAbout": "It holds for everybody who is not placed in a policy.",
+      "defaultTaken": "It holds for everybody who is not placed in a policy, in place of “{{policy}}”.",
+      "defaultOff": "No policy is the default then: for whoever is not placed in one, the contract decides.",
+      "defaultStays": "The default policy cannot be deleted. Make another one the default first, or take the default off it.",
+      "contract": "As in the contract",
+      "contractHours": "The weekly hours of his contract over his work days",
+      "everybodyElse": "Whoever is not placed in a policy",
+      "andEverybodyElse": "and whoever is not placed in a policy",
+      "chosenPeople": "Employees I choose",
+      "allPeople": "All employees",
+      "allAbout": "Everybody who is active now is placed in it and leaves the policy he was in. Who joins later is not placed: the default policy holds for him, else his contract.",
+      "choosePeople": "Choose employees",
+      "count": "Employees in it: {{n}}",
+      "nobody": "Nobody is placed in it.",
+      "leaving": "Employees who leave another policy for this one: {{n}}",
+      "runs": "Payroll runs that were calculated ask to be calculated again. A run that was sent, or was locked before, keeps the hours it was calculated with.",
+      "effect": {
+        "overtime": "Overtime: at most 8 hours of the policy count, and never less is paid than the law gives for his contract.",
+        "lateness": "Lateness, early leave and short hours: an hour never costs more than an hour of his day by the contract.",
+        "formulas": "Pay items: every allowance or deduction whose formula uses “Hours of a day” changes too.",
+        "wholeMonth": "Placing or moving somebody counts for the whole of every month that is not sent yet and was never locked, not from the day you do it.",
+        "newPeople": "A new employee is in no policy until he is placed in one."
+      },
+      "save": "Save",
+      "saved": "The policy “{{name}}” was saved.",
+      "moved": "Employees who left another policy: {{n}}",
+      "movedFrom": "{{name}}: was in “{{policy}}”",
+      "nameTaken": "There is a policy with this name.",
+      "hoursTaken": "Another policy has these hours.",
+      "stale": "Somebody else changed this policy before you: {{names}}. What he changed is shown now, and the rest of what you typed stayed. Check it, then save.",
+      "staleTaken": "Somebody else changed this policy first: {{names}}. What was changed meanwhile is shown now. If you want something else, change it and save.",
+      "nothingLeft": "The policy is already as you wanted it; nothing is left to save.",
+      "stalePeople": "Somebody else changed the employees of this policy before you. What you changed stayed. Check it, then save.",
+      "again": "No answer came from the server, and there is a newer version of this policy now: your change may be in it, or somebody else's. Saving again sets it as it stands here, and nobody is placed twice.",
+      "gone": "Somebody else deleted this policy. What you typed is still here; saving adds a new policy.",
+      "editOf": "Edit the policy: {{name}}",
+      "delete": "Delete",
+      "deleteOf": "Delete the policy: {{name}}",
+      "deleteTitle": "Delete the policy “{{name}}”?",
+      "deleteToDefault": "The default policy “{{policy}}” holds for them then.",
+      "deleteToContract": "Their contract decides for them then.",
+      "deleteStale": "Somebody else changed this policy before you. It is shown as it is now. Delete it all the same?",
+      "deleted": "The policy “{{name}}” was deleted.",
+      "pick": {
+        "about": "Whoever you tick is placed in this policy. An employee is in one policy only.",
+        "show": "Show",
+        "all": "All employees",
+        "own": "Who is in this policy",
+        "other": "In the policy “{{policy}}”, hours a day: {{n}}. If you choose him he leaves it."
+      }
     }
   },
   "unread": {
@@ -5355,6 +5498,7 @@
     "basic": {
       "full": "The basic salary of a full month, as it is on the last paid day of the month.",
       "ownColumn": "For somebody who starts during the month, it is shown as if they had started on the first day. What is not paid for the days before is in a column of its own.",
+      "leaveColumn": "The paid days of annual leave are not in this column. They have a column of their own.",
       "unpaidDays": "Absence and unpaid leave do not lower this column. They are among the deductions."
     },
     "part": {
@@ -5365,6 +5509,13 @@
     "joiner": {
       "basic": "What is not paid of the basic salary for the days before the start date. It is below zero and lowers the gross pay.",
       "allowances": "What is not paid of the monthly allowances for the days before the start date. It is below zero and lowers the gross pay."
+    },
+    "leave": {
+      "basic": "What is paid of the basic salary for the approved days of annual leave in the month. It is a part of the gross pay, not an addition to it.",
+      "allowances": "What is paid of the monthly allowances for the approved days of annual leave in the month. It is a part of the gross pay, not an addition to it. An allowance worked out by a formula stays in its own column.",
+      "thirty": "The monthly amount × the days of leave ÷ 30, and never more than what is paid of the item in the month.",
+      "calendar": "The monthly amount × the days of leave ÷ the days of the month, and never more than what is paid of the item in the month.",
+      "whole": "For somebody on leave on every day employed in the month, the whole amount stands here."
     },
     "net": {
       "sum": "Salary, allowances and additions, less every deduction, loans and the employee’s share of social insurance included.",
@@ -5389,12 +5540,13 @@
       "wage": "The basic salary and the housing allowance, between the lowest and the highest wage of social insurance. For part of a month, by the days employed in it."
     },
     "outsideRun": {
-      "what": "Additions recorded in the run that the company pays by hand. They are not in the net, in any total or in the bank file.",
-      "handed": "Nothing records here whether they were paid."
+      "what": "Additions and overtime of the run that the company pays by hand. They are not in the net, in any total or in the bank file.",
+      "handed": "Their payment is recorded after the run is locked, on the page of what is paid by hand."
     },
     "allowance": {
       "full": "The monthly amount of the item, as on the last paid day of the month.",
       "ownColumn": "For somebody who joined in the month the allowance stands here as if he had been there from the first day. What he is not paid for the days before joining has a column of its own.",
+      "leaveColumn": "The paid days of annual leave are not in this column. They have a column of their own.",
       "formula": "The amount is what the formula of this item gives for each employee."
     },
     "total": {
@@ -5469,7 +5621,7 @@
       "values": "The values used",
       "raised": "The formula gave less than the housing allowance of the contract for the days of this month, so the amount of the contract was paid:",
       "lowered": "The formula gave more than the law allows for the same days or minutes, so the most it allows was deducted:",
-      "raisedOvertime": "The formula gave less than the least the law gives for these hours, so that least was paid:"
+      "raisedOvertime": "The formula gave less than the least the law gives for these hours, so that least counts:"
     },
     "function": {
       "IF": "IF",
@@ -5576,9 +5728,14 @@
   },
   "outsideRun": {
     "title": "To pay by hand outside the run",
-    "note": "Recorded for information and not part of the net. Nothing records here whether it was paid.",
+    "note": "Not part of the net pay. Its payment is recorded after the run is locked.",
     "total": "Total",
-    "also": "With the same name {{amount}} SAR is to be paid to this employee by hand outside the run and is not in this amount. It is in the list of what was entered."
+    "also": "With the same name {{amount}} SAR is to be paid to this employee by hand outside the run and is not in this amount. It is in the list of what was entered.",
+    "over": "By this amount more is recorded by hand than is due.",
+    "part": "And by hand, outside the run:",
+    "partOver": "And more is recorded by hand than is due, by:",
+    "alsoOvertime": "There is also overtime ({{hours}}) of {{amount}} SAR to be paid by hand outside the run. It is not in the amount above. This is how it was worked out:",
+    "allHours": "The formula and its values are for all hours of the month. The amount here is what comes on top of the hours the run pays."
   },
   "lastFile": {
     "title": "Last uploaded file",
@@ -5597,5 +5754,88 @@
     "moved": "The last file changed or the run was closed since this page was opened. Refresh the page to see where it stands now.",
     "gone": "The refused rows are not shown now: they show for 30 days after the upload, while the run is open. Upload your file again to see what is refused.",
     "noCode": "The employee number is empty or isn't one"
+  },
+  "byHand": {
+    "title": "To pay by hand outside the run: {{month}}",
+    "lead": "These amounts are recorded in the run and the company pays them itself. They are not in the net pay or in the bank file. None of them counts as paid until its payment is recorded here.",
+    "toSalaries": "Salary payments of this run",
+    "open": "Record of what is paid by hand",
+    "unread": "We could not read which of it was paid.",
+    "readOnly": "You can only look. Payments are recorded by someone with the right to record what is paid outside the run.",
+    "denied": "You do not have the right to record what is paid outside the run.",
+    "nothing": "Nothing is paid outside this run",
+    "nothingText": "Every amount of this run is paid with the salary.",
+    "status": {
+      "DUE": "Not recorded as paid",
+      "PAID": "Paid",
+      "NOTHING_TO_PAY": "Nothing to pay"
+    },
+    "tabs": "Payment status",
+    "tab": {
+      "due": "Not recorded as paid",
+      "paid": "Paid",
+      "none": "Nothing to pay",
+      "all": "All"
+    },
+    "count_one": "1 amount",
+    "count_other": "{{count}} amounts",
+    "search": "Search by employee name or number",
+    "item": "Item",
+    "allItems": "All items",
+    "amount": "Amount",
+    "statusLabel": "Status",
+    "shown": "Total shown",
+    "dueEmpty": "Every amount is recorded as paid",
+    "noMatch": "No amounts match your choice",
+    "pick": "Choose {{item}}: {{name}}",
+    "pickAll": "Choose all shown ({{n}})",
+    "pickAllShort": "Choose all",
+    "bar": "Chosen amounts",
+    "hidden": "{{n}} of them are not in the list now. The action is for them too.",
+    "fact": "Paid on {{date}}. Recorded by {{by}} on {{at}}.",
+    "number": "Number:",
+    "own": "This is your own amount. Someone else records its payment.",
+    "takenBack": "Records taken back ({{n}})",
+    "takenBackBy": "Taken back by {{by}} on {{at}}. Reason:",
+    "which": "The amounts",
+    "date": "Payment date",
+    "reference": "Transfer or receipt number",
+    "referenceHint": "Optional. It is saved with every chosen amount.",
+    "record": {
+      "open": "Record payment",
+      "title": "Record what was paid by hand: {{month}}",
+      "save": "Record {{amount}} as paid",
+      "rest": "Record the rest: {{amount}}",
+      "done": "Payment recorded. Amounts: {{n}}. Still not recorded: {{still}}."
+    },
+    "back": {
+      "open": "Take the record back",
+      "title": "Take payment records back: {{month}}",
+      "text": "The amount goes back to \"Not recorded as paid\". The record that was taken back stays in the history with its reason. This does not bring back money that was really paid.",
+      "reason": "Reason",
+      "save": "Take the record back",
+      "done": "Record taken back. Amounts: {{n}}. Still not recorded: {{still}}."
+    },
+    "error": {
+      "FUTURE_DATE": "Record a payment after it was made, not before.",
+      "TOO_EARLY": "This date is older than allowed: one year before the month of the run.",
+      "reasonShort": "Write a reason of at least 10 characters."
+    },
+    "refused": {
+      "RUN_NOT_LOCKED": "What is paid outside the run can be recorded only after the run is locked, because amounts may still change.",
+      "KEY_REUSED": "Your earlier try was saved although the answer never came. Close this window and check the list.",
+      "TOO_MANY": "You can save {{max}} amounts at a time. Choose fewer, then do the rest.",
+      "ALREADY_PAID": "{{what}}: recorded as paid on {{date}}, by {{by}} on {{at}}.",
+      "STALE": "{{what}}: it changed after you opened the page. It is now {{amount}} SAR, with status: {{status}}.",
+      "OWN_AMOUNT": "{{what}}: nobody records their own amount.",
+      "NOTHING_TO_PAY": "{{what}}: the amount is zero or below, so there is nothing to pay.",
+      "NOT_IN_RUN": "{{what}}: not in this run.",
+      "DUPLICATE": "{{what}}: named twice. Close this window and choose again."
+    },
+    "over": "Nothing to pay here: what was worked out to pay by hand before was more than is due, by this amount. The system does not deduct it by itself.",
+    "dueEmptyText": "They are under \"Paid\".",
+    "noMatchText": "Change the search, the item or the status.",
+    "noneDue": "No amount is waiting to be paid",
+    "noneDueText": "The others are under \"All\"."
   }
 }

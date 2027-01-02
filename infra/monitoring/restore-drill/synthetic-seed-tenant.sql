@@ -447,6 +447,12 @@ FROM payroll_trip_policies p JOIN payroll_trip_cities c ON c.tenant_id = p.tenan
 INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id)
 SELECT p.tenant_id, p.id, e.id
 FROM payroll_trip_policies p JOIN employees e ON e.tenant_id = p.tenant_id WHERE p.tenant_id = :'tenant'::uuid;
+-- T-0285 (migration 0150): an hour policy with every employee.
+INSERT INTO payroll_hour_policies (tenant_id, name_ar, name_en, name_ar_key, name_en_key, hours, is_default)
+VALUES (:'tenant'::uuid, 'دوام تجريبي', 'Synthetic hours', 'دوام تجريبي', 'synthetic hours', 8, true);
+INSERT INTO payroll_hour_policy_employees (tenant_id, policy_id, employee_id)
+SELECT p.tenant_id, p.id, e.id
+FROM payroll_hour_policies p JOIN employees e ON e.tenant_id = p.tenant_id WHERE p.tenant_id = :'tenant'::uuid;
 
 -- T-0280 S4c (migration 0137): what a legal entity states of the loan policy and of a type of loan.
 INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, max_wage_multiple)
@@ -477,6 +483,11 @@ WHERE r.tenant_id = :'tenant'::uuid;
 -- T-0280 S5 (migration 0141): a note of the payroll team on each of them.
 INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id)
 SELECT r.tenant_id, r.id, e.id, 'Synthetic note', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
+FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
+WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0280 S3m-3 (migration 0148): that amount, recorded as paid by hand.
+INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id)
+SELECT r.tenant_id, r.id, e.id, 'BONUS', 1000, DATE '2026-03-31', gen_random_uuid(), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, gosi_regime, days_in_period, employed_days,
@@ -781,10 +792,10 @@ SELECT g.tenant_id, g.id, m.id, 'RUN_VIEWER', m.id
 FROM payroll_pay_groups AS g
 CROSS JOIN LATERAL (SELECT u.id FROM user_memberships AS u WHERE u.tenant_id = g.tenant_id ORDER BY u.id LIMIT 1) AS m
 WHERE g.tenant_id = :'tenant'::uuid AND NOT g.is_default;
--- T-0251 S1 (migrations 0114, 0126): the company states its payroll day basis (the built-in value) and lines of their own for
--- the days before joining, and the second pay group its proration. The runs below take them when they are inserted.
-INSERT INTO payroll_calculation_settings (tenant_id, day_basis, joiner_difference)
-VALUES (:'tenant'::uuid, 'DAYS_30', 'OWN_LINES');
+-- T-0251 S1 (migrations 0114, 0126, 0149, 0151): the company states its payroll day basis (the built-in value) and lines of their own
+-- for the days before joining and for annual leave, and the second pay group its proration. The runs below take them when they are inserted.
+INSERT INTO payroll_calculation_settings (tenant_id, day_basis, joiner_difference, paid_leave_difference, salary_change_in_month)
+VALUES (:'tenant'::uuid, 'DAYS_30', 'OWN_LINES', 'OWN_LINES', 'FROM_ITS_DAY');
 INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, proration)
 SELECT tenant_id, id, 'CALENDAR_DAYS' FROM payroll_pay_groups WHERE tenant_id = :'tenant'::uuid AND NOT is_default;
 -- T-0280 S3a (migration 0131): a formula of the company for an allowance nobody here has, and the fixed amount for the second
