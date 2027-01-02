@@ -5,5 +5,5 @@ Left as rows: s5-1 to s5-3, q1019-4 (card T-0280).
 
 ## HANDOFF
 - Branch `task/T-0280-s5-run-table-server`, on #1019 and the S3d server branch. Merge after both; migration numbers 0138 to 0140 come from other branches.
-- State of build and tests: see the PR text.
+- Built and tested on the tree of #1027 (T-0289, on top of this): see the texts of #1022 and #1027. Matrix and isolation: CI.
 - Next: the web part; the table as PDF with the notes files (S2) is not started.

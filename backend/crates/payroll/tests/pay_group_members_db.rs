@@ -356,7 +356,7 @@ async fn the_list_is_filtered_by_what_the_record_says() {
     }
     for sql in [
         "UPDATE employees SET salary_destination = 'CASH' WHERE id = $1",
-        "UPDATE contracts SET employment_kind = 'PART_TIME' WHERE employee_id = $1",
+        "UPDATE contracts SET employment_kind = 'PART_TIME', contract_type = 'FIXED', end_date = '2027-12-31' WHERE employee_id = $1",
     ] {
         sqlx::query(sql)
             .bind(w.people[1])
