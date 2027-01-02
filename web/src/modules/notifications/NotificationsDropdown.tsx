@@ -29,7 +29,7 @@ export function NotificationsDropdown({ onNavigate }: { onNavigate: () => void }
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const managesCustody = can(PERMISSION.custodyAssignmentManage);
-  const managesLeave = can(PERMISSION.leaveSubmitOnBehalf);
+  const readsLeave = can(PERMISSION.leaveRead) && can(PERMISSION.employeeRead);
   const managesEmail = can(EMAIL_MANAGE);
 
   function open(n: Notification) {
@@ -37,7 +37,7 @@ export function NotificationsDropdown({ onNavigate }: { onNavigate: () => void }
       // Fire and forget: the screen opens at once; the bell recounts when the call is done.
       void callApi(() => notificationsApi.markRead(client, n.id)).then(() => announceNotificationsChanged());
     }
-    const href = notificationHref(n, { managesCustody, managesLeave, managesEmail });
+    const href = notificationHref(n, { managesCustody, readsLeave, managesEmail });
     onNavigate();
     navigate(href ?? NOTIFICATIONS_PATHS.list);
   }

@@ -121,6 +121,8 @@ export function LeaveChangeDialog({
     setErrors(found);
     setFailure(null);
     if (found.date || found.reason) return true;
+    // Nothing is sent before its effect was shown.
+    if (effect.status !== 'ready') return false;
     setSaving(true);
     const outcome = await callApi(() => leaveApi.submitChange(client, leave.id, toChangeInput(kind, date, reason)));
     setSaving(false);
@@ -218,6 +220,7 @@ export function LeaveChangeDialog({
       onSubmit={submit}
       submitLabel={t('change.send')}
       dismissLabel={t('common.close')}
+      submitDisabled={askable && effect.status !== 'ready'}
       hideSubmit={!open || refused !== null}
     >
       <p className="text-sm">{t('change.leave', { type: typeName, from: dates.civil(leave.start_date), to: dates.civil(leave.end_date) })}</p>
@@ -284,6 +287,9 @@ function ChangeEffect({ effect, own }: { effect: LeaveChangePreview; own: boolea
           </ul>
         )}
       </div>
+      {effect.kind === 'CANCEL' || effect.kind === 'EARLY_RETURN' ? (
+        <InlineMessage tone="warning">{t(effect.kind === 'CANCEL' ? 'takeBack.absence' : 'change.absence')}</InlineMessage>
+      ) : null}
       {effect.pay_may_differ ? <InlineMessage tone="warning">{t(`change.payMayDiffer.${own ? 'mine' : 'hr'}`)}</InlineMessage> : null}
     </section>
   );

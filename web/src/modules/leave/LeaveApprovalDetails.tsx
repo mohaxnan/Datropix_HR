@@ -81,6 +81,8 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
   const person = usePersonLabel();
   const mayCancel = useMayCancelLeave();
   const me = useMyEmployee();
+  // Until the server says who the reader is, no change is offered: his own leave and somebody else's have other rules.
+  const myId = me.state.status === 'ready' ? (me.state.data.employee_id ?? null) : undefined;
   const halfText = useHalfDayText();
   const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -149,19 +151,21 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
             onChanged={setData}
           />
         </div>
-        <LeaveChangeButtons
-          request={request}
-          name={t('paper.of', { type: leaveTypes.name(request.leave_type_code), from: dates.civil(request.start_date) })}
-          onOpen={(kind) =>
-            change.open({
-              leave: request,
-              kind,
-              own: me.state.status === 'ready' && me.state.data.employee_id === request.employee_id,
-              employeeId: request.employee_id,
-              employeeName: employee ? person(employee) : undefined,
-            })
-          }
-        />
+        {myId === undefined ? null : (
+          <LeaveChangeButtons
+            request={request}
+            name={t('paper.of', { type: leaveTypes.name(request.leave_type_code), from: dates.civil(request.start_date) })}
+            onOpen={(kind) =>
+              change.open({
+                leave: request,
+                kind,
+                own: myId === request.employee_id,
+                employeeId: request.employee_id,
+                employeeName: employee ? person(employee) : undefined,
+              })
+            }
+          />
+        )}
         {mayCancel(request) ? (
           <Button type="button" variant="outline" className="mt-4" onClick={() => setCancelling(request)}>
             {t('takeBack.action')}

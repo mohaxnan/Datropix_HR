@@ -20,12 +20,15 @@ export interface Source {
   field: FormField;
 }
 
-type Fact = { key: string; label: string; type: 'NUMBER' | 'AMOUNT' } | { key: string; label: string; type: 'SINGLE_CHOICE'; codes: keyof typeof FACT_CODES };
+type Fact = { key: string; label: string; type: 'NUMBER' | 'AMOUNT' | 'YES_NO' } | { key: string; label: string; type: 'SINGLE_CHOICE'; codes: keyof typeof FACT_CODES };
 
 /** What the product's own request types carry and a condition can compare (the `facts` of each service). */
 const FACTS: Readonly<Record<string, readonly Fact[]>> = {
   leave: [{ key: 'days', label: 'days', type: 'NUMBER' }],
-  leave_change: [{ key: 'kind', label: 'leave_change_kind', type: 'SINGLE_CHOICE', codes: 'leaveChange' }],
+  leave_change: [
+    { key: 'kind', label: 'leave_change_kind', type: 'SINGLE_CHOICE', codes: 'leaveChange' },
+    { key: 'pay_may_differ', label: 'leave_pay_may_differ', type: 'YES_NO' },
+  ],
   loan: [
     { key: 'principal', label: 'principal', type: 'AMOUNT' },
     { key: 'installment_count', label: 'installment_count', type: 'NUMBER' },

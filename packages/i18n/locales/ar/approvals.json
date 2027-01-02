@@ -1215,6 +1215,7 @@
       "leave_end_before": "آخر يوم قبل التغيير",
       "leave_end_after": "آخر يوم بعد التغيير",
       "leave_return_date": "يوم العودة",
+      "leave_pay_may_differ": "يتغيّر يوم في شهر رواتب مقفل",
       "violation_code": "المخالفة",
       "occurrence": "التكرار",
       "penalty_kind": "الجزاء",
@@ -1399,6 +1400,9 @@
       },
       "sheetEffect": {
         "LEFT_OUT": "استبعاده كله من الرواتب"
+      },
+      "lockedPay": {
+        "MAY_DIFFER": "قد لا يطابق راتب شهر مقفل أيام الإجازة"
       }
     },
     "sar": "ر.س",

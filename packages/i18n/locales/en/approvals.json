@@ -1183,6 +1183,7 @@
       "leave_end_before": "Last day before the change",
       "leave_end_after": "Last day with the change",
       "leave_return_date": "Day of return",
+      "leave_pay_may_differ": "Changes a day of a locked payroll month",
       "violation_code": "Violation",
       "occurrence": "Occurrence",
       "penalty_kind": "Penalty",
@@ -1367,6 +1368,9 @@
       },
       "sheetEffect": {
         "LEFT_OUT": "Leave all of it out of pay"
+      },
+      "lockedPay": {
+        "MAY_DIFFER": "The salary of a locked month may not match the leave"
       }
     },
     "sar": "SAR",

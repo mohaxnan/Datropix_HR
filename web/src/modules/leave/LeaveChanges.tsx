@@ -11,6 +11,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { LoadMore, Notice, TableRegion, usePersonLabel } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { usePaged } from '@/modules/approvals/usePaged';
+import { useMyEmployee } from '@/modules/time/timeUi';
 import { type ChangedLeave, LeaveChangeDialog } from './LeaveChangeDialog';
 import { CHANGE_KINDS, changeOfRequest } from './leaveChangeModel';
 import { dayWords, formatDaysX100 } from './leaveModel';
@@ -108,6 +109,7 @@ function LeaveChangeTable({
   const { t } = useLeaveTranslation();
   const dates = useDateFormatters();
   const person = usePersonLabel();
+  const me = useMyEmployee();
   const asked = (change: LeaveChange): string | null => {
     if (change.return_date) return t('change.asked.back', { date: dates.civil(change.return_date) });
     return change.kind === 'EXTEND' && change.end_date_after ? t('change.asked.until', { date: dates.civil(change.end_date_after) }) : null;
@@ -151,7 +153,11 @@ function LeaveChangeTable({
               </td>
               <td data-label={t('col.status')} className={leaveTdClasses}>
                 <LeaveStatusBadge status={change.status} />
-                {change.not_applied ? <span className="mt-1 block text-xs text-muted-foreground">{t(`change.notApplied.${change.not_applied}`)}</span> : null}
+                {change.not_applied && me.state.status === 'ready' ? (
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    {t(`change.notApplied.${change.employee_id === me.state.data.employee_id ? 'mine' : 'hr'}.${change.not_applied}`)}
+                  </span>
+                ) : null}
               </td>
               <td data-label={t('col.approval')} className={leaveTdClasses}>
                 <Link
@@ -247,8 +253,11 @@ export function LeaveChangesPanel({ typeName }: { typeName: (code: string) => st
   );
 }
 
-/** HR and managers: whose leave ended and who has not confirmed the return. A list, never an absence. */
-export function LeaveNotBackPanel({ typeName, me }: { typeName: (code: string) => string; me: string | null }) {
+/**
+ * HR and managers: whose leave ended and who has not confirmed the return. A list, never an absence. `me`: the reader's employee,
+ * null = none, undefined = not known yet, and then nothing is offered.
+ */
+export function LeaveNotBackPanel({ typeName, me }: { typeName: (code: string) => string; me: string | null | undefined }) {
   const { t } = useLeaveTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
@@ -308,7 +317,7 @@ export function LeaveNotBackPanel({ typeName, me }: { typeName: (code: string) =
                       <td data-label={t('hr.col.actions')} className={leaveTdClasses}>
                         {row.open_change ? (
                           <span className="text-muted-foreground">{t('change.waiting', { change: t(`change.action.${row.open_change.kind}`) })}</span>
-                        ) : can(own ? PERMISSION.leaveSubmit : PERMISSION.leaveSubmitOnBehalf) ? (
+                        ) : me !== undefined && can(own ? PERMISSION.leaveSubmit : PERMISSION.leaveSubmitOnBehalf) ? (
                           <Button
                             type="button"
                             size="sm"
@@ -378,12 +387,15 @@ export function LeaveChangeApprovalDetails({
   requestId,
   leaveId,
   requestStatus,
+  payMayDiffer,
   fallback,
 }: {
   requestId: string;
   leaveId: string | null;
   /** Read again when the request was decided. */
   requestStatus: string;
+  /** The request says that a changed day was in a locked pay run when it was sent. */
+  payMayDiffer: boolean;
   fallback: ReactNode;
 }) {
   const { t } = useLeaveTranslation();
@@ -391,6 +403,7 @@ export function LeaveChangeApprovalDetails({
   const dates = useDateFormatters();
   const person = usePersonLabel();
   const leaveTypes = useLeaveTypes();
+  const me = useMyEmployee();
   const headingId = useId();
   const sheet = useApiLoad(() => leaveApi.changesOf(client, leaveId ?? ''), [client, leaveId, requestStatus]);
   const change = sheet.state.status === 'ready' ? changeOfRequest(sheet.state.data.items, requestId) : null;
@@ -429,12 +442,17 @@ export function LeaveChangeApprovalDetails({
           ))}
         </dl>
         {change.opened_by_punch ? <p className="mt-4 text-sm text-muted-foreground">{t('change.byPunch')}</p> : null}
-        {change.not_applied ? (
+        {payMayDiffer && change.status === 'PENDING' ? (
           <InlineMessage tone="warning" className="mt-4">
-            {t(`change.notApplied.${change.not_applied}`)}
+            {t('change.payMayDiffer.request')}
           </InlineMessage>
         ) : null}
-        {change.status === 'PENDING' ? <p className="mt-4 text-sm text-muted-foreground">{t('change.untilApproved')}</p> : null}
+        {change.not_applied && me.state.status === 'ready' ? (
+          <InlineMessage tone="warning" className="mt-4">
+            {t(`change.notApplied.${change.employee_id === me.state.data.employee_id ? 'mine' : 'hr'}.${change.not_applied}`)}
+          </InlineMessage>
+        ) : null}
+        {change.status === 'PENDING' ? <p className="mt-4 text-sm text-muted-foreground">{t(requestStatus === 'APPROVED' ? 'change.applying' : 'change.untilApproved')}</p> : null}
       </>
     );
   }

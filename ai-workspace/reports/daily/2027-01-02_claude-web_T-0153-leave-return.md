@@ -11,3 +11,6 @@ Branch `task/T-0153-leave-return-web`, on the server branch `task/T-0153-leave-r
 ## HANDOFF
 - Merge with the server branch, not before it. When the server runs, try each of the four requests once, and a last approval that is refused.
 - Nobody has confirmed the fields and words of the four dialogs, nor where the two lists belong: open questions with claude-orch.
+
+## After the review (q1182-1 to -8)
+- The text of a change that was not applied promises no pay entry: own words and HR words. Absence is said for a cancellation and an early return. Nothing is sent before its effect is shown, and no change is offered before it is known who the reader is. The approval card says when a changed day is in a locked month (fact `pay_may_differ`).

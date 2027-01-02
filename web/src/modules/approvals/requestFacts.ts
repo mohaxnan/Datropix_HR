@@ -11,6 +11,7 @@ const CODES = {
   letterLanguage: ['AR', 'EN'],
   loanKind: ['LOAN', 'ADVANCE'],
   loanChange: ['POSTPONE', 'RESCHEDULE', 'SETTLE'],
+  lockedPay: ['MAY_DIFFER'],
   leaveChange: ['CANCEL', 'EARLY_RETURN', 'EXTEND', 'CONFIRM_RETURN'],
   custodyKind: ['ISSUE', 'RETURN'],
   custodyCategory: ['LAPTOP', 'PHONE', 'VEHICLE', 'ACCESS_CARD', 'SIM_CARD', 'KEY', 'TOOL', 'UNIFORM', 'OTHER'],
@@ -150,6 +151,7 @@ export const FACT_LABELS = [
   'leave_end_before',
   'leave_end_after',
   'leave_return_date',
+  'leave_pay_may_differ',
   'work_date',
   'loan_kind',
   'principal',
@@ -310,6 +312,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'end_date_after', label: 'leave_end_after', read: date, line: (all) => all.kind === 'EXTEND', lineLabel: true },
     { key: 'return_date', label: 'leave_return_date', read: date, line: true, lineLabel: true },
     { key: 'days', label: 'leave_change_days', read: count, unless: (all) => all.days === 0 },
+    // As it was when the change was sent (q1182-5).
+    { key: 'pay_may_differ', label: 'leave_pay_may_differ', read: (value) => (value === true ? { kind: 'names', keys: ['lockedPay.MAY_DIFFER'] } : null), unless: (all) => all.pay_may_differ === false, line: true },
   ],
   attendance_correction: [{ key: 'work_date', label: 'work_date', read: date }],
   // When, how long and how many this month: the approver decides from the line (T-0207).

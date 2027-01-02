@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { http } from 'msw';
+import { HttpResponse, type HttpHandler, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { assignMock, createApprovalsDb, createApprovalsHandlers, MOCK_COLLEAGUE, MOCK_ME } from '@/mocks/approvalsHandlers';
@@ -8,6 +8,7 @@ import { type LeaveDb, createLeaveDb, createLeaveHandlers, seed } from '@/mocks/
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { readFacts } from '@/modules/approvals/requestFacts';
 import { RequestDetailPage } from '@/modules/approvals/RequestDetailPage';
 import { renderScreen } from '@/test/fakeApi';
 import { LeaveBalancesPage } from './LeaveBalancesPage';
@@ -23,12 +24,13 @@ const MANAGER = [PERMISSION.leaveRead, PERMISSION.leaveSubmit, PERMISSION.employ
 const HR = [...MANAGER, PERMISSION.leaveSubmitOnBehalf];
 const REASON = 'The trip ended sooner than planned';
 
-function mockApi() {
+function mockApi(first: HttpHandler[] = []) {
   const people = createPeopleDb({ count: 8 });
   const approvals = createApprovalsDb({ withRequests: false });
   const db: LeaveDb = createLeaveDb({ employees: people.employees, approvals, today: TODAY, withRequests: false });
   const sent: unknown[] = [];
   const client = createMockApiClient([
+    ...first,
     http.post('*/v1/leave/requests/:id/changes', async ({ request }) => {
       sent.push(await request.clone().json());
     }),
@@ -89,12 +91,15 @@ describe('my leave: asking for a change of an approved leave', () => {
     expect(api.sent).toEqual([]);
 
     setDate(dialog, label, '2027-03-24');
+    // Not before the effect of this very day is shown.
+    expect(within(dialog).getByRole('button', { name: 'Send for approval' })).toBeDisabled();
     const effect = await within(dialog).findByRole('region', { name: 'Effect once approved' });
     const days = within(effect).getByRole('row', { name: /^Days of leave/ });
     expect(within(days).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['6 days', '4 days']);
     expect(within(effect).getByText('March 2027 · Locked')).toBeInTheDocument();
     expect(within(effect).getByText(/locked and does not change/)).toBeInTheDocument();
     expect(within(effect).getByText(/the salary you were paid may not match your leave/)).toBeInTheDocument();
+    expect(within(effect).getByText(/^After an early return, every working day .* counts as absence/)).toBeInTheDocument();
     await user.dblClick(within(dialog).getByRole('button', { name: 'Send for approval' }));
     expect(await screen.findByText(/The early return was sent for approval/)).toBeInTheDocument();
     expect(api.sent).toEqual([{ kind: 'EARLY_RETURN', return_date: '2027-03-24' }]);
@@ -114,6 +119,7 @@ describe('my leave: asking for a change of an approved leave', () => {
     const effect = await within(dialog).findByRole('region', { name: 'Effect once approved' });
     expect(within(effect).getByText('No leave')).toBeInTheDocument();
     expect(within(effect).getByText('No payroll run has a changed day.')).toBeInTheDocument();
+    expect(within(effect).getByText(/^After the cancellation, every working day .* counts as absence/)).toBeInTheDocument();
     expect(within(effect).queryByText(/may not match/)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
     expect(await within(dialog).findByText('This field is required.')).toBeInTheDocument();
@@ -149,6 +155,26 @@ describe('my leave: asking for a change of an approved leave', () => {
     expect(await screen.findByText('Waiting for approval: Extend the leave')).toBeInTheDocument();
   });
 
+  it('the effect could not be read: it says so, and nothing can be sent', async () => {
+    const api = mockApi([http.post('*/v1/leave/requests/:id/changes/preview', () => HttpResponse.json({ error: { code: 'INTERNAL', message: '', details: [] } }, { status: 500 }))]);
+    api.add(0, '2027-04-04', '2027-04-08');
+    const { user } = openMine(api);
+    await user.click(await screen.findByRole('button', { name: /^Ask to cancel the leave: / }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ask to cancel the leave' });
+    expect(await within(dialog).findByRole('button', { name: /again/i })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Send for approval' })).toBeDisabled();
+  });
+
+  it('an approved change that was not applied sends the employee to HR and promises nothing', async () => {
+    const api = mockApi();
+    const change = sendLeaveChange(api.db, api.add(0, '2027-03-18', '2027-03-25'), { kind: 'EXTEND', end_date: '2027-03-28' });
+    Object.assign(change, { status: 'CANCELLED', not_applied: 'PAYROLL_LOCKED' });
+    openMine(api);
+    const table = await screen.findByRole('table', { name: 'My leave change requests' });
+    expect(await within(table).findByText(/HR was told; ask them about the pay of that month\./)).toBeInTheDocument();
+    expect(within(table).queryByText(/entry/)).not.toBeInTheDocument();
+  });
+
   it('in Arabic', async () => {
     const api = mockApi();
     api.add(0, '2027-03-07', '2027-03-18');
@@ -175,7 +201,7 @@ describe('HR and managers', () => {
     const { user } = await openTab(api, 'Return not confirmed', HR);
     const row = await screen.findByRole('row', { name: new RegExp(name) });
     expect(within(row).getByText('None yet')).toBeInTheDocument();
-    await user.click(within(row).getByRole('button', { name: /^Confirm the return: / }));
+    await user.click(await within(row).findByRole('button', { name: /^Confirm the return: / }));
     const dialog = await screen.findByRole('dialog', { name: new RegExp(`^Confirm the return: ${name}`) });
     await within(dialog).findByLabelText(/^Day of return to work/);
     setDate(dialog, /^Day of return to work/, '2027-03-22');
@@ -184,6 +210,8 @@ describe('HR and managers', () => {
     expect(within(dialog).getByText('This field is required.')).toBeInTheDocument();
     setDate(dialog, /^Day of return to work/, '2027-03-14');
     await user.type(within(dialog).getByLabelText(/^Reason/), REASON);
+    await within(dialog).findByRole('region', { name: 'Effect once approved' });
+    expect(within(dialog).queryByText(/counts as absence/)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
     await waitFor(() => expect(api.sent).toEqual([{ kind: 'CONFIRM_RETURN', return_date: '2027-03-14', reason: REASON }]));
     expect(await screen.findByText('Waiting for approval: Confirm the return')).toBeInTheDocument();
@@ -197,6 +225,14 @@ describe('HR and managers', () => {
     await openTab(api, 'Return not confirmed', HR);
     expect(await screen.findByRole('row', { name: new RegExp(api.db.employees[2]!.full_name_en!) })).toBeInTheDocument();
     expect(screen.queryByText(new RegExp(api.db.employees[1]!.full_name_en!))).not.toBeInTheDocument();
+  });
+
+  it('offers nothing while it is not known who the reader is', async () => {
+    const api = mockApi([http.get('*/v1/leave/me', () => HttpResponse.json({ error: { code: 'INTERNAL', message: '', details: [] } }, { status: 500 }))]);
+    api.add(1, '2027-03-07', '2027-03-11');
+    await openTab(api, 'Return not confirmed', HR);
+    const table = await screen.findByRole('table', { name: 'Return not confirmed' });
+    expect(within(table).queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('a manager without the right reads the list and is offered nothing', async () => {
@@ -223,7 +259,7 @@ describe('HR and managers', () => {
     window.history.replaceState(null, '', '/leave/balances?tab=changes&status=CANCELLED');
     renderScreen(<LeaveBalancesPage />, { client: api.client, locale: 'en', permissions: grantedPermissions(HR) });
     const table = await screen.findByRole('table', { name: 'Leave change requests' });
-    expect(within(table).getByText(/Approved, but not applied: the payroll month was locked first/)).toBeInTheDocument();
+    expect(await within(table).findByText(/Approved, but not applied: .* If the pay must change, add an entry to the next run\./)).toBeInTheDocument();
   });
 
   it('the list of changes names the person and filters by kind', async () => {
@@ -242,6 +278,7 @@ describe('the approval of a change', () => {
   it('shows the leave, what is asked and why; approved, the leave ends on the new day', async () => {
     const api = mockApi();
     const leave = api.add(1, '2027-03-18', '2027-03-25');
+    api.db.payRuns = [run('LOCKED')];
     const change = sendLeaveChange(api.db, leave, { kind: 'EXTEND', end_date: '2027-03-29', reason: REASON }, MOCK_COLLEAGUE);
     const approval = api.approvals.requests.find((request) => request.id === change.approval_request_id)!;
     approval.steps = approval.steps.slice(0, 1);
@@ -251,6 +288,7 @@ describe('the approval of a change', () => {
     expect(await within(card).findByText('Extend the leave')).toBeInTheDocument();
     expect(within(card).getByText(REASON)).toBeInTheDocument();
     expect(within(card).getByText('2 days more')).toBeInTheDocument();
+    expect(within(card).getByText(/touches a day of a locked payroll month/)).toBeInTheDocument();
     expect(within(card).getByText('The leave stays as it is until this request is approved.')).toBeInTheDocument();
     expect(screen.queryByText(/leave_|EXTEND/)).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: /^Approve/ }));
@@ -259,9 +297,27 @@ describe('the approval of a change', () => {
     await waitFor(() => expect(within(card).queryByText('The leave stays as it is until this request is approved.')).not.toBeInTheDocument());
     await waitFor(() => expect(leave.end_date).toBe('2027-03-29'));
   });
+
+  it('approved and not applied yet: it does not say that it waits for approval', async () => {
+    const held: { change?: unknown } = {};
+    const api = mockApi([http.get('*/v1/leave/requests/:id/changes', () => HttpResponse.json({ items: [held.change], follow_ups: [], expected_return_date: '2027-03-28' }))]);
+    const change = sendLeaveChange(api.db, api.add(1, '2027-03-18', '2027-03-25'), { kind: 'EXTEND', end_date: '2027-03-29', reason: REASON }, MOCK_COLLEAGUE);
+    held.change = { ...change };
+    const approval = api.approvals.requests.find((request) => request.id === change.approval_request_id)!;
+    Object.assign(approval, { status: 'APPROVED', decided_at: `${TODAY}T08:00:00Z` });
+    renderScreen(<RequestDetailPage id={approval.id} />, { client: api.client, locale: 'en', permissions: grantedPermissions(HR) });
+    const card = await screen.findByRole('region', { name: 'Leave change details' });
+    expect(await within(card).findByText('The request is approved, and the change is being applied to the leave.')).toBeInTheDocument();
+    expect(within(card).queryByText(/until this request is approved/)).not.toBeInTheDocument();
+  });
 });
 
 describe('the rules of the form', () => {
+  it('the facts of a request name the locked month only when there is one', () => {
+    expect(readFacts('leave_change', { kind: 'EXTEND', pay_may_differ: true }).rows.map((row) => row.key)).toEqual(['kind', 'pay_may_differ']);
+    expect(readFacts('leave_change', { kind: 'EXTEND', pay_may_differ: false })).toMatchObject({ rows: [{ key: 'kind' }], hidden: 0 });
+    expect(readFacts('leave_change', { kind: 'EXTEND' })).toMatchObject({ rows: [{ key: 'kind' }], hidden: 0 });
+  });
   const leave = { start_date: '2027-03-18', end_date: '2027-03-25' };
   it('sends the date of the kind only', () => {
     expect(toChangeInput('CANCEL', '2027-03-20', ' why ')).toEqual({ kind: 'CANCEL', reason: 'why' });

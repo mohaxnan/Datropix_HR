@@ -656,7 +656,7 @@
     "actionRow": "Cancel approved leave: {{type}} from {{from}}",
     "title": "Cancel an approved leave",
     "titleFor": "Cancel an approved leave: {{name}}",
-    "hint": "For a leave that was entered by mistake. Check the effect first, then write the reason and confirm.",
+    "hint": "For a leave that was entered by mistake. It takes effect at once, without approval, and closes a change request that waits on this leave. Check the effect first, then write the reason and confirm.",
     "keep": "Keep the leave",
     "confirm": "Confirm cancellation",
     "saving": "Cancelling…",
@@ -694,7 +694,7 @@
     "refused": {
       "OWN_LEAVE": "This is your own leave. Nobody cancels their own approved leave; ask another HR administrator.",
       "NOT_APPROVED": "This leave is not approved now, so it cannot be cancelled here. Close this window to see its current status.",
-      "PAYROLL_LOCKED": "This leave cannot be cancelled, because one of its days is in a locked payroll run. Record the correction as an entry in next month's run.",
+      "PAYROLL_LOCKED": "This leave cannot be cancelled, because one of its days is in a locked payroll run. Record the correction as an entry in next month's run. Unless it is sick leave, you can also send \"Ask to cancel the leave\" for approval; the locked salary stays as it is.",
       "PAYROLL_BUSY": "The payroll run is being processed now. Nothing was cancelled; try again shortly.",
       "DAYS_NOT_COUNTED": "The days of this leave are not in the used days of the balance (leave imported from the previous system), so it cannot be cancelled here. Nothing changed.",
       "LENGTH": "Write the reason in {{min}} to {{max}} characters."
@@ -708,7 +708,7 @@
       "CONFIRM_RETURN": "Confirm the return"
     },
     "hint": {
-      "CANCEL": "The whole leave is cancelled once the request is approved.",
+      "CANCEL": "The request goes through approval. The whole leave is cancelled once it is approved.",
       "EARLY_RETURN": "For coming back to work before the last day of the leave. The leave ends before the day of return.",
       "EXTEND": "For a later last day of the leave.",
       "CONFIRM_RETURN": "Records the day work started again after the leave."
@@ -800,13 +800,22 @@
       "noPunch": "None yet"
     },
     "payMayDiffer": {
+      "request": "This change touches a day of a locked payroll month. The salary of that month stays as it is and may not match the leave after approval.",
       "mine": "After this change, the salary you were paid may not match your leave.",
       "hr": "After this change, the locked salary may not match the leave. Check the payslip of that month once it is approved."
     },
     "notApplied": {
-      "PAYROLL_LOCKED": "Approved, but not applied: the payroll month was locked first. The leave stays as it was, and HR corrects the difference with an entry in the next run.",
-      "LEAVE_CHANGED": "Approved, but not applied: the leave was cancelled first."
+      "mine": {
+        "PAYROLL_LOCKED": "Approved, but not applied: the payroll month was locked first. The leave stays as it was. HR was told; ask them about the pay of that month.",
+        "LEAVE_CHANGED": "Approved, but not applied: the leave was cancelled first."
+      },
+      "hr": {
+        "PAYROLL_LOCKED": "Approved, but not applied: the payroll month was locked first. The leave stays as it was. If the pay must change, add an entry to the next run.",
+        "LEAVE_CHANGED": "Approved, but not applied: the leave was cancelled first."
+      }
     },
+    "absence": "After an early return, every working day taken out of the leave without a punch counts as absence.",
+    "applying": "The request is approved, and the change is being applied to the leave.",
     "approvalTitle": "Leave change details",
     "leaveBefore": "Leave when it was sent",
     "newLastDay": "Last day with the change",

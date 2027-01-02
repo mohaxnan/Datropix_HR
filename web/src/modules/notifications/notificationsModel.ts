@@ -123,11 +123,11 @@ function profile(employeeId: string, tab?: ProfileTab): string {
  * screen he has no permission for. BANK_ACCOUNT_CHANGED and the daily-scan alerts go to HR → the HR
  * screens. `managesCustody`: an HR reader of CUSTODY_UNACKNOWLEDGED opens the employee's custody tab.
  * `managesEmail` (`alerts.email.manage`): only then does EMAIL_DELIVERY_FAILING link (e-mail settings or mail log, both need it).
- * `managesLeave` (`leave.request.submit_on_behalf`): LEAVE_CHANGE_NOT_APPLIED opens everyone's change requests, not his own leave.
+ * `readsLeave` (reads the leave of other people, not only his own): LEAVE_CHANGE_NOT_APPLIED opens everyone's change requests, not his own leave.
  */
 export function notificationHref(
   n: Notification,
-  { managesCustody = false, managesEmail = false, managesLeave = false }: { managesCustody?: boolean; managesEmail?: boolean; managesLeave?: boolean } = {},
+  { managesCustody = false, managesEmail = false, readsLeave = false }: { managesCustody?: boolean; managesEmail?: boolean; readsLeave?: boolean } = {},
 ): string | null {
   const employeeId = n.employee?.id ?? null;
   switch (n.entity_type) {
@@ -193,7 +193,7 @@ export function notificationHref(
       return LOANS_PATHS.mine;
     case 'LEAVE_REQUEST':
       // His own are in that list too. Not applied = closed, so the list opens on the closed ones.
-      if (n.kind === 'LEAVE_CHANGE_NOT_APPLIED' && managesLeave) return '/leave/balances?tab=changes&status=CANCELLED';
+      if (n.kind === 'LEAVE_CHANGE_NOT_APPLIED' && readsLeave) return '/leave/balances?tab=changes&status=CANCELLED';
       // T-0221: LEAVE_CANCELLED goes to the employee: his own leave, where the reason stands.
       return '/leave/mine';
     case 'EMAIL_SENDING':

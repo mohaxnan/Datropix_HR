@@ -32,7 +32,7 @@ export function AlertsCard({ refreshKey, className }: { refreshKey: number; clas
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const managesCustody = can(PERMISSION.custodyAssignmentManage);
-  const managesLeave = can(PERMISSION.leaveSubmitOnBehalf);
+  const readsLeave = can(PERMISSION.leaveRead) && can(PERMISSION.employeeRead);
 
   async function markRead(n: Notification) {
     if (state.status !== 'ready') return;
@@ -71,7 +71,7 @@ export function AlertsCard({ refreshKey, className }: { refreshKey: number; clas
           <ul aria-label={t('alerts.title')} className="flex flex-col divide-y divide-border">
             {d.items.map((n) => {
               const sentence = text(n);
-              const href = notificationHref(n, { managesCustody, managesLeave }) ?? NOTIFICATIONS_PATHS.list;
+              const href = notificationHref(n, { managesCustody, readsLeave }) ?? NOTIFICATIONS_PATHS.list;
               const unread = !n.read;
               return (
                 <CardRow

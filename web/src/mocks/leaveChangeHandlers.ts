@@ -202,6 +202,7 @@ export function sendLeaveChange(db: LeaveDb, leave: LeaveRequest, input: LeaveCh
     kind: input.kind,
     leave_type_code: leave.leave_type_code,
     days: Math.ceil(Math.abs(moved) / 100),
+    pay_may_differ: preview.pay_may_differ,
     start_date: leave.start_date,
     end_date_before: leave.end_date,
     ...(end === null ? {} : { end_date_after: end }),

@@ -113,9 +113,9 @@ describe('notification model', () => {
     expect(href({ kind: 'LEAVE_CANCELLED', entity_type: 'LEAVE_REQUEST', entity_id: 'r1' }, true)).toBe('/leave/mine');
     // T-0153: HR reads a change that was not applied in everyone's list; the employee, and every other notice, on his own page.
     const notApplied = notification({ kind: 'LEAVE_CHANGE_NOT_APPLIED', entity_type: 'LEAVE_REQUEST', entity_id: 'r1' });
-    expect(notificationHref(notApplied, { managesLeave: true })).toBe('/leave/balances?tab=changes&status=CANCELLED');
+    expect(notificationHref(notApplied, { readsLeave: true })).toBe('/leave/balances?tab=changes&status=CANCELLED');
     expect(notificationHref(notApplied)).toBe('/leave/mine');
-    expect(notificationHref(notification({ kind: 'LEAVE_CHANGED', entity_type: 'LEAVE_REQUEST', entity_id: 'r1' }), { managesLeave: true })).toBe('/leave/mine');
+    expect(notificationHref(notification({ kind: 'LEAVE_CHANGED', entity_type: 'LEAVE_REQUEST', entity_id: 'r1' }), { readsLeave: true })).toBe('/leave/mine');
     // T-0207: on the request he reads the reason and that the hours count again.
     expect(href({ kind: 'SHORT_ABSENCE_WITHDRAWN', entity_type: 'APPROVAL_REQUEST', entity_id: 'r2' }, true)).toBe('/requests/r2');
     expect(href({ entity_type: 'SOMETHING_NEW' as Notification['entity_type'] })).toBeNull();

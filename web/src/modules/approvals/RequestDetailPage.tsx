@@ -144,6 +144,7 @@ export function RequestDetailPage({ id }: { id: string }) {
           requestId={request.id}
           leaveId={leaveIdOf(request.facts)}
           requestStatus={request.status}
+          payMayDiffer={request.facts?.pay_may_differ === true}
           fallback={<RequestFactsList request={request} withheld={state.data.facts_withheld === true} />}
         />
       ) : null}

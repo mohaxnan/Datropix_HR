@@ -42,7 +42,7 @@ export function LeaveBalancesPage() {
   const leaveTypes = useLeaveTypes();
   const mayFile = usePermissions().can(PERMISSION.leaveSubmitOnBehalf);
   const me = useMyEmployee();
-  const myId = me.state.status === 'ready' ? (me.state.data.employee_id ?? null) : null;
+  const myId = me.state.status === 'ready' ? (me.state.data.employee_id ?? null) : undefined;
   return (
     <>
       <PageHeader title={t('hr.title')} subtitle={t('hr.subtitle')} />
@@ -281,6 +281,7 @@ function EmployeeLeaveDrawer({
   const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
   const mayCancel = useMayCancelLeave();
   const me = useMyEmployee();
+  const myId = me.state.status === 'ready' ? (me.state.data.employee_id ?? null) : undefined;
   const [notice, setNotice] = useState<string | null>(null);
   const change = useLeaveChange({
     typeName: leaveTypes.name,
@@ -335,9 +336,9 @@ function EmployeeLeaveDrawer({
                 caption={t('hr.requestsOf')}
                 emptyText={t('my.noRequests')}
                 cancel={{ offered: mayCancel, open: setCancelling }}
-                me={me.state.status === 'ready' ? me.state.data.employee_id : null}
+                me={myId ?? null}
                 onChanged={requests.reload}
-                onChange={(leave, kind) => change.open({ leave, kind, own: me.state.status === 'ready' && me.state.data.employee_id === employee.id, employeeId: employee.id, employeeName: name })}
+                onChange={myId === undefined ? undefined : (leave, kind) => change.open({ leave, kind, own: myId === employee.id, employeeId: employee.id, employeeName: name })}
               />
             </div>
           )}
@@ -409,7 +410,7 @@ function RequestsView() {
     return employee ? pick(employee.full_name_ar, employee.full_name_en) : t('hr.unknownEmployee');
   };
   const me = useMyEmployee();
-  const myId = me.state.status === 'ready' ? (me.state.data.employee_id ?? null) : null;
+  const myId = me.state.status === 'ready' ? (me.state.data.employee_id ?? null) : undefined;
   const [notice, setNotice] = useState<string | null>(null);
   const change = useLeaveChange({
     typeName: leaveTypes.name,
@@ -448,8 +449,8 @@ function RequestsView() {
             typeName={leaveTypes.name}
             caption={t('hr.tab.requests')}
             emptyText={t('hr.noRequests')}
-            me={myId}
-            onChange={(leave, kind) => change.open({ leave, kind, own: leave.employee_id === myId, employeeId: leave.employee_id, employeeName: nameOf(leave.employee_id) })}
+            me={myId ?? null}
+            onChange={myId === undefined ? undefined : (leave, kind) => change.open({ leave, kind, own: leave.employee_id === myId, employeeId: leave.employee_id, employeeName: nameOf(leave.employee_id) })}
             onChanged={(changed) => list.update((items) => items.map((item) => (item.id === changed.id ? changed : item)))}
             employeeName={nameOf}
           />
