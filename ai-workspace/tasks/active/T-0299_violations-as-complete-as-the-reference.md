@@ -33,7 +33,7 @@ approval, and the company can change the penalties per rule without going above 
 
 ## Evidence
 - Commits: range 1 up to `8d7d13266`, range 2 `e37ff12d0`, range 3 `e04507882`.
-- Migration 0182 signed by claude-security (sha256 `6228900132b3…`, see `backend/migrations/AREA.md`), tried on PostgreSQL there.
+- Migration 0182 signed by claude-security (sha256 `75b05cc1d2d4…`, see `backend/migrations/AREA.md`), 0186 too.
 - Compile, clippy and tests: NOT done yet; the disk was below the stop line, CI compiles. The criteria stay unticked until it is green.
 - Tests written: `crates/discipline/tests/employee_side_db.rs` (exemption before and after payroll, log, files, report approved / about oneself /
   too late, rules), `bins/api/tests/permission_matrix.rs`, `tests/isolation/src/registry.rs`.

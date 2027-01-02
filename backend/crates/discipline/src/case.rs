@@ -451,7 +451,7 @@ async fn build(tx: &mut TenantTx, v: &Violation, own: bool) -> Result<ViolationT
     }
     if let Some(x) = crate::exemptions::of_violation(tx, v.id).await? {
         events.push(by(
-            Some(x.by).filter(|_| !own),
+            (!own).then_some(x.by),
             ViolationEvent {
                 text: x.reason.filter(|_| !own),
                 ..event(ViolationEventKind::Exempted, x.exempted_at)
