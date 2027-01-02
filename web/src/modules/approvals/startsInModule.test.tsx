@@ -22,6 +22,7 @@ const BUILT_IN = [
   ['letter', 'letters'],
   ['loan', 'loans'],
   ['loan_change', 'loans'],
+  ['leave_change', 'leave'],
   ['custody_request', 'custody'],
   ['business_trip', 'payroll'],
   ['payroll_run', 'payroll'],
@@ -67,7 +68,7 @@ describe('built-in requests start from their module (T-0188)', () => {
     expect(screen.getByRole('link', { name: /^Type loan$/ })).toHaveAttribute('href', '/loans/mine');
     expect(screen.getByRole('link', { name: /^Type custody_request/ })).toHaveAttribute('href', '/custody/mine');
     expect(screen.getByRole('link', { name: /^Type business_trip/ })).toHaveAttribute('href', '/trips/mine?ask=1');
-    for (const code of ['payroll_run', 'eos_settlement', 'discipline_penalty', 'loan_change']) {
+    for (const code of ['payroll_run', 'eos_settlement', 'discipline_penalty', 'loan_change', 'leave_change']) {
       expect(screen.queryByText(`Type ${code}`)).not.toBeInTheDocument();
     }
     const forms = screen.getAllByRole('link').map((link) => link.getAttribute('href')!).filter((href) => href.startsWith('/requests/new/'));

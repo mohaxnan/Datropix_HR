@@ -2467,3 +2467,10 @@
 - The loaders of the settings, catalogue and access pages are in `web/src/app/settingsPages.ts`, loaded with the first of them; new pages of that kind go there, not into `pages.tsx` (budget of the page table: 45 kB).
 - 2027-01-02: run table part 4 (#1145, #1147) approved; names of pay lines must change on server and web together (`payslipNames.test.tsx` reads `payslip_pdf.rs`).
 - 2027-01-02: page of a pay group. `SettingsHead part=` names the open part in the browser tab for a page with its own menu. Links from a group carry `&group=`. The currency shows only with a right on the company settings: tests need `createSettingsHandlers()` and `settingsRead`.
+
+## 2027-01-02 — T-0153: changes of an approved leave (branch `task/T-0153-leave-return-web`)
+- `modules/leave/LeaveChangeDialog.tsx` is one dialog for the four kinds; which button shows comes only from `follow_ups` of the leave.
+- Days, balance and runs come only from the preview. When an extension lacks balance, the days left come from `day-count` with the new last day.
+- A page of a list may be shorter than its limit: show "empty" only when `has_more` is false.
+- A setting that lists leave types: `LEAVE_TYPES_KEY` with `useLeaveTypeNames`; a key that means nothing without another goes in `SHOWN_WHEN`.
+- The mock's leave codes are upper case (`ANNUAL`), the server's lower case: never compare with a code in a screen.

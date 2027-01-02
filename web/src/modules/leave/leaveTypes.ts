@@ -21,6 +21,13 @@ export type LeaveRequestInput = Schemas['LeaveRequestInput'];
 export type LeaveCancellationPreview = Schemas['LeaveCancellationPreview'];
 export type LeaveCancellation = Schemas['LeaveCancellation'];
 export type LeavePayRun = Schemas['LeavePayRun'];
+/** T-0153: changing an approved leave through its own approval. */
+export type LeaveChange = Schemas['LeaveChange'];
+export type LeaveChangeInput = Schemas['LeaveChangeInput'];
+export type LeaveChangeKind = Schemas['LeaveChangeKind'];
+export type LeaveChangePreview = Schemas['LeaveChangePreview'];
+export type LeaveChangeSheet = Schemas['LeaveChangeSheet'];
+export type LeaveNotBack = Schemas['LeaveNotBack'];
 /** What everyone who sees a request is told about its paper (T-0208). */
 export type LeavePaper = Schemas['LeavePaper'];
 export type LeaveStatus = Schemas['LeaveStatus'];

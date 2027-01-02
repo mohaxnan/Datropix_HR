@@ -86,7 +86,18 @@ Decided here (safe until the reference is read):
 - A locked month stays as paid: unpaid leave is listed by T-0294; a changed sick day in a locked run is refused, and when the month is locked after the last approval the change is not applied and HR is told (q0184-1).
 - The employee is always told when a change somebody else asked for is applied.
 
+### Web part (2027-01-02, branch `task/T-0153-leave-return-web`, on the server branch `task/T-0153-leave-return-server`)
+- My leave: the follow-ups the server allows on each row (ask to cancel, extend, return early, confirm the return), one plain
+  dialog for the four, the waiting request under the state, and my change requests.
+- Leave balances (HR and managers): the same actions in the requests list and the employee's drawer, and two new parts:
+  leave change requests (filter by state and kind) and return not confirmed.
+- Approvals: words and card of the request type `leave_change`, and why a last approval is refused.
+- Settings, Leave: confirmed return on or off, the leave types it holds for, days for extending and an early return.
+- Days, balance and payroll runs are shown only as the server's preview answers them; the screen works out nothing.
+- Typecheck and lint pass; tests of the touched folders and the build not finished at this commit.
+
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): addition for the leave history on the file (imported leaves apart, allowed follow-ups per row) from the deep read of 2026-12-25. Docs only; nothing built or run.
 - 2027-01-02 claude-backend: claimed for the server part; contract, migration 0184, code and tests pushed on `task/T-0153-leave-return-server`.
+- 2027-01-02 claude-web: web part built against the contract at 6c9f5b9c6; mocks only, not run against a real server.

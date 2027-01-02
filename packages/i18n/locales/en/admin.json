@@ -439,6 +439,21 @@
           "HALF_DAY_NEEDS_S2": "Half-day leave cannot be switched on yet. Attendance and payroll do not read half days yet, so the other half of the day would count as leave too. It can be switched on after the attendance update."
         }
       },
+      "leave_return_confirmation_required": {
+        "label": "Ask for a confirmed return from leave",
+        "desc": "When on, employees confirm the day they came back after a leave, and the confirmation goes through approval. The first punch after the leave opens the request automatically. Whoever has not confirmed is listed for follow-up and is not marked absent for it."
+      },
+      "leave_return_confirmation_types": {
+        "label": "Leave types that need a confirmed return",
+        "desc": "A confirmed return is asked for after the types ticked here only."
+      },
+      "leave_follow_up_days": {
+        "label": "Days to extend or return early after the leave ends",
+        "desc": "How many days after the last day of a leave the employee can still ask to extend it or send an early return (0–30). After that HR sends the request on their behalf.",
+        "error": {
+          "OUT_OF_RANGE": "The number is a whole number from 0 to 30."
+        }
+      },
       "loans_max_wage_multiple": {
         "label": "Largest loan in monthly wages",
         "desc": "A loan is no more than this many of the employee's monthly wages in the contract. Which wage counts is set in “Wage the loan limit is worked out from”. 0 means no limit (0–25)."
@@ -483,6 +498,11 @@
         "label": "Salary advance",
         "desc": "Whether an employee may ask for an advance on his salary."
       }
+    },
+    "leave_types": {
+      "none": "No type chosen",
+      "loading": "Loading the leave types…",
+      "failed": "The leave types could not be loaded, so this setting cannot be changed now. Reload the page."
     },
     "ramadan": {
       "caption": "Ramadan dates per year",
@@ -1019,6 +1039,9 @@
       "leave_request_max_past_days": "back-dated, request window, past, تاريخ سابق، بأثر رجعي، بداية الإجازة",
       "leave_request_max_future_days": "in advance, request window, future, تاريخ لاحق، مقدمًا، بداية الإجازة",
       "leave_half_day_enabled": "half day, half-day leave, first half, second half, نصف يوم",
+      "leave_return_confirmation_required": "return from leave, confirm return, back to work, العودة من الإجازة، تأكيد العودة",
+      "leave_return_confirmation_types": "confirm return, leave types, تأكيد العودة، أنواع الإجازات",
+      "leave_follow_up_days": "extend leave, early return, grace days, تمديد الإجازة، عودة مبكرة",
       "leave_balance_year": "balance year, calendar year, joining date, year start, سنة الرصيد، السنة الميلادية، تاريخ التعيين",
       "leave_balance_year_start": "balance year start, custom date, أول يوم في سنة الرصيد",
       "leave_annual_year_end": "year end, carry over, reset, lapse, نهاية السنة، الترحيل، تصفير الرصيد",
@@ -1100,6 +1123,7 @@
       "annual_availability": "new annual leave requests",
       "request_window": "new leave requests",
       "half_day": "new leave requests",
+      "leave_return": "requests to change approved leave",
       "balance_year": "the annual leave balance and its year end",
       "carry_over": "the annual leave balance at the start of the year",
       "session": "new sessions of all users",

@@ -371,7 +371,13 @@
     "consentRequired": "This loan cannot get its final approval: the deduction is above the limit from which the employee's consent is asked for, and there is none. The employee answers from their own account, or a paper they signed is attached to the loan. Your decision was not saved.",
     "toLoanPaper": "Open the loan at the signed paper",
     "consentRefused": "This loan cannot be approved: the employee said no to its deduction, and a paper attached now does not change that. This request cannot be edited: reject it, then a new one with a smaller installment is sent. Your decision was not saved.",
-    "insufficientBalance": "The employee's balance no longer covers this request's days: the balance changed, or the request's days were counted again since it was sent. Your decision was not saved. You can reject it or return it for changes, or adjust the balance first."
+    "insufficientBalance": "The employee's balance no longer covers this request's days: the balance changed, or the request's days were counted again since it was sent. Your decision was not saved. You can reject it or return it for changes, or adjust the balance first.",
+    "leaveChange": {
+      "LEAVE_CHANGED": "The leave was changed or cancelled since this request was sent. Your decision was not saved. You can reject the request.",
+      "LEAVE_OVERLAPS": "With the change, the leave overlaps another leave of the employee. Your decision was not saved. You can reject the request or return it for changes.",
+      "PAYROLL_LOCKED": "One of the changed days of this sick leave is in a payroll run that was locked. Your decision was not saved. You can reject the request.",
+      "LEAVE_LIMIT": "With the extension, the leave is no longer within what its type allows. Your decision was not saved. You can reject the request."
+    }
   },
   "cannotApprove": {
     "title": "You cannot approve this request.",
@@ -383,6 +389,10 @@
       "CONSENT_REQUIRED": "The deduction of this loan is above the limit from which the employee's consent is asked for, and it has not been recorded yet. The employee answers from their own account, or a paper they signed is attached to the loan.",
       "CONSENT_REFUSED": "The employee did not agree to the deduction of this loan, and a paper attached now does not change that. Reject it, then a new request with a smaller installment is sent.",
       "INSUFFICIENT_BALANCE": "The employee's balance no longer covers the days of this request.",
+      "LEAVE_CHANGED": "The leave was changed or cancelled since this request was sent.",
+      "LEAVE_OVERLAPS": "With the change, the leave overlaps another leave of the employee.",
+      "PAYROLL_LOCKED": "One of the changed days of this sick leave is in a payroll run that was locked.",
+      "LEAVE_LIMIT": "With the extension, the leave is no longer within what its type allows.",
       "STATEMENT_WINDOW_OPEN": "The time for the employee's statement is still running, and no statement has arrived.",
       "INACTIVE": "The employee is no longer active.",
       "DECISION_TOO_LATE": "The time limit to impose this penalty has passed (Labour Law, Article 69), so nobody can approve it any more. What remains is to reject it.",
@@ -1133,9 +1143,11 @@
       "eos_settlement": "An end of service settlement is sent for approval from its own page.",
       "discipline_penalty": "Approval of a penalty starts when the violation is recorded on the violations page.",
       "loan_change": "A change request starts on the page of the loan itself: open your loan from My loans, then choose Ask for a change.",
+      "leave_change": "A change starts on the leave itself: open My leave, then choose the change beside the approved leave.",
       "module": "This request starts from the part of the system it belongs to, not from a general form. If you can't find it, ask HR.",
       "not_allowed_for": "You don't have permission to submit this request on behalf of an employee. Employees can submit it themselves from their own account.",
       "loan_change_for": "Only the employee can send a change request for their own loan, from the loan's page. HR staff who manage loans can postpone, reschedule and record an early payment on the same page.",
+      "leave_change_for": "A change starts on the employee's leave itself: open Leave balances, then the employee's details, then choose the change beside the approved leave.",
       "custody_request_for": "Only the employee can send a custody request, from the My custody page. A custody officer can hand him an item directly from the Custody tab of his record."
     }
   },
@@ -1165,6 +1177,12 @@
       "installment_share_band": "Largest installment, range of the monthly wage",
       "warnings": "To review before approval",
       "loan_change_kind": "Requested change",
+      "leave_change_kind": "Requested change",
+      "leave_change_days": "Days that change",
+      "leave_start": "First day of the leave",
+      "leave_end_before": "Last day before the change",
+      "leave_end_after": "Last day with the change",
+      "leave_return_date": "Day of return",
       "violation_code": "Violation",
       "occurrence": "Occurrence",
       "penalty_kind": "Penalty",
@@ -1273,6 +1291,12 @@
         "RESCHEDULE": "Reschedule the installments",
         "SETTLE": "Early settlement"
       },
+      "leaveChange": {
+        "CANCEL": "Cancel the leave",
+        "EARLY_RETURN": "Early return",
+        "EXTEND": "Extend the leave",
+        "CONFIRM_RETURN": "Confirm the return"
+      },
       "loanWarning": {
         "SERVICE_MONTHS": "Service is shorter than required",
         "ONE_ACTIVE": "Already has an open loan",
@@ -1369,6 +1393,7 @@
     "askToCancel": "If something is wrong, ask HR to cancel this request; the requester can't cancel this type.",
     "after": {
       "leave": "After that, submit a new leave request with the right details.",
+      "leave_change": "After that, ask for the change again from the My leave page.",
       "attendance_correction": "After that, submit a new correction for the same day from the attendance record page.",
       "letter": "After that, request a new letter with the right details.",
       "loan": "After that, submit a new loan request with the right amount and installments.",

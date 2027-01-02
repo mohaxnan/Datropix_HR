@@ -10,6 +10,7 @@ import { Notice, NotSet, usePersonLabel, usePick } from '@/modules/approvals/app
 import { peopleApi } from '@/modules/people/peopleApi';
 import { useMyEmployee } from '@/modules/time/timeUi';
 import { CancelLeaveDialog, useMayCancelLeave } from './CancelLeaveDialog';
+import { ChangesOfLeave, LeaveChangeButtons, LeaveChangeState, useLeaveChange } from './LeaveChanges';
 import { useHalfDayText } from './HalfDayUi';
 import { LeavePaperCell } from './LeavePapers';
 import { requestX100 } from './halfDayModel';
@@ -84,6 +85,16 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
   const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { state, reload, setData } = useApiLoad(() => leaveApi.getRequest(client, leaveRequestId), [client, leaveRequestId]);
+  const [changesSent, setChangesSent] = useState(0);
+  const change = useLeaveChange({
+    typeName: leaveTypes.name,
+    onSent: (message) => {
+      setNotice(message);
+      setChangesSent((n) => n + 1);
+      reload();
+    },
+    onStale: reload,
+  });
 
   let body: ReactNode;
   if (state.status === 'loading') body = <LoadingState lines={3} />;
@@ -112,7 +123,7 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
       { label: t('col.days'), value: t('common.days', { ...dayWords(formatDaysX100(requestX100(request))) }) },
       ...(request.half_day ? [{ label: t('half.label'), value: halfText(request.half_day) }] : []),
       { label: t('approval.pay'), value: pay || null },
-      { label: t('col.status'), value: <LeaveStatusBadge status={request.status} /> },
+      { label: t('col.status'), value: <><LeaveStatusBadge status={request.status} /><LeaveChangeState request={request} /></> },
       { label: t('request.field.note'), value: request.note },
     ];
     body = (
@@ -138,10 +149,26 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
             onChanged={setData}
           />
         </div>
+        <LeaveChangeButtons
+          request={request}
+          name={t('paper.of', { type: leaveTypes.name(request.leave_type_code), from: dates.civil(request.start_date) })}
+          onOpen={(kind) =>
+            change.open({
+              leave: request,
+              kind,
+              own: me.state.status === 'ready' && me.state.data.employee_id === request.employee_id,
+              employeeId: request.employee_id,
+              employeeName: employee ? person(employee) : undefined,
+            })
+          }
+        />
         {mayCancel(request) ? (
           <Button type="button" variant="outline" className="mt-4" onClick={() => setCancelling(request)}>
             {t('takeBack.action')}
           </Button>
+        ) : null}
+        {request.status === 'APPROVED' || request.status === 'CANCELLED' ? (
+          <ChangesOfLeave leaveId={request.id} typeName={leaveTypes.name} version={changesSent} />
         ) : null}
       </>
     );
@@ -154,6 +181,7 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
       </h2>
       <Notice text={notice} />
       {body}
+      {change.dialog}
       {cancelling ? (
         <CancelLeaveDialog
           request={cancelling}

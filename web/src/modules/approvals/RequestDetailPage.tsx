@@ -8,6 +8,8 @@ import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
+import { LeaveChangeApprovalDetails } from '@/modules/leave/LeaveChanges';
+import { isLeaveChangeApproval, leaveIdOf } from '@/modules/leave/leaveChangeModel';
 import { LeaveApprovalDetails, isLeaveApproval } from '@/modules/leave/LeaveApprovalDetails';
 import { CorrectionApprovalDetails, isCorrectionApproval } from '@/modules/time/CorrectionApprovalDetails';
 import { OvertimeRequestApprovalDetails, isOvertimeRequestApproval } from '@/modules/time/OvertimeRequestApprovalDetails';
@@ -137,6 +139,14 @@ export function RequestDetailPage({ id }: { id: string }) {
       />
       <Notice text={notice} />
       {isLeaveApproval(request) && request.entity_ref ? <LeaveApprovalDetails leaveRequestId={request.entity_ref} employee={request.subject} /> : null}
+      {isLeaveChangeApproval(request) ? (
+        <LeaveChangeApprovalDetails
+          requestId={request.id}
+          leaveId={leaveIdOf(request.facts)}
+          requestStatus={request.status}
+          fallback={<RequestFactsList request={request} withheld={state.data.facts_withheld === true} />}
+        />
+      ) : null}
       {isCorrectionApproval(request) && request.entity_ref ? (
         <CorrectionApprovalDetails
           correctionId={request.entity_ref}
@@ -167,6 +177,7 @@ export function RequestDetailPage({ id }: { id: string }) {
           showFacts={
             !isPayrollApproval(request) &&
             !isShortAbsenceApproval(request) &&
+            !isLeaveChangeApproval(request) &&
             !isOvertimeRequestApproval(request) &&
             !isTrip &&
             (isBuiltInType(request.request_type_code) || state.data.form_fields.length === 0)

@@ -31,6 +31,7 @@ import { createFilesDb, createFilesHandlers, seedFile } from './filesHandlers';
 import { linkGroupsToApprovals, membersOf } from './groupsHandlers';
 import { createBalanceYearDb, createBalanceYearHandlers, yearEndLine } from './leaveBalanceYearHandlers';
 import { createEntitlementDb, createEntitlementHandlers } from './leaveEntitlementHandlers';
+import { seedLeaveChanges } from './leaveChangeHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
 import { seedLoanEntities } from './loanEntityHandlers';
@@ -282,6 +283,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   files.modules.eos_settlement_remark = draftOnly;
   const leave = createLeaveDb({ employees: people.employees, approvals, files, opensPapers: true });
   leave.types.find((type) => type.code === 'SICK')!.paper_after_days = 1;
+  seedLeaveChanges(leave);
   const sheet = createSheetDb(time, { owner: true, seed: true });
   sheet.placeOf = (id) => people.job.places.get(id) ?? null;
   time.short.effect = (date) => ([...sheet.records].some(([key, record]) => record.confirmed && key.endsWith(`|${date.slice(0, 7)}`)) ? 'LATER_DIFFERENCE' : 'SHEET');

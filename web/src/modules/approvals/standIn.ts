@@ -17,6 +17,9 @@ const ABOUT_A_PERSON = ['OWN_REQUEST', 'DECIDES_TWICE', 'LATER_STEP', 'PREPARED_
 const ABOUT_THE_GIVER = ['DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN', 'PREPARED_THE_SETTLEMENT'] as const;
 const ABOUT_THE_CHOICE = ['YOURSELF', 'SAME_PERSON', 'NOT_FOUND', 'CANNOT_DECIDE'] as const;
 const TRIP_WAITS = ['TRIP_AMOUNT_RULE_OPEN', 'NO_TRIP_POLICY', 'CITY_NOT_IN_POLICY'] as const;
+const LEAVE_CHANGE_STOPS = ['LEAVE_CHANGED', 'LEAVE_OVERLAPS', 'PAYROLL_LOCKED'] as const;
+/** An extension that its leave type no longer allows at the last approval (T-0153). */
+export const LEAVE_LIMITS: readonly string[] = ['ABOVE_MAX_DAYS', 'ABOVE_YEARLY_LIMIT', 'AFTER_EMPLOYMENT_END', 'PAPER_REQUIRED', 'NO_LEAVE_DAYS', 'SPAN_TOO_LONG', 'MANDATORY_AFTER_BIRTH'];
 const ABOUT_THE_STEP = ['SEVERAL_APPROVERS', 'WAITS_FOR_YOU'] as const;
 
 export interface Refusal {
@@ -39,6 +42,9 @@ export function refusalOf(failure: ApiFailure, who: 'you' | 'them'): Refusal | n
     // T-0254 S4 (q736-1): the last approval of a leave whose days the balance no longer covers (the balance changed, or
     // a holiday edit counted the request again since it was sent).
     if (field === 'request_id' && code === 'INSUFFICIENT_BALANCE') return { key: 'approvals:decide.insufficientBalance', at: 'form' };
+    // T-0153: the leave behind a change is no longer as it was when the change was sent.
+    if (field === 'request_id' && LEAVE_CHANGE_STOPS.some((known) => known === code)) return { key: `approvals:decide.leaveChange.${code}`, at: 'form' };
+    if (field === 'request_id' && LEAVE_LIMITS.includes(code)) return { key: 'approvals:decide.leaveChange.LEAVE_LIMIT', at: 'form' };
     if (field === 'request_id' && (code === 'STATEMENT_WINDOW_OPEN' || code === 'DECISION_TOO_LATE')) return { key: `approvals:cannotApprove.why.${code}`, at: 'form' };
     // A month from before is still owed to the leaver (T-0280 S7): the settlement is not confirmed.
     if (field.startsWith('owed_months.')) return { key: `approvals:cannotApprove.why.${code === 'EARLIER_MONTH_NOT_PAID' ? code : 'EARLIER_MONTH_UNDECIDED'}`, at: 'form' };

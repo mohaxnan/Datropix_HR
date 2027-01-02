@@ -15,7 +15,8 @@ import { HalfDayLine } from './HalfDayUi';
 import { requestX100 } from './halfDayModel';
 import { formatDaysX100, myOfferedTypes } from './leaveModel';
 import { leaveApi } from './leaveApi';
-import type { LeaveRequest, LeaveStatus, RequestableLeaveType } from './leaveTypes';
+import type { LeaveChangeKind, LeaveRequest, LeaveStatus, RequestableLeaveType } from './leaveTypes';
+import { LeaveChangeButtons, LeaveChangeState, MyLeaveChanges, useLeaveChange } from './LeaveChanges';
 import { BalanceCards, CancellationNote, LeaveStatusBadge, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
 import { LeavePaperCell } from './LeavePapers';
 import { RequestLeaveDialog } from './RequestLeaveDialog';
@@ -79,6 +80,19 @@ function MyLeaveBody({ employeeId, requestable }: { employeeId: string; requesta
     setTab('all');
   }
 
+  // T-0153: a change waits for approval; an extension reserves its days at once, so the balances are read again too.
+  const [changesSent, setChangesSent] = useState(0);
+  const change = useLeaveChange({
+    typeName: leaveTypes.name,
+    onSent: (message) => {
+      setNotice(message);
+      setChangesSent((n) => n + 1);
+      list.reload();
+      balances.reload();
+    },
+    onStale: list.reload,
+  });
+
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -128,10 +142,13 @@ function MyLeaveBody({ employeeId, requestable }: { employeeId: string; requesta
             me={employeeId}
             emptyText={tab === 'all' ? t('my.noRequests') : t('my.noRequestsTab')}
             onChanged={(changed) => list.update((items) => items.map((item) => (item.id === changed.id ? changed : item)))}
+            onChange={(leave, kind) => change.open({ leave, kind, own: true, employeeId })}
           />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
+      <MyLeaveChanges employeeId={employeeId} typeName={leaveTypes.name} version={changesSent} />
+      {change.dialog}
       {requesting ? (
         <RequestLeaveDialog
           types={offered}
@@ -154,6 +171,7 @@ export function LeaveRequestTable({
   cancel,
   me,
   onChanged,
+  onChange,
 }: {
   requests: readonly LeaveRequest[];
   typeName: (code: string) => string;
@@ -167,6 +185,8 @@ export function LeaveRequestTable({
   me: string | null;
   /** The papers of a request changed (T-0208): its row as it is now. */
   onChanged: (request: LeaveRequest) => void;
+  /** Ask for a change of an approved leave (T-0153): offered for what the server says is open. */
+  onChange?: (request: LeaveRequest, kind: LeaveChangeKind) => void;
 }) {
   const { t } = useLeaveTranslation();
   const dates = useDateFormatters();
@@ -211,6 +231,7 @@ export function LeaveRequestTable({
                 <td data-label={t('col.days')} className={`${leaveTdClasses} tabular-nums`}>{formatDaysX100(requestX100(request))}</td>
                 <td data-label={t('col.status')} className={leaveTdClasses}>
                   <LeaveStatusBadge status={request.status} />
+                  <LeaveChangeState request={request} />
                 </td>
                 <td data-label={t('col.approval')} className={leaveTdClasses}>
                   {request.approval_request_id ? (
@@ -224,6 +245,13 @@ export function LeaveRequestTable({
                   ) : (
                     <NotSet />
                   )}
+                  {onChange ? (
+                    <LeaveChangeButtons
+                      request={request}
+                      name={t('paper.of', { type: typeName(request.leave_type_code), from: dates.civil(request.start_date) })}
+                      onOpen={(kind) => onChange(request, kind)}
+                    />
+                  ) : null}
                   {cancel?.offered(request) ? (
                     <Button
                       type="button"
