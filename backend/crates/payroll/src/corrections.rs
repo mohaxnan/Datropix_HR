@@ -1817,7 +1817,7 @@ async fn build(
     }
     let changed_days = attendance::sheet::differences_of(tx, &versions, employee).await?;
     by_hand.extend(typed.into_keys());
-    // Both shares stay as they were typed, or as they were before a salary change: the facts behind them stay too.
+    // Both shares stay, kept by HR or left by a salary change (nobody types a share): the facts behind them stay too.
     if SOCIAL_INSURANCE.iter().all(|code| by_hand.contains(*code)) {
         insured = stood;
     }

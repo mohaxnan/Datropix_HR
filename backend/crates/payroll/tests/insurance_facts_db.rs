@@ -9,7 +9,7 @@ use group_world::{World, approve, caller, forbidden, locked, meta, queued, world
 use kernel::{AppError, CivilDate, ErrorCode, RecordedDate};
 use payroll::calc::LineKind;
 use payroll::corrections::{
-    PayslipCorrectionDraft, PayslipCorrectionInput, PayslipCorrectionPreview,
+    PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionInput, PayslipCorrectionPreview,
 };
 use payroll::gosi::{GosiBasis, GosiReduction};
 use payroll::payslips::Payslip;
@@ -432,6 +432,36 @@ async fn an_earlier_month_keeps_the_facts_of_its_time() {
     let back = corrected(&w, february).await;
     assert_eq!(back.figures.net_difference.halalas(), -58_500);
     assert!(back.insurance_fact_changed);
+
+    // q0162-5: HR can keep both shares, and then no fact behind them changed. Nobody types a share.
+    let shares = ["GOSI_EMPLOYEE", "GOSI_EMPLOYER"];
+    let keeping = PayslipCorrectionDraft {
+        keep: Some(shares.map(str::to_owned).to_vec()),
+        ..BY_DATA
+    };
+    let kept = payroll::corrections::preview(&w.module, &me, february, w.people[0], &keeping)
+        .await
+        .unwrap();
+    assert!(!kept.changed && !kept.insurance_fact_changed);
+    let typing = PayslipCorrectionDraft {
+        lines: Some(
+            shares
+                .map(|code| PayslipCorrectedLine {
+                    code: code.to_owned(),
+                    days: None,
+                    minutes: None,
+                    amount: Some(kernel::Money::from_halalas(50_000)),
+                })
+                .to_vec(),
+        ),
+        ..BY_DATA
+    };
+    let refused =
+        payroll::corrections::preview(&w.module, &me, february, w.people[0], &typing).await;
+    let error = refused.unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    let codes: Vec<_> = error.details.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, ["NOT_ALLOWED", "NOT_ALLOWED"]);
     w.db.drop_database().await;
 }
 

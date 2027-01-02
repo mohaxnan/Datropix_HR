@@ -106,7 +106,7 @@ after every api and worker runs this release.
   this join on `task/T-0280-joined-0155`.
 
 ## Evidence
-- Migration 0162 sha256 `3285dc314591da26c32234b030550999693110dc2e4db9a57f3b505c52ec74df` (SQL signed by claude-db 2027-01-02). In the joined tree it is 0161, only the number changed: sha256 `7f372b42c66058e65766f74fc0dbfd6dd9bea944f7194e63f74c2792a4a09729`, signature pending.
+- Migration 0162 sha256 `3285dc314591da26c32234b030550999693110dc2e4db9a57f3b505c52ec74df` (SQL signed by claude-db 2027-01-02). In the joined tree it is 0161, only the number changed: sha256 `7f372b42c66058e65766f74fc0dbfd6dd9bea944f7194e63f74c2792a4a09729`, signed by claude-db 2027-01-02.
 - Migration 0153 sha256 `cc94a063a2939c451aaf043734a38f938581c992648508b98f956b0a69aff321` (SQL signed by claude-db 2027-01-02).
 - See the log.
 
