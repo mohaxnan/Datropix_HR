@@ -27,7 +27,7 @@ import { WayChoice } from './WayChoice';
 import { type AdditionWays, choosesWay, sameWays, statedWays, waysInForce } from './additionWays';
 import { switchEffects } from './attendanceEffects';
 import { type Stated, type Words, changeAttendanceItem, statedOf, useAttendanceItems, useGroupSource } from './attendanceItemChanges';
-import { type AttendanceCode, attendanceKind, groupItemsHref } from './itemPaths';
+import { type AttendanceCode, attendanceKind, groupItemsHref, hasLongRule } from './itemPaths';
 import { useTrouble } from './itemTrouble';
 import { MAX_DESCRIPTION } from './useItemForm';
 import { lineNames } from './lineNames';
@@ -429,11 +429,13 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
             {paidChanged && !baseChanged ? <p role="status" className="text-sm">{t('paySettings.items.turn.reach.runs')}</p> : null}
           </SettingsCard>
         ) : null}
-        {rules ? (
-          <SettingsCard id="item-rules" title={t(`paySettings.items.amount.rules.${family}`)} about={t(`paySettings.items.amount.rulesAbout.${family}`)}>
-            <Link href={rules.href} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
-              {rules.text}
-            </Link>
+        {rules || hasLongRule(code) ? (
+          <SettingsCard id="item-rules" title={t(`paySettings.items.amount.rules.${family}`)} about={t(`paySettings.items.amount.rulesAbout.${hasLongRule(code) ? code : family}`)}>
+            {rules ? (
+              <Link href={rules.href} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+                {rules.text}
+              </Link>
+            ) : null}
           </SettingsCard>
         ) : null}
       </form>

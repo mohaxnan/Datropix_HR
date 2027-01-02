@@ -271,20 +271,17 @@ async fn open(
             "This request changed since you opened it. Reload it.",
         ));
     }
-    let for_him;
-    let approver = match assignee {
+    let (approver, for_him) = match assignee {
         Assignee::Member(member) => {
-            for_him = !free_to_approve(engine, tx, &request, &[*member])
-                .await?
-                .is_empty();
-            Some(*member)
+            let free = free_to_approve(engine, tx, &request, &[*member]).await?;
+            (Some(*member), !free.is_empty())
         }
         Assignee::Role(_) => {
             let deciders =
                 crate::remind::deciders(tx, engine.org.as_ref(), &request, assignee, engine.now())
                     .await?;
             let free = free_to_approve(engine, tx, &request, &deciders).await?;
-            for_him = !free.is_empty();
+            let for_him = !free.is_empty();
             if deciders.len() > 1 && for_him {
                 return Err(refused(
                     "assignee",
@@ -293,7 +290,8 @@ async fn open(
                 ));
             }
             // None of several may approve it: as if there were nobody, or the request would wait for ever (q1076-2).
-            deciders.first().copied().filter(|_| deciders.len() == 1)
+            let only = deciders.first().copied().filter(|_| deciders.len() == 1);
+            (only, for_him)
         }
     };
     if approver == Some(me) && for_him {

@@ -436,6 +436,8 @@ fn of_warning(code: &str) -> Option<PayrollCheckReason> {
         "ATTENDANCE_NOT_PRICED"
         | ATTENDANCE_LEFT_OUT
         | attendance_difference::NOT_PAID
+        | crate::windows::DAYS_NOT_COUNTED
+        | crate::windows::OVER_SALARY
         | NEEDS_CONSENT => changes(code, PayrollCheckPlace::Attendance),
         // A code this list does not know is shown, never dropped.
         _ => changes(code, PayrollCheckPlace::Run),
@@ -824,6 +826,10 @@ mod tests {
             month: "2026-11".to_owned(),
             period_start: CivilDate::from_ymd(2026, 11, 1).unwrap(),
             period_end: CivilDate::from_ymd(2026, 11, 30).unwrap(),
+            attendance_window: crate::windows::AttendanceWindow {
+                from: CivilDate::from_ymd(2026, 11, 1).unwrap(),
+                to: CivilDate::from_ymd(2026, 11, 30).unwrap(),
+            },
             status,
             skipped_at: None,
             skip_reason: None,

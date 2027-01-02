@@ -62,9 +62,13 @@ export function AttendanceTab({ kind, head }: { kind: AttendanceKind; head: Reac
         {t('landing.retry')}
       </Button>
     </InlineMessage>
-  ) : groups.groups.length > 0 ? (
-    <div className="max-w-md">
-      <Field label={t('paySettings.items.amount.group')} hint={t('paySettings.items.amount.groupHint')}>
+  ) : groups.loading ? (
+    <p role="status" className="text-sm text-muted-foreground">
+      {t('paySettings.items.amount.groupsLoading')}
+    </p>
+  ) : (
+    <div className="max-w-xs">
+      <Field label={t('paySettings.items.amount.group')} hint={t(groups.groups.length > 0 ? 'paySettings.items.amount.groupHint' : 'paySettings.items.everyGroup')}>
         {(control) => (
           <Select {...control} className="max-md:h-11" value={group} onChange={({ target }) => choose(target.value)}>
             <option value="">{t('paySettings.items.value.wholeCompany')}</option>
@@ -77,11 +81,7 @@ export function AttendanceTab({ kind, head }: { kind: AttendanceKind; head: Reac
         )}
       </Field>
     </div>
-  ) : groups.loading ? (
-    <p role="status" className="text-sm text-muted-foreground">
-      {t('paySettings.items.amount.groupsLoading')}
-    </p>
-  ) : undefined;
+  );
 
   const FromAttendance = kind === 'ADDITION' ? AttendanceAdditions : AttendanceDeductions;
   return (

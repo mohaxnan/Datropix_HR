@@ -800,6 +800,11 @@ INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, 
 SELECT e.tenant_id, e.id, g.legal_entity_id, g.id, DATE '2030-01-01'
 FROM employees AS e JOIN payroll_pay_groups AS g ON g.tenant_id = e.tenant_id AND g.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid AND NOT g.is_default;
+-- T-0288 (migration 0154): that group has a cut-off day, and one month of it ends earlier.
+UPDATE payroll_pay_groups SET attendance_source = 'LIVE', cutoff_day = 25
+WHERE tenant_id = :'tenant'::uuid AND NOT is_default;
+INSERT INTO payroll_pay_group_windows (tenant_id, pay_group_id, month, ends_on)
+SELECT tenant_id, id, DATE '2030-01-01', DATE '2030-01-20' FROM payroll_pay_groups WHERE tenant_id = :'tenant'::uuid AND NOT is_default;
 -- T-0250 S3 (migration 0127): a payroll manager of that group.
 INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, created_by_membership_id)
 SELECT g.tenant_id, g.id, m.id, 'RUN_VIEWER', m.id
