@@ -40702,7 +40702,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new severity. Needs `discipline.rule.manage`. 409 `code` DUPLICATE; 400 `code` INVALID_FORMAT, `name_ar` or `name_en` INVALID_LENGTH (both are needed), `position` OUT_OF_RANGE. */
+            /** @description The new severity. Needs `discipline.rule.manage`. 409 `code` DUPLICATE, `name_ar` and `name_en` DUPLICATE (another severity has the name, also a switched off one, whatever its capital letters); 400 `code` INVALID_FORMAT, `name_ar` or `name_en` INVALID_LENGTH (both are needed), `position` OUT_OF_RANGE. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -40737,7 +40737,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The severity with its new names and place, on or off; also one that came with the system. Rules, violations and reports that hold it keep it. Needs `discipline.rule.manage`. None is deleted. */
+            /** @description The severity with its new names and place, on or off; also one that came with the system. Rules, violations and reports that hold it keep it. Needs `discipline.rule.manage`. None is deleted. 409 `name_ar` and `name_en` DUPLICATE: a name that changes into that of another severity. */
             200: {
                 headers: {
                     [name: string]: unknown;

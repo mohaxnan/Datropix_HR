@@ -252,7 +252,7 @@ fn check_input(
     }
 }
 
-/// Needs `discipline.rule.manage` (company-wide). 409 DUPLICATE code. Audited.
+/// Needs `discipline.rule.manage` (company-wide). 409 DUPLICATE `code`, `name_ar` or `name_en`: lists show the names only. Audited.
 pub async fn create(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -279,6 +279,7 @@ pub async fn create(
     }
     ensure_setup(&mut tx).await?;
     let code = input.code.clone().unwrap_or_else(new_code);
+    refuse_same_names(&mut tx, &code, &input.name_ar, &input.name_en, None).await?;
     let row = sqlx::query(
         "INSERT INTO discipline_severities (tenant_id, code, name_ar, name_en, position) \
          VALUES ($1, $2, $3, $4, COALESCE($5, LEAST($6, (SELECT COALESCE(max(s.position), 0) + $7 \
@@ -316,7 +317,7 @@ pub async fn create(
 }
 
 /// Needs `discipline.rule.manage` (company-wide). Other names, another place, on or off. What holds it keeps it. 404 unknown
-/// code. Audited.
+/// code, 409 DUPLICATE `name_ar` or `name_en` for a name that changes into that of another one. Audited.
 pub async fn update(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -340,6 +341,7 @@ pub async fn update(
         return Err(AppError::validation(problems));
     }
     ensure_setup(&mut tx).await?;
+    hold_all(&mut tx).await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let row = sqlx::query(
         "SELECT id, code, name_ar, name_en, position, active FROM discipline_severities \
@@ -352,6 +354,7 @@ pub async fn update(
     .map_err(query_failed("find severity"))?
     .ok_or_else(AppError::not_found)?;
     let (id, before) = with_id(&row)?;
+    refuse_same_names(&mut tx, code, &input.name_ar, &input.name_en, Some(&before)).await?;
     let row = sqlx::query(
         "UPDATE discipline_severities SET name_ar = $3, name_en = $4, active = $5, position = COALESCE($6, position) \
          WHERE tenant_id = $1 AND id = $2 RETURNING id, code, name_ar, name_en, position, active",
@@ -376,6 +379,62 @@ pub async fn update(
     .await?;
     tx.commit().await?;
     Ok(after)
+}
+
+/// One after the other: two people never give the same name at the same moment.
+async fn hold_all(tx: &mut TenantTx) -> Result<(), AppError> {
+    sqlx::query(
+        "SELECT 1 FROM discipline_severities WHERE tenant_id = $1 ORDER BY id FOR NO KEY UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("hold the severities"))?;
+    Ok(())
+}
+
+/// 409 for each name of severity `code` that another one has, a switched off one too, whatever its capital letters. A name that
+/// stays as it was `before` is not asked about: two that were the same already are told apart one at a time. As for the categories.
+async fn refuse_same_names(
+    tx: &mut TenantTx,
+    code: &str,
+    name_ar: &str,
+    name_en: &str,
+    before: Option<&ViolationSeverityLevel>,
+) -> Result<(), AppError> {
+    hold_all(tx).await?;
+    let (name_ar, name_en) = (name_ar.trim(), name_en.trim());
+    let (same_ar, same_en): (bool, bool) = sqlx::query_as(
+        "SELECT COALESCE(bool_or(lower(btrim(name_ar)) = lower($3)), false), \
+                COALESCE(bool_or(lower(btrim(name_en)) = lower($4)), false) \
+         FROM discipline_severities WHERE tenant_id = $1 AND code <> $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(code)
+    .bind(name_ar)
+    .bind(name_en)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("look for a severity with the same name"))?;
+    let mut fields = Vec::new();
+    if same_ar && before.is_none_or(|before| before.name_ar != name_ar) {
+        fields.push("name_ar");
+    }
+    if same_en && before.is_none_or(|before| before.name_en != name_en) {
+        fields.push("name_en");
+    }
+    let Some((first, rest)) = fields.split_first() else {
+        return Ok(());
+    };
+    let mut error = conflict(
+        "Another severity has this name already.",
+        first,
+        "DUPLICATE",
+    );
+    error
+        .details
+        .extend(rest.iter().map(|field| field_error(*field, "DUPLICATE")));
+    Err(error)
 }
 
 /// A code nobody chose (the random half of a UUIDv7): people see the names.

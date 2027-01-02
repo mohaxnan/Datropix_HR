@@ -3252,7 +3252,24 @@ async fn a_company_has_its_own_severities() {
     assert_eq!(first_detail(&refused), ("position", "OUT_OF_RANGE"));
     let severe = create(w.hr, new(Some("SEVERE"), None)).await.unwrap();
     assert_eq!((severe.name_ar.as_str(), severe.position), ("شديدة", 40));
-    create(w.hr, new(Some("TRIVIAL"), Some(5))).await.unwrap();
+    // No two of the same name, in either language: lists show nothing else of them.
+    let refused = create(w.hr, new(Some("TRIVIAL"), Some(5)))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(first_detail(&refused), ("name_ar", "DUPLICATE"));
+    assert_eq!(refused.details[1].field, "name_en");
+    let trivial = ViolationSeverityLevelInput {
+        name_ar: "طفيفة".into(),
+        ..new(Some("TRIVIAL"), Some(5))
+    };
+    let refused = create(w.hr, trivial.clone()).await.unwrap_err();
+    assert_eq!(first_detail(&refused), ("name_en", "DUPLICATE"));
+    let trivial = ViolationSeverityLevelInput {
+        name_en: "Trivial".into(),
+        ..trivial
+    };
+    create(w.hr, trivial).await.unwrap();
     assert_eq!(
         codes().await,
         ["TRIVIAL", "LOW", "MEDIUM", "HIGH", "SEVERE"]
@@ -3284,6 +3301,20 @@ async fn a_company_has_its_own_severities() {
         (changed.name_en.as_str(), changed.position, changed.active),
         ("Grave", 40, false)
     );
+    // Renamed into another one it is refused, also into a switched off one; its own names are no others'.
+    let rename = async |code: &str, name_ar: &str, name_en: &str| {
+        let input = ViolationSeverityLevelUpdate {
+            name_ar: name_ar.into(),
+            name_en: name_en.into(),
+            active: true,
+            position: None,
+        };
+        severities::update(&w.discipline, &hr, &meta(), code, &input).await
+    };
+    let refused = rename("LOW", "منخفضة", " GRAVE ").await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(first_detail(&refused), ("name_en", "DUPLICATE"));
+    rename("LOW", "منخفضة", "low").await.unwrap();
     let missing = severities::update(&w.discipline, &hr, &meta(), "NOT_THERE", &off)
         .await
         .unwrap_err();

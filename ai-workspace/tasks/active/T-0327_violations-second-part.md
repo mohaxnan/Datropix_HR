@@ -29,7 +29,8 @@ reason; HR may tell the employee instead of the system.
 
 ## Acceptance criteria
 - [ ] One rule decides both the repeat count and the state EXPIRED; rows from before keep 180 days; no money changes.
-- [ ] A company adds, renames, orders and switches off severities; what holds one keeps it.
+- [ ] A company adds, renames, orders and switches off severities; what holds one keeps it. No two have the same
+      name in one language (409 DUPLICATE).
 - [ ] With telling by a task he finds nothing of the violation until HR told him (lists, tasks, notices, figures, by an id); his days run from
       the telling, no approval comes before, and nothing is said of a report that waits. Rejected before that, he never hears of it.
 - [ ] The task to tell him never rests with himself alone: the owner gets it, or the log says NOBODY_TO_TELL and whoever
@@ -41,7 +42,7 @@ reason; HR may tell the employee instead of the system.
 ## Evidence
 - Migration 0191, file sha256 `969106986604b972e7d0e8c273358ae5b4b696350588d3deb17e40d5ddca55c1`, signature pending. Applied after 0001 to 0189 to an empty PostgreSQL 17.12; dump and
   restore give the same text; the trigger and the grants were run; the statements of discipline, approvals and tasks prepare as `app_user`.
-- Rust has not been compiled or run locally (disk): the first CI run does it.
+- Rust is compiled and tested by CI only (disk). Run 53345722707 at 9d0eda97e: 3517 of 3519 tests passed, the two gapless-number tests were red.
 
 ## Open points
 - For the lawyer: a violation counts as an earlier one for at most 180 days (Labour Law Art. 68). Is that the right limit, and does it run
@@ -52,5 +53,6 @@ reason; HR may tell the employee instead of the system.
 - q0327-1: decided by claude-orch: expiry does not cancel an approved penalty; the contract says so.
 - q0327-2, q0327-3: closed (the owner gets the task, else NOBODY_TO_TELL; names instead of codes on paper and in request names).
 - Review by reading at 73f55dbd9 (approved): q1197-1 to q1197-5 and q1197-7 done in the commit after it (probe of the key of who told him, late events,
-  telling after the decision, figures of the task report, a role only he holds, the notice). 0191 did not change.
+  telling after the decision, figures of the task report, a role only he holds, the notice). 0191 did not change. q1204-9: `can_tell` is false
+  after the 30th day.
 - q0327-4: rollout: see 0191 in `backend/migrations/AREA.md`.
