@@ -354,65 +354,93 @@ async fn on_request_approved(
         return Ok(applied);
     };
     let context = Context::of(tx, &facts, now).await?;
-    for code in request_events(event.module.as_deref()) {
-        let Some(def) = event_def(code) else {
+    let rules = rules_of_request(tx, event.module.as_deref(), facts.chain_id).await?;
+    for (def, rule) in rules {
+        match context.verdict(&rule) {
+            Verdict::Matches => {}
+            // A rule for other request types has nothing to say about this one.
+            Verdict::OtherType => continue,
+            Verdict::Not(mismatch) => {
+                runs::not_matched(tx, rule.id, def.code, event.request_id, mismatch).await?;
+                continue;
+            }
+        }
+        let record = record_of_request(def, event.request_id, event.entity_ref);
+        let plan = plan_of(tx, &rule, def, record).await?;
+        let Some(run) = runs::start(tx, rule.id, def.code, event.request_id, plan).await? else {
             continue;
         };
-        for rule in crate::rules::enabled_rules(tx, code).await? {
-            match context.verdict(&rule) {
-                Verdict::Matches => {}
-                // A rule for other request types has nothing to say about this one.
-                Verdict::OtherType => continue,
-                Verdict::Not(mismatch) => {
-                    runs::not_matched(tx, rule.id, code, event.request_id, mismatch).await?;
-                    continue;
-                }
-            }
-            let record = match def.record_type {
-                Some(TaskRecordType::Request) => Some(TaskRecordLink {
-                    record_type: TaskRecordType::Request,
-                    id: event.request_id,
-                }),
-                Some(record_type) => event
-                    .entity_ref
-                    .map(|id| TaskRecordLink { record_type, id }),
-                None => None,
-            };
-            let plan = plan_of(tx, &rule, def, record).await?;
-            let Some(run) = runs::start(tx, rule.id, code, event.request_id, plan).await? else {
-                continue;
-            };
-            applied.created += open_lines(tx, &run, def, &context, None, &Facts::new()).await?;
-        }
+        applied.created += open_lines(tx, &run, def, &context, None, &Facts::new()).await?;
     }
     Ok(applied)
 }
 
+/// The enabled rules on the approval of a request whose type belongs to `module`, each with the event it
+/// acts on: those of the type, then the tasks of its approval path `chain_id`
+/// ([`crate::chain_tasks`]), which act on the approval of any request.
+pub(crate) async fn rules_of_request(
+    tx: &mut TenantTx,
+    module: Option<&str>,
+    chain_id: Uuid,
+) -> Result<Vec<(&'static EventDef, RuleRow)>, AppError> {
+    let mut found = Vec::new();
+    for code in request_events(module) {
+        let Some(def) = event_def(code) else {
+            continue;
+        };
+        for rule in crate::rules::enabled_rules(tx, code).await? {
+            found.push((def, rule));
+        }
+    }
+    if let Some(def) = event_def(EVERY_REQUEST_EVENT)
+        && let Some(rule) = crate::chain_tasks::rule_of(tx, chain_id).await?
+    {
+        found.push((def, rule));
+    }
+    Ok(found)
+}
+
+/// The record the tasks of an approved request link to: the request itself, or what it is about.
+pub(crate) fn record_of_request(
+    def: &EventDef,
+    request_id: Uuid,
+    entity_ref: Option<Uuid>,
+) -> Option<TaskRecordLink> {
+    match def.record_type {
+        Some(TaskRecordType::Request) => Some(TaskRecordLink {
+            record_type: TaskRecordType::Request,
+            id: request_id,
+        }),
+        Some(record_type) => entity_ref.map(|id| TaskRecordLink { record_type, id }),
+        None => None,
+    }
+}
+
 /// What the rule lines need to know about the event.
-struct Context {
+pub(crate) struct Context {
     subject_employee_id: Option<Uuid>,
     subject: Option<access::Subject>,
-    subject_name: Option<String>,
+    pub(crate) subject_name: Option<String>,
     legal_entity_id: Option<Uuid>,
     requester: Option<Uuid>,
     last_approver: Option<Uuid>,
     request_type_code: String,
     amount: Option<i64>,
-    today: chrono::NaiveDate,
+    pub(crate) today: chrono::NaiveDate,
     /// What the conditions of the lines read.
     request_facts: Facts,
     employee_facts: Facts,
 }
 
 /// Does a rule act on this event?
-enum Verdict {
+pub(crate) enum Verdict {
     Matches,
     OtherType,
     Not(TaskRuleMismatch),
 }
 
 impl Context {
-    async fn of(
+    pub(crate) async fn of(
         tx: &mut TenantTx,
         facts: &approvals::requests::FollowUpFacts,
         now: DateTime<Utc>,
@@ -479,7 +507,7 @@ impl Context {
         Ok(context)
     }
 
-    fn verdict(&self, rule: &RuleRow) -> Verdict {
+    pub(crate) fn verdict(&self, rule: &RuleRow) -> Verdict {
         let Some(condition) = &rule.condition else {
             return Verdict::Matches;
         };
@@ -515,7 +543,7 @@ impl Context {
     }
 
     /// Whether the condition of `line` holds now (none = always).
-    fn holds(&self, line: &TaskRuleLine, result: &Facts) -> bool {
+    pub(crate) fn holds(&self, line: &TaskRuleLine, result: &Facts) -> bool {
         line.condition.as_ref().is_none_or(|condition| {
             Condition::parse_with_result(condition).is_ok_and(|condition| {
                 condition.matches_with_result(&self.request_facts, &self.employee_facts, result)
@@ -524,7 +552,7 @@ impl Context {
     }
 
     /// The membership a spec names; `None` for a role and when there is no such person.
-    fn person(&self, spec: &TaskAssigneeSpec) -> Option<Uuid> {
+    pub(crate) fn person(&self, spec: &TaskAssigneeSpec) -> Option<Uuid> {
         match spec.kind {
             TaskAssigneeKind::Person => spec.membership_id,
             TaskAssigneeKind::Role => None,
@@ -541,7 +569,7 @@ impl Context {
 
 /// The plan of `rule` for this event: its lines with their templates filled in, so a later edit of
 /// the rule or of a template changes nothing that is running.
-async fn plan_of(
+pub(crate) async fn plan_of(
     tx: &mut TenantTx,
     rule: &RuleRow,
     def: &EventDef,
@@ -606,6 +634,12 @@ async fn open_lines(
     Ok(created)
 }
 
+/// A plan line for some termination reasons or contract types needs facts of an exit that no event brings
+/// yet (A3): it opens nothing.
+pub(crate) fn needs_exit_facts(line: &TaskRuleLine) -> bool {
+    !line.termination_reasons.is_empty() || !line.contract_types.is_empty()
+}
+
 /// What was decided for one line: the outcome, a note and the task.
 type Decision = (TaskRuleStepOutcome, Option<TaskRuleStepNote>, Option<Uuid>);
 
@@ -617,8 +651,7 @@ async fn open_line(
     index: i32,
     line: &TaskRuleLine,
 ) -> Result<Decision, AppError> {
-    // Plan-line conditions on termination reason / contract type need EOS facts (A3).
-    if !line.termination_reasons.is_empty() || !line.contract_types.is_empty() {
+    if needs_exit_facts(line) {
         return Ok((TaskRuleStepOutcome::NotSupported, None, None));
     }
     let plan = &run.plan;
@@ -707,12 +740,12 @@ async fn open_line(
 struct Target {
     person: Option<Uuid>,
     pool: Option<Uuid>,
-    /// Nobody fitted the line, so the HR admin pool got it.
+    /// Nobody fitted the line, so the stand-in pool got it.
     fallback: bool,
 }
 
-/// The person or pool of a rule line; a person or role that is gone falls back to the HR admin pool;
-/// `None` when that is missing too (the line is skipped).
+/// The person or pool of a rule line; a person or role that is gone falls back to the stand-in pool
+/// ([`crate::doers::stand_in`]); `None` when that is missing too (the line is skipped).
 async fn resolve_assignee(
     tx: &mut TenantTx,
     spec: &TaskAssigneeSpec,
@@ -729,7 +762,7 @@ async fn resolve_assignee(
         }));
     }
     if let Some(person) = context.person(spec)
-        && access::pools::is_active_member(tx, person).await?
+        && crate::doers::is_there(tx, spec.kind, person, context.today).await?
     {
         return Ok(Some(Target {
             person: Some(person),
@@ -737,13 +770,11 @@ async fn resolve_assignee(
             fallback: false,
         }));
     }
-    Ok(access::roles::find_role(tx, "hr_admin")
-        .await?
-        .map(|role| Target {
-            person: None,
-            pool: Some(role.id),
-            fallback: true,
-        }))
+    Ok(crate::doers::stand_in(tx).await?.map(|role| Target {
+        person: None,
+        pool: Some(role),
+        fallback: true,
+    }))
 }
 
 /// A rule's task closed as done: tell the receivers of its result, then decide the lines after it.

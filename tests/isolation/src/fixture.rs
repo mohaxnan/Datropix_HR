@@ -72,6 +72,7 @@ pub struct Tenant {
     pub violation: Uuid,
     /// T-0148: a task template, a task rule, a task series and a task of this tenant (tasks FK probes).
     pub task_template: Uuid,
+    pub company_task: Uuid,
     pub task_rule: Uuid,
     pub task_series: Uuid,
     pub task_rule_run: Uuid,
@@ -625,6 +626,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         custody_assignment: Uuid::nil(),
         violation,
         task_template: Uuid::nil(),
+        company_task: Uuid::nil(),
         task_rule: Uuid::nil(),
         task_series: Uuid::nil(),
         task_rule_run: Uuid::nil(),
@@ -758,6 +760,16 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("task template");
+    tenant.company_task = sqlx::query_scalar(
+        "INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, assignee_membership_id) \
+         VALUES ($1, 'GENERAL', 'مهمة', $2, 3, 'PERSON', $3) RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("company task");
     tenant.task_rule = sqlx::query_scalar(
         "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
          VALUES ($1, 'REQUEST_APPROVED', 'قاعدة', $2, jsonb_build_array(jsonb_build_object('title', $2::text)), false) \

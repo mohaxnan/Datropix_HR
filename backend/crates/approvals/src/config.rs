@@ -1608,6 +1608,73 @@ async fn fill_people(
     Ok(())
 }
 
+/// An approval path and its request type as another module names them (T-0236: where a company task is used).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathName {
+    pub chain_id: Uuid,
+    pub name: String,
+    pub active: bool,
+    pub request_type_id: Uuid,
+    pub type_name_ar: String,
+    pub type_name_en: String,
+}
+
+/// The paths of type `request_type_id` in their order ([`chains_of`]); `None` for an unknown type. No
+/// permission check (the calling module asks).
+pub async fn path_names_of_type(
+    tx: &mut TenantTx,
+    request_type_id: Uuid,
+) -> Result<Option<Vec<PathName>>, AppError> {
+    let Some(of) = find_type(tx, request_type_id).await? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        chains_of(tx, request_type_id)
+            .await?
+            .into_iter()
+            .map(|chain| PathName {
+                chain_id: chain.id,
+                name: chain.name,
+                active: chain.active,
+                request_type_id,
+                type_name_ar: of.name_ar.clone(),
+                type_name_en: of.name_en.clone(),
+            })
+            .collect(),
+    ))
+}
+
+/// The paths `chain_ids` of any type, by type and name. An unknown one, and one that belongs to a record
+/// ([`bound_chain`]), is left out. No permission check (the calling module asks).
+pub async fn path_names(tx: &mut TenantTx, chain_ids: &[Uuid]) -> Result<Vec<PathName>, AppError> {
+    if chain_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, String, bool, Uuid, String, String)> = sqlx::query_as(
+        "SELECT c.id, c.name, c.active, t.id, t.name_ar, t.name_en \
+         FROM approval_chains c JOIN approval_request_types t ON t.tenant_id = c.tenant_id AND t.id = c.request_type_id \
+         WHERE c.tenant_id = $1 AND c.id = ANY($2) AND c.bound_to IS NULL ORDER BY t.name_ar, c.name, c.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(chain_ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read path names"))?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(chain_id, name, active, request_type_id, type_name_ar, type_name_en)| PathName {
+                chain_id,
+                name,
+                active,
+                request_type_id,
+                type_name_ar,
+                type_name_en,
+            },
+        )
+        .collect())
+}
+
 /// A stored chain as a selection candidate. A stored condition always parses (it was validated on
 /// save); if it ever does not, the chain is treated as not matching and the event is logged.
 pub(crate) fn candidate(chain: &Chain) -> ChainCandidate {

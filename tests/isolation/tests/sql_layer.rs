@@ -382,6 +382,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::CustodyAssignment => tenant.custody_assignment.to_string(),
         FkTarget::Violation => tenant.violation.to_string(),
         FkTarget::TaskTemplate => tenant.task_template.to_string(),
+        FkTarget::CompanyTask => tenant.company_task.to_string(),
         FkTarget::TaskRule => tenant.task_rule.to_string(),
         FkTarget::TaskSeries => tenant.task_series.to_string(),
         FkTarget::TaskRuleRun => tenant.task_rule_run.to_string(),
