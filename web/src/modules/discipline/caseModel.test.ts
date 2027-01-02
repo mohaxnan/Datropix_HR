@@ -9,6 +9,7 @@ import {
   refundOf,
   stageDeadline,
   stepOf,
+  tellBy,
   textError,
   validateAnswer,
 } from './caseModel';
@@ -41,6 +42,16 @@ describe('caseStage (spec 09 §0.1, D1)', () => {
   it('S1 while the statement window is open and no statement came (last day included)', () => {
     expect(caseStage(base(), TODAY)).toBe('S1');
     expect(caseStage(base({ statement_due_on: TODAY }), TODAY)).toBe('S1');
+  });
+  it('S0 while HR has still to tell him, whatever his window says; the steps and the deadline follow (T-0327)', () => {
+    const untold = base({ tell_by_task: true, told_at: null, statement_due_on: null });
+    expect(caseStage(untold, TODAY)).toBe('S0');
+    expect(stepOf('S0')).toEqual({ current: 1, ended: false });
+    expect(stageDeadline('S0', untold)).toBeNull();
+    expect(tellBy({ discovered_on: '2026-12-01' })).toBe('2026-12-31');
+    expect(caseStage(base({ tell_by_task: true, told_at: '2026-12-11T08:00:00Z' }), TODAY)).toBe('S1');
+    // Ended before: it stays what it ended as.
+    expect(caseStage(base({ tell_by_task: true, told_at: null, status: 'CANCELLED' }), TODAY)).toBe('S8');
   });
   it('S2 once the statement is in, the window is over, or the case has no window (before T-0142)', () => {
     expect(caseStage(base({ statement_submitted_at: '2026-12-11T06:40:00Z' }), TODAY)).toBe('S2');

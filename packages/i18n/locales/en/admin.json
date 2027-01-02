@@ -497,6 +497,14 @@
       "loans_advance_enabled": {
         "label": "Salary advance",
         "desc": "Whether an employee may ask for an advance on his salary."
+      },
+      "discipline_violation_expiry_days": {
+        "label": "Days a violation counts for repetition",
+        "desc": "After this many days from telling the employee of the penalty, a violation expires and is not counted when it is repeated (1–180). It is never more than 180 days, because Labour Law Art. 68 allows no heavier penalty after that. Expiring changes no approved penalty."
+      },
+      "discipline_tell_by_task": {
+        "label": "HR tells the employee of the violation",
+        "desc": "When on, the system does not notify the employee when a violation is recorded; HR gets a task to tell him. He does not see the violation and his time for a statement does not start until that is recorded. The system keeps only who recorded it and when; the company keeps the written proof itself."
       }
     },
     "leave_types": {
@@ -920,7 +928,7 @@
       "PAY_COMPONENTS": "Allowances, loans, variable pay, deductions and other expenses.",
       "EOS": "End-of-service award rules (Art. 84, 85) by version.",
       "REQUEST_TYPES": "The requests available, who approves each one, and what opens after the approval.",
-      "DISCIPLINE": "Statement windows and the violations table.",
+      "DISCIPLINE": "Statement window, how long a violation counts, how the employee is told, and the violations table.",
       "LETTERS": "Templates of the HR letters employees request.",
       "CUSTODY": "Company assets handed to employees.",
       "USERS": "Who can sign in to the company.",
@@ -962,7 +970,8 @@
       "time_policies": "Attendance policies",
       "punch_places": "Punch places",
       "company_tasks": "Task management",
-      "exit_plans": "Exit plans"
+      "exit_plans": "Exit plans",
+      "violation_severities": "Severities of violations"
     },
     "syn": {
       "COMPANY": "company profile, logo, commercial registration, unified number, establishment, الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة",
@@ -1017,7 +1026,8 @@
       "company_tasks": "task management, company tasks, custom tasks, who does a task, tasks after approval, إدارة المهام، مهام مخصصة",
       "exit_plans": "exit plans, offboarding, clearance tasks, leaver tasks, خطط إنهاء الخدمة، إخلاء الطرف",
       "PAY_GROUPS": "pay groups, pay schedule, several runs, separate run, مجموعات الرواتب، مجموعة رواتب",
-      "LOANS": "loans, loan, salary advance, loan limit, installments, السلف، سلفة، القروض، قرض، حد السلفة، عدد الرواتب، سلفة على الراتب، تأجيل القسط"
+      "LOANS": "loans, loan, salary advance, loan limit, installments, السلف، سلفة، القروض، قرض، حد السلفة، عدد الرواتب، سلفة على الراتب، تأجيل القسط",
+      "violation_severities": "severity, seriousness, أهمية المخالفة، خطورة، درجة المخالفة"
     },
     "key_syn": {
       "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",
@@ -1093,7 +1103,9 @@
       "loans_max_installment_pct": "installment share, consent, نسبة القسط، موافقة الموظف",
       "loans_block_on_probation": "probation, التجربة",
       "loans_max_postpones_per_year": "postpone, تأجيل القسط",
-      "loans_advance_enabled": "salary advance, سلفة على الراتب"
+      "loans_advance_enabled": "salary advance, سلفة على الراتب",
+      "discipline_violation_expiry_days": "expiry, repetition, 180 days, سقوط المخالفة، انتهاء المخالفة، التكرار",
+      "discipline_tell_by_task": "notify, tell, task, إبلاغ الموظف، إشعار المخالفة، مهمة"
     },
     "perm": {
       "platform_company_update": "Change company profile",
@@ -1142,7 +1154,9 @@
       "cash_exemption": "Ways of payment when salary payments are recorded",
       "sick_paper": "The question about the sick leave paper",
       "time_off": "The time-off balance for overtime once it is turned on later. No effect today",
-      "overtime_formula": "Writing the overtime formula in the pay components"
+      "overtime_formula": "Writing the overtime formula in the pay components",
+      "violation_expiry": "violations recorded after saving only",
+      "violation_telling": "violations recorded after saving only"
     },
     "setup": {
       "title": "Company setup",
@@ -1252,8 +1266,8 @@
         "othersOn": "Your choice on the commission holds for the scheme you saved only. On {{date}} the fixed commission still counts in the contribution wage of the schemes below. Add a version for each to stop it there too.",
         "addFor": "Version for “{{regime}}”",
         "sameDayOn": "The scheme “{{regime}}” has a version from that same day, {{date}}, and the fixed commission counts in it. A day has one version only. To stop it there, add a version from a later date.",
-          "sameDayOff": "The scheme “{{regime}}” has a version from that same day, {{date}}, and the fixed commission does not count in it. A day has one version only. To count it there, add a version from a later date.",
-          "leave": "Leave the others as they are"
+        "sameDayOff": "The scheme “{{regime}}” has a version from that same day, {{date}}, and the fixed commission does not count in it. A day has one version only. To count it there, add a version from a later date.",
+        "leave": "Leave the others as they are"
       }
     },
     "eos": {

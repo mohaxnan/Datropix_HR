@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { http, type RequestHandler } from 'msw';
+import { HttpResponse, http, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { MOCK_MANAGER, assignMock, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
@@ -44,19 +44,20 @@ describe('the report form', () => {
   const values = { employee_id: 'e', violation_code: 'late', occurred_on: today, occurred_time: '', severity: '' as const, description: ' seen ' };
 
   it('takes a violation of the last 30 days only and leaves the severity to the rule', () => {
-    expect(validateReport(values, today).body).toEqual({ employee_id: 'e', violation_code: 'late', occurred_on: today, occurred_time: null, description: 'seen' });
+    expect(validateReport(values, today, true).body).toEqual({ employee_id: 'e', violation_code: 'late', occurred_on: today, occurred_time: null, description: 'seen' });
     expect(earliestReport(today)).toBe('2026-11-20');
-    expect(validateReport({ ...values, occurred_on: '2026-11-20' }, today).body).not.toBeNull();
-    expect(validateReport({ ...values, occurred_on: '2026-11-19' }, today).errors.occurred_on).toBe('report.error.tooOld');
-    expect(validateReport({ ...values, occurred_on: '2026-12-21' }, today).errors.occurred_on).toBe('record.error.future');
-    expect(validateReport({ ...values, description: ' ' }, today).errors.description).toBe('form.required');
+    expect(validateReport({ ...values, occurred_on: '2026-11-20' }, today, true).body).not.toBeNull();
+    expect(validateReport({ ...values, occurred_on: '2026-11-19' }, today, true).errors.occurred_on).toBe('report.error.tooOld');
+    expect(validateReport({ ...values, occurred_on: '2026-12-21' }, today, true).errors.occurred_on).toBe('record.error.future');
+    expect(validateReport({ ...values, description: ' ' }, today, true).errors.description).toBe('form.required');
+    expect(validateReport({ ...values, description: ' ' }, today, false).body).toMatchObject({ description: null });
   });
 
   it('a correction counts the 30 days from the day the report was sent, in Riyadh (q1184-3)', () => {
     // 22:00 UTC is already the next day in Riyadh.
     const reportedOn = sentOn({ created_at: '2026-12-31T22:00:00Z' });
     expect(reportedOn).toBe('2027-01-01');
-    const on = (occurred_on: string) => validateReportUpdate({ occurred_on, occurred_time: '', description: 'x' }, reportedOn).errors.occurred_on;
+    const on = (occurred_on: string) => validateReportUpdate({ occurred_on, occurred_time: '', description: 'x' }, reportedOn, true).errors.occurred_on;
     expect(on('2026-12-05')).toBeUndefined();
     expect(on('2026-12-02')).toBeUndefined();
     expect(on('2026-12-01')).toBe('report.error.tooOldWhenSent');
@@ -76,13 +77,16 @@ describe('the report form', () => {
     const { user } = renderScreen(<ReportsPage />, { client, permissions: MANAGER, locale: 'en' });
     const dialog = await screen.findByRole('dialog', { name: 'Report a violation' });
     await user.click(within(dialog).getByRole('button', { name: 'Send the report' }));
-    expect(within(dialog).getAllByText('This field is required.')).toHaveLength(3);
+    // Whether words are needed is known with the rule.
+    expect(within(dialog).getAllByText('This field is required.')).toHaveLength(2);
     const employee = dialog.querySelector<HTMLSelectElement>('select[name="employee_id"]')!;
     await waitFor(() => expect(employee.options.length).toBeGreaterThan(3));
     await user.selectOptions(employee, people.employees[1]!.id);
     const rule = dialog.querySelector<HTMLSelectElement>('select[name="violation_code"]')!;
     await waitFor(() => expect(rule.querySelector('option[value="smoking_in_banned_area"]')).not.toBeNull());
     await user.selectOptions(rule, 'smoking_in_banned_area');
+    await user.click(within(dialog).getByRole('button', { name: 'Send the report' }));
+    expect(within(dialog).getByText('This field is required.')).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/^What happened/), 'Smoked in the meeting room.');
     await user.click(within(dialog).getByRole('button', { name: 'Send the report' }));
     await waitFor(() => expect(db.reports).toHaveLength(1));
@@ -138,6 +142,24 @@ describe('the reports', () => {
     expect(await screen.findByText('The report was sent for approval again.')).toBeInTheDocument();
     expect(db.reports[0]!.description).toBe('Smoked in the corridor.');
     expect(request.status).toBe('IN_APPROVAL');
+  });
+
+  it('a corrected one whose rule is not offered any more: not said to be optional, and the refusal stands at the field (q1204-3)', async () => {
+    const one = mockApi([
+      http.put('*/v1/discipline/reports/:id', () =>
+        HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'x', request_id: 'r', details: [{ field: 'description', code: 'REQUIRED' }] } }, { status: 400 }),
+      ),
+    ]);
+    const reported = one.report();
+    one.db.types.find(({ code }) => code === 'smoking_in_banned_area')!.active = false;
+    Object.assign(one.approvals.requests.find(({ id }) => id === reported.approval_request_id)!, { status: 'RETURNED' });
+    const { user } = renderScreen(<ReportPage id={reported.id} />, { client: one.client, permissions: MANAGER, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Correct and send again' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Correct the report and send it again' });
+    await user.clear(within(dialog).getByLabelText(/^What happened/));
+    expect(within(dialog).queryByText(/^Optional for this violation/)).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Save and send again' }));
+    expect(await within(dialog).findByText('This field is required.')).toBeInTheDocument();
   });
 
   it('says so when the report does not exist for the reader', async () => {

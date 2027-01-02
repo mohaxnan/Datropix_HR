@@ -80,19 +80,19 @@ describe('Record a violation', () => {
     // → the 2nd step: 5% of a 300 SAR day = 15 SAR.
     expect(await within(dialog).findByText(/خصم 5٪ من أجر يوم/)).toBeInTheDocument();
     expect(within(dialog).getByText(/المرة الثانية/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/سبقتها مخالفات مماثلة خلال 180 يومًا: 1/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/مخالفات مماثلة سابقة تُحسب: 1/)).toBeInTheDocument();
     expect(within(dialog).getByText('15.00')).toBeInTheDocument();
     expect(within(dialog).getByText('300.00')).toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole('button', { name: 'تسجيل وإشعار الموظف' }));
+    await user.click(within(dialog).getByRole('button', { name: 'تسجيل المخالفة' }));
     expect(within(dialog).getByText('هذا الحقل مطلوب.')).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/^محضر التحقيق/), 'تأخر 14 دقيقة.');
-    expect(within(dialog).getByText(/سيصل للموظف إشعار الآن/)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'تسجيل وإشعار الموظف' }));
+    expect(within(dialog).getByText(/بعد التسجيل يُبلَّغ الموظف/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'تسجيل المخالفة' }));
     // Spec 09 §2: facts are frozen after saving → an explicit second press.
     expect(within(dialog).getByRole('alert')).toHaveTextContent(/لا يمكن تعديل الوقائع بعد التسجيل/);
     expect(db.violations).toHaveLength(3);
-    await user.click(within(dialog).getByRole('button', { name: 'تأكيد التسجيل وإشعار الموظف' }));
+    await user.click(within(dialog).getByRole('button', { name: 'تأكيد التسجيل' }));
     await waitFor(() => expect(db.violations).toHaveLength(4));
     const created = db.violations[3]!;
     expect(created).toMatchObject({ occurrence: 2, prior_count: 1, deduction_amount: 1_500, status: 'PENDING_APPROVAL' });
@@ -123,7 +123,7 @@ describe('Record a violation', () => {
     expect(await within(dialog).findByText(/مضى أكثر من 30 يومًا على اكتشاف المخالفة/)).toBeInTheDocument();
     expect(discovered).toHaveAttribute('aria-invalid', 'true');
     await user.type(within(dialog).getByLabelText(/^محضر التحقيق/), 'تأخر 14 دقيقة.');
-    await user.click(within(dialog).getByRole('button', { name: 'تسجيل وإشعار الموظف' }));
+    await user.click(within(dialog).getByRole('button', { name: 'تسجيل المخالفة' }));
     expect(within(dialog).getByText(/المادة 69 من نظام العمل/)).toBeInTheDocument();
     expect(posted).not.toHaveBeenCalled();
     expect(db.violations).toHaveLength(3);
@@ -154,9 +154,9 @@ describe('Record a violation', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Record a violation' });
     await pickRule(user, dialog, people.employees[0]!.id, 'late_up_to_15_min');
     await user.type(within(dialog).getByLabelText(/^Investigation record/), 'Late 14 minutes.');
-    await user.click(within(dialog).getByRole('button', { name: /Record and notify/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Record the violation' }));
     expect(within(dialog).getByText(/Facts can't be edited after recording/)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: /Confirm and notify/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     expect(await within(dialog).findByText(/More than 30 days have passed since the violation was discovered, so no penalty/)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/^Discovered on/)).toHaveAttribute('aria-invalid', 'true');
   });
@@ -203,7 +203,7 @@ describe('Violations list and detail', () => {
     expect(screen.getByText('5 days left')).toBeInTheDocument();
     expect(screen.getByText(/You can reject now; approval waits for the statement/)).toBeInTheDocument();
     expect(screen.getByText('Deduction of 5% of a day\'s wage')).toBeInTheDocument();
-    expect(screen.getByText('2nd time — similar violations within 180 days: 1')).toBeInTheDocument();
+    expect(screen.getByText('2nd time — earlier violations of this kind that count: 1')).toBeInTheDocument();
     // D4: the investigation record is collapsed until asked for.
     expect(screen.queryByText(/زحمة الطريق/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Show the record' }));
@@ -212,7 +212,7 @@ describe('Violations list and detail', () => {
     await user.click(await screen.findByRole('button', { name: /^Statements and actions \(\d+\)$/ }));
     const timeline = await screen.findByRole('region', { name: 'Timeline' });
     expect(within(timeline).getByText('Violation recorded')).toBeInTheDocument();
-    expect(within(timeline).getByText('Employee notified of the charge')).toBeInTheDocument();
+    expect(within(timeline).getByText('Employee told of the violation')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Actions/ }));
     expect(await screen.findByRole('menuitem', { name: 'Open the approval request' })).toHaveAttribute('href', `/requests/${pending.approval_request_id}`);
     // A reader can't cancel.
@@ -286,12 +286,19 @@ describe('Violations list and detail', () => {
   });
 
   it('says the investigation record is hidden when the violation concerns the user (T-0136)', async () => {
-    const { client, db } = mockApi();
+    const me: { employee_id: string | null } = { employee_id: null };
+    const { client, db } = mockApi([http.get('*/v1/leave/me', () => HttpResponse.json(me))]);
     const own = db.violations[1]!;
     own.investigation_notes = null;
-    renderScreen(<ViolationPage id={own.id} />, { client, permissions: HR_ADMIN, locale: 'en' });
+    me.employee_id = own.employee_id;
+    const { unmount } = renderScreen(<ViolationPage id={own.id} />, { client, permissions: HR_ADMIN, locale: 'en' });
     expect(await screen.findByText('The investigation record is hidden from you because this violation concerns you.')).toBeInTheDocument();
     expect(screen.queryByText(/زحمة الطريق/)).toBeNull();
+    unmount();
+    // Of somebody else: nothing was written, which a rule may allow (T-0327).
+    me.employee_id = db.violations[2]!.employee_id;
+    renderScreen(<ViolationPage id={own.id} />, { client, permissions: HR_ADMIN, locale: 'en' });
+    expect(await screen.findByText('No investigation record was written.')).toBeInTheDocument();
   });
 
   it('says per row which time it was, what is open and why, and shows the objections to answer', async () => {

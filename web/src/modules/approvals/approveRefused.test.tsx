@@ -59,6 +59,24 @@ describe('a step that waits for somebody who may not approve it (q1092-3)', () =
     all.unmount();
   });
 
+  it('the severities are read once for the whole list (q1204-4)', async () => {
+    const db = createApprovalsDb();
+    const mine = db.requests.filter((one) => one.status === 'IN_APPROVAL' && one.assignee_membership_id === db.me).slice(0, 2);
+    expect(mine).toHaveLength(2);
+    for (const one of mine) Object.assign(one, { request_type_code: 'violation_report', facts: { violation_code: 'x', severity: 'GRAVE' } });
+    let asked = 0;
+    const client = createMockApiClient([
+      http.get('*/v1/discipline/severities', () => {
+        asked += 1;
+        return HttpResponse.json({ items: [{ code: 'GRAVE', name_ar: 'جسيمة', name_en: 'Grave', position: 10, active: true }] });
+      }),
+      ...createApprovalsHandlers(db),
+    ]);
+    renderScreen(<InboxPage />, { client, permissions: grantedPermissions([PERMISSION.disciplineRead]), locale: 'en' });
+    expect(await screen.findAllByText(/Grave/)).toHaveLength(2);
+    expect(asked).toBe(1);
+  });
+
   it('an answer without the fields of the refusal offers no approval and says nothing wrong', async () => {
     const { client, db, request } = world(PREPARED);
     const answer = await client.GET('/v1/approvals/requests/{request_id}', { params: { path: { request_id: request.id } } });

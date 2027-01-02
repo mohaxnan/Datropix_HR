@@ -27,6 +27,7 @@ import { CaseTimeline, Countdown, StageBadge } from '@/modules/discipline/caseUi
 import { takesMoney } from '@/modules/discipline/disciplineModel';
 import { type MyViolation, VIOLATION_FILES, type ViolationEvent, type ViolationTimeline } from '@/modules/discipline/disciplineTypes';
 import { Money, usePenaltyLabel, useTypeName } from '@/modules/discipline/disciplineUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { useDisciplineTranslation } from '@/modules/discipline/useDisciplineTranslation';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { formatSar } from '@/modules/payroll/payrollModel';
@@ -115,6 +116,7 @@ function MyCase({ v, events, onChanged }: { v: MyViolation; events: readonly Vio
   const today = useTodayCivilDate();
   const typeName = useTypeName();
   const penaltyLabel = usePenaltyLabel();
+  const monthLabel = useMonthLabel();
   const [open, setOpen] = useState<EmployeeAction | null>(null);
   const stage = caseStage(v, today);
   const mayObject = objectionStep(v, today, staysTaken(v) > 0) === 'open';
@@ -124,7 +126,7 @@ function MyCase({ v, events, onChanged }: { v: MyViolation; events: readonly Vio
   const amount = v.status === 'APPROVED' ? v.effective_amount : v.deduction_amount;
   const state = moneyState(v, v.refund_due);
   const answer = answerOf(events);
-  const month = v.deduct_month ?? '';
+  const month = v.deduct_month ? monthLabel(v.deduct_month) : '';
 
   let moneyLine: string | null = null;
   if (money && v.exempted_at) {

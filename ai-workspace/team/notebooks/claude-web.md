@@ -2534,3 +2534,5 @@
 - The mock of work patterns (`storedPattern`) gives a field that was left out its default, like the server: a lost field shows in the mock too.
 - The flexible start closes both punch windows later and never opens the check-out window later (`punchWindows`). With several periods a day no single clock time holds.
 - Two pieces can build the same field under two names, and git joins the parts that do not touch: after such a join take the whole file of one side and search for the other name.
+- A list that used to be fixed in the code (severities) is the company's own: names come from a hook beside the page (`useSeverities`), the look from the place in the list, and what the address holds is checked by the form of a code, not against a list. A reader without the right to the list needs the name from the record itself.
+- The i18n test refuses an Arabic text without an Arabic letter: "{{name}} ({{n}})" is put together in the code, not in the locale.

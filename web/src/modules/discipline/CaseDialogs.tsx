@@ -149,8 +149,8 @@ export function AnswerObjectionDialog({
   );
 }
 
-/** Cancel a case (S1/S2): cancels its approval request with a reason; the employee is notified. */
-export function CancelViolationDialog({ requestId, onClose, onDone }: { requestId: string; onClose: () => void; onDone: () => void }) {
+/** Cancel a case that waits: cancels its approval request with a reason. He is notified, unless nobody told him of it (`untold`). */
+export function CancelViolationDialog({ requestId, untold, onClose, onDone }: { requestId: string; untold: boolean; onClose: () => void; onDone: () => void }) {
   const { t } = useDisciplineTranslation();
   const client = useApiClient();
   const [reason, setReason] = useState('');
@@ -174,7 +174,7 @@ export function CancelViolationDialog({ requestId, onClose, onDone }: { requestI
   return (
     <FormDialog
       title={t('cancel.title')}
-      description={t('cancel.confirm')}
+      description={t(untold ? 'cancel.confirmUntold' : 'cancel.confirm')}
       saving={saving}
       failure={failure}
       hasErrors={!!error}

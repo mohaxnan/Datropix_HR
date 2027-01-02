@@ -49,6 +49,6 @@ export function validateCategory(values: CategoryNames): { errors: CategoryError
 
 export function categoryRefusal(failure: ApiFailure): CategoryErrors {
   const errors: CategoryErrors = {};
-  for (const { field } of failure.details) if (field === 'name_ar' || field === 'name_en') errors[field] = 'form.invalid';
+  for (const { field, code } of failure.details) if (field === 'name_ar' || field === 'name_en') errors[field] = code === 'DUPLICATE' ? 'categories.duplicate' : 'form.invalid';
   return errors;
 }

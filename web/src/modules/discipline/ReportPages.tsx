@@ -23,6 +23,7 @@ import { SeverityBadge, tdClasses, thClasses, useTypeName } from './disciplineUi
 import { DISCIPLINE_PATHS, readReportPath } from './paths';
 import { CorrectReportDialog, ReportDialog } from './ReportDialogs';
 import { REPORT_STATUSES, reportState } from './reportModel';
+import { useSeverities } from './severities';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 
 const STATE_LOOK: Record<ReturnType<typeof reportState>, { tone: 'success' | 'warning' | 'danger' | 'muted' | 'info'; icon: LucideIcon }> = {
@@ -112,6 +113,7 @@ function ReportsTable({ items }: { items: readonly ViolationReport[] }) {
   const dates = useDateFormatters();
   const pick = usePick();
   const typeName = useTypeName();
+  const severities = useSeverities();
   const caption = t('report.listTitle');
   const name = (person: { full_name_ar: string; full_name_en: string }) => pick(person.full_name_ar, person.full_name_en);
   return (
@@ -130,7 +132,7 @@ function ReportsTable({ items }: { items: readonly ViolationReport[] }) {
             <span>{typeName(report)}</span>
             <div className="flex flex-wrap items-center gap-2">
               <ReportStateBadge report={report} />
-              {report.severity ? <SeverityBadge severity={report.severity} /> : null}
+              {report.severity ? <SeverityBadge severity={report.severity} severities={severities} own={report} /> : null}
             </div>
           </li>
         ))}
@@ -166,7 +168,7 @@ function ReportsTable({ items }: { items: readonly ViolationReport[] }) {
                   <td className={cn(tdClasses, 'min-w-48')}>{typeName(report)}</td>
                   <td className={cn(tdClasses, 'whitespace-nowrap')}>{dates.civil(report.occurred_on)}</td>
                   <td className={tdClasses}>
-                    <SeverityBadge severity={report.severity} />
+                    <SeverityBadge severity={report.severity} severities={severities} own={report} />
                   </td>
                   <td className={tdClasses}>{report.reported_by ? name(report.reported_by) : <span className="text-muted-foreground">{t('log.noReporter')}</span>}</td>
                   <td className={tdClasses}>
@@ -195,12 +197,13 @@ export function ReportFacts({ report }: { report: ViolationReport }) {
   const person = usePersonLabel();
   const typeName = useTypeName();
   const { name: categoryName } = useCategories();
+  const severities = useSeverities();
   const rows: Array<[string, ReactNode]> = [
     [t('report.col.number'), <Ltr key="n">{report.number}</Ltr>],
     [t('report.col.employee'), person(report.employee)],
     [t('report.col.violation'), typeName(report)],
     ...(report.category ? [[t('detail.category'), categoryName(report.category)] as [string, ReactNode]] : []),
-    [t('severity.label'), <SeverityBadge key="s" severity={report.severity} />],
+    [t('severity.label'), <SeverityBadge key="s" severity={report.severity} severities={severities} own={report} />],
     [t('report.col.occurredOn'), dates.civil(report.occurred_on)],
     ...(report.occurred_time ? [[t('detail.time'), <Ltr key="t">{report.occurred_time}</Ltr>] as [string, ReactNode]] : []),
     [t('report.col.reporter'), report.reported_by ? person(report.reported_by) : t('log.noReporter')],
@@ -218,7 +221,11 @@ export function ReportFacts({ report }: { report: ViolationReport }) {
         ))}
       </dl>
       <h3 className="mt-4 mb-1 text-sm font-semibold">{t('report.description')}</h3>
-      <p className="whitespace-pre-wrap break-words text-sm">{report.description}</p>
+      {report.description ? (
+        <p className="whitespace-pre-wrap break-words text-sm">{report.description}</p>
+      ) : (
+        <p className="text-sm text-muted-foreground">{t('report.noDescription')}</p>
+      )}
     </>
   );
 }

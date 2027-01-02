@@ -497,6 +497,14 @@
       "loans_advance_enabled": {
         "label": "السلفة على الراتب",
         "desc": "هل يستطيع الموظف طلب سلفة على راتبه."
+      },
+      "discipline_violation_expiry_days": {
+        "label": "مدة احتساب المخالفة عند التكرار (بالأيام)",
+        "desc": "بعد هذه الأيام من إبلاغ الموظف بالجزاء ينتهي أثر المخالفة، فلا تُحسب إذا تكررت (1–180). لا تزيد على 180 يومًا لأن المادة 68 من نظام العمل لا تجيز تشديد الجزاء بعدها. لا يغيّر انتهاؤها جزاءً اعتُمد."
+      },
+      "discipline_tell_by_task": {
+        "label": "الموارد البشرية تبلغ الموظف بالمخالفة",
+        "desc": "عند التفعيل لا يشعر النظام الموظف عند تسجيل المخالفة، بل تُفتح مهمة للموارد البشرية لإبلاغه. لا يرى المخالفة ولا تبدأ مهلة إفادته حتى يُسجَّل إبلاغه. يحفظ النظام من سجّل الإبلاغ ومتى فقط، والإثبات الكتابي تحتفظ به الشركة بنفسها."
       }
     },
     "leave_types": {
@@ -960,7 +968,7 @@
       "PAY_COMPONENTS": "البدلات والسلف والأجور المتغيرة والخصومات والمصاريف الأخرى.",
       "EOS": "قواعد مكافأة نهاية الخدمة (المادتان 84 و85) بإصداراتها.",
       "REQUEST_TYPES": "الطلبات المتاحة، ومن يعتمد كل طلب، وما يُفتح بعد اعتماده.",
-      "DISCIPLINE": "مهل الإفادة والاعتراض وجدول المخالفات.",
+      "DISCIPLINE": "مهلة الإفادة ومدة احتساب المخالفة وطريقة إبلاغ الموظف وجدول المخالفات.",
       "LETTERS": "قوالب الخطابات التي يطلبها الموظفون.",
       "CUSTODY": "أصول الشركة المسلَّمة للموظفين.",
       "USERS": "من يستطيع الدخول إلى الشركة.",
@@ -1002,7 +1010,8 @@
       "time_policies": "سياسات الحضور",
       "punch_places": "أماكن تسجيل الحضور",
       "company_tasks": "إدارة المهام",
-      "exit_plans": "خطط إنهاء الخدمة"
+      "exit_plans": "خطط إنهاء الخدمة",
+      "violation_severities": "درجات أهمية المخالفات"
     },
     "syn": {
       "COMPANY": "الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة، company profile, logo, commercial registration, unified number, establishment",
@@ -1057,7 +1066,8 @@
       "company_tasks": "إدارة المهام، مهام الشركة، مهام مخصصة، منفّذ المهمة، مهام بعد الموافقة، task management, company tasks",
       "exit_plans": "خطط إنهاء الخدمة، مهام إنهاء الخدمة، إخلاء الطرف، مهام المغادرة، exit plans, offboarding, clearance tasks",
       "PAY_GROUPS": "مجموعات الرواتب، مجموعة رواتب، مسير مستقل، أكثر من مسير، pay groups, pay schedule, several runs",
-      "LOANS": "السلف، سلفة، القروض، قرض، حد السلفة، عدد الرواتب، سلفة على الراتب، تأجيل القسط، loans, loan, salary advance, loan limit, installments"
+      "LOANS": "السلف، سلفة، القروض، قرض، حد السلفة، عدد الرواتب، سلفة على الراتب، تأجيل القسط، loans, loan, salary advance, loan limit, installments",
+      "violation_severities": "أهمية المخالفة، خطورة، درجة المخالفة، severity, seriousness"
     },
     "key_syn": {
       "work_weekend_days": "الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة، weekend, days off, rest days",
@@ -1133,7 +1143,9 @@
       "loans_max_installment_pct": "نسبة القسط، موافقة الموظف، installment share, consent",
       "loans_block_on_probation": "التجربة، probation",
       "loans_max_postpones_per_year": "تأجيل القسط، postpone",
-      "loans_advance_enabled": "سلفة على الراتب، salary advance"
+      "loans_advance_enabled": "سلفة على الراتب، salary advance",
+      "discipline_violation_expiry_days": "سقوط المخالفة، انتهاء المخالفة، التكرار، 180 يومًا، expiry, repetition",
+      "discipline_tell_by_task": "إبلاغ الموظف، إشعار المخالفة، مهمة، notify, tell, task"
     },
     "perm": {
       "platform_company_update": "تعديل ملف الشركة",
@@ -1182,7 +1194,9 @@
       "cash_exemption": "طرق الدفع عند تسجيل صرف الرواتب",
       "sick_paper": "السؤال عن مستند الإجازة المرضية",
       "time_off": "رصيد الإجازة البديلة عن العمل الإضافي عند تفعيله لاحقًا. لا أثر له اليوم",
-      "overtime_formula": "كتابة معادلة العمل الإضافي في مكونات الراتب"
+      "overtime_formula": "كتابة معادلة العمل الإضافي في مكونات الراتب",
+      "violation_expiry": "المخالفات التي تُسجَّل بعد الحفظ فقط",
+      "violation_telling": "المخالفات التي تُسجَّل بعد الحفظ فقط"
     },
     "setup": {
       "title": "إعداد الشركة",

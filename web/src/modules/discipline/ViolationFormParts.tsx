@@ -5,8 +5,9 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { useCategories } from './categories';
 import { disciplineApi } from './disciplineApi';
-import { SEVERITIES, type ViolationSeverity, type ViolationType } from './disciplineTypes';
+import type { ViolationSeverity, ViolationType } from './disciplineTypes';
 import { useTypeName } from './disciplineUi';
+import { useSeverities } from './severities';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 
 // What recording a violation (HR) and reporting one (a manager) ask in the same way (T-0299).
@@ -77,17 +78,18 @@ export function TimeField({ value, error, onChange }: { value: string; error?: R
   );
 }
 
-/** '' = the severity of the rule. */
-export function SeverityField({ value, rule, onChange }: { value: ViolationSeverity | ''; rule: ViolationType | undefined; onChange: (value: ViolationSeverity | '') => void }) {
+/** '' = the severity of the rule, which holds also when it was switched off. */
+export function SeverityField({ value, rule, error, onChange }: { value: ViolationSeverity | ''; rule: ViolationType | undefined; error?: string; onChange: (value: ViolationSeverity | '') => void }) {
   const { t } = useDisciplineTranslation();
+  const severities = useSeverities();
   return (
-    <Field label={t('record.severity')}>
+    <Field label={t('record.severity')} hint={severities.state.status === 'failed' ? t('severities.failed') : undefined} error={error}>
       {(control) => (
-        <Select {...control} name="severity" value={value} onChange={(event) => onChange(event.target.value as ViolationSeverity | '')}>
-          <option value="">{rule?.severity ? t('record.severityByRule', { severity: t(`severity.${rule.severity}`) }) : t('record.severityNone')}</option>
-          {SEVERITIES.map((severity) => (
-            <option key={severity} value={severity}>
-              {t(`severity.${severity}`)}
+        <Select {...control} name="severity" value={value} onChange={(event) => onChange(event.target.value)}>
+          <option value="">{rule?.severity ? t('record.severityByRule', { severity: severities.name(rule.severity) }) : t('record.severityNone')}</option>
+          {severities.offered(value).map(({ code }) => (
+            <option key={code} value={code}>
+              {severities.name(code)}
             </option>
           ))}
         </Select>
@@ -95,6 +97,9 @@ export function SeverityField({ value, rule, onChange }: { value: ViolationSever
     </Field>
   );
 }
+
+/** Whether the rule asks for words: only when it is chosen (T-0327). */
+export const asksReason = (rule: ViolationType | undefined): boolean => rule?.reason_required === true;
 
 /** Why the files cannot go now: the key of its message; null = they can. */
 export function filesError(held: UnsentFiles, required: boolean): string | null {

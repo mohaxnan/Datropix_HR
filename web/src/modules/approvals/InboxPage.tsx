@@ -32,7 +32,7 @@ import { ApproveRefused } from './ApproveRefused';
 import { APPROVALS_PATHS } from './paths';
 import { SentForLine, useSentForName } from './forWhom';
 import { DecisionDialog } from './RequestDialogs';
-import { RequestFactsLine } from './requestFactsUi';
+import { RequestFactsLine, SeveritiesOnce } from './requestFactsUi';
 import { isLeaveChangeApproval } from '@/modules/leave/leaveChangeModel';
 import { eventKey } from './stepRecord';
 import { usePaged } from './usePaged';
@@ -77,7 +77,9 @@ export function InboxPage() {
         ]}
       />
       {tab === 'pending' || tab === 'overdue' ? (
-        <PendingList overdueOnly={tab === 'overdue'} types={typeList} />
+        <SeveritiesOnce>
+          <PendingList overdueOnly={tab === 'overdue'} types={typeList} />
+        </SeveritiesOnce>
       ) : tab === 'decided' ? (
         <DecidedList />
       ) : (

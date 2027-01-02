@@ -1,6 +1,7 @@
 import type { ApiClient } from '@datropix/api-client';
 import type { CategoryNames } from './categories';
 import type { LogQuery } from './logModel';
+import type { SeverityChange } from './severities';
 import type {
   ObjectionDecisionInput,
   ObjectionStatus,
@@ -50,11 +51,20 @@ export const disciplineApi = {
     const result = await client.DELETE('/v1/discipline/categories/{category_code}', { params: { path: { category_code: code } } });
     return { ...result, data: result.response.ok ? true : undefined };
   },
+  /** The severities of the company, the least serious first, with those switched off. */
+  listSeverities: (client: ApiClient) => client.GET('/v1/discipline/severities'),
+  /** The server makes the code and puts it last. */
+  createSeverity: (client: ApiClient, body: CategoryNames) => client.POST('/v1/discipline/severities', { body }),
+  /** A place that is left out stays. */
+  updateSeverity: (client: ApiClient, code: string, body: SeverityChange) =>
+    client.PUT('/v1/discipline/severities/{severity_code}', { params: { path: { severity_code: code } }, body }),
   log: (client: ApiClient, query: LogQuery, cursor?: string) =>
     client.GET('/v1/discipline/log', { params: { query: compact({ ...query, limit: DISCIPLINE_PAGE_SIZE, cursor }) } }),
   /** One violation of the log and its place in the list with the same filters. */
   logEntry: (client: ApiClient, id: string, query: LogQuery) =>
     client.GET('/v1/discipline/log/{violation_id}', { params: { path: { violation_id: id }, query } }),
+  /** HR told the employee (T-0327): from now on he sees the violation and his days to answer run. */
+  told: (client: ApiClient, id: string) => client.POST('/v1/discipline/violations/{violation_id}/told', { params: { path: { violation_id: id } } }),
   exempt: (client: ApiClient, id: string, body: ViolationExemptionInput) =>
     client.POST('/v1/discipline/violations/{violation_id}/exemption', { params: { path: { violation_id: id } }, body }),
   listReports: (client: ApiClient, query: { status?: ViolationReportStatus; mine?: boolean; cursor?: string } = {}) =>

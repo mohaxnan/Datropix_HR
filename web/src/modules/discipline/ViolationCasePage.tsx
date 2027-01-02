@@ -18,9 +18,9 @@ import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { PAYROLL_PATHS } from '@/modules/payroll/paths';
 import { formatSar } from '@/modules/payroll/payrollModel';
-import { useEmployeeDirectory } from '@/modules/time/timeUi';
+import { useEmployeeDirectory, useMonthLabel, useMyEmployee } from '@/modules/time/timeUi';
 import { AnswerObjectionDialog, CancelViolationDialog } from './CaseDialogs';
-import { caseStage, decisionDueOn, exemptedMoney, isLifted, moneyState, objectionStep, type Stage } from './caseModel';
+import { caseStage, decisionDueOn, exemptedMoney, isLifted, isUntold, moneyState, objectionStep, type Stage, tellBy } from './caseModel';
 import { CaseStepper, CaseTimeline, Countdown, MoneyChip, OverdueChip, StageBadge } from './caseUi';
 import { useCategories } from './categories';
 import { disciplineApi } from './disciplineApi';
@@ -30,6 +30,8 @@ import { ExemptDialog } from './ExemptDialog';
 import { Money, SeverityBadge, WarningsList, useOccurrenceLabel, usePenaltyLabel, useTypeName } from './disciplineUi';
 import { type LogFilters, logEntryHref, logHref, logQuery, readLogFilters } from './logModel';
 import { DISCIPLINE_PATHS, readViolationPath } from './paths';
+import { useSeverities } from './severities';
+import { TellDialog } from './TellDialog';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 
 /** `/discipline/violations/<id>` reads the id from the path. */
@@ -186,6 +188,8 @@ function CaseView({
   const penaltyLabel = usePenaltyLabel();
   const occurrenceLabel = useOccurrenceLabel();
   const { name: categoryName } = useCategories();
+  const severities = useSeverities();
+  const me = useMyEmployee();
   const person = usePersonLabel();
   const pick = usePick();
   // While it is read again after an action the last answer stays.
@@ -194,13 +198,14 @@ function CaseView({
   const detail = log.state.status === 'failed' ? null : lastLog.current;
   const entry = detail?.entry ?? null;
   const v = violation;
+  const monthLabel = useMonthLabel();
   const [tab, setTab] = useState<CaseTab>(() => (EVENT_ANCHORS.includes(window.location.hash) ? 'events' : 'case'));
   const objectionId = v.objection_id;
   const objection = useApiLoad<Objection | null>(
     () => (objectionId ? disciplineApi.getObjection(client, objectionId) : Promise.resolve({ data: null, response: new Response(null, { status: 200 }) })),
     [client, objectionId],
   );
-  const [dialog, setDialog] = useState<'answer' | 'cancel' | 'exempt' | null>(null);
+  const [dialog, setDialog] = useState<'answer' | 'cancel' | 'exempt' | 'tell' | null>(null);
   const [showNotes, setShowNotes] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string; runId?: string | null } | null>(null);
 
@@ -217,15 +222,23 @@ function CaseView({
   const decisionDue = decisionDueOn(v);
 
   const mayRecord = can(PERMISSION.disciplineRecord);
-  // His own record says nothing of the notes: the server takes no file from him either.
-  const mayAddFiles = mayRecord && v.investigation_notes !== null && !v.exempted_at && (v.status === 'PENDING_APPROVAL' || v.status === 'APPROVED');
+  // Null notes are his own record, which never shows them, or a violation that was recorded without words.
+  const own = me.state.status === 'ready' ? me.state.data.employee_id === v.employee_id : null;
+  const untold = isUntold(v);
+  const tellable = today <= tellBy(v);
+  // Only who may record it is asked to tell him, and nobody once the last day for it is over.
+  const tellingWords = !tellable ? 'telling.tooLate' : entry?.telling === 'NOBODY_TO_TELL' ? 'telling.nobody' : detail?.can_tell ? 'telling.waiting' : 'telling.waitingForHr';
+  // The server takes no file from him on his own record either.
+  const mayAddFiles = mayRecord && (v.investigation_notes !== null || own === false) && !v.exempted_at && (v.status === 'PENDING_APPROVAL' || v.status === 'APPROVED');
   const actions: Array<{ key: string; label: string; run: () => void; href?: string }> = [];
-  if ((stage === 'S1' || stage === 'S2') && v.approval_request_id)
+  const pending = stage === 'S0' || stage === 'S1' || stage === 'S2';
+  if (pending && v.approval_request_id)
     actions.push({ key: 'request', label: t('case.openRequest'), run: () => undefined, href: `/requests/${v.approval_request_id}` });
   if (objectionNow === 'submitted' && obj && can(PERMISSION.disciplineObjectionDecide)) actions.push({ key: 'answer', label: t('obj.answer'), run: () => setDialog('answer') });
-  if ((stage === 'S1' || stage === 'S2') && mayRecord && v.approval_request_id) actions.push({ key: 'cancel', label: t('cancel.action'), run: () => setDialog('cancel') });
+  if (pending && mayRecord && v.approval_request_id) actions.push({ key: 'cancel', label: t('cancel.action'), run: () => setDialog('cancel') });
   // The paper of an exempted case says whether he may still object: that stands in the exemption (q1184-11).
-  const mayPrint = !v.exempted_at || exemption !== null;
+  // One that ended before he was told is never told: there is no paper of it for him.
+  const mayPrint = (!v.exempted_at || exemption !== null) && (!untold || pending);
   if (mayPrint) actions.push({ key: 'print', label: t('case.print'), run: () => window.print() });
 
   const clock = clockLine(stage, objectionNow, v, decisionDue, obj);
@@ -246,7 +259,7 @@ function CaseView({
     ],
     ...(entry && (entry.job_title_ar || entry.job_title_en) ? [[t('detail.job'), pick(entry.job_title_ar ?? '', entry.job_title_en ?? '')] as [string, ReactNode]] : []),
     ...(entry?.category ? [[t('detail.category'), categoryName(entry.category)] as [string, ReactNode]] : []),
-    ...(entry ? [[t('severity.label'), <SeverityBadge key="s" severity={entry.severity} />] as [string, ReactNode]] : []),
+    ...(entry ? [[t('severity.label'), <SeverityBadge key="s" severity={entry.severity} severities={severities} />] as [string, ReactNode]] : []),
     [t('detail.occurredOn'), dates.civil(v.occurred_on)],
     ...(occurredAt ? [[t('detail.time'), <Ltr key="t">{occurredAt}</Ltr>] as [string, ReactNode]] : []),
     [t('detail.discoveredOn'), dates.civil(v.discovered_on)],
@@ -264,18 +277,22 @@ function CaseView({
         ]
       : []),
   ];
+  if (v.told_at) facts.push([t('telling.toldAt'), dates.instant(v.told_at)]);
   if (v.decided_at) facts.push([t('detail.decidedAt'), dates.instant(v.decided_at)]);
   if (v.notified_at) facts.push([t('case.notifiedAt'), dates.instant(v.notified_at)]);
   if (v.acknowledged_at) facts.push([t('case.acknowledgedAt'), dates.instant(v.acknowledged_at)]);
+
+  if (v.expires_on) facts.push([t('detail.expiresOn'), t(v.expires_on < today ? 'detail.expired' : 'detail.counts', { date: dates.civil(v.expires_on) })]);
 
   const moneyRows: Array<[string, ReactNode]> = [[t('detail.penalty'), penaltyLabel(v.penalty)]];
   if (takesMoney(v.penalty.kind)) {
     moneyRows.push([t('detail.amount'), <Money key="m" halalas={v.deduction_amount} unit />]);
     if (!v.exempted_at && v.effective_amount !== v.deduction_amount) moneyRows.push([t('case.effective'), <Money key="ef" halalas={v.effective_amount} unit />]);
     moneyRows.push([t('detail.dailyWage'), <Money key="w" halalas={v.daily_wage} unit />]);
+    if (v.monthly_base !== null && v.monthly_base !== undefined) moneyRows.push([t('detail.monthlyBase'), <Money key="mb" halalas={v.monthly_base} unit />]);
     if (v.deducted_amount > 0) moneyRows.push([t('case.deducted'), <Money key="dd" halalas={v.deducted_amount} unit />]);
     // Exempted before anything was taken: there is no month any more.
-    if (v.deduct_month && !(v.exempted_at && v.deducted_amount === 0)) moneyRows.push([t('detail.deductMonth'), <Ltr key="dm">{v.deduct_month}</Ltr>]);
+    if (v.deduct_month && !(v.exempted_at && v.deducted_amount === 0)) moneyRows.push([t('detail.deductMonth'), monthLabel(v.deduct_month)]);
   }
   if (money) moneyRows.push([t('col.money'), <MoneyChip key="chip" money={money} />]);
 
@@ -319,6 +336,11 @@ function CaseView({
         {/* Phone width: the actions button sticks to the bottom (spec 09 §3 mobile); wider: under the title. */}
         <div className="sticky bottom-0 z-10 order-last -mx-4 border-t border-border bg-background p-3 sm:static sm:order-none sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0">
           <div className="flex flex-wrap gap-2">
+            {detail?.can_tell && tellable ? (
+              <Button type="button" className="w-full sm:w-auto" onClick={() => setDialog('tell')}>
+                {t('telling.action')}
+              </Button>
+            ) : null}
             {detail?.can_exempt ? (
               <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setDialog('exempt')}>
                 {t('exempt.action')}
@@ -329,7 +351,7 @@ function CaseView({
         </div>
         {isNew ? (
           <InlineMessage tone="success" role="status">
-            {v.statement_due_on ? t('case.recorded', { date: dates.civil(v.statement_due_on) }) : t('detail.recorded')}
+            {v.statement_due_on && !v.tell_by_task ? t('case.recorded', { date: dates.civil(v.statement_due_on) }) : t('detail.recorded')}
           </InlineMessage>
         ) : null}
         {notice ? (
@@ -351,6 +373,14 @@ function CaseView({
           </InlineMessage>
         ) : null}
         <CaseStepper stage={stage} />
+        {stage === 'S0' ? (
+          <InlineMessage tone="warning">
+            <p className="font-medium">{t(tellingWords)}</p>
+            {tellingWords === 'telling.nobody' ? <p className="mt-1">{t('telling.nobodyHow')}</p> : null}
+            <p className="mt-1">{t('telling.until')}</p>
+          </InlineMessage>
+        ) : null}
+        {untold && !pending ? <InlineMessage tone="info">{t('telling.never')}</InlineMessage> : null}
         {clock ? (
           <p className="flex flex-wrap items-center gap-x-2 text-sm">
             <span className="font-medium">{t(clock.key, { date: dates.civil(clock.date) })}</span>
@@ -408,7 +438,7 @@ function CaseView({
         >
           <div id="notes-body">
             {v.investigation_notes === null ? (
-              <p className="text-sm text-muted-foreground">{t('detail.notesHidden')}</p>
+              <p className="text-sm text-muted-foreground">{t(own ? 'detail.notesHidden' : own === false ? 'detail.notesNone' : me.state.status === 'loading' ? 'common.loading' : 'detail.notesNotShown')}</p>
             ) : showNotes ? (
               <p className="whitespace-pre-wrap break-words text-sm">{v.investigation_notes}</p>
             ) : (
@@ -440,7 +470,9 @@ function CaseView({
             </>
           ) : (
             <p className="text-sm text-muted-foreground">
-              {v.statement_due_on === null
+              {untold
+                ? t(pending ? 'telling.noStatementYet' : 'telling.never')
+                : v.statement_due_on === null
                 ? t('case.statementLegacy')
                 : today <= v.statement_due_on
                   ? t('case.statementWaiting', { date: dates.civil(v.statement_due_on) })
@@ -494,9 +526,25 @@ function CaseView({
           }}
         />
       ) : null}
+      {dialog === 'tell' ? (
+        <TellDialog
+          id={v.id}
+          employeeName={employeeName}
+          onClose={(refused) => {
+            setDialog(null);
+            if (refused) onChanged();
+          }}
+          onDone={(told) => {
+            setDialog(null);
+            setNotice({ tone: 'success', text: told.statement_due_on ? t('telling.doneUntil', { date: dates.civil(told.statement_due_on) }) : t('telling.done') });
+            onChanged();
+          }}
+        />
+      ) : null}
       {dialog === 'cancel' && v.approval_request_id ? (
         <CancelViolationDialog
           requestId={v.approval_request_id}
+          untold={untold}
           onClose={() => setDialog(null)}
           onDone={() => {
             setDialog(null);
@@ -511,6 +559,7 @@ function CaseView({
 
 /** The legal clock of the current stage ("Last date to impose the penalty: …"). */
 function clockLine(stage: Stage, objectionNow: ReturnType<typeof objectionStep>, v: Violation, decisionDue: string | null, objection: Objection | null): { key: string; date: string } | null {
+  if (stage === 'S0') return { key: 'telling.by', date: tellBy(v) };
   if (stage === 'S1' && v.statement_due_on) return { key: 'case.statementDue', date: v.statement_due_on };
   if (stage === 'S2' && decisionDue) return { key: 'case.decisionDue', date: decisionDue };
   if (objectionNow === 'open' && v.objection_deadline) return { key: 'case.objectionDue', date: v.objection_deadline };
@@ -602,8 +651,10 @@ function NoticeForm({ violation: v, stage, mayObject, employeeName }: { violatio
       <p className="mb-2">{t(fallen ? 'print.penaltyBefore' : 'print.penalty', { penalty: penaltyLabel(v.penalty) })}</p>
       {v.exempted_at ? <p className="mb-2">{t('print.exempted', { date: dates.instant(v.exempted_at) })}</p> : fallen ? <p className="mb-2">{t('print.cancelled')}</p> : null}
       {!decided && v.statement_due_on ? <p className="mb-2">{t('print.statementUntil', { date: dates.civil(v.statement_due_on) })}</p> : null}
+      {stage === 'S0' ? <p className="mb-2">{t('print.statementWhenTold')}</p> : null}
       {decided && v.objection_deadline && (!fallen || mayObject) ? <p className="mb-2">{t('print.objectionUntil', { date: dates.civil(v.objection_deadline) })}</p> : null}
-      <p className="mb-8 text-xs">{t(`stage.hr.${stage}`)}</p>
+      {/* The paper that tells him does not say that he was not told. */}
+      <p className="mb-8 text-xs">{stage === 'S0' ? null : t(`stage.hr.${stage}`)}</p>
       <p>{t('print.received')}</p>
     </article>
   );

@@ -9,6 +9,8 @@ export const DISCIPLINE_PATHS = {
   report: (id: string) => `/discipline/reports/${encodeURIComponent(id)}`,
   /** The violations and penalties table (everyone reads; HR admin edits). */
   table: '/discipline/table',
+  /** A view of the same page (T-0327). */
+  severities: '/discipline/table?view=severities',
   /** Objections to answer (Labour Law Art. 72). `?overdue=1` = only the overdue ones. */
   objections: '/discipline/objections',
 } as const;

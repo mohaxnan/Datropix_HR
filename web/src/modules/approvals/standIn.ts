@@ -49,7 +49,7 @@ export function refusalOf(failure: ApiFailure, who: 'you' | 'them'): Refusal | n
     // A final settlement holds the days of the leave already: of a change, or of a new leave.
     if ((field === 'request_id' || field === 'settlement') && code === 'SETTLED') return { key: 'approvals:decide.settled', at: 'form' };
     if (field === 'request_id' && LEAVE_LIMITS.includes(code)) return { key: 'approvals:decide.leaveChange.LEAVE_LIMIT', at: 'form' };
-    if (field === 'request_id' && ['STATEMENT_WINDOW_OPEN', 'DECISION_TOO_LATE', 'REPORTED_OVER_30_DAYS_AGO', 'REPORT_RULE_INACTIVE', 'REPORT_EMPLOYEE_INACTIVE'].includes(code)) return { key: `approvals:cannotApprove.why.${code}`, at: 'form' };
+    if (field === 'request_id' && ['STATEMENT_WINDOW_OPEN', 'EMPLOYEE_NOT_TOLD', 'DECISION_TOO_LATE', 'REPORTED_OVER_30_DAYS_AGO', 'REPORT_RULE_INACTIVE', 'REPORT_EMPLOYEE_INACTIVE'].includes(code)) return { key: `approvals:cannotApprove.why.${code}`, at: 'form' };
     // A month from before is still owed to the leaver (T-0280 S7): the settlement is not confirmed.
     if (field.startsWith('owed_months.')) return { key: `approvals:cannotApprove.why.${code === 'EARLIER_MONTH_NOT_PAID' ? code : 'EARLIER_MONTH_UNDECIDED'}`, at: 'form' };
     // T-0270: the trip or the tickets pay another amount by now than the one on the screen.

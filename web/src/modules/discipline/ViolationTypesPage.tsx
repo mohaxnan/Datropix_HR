@@ -1,9 +1,10 @@
 import { CircleMinusIcon, PencilIcon, PlusIcon, ScaleIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react';
 import { useState } from 'react';
+import { Link, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { InlineMessage, Input } from '@/components/ui/field';
+import { InlineMessage, Input, focusRingClasses } from '@/components/ui/field';
 import { Switch } from '@/components/ui/switch';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
@@ -16,23 +17,75 @@ import { disciplineApi } from './disciplineApi';
 import type { ViolationType } from './disciplineTypes';
 import { SeverityBadge, tdClasses, thClasses, usePenaltyLabel, useTypeName } from './disciplineUi';
 import { RuleDrawer } from './RuleDrawer';
+import { DISCIPLINE_PATHS } from './paths';
 import { countCategories, isOwnStep, matchesRule, penaltyAt } from './ruleModel';
+import { type Severities, useSeverities } from './severities';
+import { SeverityList } from './SeverityList';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 
 /** The steps with a column of their own; more stand under the last of them. */
 const COLUMNS = 4;
 
 /**
- * `/discipline/table`: the rules, by category (T-0299): the penalty of each time within 180 days, the last one for every
- * later time. Everyone reads it; HR admins switch a rule on and off, change it, add their own and remove those again.
+ * `/discipline/table`: the rules, by category (T-0299): the penalty of each time, counting the earlier ones
+ * that have not expired, the last one for every later time. Everyone reads it; HR admins switch a rule on and off, change it, add their own and remove those again.
  * Recorded violations keep the penalty they were recorded with.
  */
 export function ViolationTypesPage() {
+  return new URLSearchParams(useLocationSearch()).get('view') === 'severities' ? <SeveritiesView /> : <RulesView />;
+}
+
+/** The two parts of the page, for who may change them: the severities are used by the rules. */
+function Parts({ current }: { current: 'rules' | 'severities' }) {
+  const { t } = useDisciplineTranslation();
+  const { can } = usePermissions();
+  if (!can(PERMISSION.disciplineRuleManage)) return null;
+  return (
+    <nav aria-label={t('severities.parts')} className="mb-4 flex gap-1 border-b border-border">
+      {(
+        [
+          ['rules', DISCIPLINE_PATHS.table, t('table.caption')],
+          ['severities', DISCIPLINE_PATHS.severities, t('severities.title')],
+        ] as const
+      ).map(([key, href, label]) => (
+        <Link
+          key={key}
+          href={href}
+          aria-current={key === current ? 'page' : undefined}
+          className={cn(
+            '-mb-px inline-flex min-h-11 items-center border-b-2 px-4 text-sm',
+            key === current ? 'border-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground',
+            focusRingClasses,
+          )}
+        >
+          {label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** `/discipline/table?view=severities`. */
+function SeveritiesView() {
+  const { t } = useDisciplineTranslation();
+  const { can } = usePermissions();
+  const severities = useSeverities();
+  return (
+    <>
+      <PageHeader title={t('severities.title')} subtitle={t('severities.subtitle')} />
+      <Parts current="severities" />
+      <SeverityList severities={severities} mayManage={can(PERMISSION.disciplineRuleManage)} />
+    </>
+  );
+}
+
+function RulesView() {
   const { t } = useDisciplineTranslation();
   const client = useApiClient();
   const { can } = usePermissions();
   const typeName = useTypeName();
   const named = useCategories();
+  const severities = useSeverities();
   const [sorting, setSorting] = useState(false);
   const { state, reload, setData } = useApiLoad(() => disciplineApi.listTypes(client), [client]);
   const [category, setCategory] = useState('ALL');
@@ -81,6 +134,7 @@ export function ViolationTypesPage() {
           ) : null
         }
       />
+      <Parts current="rules" />
       <Notice text={notice} />
       {failure ? (
         <div className="mb-4">
@@ -116,7 +170,7 @@ export function ViolationTypesPage() {
           {shown.length === 0 ? (
             <EmptyState icon={SearchIcon} title={t('rule.noneFound')} />
           ) : (
-            <RuleList items={shown} categories={named} mayManage={mayManage} switching={switching} onSwitch={(type, active) => void turn(type, active)} onEdit={setEditing} />
+            <RuleList items={shown} categories={named} severities={severities} mayManage={mayManage} switching={switching} onSwitch={(type, active) => void turn(type, active)} onEdit={setEditing} />
           )}
         </>
       )}
@@ -127,6 +181,7 @@ export function ViolationTypesPage() {
           key={editing === 'new' ? 'new' : editing.code}
           type={editing === 'new' ? null : editing}
           categories={named}
+          severities={severities}
           step={{ previous: shown[at - 1] ?? null, next: at < 0 ? null : (shown[at + 1] ?? null) }}
           onStep={setEditing}
           onClose={() => setEditing(null)}
@@ -148,6 +203,7 @@ export function ViolationTypesPage() {
 
 interface RuleListProps {
   categories: Categories;
+  severities: Severities;
   items: readonly ViolationType[];
   mayManage: boolean;
   /** The code of the rule that is being switched. */
@@ -157,7 +213,7 @@ interface RuleListProps {
 }
 
 /** Number, whose rule it is, and what else is true of it. */
-function Marks({ type, categories }: { type: ViolationType; categories: Categories }) {
+function Marks({ type, categories, severities }: { type: ViolationType; categories: Categories; severities: Severities }) {
   const { t } = useDisciplineTranslation();
   return (
     <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-normal text-muted-foreground">
@@ -170,7 +226,7 @@ function Marks({ type, categories }: { type: ViolationType; categories: Categori
           {t(`rule.source.${type.source}`)}
         </>
       ) : null}
-      {type.severity ? <SeverityBadge severity={type.severity} /> : null}
+      {type.severity ? <SeverityBadge severity={type.severity} severities={severities} /> : null}
       {type.active ? null : (
         <Badge tone="muted" icon={CircleMinusIcon}>
           {t('table.inactive')}
@@ -185,7 +241,7 @@ function Marks({ type, categories }: { type: ViolationType; categories: Categori
   );
 }
 
-function RuleList({ items, categories, mayManage, switching, onSwitch, onEdit }: RuleListProps) {
+function RuleList({ items, categories, severities, mayManage, switching, onSwitch, onEdit }: RuleListProps) {
   const { t } = useDisciplineTranslation();
   const typeName = useTypeName();
   const penaltyLabel = usePenaltyLabel();
@@ -208,7 +264,7 @@ function RuleList({ items, categories, mayManage, switching, onSwitch, onEdit }:
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 font-medium">
                 {typeName(type)}
-                <Marks type={type} categories={categories} />
+                <Marks type={type} categories={categories} severities={severities} />
               </div>
               {mayManage ? turn(type) : null}
             </div>
@@ -252,7 +308,7 @@ function RuleList({ items, categories, mayManage, switching, onSwitch, onEdit }:
                 <tr key={type.id} className="border-t border-border">
                   <th scope="row" className={cn(thClasses, 'min-w-56')}>
                     {typeName(type)}
-                    <Marks type={type} categories={categories} />
+                    <Marks type={type} categories={categories} severities={severities} />
                   </th>
                   {Array.from({ length: COLUMNS }, (_, index) => {
                     const penalty = penaltyAt(type, index);

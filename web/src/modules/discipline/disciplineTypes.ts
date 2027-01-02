@@ -40,7 +40,11 @@ export const PENALTY_KINDS: readonly PenaltyKind[] = [
 export const KNOWN_WARNINGS = ['NO_CONTRACT', 'DISCOVERED_OVER_30_DAYS_AGO', 'DISMISSAL_NEEDS_EOS', 'TABLE_NEEDS_VERIFICATION', 'PENALTY_BASE_NOT_WORKED_OUT'] as const;
 
 /** T-0299: the log, exemptions, reports and the sources of a rule. */
+/** The code of a severity of the company (T-0327): its words stand in `ViolationSeverityLevel`. */
 export type ViolationSeverity = Schemas['ViolationSeverity'];
+export type ViolationSeverityLevel = Schemas['ViolationSeverityLevel'];
+export type ViolationTelling = Schemas['ViolationTelling'];
+export type ViolationCategoryCount = Schemas['ViolationCategoryCount'];
 export type ViolationLogState = Schemas['ViolationLogState'];
 export type ViolationLogEntry = Schemas['ViolationLogEntry'];
 export type ViolationLogPage = Schemas['ViolationLogPage'];
@@ -53,6 +57,5 @@ export type ViolationReportStatus = Schemas['ViolationReportStatus'];
 export type ViolationReportInput = Schemas['ViolationReportInput'];
 export type ViolationReportUpdate = Schemas['ViolationReportUpdate'];
 
-export const SEVERITIES: readonly ViolationSeverity[] = ['LOW', 'MEDIUM', 'HIGH'];
 /** The files of a violation, and of the report it came from, are kept under this kind of record. */
 export const VIOLATION_FILES = 'discipline_violation';

@@ -93,7 +93,7 @@ describe('validateViolation', () => {
   const base = { employee_id: 'e', violation_code: 'late', occurred_on: '2026-12-10', discovered_on: '', occurred_time: '', severity: '' as const, share: false, investigation_notes: ' said sorry ' };
 
   it('builds the body (no discovery date = null)', () => {
-    expect(validateViolation(base, TODAY).body).toEqual({
+    expect(validateViolation(base, TODAY, true).body).toEqual({
       employee_id: 'e',
       violation_code: 'late',
       occurred_on: '2026-12-10',
@@ -101,7 +101,7 @@ describe('validateViolation', () => {
       investigation_notes: 'said sorry',
       share_with_employee: false,
     });
-    expect(validateViolation({ ...base, occurred_time: '08:30', severity: 'HIGH', share: true }, TODAY).body).toMatchObject({
+    expect(validateViolation({ ...base, occurred_time: '08:30', severity: 'HIGH', share: true }, TODAY, true).body).toMatchObject({
       occurred_time: '08:30',
       severity: 'HIGH',
       share_with_employee: true,
@@ -109,10 +109,12 @@ describe('validateViolation', () => {
   });
 
   it('checks the dates and the notes', () => {
-    expect(validateViolation({ ...base, occurred_on: '2026-12-13' }, TODAY).errors.occurred_on).toBe('record.error.future');
-    expect(validateViolation({ ...base, occurred_on: '2025-12-11' }, TODAY).errors.occurred_on).toBe('record.error.tooOld');
-    expect(validateViolation({ ...base, discovered_on: '2026-12-09' }, TODAY).errors.discovered_on).toBe('record.error.beforeOccurred');
-    expect(validateViolation({ ...base, investigation_notes: '  ' }, TODAY).errors.investigation_notes).toBe('form.required');
+    expect(validateViolation({ ...base, occurred_on: '2026-12-13' }, TODAY, true).errors.occurred_on).toBe('record.error.future');
+    expect(validateViolation({ ...base, occurred_on: '2025-12-11' }, TODAY, true).errors.occurred_on).toBe('record.error.tooOld');
+    expect(validateViolation({ ...base, discovered_on: '2026-12-09' }, TODAY, true).errors.discovered_on).toBe('record.error.beforeOccurred');
+    expect(validateViolation({ ...base, investigation_notes: '  ' }, TODAY, true).errors.investigation_notes).toBe('form.required');
+    // The rule does not ask for words (T-0327): nothing is sent for them.
+    expect(validateViolation({ ...base, investigation_notes: '  ' }, TODAY, false).body).not.toHaveProperty('investigation_notes');
   });
 
   it('refuses a discovery more than 30 days ago (Art. 69), like the server', () => {
@@ -121,8 +123,8 @@ describe('validateViolation', () => {
     expect(discoveredTooLate('2026-11-11', TODAY)).toBe(true);
     expect(discoveredTooLate('2026-11-12', TODAY)).toBe(false);
     expect(discoveredTooLate('', TODAY)).toBe(false);
-    expect(validateViolation({ ...old, discovered_on: '2026-11-11' }, TODAY).errors.discovered_on).toBe('record.error.discoveredTooLate');
-    expect(validateViolation({ ...old, discovered_on: '2026-11-12' }, TODAY).body).not.toBeNull();
+    expect(validateViolation({ ...old, discovered_on: '2026-11-11' }, TODAY, true).errors.discovered_on).toBe('record.error.discoveredTooLate');
+    expect(validateViolation({ ...old, discovered_on: '2026-11-12' }, TODAY, true).body).not.toBeNull();
     expect(SERVER_CODE.DISCOVERED_OVER_30_DAYS_AGO).toBe('record.error.discoveredTooLate');
     // T-0136: nobody records a violation on his own employee record.
     expect(SERVER_CODE.OWN_VIOLATION_RECORD).toBe('record.error.ownRecord');

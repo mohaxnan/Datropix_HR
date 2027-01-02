@@ -19,12 +19,13 @@ import { type Categories, useCategories } from './categories';
 import { disciplineApi } from './disciplineApi';
 import { takesMoney } from './disciplineModel';
 import { DisciplineTabs } from './DisciplineTabs';
-import type { ViolationLogEntry, ViolationLogPage } from './disciplineTypes';
-import { LogStateBadge, Money, SeverityBadge, tdClasses, thClasses, useOccurrenceLabel, usePenaltyLabel, useTypeName } from './disciplineUi';
+import type { ViolationCategoryCount, ViolationLogEntry, ViolationLogPage } from './disciplineTypes';
+import { LogStateBadge, Money, SeverityBadge, TellingBadge, tdClasses, thClasses, useOccurrenceLabel, usePenaltyLabel, useTypeName } from './disciplineUi';
 import { LogFilterBar } from './LogFilterBar';
 import { LOG_STATES, type LogFilters, type LogSort, isFiltered, keepSearch, logEntryHref, logHref, logQuery, readLogFilters, reasonOfState } from './logModel';
 import { DISCIPLINE_PATHS } from './paths';
 import { RecordViolationDialog } from './RecordViolationDialog';
+import { type Severities, useSeverities } from './severities';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 
 /** "50+" when the first page is full: the list of objections has no count of its own. */
@@ -63,6 +64,28 @@ function ObjectionChips() {
   );
 }
 
+/** How many of each category fit the other filters; pressed, the list shows that one only. One whose rule is gone has no category to ask for. */
+export function CategoryCounts({ counts, categories, value, onChange }: { counts: readonly ViolationCategoryCount[]; categories: Categories; value: string; onChange: (category: string) => void }) {
+  const { t } = useDisciplineTranslation();
+  if (counts.length === 0) return null;
+  return (
+    <div role="group" aria-label={t('log.byCategory')} className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-muted-foreground">{t('log.byCategory')}</span>
+      {counts.map(({ category, count }) =>
+        category === null ? (
+          <span key="none" className="text-muted-foreground">
+            {`${t('log.ruleGone')} (${count})`}
+          </span>
+        ) : (
+          <Button key={category} type="button" size="sm" variant={value === category ? 'secondary' : 'outline'} aria-pressed={value === category} onClick={() => onChange(value === category ? '' : category)}>
+            {`${categories.name(category)} (${count})`}
+          </Button>
+        ),
+      )}
+    </div>
+  );
+}
+
 /** `/discipline/violations`: the log of all violations the reader may see, with its counts, search, filters and order. */
 export function ViolationsPage() {
   const { t, i18n } = useDisciplineTranslation();
@@ -72,14 +95,15 @@ export function ViolationsPage() {
   const query = logQuery(filters, currentLocale(i18n));
   const list = usePaged<ViolationLogEntry, ViolationLogPage>((cursor) => disciplineApi.log(client, query, cursor), [client, JSON.stringify(query)]);
   const categories = useCategories();
+  const severities = useSeverities();
   const [recording, setRecording] = useState(false);
   const mayRecord = can(PERMISSION.disciplineRecord);
   const filtered = isFiltered(filters);
   // The counts stay while the next list is read.
-  const lastCounts = useRef<ViolationLogPage['counts'] | null>(null);
-  if (list.state.status === 'ready') lastCounts.current = list.state.data.counts;
-  const counts = lastCounts.current;
-  const countOf = (key: 'ALL' | (typeof LOG_STATES)[number]) => (counts ? { ALL: counts.all, OPEN: counts.open, CLOSED: counts.closed, EXEMPTED: counts.exempted }[key] : null);
+  const lastPage = useRef<Pick<ViolationLogPage, 'counts' | 'by_category'> | null>(null);
+  if (list.state.status === 'ready') lastPage.current = list.state.data;
+  const counts = lastPage.current?.counts ?? null;
+  const countOf = (key: 'ALL' | (typeof LOG_STATES)[number]) => (counts ? { ALL: counts.all, OPEN: counts.open, CLOSED: counts.closed, EXEMPTED: counts.exempted, EXPIRED: counts.expired ?? null }[key] : null);
 
   function apply(next: LogFilters) {
     keepSearch(next.q);
@@ -123,7 +147,7 @@ export function ViolationsPage() {
         </Link>
       </p>
       {can(PERMISSION.disciplineObjectionDecide) ? <ObjectionChips /> : null}
-      <LogFilterBar filters={filters} categories={categories} onApply={apply} />
+      <LogFilterBar filters={filters} categories={categories} severities={severities} onApply={apply} />
       <FilterTabs
         label={t('list.filter')}
         tabs={(['ALL', ...LOG_STATES] as const).map((key) => {
@@ -133,6 +157,7 @@ export function ViolationsPage() {
         value={filters.state || 'ALL'}
         onChange={(key) => apply({ ...filters, state: key === 'ALL' ? '' : key })}
       />
+      <CategoryCounts counts={lastPage.current?.by_category ?? []} categories={categories} value={filters.category} onChange={(category) => apply({ ...filters, category })} />
       {list.state.status === 'loading' ? (
         <LoadingState lines={6} />
       ) : list.state.status === 'failed' ? (
@@ -152,7 +177,7 @@ export function ViolationsPage() {
         />
       ) : (
         <>
-          <LogTable items={list.items} categories={categories} filters={filters} onSort={(sort, order) => apply({ ...filters, sort, order })} />
+          <LogTable items={list.items} categories={categories} severities={severities} filters={filters} onSort={(sort, order) => apply({ ...filters, sort, order })} />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
@@ -200,7 +225,7 @@ function PenaltyCell({ entry }: { entry: ViolationLogEntry }) {
   );
 }
 
-function LogTable({ items, categories, filters, onSort }: { items: readonly ViolationLogEntry[]; categories: Categories; filters: LogFilters; onSort: (sort: LogSort, order: 'ASC' | 'DESC') => void }) {
+function LogTable({ items, categories, severities, filters, onSort }: { items: readonly ViolationLogEntry[]; categories: Categories; severities: Severities; filters: LogFilters; onSort: (sort: LogSort, order: 'ASC' | 'DESC') => void }) {
   const { t } = useDisciplineTranslation();
   const dates = useDateFormatters();
   const pick = usePick();
@@ -217,6 +242,8 @@ function LogTable({ items, categories, filters, onSort }: { items: readonly Viol
         <span className="sr-only">{t('log.file', { n: entry.attachment_count })}</span>
       </span>
     ) : null;
+  const expiry = (entry: ViolationLogEntry) =>
+    entry.expires_on ? <span className="block text-xs text-muted-foreground">{t(entry.state === 'EXPIRED' ? 'log.countedUntil' : 'log.countsUntil', { date: dates.civil(entry.expires_on) })}</span> : null;
   return (
     <>
       <ul aria-label={caption} className="flex flex-col gap-3 md:hidden">
@@ -242,8 +269,10 @@ function LogTable({ items, categories, filters, onSort }: { items: readonly Viol
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <LogStateBadge state={entry.state} />
-              {entry.severity ? <SeverityBadge severity={entry.severity} /> : null}
+              <TellingBadge telling={entry.telling} />
+              {entry.severity ? <SeverityBadge severity={entry.severity} severities={severities} /> : null}
               <span className="text-xs text-muted-foreground">{t(`log.why.${reasonOfState(entry)}`)}</span>
+              {expiry(entry)}
               {clip(entry)}
             </div>
           </li>
@@ -301,7 +330,7 @@ function LogTable({ items, categories, filters, onSort }: { items: readonly Viol
                     ) : null}
                   </td>
                   <td className={tdClasses}>
-                    <SeverityBadge severity={entry.severity} />
+                    <SeverityBadge severity={entry.severity} severities={severities} />
                   </td>
                   <td className={tdClasses}>{entry.reporter ? nameOf(entry.reporter) : <span className="text-muted-foreground">{t('log.noReporter')}</span>}</td>
                   <td className={tdClasses}>
@@ -310,6 +339,12 @@ function LogTable({ items, categories, filters, onSort }: { items: readonly Viol
                   <td className={tdClasses}>
                     <LogStateBadge state={entry.state} />
                     <span className="mt-1 block text-xs text-muted-foreground">{t(`log.why.${reasonOfState(entry)}`)}</span>
+                    {expiry(entry)}
+                    {entry.telling ? (
+                      <span className="mt-1 block">
+                        <TellingBadge telling={entry.telling} />
+                      </span>
+                    ) : null}
                   </td>
                 </tr>
               ))}

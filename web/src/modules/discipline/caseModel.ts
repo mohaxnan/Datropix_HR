@@ -8,7 +8,7 @@ import type { MyViolation, Objection, ObjectionOutcome, ViolationExemption } fro
  * display only and never sent back. D1 asks the API to compute it (`stage` on each item, T-0143b); until then
  * this is the single place web derives it, from the T-0142 fields.
  */
-export const STAGES = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9'] as const;
+export const STAGES = ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9'] as const;
 export type Stage = (typeof STAGES)[number];
 
 /** The fields both views share (HR `Violation` and the employee's `MyViolation`). */
@@ -28,12 +28,18 @@ export type CaseFields = Pick<
   | 'effective_amount'
   | 'deduct_month'
 > & {
+  /** S0 (T-0327): HR tells him, and nobody did yet. Only in HR's view: until then he finds nothing of it. */
+  tell_by_task?: boolean;
+  told_at?: string | null;
   /** S9 (T-0299): exempted from the penalty. */
   exempted_at?: string | null;
   /** The employee's view: paid back, or owed to him, after an objection or an exemption. */
   refund_due?: number;
   refunded_amount?: number;
 };
+
+/** HR has still to tell him, or never will: it was rejected or cancelled before. */
+export const isUntold = (v: Pick<CaseFields, 'tell_by_task' | 'told_at'>): boolean => v.tell_by_task === true && !v.told_at;
 
 export function caseStage(v: CaseFields, today: string): Stage {
   if (v.exempted_at) return 'S9';
@@ -43,6 +49,7 @@ export function caseStage(v: CaseFields, today: string): Stage {
     case 'REJECTED':
       return 'S7';
     case 'PENDING_APPROVAL':
+      if (isUntold(v)) return 'S0';
       return !v.statement_submitted_at && v.statement_due_on !== null && today <= v.statement_due_on ? 'S1' : 'S2';
     case 'APPROVED':
       switch (v.objection_status) {
@@ -86,6 +93,7 @@ export type StepKey = (typeof STEPPER)[number];
 /** Index of the current step; `ended` = the case stopped before the last step (rejected / cancelled). */
 export function stepOf(stage: Stage): { current: number; ended: boolean } {
   switch (stage) {
+    case 'S0':
     case 'S1':
       return { current: 1, ended: false };
     case 'S2':
@@ -116,6 +124,10 @@ export function decisionDueOn(v: Pick<CaseFields, 'statement_due_on' | 'statemen
   const end = submitted && submitted > v.statement_due_on ? submitted : v.statement_due_on;
   return addDays(end, DECISION_LIMIT_DAYS);
 }
+
+/** Labour Law Art. 69: nobody is told of a violation that was discovered more than this many days ago. */
+export const TELL_LIMIT_DAYS = 30;
+export const tellBy = (v: Pick<MyViolation, 'discovered_on'>): string => addDays(v.discovered_on, TELL_LIMIT_DAYS);
 
 /** The deadline that matters in this stage (for the countdown line), or null. */
 export function stageDeadline(stage: Stage, v: CaseFields, answerDueOn: string | null = null): string | null {

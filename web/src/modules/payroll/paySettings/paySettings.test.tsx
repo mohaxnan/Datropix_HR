@@ -107,10 +107,10 @@ describe('the menu', () => {
     expect(new Set(inMenu).size).toBe(inMenu.length);
     const daily = ['/people/org', '/people/positions'];
     expect(inMenu.filter((href) => !isSettingsPath(href.split('?')[0]!))).toEqual(daily);
-    // What the settings home leads to and the menu does not: the payroll pages, the names and the custody items of the daily work.
+    // What the settings home leads to and the menu does not: the payroll pages, the names, the custody items of the daily work and the second view of the violations table.
     const home = SECTIONS.flatMap((def) => [def.href, ...def.links.map(({ href }) => href)]);
     const pay = payItems(() => true).map(({ href }) => href);
-    expect([...new Set(home)].filter((href) => !inMenu.includes(href) && !pay.includes(href.split('?')[0]!))).toEqual(['/payroll/names', '/payroll/calculation-settings', '/custody/assets']);
+    expect([...new Set(home)].filter((href) => !inMenu.includes(href) && !pay.includes(href.split('?')[0]!))).toEqual(['/payroll/names', '/payroll/calculation-settings', '/discipline/table?view=severities', '/custody/assets']);
   });
 
   it('shows no page whose right the reader lacks', () => {

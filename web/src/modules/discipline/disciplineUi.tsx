@@ -9,13 +9,17 @@ import {
   CircleXIcon,
   ClockIcon,
   EqualIcon,
+  HistoryIcon,
+  MegaphoneIcon,
+  MegaphoneOffIcon,
   type LucideIcon,
   TriangleAlertIcon,
 } from 'lucide-react';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { penaltyText } from './disciplineModel';
-import type { DeductionStatus, Penalty, ViolationLogState, ViolationSeverity, ViolationStatus } from './disciplineTypes';
+import type { DeductionStatus, Penalty, ViolationLogState, ViolationSeverity, ViolationStatus, ViolationTelling } from './disciplineTypes';
+import type { OwnSeverityName, Severities, SeverityRank } from './severities';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 
 export const thClasses = 'px-3 py-2.5 text-start font-medium';
@@ -91,20 +95,22 @@ export function useOccurrenceLabel() {
   return (occurrence: number) => t(`occurrence.${occurrence}`, { defaultValue: t('occurrence.more', { n: occurrence }) });
 }
 
-const SEVERITY_LOOK: Record<ViolationSeverity, { tone: Tone; icon: LucideIcon }> = {
-  LOW: { tone: 'muted', icon: ChevronDownIcon },
-  MEDIUM: { tone: 'warning', icon: EqualIcon },
-  HIGH: { tone: 'danger', icon: ChevronUpIcon },
+const SEVERITY_LOOK: Record<SeverityRank, { tone: Tone; icon: LucideIcon }> = {
+  lowest: { tone: 'muted', icon: ChevronDownIcon },
+  middle: { tone: 'warning', icon: EqualIcon },
+  highest: { tone: 'danger', icon: ChevronUpIcon },
 };
 
 /** How serious it is: shape and word; nothing stated is said as such. */
-export function SeverityBadge({ severity }: { severity: ViolationSeverity | null | undefined }) {
+export function SeverityBadge({ severity, severities, own }: { severity: ViolationSeverity | null | undefined; severities: Severities; own?: OwnSeverityName }) {
   const { t } = useDisciplineTranslation();
   if (!severity) return <span className="text-muted-foreground">{t('severity.none')}</span>;
-  const look = SEVERITY_LOOK[severity];
+  // Without the list nobody knows where it stands: only its word is shown.
+  const rank = severities.rank(severity);
+  const look = rank ? SEVERITY_LOOK[rank] : null;
   return (
-    <Badge tone={look.tone} icon={look.icon}>
-      {t(`severity.${severity}`)}
+    <Badge tone={look?.tone ?? 'muted'} icon={look?.icon ?? EqualIcon}>
+      {severities.name(severity, own)}
     </Badge>
   );
 }
@@ -113,6 +119,7 @@ const LOG_STATE_LOOK: Record<ViolationLogState, { tone: Tone; icon: LucideIcon }
   OPEN: { tone: 'info', icon: ClockIcon },
   CLOSED: { tone: 'success', icon: CircleCheckIcon },
   EXEMPTED: { tone: 'muted', icon: CircleMinusIcon },
+  EXPIRED: { tone: 'muted', icon: HistoryIcon },
 };
 
 export function LogStateBadge({ state }: { state: ViolationLogState }) {
@@ -121,6 +128,17 @@ export function LogStateBadge({ state }: { state: ViolationLogState }) {
   return (
     <Badge tone={look.tone} icon={look.icon}>
       {t(`log.state.${state}`)}
+    </Badge>
+  );
+}
+
+/** The employee does not know of it yet; for HR only. */
+export function TellingBadge({ telling }: { telling: ViolationTelling | null | undefined }) {
+  const { t } = useDisciplineTranslation();
+  if (!telling) return null;
+  return (
+    <Badge tone="warning" icon={telling === 'TO_TELL' ? MegaphoneIcon : MegaphoneOffIcon}>
+      {t(`telling.badge.${telling}`)}
     </Badge>
   );
 }

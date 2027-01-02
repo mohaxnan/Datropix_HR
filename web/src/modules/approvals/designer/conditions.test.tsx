@@ -220,7 +220,7 @@ describe('the words of the catalogue', () => {
     const kind = factKindOf(type);
     const offered = offeredFacts(kind, conditionFacts(type, []).facts);
     for (const fact of [...offered.employee, ...offered.request]) {
-      const keys = [factNameKey(kind, fact), ...fact.options.map((option) => codeNameKey(kind, fact, option.code))];
+      const keys = [factNameKey(kind, fact), ...fact.options.filter((option) => !option.label_ar || !option.label_en).map((option) => codeNameKey(kind, fact, option.code))];
       for (const key of keys) {
         expect(key, `${fact.field} ${JSON.stringify(fact.options)}`).not.toBeNull();
         for (const words of [ar, en]) expect(typeof at(words, key!), key!).toBe('string');

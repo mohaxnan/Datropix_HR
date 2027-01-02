@@ -188,7 +188,8 @@
     "LOAN_FORGIVEN_PART": "The company forgave a part of your loan. What a payroll run already held is still deducted from your salary. Open the loan to see the amounts and the reason.",
     "SALARY_CHANGED": "The pay of {{name}} changed from {{date}}.",
     "SALARY_CHANGED_OWN": "Your pay changed from {{date}}. Ask HR for the details.",
-    "SETTLEMENT_SHEET_WAITING": "The attendance of the last days of an employee who is leaving is waiting for your review."
+    "SETTLEMENT_SHEET_WAITING": "The attendance of the last days of an employee who is leaving is waiting for your review.",
+    "VIOLATION_NOT_TOLD": "{{name}} was not told of a recorded violation, and nobody has the task to do it. The last day to tell him is {{date}}."
   },
   "settings": {
     "title": "Alert settings",

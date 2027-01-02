@@ -1,3 +1,4 @@
+import { addDays } from '@datropix/date-utils';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -62,6 +63,7 @@ describe('the filters in the address', () => {
   it('says why a violation stands where it stands', () => {
     expect(reasonOfState({ state: 'OPEN', status: 'PENDING_APPROVAL', exempted_at: null })).toBe('PENDING');
     expect(reasonOfState({ state: 'OPEN', status: 'APPROVED', exempted_at: null })).toBe('OBJECTION');
+    expect(reasonOfState({ state: 'EXPIRED', status: 'APPROVED', exempted_at: null })).toBe('EXPIRED');
     expect(reasonOfState({ state: 'CLOSED', status: 'REJECTED', exempted_at: null })).toBe('REJECTED');
     expect(reasonOfState({ state: 'EXEMPTED', status: 'APPROVED', exempted_at: '2026-12-01T00:00:00Z' })).toBe('EXEMPTED');
     expect(reasonOfState({ state: 'EXEMPTED', status: 'APPROVED', exempted_at: null })).toBe('OBJECTION_ACCEPTED');
@@ -110,6 +112,35 @@ describe('the violation log', () => {
     unmount();
     renderScreen(<ViolationsPage />, { client, permissions: HR, locale: 'en' });
     expect(await screen.findByRole('button', { name: 'Record a violation' })).toBeInTheDocument();
+  });
+});
+
+describe('what the log says more (T-0327)', () => {
+  it('has a tab for the expired ones, and the counts of the categories choose one', async () => {
+    const { client, db, asked } = mockApi();
+    db.violations[0]!.expires_on = addDays(db.today, -1);
+    const { user } = renderScreen(<ViolationsPage />, { client, permissions: READER, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Expired (1)' }));
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(asked.at(-1)!.get('state')).toBe('EXPIRED');
+    expect(within(rows()[0]!).getByText('Not counted for repetition')).toBeInTheDocument();
+    expect(within(rows()[0]!).getByText(/^Counted until/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^All/ }));
+    const category = await screen.findByRole('button', { name: 'Working hours (3)' });
+    await user.click(category);
+    await waitFor(() => expect(asked.at(-1)!.get('category')).toBe('WORK_HOURS'));
+    expect(category).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('names a severity in the words of the company, and by its place in the list', async () => {
+    const { client, db } = mockApi();
+    db.severities.push({ code: 'GRAVE', name_ar: 'جسيمة', name_en: 'Grave', position: 40, active: false });
+    db.log.get(db.violations[0]!.id)!.severity = 'GRAVE';
+    const { user } = renderScreen(<ViolationsPage />, { client, permissions: READER, locale: 'en' });
+    expect((await screen.findAllByText('Grave')).length).toBeGreaterThan(0);
+    // Switched off, it can still be looked for.
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    expect(within(screen.getByLabelText('Severity')).getByRole('option', { name: 'Grave' })).toBeInTheDocument();
   });
 });
 
