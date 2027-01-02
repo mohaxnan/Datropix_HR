@@ -19,7 +19,7 @@
 //! since does not: a settlement keeps its rules once sent (ADR-0018, point 7).
 //!
 //! And for the annual leave balance it pays (T-0153 q1190-7): another one than at submit sends it back to DRAFT with
-//! [`open_leaves::BALANCE_CHANGED`]. A leave that waited at the sending and was refused since gave its days back.
+//! [`open_leaves::BALANCE_CHANGED`]. It can be corrected by hand since.
 //!
 //! And for months still owed from before (T-0280 S7): while one is left the settlement goes back to DRAFT with
 //! [`crate::earlier_months::EARLIER_MONTH_OWED`].
