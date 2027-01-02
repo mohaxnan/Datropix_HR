@@ -302,6 +302,16 @@ pub trait Leavers: Send + Sync {
         code: &'a str,
         requests: &'a [uuid::Uuid],
     ) -> MonthsFuture<'a, std::collections::HashSet<uuid::Uuid>>;
+
+    /// The days of `employees` whose attendance a settlement that is not cancelled leaves out, in the months it pays: (employee, first of the
+    /// month, day). Nobody pays or takes a later change of one (q1200-4). None, unless the settlements say so.
+    fn days_left_out<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _employees: &'a [uuid::Uuid],
+    ) -> MonthsFuture<'a, std::collections::HashSet<(uuid::Uuid, NaiveDate, NaiveDate)>> {
+        Box::pin(async { Ok(std::collections::HashSet::new()) })
+    }
 }
 
 /// No payroll lock is known (unit tests): every month counts as open. Production wires

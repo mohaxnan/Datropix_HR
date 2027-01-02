@@ -34,10 +34,12 @@ use payroll::for_settlement::{
     self, LeaverDay, LeaverDays, LeaverRequestKind, SheetDifferenceCause,
 };
 use payroll::last_salary::{KeptSalaryMonth, SettlementSalaryAttendance};
+use payroll::open_differences::MonthAndDay;
 use payroll::pay_groups::PayGroup;
 use payroll::settlement_differences::SettlementDifferenceState;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
 use crate::exit_cases::ExitCasePlace;
@@ -150,9 +152,9 @@ pub struct SettlementSheet {
     pub left_out: Option<SettlementLeftOut>,
     /// Overtime that was recorded for him and is in no amount of this settlement (warning ATTENDANCE_OVERTIME_UNPAID): of a dismissed sheet,
     /// of days nobody reviewed, or of a pay group that enters overtime by hand, less the overtime entered by hand in the run of the month.
-    /// Above 0 the receipt must not say that he received everything: name it. While the settlement is a draft it can still be paid: enter it
-    /// as overtime in his open payroll run of the month, or as an addition here. Once the settlement is confirmed, no payroll run and no
-    /// correction of a payslip pays it any more.
+    /// Above 0 the receipt must not say that he received everything: say that this settlement does not count it. Of a dismissed sheet: while
+    /// the settlement is a draft, ask for the sheet again and have it confirmed. An addition typed by hand is not linked to it and changes
+    /// nothing here. Once the settlement is confirmed, no payroll run and no correction of a payslip counts it.
     pub overtime_unpaid_minutes: i64,
 }
 
@@ -260,6 +262,10 @@ pub struct SettlementAttendance {
     pub state: SettlementSheetState,
     /// As [`SettlementSheet`], each day compared.
     pub changed: bool,
+    /// Where the month of the last working day takes attendance from. CONFIRMED_SHEET: confirming also accepts the overtime nobody answered,
+    /// and the settlement counts it. LIVE: the records count without a confirmation, and confirming accepts no overtime: only overtime
+    /// entered by hand in the run of the month counts. NONE: nothing of attendance counts.
+    pub attendance_source: SheetAttendanceSource,
     /// The settlement is sent only once its sheet is confirmed or dismissed (`final_needs_sheet`).
     pub required: bool,
     /// Nothing is missing: the days of today are confirmed or were left out, or there is none to review.
@@ -313,7 +319,7 @@ pub struct SettlementSheetDismissInput {
     pub days_key: String,
     /// 3–500 characters (LENGTH). Whoever reads the settlement reads it.
     pub reason: String,
-    /// True: the caller saw that the overtime of these days is not paid by the settlement. Needed when the sheet has overtime, approved or
+    /// True: the caller saw that the settlement does not count the overtime of these days. Needed when the sheet has overtime, approved or
     /// waiting (409 OVERTIME_UNPAID); without overtime it says nothing.
     pub leave_overtime_unpaid: bool,
 }
@@ -346,10 +352,11 @@ struct Stored {
     days: Option<sqlx::types::Json<BTreeMap<NaiveDate, String>>>,
     reason: Option<String>,
     first_day: Option<NaiveDate>,
+    left_out: Option<sqlx::types::Json<LeftOutSums>>,
 }
 
 /// The sums that a dismissal keeps of its days.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct LeftOutSums {
     days: i64,
     absent_days: i64,
@@ -358,10 +365,18 @@ struct LeftOutSums {
     short_minutes: i64,
     overtime_approved_minutes: i64,
     overtime_waiting_minutes: i64,
+    /// Both together, of the days that have some.
+    #[serde(default)]
+    overtime_by_day: BTreeMap<NaiveDate, i64>,
 }
 
 impl LeftOutSums {
-    fn of(totals: &SettlementSheetTotals) -> Self {
+    fn of(days: &[LeaverDay]) -> Self {
+        let totals = SettlementSheetTotals::of(days);
+        let overtime = days.iter().map(|day| {
+            let minutes = day.overtime_approved_minutes + day.overtime_waiting_minutes;
+            (day.work_date.as_naive(), minutes)
+        });
         LeftOutSums {
             days: totals.days,
             absent_days: totals.absent_days,
@@ -370,6 +385,7 @@ impl LeftOutSums {
             short_minutes: totals.short_minutes,
             overtime_approved_minutes: totals.overtime_approved_minutes,
             overtime_waiting_minutes: totals.overtime_waiting_minutes,
+            overtime_by_day: overtime.filter(|(_, minutes)| *minutes > 0).collect(),
         }
     }
 
@@ -416,6 +432,11 @@ impl Stored {
         })
     }
 
+    /// The days that were decided.
+    fn days(&self) -> impl Iterator<Item = NaiveDate> + '_ {
+        self.days.iter().flat_map(|days| days.0.keys().copied())
+    }
+
     /// The days of today are not those that were decided: another last working day, a day recorded otherwise, or one that was not
     /// there. A decided day that a monthly sheet or a locked run has by now changes nothing.
     fn differs(&self, last_day: NaiveDate, days: &[LeaverDay]) -> bool {
@@ -431,7 +452,7 @@ impl Stored {
 async fn stored_of(tx: &mut TenantTx, settlement: Uuid) -> Result<Vec<Stored>, AppError> {
     sqlx::query_as(
         "SELECT id, state, asked_by_membership_id, by_system, asked_at, handed_to_membership_id, decided_by_membership_id, decided_at, \
-                last_day, days, reason, first_day \
+                last_day, days, reason, first_day, left_out \
          FROM eos_settlement_sheets WHERE tenant_id = $1 AND settlement_id = $2 ORDER BY asked_at DESC, id DESC",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -460,7 +481,7 @@ impl Newest {
         s: &Settlement,
         names: &HashMap<Uuid, EmployeeRef>,
     ) -> Option<SettlementLeftOut> {
-        let sums = self.left_out.as_ref()?.0;
+        let sums = &self.left_out.as_ref()?.0;
         let by = self.decided_by_membership_id?;
         (sums.days > 0 && self.last_day == Some(s.last_working_day.as_naive())).then_some(
             SettlementLeftOut {
@@ -525,8 +546,9 @@ pub(crate) async fn fill(
     Ok(())
 }
 
-/// Overtime that is in no amount (pure). A month that left the days out, that nobody reviewed or that counted the records says their
-/// overtime itself. One that took another source knows nothing of the dismissed days: theirs is added.
+/// Overtime that is in no amount (pure): the months of the settlement say it, those that leave days out with the overtime of these days. A
+/// month that was calculated before the dismissal does not know it yet: until the next calculation, and so until the sending, the overtime of
+/// the sheet is added. Never where the days are in no month that is paid here: a run may have counted them from its monthly sheet (q1200-4).
 fn overtime_unpaid(months: &[KeptSalaryMonth], left_out: Option<&SettlementLeftOut>) -> i64 {
     let counting = || months.iter().map(|one| &one.month).filter(|one| one.counts);
     let of_months: i64 = counting().map(|one| one.overtime_unpaid_minutes).sum();
@@ -538,9 +560,17 @@ fn overtime_unpaid(months: &[KeptSalaryMonth], left_out: Option<&SettlementLeftO
                 | SettlementSalaryAttendance::Records
         )
     });
-    let of_sheet = left_out.filter(|_| !said).map_or(0, |one| {
-        one.overtime_approved_minutes + one.overtime_waiting_minutes
+    let does_not_know = counting().any(|one| match one.attendance {
+        SettlementSalaryAttendance::SettlementSheet => true,
+        // The sheet of the month ends before its days do: the others are days of the settlement.
+        SettlementSalaryAttendance::MonthlySheet => one.attendance_to.is_none_or(|to| to < one.to),
+        _ => false,
     });
+    let of_sheet = left_out
+        .filter(|_| does_not_know && !said)
+        .map_or(0, |one| {
+            one.overtime_approved_minutes + one.overtime_waiting_minutes
+        });
     of_months + of_sheet
 }
 
@@ -595,8 +625,16 @@ pub(crate) struct ForSalary {
     /// It is confirmed for the days of today: they count (T-0290 S-F1).
     pub reviewed: bool,
     /// The days it was dismissed for: nothing of them counts. Also when one of them changed since: that is said, and while the settlement is
-    /// a draft somebody decides again.
-    pub left_out: Vec<NaiveDate>,
+    /// a draft somebody decides again. A monthly sheet that is confirmed with them later changes nothing, as [`Stored::differs`] says
+    /// (q1200-4).
+    /// Each with its minutes of overtime when it was dismissed.
+    pub left_out: Vec<(NaiveDate, i64)>,
+}
+
+impl ForSalary {
+    pub(crate) fn days_left_out(&self) -> Vec<NaiveDate> {
+        self.left_out.iter().map(|(day, _)| *day).collect()
+    }
 }
 
 pub(crate) async fn for_salary(
@@ -614,19 +652,72 @@ pub(crate) async fn for_salary(
             let today = days_of(module, tx, s, false).await?;
             Ok(ForSalary {
                 reviewed: !standing(last_day, Some(newest), today)?.changed,
-                left_out: Vec::new(),
+                ..ForSalary::default()
             })
         }
         SettlementSheetState::Dismissed if newest.last_day == Some(last_day) => Ok(ForSalary {
             reviewed: false,
-            left_out: newest
-                .days
-                .iter()
-                .flat_map(|days| days.0.keys().copied())
-                .collect(),
+            left_out: {
+                let sums = newest.left_out.as_ref();
+                let overtime =
+                    |day| sums.and_then(|sums| sums.0.overtime_by_day.get(&day).copied());
+                newest
+                    .days()
+                    .map(|day| (day, overtime(day).unwrap_or(0)))
+                    .collect()
+            },
         }),
         _ => Ok(ForSalary::default()),
     }
+}
+
+/// The `left_out` days in each of the `months` that the settlement pays (pure).
+pub(crate) fn left_out_in(months: &[KeptSalaryMonth], left_out: &[NaiveDate]) -> Vec<MonthAndDay> {
+    let counting = months.iter().filter(|one| one.month.counts);
+    counting
+        .filter_map(|one| one.month.from.as_naive().with_day(1))
+        .flat_map(|month| left_out.iter().map(move |day| (month, *day)))
+        .collect()
+}
+
+/// The days whose attendance `s` leaves out, in the months it pays.
+pub(crate) async fn left_out_of(
+    tx: &mut TenantTx,
+    s: &Settlement,
+) -> Result<Vec<MonthAndDay>, AppError> {
+    let requests = stored_of(tx, s.id).await?;
+    let last_day = Some(s.last_working_day.as_naive());
+    let Some(newest) = requests.first().filter(|one| one.last_day == last_day) else {
+        return Ok(Vec::new());
+    };
+    if newest.means()? != SettlementSheetState::Dismissed {
+        return Ok(Vec::new());
+    }
+    let days: Vec<NaiveDate> = newest.days().collect();
+    Ok(left_out_in(&s.salary_kept, &days))
+}
+
+/// [`left_out_of`] for all settlements of `employees` that are not cancelled: (employee, first of the month, day).
+pub(crate) async fn days_left_out(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<HashSet<(Uuid, NaiveDate, NaiveDate)>, AppError> {
+    let found: Vec<(Uuid, NaiveDate, NaiveDate)> = sqlx::query_as(
+        "SELECT s.employee_id, to_date(m ->> 'month', 'YYYY-MM'), d.day::date \
+         FROM eos_settlements s \
+         CROSS JOIN LATERAL (SELECT a.state, a.last_day, a.days FROM eos_settlement_sheets a \
+           WHERE a.tenant_id = s.tenant_id AND a.settlement_id = s.id ORDER BY a.asked_at DESC, a.id DESC LIMIT 1) AS n \
+         CROSS JOIN LATERAL jsonb_object_keys(n.days) AS d(day) \
+         CROSS JOIN LATERAL jsonb_array_elements(coalesce(s.calculation -> 'salary', '[]')) AS m \
+         WHERE s.tenant_id = $1 AND s.employee_id = ANY($2) AND s.status <> 'CANCELLED' \
+           AND n.state = 'DISMISSED' AND n.last_day = s.last_working_day AND (m ->> 'counts')::boolean",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which days settlements leave out"))?;
+    Ok(found.into_iter().collect())
 }
 
 /// Can its attendance sheet still be decided?
@@ -1077,6 +1168,12 @@ async fn answer(
             standing.state
         },
         changed: standing.changed,
+        attendance_source: for_settlement::attendance_source(
+            tx,
+            group.map(|group| group.id),
+            last_day,
+        )
+        .await?,
         required: needs_sheet(tx).await?,
         satisfied: standing.satisfied,
         left_out: s.attendance_sheet.left_out.clone(),
@@ -1088,7 +1185,7 @@ async fn answer(
         may_ask: manages
             && s.status == SettlementStatus::Draft
             && open.is_none()
-            && can_be_asked(&standing),
+            && can_be_asked(&standing, requests.first()),
         may_decide,
         may_hand_over: manages && no_reviewer,
         waits_for,
@@ -1118,10 +1215,11 @@ async fn answer(
     })
 }
 
-/// Is there anything to decide: days nobody decided, or a dismissal to take back?
-fn can_be_asked(standing: &Standing) -> bool {
-    !standing.satisfied
-        || (standing.state == SettlementSheetState::Dismissed && !standing.today.days.is_empty())
+/// Is there anything to decide: days nobody decided, or a dismissal to take back? Also one whose days a confirmed monthly sheet has by now:
+/// it is the only way to have them counted (q1200-4).
+fn can_be_asked(standing: &Standing, newest: Option<&Stored>) -> bool {
+    let leaves_out = || newest.is_some_and(|one| one.days().next().is_some());
+    !standing.satisfied || (standing.state == SettlementSheetState::Dismissed && leaves_out())
 }
 
 // --- the operations -------------------------------------------------------------------------------
@@ -1190,7 +1288,7 @@ pub async fn ask(
     }
     let today = days_of(module, &mut tx, &draft, false).await?;
     let last_day = draft.last_working_day.as_naive();
-    if !can_be_asked(&standing(last_day, before.first(), today)?) {
+    if !can_be_asked(&standing(last_day, before.first(), today)?, before.first()) {
         return Err(conflict(
             "No day of his attendance waits for a review.",
             "state",
@@ -1454,10 +1552,11 @@ pub async fn dismiss(
         .await?;
     let (mut current, open) = to_decide(&mut tx, caller, id).await?;
     let days = seen_days(module, &mut tx, &current, &input.days_key).await?;
-    let sums = LeftOutSums::of(&SettlementSheetTotals::of(&days));
-    if sums.overtime() > 0 && !input.leave_overtime_unpaid {
+    let sums = LeftOutSums::of(&days);
+    let overtime = sums.overtime();
+    if overtime > 0 && !input.leave_overtime_unpaid {
         return Err(conflict(
-            "These days have overtime, and the settlement will not pay it. Say that you leave it unpaid, or confirm the sheet.",
+            "These days have overtime, and the settlement would not count it. Say that you saw that, or confirm the sheet.",
             "leave_overtime_unpaid",
             "OVERTIME_UNPAID",
         ));
@@ -1466,7 +1565,7 @@ pub async fn dismiss(
     store_decision(&mut tx, caller, (&current, &open), &days, dismissal).await?;
     let facts = json!({
         "request_id": open.id, "last_day": current.last_working_day, "day_count": days.len(),
-        "overtime_minutes": sums.overtime(),
+        "overtime_minutes": overtime,
     });
     let what = (SHEET_DISMISSED, id);
     record(&mut tx, caller, meta, what, None, Some(facts)).await?;
@@ -1609,6 +1708,7 @@ mod tests {
             )),
             reason: None,
             first_day: None,
+            left_out: None,
         }
     }
 

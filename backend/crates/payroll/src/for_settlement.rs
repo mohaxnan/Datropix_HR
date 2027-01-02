@@ -197,6 +197,19 @@ pub async fn in_open_runs(
     .map_err(query_failed("find the items of a settlement in open runs"))
 }
 
+/// Where the month of `last_day` takes attendance from in `pay_group_id`; as the company chose without a pay group.
+pub async fn attendance_source(
+    tx: &mut TenantTx,
+    pay_group_id: Option<Uuid>,
+    last_day: NaiveDate,
+) -> Result<SheetAttendanceSource, AppError> {
+    let month = last_day.with_day(1).ok_or_else(AppError::internal)?;
+    match pay_group_id {
+        Some(group) => crate::attendance_month::source_of_month(tx, group, month).await,
+        None => crate::attendance_month::company_source(tx).await,
+    }
+}
+
 /// The first day attendance is counted from in the month of `last_day` in `pay_group_id`: the day after its last cut-off, or the first of
 /// the month. Never before he was hired.
 pub async fn counted_from(
@@ -238,7 +251,26 @@ pub async fn unreviewed_days(
             over: true,
         });
     }
-    let counted: Vec<(NaiveDate, NaiveDate)> = sqlx::query_as(
+    let counted = counted_by_runs(tx, employee_id).await?;
+    let from = person.hire_date.max(crate::windows::before(month));
+    attendance::sheet::unreviewed_days(
+        (calendar, &crate::time_locks::LockedMonths),
+        tx,
+        &person,
+        (from, last_day),
+        &counted,
+        now,
+        hold,
+    )
+    .await
+}
+
+/// The days (first, last) each locked run counted of `employee_id`, as [`unreviewed_days`] says.
+pub(crate) async fn counted_by_runs(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+) -> Result<Vec<(NaiveDate, NaiveDate)>, AppError> {
+    sqlx::query_as(
         "SELECT COALESCE((p.facts->'attendance'->'window'->>'from')::date, \
                          CASE WHEN p.facts->>'attendance' IS NULL THEN r.window_from END, r.period_start), \
                 LEAST(COALESCE((p.facts->'attendance'->'window'->>'to')::date, \
@@ -251,16 +283,5 @@ pub async fn unreviewed_days(
     .bind(employee_id)
     .fetch_all(&mut **tx)
     .await
-    .map_err(query_failed("read which days of a leaver were paid"))?;
-    let from = person.hire_date.max(crate::windows::before(month));
-    attendance::sheet::unreviewed_days(
-        (calendar, &crate::time_locks::LockedMonths),
-        tx,
-        &person,
-        (from, last_day),
-        &counted,
-        now,
-        hold,
-    )
-    .await
+    .map_err(query_failed("read which days of a leaver were paid"))
 }

@@ -213,8 +213,8 @@ pub struct Asked<'a> {
     pub last_day: NaiveDate,
     /// The attendance sheet of the settlement is confirmed for the days of today.
     pub reviewed: bool,
-    /// The days of its attendance sheet, when it was dismissed.
-    pub left_out: &'a [NaiveDate],
+    /// The days of its attendance sheet, when it was dismissed, each with the minutes of overtime it had then.
+    pub left_out: &'a [(NaiveDate, i64)],
     /// The months as they stand in the settlement: their decisions are kept.
     pub before: &'a [KeptSalaryMonth],
     /// The settlement, once it is sent: it has the days of the months of `before` that count.
@@ -438,7 +438,8 @@ pub async fn months(
     let mut standing = Vec::new();
     let home = payer(tx, &person, last, last_day).await?;
     let first = first_month(tx, &person, &paid, last_day).await?;
-    let left_out = DaySet::of(asked.left_out).ok_or_else(AppError::internal)?;
+    let days: Vec<NaiveDate> = asked.left_out.iter().map(|(day, _)| *day).collect();
+    let left_out = DaySet::of(&days).ok_or_else(AppError::internal)?;
     let months = std::iter::successors(first, |month| Some(after(*month)));
     for month in months.take_while(|month| *month <= last) {
         let days = (
@@ -503,10 +504,53 @@ pub async fn months(
     }
     if !open.is_empty() {
         let taken = asked.sent.map(|settlement| (settlement, stands.as_slice()));
-        calculate_all(module, tx, asked.last_day, (&open, taken), &mut found).await?;
+        let overtime =
+            calculate_all(module, tx, asked.last_day, (&open, taken), &mut found).await?;
+        if stands.iter().all(|one| !leaves_out(one)) {
+            // A run that was locked since counted its days as its own sheet has them.
+            let counted = crate::for_settlement::counted_by_runs(tx, person.id).await?;
+            let by_a_run = |day: NaiveDate| {
+                counted
+                    .iter()
+                    .any(|(first, last)| (*first..=*last).contains(&day))
+            };
+            let left_out = asked.left_out.iter().filter(|(day, _)| !by_a_run(*day));
+            let left_out = left_out.map(|(_, minutes)| minutes).sum();
+            say_the_rest(&mut found, &overtime, left_out);
+        }
     }
     found.sort_by(|a, b| a.month.month.cmp(&b.month.month));
     Ok(found)
+}
+
+/// The overtime of a month that was calculated.
+struct Overtime {
+    /// Where the month is in the answer.
+    at: usize,
+    /// Minutes that attendance recorded and did not pay.
+    recorded: i64,
+    /// Minutes typed by hand.
+    typed: i64,
+}
+
+fn leaves_out(one: &KeptSalaryMonth) -> bool {
+    one.month.attendance == SettlementSalaryAttendance::LeftOut
+}
+
+/// Of the overtime `left_out` of a dismissed sheet, what no month knows is said with the last month that leaves days out: a monthly sheet that
+/// was confirmed since may end before these days, or refuse their overtime (pure).
+fn say_the_rest(found: &mut [KeptSalaryMonth], overtime: &[Overtime], left_out: i64) {
+    let months: Vec<&Overtime> = overtime
+        .iter()
+        .filter(|one| found.get(one.at).is_some_and(leaves_out))
+        .collect();
+    let known: i64 = months.iter().map(|one| one.recorded).sum();
+    if let Some(last) = months.last()
+        && let Some(one) = found.get_mut(last.at)
+    {
+        let recorded = last.recorded + (left_out - known).max(0);
+        one.month.overtime_unpaid_minutes = (recorded - last.typed).max(0);
+    }
 }
 
 /// A run in `status` has its month for good: it was sent, and what it pays is calculated no more.
@@ -601,7 +645,7 @@ async fn calculate_all(
     last_day: NaiveDate,
     (open, taken): (&[Open], Option<(Uuid, &[KeptSalaryMonth])>),
     found: &mut [KeptSalaryMonth],
-) -> Result<(), AppError> {
+) -> Result<Vec<Overtime>, AppError> {
     // Before the savepoint: undoing it would let go of a lock that was taken after it (q1116-1).
     crate::gosi::hold_rates(tx).await?;
     crate::ensure_setup(tx).await?;
@@ -628,9 +672,9 @@ async fn calculate_each(
     last_day: NaiveDate,
     (open, taken): (&[Open], Option<(Uuid, &[KeptSalaryMonth])>),
     found: &mut [KeptSalaryMonth],
-) -> Result<(), AppError> {
+) -> Result<Vec<Overtime>, AppError> {
     let Some(employee) = open.first().map(|one| one.leaver.employee) else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let tenant = *tx.tenant().tenant_id.as_uuid();
     hold_runs(
@@ -664,6 +708,7 @@ async fn calculate_each(
         // `still_standing` asked whether they are open. One given up just now is found at the confirmation, which takes them for good.
         let _all_open = settle(tx, (settlement, employee), months).await?;
     }
+    let mut overtime = Vec::new();
     for one in open {
         let run = opened(tx, one).await?;
         // Before the calculation, which takes them off the run.
@@ -678,7 +723,7 @@ async fn calculate_each(
             return Err(AppError::internal());
         };
         match calculated {
-            Ok(_) => read_payslip(tx, run, one, kept).await?,
+            Ok(_) => overtime.extend(read_payslip(tx, run, one, kept).await?),
             Err(error) if refuses(&error) => {
                 tracing::info!(code = ?error.code, "a month of a last salary could not be calculated");
                 kept.month.problem = Some(SettlementSalaryProblem::NotCalculated);
@@ -699,7 +744,7 @@ async fn calculate_each(
             loans::payroll::release_run(tx, run).await?;
         }
     }
-    Ok(())
+    Ok(overtime)
 }
 
 /// The calculation refused the month for a reason of the month itself; a server error and a busy run are no such reason.
@@ -760,20 +805,20 @@ async fn opened(tx: &mut TenantTx, one: &Open) -> Result<Uuid, AppError> {
     Ok(run)
 }
 
-/// Fills `kept` from his payslip in `run`.
+/// Fills `kept` from his payslip in `run`. None: he has none.
 async fn read_payslip(
     tx: &mut TenantTx,
     run: Uuid,
     one: &Open,
     kept: &mut KeptSalaryMonth,
-) -> Result<(), AppError> {
+) -> Result<Option<Overtime>, AppError> {
     let mut payslips = payslips_of(tx, run, Some(one.leaver.employee)).await?;
     for payslip in &mut payslips {
         name_components(tx, payslip).await?;
     }
     let Some(payslip) = payslips.first() else {
         kept.month.problem = Some(SettlementSalaryProblem::NoContract);
-        return Ok(());
+        return Ok(None);
     };
     let stops = crate::sending::stops_of(tx, one.month, &payslips).await?;
     let mut problem = None;
@@ -787,7 +832,7 @@ async fn read_payslip(
         };
         problem = problem.or(Some(found));
     }
-    fill(payslip, one, kept);
+    let overtime = fill(payslip, one, kept);
     kept.month.bank_file_exported = one.run.as_ref().is_some_and(|run| run.bank_file);
     let month = &mut kept.month;
     month.problem = if payslip.warnings.iter().any(|one| one == "NO_CONTRACT") {
@@ -796,7 +841,7 @@ async fn read_payslip(
         problem
             .or_else(|| only_a_run_pays(payslip).then_some(SettlementSalaryProblem::OtherAmounts))
     };
-    Ok(())
+    Ok(Some(overtime))
 }
 
 /// A line that settles something else than the month: a run holds it and gives it back when it does not pay it, a settlement does not know
@@ -820,7 +865,7 @@ fn only_a_run_pays(payslip: &Payslip) -> bool {
 }
 
 /// The amounts of `payslip` without his loans (pure).
-fn fill(payslip: &Payslip, one: &Open, kept: &mut KeptSalaryMonth) {
+fn fill(payslip: &Payslip, one: &Open, kept: &mut KeptSalaryMonth) -> Overtime {
     let facts = &payslip.facts;
     let of_loan = |source: &&PayslipSource| source.record_kind == PayslipSourceKind::Loan;
     let loan_codes: HashSet<&str> = facts
@@ -865,9 +910,13 @@ fn fill(payslip: &Payslip, one: &Open, kept: &mut KeptSalaryMonth) {
         None => (payslip.employed_days.into(), payslip.days_in_period.into()),
     };
     (month.attendance, month.attendance_to) = attendance_of(payslip, (one.month, one.leaver));
-    month.overtime_unpaid_minutes = facts.attendance.as_ref().map_or(0, |attendance| {
-        (attendance.overtime_waiting_minutes - facts.overtime_minutes).max(0)
-    });
+    let attendance = facts.attendance.as_ref();
+    let overtime = Overtime {
+        at: one.at,
+        recorded: attendance.map_or(0, |attendance| attendance.overtime_waiting_minutes),
+        typed: facts.overtime_minutes,
+    };
+    month.overtime_unpaid_minutes = (overtime.recorded - overtime.typed).max(0);
     let in_salary = lines.iter().map(|line| line.code.as_str());
     let codes = in_salary.chain(facts.outside_run.iter().map(|one| one.code.as_str()));
     kept.typed_requests = codes
@@ -893,6 +942,7 @@ fn fill(payslip: &Payslip, one: &Open, kept: &mut KeptSalaryMonth) {
         })
         .cloned()
         .collect();
+    overtime
 }
 
 /// Where the attendance of `payslip` came from, and its last day (pure).
@@ -920,19 +970,16 @@ fn attendance_of(
     } else {
         to_end
     };
-    let left_out = leaver.left_out.touches((from, until));
     match attendance.source {
         SheetAttendanceSource::None => (SettlementSalaryAttendance::NotUsed, None),
-        SheetAttendanceSource::Live if left_out => (SettlementSalaryAttendance::LeftOut, None),
+        // Also when the monthly sheet with these days was confirmed since (q1200-4).
+        _ if leaver.left_out.touches((from, until)) => (SettlementSalaryAttendance::LeftOut, None),
         SheetAttendanceSource::Live => (SettlementSalaryAttendance::Records, to),
         SheetAttendanceSource::ConfirmedSheet if confirmed(&attendance.sheets) => {
             (SettlementSalaryAttendance::MonthlySheet, to)
         }
         SheetAttendanceSource::ConfirmedSheet if leaver.reviewed => {
             (SettlementSalaryAttendance::SettlementSheet, to)
-        }
-        SheetAttendanceSource::ConfirmedSheet if left_out => {
-            (SettlementSalaryAttendance::LeftOut, None)
         }
         SheetAttendanceSource::ConfirmedSheet => (SettlementSalaryAttendance::NotReviewed, None),
     }
@@ -1205,4 +1252,47 @@ pub(crate) async fn settled_months(
     .await
     .map_err(query_failed("read the months settlements pay"))?;
     Ok(months.into_iter().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn day(month: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2027, month, day).unwrap()
+    }
+
+    fn leaves_out_month(month: u32) -> KeptSalaryMonth {
+        let first = day(month, 1);
+        let days = (first, first, day(month, 20));
+        let mut one = without_amount(days, None, SettlementSalaryMonthState::Unpaid, None);
+        one.month.attendance = SettlementSalaryAttendance::LeftOut;
+        one
+    }
+
+    /// q1200-4: the monthly sheet that was confirmed since ends before the days with overtime. They are still said, once, less what was typed.
+    #[test]
+    fn overtime_that_no_month_knows_is_said_with_the_last_one() {
+        let said = |recorded: [i64; 2], typed: i64, left_out: i64| {
+            let mut found = [leaves_out_month(2), leaves_out_month(3)];
+            let overtime = [
+                Overtime {
+                    at: 0,
+                    recorded: recorded[0],
+                    typed: 0,
+                },
+                Overtime {
+                    at: 1,
+                    recorded: recorded[1],
+                    typed,
+                },
+            ];
+            say_the_rest(&mut found, &overtime, left_out);
+            found[1].month.overtime_unpaid_minutes
+        };
+        assert_eq!(said([30, 0], 0, 120), 90);
+        assert_eq!(said([30, 90], 0, 120), 90);
+        assert_eq!(said([0, 0], 120, 120), 0);
+        assert_eq!(said([0, 150], 60, 120), 90);
+    }
 }

@@ -153,7 +153,7 @@ async fn the_list_has_one_row_per_settlement_and_follows_its_filters() {
             .unwrap();
         assert_eq!((found.total, found.items.len()), (3, 1));
         seen.push(found.items[0].settlement_id);
-        cursor = found.page.next_cursor;
+        cursor = found.page.next_cursor().map(str::to_owned);
         if cursor.is_none() {
             break;
         }

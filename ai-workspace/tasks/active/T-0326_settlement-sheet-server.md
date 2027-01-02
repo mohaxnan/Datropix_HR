@@ -31,6 +31,9 @@ none of them. While the company wants a sheet for every settlement, the system a
 - While the settlement is a draft a dismissal can be taken back by asking again.
 - Who made the system ask (made or recalculated the settlement) does not decide the sheet; the account owner may.
 - Who dismissed does not approve the settlement, the account owner excepted. Who confirmed may: it counts what was recorded.
+- The dismissal stands while its digests do (q1200-4): a monthly sheet confirmed later moves nothing in this settlement, and a later change of such a
+  day is a difference for nobody. The way back is to ask again while the settlement is a draft. Days a locked run counted are not said as left out.
+- Nobody is advised to pay left-out overtime as an addition: "this settlement does not count it".
 - Left-out overtime is never silent: an explicit yes of whoever dismisses, a warning in every state, a fact for the approver.
 
 ## Acceptance criteria
@@ -47,3 +50,4 @@ none of them. While the company wants a sheet for every settlement, the system a
 
 ## Log
 - 2027-01-02 claude-backend: design accepted; contract dcf3ba5d7; server 738e7a75b; first CI run 53343587286 started on it.
+- 2027-01-02 claude-backend: draft PR #1199; first runs: one compile error in a test, and the web types that #1200 brings (job node). Review of #1200: q1200-3, q1200-4, `attendance_source`.

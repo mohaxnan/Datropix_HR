@@ -178,8 +178,12 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   **dismissed** with a reason, nothing of them counts. It is a record of the settlement and confirms no day for a payroll run.
 - What is left out is kept (`left_out`: days and minutes, no amount) and said in every state of the settlement (ATTENDANCE_LEFT_OUT). Overtime
   in no amount is said too (`overtime_unpaid_minutes`, ATTENDANCE_OVERTIME_UNPAID): the receipt must not say that he got everything. Who
-  dismisses says that he saw it. Until the settlement is sent it can be paid as overtime in his open run of the month, or as an addition of the
-  draft; once it is confirmed no run and no payslip correction pays it.
+  dismisses says that he saw it. To have it counted, ask for the sheet again while the settlement is a draft and have it confirmed. An addition
+  typed by hand is not linked to it. Once the settlement is confirmed no run and no payslip correction counts it.
+- **The dismissal stands** while its digests do: a decided day that a confirmed monthly sheet has by now is no change (`Stored::differs`). So a
+  monthly confirmation after it moves nothing in the last salary, and a later change of such a day is a difference for nobody: no line, no
+  warning, not on payroll's list (`days_left_out`). One that a run paid is a difference as ever (q1200-4).
+- `attendance_source` tells the page what confirming does: only with CONFIRMED_SHEET it accepts the overtime nobody answered.
 - Asked for by HR, or by the system while `final_needs_sheet` is on: when a settlement is made, when a recalculation finds days that fit no
   decision, and, when the condition is turned on, for the drafts that exist (`settlement_sheet_job`, 25 a run, repeatable).
 - The days come from `payroll::for_settlement::unreviewed_days`: up to the last working day, those no confirmed monthly sheet has (of the
