@@ -5585,7 +5585,7 @@
         "about": "A travel ticket every year or by the contract, with its cost set for each nationality.",
         "settings": "Ticket settings",
         "requests": "Tickets of the employees",
-        "later": "Paying tickets by the contract comes later: this choice is only saved for now, and nothing is paid by it.",
+        "byContract": "With this choice nobody can ask for a ticket, and a request that waits cannot get its final approval: the contracts do not say yet how many tickets they give and how often. Choose “Every year” to pay tickets.",
         "family": "Include family members",
         "members": "Most family members",
         "membersHint": "From 1 to {{max}}, besides the employee.",

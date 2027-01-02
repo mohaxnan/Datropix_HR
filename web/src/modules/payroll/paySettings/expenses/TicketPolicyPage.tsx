@@ -39,10 +39,10 @@ export function TicketPolicyPage({ policy, onPolicy }: Omit<PartProps, 'onTyped'
   );
 }
 
-/** A ticket every year is asked for and paid in the run. For one by the contract the system has nothing yet but this choice. */
-function NotPaidYet({ pays }: { pays: TicketPolicy['pays'] | '' }) {
+/** A ticket every year is asked for and paid in the run. By the contract the server refuses the request (TICKET_BY_CONTRACT_OPEN). */
+function ByContractNote({ pays }: { pays: TicketPolicy['pays'] | '' }) {
   const { t } = usePayrollTranslation();
-  return pays === 'BY_CONTRACT' ? <InlineMessage>{t('paySettings.expenses.ticket.later')}</InlineMessage> : null;
+  return pays === 'BY_CONTRACT' ? <InlineMessage>{t('paySettings.expenses.ticket.byContract')}</InlineMessage> : null;
 }
 
 function PolicyFacts({ policy }: { policy: TicketPolicy }) {
@@ -57,7 +57,7 @@ function PolicyFacts({ policy }: { policy: TicketPolicy }) {
           { label: t('paySettings.expenses.ticket.pays'), value: t(policy.pays ? `paySettings.expenses.ticket.payment.${policy.pays}` : 'paySettings.expenses.ticket.notChosen') },
         ]}
       />
-      <NotPaidYet pays={policy.pays} />
+      <ByContractNote pays={policy.pays} />
     </>
   );
 }
@@ -151,7 +151,7 @@ function PolicyForm({ policy, onPolicy, onTyped }: PartProps) {
           )}
         </Field>
       </div>
-      <NotPaidYet pays={shown.pays} />
+      <ByContractNote pays={shown.pays} />
       <div ref={said} role="status" aria-live="polite" tabIndex={-1} className="outline-none empty:hidden">
         {notice ? <InlineMessage tone={notice.tone}>{notice.text}</InlineMessage> : null}
       </div>

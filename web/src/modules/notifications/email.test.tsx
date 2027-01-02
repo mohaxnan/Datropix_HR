@@ -329,11 +329,8 @@ describe('my email choices page (S5)', () => {
     expect(screen.queryByRole('switch', { name: 'تذكير بطلب موافقة' })).toBeNull();
     expect(screen.getByRole('radio', { name: /^فوراً/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'لغة الشركة' })).toBeChecked();
-    // Digests are not sent yet: DAILY and WEEKLY say so, INSTANT and OFF do not.
-    expect(screen.getAllByText('تبدأ رسائل الملخص بالوصول قريباً.')).toHaveLength(2);
-    expect(screen.getByRole('radio', { name: /^ملخص يومي/ })).toHaveAccessibleDescription('تبدأ رسائل الملخص بالوصول قريباً.');
-    expect(screen.getByRole('radio', { name: /^ملخص أسبوعي/ })).toHaveAccessibleDescription('تبدأ رسائل الملخص بالوصول قريباً.');
-    expect(screen.getByRole('radio', { name: /^فوراً/ })).not.toHaveAccessibleDescription();
+    // The worker sends the digests: no way of sending says that it starts later.
+    expect(screen.queryByText(/بالوصول/)).toBeNull();
 
     await user.click(screen.getByRole('switch', { name: 'قرب انتهاء مستند' }));
     await user.click(screen.getByRole('radio', { name: /^ملخص يومي/ }));
