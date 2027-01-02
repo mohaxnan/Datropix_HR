@@ -24308,6 +24308,103 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: group
+          in: query
+          description: "One or more, separated by commas; a case in any of them is listed: LAST_DAY_THIS_WEEK (the last working day is in this week of the company, not cancelled), WAITING_TO_START (DRAFT), UNDER_WAY (IN_PROGRESS), COMPLETED, CANCELLED. 400 INVALID_VALUE."
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          description: "Part of the name or the employee number (at most 100 characters, TOO_LONG)."
+          required: false
+          schema:
+            type: string
+        - name: last_day_from
+          in: query
+          description: "Last working day on or after this day (`YYYY-MM-DD`)."
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: last_day_to
+          in: query
+          description: "Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM."
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: legal_reason
+          in: query
+          description: "One or more legal reasons (`ExitCase.legal_reason`), separated by commas. 400 INVALID_VALUE."
+          required: false
+          schema:
+            type: string
+        - name: initiated_by
+          in: query
+          description: "Who ended it: one or more of EMPLOYEE, EMPLOYER, BOTH, NONE, separated by commas. 400 INVALID_VALUE."
+          required: false
+          schema:
+            type: string
+        - name: settlement
+          in: query
+          description: "State of the settlement the case shows: one or more of NONE (there is none yet), DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas. 400 INVALID_VALUE."
+          required: false
+          schema:
+            type: string
+        - name: source
+          in: query
+          description: "HR: opened by HR. RESIGNATION: by the employee's own resignation request."
+          required: false
+          schema:
+            type: string
+            enum:
+              - HR
+              - RESIGNATION
+        - name: legal_entity_id
+          in: query
+          description: "Where he is now, or was when he left."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "The unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: work_location_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: position_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: sort
+          in: query
+          description: "Default CREATED."
+          required: false
+          schema:
+            type: string
+            enum:
+              - CREATED
+              - LAST_WORKING_DAY
+        - name: order
+          in: query
+          description: "Default DESC."
+          required: false
+          schema:
+            type: string
+            enum:
+              - ASC
+              - DESC
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -24319,13 +24416,13 @@ paths:
             minimum: 1
         - name: cursor
           in: query
-          description: "`page.next_cursor` of the previous page; omit for the first page."
+          description: "`page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page."
           required: false
           schema:
             type: string
       responses:
         "200":
-          description: Exit cases, newest first (no internal reason, no history).
+          description: "Exit cases, newest first unless `sort` says otherwise (no internal reason, no history), with how many there are in each group."
           content:
             application/json:
               schema:
@@ -60418,6 +60515,7 @@ components:
         - confirmed_at
         - cancelled_at
         - created_at
+        - updated_at
         - events
       properties:
         id:
@@ -60573,14 +60671,56 @@ components:
             - type: "null"
         created_at:
           $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: "When something last happened to it: the newest row of its history."
+        tasks:
+          description: Absent when its exit opened no tasks, and in the answer of a change.
+          oneOf:
+            - $ref: "#/components/schemas/ExitTaskProgress"
+            - type: "null"
         events:
           type: array
           description: The history, oldest first; empty in lists.
           items:
             $ref: "#/components/schemas/ExitCaseEvent"
+    ExitCaseCounts:
+      type: object
+      description: |-
+        How many cases are in each group, under every filter of the list except `status` and `group`. A case whose last day is this week is
+        also counted in the group of its state.
+      required: [last_day_this_week, waiting_to_start, under_way, completed, cancelled]
+      properties:
+        last_day_this_week:
+          type: integer
+          format: int64
+        waiting_to_start:
+          type: integer
+          format: int64
+        under_way:
+          type: integer
+          format: int64
+        completed:
+          type: integer
+          format: int64
+        cancelled:
+          type: integer
+          format: int64
+    ExitTaskProgress:
+      type: object
+      description: The tasks that were opened for an exit, as its plan stood then.
+      required: [done, total]
+      properties:
+        done:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+          description: Every task of the plan, those that open later included. Without the cancelled ones and the steps that open none.
     ExitCasePage:
       type: object
-      required: [items, page]
+      required: [items, page, total, counts]
       properties:
         items:
           type: array
@@ -60588,6 +60728,12 @@ components:
             $ref: "#/components/schemas/ExitCase"
         page:
           $ref: "#/components/schemas/PageInfo"
+        total:
+          type: integer
+          format: int64
+          description: Cases under all filters, on every page together.
+        counts:
+          $ref: "#/components/schemas/ExitCaseCounts"
     ExitCaseInput:
       type: object
       description: A new exit case.

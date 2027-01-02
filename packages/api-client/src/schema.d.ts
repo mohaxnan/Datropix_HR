@@ -15111,6 +15111,10 @@ export interface components {
              * @description Who takes over his team and roles on the last day (slice 4); null = his own manager.
              */
             takeover_employee_id: string | null;
+            /** @description Absent when its exit opened no tasks, and in the answer of a change. */
+            tasks?: components["schemas"]["ExitTaskProgress"] | null;
+            /** @description When something last happened to it: the newest row of its history. */
+            updated_at: components["schemas"]["Timestamp"];
             /**
              * Format: int32
              * @description Send it back with every change (409 STALE_VERSION when another change came first).
@@ -15120,6 +15124,22 @@ export interface components {
             warnings: string[];
             /** @description Art. 79 bis: the last day the worker may withdraw (unless accepted before). Null unless a resignation. */
             withdrawal_open_until: components["schemas"]["CivilDate"] | null;
+        };
+        /**
+         * @description How many cases are in each group, under every filter of the list except `status` and `group`. A case whose last day is this week is
+         *     also counted in the group of its state.
+         */
+        ExitCaseCounts: {
+            /** Format: int64 */
+            cancelled: number;
+            /** Format: int64 */
+            completed: number;
+            /** Format: int64 */
+            last_day_this_week: number;
+            /** Format: int64 */
+            under_way: number;
+            /** Format: int64 */
+            waiting_to_start: number;
         };
         /** @description One row of a case's history. */
         ExitCaseEvent: {
@@ -15176,8 +15196,14 @@ export interface components {
             takeover_employee_id?: string | null;
         };
         ExitCasePage: {
+            counts: components["schemas"]["ExitCaseCounts"];
             items: components["schemas"]["ExitCase"][];
             page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description Cases under all filters, on every page together.
+             */
+            total: number;
         };
         /** @description A change of an open case: only the fields sent change; a nullable field sent as null is cleared. */
         ExitCasePatch: {
@@ -15312,6 +15338,16 @@ export interface components {
             status: components["schemas"]["ExitPlanStatus"];
             /** Format: int32 */
             version: number;
+        };
+        /** @description The tasks that were opened for an exit, as its plan stood then. */
+        ExitTaskProgress: {
+            /** Format: int64 */
+            done: number;
+            /**
+             * Format: int64
+             * @description Every task of the plan, those that open later included. Without the cancelled ones and the steps that open none.
+             */
+            total: number;
         };
         /** @description A document in the expiry list (no number). */
         ExpiringDocument: {
@@ -34195,12 +34231,38 @@ export interface operations {
     listExitCases: {
         parameters: {
             query?: {
-                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                /** @description `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page. */
                 cursor?: string;
                 employee_id?: string;
+                /** @description One or more, separated by commas; a case in any of them is listed: LAST_DAY_THIS_WEEK (the last working day is in this week of the company, not cancelled), WAITING_TO_START (DRAFT), UNDER_WAY (IN_PROGRESS), COMPLETED, CANCELLED. 400 INVALID_VALUE. */
+                group?: string;
+                /** @description Who ended it: one or more of EMPLOYEE, EMPLOYER, BOTH, NONE, separated by commas. 400 INVALID_VALUE. */
+                initiated_by?: string;
+                /** @description Last working day on or after this day (`YYYY-MM-DD`). */
+                last_day_from?: string;
+                /** @description Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
+                last_day_to?: string;
+                /** @description Where he is now, or was when he left. */
+                legal_entity_id?: string;
+                /** @description One or more legal reasons (`ExitCase.legal_reason`), separated by commas. 400 INVALID_VALUE. */
+                legal_reason?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Default DESC. */
+                order?: "ASC" | "DESC";
+                /** @description The unit and every unit below it. */
+                org_unit_id?: string;
+                position_id?: string;
+                /** @description Part of the name or the employee number (at most 100 characters, TOO_LONG). */
+                q?: string;
+                /** @description State of the settlement the case shows: one or more of NONE (there is none yet), DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas. 400 INVALID_VALUE. */
+                settlement?: string;
+                /** @description Default CREATED. */
+                sort?: "CREATED" | "LAST_WORKING_DAY";
+                /** @description HR: opened by HR. RESIGNATION: by the employee's own resignation request. */
+                source?: "HR" | "RESIGNATION";
                 status?: "DRAFT" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                work_location_id?: string;
             };
             header?: never;
             path?: never;
@@ -34208,7 +34270,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Exit cases, newest first (no internal reason, no history). */
+            /** @description Exit cases, newest first unless `sort` says otherwise (no internal reason, no history), with how many there are in each group. */
             200: {
                 headers: {
                     [name: string]: unknown;

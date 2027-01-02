@@ -19,7 +19,7 @@ use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use jobs::{DomainEvent, EventType};
-use kernel::{AppError, CivilDate, EmployeeRef, Money, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, CivilDate, EmployeeRef, Money, Timestamp};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::Row;
@@ -51,6 +51,7 @@ macro_rules! case_columns {
          cancelled_at, created_at, completed_at, close_reason, close_note"
     };
 }
+pub(crate) use case_columns;
 
 /// When the leaver's access to this company ends (slice 4 acts on it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -316,15 +317,22 @@ pub struct ExitCase {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub close_note: Option<String>,
     pub created_at: Timestamp,
+    /// When something last happened to it: the newest row of its history.
+    pub updated_at: Timestamp,
+    /// Absent when its exit opened no tasks, and in the answer of a change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tasks: Option<ExitTaskProgress>,
     /// The history, oldest first; empty in lists.
     pub events: Vec<ExitCaseEvent>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// The tasks that were opened for an exit, as its plan stood then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-pub struct ExitCasePage {
-    pub items: Vec<ExitCase>,
-    pub page: PageInfo,
+pub struct ExitTaskProgress {
+    pub done: i64,
+    /// Every task of the plan, those that open later included. Without the cancelled ones and the steps that open none.
+    pub total: i64,
 }
 
 /// A new exit case.
@@ -439,19 +447,12 @@ pub struct ExitCancelInput {
     pub note: Option<String>,
 }
 
-/// The list filter.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ExitCaseFilter {
-    pub status: Option<ExitCaseStatus>,
-    pub employee_id: Option<Uuid>,
-}
-
 // --- stored row ----------------------------------------------------------------------------------
 
 /// A case as stored.
 #[derive(Debug, Clone)]
 pub(crate) struct Stored {
-    id: Uuid,
+    pub(crate) id: Uuid,
     pub(crate) employee_id: Uuid,
     terms: ExitTerms,
     internal_reason: Option<String>,
@@ -476,7 +477,7 @@ fn decode<T>(value: Option<T>) -> Result<T, sqlx::Error> {
     value.ok_or_else(|| sqlx::Error::Decode("unknown exit case code".into()))
 }
 
-fn to_stored(row: &PgRow) -> Result<Stored, sqlx::Error> {
+pub(crate) fn to_stored(row: &PgRow) -> Result<Stored, sqlx::Error> {
     let art87: Option<String> = row.try_get("art87_case")?;
     let cancel: Option<String> = row.try_get("cancel_reason")?;
     let closed: Option<String> = row.try_get("close_reason")?;
@@ -653,7 +654,7 @@ async fn person_of(
 /// The case as the API shows it. `private_for` = the reader's membership when the internal reason
 /// may be shown (one case read by HR; `None` in lists): never to the leaver himself (security
 /// review s596-4); `events` = its history (empty in lists).
-async fn view(
+pub(crate) async fn view(
     tx: &mut TenantTx,
     stored: Stored,
     today: NaiveDate,
@@ -699,6 +700,14 @@ async fn view(
             Some((id, accepted)) => (Some(id), accepted),
             None => (None, None),
         };
+    let changed: Option<DateTime<Utc>> = sqlx::query_scalar(
+        "SELECT max(created_at) FROM exit_case_events WHERE tenant_id = $1 AND case_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(stored.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read when an exit case changed"))?;
     let terms = &stored.terms;
     let resignation = terms
         .resignation_submitted_on
@@ -753,6 +762,8 @@ async fn view(
         close_reason: stored.close_reason,
         close_note: stored.close_note,
         created_at: Timestamp::from_datetime(stored.created_at),
+        updated_at: Timestamp::from_datetime(changed.unwrap_or(stored.created_at)),
+        tasks: None,
         events,
     })
 }
@@ -1163,66 +1174,6 @@ pub async fn create(
     .await?;
     tx.commit().await?;
     Ok(created)
-}
-
-/// Needs `eos.exit.read`. Newest first; no internal reason, no history.
-pub async fn list(
-    module: &Eos,
-    caller: &Caller<'_>,
-    filter: ExitCaseFilter,
-    page: &PageRequest,
-) -> Result<ExitCasePage, AppError> {
-    let after = page.cursor.as_deref().map(decode_cursor).transpose()?;
-    let today = module.today();
-    let mut tx = module
-        .database
-        .begin_tenant(&caller.principal.tenant)
-        .await?;
-    caller.require(&mut tx, EXIT_READ).await?;
-    let (after_at, after_id) = after.unzip();
-    let rows = sqlx::query(concat!(
-        "SELECT ",
-        case_columns!(),
-        " FROM exit_cases WHERE tenant_id = $1 \
-           AND ($2::uuid IS NULL OR employee_id = $2) AND ($3::text IS NULL OR status = $3) \
-           AND ($4::timestamptz IS NULL OR (created_at, id) < ($4, $5)) \
-         ORDER BY created_at DESC, id DESC LIMIT $6"
-    ))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(filter.employee_id)
-    .bind(filter.status.map(ExitCaseStatus::db_value))
-    .bind(after_at)
-    .bind(after_id)
-    .bind(i64::from(page.limit) + 1)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(query_failed("list exit cases"))?;
-    let mut stored = rows
-        .iter()
-        .map(to_stored)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(query_failed("decode exit case"))?;
-    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
-    let more = stored.len() > limit;
-    stored.truncate(limit);
-    let next = match stored.last() {
-        Some(last) if more => Some(format!(
-            "{}_{}",
-            last.created_at.timestamp_micros(),
-            last.id.simple()
-        )),
-        _ => None,
-    };
-    let mut items = Vec::with_capacity(stored.len());
-    for case in stored {
-        items.push(view(&mut tx, case, today, None, Vec::new()).await?);
-    }
-    tx.commit().await?;
-    let page = match next {
-        Some(cursor) => PageInfo::more(cursor).map_err(|_| AppError::internal())?,
-        None => PageInfo::last(),
-    };
-    Ok(ExitCasePage { items, page })
 }
 
 pub(crate) fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {

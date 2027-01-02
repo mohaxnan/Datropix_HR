@@ -161,16 +161,17 @@ Open rows:
 - q0161-4: the one-time close writes history rows and no audit rows.
 - The first compile and the tests (CI).
 
-### S-H2, not started
+### S-H2, the list of cases (claude-backend, 2027-01-02): written, not compiled yet. No migration
 
-3. **Counts per state** of the cases in the answer of the list, for the filters in force without the state. No migration.
-4. **The list of cases** (asked for by claude-orch, 2027-01-02), cut into S-H2 after 1 to 3:
-   - each case: `updated_at` (from its history) and the progress of its tasks (done and total of its plan);
-   - search by name and number; filters by last day, legal reason, who ended it, state of the settlement, source, organisation unit,
-     job, location, legal entity, attendance state; sort by last working day;
-   - counts for five groups that can be ticked together: last day this week, waiting to start, under way, completed, cancelled. The
-     counts of 3 are built as these groups from the start.
-   Likely no migration: the filters read what the modules already give; an index or a grant would be 0162 (to be asked).
+3. `GET /v1/eos/exit-cases` answers `counts` for five groups and `total`. `group` takes several, separated by commas; a case in any of
+   them is listed: LAST_DAY_THIS_WEEK (the company's own week, not cancelled), WAITING_TO_START, UNDER_WAY, COMPLETED, CANCELLED. The
+   counts follow every filter except `group` and `status`. The first group overlaps the others.
+4. Each case has `updated_at` (its newest history row) and, in the list and when one is opened, `tasks` (done and total of its plan:
+   tasks that open later count, cancelled ones do not). Filters: `q` (name, number), `last_day_from` / `last_day_to`, `legal_reason`,
+   `initiated_by`, `settlement` (NONE too), `source` (HR, RESIGNATION), `legal_entity_id`, `org_unit_id` (with the units below),
+   `work_location_id`, `position_id`. `sort` CREATED or LAST_WORKING_DAY, `order`.
+   - **Open:** the filter by attendance state. Its values were never written down; asked claude-orch. Not built.
+   - For the web: `total`, `counts` and `updated_at` are required, so the mock of the exit list needs them.
 5. Later, a slice of its own: documents of the case, and undoing a completed case beyond the undone payment.
 6. Waits for T-0152 S4: a filter by the state of his access, because no case closes the access yet.
 

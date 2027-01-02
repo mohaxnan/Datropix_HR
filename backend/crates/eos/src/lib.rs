@@ -34,6 +34,7 @@ pub mod demo;
 pub mod exit_cases;
 pub mod exit_close;
 pub mod exit_lines;
+pub mod exit_list;
 pub mod exit_rules;
 pub mod leavers;
 pub mod reporting;

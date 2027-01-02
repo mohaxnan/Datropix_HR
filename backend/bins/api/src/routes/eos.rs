@@ -12,10 +12,11 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use eos::Eos;
 use eos::exit_cases::{
-    ExitCancelInput, ExitCase, ExitCaseFilter, ExitCaseInput, ExitCasePage, ExitCasePatch,
-    ExitCaseStatus, ExitConfirmInput,
+    ExitCancelInput, ExitCase, ExitCaseInput, ExitCasePatch, ExitCaseStatus, ExitConfirmInput,
+    ExitTaskProgress,
 };
 use eos::exit_close::ExitCloseInput;
+use eos::exit_list::{self, ExitCaseFilter, ExitCasePage, ExitCaseSort, ExitCaseSource};
 use eos::settlement_amounts::{
     SettlementAmountHistory, SettlementAmountInput, SettlementEntryInput, SettlementEntryUpdate,
 };
@@ -915,10 +916,41 @@ pub struct ExitCaseQuery {
     #[param(inline)]
     pub status: Option<ExitCaseStatus>,
     pub employee_id: Option<Uuid>,
+    /// One or more, separated by commas; a case in any of them is listed: LAST_DAY_THIS_WEEK (the last working day is in this week of the company, not cancelled), WAITING_TO_START (DRAFT), UNDER_WAY (IN_PROGRESS), COMPLETED, CANCELLED. 400 INVALID_VALUE.
+    pub group: Option<String>,
+    /// Part of the name or the employee number (at most 100 characters, TOO_LONG).
+    pub q: Option<String>,
+    /// Last working day on or after this day (`YYYY-MM-DD`).
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_from: Option<CivilDate>,
+    /// Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM.
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_to: Option<CivilDate>,
+    /// One or more legal reasons (`ExitCase.legal_reason`), separated by commas. 400 INVALID_VALUE.
+    pub legal_reason: Option<String>,
+    /// Who ended it: one or more of EMPLOYEE, EMPLOYER, BOTH, NONE, separated by commas. 400 INVALID_VALUE.
+    pub initiated_by: Option<String>,
+    /// State of the settlement the case shows: one or more of NONE (there is none yet), DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas. 400 INVALID_VALUE.
+    pub settlement: Option<String>,
+    /// HR: opened by HR. RESIGNATION: by the employee's own resignation request.
+    #[param(inline)]
+    pub source: Option<ExitCaseSource>,
+    /// Where he is now, or was when he left.
+    pub legal_entity_id: Option<Uuid>,
+    /// The unit and every unit below it.
+    pub org_unit_id: Option<Uuid>,
+    pub work_location_id: Option<Uuid>,
+    pub position_id: Option<Uuid>,
+    /// Default CREATED.
+    #[param(inline)]
+    pub sort: Option<ExitCaseSort>,
+    /// Default DESC.
+    #[param(inline)]
+    pub order: Option<SettlementOrder>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
-    /// `page.next_cursor` of the previous page; omit for the first page.
+    /// `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page.
     pub cursor: Option<String>,
 }
 
@@ -929,7 +961,7 @@ pub struct ExitCaseQuery {
     operation_id = "listExitCases",
     params(ExitCaseQuery),
     responses(
-        (status = 200, description = "Exit cases, newest first (no internal reason, no history).", body = ExitCasePage),
+        (status = 200, description = "Exit cases, newest first unless `sort` says otherwise (no internal reason, no history), with how many there are in each group.", body = ExitCasePage),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -941,12 +973,44 @@ pub async fn list_exit_cases(
     let page = PageRequest::new(query.limit, query.cursor)?;
     let filter = ExitCaseFilter {
         status: query.status,
+        groups: exit_list::parse_groups(query.group.as_deref())?,
         employee_id: query.employee_id,
+        q: query.q,
+        last_day_from: query.last_day_from,
+        last_day_to: query.last_day_to,
+        legal_reasons: exit_list::parse_legal_reasons(query.legal_reason.as_deref())?,
+        initiated_by: exit_list::parse_initiators(query.initiated_by.as_deref())?,
+        settlement: exit_list::parse_settlement(query.settlement.as_deref())?,
+        source: query.source,
+        legal_entity_id: query.legal_entity_id,
+        org_unit_id: query.org_unit_id,
+        work_location_id: query.work_location_id,
+        position_id: query.position_id,
+        sort: query.sort.unwrap_or_default(),
+        order: query.order.unwrap_or_default(),
     };
     let caller = caller(&state, principal);
-    Ok(ApiJson(
-        eos::exit_cases::list(&module(&state), &caller, filter, &page).await?,
-    ))
+    let mut found = exit_list::list(&module(&state), &caller, &filter, &page).await?;
+    with_tasks(&state, &caller, &mut found.items).await?;
+    Ok(ApiJson(found))
+}
+
+/// Adds how far the tasks of the cases are. The caller may read the cases.
+async fn with_tasks(
+    state: &AppState,
+    caller: &Caller<'_>,
+    cases: &mut [ExitCase],
+) -> Result<(), ApiError> {
+    let ids: Vec<Uuid> = cases.iter().map(|case| case.id).collect();
+    let tasks = super::tasks::module(state);
+    let progress = tasks::runs::progress_of_sources(&tasks, &caller.principal.tenant, &ids).await?;
+    for case in cases {
+        case.tasks = progress.get(&case.id).map(|of| ExitTaskProgress {
+            done: of.done,
+            total: of.total,
+        });
+    }
+    Ok(())
 }
 
 #[utoipa::path(
@@ -988,9 +1052,9 @@ pub async fn get_exit_case(
     ApiPath(path): ApiPath<ExitCasePath>,
 ) -> Result<ApiJson<ExitCase>, ApiError> {
     let caller = caller(&state, principal);
-    Ok(ApiJson(
-        eos::exit_cases::get(&module(&state), &caller, path.case_id).await?,
-    ))
+    let mut found = eos::exit_cases::get(&module(&state), &caller, path.case_id).await?;
+    with_tasks(&state, &caller, std::slice::from_mut(&mut found)).await?;
+    Ok(ApiJson(found))
 }
 
 #[utoipa::path(
