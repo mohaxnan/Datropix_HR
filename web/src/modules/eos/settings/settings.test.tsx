@@ -324,8 +324,9 @@ describe('a formula', () => {
     expect(leave.getByRole('button', { name: 'حفظ' })).toBeDisabled();
   });
 
-  it('with a switched-off allowance whose name cannot be read says that it is one, and never the code', async () => {
-    withStored('LEAVE_WAGE / 30 * LEAVE_DAYS + #FOOD', { allowances: [HOUSING, FOOD], off: ['FOOD'] }, () => [http.get('*/v1/payroll/pay-items', () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: 'r', details: [] } }, { status: 403 }))]);
+  it('with a switched-off allowance the server sends no name for says that it is one, and never the code', async () => {
+    // Named by a version and in neither list of the answer.
+    withStored('LEAVE_WAGE / 30 * LEAVE_DAYS + #FOOD', { allowances: [HOUSING] });
     const leave = await card(LEAVE);
     expect(await leave.findByText('بدل موقوف')).toBeInTheDocument();
     expect(leave.queryByText(/FOOD/)).toBeNull();

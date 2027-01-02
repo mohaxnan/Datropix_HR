@@ -52,11 +52,12 @@ function Formulas() {
   const choice = useGroupChoice('eos');
   const day = useTodayCivilDate();
   const [saving, setSaving] = useState(false);
-  const off = useOffAllowances(state.status === 'ready' ? state.data : null);
+  const offOf = useOffAllowances();
   if (state.status === 'loading') return <LoadingState lines={8} />;
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={2} />;
   const { formulas, groups, in_effect, may_change } = state.data;
   const group = groupOf(groups, choice.asked);
+  const off = offOf(state.data);
   if (groups.length === 0) return <EmptyState headingLevel={2} title={t('settings.noGroups')} />;
   const today = (kind: FormulaKind) => (group ? versionOn(versionsOf(group, kind), day)?.stated : null);
   const cardOf = (base: SettlementFormulaBase, of: GroupFormulas) => (

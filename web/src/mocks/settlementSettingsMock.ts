@@ -195,7 +195,9 @@ export function createSettlementSettingsHandlers(db: SettlementSettingsDb): Requ
   const forbidden = () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'mock', request_id: 'mock-request', details: [] } }, { status: 403 });
   const stale = (field: string) => refused(409, { field, code: 'STALE_VERSION' });
   const groupOf = (id: unknown) => db.groups().find((group) => group.id === id);
+  const namedOff = () => itemsOf(db, true).filter(({ code }) => [...db.versions.values()].some((versions) => versions.some(({ stated }) => allowancesOf(stated?.parts ?? []).includes(code))));
   const all = () => ({
+    ...(namedOff().length > 0 ? { items_off: namedOff() } : {}),
     formulas: ALL.map((kind): SettlementFormulaBase => ({ formula: kind, article: KINDS[kind].article, words: wordsOf(db, kind), rules_formula: inWords(db, rulesAs(kind, db.rules)), sample: exampleOf(kind) })),
     groups: db.groups().map((group) => formulasOf(db, group)),
     in_effect: true,
