@@ -3,9 +3,11 @@ import {
   CalculatorIcon,
   CalendarOffIcon,
   ClipboardListIcon,
+  CornerUpLeftIcon,
   DownloadIcon,
   EllipsisVerticalIcon,
   FileSpreadsheetIcon,
+  InboxIcon,
   LockOpenIcon,
   type LucideIcon,
   Trash2Icon,
@@ -19,6 +21,7 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
+import type { Decision } from '@/modules/approvals/approvalsTypes';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { REPORT_PATHS } from '@/modules/reports/paths';
 import { filtersQuery } from '@/modules/reports/reportsModel';
@@ -35,7 +38,7 @@ import { payrollApi } from '../payrollApi';
 import { actionsFor } from '../payrollModel';
 import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
-import { ReturnLine, type RunReturn } from '../ReturnedRun';
+import { ReturnLine, type RunRequest, type RunReturn } from '../ReturnedRun';
 import { type LoadedRunAttendance, readRepeats, sheetRefusalOf, twiceRefusalOf } from '../runAttendance';
 import { SheetLinks } from '../RunAttendanceBlock';
 import { CalculateFailure } from '../RunTableEntries';
@@ -51,9 +54,12 @@ import { readPayslips } from './payslips';
 import type { RunData } from './runData';
 import { useRunFiles } from './runFiles';
 import { LineButton, RunLine } from './RunLine';
+import { DrawerForm, FactRows } from './SideDrawer';
 import { useRunDirectory } from './runDirectory';
 import { useGroupRights, useRunRights } from '../groupRights';
 
+/** Only for whom a sent run waits for: its own chunk. */
+const RunDecision = lazy(() => import('./RunDecision').then((module) => ({ default: module.RunDecision })));
 /** Only for a locked run and its right (T-0244 S2): its own chunk. */
 const ReopenRunDialog = lazy(() => import('../reopen/ReopenRunDialog').then((module) => ({ default: module.ReopenRunDialog })));
 /** Only for an open run never sent (T-0244 S5): its own chunk. */
@@ -76,7 +82,7 @@ export function RunActions({
   header,
   run,
   returned,
-  entityName,
+  request,
   pageItems,
   lines,
   sendNotes,
@@ -103,7 +109,8 @@ export function RunActions({
   header: (actions: { main: ReactNode; menu: ReactNode }) => ReactNode;
   run: PayrollRun;
   returned: RunReturn;
-  entityName: string;
+  /** What the run was sent with: whether it waits for the reader. */
+  request: RunRequest;
   pageItems: readonly PageItem[];
   /** What else stands in the way: shown with the lines made here. */
   lines: ReactNode;
@@ -149,6 +156,7 @@ export function RunActions({
   const [lockFailure, setLockFailure] = useState<ApiFailure | null>(null);
   const [confirmSend, setConfirmSend] = useState(false);
   const [sendFailure, setSendFailure] = useState<ApiFailure | null>(null);
+  const [deciding, setDeciding] = useState<Decision | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [reopening, setReopening] = useState(false);
   const [skipping, setSkipping] = useState(false);
@@ -310,6 +318,9 @@ export function RunActions({
   const closedRequest = useGroupRights().byRole && returned.kind === 'unreadable';
   const waitsForApproval = run.status === 'REVIEWED' && !stuck && returned.kind !== 'rejected' && returned.kind !== 'loading' && !closedRequest;
   const calculateWords = busy === 'calculate' ? t('run.calculating') : run.status === 'DRAFT' ? t('run.calculate') : t(stuck ? 'run.processAgain' : 'run.recalculate');
+  const asked = waitsForApproval && request.state.status === 'ready' && request.state.data?.request.id === run.approval_request_id ? request.state.data : null;
+  /** It is his turn: he decides here, as on the page of the request. The server says so and judges it again. */
+  const mayDecide = asked?.can_decide === true;
   // The one next step of the run: calculate it, send it, open its approval, lock it, pay it.
   let main: ReactNode = null;
   if (maySend) {
@@ -325,6 +336,18 @@ export function RunActions({
         <CalculatorIcon aria-hidden="true" />
         {calculateWords}
       </Button>
+    );
+  } else if (mayDecide) {
+    main = (
+      <>
+        <Button type="button" className="max-md:h-11" disabled={!!busy} onClick={() => setDeciding('APPROVE')}>
+          {t('runPage.approve')}
+          {arrow}
+        </Button>
+        <Button type="button" variant="outline" className="max-md:h-11" disabled={!!busy} onClick={() => setDeciding('REJECT')}>
+          {t('runPage.reject')}
+        </Button>
+      </>
     );
   } else if (waitsForApproval && run.approval_request_id) {
     main = (
@@ -361,6 +384,20 @@ export function RunActions({
     next.current = open;
   };
   const steps = [
+    asked?.can_return ? (
+      <DropdownMenuItem key="return" onSelect={() => afterMenu(() => setDeciding('RETURN'))}>
+        <CornerUpLeftIcon className="ltr:-scale-x-100" aria-hidden="true" />
+        {t('runPage.return')}
+      </DropdownMenuItem>
+    ) : null,
+    mayDecide ? (
+      <DropdownMenuItem key="request" asChild>
+        <Link href={APPROVALS_PATHS.request(asked.request.id)}>
+          <InboxIcon aria-hidden="true" />
+          {t('runPage.openRequest')}
+        </Link>
+      </DropdownMenuItem>
+    ) : null,
     maySend && mayCalculate ? (
       <DropdownMenuItem key="calc" onSelect={onCalculate}>
         <CalculatorIcon aria-hidden="true" />
@@ -474,6 +511,11 @@ export function RunActions({
         ) : null}
         {lines}
         <CalculateFailure failure={calculateFailure} />
+        {deciding && asked ? (
+          <Suspense fallback={null}>
+            <RunDecision run={run} request={asked.request} decision={deciding} onClose={() => setDeciding(null)} onDecided={request.reload} onRun={onChanged} />
+          </Suspense>
+        ) : null}
         {reopening ? (
           <Suspense fallback={null}>
             <ReopenRunDialog
@@ -519,12 +561,14 @@ export function RunActions({
           />
         ) : null}
         {confirmSend ? (
-          <FormDialog
+          <DrawerForm
             title={t('send.title')}
             description={t('send.description')}
             saving={busy === 'review'}
+            savingLabel={t('send.saving')}
             failure={isRunBusy(sendFailure) || trialRefusalOf(sendFailure) ? null : sendFailure}
-            hasErrors={false}
+            // Nothing is typed here that could be lost.
+            unsaved={false}
             onClose={() => setConfirmSend(false)}
             onSubmit={() => send()}
             submitLabel={t('send.confirm')}
@@ -534,18 +578,6 @@ export function RunActions({
           >
             {isRunBusy(sendFailure) ? <RunBusy at="send" /> : null}
             <TrialRefusalMessage failure={sendFailure} run={run} />
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-              {[
-                { label: t('col.entity'), value: entityName },
-                { label: t('col.month'), value: monthLabel(run.month) },
-                ...paidFacts(paid, t),
-              ].map(({ label, value }) => (
-                <div key={label}>
-                  <dt className="text-xs text-muted-foreground">{label}</dt>
-                  <dd className="font-semibold">{value}</dd>
-                </div>
-              ))}
-            </dl>
             <PaidDoubt
               paid={paid}
               onRetry={() => {
@@ -555,7 +587,8 @@ export function RunActions({
             />
             <InDoubt state={payslips} onRetry={onPayslipsAgain} />
             {sendNotes}
-          </FormDialog>
+            {paid.state === 'known' || paid.state === 'whole' ? <FactRows facts={paidFacts(paid, t)} /> : null}
+          </DrawerForm>
         ) : null}
         {twice !== null ? (
           <PaidTwiceDialog

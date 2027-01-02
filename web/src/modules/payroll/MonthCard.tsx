@@ -58,6 +58,23 @@ export function MonthCard({ month, entities, groups }: { month: string; entities
   );
 }
 
+/** From this share of the people without anything that stops their salary on, the month is fair; only without a single one it is good. */
+const FAIR = 70;
+const LINE = 17;
+
+/** How many of a hundred checked people have nothing that stops their salary; null = nobody was checked. */
+function Ring({ percent }: { percent: number | null }) {
+  const { t } = usePayrollTranslation();
+  const text = percent === null ? '—' : `${percent}%`;
+  return (
+    <svg viewBox="0 0 42 42" className="size-13 shrink-0" role="img" aria-label={percent === null ? t('landing.health.noShare') : t('landing.health.share', { percent })}>
+      <circle cx="21" cy="21" r={LINE} fill="none" strokeWidth="4" className="stroke-border" />
+      {percent ? <circle cx="21" cy="21" r={LINE} fill="none" strokeWidth="4" pathLength="100" strokeDasharray={`${percent} 100`} strokeDashoffset="25" className="stroke-foreground" /> : null}
+      <text x="21" y="24" textAnchor="middle" direction="ltr" className="fill-foreground text-xs font-bold">{text}</text>
+    </svg>
+  );
+}
+
 /** One sentence for the whole page. An entity that was not checked, or could not be, is named and never counted as fine. */
 function Health({ entities, month, groups }: { entities: readonly Entity[]; month: string; groups: readonly PayGroup[] | null }) {
   const { t } = usePayrollTranslation();
@@ -68,6 +85,10 @@ function Health({ entities, month, groups }: { entities: readonly Entity[]; mont
   const checked = results.flatMap(({ entity, last, failure }) => (last && !failure ? [{ entity, last }] : []));
   const sum = (count: (data: (typeof checked)[number]['last']['data']) => number) => checked.reduce((total, { last }) => total + count(last.data), 0);
   const stopped = sum((data) => data.stopped_count);
+  const people = sum((data) => data.employee_count);
+  // Rounded down: one stopped salary among a thousand is not 100%.
+  const percent = busy || people <= 0 ? null : Math.floor((Math.max(0, people - stopped) * 100) / people);
+  const level = percent === null ? null : stopped === 0 ? 'good' : percent >= FAIR ? 'fair' : 'poor';
   const changed = sum((data) => data.items.length - data.stopped_count);
   const waiting = sum((data) => data.open_differences?.length ?? 0);
   const unrun = sum((data) => unrunGroupsOf(data).length);
@@ -82,7 +103,8 @@ function Health({ entities, month, groups }: { entities: readonly Entity[]; mont
   const single = entities.length === 1 ? entities[0]!.id : null;
   const worst = checked.find(({ last }) => last.data.stopped_count > 0)?.entity ?? null;
   return (
-    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-border px-5 py-4 text-sm max-md:px-3.5">
+    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-4 rounded-card border border-border px-5 py-4 text-sm max-md:px-3.5">
+      <Ring percent={percent} />
       <div role="status" className="min-w-0 flex-1 basis-60">
         {busy ? (
           <p className="text-muted-foreground">{t('payMonth.check.running')}</p>
@@ -90,8 +112,9 @@ function Health({ entities, month, groups }: { entities: readonly Entity[]; mont
           <p className="text-muted-foreground">{t('payMonth.card.unknown')}</p>
         ) : (
           <>
+            {level ? <p className="font-semibold">{t(`landing.health.level.${level}`)}</p> : null}
             {checked.length > 0 ? (
-              <p className={stopped > 0 ? 'font-semibold text-danger-fg' : 'font-semibold'}>
+              <p className={stopped > 0 ? 'text-danger-fg' : 'text-muted-foreground'}>
                 {checked.length < entities.length ? `${t('landing.health.partial', { checked: checked.length, all: entities.length })} ` : null}
                 {[
                   t('payMonth.stopped', { count: stopped }),

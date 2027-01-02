@@ -253,13 +253,13 @@ describe('Payroll run', () => {
     await user.click(await screen.findByRole('button', { name: 'Calculate run' }));
     // Sending cannot be taken back here: it asks first, with the figures (T-0184).
     await user.click(await screen.findByRole('button', { name: 'Send run for approval' }));
-    let sending = await screen.findByRole('dialog', { name: 'Send this run for approval?' });
+    let sending = await screen.findByRole('dialog', { name: 'Send run for approval' });
     expect(within(sending).getByText(/can't be edited or recalculated/)).toBeInTheDocument();
     expect(within(sending).getByText('Employees paid').nextElementSibling).toHaveTextContent('5');
     await user.click(within(sending).getByRole('button', { name: 'Cancel' }));
     expect(run.status).toBe('CALCULATED');
     await user.click(screen.getByRole('button', { name: 'Send run for approval' }));
-    sending = await screen.findByRole('dialog', { name: 'Send this run for approval?' });
+    sending = await screen.findByRole('dialog', { name: 'Send run for approval' });
     await user.click(within(sending).getByRole('button', { name: 'Yes, send for approval' }));
     expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open the approval request' })).toHaveAttribute('href', `/requests/${run.approval_request_id}`);

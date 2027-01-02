@@ -92,7 +92,7 @@ describe('who is shown', () => {
 
   const askToSend = async (user: ReturnType<ReturnType<typeof setup>['show']>['user']) => {
     await user.click(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' }));
-    return within(await screen.findByRole('dialog', { name: 'إرسال المسير للموافقة؟' }));
+    return within(await screen.findByRole('dialog', { name: 'إرسال المسير للموافقة' }));
   };
   const submit = 'نعم، أرسل للموافقة';
 
