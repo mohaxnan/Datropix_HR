@@ -273,6 +273,14 @@ pub struct SettlementFormulaUse {
     pub raised: bool,
 }
 
+impl SettlementFormulaUse {
+    /// Is an amount paid by it? The one of Art. 77 pays nothing while the amount of the contract is typed: then nobody is told what it did
+    /// (q1112-2).
+    pub fn counts(&self, compensation_typed: bool) -> bool {
+        !(compensation_typed && self.formula == SettlementFormulaKind::Art77)
+    }
+}
+
 /// The wage, the service, the leave and the contract of one person, and the formulas of his pay group.
 pub struct Person<'a> {
     pub termination: TerminationType,

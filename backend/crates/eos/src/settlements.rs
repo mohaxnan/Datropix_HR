@@ -906,14 +906,16 @@ async fn compute(
         .into_iter()
         .flatten()
         .collect();
+    let typed = contract_compensation.is_some();
+    let mut said_of = formulas.iter().filter(|used| used.counts(typed));
     for (code, yes) in [
         (
             GROUP_FORMULA_RAISED,
-            formulas.iter().any(|used| used.raised),
+            said_of.clone().any(|used| used.raised),
         ),
         (
             GROUP_FORMULA_STOPPED,
-            formulas.iter().any(|used| used.problem.is_some()),
+            said_of.any(|used| used.problem.is_some()),
         ),
     ] {
         if yes {
