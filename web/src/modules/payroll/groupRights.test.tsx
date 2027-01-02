@@ -11,9 +11,10 @@ import { PERMISSION } from '@/lib/permissions';
 import { type GroupManagerMock, asGroupManager } from '@/mocks/groupRoleMock';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { GROUP_ROLES, addPayGroup, defaultGroupOf, placeInGroup, runGroupFields } from '@/mocks/payGroupsMock';
-import { trackRun } from '@/mocks/paymentsMock';
+import { COLLEAGUE, trackRun } from '@/mocks/paymentsMock';
 import { approveRun, calculate, createPayrollDb, createPayrollHandlers, sendRun } from '@/mocks/payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
+import { preparedByColleague } from '@/mocks/transfersMock';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { testSession } from '@/test/apiStub';
 import { PAYROLL_PATHS } from './paths';
@@ -201,6 +202,13 @@ describe.each(GROUP_ROLES)('the role %s in one group', (role) => {
     expect(actions).not.toContain('تقرير');
     await user.click(screen.getByRole('link', { name: /^الانتقال للدفع/ }));
     await screen.findByText('سجّل هنا من دفعت لهم. النظام لا يحوّل أي مبلغ.');
+    expect(screen.queryAllByRole('button', { name: /^تسجيل الصرف|^تسجيل صرف الباقين/ }).length > 0).toBe(rights.pays);
+    // The transfers of his run, and then its people one by one.
+    await user.click(screen.getByRole('link', { name: 'متابعة حالة الدفع' }));
+    expect(await screen.findByText('لا دفعات بهذا البحث أو هذه التصفية.')).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'العودة إلى صرف المسير' }));
+    await user.click(await screen.findByRole('link', { name: 'حسب الموظف' }));
+    await screen.findByRole('group', { name: 'حالة الصرف' });
     expect(screen.queryAllByRole('button', { name: /^سجّل الصرف/ }).length > 0).toBe(rights.pays);
     expect(screen.queryByRole('button', { name: /^اجعله مع الراتب القادم/ })).not.toBeInTheDocument();
     expect(screen.getByText(/لا تظهر لك هنا تصحيحات القسائم/)).toBeInTheDocument();
@@ -293,6 +301,7 @@ describe('what a role does not open', () => {
     ['the settings of another group', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.payGroup(api.secret.id)],
     ['a run of another group', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.run(api.secretRun.id)],
     ['its payments', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.payments(api.secretRun.id)],
+    ['a transfer of it', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.transfer(preparedByColleague(api.db, api.secretRun, api.db.payslips.get(api.run.id)!.slice(0, 1), COLLEAGUE).id)],
     ['what it pays by hand', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.outsidePayments(api.secretRun.id)],
     ['a run that is not there', () => PAYROLL_PATHS.run('5f000000-0000-4000-8000-00000000ffff')],
     ['a new group', () => PAYROLL_PATHS.newGroup],

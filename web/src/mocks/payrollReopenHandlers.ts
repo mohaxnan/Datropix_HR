@@ -4,6 +4,7 @@ import type { PayrollRun, Payslip } from '@/modules/payroll/payrollTypes';
 import { REOPEN_ACTION, REOPEN_BY_HAND, REOPEN_REASON, RUN_ENTITY } from '@/modules/payroll/reopen/reopenModel';
 import { paidByHand } from './outsidePaymentsMock';
 import type { PayrollDb } from './payrollHandlers';
+import { liveTransferOf } from './transfersMock';
 
 /**
  * Reopening a locked run as `backend/crates/payroll/src/reopen.rs` (T-0244 S2): the same checks in the same order, the
@@ -53,6 +54,7 @@ export function keptLocked(db: PayrollDb, run: PayrollRun): string | null {
   });
   const paidWithIt = [...db.places.values()].some((place) => place.carry?.to === run.id && place.open !== null);
   if (paidHere || paidWithIt) return 'RUN_HAS_PAYMENTS';
+  if (slips.some((slip) => liveTransferOf(db, slip))) return 'RUN_HAS_TRANSFER';
   if (paidByHand(db, run.id)) return 'RUN_PAID_BY_HAND';
   if (db.fixes.some((fix) => fix.run_id === run.id)) return 'RUN_HAS_CORRECTIONS';
   const laterSent = db.runs.some(

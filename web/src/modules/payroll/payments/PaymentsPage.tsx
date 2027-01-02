@@ -1,5 +1,5 @@
 import { ClipboardListIcon, DownloadIcon, ListFilterIcon, UsersIcon } from 'lucide-react';
-import { type ReactNode, useId, useRef, useState } from 'react';
+import { Suspense, type ReactNode, lazy, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -34,17 +34,23 @@ import {
 import { BankFileResult, PaymentBadge, PaymentFact, ReceiptFact, useBankFile, usePaidName } from './paymentsUi';
 import { WhileInView, useRunRights } from '../groupRights';
 
+const BlocksView = lazy(() => import('./transfers/BlocksView').then((module) => ({ default: module.BlocksView })));
+
 const linkClasses = 'text-primary underline-offset-4 hover:underline';
 
 /** What the payments are filtered by, each by one value. */
 const PAYMENT_FACTS: readonly FilterFact[] = ['department', 'jobTitle', 'nationality', 'payment'];
 
-/** `/payroll/runs/<run>/payments` — who was paid from a locked run, who is still due and how much (T-0150). */
+/**
+ * `/payroll/runs/<run>/payments`: a locked run in blocks by way of payment (T-0261), and with `?tab=` its people one by one:
+ * who was paid, who is still due and how much (T-0150).
+ */
 export function PaymentsPage({ runId }: { runId: string }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const monthLabel = useMonthLabel();
   const ownerOf = useRunOwner(useLegalEntities());
+  const onePerson = new URLSearchParams(useLocationSearch()).has('tab');
   const run = useApiLoad(() => payrollApi.getRun(client, runId), [client, runId]);
   if (run.state.status === 'loading') return <LoadingState lines={8} />;
   if (run.state.status === 'failed') return <ApiFailureState failure={run.state.failure} onRetry={run.reload} />;
@@ -60,7 +66,23 @@ export function PaymentsPage({ runId }: { runId: string }) {
       {current.status === 'LOCKED' ? (
         <>
           <ByHandLine run={current} />
-          <Payments run={current} />
+          <nav aria-label={t('payments.views')} className="mb-4 flex flex-wrap gap-2">
+            {[
+              { one: false, href: PAYROLL_PATHS.payments(runId), text: t('payments.view.ways') },
+              { one: true, href: PAYROLL_PATHS.payments(runId, 'due'), text: t('payments.view.people') },
+            ].map(({ one, href, text }) => (
+              <Button key={href} asChild size="sm" variant={one === onePerson ? 'secondary' : 'ghost'} className="max-md:h-11">
+                <Link href={href} aria-current={one === onePerson ? 'page' : undefined}>{text}</Link>
+              </Button>
+            ))}
+          </nav>
+          {onePerson ? (
+            <Payments run={current} />
+          ) : (
+            <Suspense fallback={<LoadingState lines={8} />}>
+              <BlocksView run={current} />
+            </Suspense>
+          )}
         </>
       ) : (
         <InlineMessage tone="info" role="status">
@@ -173,7 +195,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
   /** Another list of people: a choice made in the last one would act out of sight. */
   function show(next: PayTab) {
     choose([...chosen], false);
-    navigate(PAYROLL_PATHS.payments(run.id, next === 'due' ? undefined : next), { replace: true });
+    navigate(PAYROLL_PATHS.payments(run.id, next), { replace: true });
   }
 
   function saved(answer: RunPayments, count: number) {

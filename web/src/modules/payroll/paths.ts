@@ -58,8 +58,13 @@ export const PAYROLL_PATHS = {
     employee ? `/payroll/open-differences?${new URLSearchParams({ employee }).toString()}` : '/payroll/open-differences',
   /** Net pay of locked months that the employees do not have yet, over all months (T-0231). */
   openSalaries: '/payroll/open-payments',
-  /** Who was paid from a locked run; `tab` = `paid`, `none` or `all`, without it who is still due (T-0150). */
+  /** A locked run by way of payment (T-0261); with `tab` = `due`, `paid`, `none` or `all` its people one by one (T-0150). */
   payments: (runId: string, tab?: string) => `/payroll/runs/${encodeURIComponent(runId)}/payments${tab ? `?tab=${tab}` : ''}`,
+  /** Whom of one block a transfer takes (T-0261). */
+  choosePeople: (runId: string, way: string) => `/payroll/runs/${encodeURIComponent(runId)}/payments?choose=${way}`,
+  /** The log of transfers of all runs; `search` = its filters. */
+  transfers: (search = '') => `/payroll/transfers${search}`,
+  transfer: (transferId: string) => `/payroll/transfers/${encodeURIComponent(transferId)}`,
   /** What a locked run leaves to be paid by hand, and which of it was paid (T-0280 S3m-4). */
   outsidePayments: (runId: string) => `/payroll/runs/${encodeURIComponent(runId)}/outside-payments`,
 } as const;
@@ -85,6 +90,11 @@ export function readOutsidePaymentsPath(pathname: string): string | null {
 /** `/payroll/runs/<run>/payments` → the run id, else null. */
 export function readPaymentsPath(pathname: string): string | null {
   return new RegExp(`^/payroll/runs/(${ID})/payments/*$`, 'i').exec(pathname)?.[1] ?? null;
+}
+
+/** `/payroll/transfers/<transfer>` → the transfer id, else null. */
+export function readTransferPath(pathname: string): string | null {
+  return new RegExp(`^/payroll/transfers/(${ID})/*$`, 'i').exec(pathname)?.[1] ?? null;
 }
 
 /** `/payroll/runs/groups/<group>` → the group id, else null. */

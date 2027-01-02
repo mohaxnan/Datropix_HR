@@ -132,6 +132,7 @@ const OpenDifferencesPage = lazy(() =>
 const OpenSalariesPage = lazy(() =>
   import('@/modules/payroll/waiting/OpenSalaries').then((module) => ({ default: module.OpenSalariesPage })),
 );
+const TransfersRoutePage = lazy(() => import('@/modules/payroll/payments/transfers/TransfersPage').then((module) => ({ default: module.TransfersRoutePage })));
 const LoansPage = lazy(() => import('@/modules/loans/LoansPages').then((module) => ({ default: module.LoansPage })));
 const LoanRoutePage = lazy(() => import('@/modules/loans/LoanPage').then((module) => ({ default: module.LoanRoutePage })));
 const AssetsPage = lazy(() => import('@/modules/custody/AssetsPage').then((module) => ({ default: module.AssetsPage })));
@@ -300,6 +301,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/payroll/open-differences': OpenDifferencesPage,
   '/payroll/late-unpaid-leave': LateLeavePage,
   '/payroll/open-payments': OpenSalariesPage,
+  '/payroll/transfers': TransfersRoutePage,
   '/eos': EosSettlementsPage,
   '/eos/settlements': EosSettlementsPage,
   '/eos/new': EosCalculatorPage,
@@ -353,6 +355,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/requests/', page: RequestRoutePage },
   { prefix: '/admin/request-types/', page: RequestTypeRoutePage },
   { prefix: '/payroll/runs/', page: PayrollRoutePage },
+  { prefix: '/payroll/transfers/', page: TransfersRoutePage },
   { prefix: '/payroll/pay-groups/', page: GroupSettingsPage },
   { prefix: '/eos/settlements/', page: EosRoutePage },
   { prefix: '/eos/exits/', page: ExitRoutePage },

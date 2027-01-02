@@ -1,0 +1,249 @@
+{
+  "transfers": {
+    "state": {
+      "PREPARED": "Waiting for payment",
+      "PAID": "Paid",
+      "CANCELLED": "Cancelled"
+    },
+    "blockState": {
+      "NOT_PAID": "Not paid",
+      "PARTLY": "Partly paid",
+      "PAID": "Paid"
+    },
+    "way": {
+      "WAGE_FILE": "Wage protection file",
+      "DIRECT": "Direct transfer",
+      "PAYROLL_CARD": "Payroll card",
+      "ABROAD": "Account abroad",
+      "CASH": "Cash",
+      "NO_WAY": "No complete account",
+      "CHEQUE": "Cheque"
+    },
+    "wayAbout": {
+      "WAGE_FILE": "Through the wage file of the bank",
+      "DIRECT": "To their accounts, outside the wage protection file",
+      "PAYROLL_CARD": "To their payroll cards",
+      "ABROAD": "A transfer to a bank outside the Kingdom",
+      "CASH": "Handed over in person",
+      "NO_WAY": "They cannot be paid yet",
+      "CHEQUE": "Recorded as paid by cheque"
+    },
+    "total": "Amount",
+    "leftPeople": "Still unpaid",
+    "leftAmount": "Amount left",
+    "ring": "{{percent}}% of the employees are paid",
+    "number": "Transfer no. {{number}}",
+    "preparedList": "Transfers waiting for payment",
+    "plannedFor": "Planned for {{date}}",
+    "fileMade": "Last bank file: {{at}}",
+    "file": "Bank file",
+    "fileTitle": "Bank file of transfer no. {{number}}",
+    "fileNext": "Continue",
+    "fileWhich": "For which transfer?",
+    "blockMenu": "Options: {{way}}",
+    "menu": "Options of transfer no. {{number}}",
+    "open": "Show details",
+    "step": {
+      "pay": "Mark as paid",
+      "file": "Bank file",
+      "day": "Change the planned day",
+      "cancel": "Cancel the transfer"
+    },
+    "entry": {
+      "choose": "Choose employees",
+      "prepare": "Prepare a transfer for later",
+      "bankFile": "Bank file",
+      "excel": "Excel file",
+      "track": "Follow the transfers",
+      "cancel": "Cancel a transfer"
+    },
+    "excel": {
+      "done": "The Excel file is saved: {{way}}.",
+      "failed": "The Excel file was not saved."
+    },
+    "pay": {
+      "open": "Mark as paid",
+      "openRest": "Mark the rest as paid ({{n}})",
+      "title": "Mark as paid: {{way}}",
+      "titleOne": "Mark transfer no. {{number}} as paid",
+      "day": "Payment date",
+      "reason": "Reason",
+      "reasonHint": "Example: the salaries were sent from the bank site. For HR only.",
+      "reference": "Transaction number (optional)",
+      "referenceHint": "One number for the whole transfer, as the bank shows it.",
+      "save": "Mark as paid",
+      "own": "Your own salary is in this transfer ({{amount}}) and is not recorded with it. Somebody else records it.",
+      "peopleUnknown": "The employees of this transfer could not be read. If your own salary is among them, it is not recorded with it."
+    },
+    "prepare": {
+      "title": "Prepare a transfer: {{way}}",
+      "text": "These salaries are held in one transfer until you mark it as paid or cancel it. No money is transferred.",
+      "forFile": "After saving, the bank file of this transfer opens.",
+      "save": "Prepare the transfer",
+      "saveForFile": "Save and go on to the file"
+    },
+    "plannedOn": "Planned day (optional)",
+    "plannedOnHint": "A reminder only. Nothing is paid on this day by itself.",
+    "day": {
+      "title": "Change the planned day of transfer no. {{number}}",
+      "save": "Save the day"
+    },
+    "cancel": {
+      "title": "Cancel a transfer",
+      "titleOne": "Cancel transfer no. {{number}}?",
+      "which": "Which transfer?",
+      "whichError": "Choose a transfer.",
+      "text": "The salaries of this transfer go back to “Not paid yet”. This does not bring back money that was really paid. It cannot be cancelled once one of its employees has confirmed the receipt.",
+      "textPrepared": "These salaries can be paid again.",
+      "reason": "Reason",
+      "save": "Cancel the transfer",
+      "keep": "Go back",
+      "fileMade": "The bank file of this transfer was made on {{at}}. If it reached the bank, the bank may pay it: stop it there before you pay these salaries again.",
+      "acknowledge": "I know the bank file was made and may be at the bank",
+      "tick": "Tick this confirmation first."
+    },
+    "done": {
+      "prepared": "Transfer no. {{number}} is prepared. Employees: {{n}}. Amount: {{amount}}.",
+      "paid": "Transfer no. {{number}} is marked as paid. Employees: {{n}}. Amount: {{amount}}.",
+      "day": "The planned day of transfer no. {{number}} is saved.",
+      "cancelled": "Transfer no. {{number}} is cancelled.",
+      "leftOut": "{{name}} was left out: nobody records his own salary."
+    },
+    "choose": {
+      "back": "Back to the payment page",
+      "title": "Choose employees: {{way}}",
+      "lead": "Choose whose salaries are paid now, or prepare a transfer for them.",
+      "empty": "Nobody here is left unpaid.",
+      "none": "There is nobody to choose for this way of payment now."
+    },
+    "ofRun": "Follow the payment",
+    "noBlocks": "This run has no salaries to pay.",
+    "clear": "Clear the filters",
+    "why": {
+      "NO_WAY": "Complete the account in their files first; they then move to their way of payment.",
+      "own": "Only your own salary is left, and somebody else records it."
+    },
+    "problem": {
+      "title": "Details missing before payment",
+      "all": "Show all ({{n}})",
+      "NO_ACCOUNT": {
+        "title": "No complete account",
+        "text": "They cannot be paid before the account is added."
+      },
+      "NO_ID_NUMBER": {
+        "title": "No national ID or iqama number",
+        "text": "The bank file leaves them out without it."
+      },
+      "REGISTRATION_UNKNOWN": {
+        "title": "Not recorded whether they are registered with GOSI",
+        "text": "They are placed with the wage protection file. Please check their files."
+      },
+      "OTHER_WAY_NOW": {
+        "title": "Their way of payment has changed",
+        "text": "They are in a transfer prepared for the earlier way. Cancel it and prepare another if needed."
+      }
+    },
+    "net": {
+      "title": "From the net of the run to what is paid",
+      "net": "Net of the run",
+      "below": "Net below zero ({{n}})",
+      "later": "Paid with a later salary ({{n}})",
+      "earlier": "Earlier salaries paid with this run ({{n}})",
+      "blocks": "To pay"
+    },
+    "refused": {
+      "CANCELLED": "This transfer is already cancelled.",
+      "NOT_PREPARED": "This transfer no longer waits for payment.",
+      "STALE": "This transfer changed after you opened it. Check it and save again.",
+      "OWN_SALARY": "Nobody records his own salary. Somebody else records it.",
+      "TOO_MANY": "A transfer takes at most {{max}} employees. Choose fewer.",
+      "CASH_NOT_EXEMPT": "Cash cannot be recorded without an exemption in the settings.",
+      "NOT_ALLOWED": "No transfer can be made this way.",
+      "OWN_SALARY_IN_FILE": "Your own salary is in the bank file of this transfer, so somebody else marks it as paid.",
+      "BANK_FILE_EXPORTED": "A bank file of this transfer was made. Confirm that first, then cancel it."
+    },
+    "person": {
+      "ALREADY_PAID": "The salary of {{name}} is already recorded as paid.",
+      "IN_TRANSFER": "The salary of {{name}} is in another transfer.",
+      "OTHER_WAY": "The way of payment of {{name}} has changed.",
+      "CARRIED": "The salary of {{name}} is paid with a later one.",
+      "STALE": "The salary of {{name}} changed after you opened the page.",
+      "RECEIVED_BY_EMPLOYEE": "{{name}} confirmed the receipt, so the transfer cannot be cancelled."
+    },
+    "error": {
+      "OUT_OF_RANGE": "Choose a day in the month of the run or later."
+    },
+    "log": {
+      "title": "Log of transfers",
+      "subtitle": "Every salary transfer and its state. The system only records; it transfers no money.",
+      "group": "Pay group",
+      "way": "Way of payment",
+      "state": "State",
+      "run": "Run",
+      "day": "Date",
+      "people": "Employees",
+      "amount": "Amount",
+      "from": "From",
+      "to": "To",
+      "ofOneRun": "Transfers of one run only",
+      "toRun": "Back to the payment of the run",
+      "emptyTitle": "No transfers yet",
+      "empty": "Every transfer you prepare or mark as paid appears here.",
+      "noneTitle": "No results",
+      "none": "No transfers match this search or these filters.",
+      "filter": "Filter",
+      "filteredBy": "Filtered by:",
+      "drop": "Remove the filter: {{name}}",
+      "view": "Show transfer no. {{number}}",
+      "fileOf": "Bank file of transfer no. {{number}}",
+      "search": "Search by transfer number, group or transaction number"
+    },
+    "one": {
+      "title": "Transfer no. {{number}}",
+      "facts": "Facts of the transfer",
+      "toRun": "Payment of the run",
+      "singly": "This payment was recorded from the list, not from a prepared transfer.",
+      "people": "Employees",
+      "history": "History"
+    },
+    "fact": {
+      "state": "State",
+      "amount": "Amount",
+      "people": "Employees",
+      "paidOn": "Payment date",
+      "plannedOn": "Planned day",
+      "group": "Pay group",
+      "entity": "Legal entity",
+      "reference": "Transaction number",
+      "reason": "Reason",
+      "cancelReason": "Reason of the cancellation"
+    },
+    "left": {
+      "CANCELLED": "The transfer was cancelled",
+      "UNDONE": "Payment record undone",
+      "OWN_SALARY": "Somebody else records it",
+      "NOT_IN_FILE": "Not in the bank file, and not paid yet"
+    },
+    "history": {
+      "CREATED": "Transfer made",
+      "EXPORTED": "Last bank file",
+      "PAID": "Marked as paid",
+      "CANCELLED": "Transfer cancelled"
+    },
+    "against": {
+      "title": "Some of them owe an amount from a payslip correction ({{n}}). What is paid here has not changed.",
+      "next": "deducted in a later run",
+      "gone": "has left, so no coming run deducts it",
+      "loading": "Checking the payslip corrections…"
+    },
+    "fileLeftOut": "Whoever is not in the file has left the transfer, and his salary still has to be paid.",
+    "fileNobody": "No file was made, because nobody of this transfer can be in it. The transfer stays as it is.",
+    "fileRepeated": "The bank file of this transfer was made before and is not made again without these employees. Complete their details and try again, or cancel the transfer.",
+    "fileAgain": {
+      "same": "The bank file of this transfer was made on {{at}}, and the bank pays it on {{day}}. If you change nothing, the same file is made again.",
+      "sameKind": "As in the file before",
+      "ask": "A bank file of this transfer was made before and may be at the bank. What you make now is a new file, and the bank may pay both. Stop the earlier file at the bank first. Do you want to make a new file?",
+      "askDay": "A bank file of this transfer was made before, to be paid on {{day}}, and may be at the bank. What you make now is a new file, and the bank may pay both. Stop the earlier file at the bank first. Do you want to make a new file?"
+    }
+  }
+}

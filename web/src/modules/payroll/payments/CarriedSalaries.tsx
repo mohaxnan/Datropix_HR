@@ -107,7 +107,7 @@ export function CarriedSalaries({ run, readOnly = false, className }: { run: Pic
             </ul>
             {run.status === 'LOCKED' && !readOnly ? (
               <p className="mt-3 text-sm">
-                <Link href={PAYROLL_PATHS.payments(run.id)} className={linkClasses}>
+                <Link href={PAYROLL_PATHS.payments(run.id, 'due')} className={linkClasses}>
                   {t('payments.open')}
                 </Link>
               </p>

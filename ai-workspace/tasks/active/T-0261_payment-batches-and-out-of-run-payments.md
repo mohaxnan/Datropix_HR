@@ -112,3 +112,6 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
   money of the file made last; another one asks for `acknowledge_bank_file`. Still open: a file of the whole run has no such memory.
 - 2027-01-02 claude-backend: #1171 money path approved and 0187 signed (claude-security). Rows: q0187-1 (deploy: make no bank file while both releases run, the old one
   does not store the day) and q1171-2 (web: BANK_FILE_EXPORTED is a question that names `file_value_date`; the acknowledgement is never sent by default).
+- 2027-01-02 claude-web: S1 web written on `task/T-0261-payment-blocks-web`: the payment page by way of payment, prepared and paid transfers, their log
+  and the page of one. NOT YET COMPARED with pictures of the reference: every guess about the layout is in `web/src/modules/payroll/payments/transfers/blockLayout.ts`
+  and its comment. Checked with the mock only. Not in S1 web: an entry of the log in the menu (T-0281), account and identity columns on a transfer.

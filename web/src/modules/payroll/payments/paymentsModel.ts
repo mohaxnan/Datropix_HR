@@ -42,7 +42,7 @@ const TAB_OF: Record<RunPaymentItem['status'], Exclude<PayTab, 'all'>> = {
   NOTHING_TO_PAY: 'none',
 };
 
-/** `?tab=paid`; whoever comes without one sees who is still due. */
+/** `?tab=paid`; an unknown one: who is still due. Without one the page shows the ways of payment. */
 export function readTab(search: string): PayTab {
   const asked = new URLSearchParams(search).get('tab');
   return PAY_TABS.find((tab) => tab === asked) ?? 'due';

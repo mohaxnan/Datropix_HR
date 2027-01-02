@@ -37,6 +37,7 @@ import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
 import { seedLoanEntities } from './loanEntityHandlers';
 import { seedLoanTypes } from './loanTypeHandlers';
+import { seedTransfers } from './transfersMock';
 import { createLoansDb, createLoansHandlers, linkLoanPapers, linkSettlementFiles, loanGuard, seedConsents, seedRunLoans, seedRunPayouts } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
 import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
@@ -142,6 +143,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     // One of them says that nothing arrived, one confirmed.
     if (slips[1]) employeeAnswers(payroll, run, slips[1], 'NOT_RECEIVED', 'راجعت البنك اليوم ولم يصل شيء.');
     if (slips[2]) employeeAnswers(payroll, run, slips[2], 'RECEIVED');
+    seedTransfers(payroll, run);
   }
   // Two of them have a business trip paid by hand outside that run, and one an expense claim: the first trip is paid (S3m-4).
   for (const run of payroll.runs.filter((one) => one.status === 'LOCKED')) {

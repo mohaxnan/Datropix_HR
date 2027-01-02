@@ -219,7 +219,7 @@ describe('salaries not paid yet', () => {
     expect(screen.getByText(/^لم يُصرف: /).nextElementSibling).toHaveTextContent(formatSar(dueSum));
     const denied = within(list.getByText(api.nameOf(1)).closest('li')!);
     expect(denied.getByText('سُجّل صرفه، ويقول الموظف إنه لم يصله')).toBeInTheDocument();
-    expect(denied.getByRole('link', { name: new RegExp(`^راتب .*\\(${api.nameOf(1)}\\)$`) })).toHaveAttribute('href', PAYROLL_PATHS.payments(api.locked.id));
+    expect(denied.getByRole('link', { name: new RegExp(`^راتب .*\\(${api.nameOf(1)}\\)$`) })).toHaveAttribute('href', PAYROLL_PATHS.payments(api.locked.id, 'denied'));
     expect(screen.getByText(/^لم يصل: راتب واحد$/)).toBeInTheDocument();
   });
 

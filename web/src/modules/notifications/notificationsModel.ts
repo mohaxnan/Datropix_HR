@@ -141,7 +141,7 @@ export function notificationHref(
       // To HR: an employee says that nothing arrived. Every other one is about his own payslip.
       if (n.kind === 'SALARY_NOT_RECEIVED') return n.params.run_id ? PAYROLL_PATHS.payments(n.params.run_id, 'denied') : PAYROLL_PATHS.runs;
       // To HR: an unpaid salary could not go with the next one and is due in its own month again (T-0150 slice 3).
-      if (n.kind === 'SALARY_CARRY_FAILED') return n.params.run_id ? PAYROLL_PATHS.payments(n.params.run_id) : PAYROLL_PATHS.runs;
+      if (n.kind === 'SALARY_CARRY_FAILED') return n.params.run_id ? PAYROLL_PATHS.payments(n.params.run_id, 'due') : PAYROLL_PATHS.runs;
       // There is no payslip for him to open now: the sentence sends him to HR (T-0280).
       if (n.params.state === 'ASK_HR') return null;
       return ME_PATHS.payslips;

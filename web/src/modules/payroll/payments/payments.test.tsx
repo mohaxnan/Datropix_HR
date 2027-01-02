@@ -45,7 +45,7 @@ function setup({ tracked = true, extra = [] }: { tracked?: boolean; extra?: Requ
 }
 type Setup = ReturnType<typeof setup>;
 
-function open(api: Setup, path = PAYROLL_PATHS.payments(api.run.id), permissions = HR) {
+function open(api: Setup, path = PAYROLL_PATHS.payments(api.run.id, 'due'), permissions = HR) {
   window.history.replaceState(null, '', path);
   return renderScreen(<PayrollRoutePage />, { client: api.client, permissions });
 }

@@ -33,7 +33,7 @@ function setup() {
   for (const slip of slips.slice(1, 4)) paidByColleague(db, run, slip, paidOn);
   const nameOf = (index: number) => people.employees.find((one) => one.id === slips[index]!.employee_id)!.full_name_ar;
   const client = createMockApiClient([...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
-  const open = (tab?: string) => {
+  const open = (tab = 'due') => {
     window.history.replaceState(null, '', PAYROLL_PATHS.payments(run.id, tab));
     return renderScreen(<PayrollRoutePage />, { client, permissions: HR });
   };

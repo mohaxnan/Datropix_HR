@@ -85,7 +85,7 @@ describe('the rules', () => {
 describe('on the payments page', () => {
   it('offers paying now first, then puts him with the next salary and shows where he is', async () => {
     const api = setup();
-    const { user } = api.open(PAYROLL_PATHS.payments(api.run.id));
+    const { user } = api.open(PAYROLL_PATHS.payments(api.run.id, 'due'));
     await user.click(await screen.findByRole('button', { name: new RegExp(`^اجعله مع الراتب القادم ${api.nameOf(1)}`) }, { timeout: 10_000 }));
     expect(dialog().getByText(/يصل متأخرًا. الأفضل أن تصرفه الآن/)).toBeInTheDocument();
     expect(await dialog().findByText(/في سطر مستقل. لا يدخل في صافي/)).toBeInTheDocument();
@@ -117,7 +117,7 @@ describe('on the payments page', () => {
   it('says before sending that the next salary was sent already (NO_OPEN_RUN)', async () => {
     const api = setup();
     api.next.status = 'REVIEWED';
-    const { user } = api.open(PAYROLL_PATHS.payments(api.run.id));
+    const { user } = api.open(PAYROLL_PATHS.payments(api.run.id, 'due'));
     await user.click(await screen.findByRole('button', { name: new RegExp(`^اجعله مع الراتب القادم ${api.nameOf(1)}`) }, { timeout: 10_000 }));
     expect(await dialog().findByText(/أُرسل للموافقة أو أُقفل، ولا يقبل إضافة. اصرف هذا المبلغ وحده الآن/)).toBeInTheDocument();
     expect(dialog().queryByRole('button', { name: /^مع راتب|^مع الراتب القادم/ })).toBeNull();
