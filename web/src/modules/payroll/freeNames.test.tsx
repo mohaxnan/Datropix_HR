@@ -144,16 +144,28 @@ describe('the name of an addition or a deduction', () => {
     await refusedWith('', /هذا الحقل مطلوب/);
     await refusedWith('--', /لا رموزًا فقط/);
     await refusedWith('س'.repeat(61), /60 حرفًا كحد أقصى/);
-    await refusedWith('الغياب', /بند يحسبه النظام بنفسه، مثل الغياب والتأخير وقسط السلفة والتأمينات/);
+    await refusedWith('التأخير', /بند يحسبه النظام بنفسه، مثل التأخير وقسط السلفة/);
     await waitFor(() => expect(type).toHaveFocus());
     expect(api.db.entries).toHaveLength(0);
+  });
+
+  it('the ready penalty says that the system may take a recorded one by itself (s3m-1)', async () => {
+    const { user, dialog, type } = await openDialog(setup());
+    await user.type(type, 'خصم جزائي');
+    expect(await within(dialog).findByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
+    await user.clear(type);
+    await user.type(type, 'تسوية يدوية');
+    await waitFor(() => expect(within(dialog).queryByText(/^قد يخصم النظام/)).toBeNull());
   });
 
   it('Escape closes the list first and the form only after that; the field works when the names fail to load', async () => {
     const api = setup(() => [http.get('*/v1/payroll/entry-names', () => HttpResponse.error())]);
     const { user, dialog, type } = await openDialog(api);
     await user.click(type);
-    expect(offers(dialog)).toHaveLength(6);
+    expect(offers(dialog)).toHaveLength(8);
+    // The ready penalty warns also when nothing could be read (q1036-7).
+    await user.type(type, 'خصم جزائي');
+    expect(await within(dialog).findByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(offers(dialog)).toEqual([]);
     expect(screen.getByRole('dialog')).toBeInTheDocument();

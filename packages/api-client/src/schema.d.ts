@@ -4102,7 +4102,7 @@ export interface paths {
         /**
          * @description What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
          *     the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
-         *     NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+         *     NOT_OFFERED; `description` TOO_LONG, INVALID_VALUE or NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
          *     reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
          *     Audited.
          */
@@ -4689,14 +4689,15 @@ export interface paths {
          * @description The pay items of the company in one list (T-0280 S2): allowances, then additions, then deductions; in each
          *     those of the contract, the ready ones every company has, then the company's own by Arabic name. The ones
          *     that are off and joined ones are in it too. Needs `payroll.run.read`; `may_change` says whether the caller
-         *     may change them (`payroll.component.manage`).
+         *     may change them (`payroll.component.manage`). 404 for a pay group the company does not have.
          */
         get: operations["listPayItems"];
         put?: never;
         /**
          * @description Adds an item, before anybody has it. An entry typed with its name, or an allowance given with it, finds it.
          *     Needs `payroll.component.manage`. 400 `name_ar` / `name_en` REQUIRED, INVALID_VALUE, TOO_LONG, RESERVED_NAME
-         *     (a line the calculation writes); `description`, `legal_basis_note` TOO_LONG; `legal_basis` REQUIRED for a
+         *     (a line the calculation writes; a DEDUCTION may be called absence or social insurance, and its answer has
+         *     `also_taken_by_system`); `description`, `legal_basis_note` TOO_LONG; `legal_basis` REQUIRED for a
          *     DEDUCTION, NOT_ALLOWED for the others. 409 `name_ar` NAME_TAKEN (the company has the name in this kind, in any
          *     spelling, maybe switched off) or LISTED_NAME (a ready type has it). Audited.
          */
@@ -4739,7 +4740,7 @@ export interface paths {
          *
          *     404 unknown item; 400 as createPayItem, `name_ar` NOT_ALLOWED for a new name of a READY item and
          *     `legal_basis` NOT_ALLOWED for a ready type of addition or deduction; 409 `code` CONTRACT_ITEM (changed in the
-         *     contract; of HOUSING the description can be changed here) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
+         *     contract; of HOUSING and OTHER the description can be changed here) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
          */
         patch: operations["updatePayItem"];
         trace?: never;
@@ -8677,10 +8678,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Special cases (exempt from punching, Ramadan reduced hours). Needs `time.attendance.read`; only employees inside the caller's reach. */
+        /**
+         * @description Special cases (exempt from punching, exempt from attendance deductions, Ramadan reduced hours). Needs
+         *     `time.attendance.read`; only employees inside the caller's reach. Without `limit` and `cursor` up to 1,000 rows come (T-0284).
+         */
         get: operations["listEmployeeRules"];
         put?: never;
-        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the account owner may; T-0284). Audited. */
         post: operations["createEmployeeRule"];
         delete?: never;
         options?: never;
@@ -8696,11 +8700,52 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Needs `time.exemption.manage` on the employee. Only the days that change are checked (T-0289). When only the end moves, they are those between the old and the new end. A change of the reason alone checks none. 403 `from` PAST_DATE when one is before today without `time.roster.change_past`; 409 `from` PAYROLL_LOCKED when a payroll month from the first of them to yesterday is locked and, for a rule that began before today, also when a later one of them is in a locked month; SHEET_CONFIRMED when the attendance sheet of one is confirmed (T-0149). Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. Only the days that change are checked (T-0289). When only the end moves, they are those between the old and the new end. A change of the reason alone checks none. 403 `from` PAST_DATE when one is before today without `time.roster.change_past`; 409 `from` PAYROLL_LOCKED when a payroll month from the first of them to yesterday is locked and, for a rule that began before today, also when a later one of them is in a locked month; SHEET_CONFIRMED when the attendance sheet of one is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the account owner may; T-0284). Audited. */
         put: operations["updateEmployeeRule"];
         post?: never;
-        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the account owner may; T-0284). Audited. */
         delete: operations["deleteEmployeeRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/employee-rules/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description The same special case for 1-200 employees (T-0284). Needs `time.exemption.manage`; each employee is checked as in
+         *     `createEmployeeRule` and answered on its own: one refusal does not stop the others. 400 when the rule itself is not valid.
+         *     Each rule is audited.
+         */
+        post: operations["createEmployeeRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/employee-rules/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Ends 1-200 special cases on a day (T-0284): only the days after it change. Needs `time.exemption.manage`; each rule is checked
+         *     as in `updateEmployeeRule` and answered on its own. A rule never gets longer here. Audited.
+         */
+        post: operations["endEmployeeRules"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -10732,6 +10777,8 @@ export interface components {
             /** @description An approved attendance correction changed this day. */
             corrected: boolean;
             date: components["schemas"]["CivilDate"];
+            /** @description T-0284: exempt from attendance deductions on this day: judged as every day, and nothing is deducted for it. Always sent. */
+            deduction_exempt?: boolean | null;
             /**
              * Format: int64
              * @description Minutes before the shift end, counted in full once beyond the grace.
@@ -10821,6 +10868,8 @@ export interface components {
              *     money: its base is read when a violation is recorded, and a recorded one keeps its amount.
              */
             code: string;
+            /** @description What the company says about it; of a pay group the company's too. Null: nothing. Always sent. */
+            description?: string | null;
             /** @description It is deducted. False: what attendance finds stays on the sheet, and no line takes it. */
             enabled: boolean;
             /** @description Not stated here: a pay group follows the company, the company the built-in value. */
@@ -10872,6 +10921,11 @@ export interface components {
         AttendanceItemInput: {
             /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force. */
             base?: components["schemas"]["FormulaPart"][] | null;
+            /**
+             * @description The company's words about the item, up to 500 characters; an empty text removes them. Null or left out: they stay as they
+             *     are. NOT_OFFERED for a pay group.
+             */
+            description?: string | null;
             /** @description Null or left out: not stated here. NOT_OFFERED where `may_switch` is false. */
             enabled?: boolean | null;
             /**
@@ -13711,6 +13765,8 @@ export interface components {
         };
         /** @description A special case of one employee over a date range. */
         EmployeeRule: {
+            /** @description T-0284: his days are judged and his overtime counts, and nothing is deducted for lateness, leaving early, short hours, absence or a missing punch. Always sent. */
+            deduction_exempt?: boolean;
             effective_from: components["schemas"]["CivilDate"];
             effective_to: null | components["schemas"]["CivilDate"];
             /** Format: uuid */
@@ -13724,7 +13780,33 @@ export interface components {
             reason_code: components["schemas"]["EmployeeRuleReason"];
             reason_text: string | null;
         };
+        EmployeeRuleBatchInput: {
+            /** @description 1-200 employees. */
+            employee_ids: string[];
+            rule: components["schemas"]["EmployeeRuleDetails"];
+        };
+        EmployeeRuleBatchResult: {
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            refused: number;
+            results: components["schemas"]["EmployeeRuleBatchRow"][];
+        };
+        /** @description The answer for one employee or rule, in the order of the call. */
+        EmployeeRuleBatchRow: {
+            /** @description Why it was refused; null when it was done. */
+            code: components["schemas"]["EmployeeRuleRefusalCode"] | null;
+            /**
+             * Format: uuid
+             * @description The id as it was sent.
+             */
+            id: string;
+            /** @description The rule as it is now; null when it was refused. */
+            rule: components["schemas"]["EmployeeRule"] | null;
+        };
         EmployeeRuleDetails: {
+            /** @description T-0284: his days are judged and his overtime counts, and nothing is deducted for them. 400 EXEMPTION_TWICE together with `punch_exempt`, also when another rule of his has that on one of these days. Left out: a stored rule keeps what it has, a new one has it not. */
+            deduction_exempt?: boolean | null;
             effective_from: components["schemas"]["CivilDate"];
             effective_to?: null | components["schemas"]["CivilDate"];
             punch_exempt: boolean;
@@ -13732,23 +13814,73 @@ export interface components {
             reason_code: components["schemas"]["EmployeeRuleReason"];
             reason_text?: string | null;
         };
+        EmployeeRuleEndInput: {
+            /** @description The last day on which they apply. */
+            effective_to: components["schemas"]["CivilDate"];
+            /** @description 1-200 rules. */
+            rule_ids: string[];
+        };
         EmployeeRuleInput: {
+            /** @description T-0284: his days are judged and his overtime counts, and nothing is deducted for them. 400 EXEMPTION_TWICE together with `punch_exempt`, also when another rule of his has that on one of these days. */
+            deduction_exempt?: boolean;
             effective_from: components["schemas"]["CivilDate"];
             effective_to?: null | components["schemas"]["CivilDate"];
             /** Format: uuid */
             employee_id: string;
             punch_exempt: boolean;
-            /** @description At least one of the two is true. */
+            /** @description At least one of the three is true (400 NOTHING_SET). */
             ramadan_reduced: boolean;
             reason_code: components["schemas"]["EmployeeRuleReason"];
             /** @description 0–200 characters; no health or religious reasons. */
             reason_text?: string | null;
         };
+        /**
+         * @description PUNCH_EXEMPT: his days are not judged. DEDUCTION_EXEMPT: they are, and nothing is deducted. RAMADAN_REDUCED: reduced
+         *     hours in Ramadan.
+         * @enum {string}
+         */
+        EmployeeRuleKind: "PUNCH_EXEMPT" | "DEDUCTION_EXEMPT" | "RAMADAN_REDUCED";
         EmployeeRuleList: {
-            items: components["schemas"]["EmployeeRule"][];
+            items: components["schemas"]["EmployeeRuleRow"][];
+            /** @description T-0284. Always sent. */
+            page?: components["schemas"]["PageInfo"];
         };
         /** @enum {string} */
         EmployeeRuleReason: "SENIOR" | "FIELD" | "ARRANGEMENT" | "OTHER";
+        /**
+         * @description NOT_FOUND: no such employee or rule. OUT_OF_REACH: outside what you may manage, or unknown to you. OWN_RECORD: nobody
+         *     exempts himself or changes his exemption; the account owner may. DUPLICATE: twice in one
+         *     call. PAST_NOT_ALLOWED: a day before today changes and you lack `time.roster.change_past` for him. PAYROLL_LOCKED: a changed
+         *     day is in a locked payroll month. PAYROLL_BUSY: a pay run of his is being calculated right now; try again.
+         *     SHEET_CONFIRMED: the attendance sheet of a changed day is confirmed. EXEMPTION_TWICE: another rule of his has the other
+         *     exemption on one of these days. ENDS_BEFORE_IT_BEGINS: the rule begins after the day asked for. ALREADY_ENDED: it
+         *     ends earlier, or on that day.
+         * @enum {string}
+         */
+        EmployeeRuleRefusalCode: "NOT_FOUND" | "OUT_OF_REACH" | "OWN_RECORD" | "DUPLICATE" | "PAST_NOT_ALLOWED" | "PAYROLL_LOCKED" | "PAYROLL_BUSY" | "SHEET_CONFIRMED" | "EXEMPTION_TWICE" | "ENDS_BEFORE_IT_BEGINS" | "ALREADY_ENDED";
+        /** @description A special case in the list, with where the employee works today (T-0284). */
+        EmployeeRuleRow: {
+            /** @description T-0284: his days are judged and his overtime counts, and nothing is deducted for lateness, leaving early, short hours, absence or a missing punch. Always sent. */
+            deduction_exempt?: boolean;
+            effective_from: components["schemas"]["CivilDate"];
+            effective_to: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The title of his position; null without one. Always sent. */
+            job_title?: components["schemas"]["RowName"] | null;
+            /** @description His org unit; null without one. Always sent. */
+            org_unit?: components["schemas"]["RowName"] | null;
+            /** @description Days are not judged (no late / absent / overtime). */
+            punch_exempt: boolean;
+            /** @description The pattern's Ramadan times apply inside the company's Ramadan dates. */
+            ramadan_reduced: boolean;
+            reason_code: components["schemas"]["EmployeeRuleReason"];
+            reason_text: string | null;
+            /** @description His work location; null without one. Always sent. */
+            work_location?: components["schemas"]["RowName"] | null;
+        };
         /** @description The monthly pay of one person on a day (T-0278). */
         EmployeeSalary: {
             /** @description His recurring allowances valid on that day, by code. */
@@ -14181,6 +14313,11 @@ export interface components {
         };
         /** @description One filled row of the file. Rows of the template where nothing was typed are left out. */
         EntryFileRow: {
+            /**
+             * @description A deduction that the system may also take by itself: the code of that line, as in EntryName (T-0280). A warning. Not sent
+             *     for any other row.
+             */
+            also_taken_by_system?: string | null;
             amount: components["schemas"]["Money"] | null;
             /** @description As typed in the file. */
             employee_code: string;
@@ -14251,6 +14388,11 @@ export interface components {
         };
         /** @description A name an addition or a deduction can be saved with. */
         EntryName: {
+            /**
+             * @description A deduction that the system may also take by itself: the code of that line (ABSENCE, GOSI_EMPLOYEE or
+             *     DISCIPLINARY_DEDUCTION). A warning (T-0280). Not sent for any other name.
+             */
+            also_taken_by_system?: string | null;
             /** @description Send it as `code` of the entry. */
             code: string;
             /** @description The way it takes when none is sent. Always sent. */
@@ -14603,6 +14745,27 @@ export interface components {
             whole_lateness_over_grace: boolean;
             /** @description Limits of work reasons; only when work reasons are allowed. */
             work: components["schemas"]["ExcuseReasonLimits"] | null;
+        };
+        /** @description What attendance found on the days on which a person is exempt from attendance deductions (T-0284): the amount of each is 0. */
+        ExemptAttendance: {
+            /**
+             * Format: int64
+             * @description Absence in hundredths of a day.
+             */
+            absent_x100: number;
+            /**
+             * Format: int64
+             * @description The days on which something was found.
+             */
+            days: number;
+            /** Format: int64 */
+            early_leave_minutes: number;
+            /** Format: int64 */
+            late_minutes: number;
+            /** Format: int64 */
+            missing_punch_days: number;
+            /** Format: int64 */
+            short_minutes: number;
         };
         /**
          * @description When the leaver's access to this company ends (slice 4 acts on it).
@@ -18662,6 +18825,8 @@ export interface components {
             check_out: components["schemas"]["Timestamp"] | null;
             day_status: components["schemas"]["DayStatus"];
             decision: components["schemas"]["SheetDecisionCode"] | null;
+            /** @description T-0284: you are exempt from attendance deductions on this day. Always sent. */
+            deduction_exempt?: boolean;
             /** Format: int64 */
             early_leave_minutes: number;
             /**
@@ -20151,6 +20316,12 @@ export interface components {
             /** Format: uuid */
             pay_group_id: string;
         };
+        /**
+         * @description Why an employee cannot be moved now. GROUP_OFF = the group is turned off; LATER_MOVE = a move that is stored already
+         *     comes first (`next_move`); LEAVES_BEFORE = his last day is before the first month that is free.
+         * @enum {string}
+         */
+        PayGroupNotMovable: "GROUP_OFF" | "LATER_MOVE" | "LEAVES_BEFORE";
         /** @description A change of a pay group; a field left out stays. */
         PayGroupPatch: {
             /** @description false: turned off (409 `active` DEFAULT_GROUP, HAS_MEMBERS, GROUP_HAS_UNRUN_MONTHS, OPEN_RUN). */
@@ -20184,10 +20355,13 @@ export interface components {
             /**
              * @description `YYYY-MM`: the first month, `month` or later, from which he can be moved: OTHERS into this group, MEMBERS back to the
              *     default group of the legal entity. Null = not possible (a later move is stored, he leaves before, the group is
-             *     turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS.
+             *     turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS. Null too
+             *     for a reader without payroll.run.manage and people.employee.read, since it tells who leaves and when (q1048-1).
              */
             movable_from: string | null;
             next_move: components["schemas"]["PayGroupNextMove"] | null;
+            /** @description Why `movable_from` is null (T-0280 S6b); null too when it is stated, for a member of the default group, who has nothing to go back to, and for a reader who is not told `movable_from`. Always sent. */
+            not_movable?: null | components["schemas"]["PayGroupNotMovable"];
             /** @description The department (org unit); null when none is set. */
             org_unit_name_ar: string | null;
             org_unit_name_en: string | null;
@@ -20336,6 +20510,11 @@ export interface components {
         };
         /** @description One pay item of the company (T-0280 S2). */
         PayItem: {
+            /**
+             * @description A DEDUCTION that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION.
+             *     A warning: when it does, an entry of this item is taken as well, each on its own line. Not sent for other items.
+             */
+            also_taken_by_system?: string | null;
             /** @description For the company. A pay group may have its own: getPayItemSetting. */
             calculation: components["schemas"]["PayItemCalculation"];
             /** @description Its line code, unique within its kind; never changes, also when the name does. */
@@ -20360,7 +20539,8 @@ export interface components {
             name_en: string | null;
             /** @description The runs that are not sent yet and have an amount of it, by month: while there is one, it cannot be switched off. */
             open_runs: components["schemas"]["PayItemOpenRun"][];
-            /** @description What a ready allowance, housing or a ready addition is for, in our words: shown while `description` is null. Not sent for other items. */
+            pay_group_setting?: components["schemas"]["PayItemGroupSetting"] | null;
+            /** @description What a ready allowance, housing, the other allowances, a ready addition or one of the newer ready deductions is for, in our words: shown while `description` is null. Not sent for other items. */
             ready_description_ar?: string | null;
             ready_description_en?: string | null;
             section: components["schemas"]["PayItemSection"];
@@ -20373,7 +20553,7 @@ export interface components {
             use_count: number;
             /**
              * Format: int32
-             * @description Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for BASIC and OTHER, always). HOUSING has the version of its setting.
+             * @description Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for BASIC, always). HOUSING and OTHER have the version of their setting.
              */
             version: number;
         };
@@ -20383,6 +20563,19 @@ export interface components {
          * @enum {string}
          */
         PayItemCalculation: "FIXED_AMOUNT" | "FORMULA";
+        /** @description How the item stands for the pay group that was asked for. */
+        PayItemGroupSetting: {
+            /** @description The item is in use there. */
+            enabled: boolean;
+            /** @description The pay group states no switch of its own and follows the company. */
+            enabled_inherited: boolean;
+            /**
+             * Format: int32
+             * @description Of its setting (`/v1/payroll/pay-items/{kind}/{code}/setting`), sent back there as `expected_version`. 0: the group states
+             *     nothing yet.
+             */
+            version: number;
+        };
         /** @description A new pay item. */
         PayItemInput: {
             /** @description Up to 500 characters. */
@@ -20391,7 +20584,7 @@ export interface components {
             legal_basis?: components["schemas"]["DeductionBasis"] | null;
             /** @description Up to 500 characters, only with a legal basis. For HR only. */
             legal_basis_note?: string | null;
-            /** @description ALLOWANCE 1–100 characters, the others 1–60; not the name of a line the calculation writes (RESERVED_NAME). */
+            /** @description ALLOWANCE 1–100 characters, the others 1–60; not the name of a line the calculation writes (RESERVED_NAME). A DEDUCTION may be called absence or social insurance: see `also_taken_by_system`. */
             name_ar: string;
             /** @description Optional, same limits. */
             name_en?: string | null;
@@ -20417,6 +20610,14 @@ export interface components {
             employee_count: number;
             /** @description `YYYY-MM`. */
             month: string;
+            /**
+             * Format: uuid
+             * @description The pay group of the run. Always sent, as its names.
+             */
+            pay_group_id?: string;
+            pay_group_name_ar?: string;
+            /** @description Null: no English name, the Arabic one is shown. */
+            pay_group_name_en?: string | null;
             /** Format: uuid */
             run_id: string;
             status: components["schemas"]["RunStatus"];
@@ -20544,7 +20745,8 @@ export interface components {
             kind: components["schemas"]["LineKind"];
             /**
              * @description The free name of a one-off entry when the run was calculated (T-0180): it stays when the name
-             *     changes later. Not sent for any other line.
+             *     changes later. With «(يدوي)» / "(manual)" behind it when a line of the system has that name (T-0280). Not sent for any
+             *     other line.
              */
             name_ar?: string | null;
             /** @description The English name of `name_ar`. Not sent when there is none. */
@@ -21452,6 +21654,8 @@ export interface components {
              * @description Minutes an approved short absence covers: not in the late, early-leave and short minutes.
              */
             excused_minutes: number;
+            /** @description T-0284: what was counted on his days exempt from attendance deductions. It costs nothing and is in none of the other numbers of the payslip. Not sent when there is none. */
+            exempt?: components["schemas"]["ExemptAttendance"] | null;
             /**
              * @description The sheet does not count him (HR left him out, or he was recorded after the confirmation):
              *     attendance changed nothing here.
@@ -23870,6 +24074,11 @@ export interface components {
             /** Format: int64 */
             unpublished: number;
         };
+        /** @description A name in both languages. */
+        RowName: {
+            name_ar: string;
+            name_en: string;
+        };
         /** @description The attendance of a payroll run (T-0149). */
         RunAttendance: {
             /** @description Differences of earlier months, by employee code. */
@@ -24132,6 +24341,11 @@ export interface components {
         };
         /** @description A one-off entry of an employee in a run. */
         RunEntry: {
+            /**
+             * @description A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
+             *     (T-0280). A warning: when it does, both are taken, each on its own line. Not sent for any other entry.
+             */
+            also_taken_by_system?: string | null;
             amount: components["schemas"]["Money"] | null;
             code: string;
             consent_on?: components["schemas"]["CivilDate"] | null;
@@ -24224,8 +24438,8 @@ export interface components {
              *     printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
              *     (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
              *     listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
-             *     writes itself (absence, lateness, loan, insurance, …); with NAME_STOPPED: a name the company stopped
-             *     using. Not for OVERTIME.
+             *     writes itself (lateness, loan, sick leave, …; absence and social insurance are allowed for a DEDUCTION, see
+             *     `also_taken_by_system`); with NAME_STOPPED: a name the company stopped using. Not for OVERTIME.
              */
             name_ar?: string | null;
             /**
@@ -25700,6 +25914,8 @@ export interface components {
              * @description Minutes company policy deducts for this day (late / early / short issues); 0 once waived and on other kinds.
              */
             deducted_minutes: number;
+            /** @description T-0284: he is exempt from attendance deductions on this day. It keeps its result and nothing is deducted for it. Always sent. */
+            deduction_exempt?: boolean;
             /** Format: int64 */
             early_leave_minutes: number;
             employee: components["schemas"]["EmployeeRef"];
@@ -25837,6 +26053,8 @@ export interface components {
             absence_excused: boolean;
             check_in: components["schemas"]["Timestamp"] | null;
             check_out: components["schemas"]["Timestamp"] | null;
+            /** @description T-0284: he is exempt from attendance deductions on this day: it keeps its result and nothing is deducted for it. Always sent. */
+            deduction_exempt?: boolean;
             /** Format: int64 */
             early_leave_minutes: number;
             /**
@@ -26128,6 +26346,8 @@ export interface components {
              * @description Minutes company policy deducts for this day, before the monthly late allowance; 0 when nothing is deducted or the day is waived.
              */
             deducted_minutes: number;
+            /** @description T-0284: he is exempt from attendance deductions on this day. It keeps its result and nothing is deducted for it; its absence and its missing punch need no decision. Always sent. */
+            deduction_exempt?: boolean;
             /** Format: int64 */
             early_leave_minutes: number;
             employee: components["schemas"]["EmployeeRef"];
@@ -26420,6 +26640,11 @@ export interface components {
              * @description Without the excused days.
              */
             absent_days: number;
+            /**
+             * Format: int64
+             * @description T-0284: days of the month on which he is exempt from attendance deductions. Their absences, minutes and missing punches are in the numbers here and cost nothing. Always sent.
+             */
+            deduction_exempt_days?: number;
             /** Format: int64 */
             early_leave_minutes: number;
             /**
@@ -39729,17 +39954,21 @@ export interface operations {
     listPayGroupMembers: {
         parameters: {
             query?: {
+                /** @description Ids of business units, comma-separated, or NONE (T-0280 S6b). */
+                business_unit_id?: string;
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
                 /** @description FULL_TIME or PART_TIME of the contract, comma-separated. */
                 employment_type?: string;
+                /** @description REGISTERED or NOT_REGISTERED, comma-separated: whether the wage registered at GOSI is recorded in the employee's file (T-0280 S6b). */
+                insurance?: string;
                 /** @description Items per page (1-200, default 50). */
                 limit?: number;
                 /** @description `YYYY-MM`: whom the group pays in this month. Omit for the month the group runs next. */
                 month?: string;
                 /** @description ISO 3166-1 alpha-3, comma-separated; NON_SAUDI = every recorded one but SAU, NONE = not recorded. */
                 nationality?: string;
-                /** @description Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the four below all have to hold, each for one of its values. */
+                /** @description Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the six below all have to hold, each for one of its values. */
                 org_unit_id?: string;
                 /** @description BANK_TRANSFER, NO_BANK_ACCOUNT or CASH, comma-separated, as in the run table. */
                 payment_method?: string;
@@ -39758,7 +39987,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, a filter INVALID_VALUE (also a department or a work location the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage. */
+            /** @description Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (after the month the group runs next, for a reader with neither payroll.run.manage nor people.employee.read, who also gets no `movable_from` and no `not_movable`: they tell who leaves and when), `q` TOO_LONG, a filter INVALID_VALUE (also a department, a work location or a business unit the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39950,6 +40179,8 @@ export interface operations {
             query?: {
                 /** @description Only the items of this kind. */
                 kind?: "ALLOWANCE" | "ADDITION" | "DEDUCTION";
+                /** @description Adds to each item how it stands for this pay group (`pay_group_setting`). */
+                pay_group_id?: string;
             };
             header?: never;
             path?: never;
@@ -50114,7 +50345,15 @@ export interface operations {
     listEmployeeRules: {
         parameters: {
             query?: {
+                /** @description `next_cursor` of the page before. */
+                cursor?: string;
+                /** @description Only the rules that apply on this day (T-0284). */
+                effective_on?: components["schemas"]["CivilDate"];
                 employee_id?: string;
+                /** @description Only the rules that have this (T-0284). */
+                kind?: components["schemas"]["EmployeeRuleKind"];
+                /** @description 1-200. */
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -50227,6 +50466,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEmployeeRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeRuleBatchInput"];
+            };
+        };
+        responses: {
+            /** @description One answer per id, in the order of the call. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeRuleBatchResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    endEmployeeRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeRuleEndInput"];
+            };
+        };
+        responses: {
+            /** @description One answer per id, in the order of the call. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeRuleBatchResult"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {

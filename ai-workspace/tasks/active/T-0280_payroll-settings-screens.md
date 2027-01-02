@@ -562,6 +562,28 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 - Months confirmed before 0140 are paid as before: no calculated or locked run changes. What a group switches on, a missing punch too, is not taken over such a sheet (q1021-3).
 - Somebody moved to another pay group after the confirmation is paid by the switches of the confirmation: the confirmed sheet is the truth (claude-orch, q1021-1).
 
+**S3l, gaps of the pay items, server (claude-backend, 2027-01-02, branch `task/T-0280-s3l-item-gaps-server`, on main 7fe10bbb7).** Rows s3k-1 to s3k-5. No migration: 0144 is free.
+- Built. On the Mac: clippy and all tests of `payroll` green; the other crates and the contract check run in CI. Done: own description of the attendance items and of OTHER; ready deductions `DED_READY_PENALTY` and `DED_READY_ADJUSTMENT`; «كامل الراتب» as the one
+  name of the full wage (variable, sentence, payslip PDF); own deductions called absence or social insurance with the warning `also_taken_by_system`; `pay_group_id` of the list with `pay_group_setting`; the pay
+  group in `open_runs`.
+- **Deploy note (q1035-6).** No entry with `DED_READY_PENALTY` or `DED_READY_ADJUSTMENT` before the last api AND worker of the release before are gone: that one does not know the two codes.
+- Approved on reading at b889d5f64. Rows, all built and tested:
+
+| Row | State |
+|---|---|
+| q1035-1 | The contract says that the system MAY take it too. Web words: claude-web |
+| q1035-2 | An own item with the name of a system line has «(يدوي)» / "(manual)" on the payslip, the run and the file. Written when the run is calculated, so a locked month stays as it is. The entry itself keeps the plain name |
+| q1035-3 | Both texts of the manual adjustment name the type for an amount overpaid in an earlier month |
+| q1035-4 | Runs and their pay groups in one query; a run deleted meanwhile is skipped |
+| q1035-5 | «حسم جزائي» can be renamed to «خصم جزائي» |
+| q1035-6 | The deploy note above |
+| q1035-7 | Tests: `absence_and_insurance_by_hand_stay_apart_from_the_ones_of_the_system` (limit, GOSI column and total, correction) in payroll_db, `a_file_with_absence_and_an_own_penalty` in entry_import_db |
+| q1035-8 | The company's own deduction with the name of the ready penalty, with either word, answers `also_taken_by_system` too. Branch `task/T-0280-s3l-own-penalty-warning`, not built yet |
+| s3l-1, later | The ready names «بدل هاتف» and «بدل تعليم» (claude-orch's decision) go with the next migration that touches ready allowance names: new names in `READY_ALLOWANCES` and in the function of 0134, rows that have exactly the old ready names take the new ones. The old ones are still found: the comparison drops the article |
+| s3l-2 | Checked with #1023: offer, typed name, file and `pay_group_setting` read the group's row first and the company's switch second. The calculation pays every entry of the run and reads no switch of an entered item: nothing that stands in an open run can be switched off where the switch reaches it. Test: `the_group_wins_over_the_company_both_ways`, now with the list and a ready deduction |
+
+- Open: a penalty typed by hand passes no limit of the discipline rules (only the limit on all deductions). The expense claim and the business trip wait for their parts.
+
 **Deploy notes (S3h, S3i).** Until the last api AND worker of the release before are gone: no pay group switched ON for lateness, early leave, short hours or a missing punch, and no base for overtime or penalties. Before the first switch of a pay group: open months whose sheet was confirmed before 0140 are reopened and confirmed again. Such a sheet kept nothing of the groups: what a group switches on is not taken over it, but what a group switches off already counts (q1028-1).
 
 | Row | For | What |
@@ -775,6 +797,43 @@ Found by the new test and repaired: the switch of a pay group also moved the swi
 
 Not built here, each with its own card: T-0284 exemption from deductions alone (first), T-0285 hour rate policies, T-0286 day basis, T-0287 part months, T-0288 cut-off day, T-0289 bug: an
 exemption from before a locked month cannot be ended. A case that also holds reduced Ramadan hours is changed on the page of special cases. Currency per group is not proposed.
+**S6b, settings of a pay group against the code (claude-backend, 2027-01-02, branch `task/T-0280-s6b-group-settings-server`, on #1035), no migration.**
+Read for the answers: the build sheet, the notes, the captured answers and scripts (private). "Pay" = it changes what somebody is paid.
+
+| Part | Option | State | Pay |
+|---|---|---|---|
+| List | Cards with people and currency, only the groups the reader may set up, states, create | built | |
+| Data | Name | built, both languages, unique in the legal entity (400 / 409) | |
+| Data | Pay day | built (1 to 31 or none). Leaving the cut-off day out comes with T-0288 | |
+| Data | Cut-off day; the window of one month changed by hand | missing, server and web: T-0288. The second half is new, it is not in that card's text yet | yes |
+| Data | Currency | one for the company; per group missing, server and web, not proposed | yes |
+| Data | Attendance switch | built, with the source and the company's value | |
+| Data | Payslip: shared, days after, e-mail | built | |
+| Data | Salary by 30 days or calendar days; 24 and 26 days | the setting is built, only 30 is offered: T-0286 | yes |
+| People | Search, department, place, nationality, kind of employment, payment method | built on the server (#1027); **missing on the web** | |
+| People | Filter by business unit, and by a recorded registered wage at social insurance | **built here**: `business_unit_id`, `insurance`; web missing | |
+| People | Filter by outsourcing company | waits for the outsourcing slice | |
+| People | Open the file, edit the salary, add, move, take out | built | |
+| People | Why somebody cannot be added | **built here**: `not_movable` (GROUP_OFF, LATER_MOVE, LEAVES_BEFORE); web missing | |
+| People | The two cut-off days in the question before a move; the warning of another currency | with the cut-off day and the currency | |
+| Team | Approval switch, approvers in order, managers with roles, about the roles | built | |
+| Calculation | Six links that carry the group | deductions do; **additions can since #1028 and do not yet** (web). The other pages have no choice of group | |
+| Calculation | Part months: daily rate, worked days, leave days, with examples | missing, server and web: T-0287 | yes |
+| Shown apart or in the pay | Days before joining | built on the server (`joiner_difference`); **no choice on the web** | no |
+| Shown apart or in the pay | A raise inside a month or backdated; leave pay over two periods | missing, server and web: the first is q970-10 in T-0278, the second has no case before the cut-off day | yes |
+| Create | Information, people, team | built; cut-off and currency as above | |
+| Attendance policies | Hours a day per group of employees | missing, server and web: T-0285 | yes |
+| Attendance policies | Exempt employees | built (#1026); exemption from deductions alone: #1032 and #1034 | |
+
+| Row | For | What |
+|---|---|---|
+| s6b-1 | claude-web | Filters of the people of a group and of the list to add from: the five of #1027, `business_unit_id` and `insurance`; `not_movable` as the reason on a row that cannot be chosen |
+| s6b-2 | claude-web | Bug, from reading the code: the page of the calculation settings saves `day_basis` and `proration` only, so a stated `joiner_difference` is cleared by every save. Send it back as it was read, and offer it (`offered_joiner_differences`) |
+| s6b-3 | claude-web | The link to the additions carries `group` |
+| s6b-4 | claude-orch | T-0285 says that one number of hours holds for the company today. It does not: the day is the contract's weekly hours ÷ the work days of the week, for overtime at most 8 (`payroll.overtime_day_hours` only chooses whether that limit holds). The default policy must be "as in the contract", or amounts change on the first day |
+| q1048-1 | claude-backend | done in #1048: `movable_from` and `not_movable` only for a reader with payroll.run.manage or people.employee.read; for the others they are null and a `month` after the next run is 400 `month` OUT_OF_RANGE |
+| q1048-2 | claude-backend | done in #1048: `who_leaves_is_told_only_to_who_may_know_it` (the whole list with a leaver; a reader with a role in one group only) |
+
 ### S3j web: what overtime and penalties are priced from (claude-web, 2027-01-02)
 
 - Additions tab: the pay group picker, the overtime row with its formula; its form has the amount, the floor of the law in plain words, and the link to the policy.
@@ -790,6 +849,38 @@ exemption from before a locked month cannot be ended. A case that also holds red
 | q1028-2 | done | For the company the sentence "not deducted now" adds that a pay group with another source can differ |
 | q1028-3 | done | A server that does not send `has_effect` is not read as "no effect" |
 | q1028-4 | done | The names are shared by every pay group, and the state shown is that of the company |
+
+## S3m web (claude-web, 2027-01-02): what nobody had decided on the pay items page
+
+Branch `task/T-0280-s3m-pay-items-words-web` on #1031. Decided by claude-orch 2027-01-02.
+
+| Row | What | State |
+|---|---|---|
+| 1 | An own deduction may be called absence or social insurance; the form and the entry in the run warn that the system may take this already | built; needs the server of S3l (#1035) |
+| 2 | The insurance rates have a page and a menu entry of their own (`/admin/settings/social-insurance`); `?tab=insurance` leads there, and so does the setup step that asks for the rates | built |
+| 3 | The overtime table has no state column | built |
+| 4 | One Arabic name for the full wage, «كامل الراتب»; titles of the loan type form and of the trip form | built; the full wage of the server comes with S3l, the two allowance names with its next migration (s3l-1) |
+| 5 | "-" only for an allowance without a description; order of the rows by English name from Z to A, ready and own together; the three values of the loan policy in one line on a wide screen | built |
+| 6 | The browser tab is named "tab - page" (`usePageTitle`), on every page with the head of the payroll settings | built |
+| q1031-7 | "If one of these changes in his attendance of this month" in both texts | built |
+| q1036-1 | «تحويل الرواتب» stays as it is | decided, nothing to do |
+| q1036-2 | The preview of the entries file warns at a row the system may take by itself as well (`also_taken_by_system`); not at a refused row | built |
+| q1036-3 | "Recently opened" has the insurance page under its own name | built |
+| q1036-4 | The setup step is called "GOSI rates" / «نسب التأمينات» | built |
+| q1036-5 | A late answer about one pay group stood under another one. `useApiLoad` now drops what is given to a `setData` of earlier inputs, so every screen that uses it is covered (loan types of a legal entity, group settings and team too); the question about a switch closes when its group is no longer shown. Tested with a late save and a late second reading; both tests fail without the guard | built |
+| q1036-7 | The ready penalty warns in the entry dialog also when the names cannot be read | built |
+| q1036-8 | The warning stands in the list of deductions too, beside every description | built |
+| q1036-9 | Pictures 18 (company, off) and 19 (group, on) of "Phone bill" | done |
+| loading | A turning sign with «جار التحميل» while a tab or a form of the page loads (`LoadingSpinner`). "The company" stays in the group picker and the subtitle of the loans card stays ours until a loan can be forgiven by hand | built; both others decided |
+| s3m-1 | On the contract of S3l (#1035): the company's own description of an attendance item (read only for a pay group) and of OTHER; the state per pay group comes with the list, in one request, and the whole setting is read again only when a switch is changed; the switch of the company names the pay group of each run; the two ready deductions, and the warning of the penalty one in its form, the entry and the file | built |
+| s3m-2 | Forgiving a loan by hand | server and web, own slice |
+| s3m-3 | Paying tickets and trips in the run | server and web, own slices |
+
+Approved at f6e203676; after it: the merges of 65dc5f9dc and of main (5846ffe29, then 6f15e3810), the contract and the generated client of #1035 (706708754, its server code is not in this branch), and rows q1036-2 to -4, loading and s3m-1.
+
+Checks (2027-01-02, on 849df5a0e): whole web suite 4977 passed, i18n 32 passed, tsc, lint, build with budget and private-paths clean. Mock only, no real server.
+
+Merge order: together with #1035. `payrollModel.test.ts` compares the ready types of the page with those of `entry_names.rs`. Its version on main expects 8 of them, so #1035 alone fails it; the version here passes before and after #1035. This branch first and #1035 directly after it keeps both green; until #1035 is there the server refuses the new names and descriptions.
 
 ### S3k web: the switch of entered additions and deductions per pay group, and the check of the whole page (claude-web, 2027-01-02)
 
@@ -864,3 +955,12 @@ Merge order: after #1028 and #1023.
 - 2027-01-02 claude-web: S5 web part 3 built (W8, W9, W11, W13, cells of 0.00), branch `task/T-0280-s5-run-table-web-3` on top of #1033. Draft PR, waits for one reviewer.
 - 2027-01-02 claude-web: S5 web part 3, review of #1037 answered: B1 and q1037-1 to -6, each with a test (q1037-6 also with pictures of the move and of a lost answer, not in the repo). Run after it: `payroll/run` and `payroll/payGroups` (28 files, 624 passed), tsc, lint, build. Not run after it: the full web suite, CI, a real server. Waits for the re-check.
 - 2027-01-02 claude-web: S5 web part 3 (#1037), main 5846ffe29 merged in. Full web suite 275 files, 4961 passed; tsc, lint, build. Not run: CI, a real server.
+- 2027-01-02 claude-web: S5 web part 4 built, branch `task/T-0280-s5-run-table-web-4`, on main (after #1037). Draft PR, waits for one reviewer.
+  - Notes on a person of the run (W12): column with the number or a plus, drawer with add, change, delete and previous / next, a button in his own drawer (a phone has no column). Read only in a closed run; those on the reader himself are never shown to him.
+  - Files: the table as PDF with the same people and columns as the Excel file, all notes as Excel and PDF; too large, too many and busy are said in words.
+  - Filter of the table by bank, asked for with `with_bank` only for who may read the people; no number is asked for. "No known bank" is a choice.
+  - The figures' own filter, apart from the one of the table and not remembered: whom the figures are of always stands beside it, the sums are the server's, a failed answer never shows the whole run in its place. The server has no filter by bank for the figures, so none is offered there.
+  - From the review of #1037: q1037-7 (a new amount outside the run is not said to change this amount) and q1037-8 (what is paid outside stands in the payslip drawer), each with a test.
+  - Checks: full web suite 276 files, 4984 passed, on main 6f15e3810; tsc, lint, build, private paths. Not run: CI, a real server.
+  - The test of the move that failed once in CI waits for the last request of the form now; with each answer held back in turn the form still comes complete.
+- 2027-01-02 claude-backend: S6b, the settings of a pay group compared option by option; filters by business unit and registered wage, and the reason why somebody cannot be moved. No change of pay. Draft PR on top of #1035; q1035-8 is in it.

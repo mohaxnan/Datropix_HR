@@ -429,6 +429,11 @@ way HOUSING is worked out is set here (next section).
   refuses or offers a name takes `EntrySwitches`. Off is refused (`IN_OPEN_RUN`) while an open run it reaches has an amount, so no switch moves an amount and no run is marked.
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
 - **Ready additions** (`entry_names::READY_ADDITIONS`): codes `ADD_READY_…`, which no company can have. A company that has one of these names as its own keeps it, and is not offered the ready one.
+- **Ready deductions of S3l** (`READY_DEDUCTIONS`, same rule): `DED_READY_PENALTY` for a penalty that was not recorded as a violation (a recorded one is taken by the discipline module, line
+  `DISCIPLINARY_DEDUCTION`), and `DED_READY_ADJUSTMENT`. The penalty, and an own deduction called absence or social insurance, answer `also_taken_by_system`: a warning, the system may take it too, and then both lines are taken.
+  On a payslip, in the columns of a run and in its file such an own name has «(يدوي)» / "(manual)" behind it (`entry_names::on_a_line`), from the next calculation on.
+- **Own descriptions without a row of the item**: housing and OTHER of the contract (`PATCH`, description only), and what attendance works out (`AttendanceItemInput.description`); in
+  `payroll_item_settings.description` of the company's row (0134).
 
 ## What a day or an hour taken off is priced from (src/attendance_items.rs, src/item_base.rs, T-0280 S3d, migration 0135)
 `GET /v1/payroll/attendance-items` (`?pay_group_id=`), `PUT …/{code}`, `POST …/{code}/base-check`. Unpaid leave, sick days below full pay, absence, lateness, early leave, short hours.
@@ -438,6 +443,8 @@ way HOUSING is worked out is set here (next section).
 - **In a run.** `SpokenRules::apply` works out the monthly base of each person into `EmployeeMonth::bases`; `calc::calculate` writes every line at the full wage as always, then
   `at_its_base` prices it from the base and takes the LOWER of the two (`LineFormula::lowered_to`). So no base can take more than today, sick days never more than Art. 117 leaves unpaid.
 - In a month worked in part an allowance counts in a base with what its paid days give, like `days_wage`.
+- A day exempt from attendance deductions (T-0284) is in none of the amounts and numbers of a payslip; `facts.attendance.exempt` says what was
+  found on such days. Overtime and unpaid leave are untouched. Run, trial run and differences read it in one place, `attendance_month`.
 - **Kept.** Formulas in `payroll_runs.item_rules`, the result per person in `facts.attendance.rates.bases`: later attendance differences, corrections that start from what was paid and the
   review of sick days read it there. A second correction of a month whose wage was read anew does not know the base: WAGE_UNKNOWN, start from the data.
 - Below zero or a division by zero: FORMULA_STOPPED, only for who has such a line.
@@ -565,7 +572,9 @@ left-out people and `calculated_at` are read by `one_calculation.rs`: `calculate
 PAYROLL_BUSY after five attempts. Whoever reads figures of a run in several statements uses it.
 
 **Filters of a group's people (T-0280 S6).** `GET …/pay-groups/{id}/members` takes the same filters as `/summary` (`run_people.rs`) under the names of that page
-(`org_unit_id`, `work_location_id`, `nationality`, `employment_type`, `payment_method`), before the count and the pages. An org unit or work location the company does not have is 400.
+(`org_unit_id`, `work_location_id`, `nationality`, `employment_type`, `payment_method`, `business_unit_id`, `insurance`), before the count and the pages. An org unit,
+work location or business unit the company does not have is 400. `insurance` asks only whether a registered wage is recorded, never how much. `not_movable` says why
+`movable_from` is null. Both tell who leaves and when, so without `payroll.run.manage` and `people.employee.read` they are null and `month` ends with the next run.
 
 **Notes, bank, part of the people, names of the month (T-0280 S5, migration 0141).**
 - `src/run_notes.rs`: notes of the payroll team on a person in a run. Read by who reads the run, written, changed and deleted by who edits its

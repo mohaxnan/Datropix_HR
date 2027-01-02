@@ -330,7 +330,8 @@ pub struct PayLine {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub rate_bp: Option<i32>,
     /// The free name of a one-off entry when the run was calculated (T-0180): it stays when the name
-    /// changes later. Not sent for any other line.
+    /// changes later. With «(يدوي)» / "(manual)" behind it when a line of the system has that name (T-0280). Not sent for any
+    /// other line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name_ar: Option<String>,
     /// The English name of `name_ar`. Not sent when there is none.

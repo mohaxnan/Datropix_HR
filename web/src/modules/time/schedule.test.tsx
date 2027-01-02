@@ -10,7 +10,7 @@ import { RosterPage } from './RosterPage';
 import { rosterRange } from './scheduleModel';
 import type { Roster, RosterAssignment, ScheduleDay, WorkPattern } from './scheduleTypes';
 import { SpecialCasesPage } from './SpecialCasesPage';
-import { DayStatusBadge } from './timeUi';
+import { DayStatusBadge, NoDeductionNote } from './timeUi';
 
 // Lazy-chunk screens with many calls: more than the defaults on a busy machine.
 vi.setConfig({ testTimeout: 20_000 });
@@ -523,7 +523,7 @@ describe('Special cases', () => {
     await user.selectOptions(within(dialog).getByLabelText(/^الموظف/), 'فهد (تجريبي) · E-002');
     await user.click(within(dialog).getByRole('checkbox', { name: 'معفى من البصمة' }));
     await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
-    expect(await within(dialog).findByText('اختر «معفى من البصمة» أو «تخفيض ساعات رمضان» أو كليهما.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('اختر إعفاءً أو «تخفيض ساعات رمضان» أو كليهما.')).toBeInTheDocument();
     // A refused save moves the focus in the next frame: wait for it, so it never lands in the middle of the
     // next step (it used to jump to the first checkbox while the reason was being typed: random failures).
     await waitFor(() => expect(within(dialog).getByRole('checkbox', { name: 'معفى من البصمة' })).toHaveFocus());
@@ -539,10 +539,49 @@ describe('Special cases', () => {
     expect(requests.find((request) => request.method === 'POST')!.body).toMatchObject({
       employee_id: E2,
       punch_exempt: false,
+      deduction_exempt: false,
       ramadan_reduced: true,
       reason_code: 'OTHER',
       reason_text: 'ترتيب مع الإدارة (مثال)',
     });
+  });
+
+  it('shows an exemption from deductions alone, keeps it in a change and never sends both exemptions', async () => {
+    const rule = { id: 'eeeeeeee-0000-4000-8000-000000000002', employee_id: E1, punch_exempt: false, deduction_exempt: true, ramadan_reduced: false, effective_from: TODAY, effective_to: null, reason_code: 'FIELD', reason_text: null };
+    let refused = true;
+    const { client, requests } = fakeApi({
+      'GET /v1/people/employees': () => jsonResponse(200, EMPLOYEES),
+      'GET /v1/time/employee-rules': () => jsonResponse(200, { items: [rule] }),
+      [`PUT /v1/time/employee-rules/${rule.id}`]: () =>
+        refused
+          ? jsonResponse(400, { error: { code: 'VALIDATION_FAILED', message: 'x', request_id: 'r', details: [{ field: 'deduction_exempt', code: 'EXEMPTION_TWICE' }] } })
+          : jsonResponse(200, rule),
+    });
+    const { user } = renderScreen(<SpecialCasesPage />, { client, permissions: grantedPermissions(ALL) });
+    const row = await screen.findByRole('listitem', { name: 'نورة (تجريبي)' });
+    expect(within(row).getByText('معفى من البصمة: لا')).toBeInTheDocument();
+    expect(within(row).getByText('معفى من خصميات الحضور: نعم')).toBeInTheDocument();
+
+    await user.click(within(row).getByRole('button', { name: 'إجراءات نورة (تجريبي)' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'تعديل' }));
+    const dialog = await screen.findByRole('dialog', { name: 'تعديل حالة نورة (تجريبي)' });
+    const punch = within(dialog).getByRole('checkbox', { name: 'معفى من البصمة' });
+    const deductions = within(dialog).getByRole('checkbox', { name: 'معفى من خصميات الحضور' });
+    expect(deductions).toBeChecked();
+    // One takes the place of the other.
+    await user.click(punch);
+    expect(deductions).not.toBeChecked();
+    await user.click(deductions);
+    expect(punch).not.toBeChecked();
+    await user.click(within(dialog).getByRole('checkbox', { name: 'تخفيض ساعات رمضان' }));
+    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    expect(await within(dialog).findByText(/^للموظف إعفاء آخر في بعض هذه الأيام/)).toBeInTheDocument();
+    refused = false;
+    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    expect(await screen.findByText('حُفظت الحالة.')).toBeInTheDocument();
+    for (const { body } of requests.filter((request) => request.method === 'PUT')) {
+      expect(body).toMatchObject({ punch_exempt: false, deduction_exempt: true, ramadan_reduced: true });
+    }
   });
 
   it('shows the empty state', async () => {
@@ -598,5 +637,13 @@ describe('Attendance day of an exempt employee', () => {
     renderScreen(<DayStatusBadge day={{ status: 'ABSENT', late_minutes: 0, exempt: true }} />, { client });
     expect(screen.getByText('معفى من البصمة')).toBeInTheDocument();
     expect(screen.queryByText('غائب')).toBeNull();
+  });
+
+  it('exempt from deductions alone: the day keeps its result, and nothing is deducted for it (T-0284)', () => {
+    const { client } = fakeApi({});
+    const day = { status: 'ABSENT' as const, late_minutes: 0, early_leave_minutes: 0, missing_punch: false, deduction_exempt: true };
+    renderScreen(<><DayStatusBadge day={day} /><NoDeductionNote day={day} /></>, { client });
+    expect(screen.getByText('غائب')).toBeInTheDocument();
+    expect(screen.getByText('لا يُخصم شيء بسبب الحضور، فهو معفى')).toBeInTheDocument();
   });
 });

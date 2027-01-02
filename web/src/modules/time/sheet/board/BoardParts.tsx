@@ -86,6 +86,7 @@ export function BoardRow({
             <StateBadge state={issue.state} />
           </p>
           {facts.length > 0 ? <p className="text-sm">{facts.join(' · ')}</p> : null}
+          {issue.deduction_exempt ? <p className="text-xs text-muted-foreground">{t('effect.exempt')}</p> : null}
           {minutes && issue.state === 'APPLIED' ? (
             <p className="text-xs text-muted-foreground">
               {issue.deducted_minutes > 0 ? t('board.row.deducted', { value: text.duration(issue.deducted_minutes) }) : t('board.row.noDeduction')}

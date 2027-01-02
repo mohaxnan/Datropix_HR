@@ -611,6 +611,8 @@ fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             time::list_employee_rules,
             time::create_employee_rule
         ))
+        .routes(routes!(time::create_employee_rules))
+        .routes(routes!(time::end_employee_rules))
         .routes(routes!(
             time::update_employee_rule,
             time::delete_employee_rule

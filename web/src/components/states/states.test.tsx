@@ -11,6 +11,7 @@ import {
   EmptyState,
   ErrorState,
   KNOWN_ERROR_CODES,
+  LoadingSpinner,
   LoadingState,
   StaleNotice,
   errorMessageKey,
@@ -23,6 +24,11 @@ function renderIn(language: 'ar' | 'en', ui: ReactElement) {
 }
 
 describe('LoadingState', () => {
+  it('a turning sign with its word, announced once', () => {
+    renderIn('ar', <LoadingSpinner />);
+    expect(screen.getByRole('status')).toHaveTextContent(/^جار التحميل$/);
+  });
+
   it('announces loading once, hides the skeleton shapes, and stops pulsing for reduced motion', () => {
     renderIn('ar', <LoadingState lines={4} />);
     const status = screen.getByRole('status');

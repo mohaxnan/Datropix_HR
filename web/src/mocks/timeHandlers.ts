@@ -55,6 +55,8 @@ export interface TimeDb {
   /** `employee|date` → leave type code (approved leave, as the leave port would answer). */
   leave: Map<string, string>;
   holidays: Set<string>;
+  /** Is he exempt from attendance deductions on this day (T-0284)? Absent = nobody is. */
+  deductionExempt?: (employeeId: string, date: string) => boolean;
   approvals?: ApprovalsDb;
   today: string;
   seq: number;
@@ -254,6 +256,7 @@ export function computeDay(db: TimeDb, employee: Employee, date: string): Attend
     missing_punch: false,
     corrected: false,
     leave_type_code: null,
+    deduction_exempt: db.deductionExempt?.(employee.id, date) ?? false,
   };
   if (date < employee.hire_date || (employee.end_date && date > employee.end_date)) return { ...base, status: 'NOT_EMPLOYED' };
   if (db.holidays.has(date)) return { ...base, status: 'HOLIDAY' };

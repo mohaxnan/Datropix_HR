@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react';
-import { Link, useLocationSearch } from '@/app/router';
-import { DeniedState } from '@/components/states';
+import { useEffect } from 'react';
+import { Link, navigate, useLocationSearch } from '@/app/router';
+import { DeniedState, LoadingSpinner } from '@/components/states';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { SettingsSectionPage } from '@/modules/settings/SettingsSectionPage';
 import { EosRulesPage, GosiRatesPage } from '@/modules/settings/SettingsViewPages';
@@ -17,12 +17,13 @@ import { SettingsHead } from './SettingsHead';
 // The payroll sections of the settings (`/admin/settings/…`) as pages of the payroll settings (T-0280 S1): the pages of
 // before under the head, the names and the places of the approved design.
 
+const INSURANCE_HREF = '/admin/settings/social-insurance';
 const COMPONENT_TABS = ['allowances', 'loans', 'additions', 'deductions', 'expenses'] as const;
 type ComponentTab = (typeof COMPONENT_TABS)[number];
 
 /**
- * `/admin/settings/pay-components` — what a wage is made of, a tab for each kind of amount. `?tab=insurance`, the address
- * of the insurance rates of before, opens the deductions with that card first: the others grow while they load.
+ * `/admin/settings/pay-components` — what a wage is made of, a tab for each kind of amount. `?tab=insurance` was the address
+ * of the insurance rates before they had a page of their own: it leads there.
  */
 export function PayComponentsPage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
@@ -31,15 +32,15 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
   const mayPay = def.readCodes.some(can);
   const tabs = COMPONENT_TABS.filter((tab) => (tab === 'loans' ? mayReadSettings(can, PERMISSION.loansManage) : mayPay));
   const insurance = asked === 'insurance';
-  const wanted = insurance ? 'deductions' : asked;
-  const tab: ComponentTab | undefined = tabs.find((one) => one === wanted) ?? tabs[0];
+  useEffect(() => {
+    if (insurance) navigate(INSURANCE_HREF, { replace: true });
+  }, [insurance]);
+  const tab: ComponentTab | undefined = tabs.find((one) => one === asked) ?? tabs[0];
+  if (insurance) return <LoadingSpinner />;
   const head = <SettingsHead title={t('paySettings.menu.components')} tab={tab} tabs={tabs.map((key) => ({ key, label: t(`paySettings.items.tab.${key}`), href: `/admin/settings/pay-components?tab=${key}` }))} />;
   if (tab === 'allowances') return <AllowancesTab head={head} />;
   if (tab === 'loans') return <LoansTab head={head} />;
-  if (tab === 'additions') return <AttendanceTab key={tab} kind="ADDITION" head={head} />;
-  if (tab === 'deductions') {
-    return <AttendanceTab key={tab} kind="DEDUCTION" head={head} first={insurance ? <Insurance def={def} asked /> : null} last={insurance ? null : <Insurance def={def} />} />;
-  }
+  if (tab === 'additions' || tab === 'deductions') return <AttendanceTab key={tab} kind={tab === 'additions' ? 'ADDITION' : 'DEDUCTION'} head={head} />;
   return (
     <>
       {head}
@@ -48,16 +49,21 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
   );
 }
 
-/** The rates of the social insurance, which every wage pays by law. */
-function Insurance({ def, asked = false }: { def: SectionDef; /** The reader came for them: they get the focus. */ asked?: boolean }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (asked) box.current?.focus({ preventScroll: true });
-  }, [asked]);
+/** `/admin/settings/social-insurance` — the rates of the social insurance by version, which every wage pays by law. */
+export function SocialInsurancePage({ def }: { def: SectionDef }) {
+  const { t } = usePayrollTranslation();
+  const { can } = usePermissions();
   return (
-    <div ref={box} tabIndex={-1} className="rounded-card border border-border bg-card p-4 outline-none md:p-6">
-      <GosiRatesPage def={def} framed />
-    </div>
+    <>
+      <SettingsHead title={t('paySettings.menu.insurance')} />
+      {def.readCodes.some(can) ? (
+        <div className="rounded-card border border-border bg-card p-4 md:p-6">
+          <GosiRatesPage def={def} framed />
+        </div>
+      ) : (
+        <DeniedState />
+      )}
+    </>
   );
 }
 

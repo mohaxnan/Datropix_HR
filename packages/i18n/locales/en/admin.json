@@ -880,6 +880,9 @@
       "PAY_GROUPS": "Pay group settings",
       "LOANS": "Loan policy"
     },
+    "page": {
+      "SOCIAL_INSURANCE": "Social insurance"
+    },
     "desc": {
       "COMPANY": "Name, logo, registrations and the company's legal entities.",
       "ORG": "Departments and units, and who heads each one.",
@@ -890,7 +893,7 @@
       "ATTENDANCE": "How lateness is treated, grace minutes, roster publish notices and special cases.",
       "LEAVE": "Leave types, annual carry-over and public holidays.",
       "PAYROLL": "The hour rate, the reminder to confirm a received wage, and the exemption for paying in cash.",
-      "PAY_COMPONENTS": "Allowances, loans, variable pay and deductions, and the social insurance rates.",
+      "PAY_COMPONENTS": "Allowances, loans, variable pay, deductions and other expenses.",
       "EOS": "End-of-service award rules (Art. 84, 85) by version.",
       "REQUEST_TYPES": "The requests available, who approves each one, and what opens after the approval.",
       "DISCIPLINE": "Statement windows and the violations table.",
@@ -946,7 +949,7 @@
       "ATTENDANCE": "late, grace, punch, fingerprint, التأخير، السماحية، البصمة، الخصم على التأخير، الحضور",
       "LEAVE": "annual leave, balance, carry over, الإجازات، الرصيد، الترحيل، الاجازة السنوية",
       "PAYROLL": "payroll, salary, deductions, allowances, الرواتب، المسير، الخصومات، البدلات, payroll rules, hour rate, overtime, قواعد الرواتب، سعر الساعة، العمل الإضافي",
-      "PAY_COMPONENTS": "gosi, social insurance, contributions, التأمينات، التأمينات الاجتماعية، الاشتراكات، نسب التأمين, allowances, variable pay, deductions, housing, basic salary, البدلات، الأجور المتغيرة، الخصومات، بدل السكن، الراتب الأساسي، إضافات, pay components and GOSI, مكوّنات الأجر والتأمينات، مكوّنات الأجر",
+      "PAY_COMPONENTS": "allowances, variable pay, deductions, housing, basic salary, البدلات، الأجور المتغيرة، الخصومات، بدل السكن، الراتب الأساسي، إضافات, pay components and GOSI, مكوّنات الأجر والتأمينات، مكوّنات الأجر",
       "EOS": "end of service, gratuity, resignation, award, نهاية الخدمة، المكافأة، الاستقالة، مكافأة نهاية الخدمة",
       "REQUEST_TYPES": "requests, forms, workflow, approvals, الطلبات، النماذج، مسار الموافقة، الاعتماد",
       "DISCIPLINE": "penalties, violations, warning, deduction, objection, المخالفات، الجزاءات، الإنذار، الخصم، الاعتراض",
@@ -962,7 +965,7 @@
       "shift_assignments": "assign shift, roster, توزيع الدوام، جدول الدوام",
       "leave_types": "sick leave, maternity, hajj, annual, الإجازة المرضية، الأمومة، الحج، الإجازة السنوية",
       "leave_entitlements": "annual entitlement, 21 days, 30 days, recalculate, استحقاق الإجازة السنوية، إعادة احتساب",
-      "gosi_rates": "gosi, social insurance, التأمينات الاجتماعية",
+      "gosi_rates": "gosi, social insurance, contributions, التأمينات الاجتماعية، الاشتراكات، نسب التأمين",
       "entry_names": "addition names, deduction names, payroll items, bonus, fine, أسماء الإضافات والخصومات، حسميات، خصم",
       "pay_calculation": "payroll calculation settings, day basis, daily wage, 30 days, part month, proration, joiner, leaver, أساس أجر اليوم، راتب الشهر غير المكتمل",
       "eos_rules": "gratuity, article 84, article 85, مكافأة نهاية الخدمة، المادة 84",
@@ -1127,7 +1130,7 @@
         "ORG_STRUCTURE": "Org structure",
         "DEFAULT_PATTERN": "A default work pattern",
         "LEAVE_TYPES": "Review leave types",
-        "PAY_COMPONENTS": "Pay components and GOSI rates",
+        "PAY_COMPONENTS": "GOSI rates",
         "USERS_AND_ROLES": "Invite users and assign roles",
         "ADMIN_MFA": "Two-step verification for all admins"
       },

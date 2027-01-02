@@ -25,7 +25,7 @@ const cell = cn(tdClasses, 'align-middle max-sm:px-2');
 const head = cn(thClasses, 'max-sm:px-2');
 
 /** The rows of one card. On a narrow screen what stands in the hidden columns stands under the name. */
-export function ItemsTable({ label, rows, basis = false }: { label: string; rows: readonly ItemRow[]; /** With the column "worked out from". */ basis?: boolean }) {
+export function ItemsTable({ label, rows, basis = false, state = true }: { label: string; rows: readonly ItemRow[]; /** Without it nothing is said of on and off. */ state?: boolean; /** With the column "worked out from". */ basis?: boolean }) {
   const { t } = usePayrollTranslation();
   return (
     <TableRegion label={label}>
@@ -34,7 +34,7 @@ export function ItemsTable({ label, rows, basis = false }: { label: string; rows
         <thead className="bg-muted">
           <tr>
             <th scope="col" className={head}>{t('paySettings.items.col.name')}</th>
-            <th scope="col" className={head}>{t('paySettings.items.col.state')}</th>
+            {state ? <th scope="col" className={head}>{t('paySettings.items.col.state')}</th> : null}
             {basis ? <th scope="col" className={cn(head, 'max-lg:hidden')}>{t('paySettings.items.col.basis')}</th> : null}
             <th scope="col" className={cn(head, 'max-lg:hidden')}>{t('paySettings.items.col.about')}</th>
             <th scope="col" className={head}>
@@ -59,13 +59,15 @@ export function ItemsTable({ label, rows, basis = false }: { label: string; rows
                   {row.about}
                 </span>
               </th>
-              <td className={cell}>
-                {row.state === 'unknown' ? (
-                  <span className="text-muted-foreground">{row.stateText ?? t('paySettings.items.state.unknown')}</span>
-                ) : (
-                  <Badge tone={row.state === 'on' ? 'muted' : 'danger'}>{row.stateText ?? t(`paySettings.items.state.${row.state}`)}</Badge>
-                )}
-              </td>
+              {state ? (
+                <td className={cell}>
+                  {row.state === 'unknown' ? (
+                    <span className="text-muted-foreground">{row.stateText ?? t('paySettings.items.state.unknown')}</span>
+                  ) : (
+                    <Badge tone={row.state === 'on' ? 'muted' : 'danger'}>{row.stateText ?? t(`paySettings.items.state.${row.state}`)}</Badge>
+                  )}
+                </td>
+              ) : null}
               {basis ? <td className={cn(cell, 'max-lg:hidden')}>{row.basis}</td> : null}
               <td className={cn(cell, 'max-lg:hidden')}>{row.about}</td>
               <td className={cell}>

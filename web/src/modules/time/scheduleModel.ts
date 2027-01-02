@@ -593,6 +593,9 @@ export const KNOWN_REFUSALS = [
   'PUBLISHED',
   'NOT_LINKED',
   'SHEET_CONFIRMED',
+  'PAYROLL_BUSY',
+  'EXEMPTION_TWICE',
+  'OWN_RECORD',
 ] as const;
 
 /** The specific refusal behind a failure (top-level code or a detail code), or null for a generic one. */

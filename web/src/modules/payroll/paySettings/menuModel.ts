@@ -5,7 +5,7 @@ import { PAYROLL_PATHS } from '../paths';
 
 // The menu of the settings (T-0280). Pure: no React, no client.
 
-export type PayPart = 'groups' | 'components' | 'eos' | 'attendance';
+export type PayPart = 'groups' | 'components' | 'eos' | 'insurance' | 'attendance';
 
 /** `key`: the text `payroll:paySettings.menu.<key>`, its search words `…menu.words.<key>`. */
 export interface MenuItem {
@@ -21,7 +21,7 @@ const S = '/admin/settings';
 export function partOf(path: string): PayPart | null {
   if (/^\/payroll\/(pay-groups|calculation-settings)(\/|$)/.test(path)) return 'groups';
   const slug = /^\/admin\/settings\/([a-z-]+)/.exec(path)?.[1];
-  return slug === 'pay-components' ? 'components' : slug === 'eos' ? 'eos' : slug === 'payroll' ? 'attendance' : null;
+  return slug === 'pay-components' ? 'components' : slug === 'eos' ? 'eos' : slug === 'social-insurance' ? 'insurance' : slug === 'payroll' ? 'attendance' : null;
 }
 
 /** The payroll entries this reader may open. A part without a page (electronic payment) has no entry. */
@@ -32,6 +32,7 @@ export function payItems(can: (code: string) => boolean): MenuItem[] {
     // Who may read the loan policy and nothing else of payroll has it there.
     ...(any('PAY_COMPONENTS') || any('LOANS') ? [{ key: 'components', href: `${S}/pay-components`, part: 'components' as const }] : []),
     ...(any('EOS') ? [{ key: 'eos', href: `${S}/eos`, part: 'eos' as const }] : []),
+    ...(any('PAY_COMPONENTS') ? [{ key: 'insurance', href: `${S}/social-insurance`, part: 'insurance' as const }] : []),
     ...(any('PAYROLL') ? [{ key: 'attendancePolicies', href: `${S}/payroll`, part: 'attendance' as const }] : []),
   ];
 }

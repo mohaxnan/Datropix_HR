@@ -12,6 +12,7 @@ import { usePdfLanguage } from '@/modules/me/meUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { EarlierSalaries } from '../payments/paymentsUi';
 import { isWithheld } from '../groupedTable';
+import { OutsideRunSection } from '../OutsideRun';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
 import { linesOfKind } from '../payrollModel';
@@ -89,6 +90,7 @@ export function PayslipDrawer({
           <Sar halalas={payslip.held_amount} unit />
         </p>
       ) : null}
+      <OutsideRunSection facts={payslip.facts} />
       <EarlierSalaries net={payslip.net_amount} earlier={payslip.payment?.earlier} />
       <Payment key={person.id} runId={run.id} employeeId={person.id} facts={facts} tableNumbers={tableNumbers} />
       {draft ? <p className="text-sm text-muted-foreground">{t('payslipDrawer.mayChange')}</p> : null}

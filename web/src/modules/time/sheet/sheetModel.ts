@@ -53,6 +53,12 @@ export function hasMinutes(item: Pick<SheetItem, 'late_minutes' | 'early_leave_m
   return item.late_minutes + item.early_leave_minutes + item.short_minutes > 0;
 }
 
+/**
+ * A day exempt from attendance deductions (T-0284): what was found stays, costs nothing and waits for nobody. A leave that
+ * waits, overtime, a correction and a day without a pattern are decided as on every day.
+ */
+export const costsNothing = (item: Pick<SheetItem, 'type' | 'deduction_exempt'>): boolean => Boolean(item.deduction_exempt) && (item.type === 'ABSENCE' || item.type === 'MISSING_PUNCH' || item.type === 'POLICY');
+
 export type ActionCode =
   | 'CONFIRM_ABSENCE'
   | 'COMPLETE_TIME'
@@ -84,6 +90,8 @@ export function actionsOf(item: SheetItem, rights: ActionRights): ActionCode[] {
   if (item.state === 'DECIDED') return ['UNDO'];
   const request = item.correction?.approval_request_id ?? item.leave?.approval_request_id;
   const when = (allowed: boolean, code: ActionCode): ActionCode[] => (allowed ? [code] : []);
+  // Its facts can still be put right; to excuse or to waive would change nothing.
+  if (costsNothing(item)) return item.type === 'POLICY' ? [] : [...when(rights.punch, 'COMPLETE_TIME'), ...when(rights.leave && item.type === 'ABSENCE', 'RECORD_LEAVE')];
   switch (item.type) {
     case 'ABSENCE':
       return ['CONFIRM_ABSENCE', ...when(rights.punch, 'COMPLETE_TIME'), ...when(rights.leave, 'RECORD_LEAVE'), 'EXCUSE'];
@@ -139,7 +147,7 @@ export const BULK_ACTIONS: Partial<Record<SheetItemType, readonly ActionCode[]>>
 
 /** May this row be ticked? Never the caller's own: the account owner decides those one by one, in full view. */
 export function isBulkRow(item: SheetItem): boolean {
-  return !item.own_record && item.state !== 'DECIDED' && BULK_ACTIONS[item.type] !== undefined && (item.type !== 'POLICY' || hasMinutes(item));
+  return !item.own_record && !costsNothing(item) && item.state !== 'DECIDED' && BULK_ACTIONS[item.type] !== undefined && (item.type !== 'POLICY' || hasMinutes(item));
 }
 
 export interface DecisionFields {

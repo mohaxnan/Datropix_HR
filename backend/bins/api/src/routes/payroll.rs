@@ -1371,6 +1371,7 @@ pub async fn get_payroll_run_summary(
         nationality: query.nationality,
         payment: query.payment,
         employment_kind: query.employment_kind,
+        ..RunPeopleText::default()
     })?;
     let caller = caller(&state, principal);
     Ok(ApiJson(

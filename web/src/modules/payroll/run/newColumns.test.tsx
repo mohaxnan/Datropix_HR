@@ -398,7 +398,7 @@ describe('the last day of service and the loans', () => {
 
 it('a view kept before these columns gets them once; who takes them out keeps them out', () => {
   window.localStorage.setItem(viewKey('a'), JSON.stringify({ design: 'new', layout: 'grouped', columns: DEFAULT_VIEW.columns, extra: ['workDays', 'payment'], extraOld: ['gross'], hidden: [], sort: null }));
-  expect(loadView('a')).toMatchObject({ extra: ['insurableWage', 'insuranceTotal', 'establishment', 'bank', 'account', 'outsideRun', 'workDays', 'payment'], extraOld: ['gross'] });
+  expect(loadView('a')).toMatchObject({ extra: ['insurableWage', 'insuranceTotal', 'establishment', 'bank', 'account', 'outsideRun', 'notes', 'workDays', 'payment'], extraOld: ['gross'] });
   saveView('a', { ...loadView('a'), extra: ['payment'] });
   expect(loadView('a').extra).toEqual(['payment']);
 });

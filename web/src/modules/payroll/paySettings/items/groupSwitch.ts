@@ -1,60 +1,18 @@
 import type { ApiClient } from '@datropix/api-client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useApiClient } from '@/lib/api';
-import { type ApiFailure, type CallOutcome, callApi } from '@/lib/apiResult';
+import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { payrollApi } from '../../payrollApi';
 import type { PayItem, PayItemSetting } from '../../payrollTypes';
 import { isUnsure, says } from './itemChanges';
 import { settingAsStated } from './itemValue';
 
-// The switch of an addition or a deduction for one pay group (T-0280 S3k, server: `payroll::item_settings`).
+// The switch of an addition or a deduction for one pay group (T-0280 S3k, server: `payroll::item_settings`). The list says how each
+// item stands there; what else the group states is read when the switch is changed, because all of it is sent again.
 
+/** How an item stands for the group, as the list says it. */
+export type GroupState = NonNullable<PayItem['pay_group_setting']>;
 /** On or off for the group alone; null: as the company. */
 export type GroupSwitch = boolean | null;
-export const switchOf = ({ enabled, enabled_inherited }: PayItemSetting): GroupSwitch => (enabled_inherited ? null : enabled);
-
-/** So many settings are asked for at a time: the server has no list of them. */
-const AT_ONCE = 6;
-
-type Read = CallOutcome<PayItemSetting>;
-
-/** The setting of each item for the group, by its code. Without a group nothing is asked. */
-export function useGroupSettings(items: readonly PayItem[], group: string) {
-  const client = useApiClient();
-  const [read, setRead] = useState<{ of: string; answers: Readonly<Record<string, Read>> } | null>(null);
-  const [turn, setTurn] = useState(0);
-  // The company's switch is in the version of the list: a group that follows it is read again.
-  const wanted = JSON.stringify(group ? [group, turn, ...items.filter(({ joined_into }) => !joined_into).map(({ kind, code, version }) => [kind, code, version])] : []);
-  useEffect(() => {
-    const [of, , ...rows] = JSON.parse(wanted) as [string?, number?, ...Array<[PayItem['kind'], string, number]>];
-    if (!of) return;
-    let current = true;
-    const answers: Record<string, Read> = {};
-    const left = [...rows];
-    const next = async () => {
-      for (let row = left.shift(); row && current; row = left.shift()) {
-        const [kind, code] = row;
-        answers[code] = await callApi(() => payrollApi.payItemSetting(client, kind, code, of));
-      }
-    };
-    void Promise.all(Array.from({ length: AT_ONCE }, next)).then(() => {
-      if (current) setRead({ of, answers });
-    });
-    return () => {
-      current = false;
-    };
-  }, [client, wanted]);
-
-  const mine = group !== '' && read?.of === group ? read.answers : null;
-  const settings = useMemo(() => new Map(Object.entries(mine ?? {}).flatMap(([code, one]) => (one.ok ? [[code, one.data] as const] : []))), [mine]);
-  return {
-    loading: group !== '' && mine === null,
-    failed: Object.values(mine ?? {}).some((one) => !one.ok),
-    settings,
-    reload: useCallback(() => setTurn((before) => before + 1), []),
-    keep: (setting: PayItemSetting) => setRead((before) => before && { ...before, answers: { ...before.answers, [setting.code]: { ok: true, data: setting } } }),
-  };
-}
+export const switchOf = ({ enabled, enabled_inherited }: GroupState): GroupSwitch => (enabled_inherited ? null : enabled);
 
 export type SwitchOutcome =
   | { kind: 'saved'; setting: PayItemSetting }
@@ -68,9 +26,13 @@ export type SwitchOutcome =
   | { kind: 'inRuns'; runs: Array<{ id: string; month: string }> }
   | { kind: 'refused'; failure: ApiFailure };
 
-/** States the switch of the group; everything else that it states stays. */
-export async function changeGroupSwitch(client: ApiClient, setting: PayItemSetting, enabled: GroupSwitch): Promise<SwitchOutcome> {
-  const { kind, code, pay_group_id: group } = setting;
+/** States the switch of the group; everything else that it states stays. `seen`: the state the question was asked about. */
+export async function changeGroupSwitch(client: ApiClient, { kind, code }: Pick<PayItem, 'kind' | 'code'>, group: string, seen: GroupState, enabled: GroupSwitch): Promise<SwitchOutcome> {
+  const before = await callApi(() => payrollApi.payItemSetting(client, kind, code, group));
+  if (!before.ok) return before.failure.code === 'NOT_FOUND' ? { kind: 'gone' } : isUnsure(before.failure) ? { kind: 'notSaved' } : { kind: 'refused', failure: before.failure };
+  const setting = before.data;
+  // A try of before whose answer was lost may have saved it.
+  if (setting.version !== seen.version) return switchOf(setting) === enabled ? { kind: 'saved', setting } : { kind: 'stale', setting };
   const outcome = await callApi(() => payrollApi.setPayItemSetting(client, kind, code, group, { ...settingAsStated(setting), enabled }));
   if (outcome.ok) return { kind: 'saved', setting: outcome.data };
   const { failure } = outcome;
