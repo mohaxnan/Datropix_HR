@@ -372,6 +372,16 @@ describe('/notifications', () => {
     expect(await screen.findByRole('link', { name: /^Your shift of .*2027.* has ended and you have not checked out\./ })).toBeInTheDocument();
   });
 
+  it('a salary change that a colleague tells of: the day only, to the history; about his own pay without a link (T-0280)', async () => {
+    const told = (n: number, state: string | null) =>
+      notification({ id: notificationId(n), kind: 'SALARY_CHANGED', entity_type: 'EMPLOYEE', entity_id: 'e1', params: { state, due_date: '2027-01-01' } });
+    const items = [told(1, null), told(2, 'OWN')];
+    expect(items.map((item) => notificationHref(item))).toEqual(['/people/employees/e1?tab=history', null]);
+    renderScreen(<NotificationsPage />, { client: mockApi(createNotificationsDb(items)).client });
+    expect(await screen.findByRole('link', { name: /^تغيّر راتب .+ من .*2027/ })).toHaveAttribute('href', '/people/employees/e1?tab=history');
+    expect(screen.getByText(/^تغيّر راتبك من .*2027.*للتفاصيل راجع الموارد البشرية\./).closest('a')).toBeNull();
+  });
+
   it('says why a waiting request was closed when the roster removed its shift, and opens the request (T-0262 S3)', async () => {
     const closed = (n: number, request_type_code: string) =>
       notification({ id: notificationId(n), kind: 'REQUEST_CLOSED_SHIFT_REMOVED', entity_type: 'APPROVAL_REQUEST', entity_id: `r${n}`, params: { request_type_code, due_date: '2027-01-11' } });

@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { todayCivilDate } from '@datropix/date-utils';
-import { http } from 'msw';
+import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
@@ -31,18 +31,27 @@ async function setup() {
   let sheet: ConfirmedSheet | null = null;
   db.attendance = createAttendanceMock({ source: 'CONFIRMED_SHEET', sheet: () => sheet, overtime: new Map([[paid[0]!.id, 90]]), sendsWithout: true, waitsFor: paid.slice(1, 2) });
   const asked: string[] = [];
-  const note = http.post('*/v1/payroll/runs/:runId/:step', ({ request }) => {
-    const { pathname, search } = new URL(request.url);
+  const broken = { answer: false, read: false };
+  const failed = () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 });
+  /** Somebody else, whose answers arrive. */
+  const other = createMockApiClient([...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  const note = http.post('*/v1/payroll/runs/:runId/:step', async ({ request }) => {
+    const { pathname, search, searchParams } = new URL(request.url);
     asked.push(`${pathname.split('/').at(-1)}${search}`);
+    if (!broken.answer) return;
+    await payrollApi.calculate(other, run.id, searchParams.get('accept_unconfirmed') ?? undefined);
+    return failed();
   });
-  const client = createMockApiClient([note, ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  const read = http.get('*/v1/payroll/runs/:runId', () => (broken.read ? failed() : undefined));
+  const client = createMockApiClient([note, read, ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
   await payrollApi.calculate(client, run.id);
   asked.length = 0;
   const marked = async () => (await payrollApi.attendance(client, run.id)).data!;
   const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL, locale: 'en' });
   await waitFor(() => expect(screen.getByRole('button', { name: /Attendance sheet:\s*Waiting/ })).toBeInTheDocument());
   return {
-    db, run, client, paid, asked, marked, user,
+    db, run, client, other, broken, paid, asked, marked, user,
+    netNow: () => money(db.runs.find(({ id }) => id === run.id)!.net_total!),
     confirm: () => {
       sheet = { version_no: 1, confirmed_at: '2026-12-02T08:00:00Z', confirmed_by: null };
     },
@@ -50,6 +59,8 @@ async function setup() {
   };
 }
 const warning = () => screen.findByRole('dialog', { name: 'The attendance sheet is not confirmed' });
+/** As the page writes it. */
+const money = (halalas: number) => (halalas / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
 const YES = { name: 'Continue without confirmation' };
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
@@ -111,6 +122,42 @@ describe('sending a run whose attendance sheet is not confirmed', () => {
     await press();
     expect(await screen.findByRole('dialog', { name: 'Send run for approval' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
+  });
+
+  it('the yes was calculated but its answer was lost: the question has the net that is sent (q1131-1)', async () => {
+    const { user, press, broken, netNow, asked } = await setup();
+    const trial = netNow();
+    await press();
+    broken.answer = true;
+    await user.click(within(await warning()).getByRole('button', YES));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'The attendance sheet is not confirmed' })).toBeNull());
+    expect(netNow()).not.toBe(trial);
+    // Not in the question only: the page behind it was read again too.
+    await waitFor(() => expect(screen.queryAllByText(new RegExp(trial))).toEqual([]));
+    broken.answer = false;
+    await press();
+    const send = await screen.findByRole('dialog', { name: 'Send run for approval' });
+    await waitFor(() => expect(within(send).getByRole('button', { name: 'Yes, send for approval' })).toBeEnabled());
+    expect(send).toHaveTextContent(netNow());
+    expect(send).not.toHaveTextContent(trial);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('somebody else said the yes after this page was read: read again before the question, and not asked while that fails (q1131-1)', async () => {
+    const { user, press, other, broken, netNow, run, marked } = await setup();
+    const trial = netNow();
+    await payrollApi.calculate(other, run.id, (await marked()).unconfirmed!.check);
+    broken.read = true;
+    await press();
+    expect(await screen.findByText(/^The current figures of the run couldn't be read/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    broken.read = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    const send = await screen.findByRole('dialog', { name: 'Send run for approval' });
+    await waitFor(() => expect(within(send).getByRole('button', { name: 'Yes, send for approval' })).toBeEnabled());
+    expect(send).toHaveTextContent(netNow());
+    expect(send).not.toHaveTextContent(trial);
+    expect(screen.queryByText(/^The current figures of the run couldn't be read/)).toBeNull();
   });
 
   it('confirmed while the dialog is open: calculated again with the sheet, never sent without it', async () => {

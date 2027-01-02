@@ -1,14 +1,17 @@
 import { useEffect } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { DeniedState, LoadingSpinner } from '@/components/states';
+import { usePayGroupRoles } from '@/lib/payGroupRoles';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { SettingsSectionPage } from '@/modules/settings/SettingsSectionPage';
 import { EosRulesPage, GosiRatesPage } from '@/modules/settings/SettingsViewPages';
 import { type SectionDef, sectionDef } from '@/modules/settings/settingsSections';
+import { RolesGate, useGroupRights } from '../groupRights';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { ExemptTab } from './exempt/ExemptTab';
 import { ExpensesTab } from './expenses/ExpensesTab';
 import { HourPolicies } from './hours/HourPolicies';
+import { InsurancePeople } from './insurance/InsurancePeople';
 import { AllowancesTab } from './items/AllowancesTab';
 import { AttendanceTab } from './items/AttendanceTab';
 import { mayReadSettings } from './items/companySettings';
@@ -50,19 +53,32 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
   );
 }
 
-/** `/admin/settings/social-insurance` — the rates of the social insurance by version, which every wage pays by law. */
+/**
+ * `/admin/settings/social-insurance` — the rates of the social insurance by version, which every wage pays by law, and in the
+ * second tab each employee with what it takes of him (T-0291 S-B). A payroll manager of a pay group sees only its people.
+ */
 export function SocialInsurancePage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
+  const { byRole } = useGroupRights();
+  const asked = new URLSearchParams(useLocationSearch()).get('tab');
+  const mayRates = def.readCodes.some(can);
+  const { state } = usePayGroupRoles();
+  const mayAll = can(PERMISSION.payrollRunRead);
+  const mayPeople = mayAll || byRole;
+  // Who asks for the people while his roles are not known yet, or cannot be read, is not refused: the gate says it.
+  const tab = !mayRates || (asked === 'people' && (mayPeople || state.status !== 'ready')) ? 'people' : 'rates';
+  const people = <InsurancePeople ratesHref={mayRates ? `${INSURANCE_HREF}?tab=rates` : null} />;
+  const tabs = mayRates && mayPeople ? (['rates', 'people'] as const).map((key) => ({ key, label: t(`paySettings.insurance.tab.${key}`), href: `${INSURANCE_HREF}?tab=${key}` })) : [];
   return (
     <>
-      <SettingsHead title={t('paySettings.menu.insurance')} about={t('paySettings.insuranceAbout')} />
-      {def.readCodes.some(can) ? (
+      <SettingsHead title={t('paySettings.menu.insurance')} about={t(tab === 'people' ? 'paySettings.insurance.about' : 'paySettings.insuranceAbout')} first={!mayRates} tabs={tabs} tab={tab} />
+      {tab === 'people' ? (
+        mayAll ? people : <RolesGate needsRole>{people}</RolesGate>
+      ) : (
         <div className="rounded-card border border-border bg-card p-4 md:p-6">
           <GosiRatesPage def={def} framed />
         </div>
-      ) : (
-        <DeniedState />
       )}
     </>
   );

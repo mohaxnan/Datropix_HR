@@ -118,7 +118,7 @@ describe.each(GROUP_ROLES)('the role %s in one group', (role) => {
     expect(screen.queryByRole('link', { name: 'إنشاء مجموعة مسير رواتب' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: `إجراءات مجموعة ${FACTORY}` }));
     const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
-    expect(items).toEqual([...(rights.prepare ? ['إرسال المسير للموافقة'] : []), 'عرض جميع المسيرات', ...(rights.settings ? ['فترة المتغيرات'] : []), 'الإعدادات']);
+    expect(items).toEqual([...(rights.prepare ? ['إرسال المسير للموافقة'] : []), 'عرض الموظفين المضافين حديثًا', 'سجل النشاط', 'عرض جميع المسيرات', ...(rights.settings ? ['فترة المتغيرات'] : []), 'الإعدادات']);
     expect(api.refused()).toEqual([]);
   });
 
@@ -445,4 +445,48 @@ it.each([
   const tabs = within(await screen.findByRole('navigation', { name: 'أقسام الصفحة' }, { timeout: 20_000 }));
   expect(tabs.getByRole('link', { current: 'page' })).toHaveTextContent(name);
   expect(window.location.pathname + window.location.search).toBe(`/admin/settings/pay-components?tab=${tab}`);
+});
+
+describe('the social insurance of the people of his group (T-0291)', () => {
+  const INSURANCE = '/admin/settings/social-insurance';
+
+  it('is in his menu, has his people without the rates, and says whose people the report holds', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, 'PAYROLL_ADMIN').set(api.secret.id, 'PAYMENT_OFFICER');
+    const { user } = api.open('/');
+    await user.click(await within(await menu()).findByRole('link', { name: 'التأمينات الاجتماعية' }));
+    expect(await screen.findByText('عرض 2 من 2')).toBeInTheDocument();
+    expect(window.location.pathname).toBe(INSURANCE);
+    expect(screen.queryByRole('link', { name: 'نسب الاشتراك' })).toBeNull();
+    expect(screen.getByText(new RegExp(`^يضم التقرير موظفي هذه المجموعات فقط.*: ${FACTORY}\\.$`))).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'تنزيل التقرير' }));
+    expect(await screen.findByText(new RegExp(`^نُزّل التقرير، وفيه من يطابق.*: ${FACTORY}\\.$`))).toBeInTheDocument();
+    expect(api.refused()).toEqual([]);
+  });
+
+  it('is not refused while his roles are read or cannot be, and is refused without a role', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, 'PAYMENT_OFFICER');
+    let release = () => {};
+    const waits = new Promise<void>((done) => {
+      release = done;
+    });
+    api.manager.answer = async () => {
+      await waits;
+      return HttpResponse.json({ error: { code: 'SERVICE_UNAVAILABLE', message: 'x', request_id: 'r', details: [] } }, { status: 503 });
+    };
+    const { user } = api.open(INSURANCE);
+    await screen.findByRole('heading', { level: 1, name: 'التأمينات الاجتماعية' });
+    expect(screen.queryByText(DENIED)).toBeNull();
+    release();
+    const again = await screen.findByRole('button', { name: 'إعادة المحاولة' });
+    expect(screen.queryByText(DENIED)).toBeNull();
+    api.manager.answer = null;
+    await user.click(again);
+    expect(await screen.findByText('عرض 2 من 2')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'تنزيل التقرير' })).toBeNull();
+    api.manager.roles.clear();
+    await comeBack();
+    expect(await screen.findByText(DENIED)).toBeInTheDocument();
+  });
 });

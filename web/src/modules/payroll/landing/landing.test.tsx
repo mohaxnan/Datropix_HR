@@ -136,7 +136,7 @@ describe('the groups of a month', () => {
     expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(1);
     await user.clear(screen.getByRole('searchbox'));
     await user.type(screen.getByRole('searchbox'), 'لا أحد');
-    expect(screen.getByText('لا توجد مجموعة بهذا الاسم')).toBeInTheDocument();
+    expect(await screen.findByText('لا مجموعة ولا موظف بهذا الاسم')).toBeInTheDocument();
     await user.clear(screen.getByRole('searchbox'));
 
     await user.click(screen.getByRole('button', { name: 'قائمة المجموعات' }));

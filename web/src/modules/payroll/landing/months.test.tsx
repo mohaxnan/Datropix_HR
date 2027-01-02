@@ -110,7 +110,7 @@ describe('who was added to a run', () => {
     expect(await panel.findByText(one.full_name_ar)).toBeInTheDocument();
     expect(panel.getByText(/^يصرف لهم الحساب القادم/)).toBeInTheDocument();
     expect(panel.queryByText(two.full_name_ar)).toBeNull();
-    await user.click(panel.getByRole('radio', { name: 'منقولون (2)' }));
+    await user.click(panel.getByRole('button', { name: 'منقولون (2)' }));
     expect(panel.getByText('مجموعة أخرى')).toBeInTheDocument();
     expect(panel.getByText(FACTORY)).toBeInTheDocument();
   });

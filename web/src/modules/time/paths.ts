@@ -26,8 +26,7 @@ export const TIME_PATHS = {
     }).toString();
     return query ? `/time/overtime-requests?${query}` : '/time/overtime-requests';
   },
-  /** The monthly attendance sheet of one legal entity (T-0149), or of its pay group `group` (T-0288); `/time/summary?month=` leads here. */
-  /** `difference`: the line of the sheet that is opened and gets the focus (T-0293). */
+  /** The monthly attendance sheet of one legal entity (T-0149), or of its pay group `group` (T-0288); `/time/summary?month=` leads here. `difference`: the line that is opened and gets the focus (T-0293). */
   sheet: (entity?: string | null, month?: string | null, group?: string | null, difference?: string | null) => {
     const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(group ? { group } : {}), ...(month ? { month } : {}), ...(difference ? { difference } : {}) }).toString();
     return query ? `/time/sheet?${query}` : '/time/sheet';

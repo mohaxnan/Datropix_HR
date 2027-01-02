@@ -171,7 +171,9 @@
     "EMAIL_DELIVERY_FAILING": "Some e-mails could not be sent. In-app notifications arrive as usual. Open the mail log to see why.",
     "EMAIL_DELIVERY_FAILING_AUTH": "E-mail sending is paused: the server refused the sign-in. Update the password in the e-mail settings.",
     "LOAN_FORGIVEN": "The company forgave what was left of your loan, and the loan is closed. Open it to see the amount and the reason.",
-    "LOAN_FORGIVEN_PART": "The company forgave a part of your loan. What a payroll run already held is still deducted from your salary. Open the loan to see the amounts and the reason."
+    "LOAN_FORGIVEN_PART": "The company forgave a part of your loan. What a payroll run already held is still deducted from your salary. Open the loan to see the amounts and the reason.",
+    "SALARY_CHANGED": "The pay of {{name}} changed from {{date}}.",
+    "SALARY_CHANGED_OWN": "Your pay changed from {{date}}. Ask HR for the details."
   },
   "settings": {
     "title": "Alert settings",

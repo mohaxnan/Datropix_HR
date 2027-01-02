@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
-import { useTodayCivilDate } from '@/lib/date';
+import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { usePermissions } from '@/lib/permissions';
 import { useIsWide } from '@/lib/useIsWide';
 import { cn } from '@/lib/utils';
@@ -29,6 +29,7 @@ import {
   mayCorrect,
   parseValue,
   refusalOf,
+  runInTheWay,
   standing,
   toBody,
   unitOf,
@@ -36,6 +37,7 @@ import {
   withKept,
   withStart,
   withTyped,
+  withoutRefused,
   withoutTyped,
 } from './correctionModel';
 import { DifferenceSentence, Quantity } from './correctionUi';
@@ -69,6 +71,7 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
   const client = useApiClient();
   const pick = usePick();
   const monthLabel = useMonthLabel();
+  const dates = useDateFormatters();
   const directory = useEmployeeDirectory();
   const today = useTodayCivilDate();
   // The preview needs the managing right only; storing needs the amounts right too (T-0244 S3).
@@ -97,6 +100,8 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
   const name = person ? pick(person.full_name_ar, person.full_name_en) : t('common.unknownEmployee');
   const previous = standing(before);
   const refused = refusalOf(failed) ?? refusalOf(failure);
+  const inTheWay = runInTheWay(failed) ?? runInTheWay(failure);
+  const without = withoutRefused(draft, failed) ?? withoutRefused(draft, failure);
   const otherStart = refused ? OTHER_START[refused] : undefined;
 
   function change(next: Draft) {
@@ -206,10 +211,15 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
 
         {refused ? (
           <InlineMessage tone="danger" role="alert">
-            <p>{t(`fix.refused.${refused}`)}</p>
+            <p>{t(`fix.refused.${refused}`, { month: inTheWay ? monthLabel(inTheWay.month) : '', status: inTheWay ? t(`status.${inTheWay.status}`, { defaultValue: '' }) : '' })}</p>
             {otherStart && otherStart !== draft.start ? (
               <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => change(withStart(draft, otherStart))}>
                 {t(`fix.start.${otherStart}`)}
+              </Button>
+            ) : null}
+            {without ? (
+              <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => change(without)}>
+                {t(refused === 'MOVES_WITH_DAYS_BY_HAND' ? 'fix.unkeep' : 'fix.withoutDays')}
               </Button>
             ) : null}
           </InlineMessage>
@@ -230,8 +240,10 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
               </Link>
             </p>
             <SheetNote preview={shown} run={run} />
+            {(shown.attendance.days_settled_outside ?? []).length > 0 ? <InlineMessage>{t('fix.sheet.settledOutside', { days: shown.attendance.days_settled_outside!.map((day) => dates.civil(day)).join(t('common.comma')) })}</InlineMessage> : null}
             <ByHandNote preview={shown} />
             {shown.late_minutes_changed ? <InlineMessage tone="warning">{t('fix.lateChanged')}</InlineMessage> : null}
+            {shown.insurance_fact_changed ? <InlineMessage tone="info">{t('fix.insuranceFact')}</InlineMessage> : null}
             <Values
               preview={shown}
               draft={draft}
@@ -454,14 +466,14 @@ function Values({
               <dt className="text-xs text-muted-foreground">{t('fix.col.paid')}</dt>
               <dd>
                 <Sar halalas={line.wrong_amount} />
-                <Quantity value={line.wrong_quantity} unit={line.unit} />
+                <Quantity value={line.wrong_quantity} exact={line.wrong_quantity_x100} unit={line.unit} />
               </dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">{t('fix.col.right')}</dt>
               <dd className={cn(isChangedLine(line) && 'font-semibold')}>
                 <Sar halalas={line.right_amount} />
-                <Quantity value={line.right_quantity} unit={line.unit} />
+                <Quantity value={line.right_quantity} exact={line.right_quantity_x100} unit={line.unit} />
               </dd>
             </div>
             <div>
@@ -497,11 +509,11 @@ function Values({
               </th>
               <td className={moneyClasses}>
                 <Sar halalas={line.wrong_amount} />
-                <Quantity value={line.wrong_quantity} unit={line.unit} />
+                <Quantity value={line.wrong_quantity} exact={line.wrong_quantity_x100} unit={line.unit} />
               </td>
               <td className={cn(moneyClasses, isChangedLine(line) && 'font-semibold')}>
                 <Sar halalas={line.right_amount} />
-                <Quantity value={line.right_quantity} unit={line.unit} />
+                <Quantity value={line.right_quantity} exact={line.right_quantity_x100} unit={line.unit} />
               </td>
               <td className={moneyClasses}>{difference(line)}</td>
               <td className={tdClasses}>{actions(line)}</td>
@@ -579,7 +591,9 @@ function ValueDialog({
   const lineLabel = useLineLabel();
   const [code, setCode] = useState(line?.code ?? '');
   const unit = code ? unitFor(code) : null;
-  const [text, setText] = useState(() => (line && unit ? inputOf(unit, valueOf(line, unit)) : ''));
+  const now = line && unit ? valueOf(line, unit) : null;
+  const [text, setText] = useState(() => (unit && now !== null ? inputOf(unit, now) : ''));
+  const half = unit === 'DAYS' && line?.right_quantity_x100 != null ? t('fix.wholeDays', { days: t('payslip.days', { count: line.right_quantity_x100 / 100 }) }) : null;
   const [errors, setErrors] = useState<{ code?: string; value?: string }>({});
 
   function submit() {
@@ -633,7 +647,7 @@ function ValueDialog({
       {unit ? (
         <Field
           label={<RiyalText>{t(`fix.value.${unit}`)}</RiyalText>}
-          hint={line ? `${t(`fix.valueHint.${unit}`)} ${t('fix.zeroHint')}` : t(`fix.valueHint.${unit}`)}
+          hint={line ? `${half ?? t(`fix.valueHint.${unit}`)} ${t('fix.zeroHint')}` : t(`fix.valueHint.${unit}`)}
           required
           error={errors.value ? t(errors.value) : undefined}
         >

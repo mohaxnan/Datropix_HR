@@ -10,6 +10,7 @@ import type {
   EntryNameJoinInput,
   EntrySource,
   FormulaCheckInput,
+  InsurancePeopleQuery,
   PayComponent,
   PayComponentInput,
   AttendanceItem,
@@ -288,6 +289,11 @@ export const payrollApi = {
     client.DELETE('/v1/payroll/hour-policies/{policy_id}', { params: { path: { policy_id: policyId }, query: { expected_version: expectedVersion } } }),
   /** Everybody active with the policy he was placed in, or with `policy_id` who was placed in that one. */
   hourPolicyEmployees: (client: ApiClient, query: HourPolicyEmployeeQuery) => client.GET('/v1/payroll/hour-policies/employees', { params: { query } }),
+  /** Who is paid, with what social insurance takes of him in the month his pay group runs next (T-0291 S-B). */
+  insurancePeople: (client: ApiClient, query: InsurancePeopleQuery) => client.GET('/v1/payroll/insurance/people', { params: { query } }),
+  /** Everybody who matches, as Excel. */
+  insurancePeopleXlsx: (client: ApiClient, query: Omit<InsurancePeopleQuery, 'limit' | 'cursor'>) =>
+    client.GET('/v1/payroll/insurance/people/export', { params: { query }, parseAs: 'blob' }),
   /** The business trip policies with their destinations and how many employees each has (T-0283). */
   tripPolicies: (client: ApiClient) => client.GET('/v1/payroll/trip-policies'),
   /** One of them, with the names of its employees. */
@@ -331,6 +337,14 @@ export const payrollApi = {
     draft(client).GET<Payslip>('/v1/payroll/runs/{run_id}/payslips/{employee_id}', {
       params: { path: { run_id: runId, employee_id: employeeId } },
     }),
+  /** The raises this run pays first whose closed months are not paid, for whoever approves it (T-0280 S7). */
+  unpaidRaises: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/raises-without-past-pay', { params: { path: { run_id: runId } } }),
+  /** The months since joining that were locked without somebody, and what is decided about them (T-0280 S7). */
+  lateJoiners: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/late-joiners', { params: { path: { run_id: runId } } }),
+  decideLateJoiner: (client: ApiClient, runId: string, employeeId: string, body: Schemas['LateJoinerDecisionInput']) =>
+    client.POST('/v1/payroll/runs/{run_id}/late-joiners/{employee_id}/decision', { params: ofPayslip(runId, employeeId), body }),
+  takeBackLateJoiner: (client: ApiClient, runId: string, employeeId: string, body: Schemas['LateJoinerTakeBackInput']) =>
+    client.POST('/v1/payroll/runs/{run_id}/late-joiners/{employee_id}/take-back', { params: ofPayslip(runId, employeeId), body }),
   /** The corrections of one locked payslip, the first one first (T-0203). */
   corrections: (client: ApiClient, runId: string, employeeId: string) =>
     client.GET('/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections', { params: ofPayslip(runId, employeeId) }),

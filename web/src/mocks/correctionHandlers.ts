@@ -32,6 +32,8 @@ export interface StoredCorrection {
   created_at: string;
   cancelled_at: string | null;
   cancel_reason: PayslipCorrection['cancel_reason'];
+  /** The salary change dated in this closed month that made it. */
+  salary_change?: NonNullable<PayslipCorrection['salary_change']>;
 }
 
 type Detail = { field: string; code: string };
@@ -80,6 +82,24 @@ export function correctionLines(db: PayrollDb, run: PayrollRun, employeeId: stri
   });
 }
 
+const handCode = (month: string) => `SALARY_DIFFERENCE_${month.replace('-', '_')}`;
+/** The run that names its overtime paid by hand: the first open one of a later month. */
+const handRun = (db: PayrollDb, one: StoredCorrection) => {
+  const month = db.runs.find(({ id }) => id === one.run_id)!.month;
+  return db.runs.find((run) => run.month > month && (db.payslips.get(run.id) ?? []).some((slip) => slip.employee_id === one.employee_id && slip.facts.outside_run?.some(({ code }) => code === handCode(month))));
+};
+
+/** Overtime paid by hand that a salary change moved: named beside the run that takes the correction, in no amount of it. */
+export function correctionsByHand(db: PayrollDb, run: PayrollRun, employeeId: string): NonNullable<Payslip['facts']['outside_run']> {
+  return db.fixes.flatMap((one) => {
+    const month = db.runs.find(({ id }) => id === one.run_id)!.month;
+    const hand = one.salary_change?.outside_run;
+    const has = handRun(db, one);
+    if (!hand || one.employee_id !== employeeId || one.cancelled_at || month >= run.month || (has && has.id !== run.id)) return [];
+    return [{ code: handCode(month), name_ar: `فرق العمل الإضافي بعد تغيير الراتب ${month}`, name_en: `Overtime after the salary change, ${month}`, amount: hand.difference }];
+  });
+}
+
 /** How many corrections a run has a part of (the preview of its deletion). */
 export const correctionsIn = (db: PayrollDb, runId: string): number =>
   new Set((db.payslips.get(runId) ?? []).flatMap(({ lines }) => lines.flatMap(({ correction }) => (correction ? [correction.id] : [])))).size;
@@ -108,8 +128,8 @@ export function createCorrectionHandlers(db: PayrollDb, calculate: (db: PayrollD
     const side = (lines: PayLine[], of: PayLine) => {
       const found = lines.filter((line) => line.kind === of.kind && line.code === of.code);
       const unit = found.find((line) => line.unit)?.unit ?? null;
-      const quantity = unit ? found.reduce((sum, line) => sum + (line.quantity ?? 0), 0) : null;
-      return { amount: found.reduce((sum, { amount }) => sum + amount, 0), unit, quantity };
+      const exact = unit ? found.reduce((sum, line) => sum + (line.quantity_x100 ?? (line.quantity ?? 0) * 100), 0) : null;
+      return { amount: found.reduce((sum, { amount }) => sum + amount, 0), unit, quantity: exact === null ? null : Math.floor(exact / 100), half: unit === 'DAYS' && exact! % 100 !== 0 ? exact : null };
     };
     const lines = keys.map((line): PayslipCorrectionLine => {
       const [was, is] = [side(wrong, line), side(right, line)];
@@ -122,6 +142,8 @@ export function createCorrectionHandlers(db: PayrollDb, calculate: (db: PayrollD
         difference: line.kind === 'DEDUCTION' ? was.amount - is.amount : is.amount - was.amount,
         wrong_quantity: was.quantity,
         right_quantity: is.quantity,
+        ...(was.half === null ? {} : { wrong_quantity_x100: was.half }),
+        ...(is.half === null ? {} : { right_quantity_x100: is.half }),
         unit: was.unit ?? is.unit,
       };
     });
@@ -142,17 +164,20 @@ export function createCorrectionHandlers(db: PayrollDb, calculate: (db: PayrollD
     const parts = settlements(db, one);
     const locked = parts.reduce((sum, part) => sum + (part.run_status === 'LOCKED' ? part.amount : 0), 0);
     const owed = one.cancelled_at ? 0 : Math.max(0, Math.abs(differenceOf(one)) - locked);
-    const inRun = parts.some((part) => part.run_status !== 'LOCKED');
+    // Only hours paid by hand move: nothing is owed by a run, and it is open until a locked one named them.
+    const named = one.salary_change?.outside_run ? (handRun(db, one)?.status ?? null) : 'LOCKED';
+    const open = !one.cancelled_at && (owed > 0 || named !== 'LOCKED');
+    const inRun = parts.some((part) => part.run_status !== 'LOCKED') || (named !== null && named !== 'LOCKED');
     return {
       id: one.id,
       run_id: one.run_id,
       month: db.runs.find(({ id }) => id === one.run_id)!.month,
       employee: ref(one.employee_id),
       seq: one.seq,
-      status: one.cancel_reason === 'MISTAKE' ? 'CANCELLED' : owed === 0 ? 'SETTLED' : inRun ? 'IN_RUN' : 'WAITING',
+      status: one.cancel_reason === 'MISTAKE' ? 'CANCELLED' : !open ? 'SETTLED' : inRun ? 'IN_RUN' : 'WAITING',
       figures: figures(one.wrongLines, one.rightLines),
       still_owed: owed,
-      waits_for: owed === 0 ? null : hasLeft(one.employee_id) ? 'FINAL_SETTLEMENT' : 'NEXT_RUN',
+      waits_for: !open ? null : hasLeft(one.employee_id) ? 'FINAL_SETTLEMENT' : 'NEXT_RUN',
       settlements: parts,
       reason: one.reason,
       consent_on: one.consent_on,
@@ -160,6 +185,7 @@ export function createCorrectionHandlers(db: PayrollDb, calculate: (db: PayrollD
       created_at: one.created_at,
       cancelled_at: one.cancelled_at,
       cancel_reason: one.cancel_reason,
+      ...(one.salary_change ? { salary_change: one.salary_change } : {}),
     };
   }
 
@@ -268,7 +294,7 @@ export function createCorrectionHandlers(db: PayrollDb, calculate: (db: PayrollD
 
   return [
     http.get('*/v1/payroll/payslip-corrections', () => {
-      const items = db.fixes.map(view).filter(({ still_owed }) => still_owed > 0);
+      const items = db.fixes.map(view).filter(({ status }) => status === 'WAITING' || status === 'IN_RUN');
       return HttpResponse.json({ items: items.sort((a, b) => a.month.localeCompare(b.month)) });
     }),
     http.get('*/v1/payroll/runs/:runId/payslips/:employeeId/corrections', ({ params }) => {
@@ -326,7 +352,7 @@ export function createCorrectionHandlers(db: PayrollDb, calculate: (db: PayrollD
       const inTheWay = parts.some(({ run_status: status }) => status === 'REVIEWED' || status === 'APPROVED' || (mistake && status === 'LOCKED'));
       if (inTheWay) return conflict('status', 'IN_SENT_RUN');
       if (!mistake && !hasLeft(one.employee_id)) return conflict('reason', 'NOT_LEFT');
-      if (!mistake && view(one).still_owed === 0) return conflict('reason', 'NOTHING_OWED');
+      if (!mistake && view(one).waits_for === null) return conflict('reason', 'NOTHING_OWED');
       for (const run of db.runs) {
         if (run.status === 'CALCULATED' && parts.some(({ run_id }) => run_id === run.id)) run.needs_recalculation = true;
       }

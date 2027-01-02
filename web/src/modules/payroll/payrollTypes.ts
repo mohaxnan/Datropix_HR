@@ -240,6 +240,8 @@ export interface PayLine {
   overtime?: Schemas['OvertimeBasis'] | null;
   /** CORRECTION_ADDED and CORRECTION_DEDUCTED only: whose difference this is (T-0203). */
   correction?: Schemas['CorrectedPayslip'] | null;
+  /** EARLIER_MONTH_PAY only: the month since joining that this line pays (T-0280 S7). */
+  earlier_month?: Schemas['EarlierMonthPay'] | null;
 }
 
 /** The correction of a locked payslip (T-0203). */
@@ -435,6 +437,23 @@ export type HourPolicyEmployeePage = Schemas['HourPolicyEmployeePage'];
 export interface HourPolicyEmployeeQuery {
   policy_id?: string;
   q?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+/** An employee and his social insurance in the month his pay group runs next (T-0291 S-B). */
+export type InsurancePerson = Schemas['InsurancePerson'];
+export type InsuranceIssue = Schemas['InsuranceIssue'];
+/** One value of each; what is left out is not asked for. */
+export interface InsurancePeopleQuery {
+  legal_entity_id?: string;
+  q?: string;
+  nationality_group?: 'SAUDI' | 'GCC' | 'OTHER';
+  regime?: Schemas['GosiRegime'];
+  registered?: 'YES' | 'NO' | 'NOT_RECORDED';
+  basis?: Schemas['GosiBasis'];
+  case?: 'ACTIVE' | 'PENSIONER' | 'NOT_RECORDED';
+  issue?: InsuranceIssue;
   limit?: number;
   cursor?: string;
 }
