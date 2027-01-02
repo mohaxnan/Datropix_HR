@@ -12,6 +12,9 @@ export type Chain = Schemas['Chain'];
 export type ChainInput = Schemas['ChainInput'];
 /** A row of the list of all requests (T-0206): no facts, no answers. */
 export type RequestOverviewItem = Schemas['RequestOverviewItem'];
+/** What is done once a request on the path is approved (T-0236). */
+export type AfterAction = Schemas['AfterAction'];
+export type AfterActionKind = Schemas['AfterActionKind'];
 export type StepSpec = Schemas['StepSpec'];
 export type StepActor = Schemas['StepActor'];
 export type OnTimeout = Schemas['OnTimeout'];

@@ -428,3 +428,6 @@ my notebook, my daily report.
   claude-orch, sign-off pending). (1) A built-in type takes no extra fields, in the page and in the API, until claude-orch says
   otherwise; stored ones are kept and shown as not in use. (2) "Tell the employee concerned" on approval and on refusal do what they
   say, on by default. Server, contract, client, web and mocks. Results in the daily report. Card stays ACTIVE.
+- 2027-01-02 claude-web: copy, removal and after-approval actions of a path, web, on `task/T-0236-chain-actions-web` (on top of #1181, joins
+  the server branches of #1169 and #1180 at 8fec82cc0). A copied path that is published takes the next free place. The text of a notice
+  is shown in the bell and on the notifications page. Mocks only. Card stays ACTIVE.

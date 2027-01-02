@@ -23,8 +23,10 @@ import { Badge, StepRulesNote, TableRegion, tdClasses, thClasses, useChainName, 
 import { ChainDialog } from '../ChainDialog';
 import { useDirectory } from '../pickers';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
+import { useActionLine } from './AfterActionsEditor';
+import { ChainMenu } from './ChainMenu';
 import { DepartmentHeadNotice } from './DepartmentHeadNotice';
-import { rowsOfModel, useConditionCatalogue, useConditionNames, useConditionWords } from './conditionNames';
+import { rowsOfModel, useConditionCatalogue, useConditionNames, useConditionWords, withUnusedFields } from './conditionNames';
 import { CONDITION_TYPES } from './formModel';
 import type { DesignerContext } from './RequestTypeDesigner';
 
@@ -44,16 +46,18 @@ export function conditionFields(fields: readonly FormField[]): FormField[] {
  */
 export function PathsTab({ context }: { context: DesignerContext }) {
   const { t } = useApprovalsTranslation();
-  const { type, chains, form, setChains, reloadChains, notify } = context;
+  const { type, chains, form, unusedFields, setChains, reloadChains, notify } = context;
   const { roles } = useDirectory();
   const actor = useStepActorLabel(roles);
+  const actionLine = useActionLine(roles);
   const rules = stepRules(type, form?.fields ?? []);
   const chainName = useChainName();
   const person = usePersonLabel();
   const fields = conditionFields(form?.fields ?? []);
   const catalogue = useConditionCatalogue(type, fields);
-  const names = useConditionNames(catalogue, chains.flatMap((chain) => rowsOfModel(conditionModel(chain.condition as Record<string, unknown> | null, { lists: true }))));
-  const { sentence } = useConditionWords(catalogue, names);
+  const wording = withUnusedFields(catalogue, conditionFields(unusedFields));
+  const names = useConditionNames(wording, chains.flatMap((chain) => rowsOfModel(conditionModel(chain.condition as Record<string, unknown> | null, { lists: true }))));
+  const { sentence } = useConditionWords(wording, names);
   const client = useApiClient();
   const [editing, setEditing] = useState<Chain | 'new' | null>(null);
   const [moving, setMoving] = useState(false);
@@ -90,6 +94,10 @@ export function PathsTab({ context }: { context: DesignerContext }) {
       ...left.map((one) => (one.person ? t('chains.left.named', { name: person(one.person) }) : t('chains.left.unnamed'))),
     ];
   };
+
+  /** Whom an action names although he is no active user any more: he is told nothing. */
+  const leftOfActions = (chain: Chain) =>
+    chain.people.filter((one) => !one.active && chain.after_actions.some((action) => action.to.membership_ids?.includes(one.membership_id)));
 
   /** One place earlier or later: the saves run one after the other; the list follows each answer of the server. */
   async function move(chain: Chain, delta: -1 | 1) {
@@ -229,6 +237,21 @@ export function PathsTab({ context }: { context: DesignerContext }) {
                       </li>
                     ))}
                   </ol>
+                  {chain.after_actions.length > 0 ? (
+                    <div className="mt-2 border-t border-border pt-2 text-xs">
+                      <p className="font-medium">{t('chains.after.short')}</p>
+                      <ul className="flex flex-col gap-1 text-muted-foreground">
+                        {chain.after_actions.map((action, actionIndex) => (
+                          <li key={actionIndex}>{actionLine(action, chain.people)}</li>
+                        ))}
+                      </ul>
+                      {leftOfActions(chain).map((one) => (
+                        <p key={one.membership_id} className="text-warning-fg">
+                          {t('chains.after.left', { name: one.person ? person(one.person) : t('chains.after.somebody') })}
+                        </p>
+                      ))}
+                    </div>
+                  ) : null}
                 </td>
                 <td className={tdClasses}>
                   {chain.active ? (
@@ -242,9 +265,24 @@ export function PathsTab({ context }: { context: DesignerContext }) {
                   )}
                 </td>
                 <td className={tdClasses}>
-                  <Button type="button" size="sm" variant="outline" aria-label={t('chains.edit', { name: chainName(chain.name) })} onClick={() => setEditing(chain)}>
-                    {t('common.edit')}
-                  </Button>
+                  <div className="flex items-center gap-1">
+                    <Button type="button" size="sm" variant="outline" aria-label={t('chains.edit', { name: chainName(chain.name) })} onClick={() => setEditing(chain)}>
+                      {t('common.edit')}
+                    </Button>
+                    <ChainMenu
+                      chain={chain}
+                      chains={chains}
+                      onCopied={(copy) => {
+                        setChains([...chains, copy]);
+                        notify(t('chains.copy.done', { name: chainName(copy.name) }));
+                      }}
+                      onRemoved={() => {
+                        setChains(chains.filter((one) => one.id !== chain.id));
+                        notify(t('chains.remove.done', { name: chainName(chain.name) }));
+                      }}
+                      onReload={reloadChains}
+                    />
+                  </div>
                 </td>
               </tr>
             ))}

@@ -757,3 +757,28 @@ describe('e-mail delivery failing (T-0173 E10, spec 17 §5.7)', () => {
     expect(window.location.pathname).toBe('/notifications');
   });
 });
+
+describe('a notice of an approval path (T-0236)', () => {
+  const told = { kind: 'REQUEST_APPROVED', employee: null, params: { request_type_code: 'leave' } } as const;
+  const withNotice = (over: Over) => {
+    const db = createNotificationsDb();
+    db.items = [notification({ ...told, ...over })];
+    return mockApi(db).client;
+  };
+
+  it('names nobody, and shows what the company wrote under it, in the page and in the bell', async () => {
+    const client = withNotice({ message: { text_ar: 'سلّم أعمالك قبل الإجازة.', text_en: 'Hand over your work.' } });
+    const page = renderScreen(<NotificationsPage />, { client, locale: 'ar' });
+    expect(await screen.findByText('سلّم أعمالك قبل الإجازة.')).toBeInTheDocument();
+    expect(screen.getByText(/^تمت الموافقة على [^{]*\.$/)).not.toHaveTextContent('غير معروف');
+    page.unmount();
+    const { user } = renderScreen(<NotificationBell />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: /Notifications/ }));
+    expect(await screen.findByText('Hand over your work.')).toBeInTheDocument();
+  });
+
+  it('a text in one language is shown to everybody', async () => {
+    renderScreen(<NotificationsPage />, { client: withNotice({ message: { text_ar: 'سلّم أعمالك.', text_en: null } }), locale: 'en' });
+    expect(await screen.findByText('سلّم أعمالك.')).toBeInTheDocument();
+  });
+});

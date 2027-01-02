@@ -26,6 +26,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { currentLocale } from '@/app/i18n';
 import { useDateFormatters } from '@/lib/date';
+import { cn } from '@/lib/utils';
 import { useBilingual } from '@/modules/people/peopleUi';
 import type { Notification } from './notificationsApi';
 import { isPayrollRun, payrollRunKey, sentenceKey } from './notificationsModel';
@@ -141,6 +142,18 @@ export function useNotificationText() {
       defaultValue: t('kind.UNKNOWN'),
     });
   };
+}
+
+/** What the company wrote for this notice, in the reader's language, else in the one it was written in. */
+export function NotificationMessage({ n, className }: { n: Notification; className?: string }) {
+  const { locale } = useBilingual();
+  const texts = [n.message?.text_ar, n.message?.text_en];
+  const text = (locale === 'ar' ? texts : texts.reverse()).find(Boolean);
+  return text ? (
+    <span dir="auto" className={cn('block text-sm whitespace-pre-line wrap-anywhere', className)}>
+      {text}
+    </span>
+  ) : null;
 }
 
 /** "When it came": the creation instant in the user's calendar settings (falls back to the raw value). */

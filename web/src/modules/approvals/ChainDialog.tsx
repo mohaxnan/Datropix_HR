@@ -14,6 +14,7 @@ import {
   chainHasErrors,
   chainValues,
   conditionErrorPath,
+  freePlace,
   moveItem,
   newStep,
   placeItem,
@@ -39,6 +40,8 @@ import {
   timeoutChoices,
   timeoutInForce,
 } from './approvalsTypes';
+import { actionErrorPath } from './afterActions';
+import { AfterActionsEditor } from './designer/AfterActionsEditor';
 import { ConditionsEditor } from './designer/ConditionsEditor';
 import type { ConditionCatalogue } from './designer/conditionNames';
 import { DepartmentHeadNotice } from './designer/DepartmentHeadNotice';
@@ -46,9 +49,9 @@ import { FormDialog, StepRulesNote, useChainName, usePersonLabel } from './appro
 import { MemberField, RoleField, useDirectory } from './pickers';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
-const EMPTY_ERRORS: ChainErrors = { conditionRows: [], stepErrors: [] };
+const EMPTY_ERRORS: ChainErrors = { conditionRows: [], stepErrors: [], actionErrors: [] };
 
-/** Add or edit an approval path: name, priority, active, condition rows (one AND/OR level), ordered steps. */
+/** Add or edit an approval path: name, priority, active, condition rows (one AND/OR level), ordered steps, what follows the approval. */
 export function ChainDialog({
   typeId,
   chain,
@@ -92,7 +95,9 @@ export function ChainDialog({
   async function submit(): Promise<boolean> {
     setFailure(null);
     setStale(false);
-    const { errors: found, input } = validateChain(values, { rules, saved: chain });
+    // A copy has the place of the path it was made from: published, it takes the nearest free one.
+    const placed = chain && values.active ? { ...values, priority: String(freePlace(existing, chain)) } : values;
+    const { errors: found, input } = validateChain(placed, { rules, saved: chain });
     setErrors(found);
     if (!input) return true;
     setSaving(true);
@@ -145,8 +150,15 @@ export function ChainDialog({
                 ? 'approvals:chains.silence.refusedLast'
                 : 'approvals:form.invalid';
     }
+    const actionErrors = values.actions.map(() => ({}) as ChainErrors['actionErrors'][number]);
+    for (const { field, code } of outcome.failure.details) {
+      const at = actionErrorPath(field);
+      if (!at || !actionErrors[at.index]) continue;
+      actionErrors[at.index]![at.field] =
+        code === 'NOT_FOUND' ? 'approvals:chains.after.refusedTo' : at.field === 'to' && code === 'REQUIRED' ? 'approvals:chains.after.needTo' : 'approvals:form.invalid';
+    }
     // A conflict on priority comes back as 409 with the field.
-    const next: ChainErrors = { ...top, conditionRows: conditionRowErrors(values, outcome.failure.details), stepErrors };
+    const next: ChainErrors = { ...top, conditionRows: conditionRowErrors(values, outcome.failure.details), stepErrors, actionErrors };
     setErrors(next);
     setFailure(outcome.failure);
     return chainHasErrors(next);
@@ -257,6 +269,17 @@ export function ChainDialog({
           </Button>
         ) : null}
       </fieldset>
+      <AfterActionsEditor
+        actions={values.actions}
+        errors={errors.actionErrors}
+        people={chain?.people ?? []}
+        members={members}
+        roles={roles}
+        onChange={(actions, removed) => {
+          update({ actions });
+          if (removed !== undefined) setErrors((prev) => ({ ...prev, actionErrors: prev.actionErrors.filter((_, i) => i !== removed) }));
+        }}
+      />
     </FormDialog>
   );
 }

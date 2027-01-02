@@ -41,6 +41,12 @@ export function useConditionCatalogue(type: RequestType, formFields: readonly Fo
       { ...shared, status: state.status, facts: factsOfForm(formFields), open: state.status === 'failed' };
 }
 
+/** For the words of a stored condition only: it may still ask about a stored field that no request fills in (any more). */
+export function withUnusedFields(catalogue: ConditionCatalogue, unused: readonly FormField[]): ConditionCatalogue {
+  const extra = factsOfForm(unused).filter((fact) => !catalogue.facts.some((known) => known.field === fact.field));
+  return extra.length === 0 ? catalogue : { ...catalogue, facts: [...catalogue.facts, ...extra], formFields: [...catalogue.formFields, ...unused] };
+}
+
 export interface NamedItem {
   id: string;
   label: string;
