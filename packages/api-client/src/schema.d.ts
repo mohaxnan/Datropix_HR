@@ -11171,7 +11171,7 @@ export interface components {
              * Format: int64
              * @description Halalas: what the fixed components of the month paid, the most its days without pay took together. So days that are given back later give back what they took. Sent when the run had that limit: with `stretches`, or with a day basis or a part month that somebody chose. A payslip from before this field has none.
              */
-            fixed_pay?: number;
+            fixed_pay?: number | null;
             /**
              * Format: int64
              * @description Halalas.
