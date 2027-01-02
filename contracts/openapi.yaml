@@ -37760,6 +37760,7 @@ components:
             - "string"
             - "null"
           description: "Written on every request. Up to 2000 characters."
+      additionalProperties: false
     BulkDecisionItem:
       type: "object"
       description: "What happened to one chosen request."
@@ -37808,6 +37809,7 @@ components:
           type: "integer"
           format: "int32"
           description: "The request's `activation` the decider saw; a different current value: CHANGED."
+      additionalProperties: false
     BulkDecisionResult:
       type: "object"
       required:
