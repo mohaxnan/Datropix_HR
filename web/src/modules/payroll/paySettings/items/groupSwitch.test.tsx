@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { grantedPermissions } from '@/lib/permissions';
@@ -196,6 +196,49 @@ describe('the switch of an entered item for a pay group', () => {
     open(api, 'additions', { group: false });
     await waitFor(() => expect(row('BONUS').getByText('نشطة')).toBeInTheDocument());
     expect(asked).toEqual([]);
+  });
+
+  it.each(['saved', 'read again'] as const)('another group is chosen before the answer comes (%s): what stands there is its own', async (late) => {
+    let go = () => {};
+    let hold = false;
+    const wait = () => new Promise<void>((done) => (go = done));
+    const api = setup([
+      http.get('*/v1/payroll/pay-items', async ({ request }) => {
+        if (late === 'read again' && hold && new URL(request.url).searchParams.get('pay_group_id') === api.shops.id) await wait();
+        return undefined;
+      }),
+      http.put(SETTING, async () => {
+        if (late === 'saved' && hold) await wait();
+        return undefined;
+      }),
+    ]);
+    const plant = addPayGroup(api.db, { legal_entity_id: MOCK_LEGAL_ENTITIES[0]!.id, name_ar: 'المصنع', name_en: 'Plant' });
+    await payrollApi.setPayItemSetting(api.client, 'ADDITION', 'COMMISSION', plant.id, { expected_version: 0, enabled: false });
+    const { user } = open(api);
+    await shown('BONUS');
+    await user.click(row('BONUS').getByRole('switch'));
+    const form = await dialog();
+    hold = true;
+    await user.click(form.getByRole('button', { name: 'إيقاف' }));
+    if (late === 'read again') await screen.findByText('أُوقف «مكافأة» لمجموعة الرواتب «الفروع».');
+    // The question is open while it is saved, so then only "Back" leaves the group.
+    const url = `/admin/settings/pay-components?tab=additions&group=${plant.id}`;
+    act(() => {
+      window.history.pushState(null, '', url);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    const own = async () => {
+      await waitFor(() => expect(row('COMMISSION').getByText('غير نشط')).toBeInTheDocument());
+      expect(row('BONUS').getByText('نشطة')).toBeInTheDocument();
+    };
+    await own();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => {
+      go();
+      await new Promise((done) => setTimeout(done, 80));
+    });
+    await own();
+    expect(await api.state('ADDITION', 'BONUS')).toMatchObject({ enabled: false });
   });
 
   it('reads in English', async () => {

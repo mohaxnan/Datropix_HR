@@ -312,7 +312,7 @@ function Frame({
         />
       ) : null}
       {shown ? below : null}
-      {asked ? (
+      {asked && (asked.pay_group_id ?? '') === group ? (
         <AttendanceSwitchDialog
           item={asked}
           name={t(`line.${asked.code as Switched}`)}

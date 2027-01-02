@@ -163,6 +163,9 @@ describe('the name of an addition or a deduction', () => {
     const { user, dialog, type } = await openDialog(api);
     await user.click(type);
     expect(offers(dialog)).toHaveLength(8);
+    // The ready penalty warns also when nothing could be read (q1036-7).
+    await user.type(type, 'خصم جزائي');
+    expect(await within(dialog).findByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(offers(dialog)).toEqual([]);
     expect(screen.getByRole('dialog')).toBeInTheDocument();

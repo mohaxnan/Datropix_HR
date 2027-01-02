@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { EntryNamesLink } from '../../EntryNamesLink';
 import { JoinNamesDialog } from '../../JoinNamesDialog';
-import { allowanceKey, nameContains, nameKey } from '../../entryName';
+import { allowanceKey, nameContains, nameKey, takenLine } from '../../entryName';
 import type { PayItem, PayItemKind } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
@@ -190,7 +190,7 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
     if (noGroup) groupGone.current?.();
   }, [noGroup]);
   const mine = items.filter((item) => item.section === section);
-  const [asked, setAsked] = useState<{ item: PayItem; state: GroupState; to: GroupSwitch } | null>(null);
+  const [asked, setAsked] = useState<{ item: PayItem; state: GroupState; to: GroupSwitch; /** The pay group it was asked about. */ of: string } | null>(null);
   const searched = mine.filter(({ source }) => source === 'COMPANY').length > FEW_ITEMS;
   // Joined for good stands last. The fixed card has the order of the server, the others that of the English names from Z to A, ready and own together.
   const found = (searched ? mine.filter((item) => nameContains(item, nameKey(search))) : mine).toSorted((a, b) => Number(a.joined_into !== null) - Number(b.joined_into !== null) || (section === 'FIXED' ? 0 : byNameDown(a, b)));
@@ -228,13 +228,15 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
     );
     const about = aboutItem.of(item) ?? (contract ? t(`paySettings.items.what.${code as 'BASIC' | 'HOUSING' | 'OTHER'}`) : null);
     const line = use(item);
+    /** The calculation may take it by itself too: said beside every description. */
+    const double = itemKind === 'DEDUCTION' && !item.joined_into ? takenLine(item.also_taken_by_system) : null;
     const setting = group ? (item.pay_group_setting ?? undefined) : undefined;
     const own = setting !== undefined && !setting.enabled_inherited;
     /** In a pay group what stands for every group is not changed from here: names are joined and deleted for the company. */
     const groupActions = !setting || !mayChange ? null : (
       <>
         {own ? (
-          <Button type="button" variant="ghost" size="icon" className="max-md:size-11" title={t('paySettings.items.groupSwitch.follow')} onClick={() => setAsked({ item, state: setting, to: null })}>
+          <Button type="button" variant="ghost" size="icon" className="max-md:size-11" title={t('paySettings.items.groupSwitch.follow')} onClick={() => setAsked({ item, state: setting, to: null, of: group!.id })}>
             <Undo2Icon aria-hidden="true" />
             <span className="sr-only">
               {t('paySettings.items.groupSwitch.follow')}: {name}
@@ -242,7 +244,7 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
           </Button>
         ) : null}
         {edit}
-        <RowSwitch on={setting.enabled} label={t('paySettings.items.use', { name })} onPress={() => setAsked({ item, state: setting, to: !setting.enabled })} />
+        <RowSwitch on={setting.enabled} label={t('paySettings.items.use', { name })} onPress={() => setAsked({ item, state: setting, to: !setting.enabled, of: group!.id })} />
       </>
     );
     const basis = itemKind === 'DEDUCTION' && source === 'COMPANY' && !item.joined_into ? (item.legal_basis ? t('basis.is', { basis: t(`basis.name.${item.legal_basis}`) }) : t('basis.missing')) : null;
@@ -256,6 +258,7 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
       about: (
         <>
           {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : itemKind === 'ALLOWANCE' ? <span className="block max-lg:hidden">-</span> : null}
+          {double ? <span className="block text-warning-fg">{t(`names.twice.${double}`)}</span> : null}
           {[line, basis].map((text) => (text ? <span key={text} className="block text-muted-foreground">{text}</span> : null))}
           {setting && !item.joined_into ? <span className={cn('mt-1 block', own && 'font-medium')}>{t(own ? 'paySettings.items.amount.ownSwitch' : 'paySettings.items.amount.asCompany')}</span> : null}
         </>
@@ -313,9 +316,11 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
           {kind === 'DEDUCTION' ? <p className="max-w-prose text-sm text-muted-foreground">{t('names.basis')}</p> : null}
         </>
       )}
-      {asked && group ? (
+      {asked && group && asked.of === group.id ? (
         <GroupSwitchDialog
-          {...asked}
+          item={asked.item}
+          state={asked.state}
+          to={asked.to}
           read={tasks.read}
           name={nameOf(asked.item)}
           group={group}
