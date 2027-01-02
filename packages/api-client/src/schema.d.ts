@@ -6345,7 +6345,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description `payroll.trip.read` covering the employee. 404 for an unknown id. */
+        /** @description `payroll.trip.read` covering the employee, or the caller is a step of the approval chain of the trip (he needs no right for it). 404 for an unknown id. */
         get: operations["getPayrollTrip"];
         put?: never;
         post?: never;
@@ -22950,6 +22950,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             last_day: components["schemas"]["CivilDate"];
+            /** @description APPROVED and the caller has the right to cancel it today. The run that carries its amount can still refuse it. */
+            may_withdraw: boolean;
             /** @description With `problem` TRIP_AMOUNT_RULE_OPEN the allowances that stop the approval; otherwise empty. */
             open_allowances: components["schemas"]["PayrollTripAllowance"][];
             /** @description Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first month or a later one. */
@@ -22957,6 +22959,8 @@ export interface components {
             /** @description PENDING only: why it cannot be approved now. Null: nothing stops it. */
             problem: components["schemas"]["PayrollTripProblem"] | null;
             purpose: string;
+            /** @description Null: a user without an employee file. */
+            requested_by: components["schemas"]["EmployeeRef"] | null;
             /** Format: uuid */
             requested_by_membership_id: string;
             status: components["schemas"]["PayrollTripStatus"];
@@ -23021,6 +23025,11 @@ export interface components {
             /** @description The caller may ask for a trip of somebody else; of whom, the server checks. */
             may_request_for_others: boolean;
             page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many match, on all pages.
+             */
+            total: number;
         };
         /** @description The run that carries the amount of the trip. */
         PayrollTripPayment: {
@@ -23053,6 +23062,8 @@ export interface components {
         /** @description Who cancelled an approved trip, when and why. */
         PayrollTripWithdrawal: {
             at: components["schemas"]["Timestamp"];
+            /** @description Null: a user without an employee file. */
+            by: components["schemas"]["EmployeeRef"] | null;
             /** Format: uuid */
             by_membership_id: string;
             reason: string;
@@ -46141,6 +46152,8 @@ export interface operations {
                 employee_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Part of the employee's name or number, at most 100 characters. */
+                q?: string;
                 status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
             };
             header?: never;

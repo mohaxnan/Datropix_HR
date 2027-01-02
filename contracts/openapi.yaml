@@ -13664,6 +13664,13 @@ paths:
           schema:
             type: string
             enum: [PENDING, APPROVED, REJECTED, CANCELLED, WITHDRAWN]
+        - name: q
+          in: query
+          description: "Part of the employee's name or number, at most 100 characters."
+          required: false
+          schema:
+            type: string
+            maxLength: 100
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -13754,7 +13761,7 @@ paths:
     get:
       tags: [payroll]
       operationId: getPayrollTrip
-      description: "`payroll.trip.read` covering the employee. 404 for an unknown id."
+      description: "`payroll.trip.read` covering the employee, or the caller is a step of the approval chain of the trip (he needs no right for it). 404 for an unknown id."
       parameters:
         - name: trip_id
           in: path
@@ -43186,10 +43193,15 @@ components:
     PayrollTripWithdrawal:
       type: object
       description: Who cancelled an approved trip, when and why.
-      required: [at, by_membership_id, reason]
+      required: [at, by, by_membership_id, reason]
       properties:
         at:
           $ref: "#/components/schemas/Timestamp"
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "Null: a user without an employee file."
         by_membership_id:
           type: string
           format: uuid
@@ -43198,7 +43210,7 @@ components:
     PayrollTrip:
       type: object
       description: A business trip of one employee to one city (T-0270).
-      required: [id, employee, city, first_day, last_day, calendar_days, purpose, allowances, status, problem, open_allowances, amounts_shown, terms, amount, payment, approval_request_id, requested_by_membership_id, decided_at, withdrawal, created_at]
+      required: [id, employee, city, first_day, last_day, calendar_days, purpose, allowances, status, problem, open_allowances, amounts_shown, terms, amount, payment, may_withdraw, approval_request_id, requested_by, requested_by_membership_id, decided_at, withdrawal, created_at]
       properties:
         id:
           type: string
@@ -43249,10 +43261,18 @@ components:
             - $ref: "#/components/schemas/PayrollTripPayment"
             - type: "null"
           description: "Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first month or a later one."
+        may_withdraw:
+          type: boolean
+          description: "APPROVED and the caller has the right to cancel it today. The run that carries its amount can still refuse it."
         approval_request_id:
           type: [string, "null"]
           format: uuid
           description: "The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`)."
+        requested_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "Null: a user without an employee file."
         requested_by_membership_id:
           type: string
           format: uuid
@@ -43270,12 +43290,16 @@ components:
     PayrollTripPage:
       type: object
       description: A page of business trips.
-      required: [items, page, may_request, may_request_for_others]
+      required: [items, total, page, may_request, may_request_for_others]
       properties:
         items:
           type: array
           items:
             $ref: "#/components/schemas/PayrollTrip"
+        total:
+          type: integer
+          format: int64
+          description: "How many match, on all pages."
         page:
           $ref: "#/components/schemas/PageInfo"
         may_request:
