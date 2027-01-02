@@ -140,10 +140,10 @@ describe('rules of the company', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Add a violation to the table' });
     await user.type(within(dialog).getByLabelText(/^Name in Arabic/), 'استخدام الجوال أثناء العمل');
     await user.type(within(dialog).getByLabelText(/^Name in English/), 'Phone use at work');
-    // The code comes from the English name; a section of the company's own is typed.
+    // The code comes from the English name; a category of the company's own is typed.
     expect(within(dialog).getByLabelText(/^Code/)).toHaveValue('phone_use_at_work');
-    await user.selectOptions(within(dialog).getByLabelText(/^Section/), 'Another section');
-    await user.type(within(dialog).getByLabelText(/^New section/), 'devices at work');
+    await user.selectOptions(within(dialog).getByLabelText(/^Category/), 'Another category');
+    await user.type(within(dialog).getByLabelText(/^New category/), 'devices at work');
     await user.click(within(dialog).getByRole('button', { name: 'Add a step' }));
     await user.selectOptions(within(dialog).getByLabelText('Penalty (time 2)'), 'DEDUCTION');
     await user.type(within(dialog).getByLabelText(/Deduction.*\(time 2\)|time 2\).*/, { selector: 'input' }), '10');

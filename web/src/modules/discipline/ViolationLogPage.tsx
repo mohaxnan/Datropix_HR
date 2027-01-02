@@ -233,7 +233,10 @@ function LogTable({ items, filters, onSort }: { items: readonly ViolationLogEntr
             </div>
             <span>
               {typeName(entry)}
-              <span className="block text-xs text-muted-foreground">{occurrenceLabel(entry.prior_count + 1)}</span>
+              <span className="block text-xs text-muted-foreground">
+                {entry.category ? <>{categoryName(entry.category)} · </> : null}
+                {occurrenceLabel(entry.prior_count + 1)}
+              </span>
             </span>
             <span className="text-muted-foreground">
               <PenaltyCell entry={entry} />
@@ -258,6 +261,7 @@ function LogTable({ items, filters, onSort }: { items: readonly ViolationLogEntr
                 <SortHead sort="NUMBER" filters={filters} onSort={onSort}>{t('log.col.createdAt')}</SortHead>
                 <SortHead sort="NAME" filters={filters} onSort={onSort}>{t('log.col.employee')}</SortHead>
                 <th scope="col" className={thClasses}>{t('log.col.violation')}</th>
+                <th scope="col" className={thClasses}>{t('log.category')}</th>
                 <SortHead sort="OCCURRED_ON" filters={filters} onSort={onSort}>{t('log.col.occurredOn')}</SortHead>
                 <SortHead sort="SEVERITY" filters={filters} onSort={onSort}>{t('log.col.severity')}</SortHead>
                 <th scope="col" className={thClasses}>{t('log.col.reporter')}</th>
@@ -286,11 +290,9 @@ function LogTable({ items, filters, onSort }: { items: readonly ViolationLogEntr
                   </th>
                   <td className={cn(tdClasses, 'min-w-48')}>
                     <span className="line-clamp-2">{typeName(entry)}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {entry.category ? <>{categoryName(entry.category)} · </> : null}
-                      {occurrenceLabel(entry.prior_count + 1)}
-                    </span>
+                    <span className="block text-xs text-muted-foreground">{occurrenceLabel(entry.prior_count + 1)}</span>
                   </td>
+                  <td className={tdClasses}>{entry.category ? categoryName(entry.category) : '—'}</td>
                   <td className={tdClasses}>
                     {dates.civil(entry.occurred_on)}
                     {entry.occurred_time ? (

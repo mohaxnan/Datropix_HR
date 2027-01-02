@@ -92,6 +92,9 @@ describe('the violation log', () => {
     await user.click(screen.getByRole('button', { name: 'Clear the filter' }));
     await waitFor(() => expect(rows()).toHaveLength(3));
 
+    // The category is a column of its own, not only a filter.
+    expect(screen.getByRole('columnheader', { name: 'Category' })).toBeInTheDocument();
+    expect(screen.getAllByRole('cell', { name: 'Working hours' }).length).toBeGreaterThan(0);
     await user.click(within(screen.getByRole('columnheader', { name: 'Employee' })).getByRole('button'));
     await waitFor(() => expect(asked.at(-1)!.get('sort')).toBe('NAME_EN'));
     expect(asked.at(-1)!.get('order')).toBe('ASC');

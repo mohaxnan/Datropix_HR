@@ -96,7 +96,7 @@
       "code": "Code",
       "codeHint": "Filled in from the English name; you may change it: small letters, digits and underscores.",
       "codeFixed": "The code does not change once saved.",
-      "category": "Section",
+      "category": "Category",
       "steps": "Penalty by repetition",
       "percent": "Deduction, % of a day's wage (time {{n}})",
       "percentHint": "100 = a full day's wage, up to 500 (five days).",
@@ -106,7 +106,7 @@
     },
     "error": {
       "code": "The code starts with a lower-case letter and has only lower-case letters, digits and underscores.",
-      "category": "The section uses capital letters, digits and underscores, e.g. WORK_HOURS.",
+      "category": "The category uses capital letters, digits and underscores, e.g. WORK_HOURS.",
       "deduction": "The percentage is between 0.01 and 500 (five days' wage at most).",
       "suspension": "Suspension days are a whole number from 1 to 5.",
       "duplicate": "Another row already has this code."
@@ -656,9 +656,9 @@
     "inUse": "It can't be deleted, because a recorded violation or a report names it. You can switch it off, so that it is no longer offered.",
     "inUseOff": "It can't be deleted, because a recorded violation or a report names it. It is switched off, so it is not offered.",
     "switchOffInstead": "Switch it off",
-    "chooseCategory": "Choose a section",
-    "otherCategory": "Another section",
-    "newCategory": "New section",
+    "chooseCategory": "Choose a category",
+    "otherCategory": "Another category",
+    "newCategory": "New category",
     "newCategoryHint": "In English letters, such as SAFETY. It is shown under this name in the lists."
   }
 }
