@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -20,6 +21,17 @@ export function MovePerson({ run, person, groups, onClose, onMoved }: { run: Pay
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const monthLabel = useMonthLabel();
+  // The form takes the place of the drawer that says it is loading, so neither knows what was pressed.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(
+    () => () => {
+      setTimeout(() => {
+        const taken = document.activeElement !== null && document.activeElement !== document.body;
+        if (!taken && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      });
+    },
+    [opener],
+  );
   const from = groups.find(({ id }) => id === run.pay_group_id);
   const after = shiftMonth(run.month, 1);
   const { state, reload } = useApiLoad(() => payGroupsApi.members(client, run.pay_group_id ?? '', { month: after, who: 'MEMBERS', q: person.code, limit: PAYROLL_MAX_PAGE }), [client, run.pay_group_id, after, person.code]);

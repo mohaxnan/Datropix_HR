@@ -116,7 +116,7 @@ describe('a run that changed meanwhile', () => {
     await new Promise((done) => setTimeout(done, 300));
     expect(screen.queryByText(NEWS)).toBeNull();
 
-    api.run.status = 'IN_REVIEW';
+    api.run.status = 'REVIEWED';
     comeBack();
     expect(await screen.findByText(NEWS)).toBeVisible();
     // The page itself stays as it was until he asks.
@@ -137,7 +137,7 @@ describe('a run that changed meanwhile', () => {
     comeBack();
     await new Promise((done) => setTimeout(done, 300));
     expect(screen.queryByText(NEWS)).toBeNull();
-    api.run.status = 'IN_REVIEW';
+    api.run.status = 'REVIEWED';
     comeBack();
     expect(await screen.findByText(NEWS)).toBeVisible();
   });
@@ -159,8 +159,8 @@ describe('the move of a left-out person', () => {
     await table();
     await openLeftOut(user);
     await user.click(await screen.findByRole('button', { name: /^نقل إلى مجموعة أخرى/ }));
-    const dialog = within(await screen.findByRole('dialog', { name: /نقل/ }));
-    await user.selectOptions(await dialog.findByRole('combobox'), api.target.id);
+    await user.selectOptions(await screen.findByRole('combobox', { name: /المجموعة/ }), api.target.id);
+    const dialog = within(screen.getAllByRole('dialog').at(-1)!);
     const next = shiftMonth(api.run.month, 1);
     await waitFor(() => expect(dialog.getByDisplayValue(next)).toBeInTheDocument());
     await waitFor(async () => {
@@ -168,6 +168,8 @@ describe('the move of a left-out person', () => {
       if (send) await user.click(send);
       expect(groupOfEmployee(api.db, api.him, api.run.legal_entity_id, next)).toBe(api.target.id);
     });
+    // The button that was pressed has the focus again.
+    await waitFor(() => expect(screen.getByRole('button', { name: /^نقل إلى مجموعة أخرى/ })).toHaveFocus());
     // The run itself keeps its people.
     expect(groupOfEmployee(api.db, api.him, api.run.legal_entity_id, api.run.month)).toBe(api.run.pay_group_id);
   });
