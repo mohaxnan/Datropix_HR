@@ -81,7 +81,7 @@ describe('the list', () => {
     const owed = await rowOf(api.all[4]!);
     expect(owed.getByText(/^للموظف/)).toHaveTextContent('400.00');
     expect(within(owed.getByRole('list', { name: 'الأيام' })).getAllByRole('listitem')).toHaveLength(1);
-    expect(owed.getByText('إجازة مدفوعة أو مرضية، لكل يوم منها. عند القفل: لا شيء. والآن: يوم كامل. إن كان الراتب خصم ذلك غيابًا، فقد يبقى للموظف أجر. وإن كانت إجازة مرضية بأجر أقل، فقد صُرف له أكثر مما يستحق.')).toBeInTheDocument();
+    expect(owed.getByText('إجازة مدفوعة أو مرضية، لكل يوم منها. عند القفل: لا شيء. والآن: يوم كامل. إن كان الراتب خصم ذلك غيابًا، فقد يبقى للموظف أجر. وإن كانت إجازة مرضية بأجر أقل، فقد يكون صُرف له أكثر مما يستحق.')).toBeInTheDocument();
     const byHand = await rowOf(api.all[5]!);
     expect(byHand.getByText('المبلغ غير معروف: راجع القسيمة يدويًا.')).toBeInTheDocument();
     expect(byHand.getByText(/والآن: لا شيء\. إن لم يعمل الموظف فيه، فقد يكون صُرف له أكثر مما يستحق\. وإن عمل .*فقد يبقى له أجر\.$/)).toBeInTheDocument();
@@ -95,7 +95,7 @@ describe('the list', () => {
     open(api);
     const row = await rowOf(api.all[4]!);
     expect(row.getByText('المبلغ غير معروف: راجع القسيمة يدويًا.')).toBeInTheDocument();
-    expect(row.getByText(/والآن: يوم كامل\. .*فقد يبقى للموظف أجر\. .*إجازة مرضية بأجر أقل، فقد صُرف له أكثر مما يستحق\.$/)).toBeInTheDocument();
+    expect(row.getByText(/والآن: يوم كامل\. .*فقد يبقى للموظف أجر\. .*إجازة مرضية بأجر أقل، فقد يكون صُرف له أكثر مما يستحق\.$/)).toBeInTheDocument();
     expect(row.queryByText(/^للموظف|^على الموظف/)).toBeNull();
   });
 
