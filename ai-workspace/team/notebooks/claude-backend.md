@@ -2300,4 +2300,6 @@
   (`whole_payslip_db.rs`), written by the code before. NEXT: S2 (own sheet of the group, 0163), S2b, S2c, S3.
 - 2027-01-02 T-0270 S1 business trips, server (branch `task/T-0270-s1-trip-request-server`, migration 0173). Lessons: (1) a decide guard is also asked when a request is opened, so it must only read: what is frozen at an
   approval is written in the decision job. (2) Anything that changes attendance days marks the calculated runs (`time_locks::mark_recalculation`), also when it pays nothing. (3) Before taking the build lock ask who is next: the lock
-  has no name on it. NEXT: the rule per allowance (`trip_amount::part`, one line each), then 2b tickets, then T-0177.
+  has no name on it. (4) A probe that selects its row from another tenant table inserts nothing without a tenant: offer a row with LEFT JOIN and ask for the code (42501), not for any error. (5) Kinds of one approvals module share the
+  decision job; the task record is read by kind. (6) A trial run needs a month of its own and must be deleted before the first lock. (7) Who asks as the only HR admin has his request with the owner: make the second one first.
+  NEXT: CI of #1128, the rule per allowance (`trip_amount::part`, one line each), 2b tickets (design accepted, no code yet), T-0177.
