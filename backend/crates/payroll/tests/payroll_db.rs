@@ -5,7 +5,7 @@
 //! database-level immutability, permissions and tenant isolation. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use access::testing::{member, member_with_role, tenant_with_roles};
@@ -7820,6 +7820,128 @@ async fn an_automatic_amount_names_its_record_and_is_no_entry() {
     assert_eq!(of(free).await, big, "it waits for the next run");
     assert_eq!(sources(&payslip_of(&w, run, w.saudi).await), expected);
     w.db.drop_database().await;
+}
+
+/// Two loans of one rule have one line and one column; the column says what each loan type is of it, the file can have a column for
+/// each, and an advance taken back by hand is a part without a type. The totals are those of the whole lines.
+#[tokio::test]
+async fn a_column_of_loans_is_told_apart_by_loan_type() {
+    use calamine::Data;
+
+    let w = world().await;
+    loan_and_penalty(&w).await;
+    elsewhere(
+        &w,
+        &[
+            "INSERT INTO loan_types (tenant_id, kind, name_ar, name_en) \
+             SELECT tenant_id, 'LOAN', 'قرض اصطناعي', 'Synthetic car loan' FROM employees WHERE tenant_id = $1 AND id = $2",
+            "INSERT INTO loans (tenant_id, employee_id, kind, loan_type_id, principal, installment_count, first_month) \
+             SELECT tenant_id, $2, 'LOAN', id, 20000, 1, DATE '2026-11-01' FROM loan_types \
+             WHERE tenant_id = $1 AND name_en = 'Synthetic car loan'",
+            "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
+             SELECT tenant_id, id, 1, DATE '2026-11-01', 20000 FROM loans \
+             WHERE tenant_id = $1 AND employee_id = $2 AND principal = 20000",
+            "UPDATE loans SET status = 'ACTIVE', decided_at = now() \
+             WHERE tenant_id = $1 AND employee_id = $2 AND principal = 20000",
+            "UPDATE loans SET disbursed_on = DATE '2026-11-05', disbursement_method = 'CASH', disbursement_recorded_at = now() \
+             WHERE tenant_id = $1 AND employee_id = $2 AND principal = 20000",
+        ],
+        w.saudi,
+    )
+    .await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    add(
+        &w,
+        run,
+        &entry(w.saudi, EntryKind::Deduction, "ADVANCE_RECOVERY", 1_500, 0),
+    )
+    .await;
+    calculate(&w, run).await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(amount(&slip, "LOAN_INSTALLMENT"), Some(50_000));
+
+    let read = payroll::columns::run_columns(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap();
+    let of = |code: &str| read.columns.iter().find(|one| one.code == code).unwrap();
+    let installments = of("LOAN_INSTALLMENT");
+    assert_eq!(installments.amount.halalas(), 50_000);
+    let parts: BTreeMap<&str, i64> = installments
+        .loan_types
+        .iter()
+        .map(|one| (one.name_en.as_str(), one.amount.halalas()))
+        .collect();
+    let (_, ready) = loans::loans::LoanKind::Loan.names();
+    assert_eq!(
+        parts,
+        BTreeMap::from([(ready, 30_000), ("Synthetic car loan", 20_000)])
+    );
+    assert!(
+        installments
+            .loan_types
+            .iter()
+            .all(|one| one.employee_count == 1)
+    );
+    let car = installments
+        .loan_types
+        .iter()
+        .find(|one| one.name_en == "Synthetic car loan")
+        .and_then(|one| one.loan_type_id)
+        .unwrap();
+    let by_hand = of("ADVANCE_RECOVERY");
+    let [rest] = &by_hand.loan_types[..] else {
+        panic!("{by_hand:?}")
+    };
+    assert_eq!((rest.loan_type_id, rest.amount), (None, by_hand.amount));
+    assert_eq!(rest.name_ar, by_hand.name_ar);
+    assert!(of("BASIC").loan_types.is_empty());
+    for row in &read.rows {
+        let sum: i64 = row.loan_types.iter().map(|one| one.amount.halalas()).sum();
+        assert_eq!(sum, row.totals.loan_installments.halalas());
+        assert_eq!(row.loan_types.is_empty(), row.employee_id != w.saudi);
+    }
+    assert_eq!(read.totals.loan_installments.halalas(), 51_500);
+
+    let item =
+        |code: &str| serde_json::json!({ "column": "ITEM", "code": code, "kind": "DEDUCTION" });
+    let (mut typed, mut other) = (item("LOAN_INSTALLMENT"), item("ADVANCE_RECOVERY"));
+    typed["loan_type_id"] = serde_json::json!(car);
+    other["loan_type_rest"] = serde_json::json!(true);
+    let columns = serde_json::json!([item("LOAN_INSTALLMENT"), typed, other]);
+    let rows = table_file(&w, &w.officer, run, vec![w.saudi], columns)
+        .await
+        .unwrap();
+    let head = rows
+        .iter()
+        .position(|row| row[0] == Data::String("Employee number".to_owned()))
+        .unwrap();
+    assert_eq!(rows[head][3], Data::String("Synthetic car loan".to_owned()));
+    let cells = [500.0, 200.0, 15.0].map(Data::Float);
+    assert_eq!(rows[head + 1][2..5], cells);
+    assert_eq!(rows[head + 2][2..5], cells, "the total row");
+
+    let mut nobody = item("LOAN_INSTALLMENT");
+    nobody["loan_type_rest"] = serde_json::json!(true);
+    let both = typed_and_rest(item("LOAN_INSTALLMENT"), car);
+    let of_net = serde_json::json!({ "column": "NET", "loan_type_id": car });
+    for (column, wanted) in [
+        (nobody, "NOT_IN_RUN"),
+        (both, "NOT_ALLOWED"),
+        (of_net, "NOT_ALLOWED"),
+    ] {
+        let columns = serde_json::json!([column]);
+        let error = table_file(&w, &w.officer, run, vec![w.saudi], columns)
+            .await
+            .unwrap_err();
+        assert_eq!(error.details[0].code, wanted);
+    }
+    w.db.drop_database().await;
+}
+
+fn typed_and_rest(mut column: serde_json::Value, id: Uuid) -> serde_json::Value {
+    column["loan_type_id"] = serde_json::json!(id);
+    column["loan_type_rest"] = serde_json::json!(true);
+    column
 }
 
 /// Several leave requests in one line share its amount; a sick leave paid in full is behind no deduction.

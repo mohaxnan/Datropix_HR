@@ -28,6 +28,7 @@ use crate::calc::{
 };
 use crate::columns::{Groups, OutsideSum, RunColumnGroup};
 use crate::group_rights::{GroupRight, on_run};
+use crate::loan_columns::is_of_loans;
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
 use crate::payslips::{Payslip, free_names, payslips_of, previous_run_id, words_of};
 use crate::print_table::{Column, Printed, figure};
@@ -98,12 +99,38 @@ pub struct RunTableColumn {
     /// Only with ITEM: EARNING or DEDUCTION.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<LineKind>,
+    /// Only with an ITEM that has `loan_types` in `RunColumn`: the part of this loan type, under its name. Without it and without
+    /// `loan_type_rest` the whole item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loan_type_id: Option<Uuid>,
+    /// As `loan_type_id`, for the part without a loan type. Default false; never both.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub loan_type_rest: bool,
+}
+
+impl RunTableColumn {
+    /// The part of a loan item that is asked for: of a type, or `Some(None)` the one without a type.
+    fn part(&self) -> Option<Option<Uuid>> {
+        match self.loan_type_id {
+            None => self.loan_type_rest.then_some(None),
+            id => Some(id),
+        }
+    }
+
+    /// Where its name is kept: an item by its code, a loan type by its id.
+    fn name_key(&self) -> String {
+        match self.loan_type_id {
+            Some(id) => id.to_string(),
+            None => self.code.clone().unwrap_or_default(),
+        }
+    }
 }
 
 /// The table to download (card T-0201). Nothing is written when anything is refused: 409 `calculated_at` STALE
 /// (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
 /// NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
-/// (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column) / DUPLICATE.
+/// (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column; `loan_type_id` or `loan_type_rest`
+/// with anything but an item of a loan, or both) / DUPLICATE.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -257,8 +284,8 @@ async fn prepare(
     }
     let payslips = payslips_of(&mut tx, run_id, None).await?;
     let shown = chosen(&payslips, &input.employee_ids)?;
-    check_columns(&payslips, &input.columns)?;
     let groups = Groups::read(&mut tx, &payslips).await?;
+    check_columns(&payslips, &input.columns, &groups)?;
 
     let codes: BTreeSet<String> = input
         .columns
@@ -266,12 +293,21 @@ async fn prepare(
         .filter_map(|column| column.code.clone())
         .collect();
     let codes: Vec<String> = codes.into_iter().collect();
-    let items: BTreeMap<String, String> =
+    let mut items: BTreeMap<String, String> =
         printed_names(&mut tx, &codes, &free_names(&payslips), words_of(&payslips))
             .await?
             .into_iter()
             .map(|name| (name.code, if ar { name.name_ar } else { name.name_en }))
             .collect();
+    for id in input
+        .columns
+        .iter()
+        .filter_map(|column| column.loan_type_id)
+    {
+        let (name_ar, name_en) = groups.loan_types.name(id).ok_or_else(AppError::internal)?;
+        let name = if ar { name_ar } else { name_en };
+        items.insert(id.to_string(), name.to_owned());
+    }
     let names = module
         .attendance
         .approvals
@@ -396,7 +432,11 @@ fn chosen<'a>(payslips: &'a [Payslip], ids: &[Uuid]) -> Result<Vec<&'a Payslip>,
     }
 }
 
-fn check_columns(payslips: &[Payslip], columns: &[RunTableColumn]) -> Result<(), AppError> {
+fn check_columns(
+    payslips: &[Payslip],
+    columns: &[RunTableColumn],
+    groups: &Groups,
+) -> Result<(), AppError> {
     let items: HashSet<(LineKind, &str)> = payslips
         .iter()
         .flat_map(|slip| &slip.lines)
@@ -413,6 +453,22 @@ fn check_columns(payslips: &[Payslip], columns: &[RunTableColumn]) -> Result<(),
             (true, Some(_), Some(_)) => Some("NOT_IN_RUN"),
             _ => Some("NOT_ALLOWED"),
         };
+        let code = code.or_else(|| {
+            let part = column.part()?;
+            let of_loans = is_item
+                && is_of_loans(
+                    column.code.as_deref().unwrap_or_default(),
+                    column.kind.unwrap_or(LineKind::Employer),
+                );
+            if !of_loans || (part.is_some() && column.loan_type_rest) {
+                Some("NOT_ALLOWED")
+            } else {
+                let has = payslips
+                    .iter()
+                    .any(|slip| amount(slip, column, groups).is_some());
+                (!has).then_some("NOT_IN_RUN")
+            }
+        });
         let code = code.or_else(|| (!seen.insert(column)).then_some("DUPLICATE"));
         if let Some(code) = code {
             problems.push(field_error(format!("columns[{index}]"), code));
@@ -467,6 +523,14 @@ fn amount(slip: &Payslip, column: &RunTableColumn, groups: &Groups) -> Option<i6
         | RunTableColumnName::Gosi
         | RunTableColumnName::FixedPayTotal
         | RunTableColumnName::AdditionsTotal => Some(sum_of(slip, column, groups)),
+        RunTableColumnName::Item if column.part().is_some() => groups
+            .loan_types
+            .of_slip(slip)
+            .into_iter()
+            .find(|part| {
+                column.code.as_ref() == Some(&part.code) && column.part() == Some(part.loan_type_id)
+            })
+            .map(|part| part.amount.halalas()),
         RunTableColumnName::Item => slip
             .lines
             .iter()
@@ -689,7 +753,7 @@ fn headers(
     };
     fn name_of<'a>(column: &'a RunTableColumn, items: &'a BTreeMap<String, String>) -> &'a str {
         let code = column.code.as_deref().unwrap_or_default();
-        items.get(code).map_or(code, String::as_str)
+        items.get(&column.name_key()).map_or(code, String::as_str)
     }
     let names = |deductions: bool| -> HashSet<&str> {
         columns
@@ -1159,6 +1223,8 @@ mod tests {
             column,
             code: None,
             kind: None,
+            loan_type_id: None,
+            loan_type_rest: false,
         }
     }
 
@@ -1167,6 +1233,8 @@ mod tests {
             column: RunTableColumnName::Item,
             code: Some(code.to_owned()),
             kind: Some(kind),
+            loan_type_id: None,
+            loan_type_rest: false,
         }
     }
 
@@ -1388,10 +1456,11 @@ mod tests {
             half,
             column(RunTableColumnName::Net),
         ];
-        let codes: Vec<String> = refusal(check_columns(&slips, &columns).unwrap_err())
-            .into_iter()
-            .map(|(field, code)| format!("{field} {code}"))
-            .collect();
+        let codes: Vec<String> =
+            refusal(check_columns(&slips, &columns, &Groups::default()).unwrap_err())
+                .into_iter()
+                .map(|(field, code)| format!("{field} {code}"))
+                .collect();
         assert_eq!(
             codes,
             [
@@ -1401,7 +1470,7 @@ mod tests {
                 "columns[5] DUPLICATE",
             ]
         );
-        assert!(check_columns(&slips, &columns[..2]).is_ok());
+        assert!(check_columns(&slips, &columns[..2], &Groups::default()).is_ok());
     }
 
     #[test]
@@ -1543,7 +1612,7 @@ mod tests {
             column(RunTableColumnName::Gross),
             column(RunTableColumnName::FixedPayTotal),
         ];
-        assert!(check_columns(&slips, &columns).is_ok());
+        assert!(check_columns(&slips, &columns, &Groups::default()).is_ok());
         let cells: Vec<i64> = columns
             .iter()
             .map(|c| amount(&slips[0], c, &groups).unwrap())
@@ -1598,7 +1667,7 @@ mod tests {
             column(RunTableColumnName::Gross),
             column(RunTableColumnName::FixedPayTotal),
         ];
-        assert!(check_columns(&slips, &columns).is_ok());
+        assert!(check_columns(&slips, &columns, &Groups::default()).is_ok());
         let cells: Vec<i64> = columns
             .iter()
             .map(|c| amount(&slips[0], c, &groups).unwrap())
@@ -1672,7 +1741,7 @@ mod tests {
             // With every one of them as an item beside the groups.
             let mut columns = short.to_vec();
             columns.extend(codes.into_iter().map(|code| item(code, earning)));
-            assert!(check_columns(&slips, &columns).is_ok());
+            assert!(check_columns(&slips, &columns, &Groups::default()).is_ok());
             let cells: Vec<i64> = columns.iter().map(of).collect();
             assert_eq!(cells[..2], groups_alone);
             assert!(cells[2..].iter().all(|amount| *amount != 0));

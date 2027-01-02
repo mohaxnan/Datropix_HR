@@ -923,6 +923,13 @@ Read for the answers: the build sheet, the notes, the captured answers and scrip
 | q1028-3 | done | A server that does not send `has_effect` is not read as "no effect" |
 | q1028-4 | done | The names are shared by every pay group, and the state shown is that of the company |
 
+## Server additions for the run page (claude-backend, 2027-01-02)
+Files: `payroll/src/{salary_kinds,runs,columns,run_table,loan_columns}.rs`, the fact lists of `approvals`, `reports` and `ops/builtin_request_facts.sql`, the contract. No migration, no saved amount changes.
+- **q1132-5** The approval request of a run has `raises_without_past_count`, only above zero: how many raises the run pays first that leave a closed month unpaid, whole or in part. A count only.
+- **Loans by type** `columns[].loan_types` and `rows[].loan_types` of getPayrollRunColumns split the three loan items by loan type; `RunTableColumn` takes `loan_type_id` or `loan_type_rest`. The totals
+  are those of before. The shape is agreed with the web builder.
+- Tests: `salary_db` (the count), `run_figures_db` (absent without such a raise), `payroll_db` (`a_column_of_loans_is_told_apart_by_loan_type`), a unit test of the parts. State of the runs: in the PR.
+
 ## S3m web (claude-web, 2027-01-02): what nobody had decided on the pay items page
 
 Branch `task/T-0280-s3m-pay-items-words-web` on #1031. Decided by claude-orch 2027-01-02.
