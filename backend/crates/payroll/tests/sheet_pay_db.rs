@@ -3510,6 +3510,9 @@ async fn overtime_goes(w: &World, run: Uuid, way: payroll::item_settings::Paymen
         .unwrap();
 }
 
+/// The operator's check of T-0188.
+const FACT_CHECK: &str = include_str!("../../../bins/api/ops/builtin_request_facts.sql");
+
 /// Bonuses that are paid by hand outside `run`, one per person.
 async fn bonus_by_hand(w: &World, run: Uuid, people: &[(Uuid, i64)]) {
     use payroll::item_settings::{PayItemSettingInput, PaymentWay, get, set};
@@ -3670,6 +3673,19 @@ async fn overtime_of_the_sheet_goes_the_way_its_run_was_calculated_with() {
     assert_eq!(facts["outside_run_total"], 50_000);
     assert_eq!(facts["outside_run_excess_people"], 1);
     assert_eq!(facts["outside_run_excess"], 7_083);
+    // The operator's check knows these figures: the request is not listed as one with facts nobody sends.
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let not_right: Vec<Uuid> = sqlx::query(FACT_CHECK)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| sqlx::Row::get(row, "request_id"))
+        .collect();
+    tx.rollback().await.unwrap();
+    assert!(!not_right.contains(&last.approval_request_id.unwrap()));
     let listed = outside_payments::list(&w.module, &owner, december)
         .await
         .unwrap();
