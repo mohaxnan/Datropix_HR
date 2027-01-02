@@ -251,6 +251,13 @@ pub fn is_field_key(key: &str) -> bool {
     number_after(key, 'f').is_some()
 }
 
+/// Does the form ask for an amount? Its requests then carry money ([`crate::money`]).
+pub(crate) fn asks_amount(fields: &[FormField]) -> bool {
+    fields
+        .iter()
+        .any(|field| field.field_type == FieldType::Amount)
+}
+
 /// Validates and normalizes the draft fields of a form: assigns keys and option codes, clears the
 /// settings that do not belong to a field's type, fills defaults. Errors name `fields[i].…`.
 pub fn normalize_fields(input: &[FormField], book: &KeyBook) -> Result<Vec<FormField>, AppError> {

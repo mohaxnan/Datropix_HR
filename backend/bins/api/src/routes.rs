@@ -248,7 +248,10 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             approvals::list_my_requests,
             approvals::submit_request
         ))
+        .routes(routes!(approvals::count_my_requests))
+        .routes(routes!(approvals::decide_requests))
         .routes(routes!(approvals::list_all_requests))
+        .routes(routes!(approvals::count_all_requests))
         .routes(routes!(approvals::export_all_requests))
         .routes(routes!(approvals::get_request))
         .routes(routes!(approvals::remind_request))
@@ -259,6 +262,8 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(approvals::cancel_request))
         .routes(routes!(approvals::resubmit_request))
         .routes(routes!(approvals::list_inbox))
+        .routes(routes!(approvals::list_my_approvals))
+        .routes(routes!(approvals::count_my_approvals))
         .routes(routes!(approvals::list_history))
         .routes(routes!(
             approvals::list_delegations,

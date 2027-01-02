@@ -30,7 +30,7 @@ Columns: what the reference does · what we do today · the smallest change. "Ou
 | G4 | Module rules | (none seen) | A person's decision passes the owning module's decide guards | The system's automatic approval passes the same guards; refused → HR admin (`auto_held`) | **1 — built** (ours beyond) |
 | G5 | Skip after N days | Switch "skip after N days without action" (a short bounded range) | `sla_days` 0–90 + `on_timeout` AUTO_SKIP (same timeout job); the last step of a company type escalates instead | none (ours is a superset); designer screen may suggest a short range | — (exists) |
 | G6 | Reassign after N days | "Reassign after N days to [named employee]", exclusive with skip | `on_timeout` ESCALATE (next manager → HR admin → owner) or DELEGATE (the assignee's own delegate); exclusive by design (one choice) | New `on_timeout` REASSIGN + `reassign_to_membership_id` in the step JSON (no migration); active-member check on save; never a party | 2 |
-| G7 | Other manager kinds | Department, branch, region, main department, business unit, group manager | `DEPARTMENT_HEAD` (nearest head up the unit tree, T-0171) | Main department = top unit of the tree (no migration); branch = work location + manager (migration 0067). Region / business unit / group: **no entity in people** → follow-up G7a below | **3 — built** (main dept, branch); G7a open |
+| G7 | Other manager kinds | Department, branch, region, main department, business unit, group manager | `DEPARTMENT_HEAD` (nearest head up the unit tree, T-0171) | Main department = top unit of the tree (no migration); branch = work location + manager (migration 0067). Region / business unit / group: **no entity in people** → follow-up G7a below | **3 — built** (main dept, branch); G7a built 2027-01-02 |
 | G8 | Named person | Specific employee | `PERSON` | none | — |
 | G9 | Role step | No role kind (finance joins as a named person) | `ROLE` (any holder in scope) | none — **ours beyond**, keep | — |
 | G10 | Chain order | Ordered list, first matching chain wins, a catch-all at the end | `priority` (highest matching wins) + a chain without condition = fallback | none in the engine; screen: offer "move up / down" over `priority` instead of a number | web |
@@ -98,7 +98,19 @@ business unit or group entity (`work_locations.city` is free text). So:
   audited `people.work_location.set_head`. `WorkLocation.head` / `.version` always sent (not required in the contract).
 - q569-1: `PUT /v1/approvals/chains/{id}?expected_version=` → 409 STALE_VERSION; optional until the web sends it.
 
-### G7a — follow-up (NOT built: the entities do not exist)
+### G7a — built 2027-01-02 on `task/T-0236-stage-options-server` (the entities exist since 0068, 0086, 0089; no migration)
+Steps AREA_MANAGER, BUSINESS_UNIT_MANAGER, GROUP_MANAGER: one variant and one row per kind, as planned below. With them
+the limits of the stage options (claude-orch 2027-01-02): silence passes neither the last step of any path nor any step
+of a request that carries money; a chosen person who left or is a party is named in the record; `Chain.people`.
+This changes two earlier choices: AUTO_APPROVE on a last step (T-0147) and the last AUTO_SKIP of a built-in type, both
+approved by silence until now. Open question for the reference: which group is meant when a person is in several.
+Not compiled and no test run yet (waits for the build queue).
+
+**Release note.** A time limit no longer approves a request by itself. Stored approval paths whose last step is skipped
+or approved after the time limit, and paths of requests that carry money with such a limit on any step, must be changed
+at their next save or publish. Until then the step goes up the line when its time is over. (claude-orch accepted this 2027-01-02.)
+
+The text before it was built:
 Region manager, business unit manager, group manager: each needs its own entity in people first (table, admin screen,
 employee assignment, RLS, isolation test) — a people card per entity, then one variant + one row per kind here
 (`StepActor`, `HeadOf`, `heads::CANDIDATES`). Jisr semantics of each to be checked with claude-jisr before building.
@@ -390,3 +402,10 @@ my notebook, my daily report.
   Playwright on the mocks, Arabic and English, 1280 and 390 px: remind, then decide in the approver's place, no page error, no
   sideways scroll; narrow-screens for the requests and approvals routes 4 passed. Main with #941 was merged in afterwards: typecheck
   and the approvals and file-update tests again. Not run: the real server, the other narrow-screens routes.
+- 2027-01-02 claude-backend: stage options of a path, server (G7a and the limits above) on
+  `task/T-0236-stage-options-server`, on top of T-0298; no migration. Lock extended: people `heads.rs` +
+  `tests/department_head_db.rs`, reports `request_print.rs`, one expectation in payroll `tests/pay_group_people_db.rs`.
+  Formatted, contract tool tests 21 passed; Rust not compiled, no Rust test run. Card stays ACTIVE.
+- 2027-01-02 claude-backend: review of #1155 and #1157 (approved) settled on top of task/T-0298-list-additions: q1155-1, q1157-1 to q1157-5.
+  A stored path of overtime or of a penalty that breaks the new rule goes on for running requests (a person decides) and is refused at
+  the next save.

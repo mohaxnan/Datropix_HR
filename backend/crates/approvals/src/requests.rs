@@ -54,20 +54,26 @@ pub(crate) fn return_is_final(request_type_code: &str) -> bool {
 }
 
 /// The rule of [`inbox`] on `approval_requests r`: `$1` tenant, `$2` membership, `$3` today
-/// (Saudi civil date, for delegation windows).
+/// (Saudi civil date, for delegation windows), or another parameter for it.
 macro_rules! waiting_for_membership {
     () => {
+        crate::requests::waiting_for_membership!("$3")
+    };
+    ($today:literal) => {
+        concat!(
         "r.tenant_id = $1 AND r.status = 'IN_APPROVAL' \
          AND r.requester_membership_id <> $2 AND r.subject_membership_id IS DISTINCT FROM $2 \
          AND (r.assignee_membership_id = $2 \
               OR r.assignee_membership_id IN (SELECT d.from_membership_id FROM approval_delegations d \
                    WHERE d.tenant_id = $1 AND d.to_membership_id = $2 AND d.revoked_at IS NULL \
-                     AND d.starts_on <= $3 AND d.ends_on >= $3 \
+                     AND d.starts_on <= ", $today, " AND d.ends_on >= ", $today, " \
                      AND (d.request_type_id IS NULL OR d.request_type_id = r.request_type_id)) \
               OR r.assignee_role_code IN (SELECT mr.role_code FROM membership_roles mr \
                    WHERE mr.tenant_id = $1 AND mr.membership_id = $2))"
+        )
     };
 }
+pub(crate) use waiting_for_membership;
 
 macro_rules! history_columns {
     () => {
@@ -341,6 +347,13 @@ pub struct ApprovalRequest {
     /// about people alone) and in the request you open (every rule). Left out otherwise (q1092-3).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approve_refusal: Option<crate::stand_in::ApproveRefusal>,
+    /// It waits for you and is decided on its own page only, never with others (`decideRequests`): why. Only in the list of what
+    /// waits for you. Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bulk_refusal: Option<crate::bulk::BulkRefusal>,
+    /// How many files are attached to the request itself.
+    #[serde(default)]
+    pub attachment_count: i64,
 }
 
 /// One history row.
@@ -373,7 +386,8 @@ pub struct HistoryEntry {
     /// The acting person's employee record (T-0140); null for the system or a user without one.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub actor: Option<EmployeeRef>,
-    /// Whose delegate acted (T-0140).
+    /// Whose delegate acted (T-0140). On a row of the system: the person the path chose for the step, who
+    /// could not take it (`reason` chosen_person_left or self_actor, T-0236).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub on_behalf_of: Option<EmployeeRef>,
     /// The person the step moved to (T-0140).
@@ -412,10 +426,14 @@ pub struct RequestDetail {
     /// When the approver was last reminded; null = never (T-0206).
     #[serde(default)]
     pub last_reminded_at: Option<Timestamp>,
-    /// You may remind him now (`POST …/remind`): `approvals.request.read` covers the subject, the request
-    /// waits for somebody else and no reminder went out today.
+    /// You may remind him now (`POST …/remind`): you sent the request or `approvals.request.read` covers the
+    /// subject, the request waits for somebody else and no reminder went out today.
     #[serde(default)]
     pub can_remind: bool,
+    /// Where the one who sent it works today. Null when he has no employee record, and for the person the
+    /// request is about when somebody else sent it (T-0298).
+    #[serde(default)]
+    pub requester_work: Option<crate::org::RequesterWork>,
     /// The step waits for a person or role that is not you, and `approvals.request.act_for` covers the
     /// subject: you may give it to somebody else or decide it in his place (T-0206). The server may still
     /// refuse, with the reason.
@@ -975,6 +993,18 @@ pub async fn decide(
     id: Uuid,
     input: &DecisionInput,
 ) -> Result<ApprovalRequest, AppError> {
+    decide_one(engine, caller, meta, id, input, false).await
+}
+
+/// [`decide`]; `with_others` = one of several chosen in a list ([`crate::bulk`]), where a request that has to be looked at alone is refused.
+pub(crate) async fn decide_one(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &DecisionInput,
+    with_others: bool,
+) -> Result<ApprovalRequest, AppError> {
     let comment = comment_of(input.comment.as_deref())?;
     let mut tx = engine
         .database
@@ -993,10 +1023,20 @@ pub async fn decide(
             "This request is no longer waiting for a decision.",
         ));
     }
+    if with_others {
+        // Only now: whoever may not decide it does not learn what it is about.
+        let mut alone = crate::bulk::Alone::default();
+        if let Some(refusal) = alone.refusal(&mut tx, &request).await? {
+            return Err(refusal.error());
+        }
+    }
     if request.activation != input.activation {
-        return Err(conflict(
-            "This request changed since you opened it. Reload it.",
-        ));
+        let message = "This request changed since you opened it. Reload it.";
+        return Err(if with_others {
+            crate::stand_in::refused("activation", "CHANGED", message)
+        } else {
+            conflict(message)
+        });
     }
     if input.decision == Decision::Approve {
         let me = caller.principal.membership_id;
@@ -1018,18 +1058,14 @@ pub async fn decide(
     );
     row.on_behalf_of = on_behalf_of;
     conclude(engine, &mut tx, &request, input.decision, row).await?;
-    record(
-        &mut tx,
-        caller,
-        meta,
-        REQUEST_DECIDED,
-        id,
-        json!({
-            "decision": event.db_value(), "round": request.round, "step": request.current_step,
-            "on_behalf_of_membership_id": on_behalf_of,
-        }),
-    )
-    .await?;
+    let mut after = json!({
+        "decision": event.db_value(), "round": request.round, "step": request.current_step,
+        "on_behalf_of_membership_id": on_behalf_of,
+    });
+    if with_others {
+        after["with_others"] = json!(true);
+    }
+    record(&mut tx, caller, meta, REQUEST_DECIDED, id, after).await?;
     let after = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
@@ -1634,13 +1670,18 @@ pub async fn get(
         last_reminded,
         me,
         saudi_date(engine.now()),
-    ) && {
+    ) && (request.requester == me || {
         let target = subject_target(engine, &mut tx, &request).await?;
         caller
             .access
             .grants(&mut tx, &caller.principal, REQUEST_READ)
             .await?
             .covers(&caller.principal, &target)
+    });
+    let requester_work = if request.subject_membership == Some(me) && request.requester != me {
+        None
+    } else {
+        engine.org.work_of(&mut tx, request.requester).await?
     };
     let can_cancel = may_cancel(engine, &mut tx, caller, &request).await?;
     let can_resubmit = may_resubmit(engine, &mut tx, caller, &request).await?;
@@ -1664,6 +1705,7 @@ pub async fn get(
         can_approve,
         last_reminded_at: last_reminded.map(Timestamp::from),
         can_remind,
+        requester_work,
         can_act_for,
         // The rule of `decide` is one for all three decisions.
         can_return: can_decide,
@@ -1781,10 +1823,159 @@ pub(crate) async fn answers_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Val
     .map(Option::flatten)
 }
 
+/// The two halves of one's own requests (T-0298).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RequestState {
+    /// Waits for a decision or was sent back to the requester.
+    Open,
+    /// Approved, rejected or cancelled.
+    Closed,
+}
+
+impl RequestState {
+    const fn holds(self, status: RequestStatus) -> bool {
+        let open = matches!(status, RequestStatus::InApproval | RequestStatus::Returned);
+        match self {
+            RequestState::Open => open,
+            RequestState::Closed => !open,
+        }
+    }
+}
+
+/// Which of his own requests the caller wants; unset = all. Both set: both hold.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MyRequestsFilter {
+    /// See [`Found`].
+    pub q: Option<String>,
+    pub status: Option<RequestStatus>,
+    pub state: Option<RequestState>,
+}
+
+impl MyRequestsFilter {
+    /// The states that fit; `None` = every one.
+    fn statuses(&self) -> Option<Vec<&'static str>> {
+        if self.status.is_none() && self.state.is_none() {
+            return None;
+        }
+        let all = [
+            RequestStatus::InApproval,
+            RequestStatus::Approved,
+            RequestStatus::Rejected,
+            RequestStatus::Returned,
+            RequestStatus::Cancelled,
+        ];
+        let fits = |status: &RequestStatus| {
+            self.status.is_none_or(|wanted| wanted == *status)
+                && self.state.is_none_or(|state| state.holds(*status))
+        };
+        Some(
+            all.into_iter()
+                .filter(fits)
+                .map(RequestStatus::db_value)
+                .collect(),
+        )
+    }
+}
+
+/// What a search in the lists of one person looks for: text in the type's names, the number of a request (the last 8
+/// characters of its id, whole or its first 4 or more), or the people of the request. Nothing typed = every row.
+pub(crate) struct Found {
+    text: Option<String>,
+    people: Option<Vec<Uuid>>,
+}
+
+/// The fewest characters that are read as the start of a request number.
+const NUMBER_MIN: usize = 4;
+
+impl Found {
+    pub(crate) async fn by(
+        engine: &Approvals,
+        tx: &mut TenantTx,
+        q: Option<&str>,
+    ) -> Result<Self, AppError> {
+        let text = crate::overview::search_text(q)?;
+        let people = match text {
+            Some(text) => Some(engine.org.matching(tx, text).await?),
+            None => None,
+        };
+        Ok(Found {
+            text: text.map(str::to_lowercase),
+            people,
+        })
+    }
+
+    pub(crate) fn text(&self) -> Option<&str> {
+        self.text.as_deref()
+    }
+
+    /// The typed text when it may be a number.
+    pub(crate) fn number(&self) -> Option<&str> {
+        self.text()
+            .filter(|text| text.chars().count() >= NUMBER_MIN)
+    }
+
+    pub(crate) fn people(&self) -> Option<&[Uuid]> {
+        self.people.as_deref()
+    }
+}
+
+/// The rows a [`Found`] leaves, on `approval_requests r` and its type `t`: `$3` text, `$4` number, `$5` people.
+macro_rules! found {
+    () => {
+        " AND ($3::text IS NULL OR strpos(lower(t.name_ar), $3) > 0 OR strpos(lower(t.name_en), $3) > 0 \
+               OR starts_with(right(r.id::text, 8), $4::text) \
+               OR r.subject_ref = ANY($5::uuid[]) OR r.requester_membership_id = ANY($5))"
+    };
+}
+pub(crate) use found;
+
 /// The caller's own requests, newest first.
 pub async fn list_mine(
     engine: &Approvals,
     caller: &Caller<'_>,
+    page: &PageRequest,
+) -> Result<RequestPage, AppError> {
+    list_mine_of(engine, caller, &MyRequestsFilter::default(), page).await
+}
+
+/// How many of the caller's own requests that fit `q` are in each state: those of [`list_mine_of`].
+pub async fn count_mine(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    q: Option<&str>,
+) -> Result<crate::counts::RequestStatusCounts, AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::require_module_access(&mut tx, caller).await?;
+    let found = Found::by(engine, &mut tx, q).await?;
+    let rows: Vec<(String, i64)> = sqlx::query_as(concat!(
+        "SELECT r.status, count(*) FROM approval_requests r JOIN approval_request_types t \
+            ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
+         WHERE r.tenant_id = $1 AND r.requester_membership_id = $2",
+        found!(),
+        " GROUP BY r.status"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(caller.principal.membership_id)
+    .bind(found.text())
+    .bind(found.number())
+    .bind(found.people())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("count my requests"))?;
+    tx.commit().await?;
+    crate::counts::RequestStatusCounts::of(rows)
+}
+
+/// [`list_mine`], only those that fit `filter`.
+pub async fn list_mine_of(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    filter: &MyRequestsFilter,
     page: &PageRequest,
 ) -> Result<RequestPage, AppError> {
     let after = page.cursor.as_deref().map(cursor::decode).transpose()?;
@@ -1793,20 +1984,27 @@ pub async fn list_mine(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     crate::require_module_access(&mut tx, caller).await?;
+    let found = Found::by(engine, &mut tx, filter.q.as_deref()).await?;
     let rows = sqlx::query(concat!(
         "SELECT ",
         request_columns!(),
         " FROM approval_requests r JOIN approval_request_types t \
             ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
-          WHERE r.tenant_id = $1 AND r.requester_membership_id = $2 \
-            AND ($3::timestamptz IS NULL OR (r.created_at, r.id) < ($3, $4)) \
-          ORDER BY r.created_at DESC, r.id DESC LIMIT $5"
+          WHERE r.tenant_id = $1 AND r.requester_membership_id = $2",
+        found!(),
+        " AND ($6::timestamptz IS NULL OR (r.created_at, r.id) < ($6, $7)) \
+            AND ($9::text[] IS NULL OR r.status = ANY($9)) \
+          ORDER BY r.created_at DESC, r.id DESC LIMIT $8"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(caller.principal.membership_id)
+    .bind(found.text())
+    .bind(found.number())
+    .bind(found.people())
     .bind(after.map(|(at, _)| at))
     .bind(after.map(|(_, id)| id))
     .bind(i64::from(page.limit) + 1)
+    .bind(filter.statuses())
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list my requests"))?;
@@ -1851,16 +2049,43 @@ pub async fn inbox(
     .await
     .map_err(query_failed("list inbox"))?;
     let mut requests = request_page(&rows, page.limit)?;
-    let me = caller.principal.membership_id;
-    for (view, row) in requests.items.iter_mut().zip(&rows) {
-        let request = engine::to_row(row)?;
-        view.approve_refusal =
-            crate::stand_in::approve_refusal(engine, &mut tx, &request, me, true).await?;
-    }
+    let waiting = rows.iter().map(|_| true);
+    fill_refusals(
+        engine,
+        &mut tx,
+        caller,
+        requests.items.iter_mut(),
+        &rows,
+        waiting,
+    )
+    .await?;
     crate::names::fill(engine, &mut tx, &mut requests.items, &mut []).await?;
     crate::shares::band(engine, &mut tx, caller, &mut requests.items).await?;
     tx.commit().await?;
     Ok(requests)
+}
+
+/// Says on the requests that wait for the caller (`waiting`, by row) why he may not approve them or not decide them with others.
+pub(crate) async fn fill_refusals<'a>(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    views: impl Iterator<Item = &'a mut ApprovalRequest>,
+    rows: &[sqlx::postgres::PgRow],
+    waiting: impl Iterator<Item = bool>,
+) -> Result<(), AppError> {
+    let me = caller.principal.membership_id;
+    let mut alone = crate::bulk::Alone::default();
+    for ((view, row), waiting) in views.zip(rows).zip(waiting) {
+        if !waiting {
+            continue;
+        }
+        let request = engine::to_row(row)?;
+        view.bulk_refusal = alone.refusal(tx, &request).await?;
+        view.approve_refusal =
+            crate::stand_in::approve_refusal(engine, tx, &request, me, true).await?;
+    }
+    Ok(())
 }
 
 /// How many requests wait for one user (the [`inbox`] rule) and how many of them are past the
@@ -2217,11 +2442,13 @@ async fn holds_role_for(
 }
 
 /// Did `member` decide on the request, or did a step pass through him? He then keeps seeing it with its
-/// answers and amounts. Whoever only reminded the approver did not take part (T-0236).
+/// answers and amounts. Whoever only reminded the approver did not take part (T-0236), nor did a chosen
+/// person whom the system names because he could not take the step.
 async fn acted_on(tx: &mut TenantTx, request_id: Uuid, member: Uuid) -> Result<bool, AppError> {
     sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM approval_history WHERE tenant_id = $1 AND request_id = $2 AND event <> 'REMIND' \
-           AND (actor_membership_id = $3 OR on_behalf_of_membership_id = $3 OR to_membership_id = $3))",
+           AND (actor_membership_id = $3 OR to_membership_id = $3 \
+                OR (on_behalf_of_membership_id = $3 AND actor_membership_id IS NOT NULL)))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(request_id)
@@ -2372,7 +2599,7 @@ fn facts_of(value: Option<&Value>) -> Result<Facts, AppError> {
     Ok(facts)
 }
 
-fn comment_of(comment: Option<&str>) -> Result<Option<String>, AppError> {
+pub(crate) fn comment_of(comment: Option<&str>) -> Result<Option<String>, AppError> {
     let comment = comment.map(str::trim).filter(|comment| !comment.is_empty());
     if comment.is_some_and(|comment| comment.chars().count() > MAX_COMMENT) {
         return Err(AppError::validation(vec![field_error(
@@ -2431,7 +2658,10 @@ async fn record(
     .map(|_| ())
 }
 
-fn request_page(rows: &[sqlx::postgres::PgRow], limit: u32) -> Result<RequestPage, AppError> {
+pub(crate) fn request_page(
+    rows: &[sqlx::postgres::PgRow],
+    limit: u32,
+) -> Result<RequestPage, AppError> {
     let limit = usize::try_from(limit).unwrap_or(usize::MAX);
     let has_more = rows.len() > limit;
     let requests = rows
@@ -2479,6 +2709,8 @@ pub(crate) fn to_api(request: &RequestRow) -> ApprovalRequest {
         form_version: request.form_version,
         taken_back_at: None,
         approve_refusal: None,
+        bulk_refusal: None,
+        attachment_count: 0,
     }
 }
 

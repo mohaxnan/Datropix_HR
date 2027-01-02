@@ -24,9 +24,11 @@
 //! writes history and its audit event in the same transaction.
 
 pub mod audience;
+pub mod bulk;
 pub mod chain;
 pub mod condition;
 pub mod config;
+pub mod counts;
 mod cursor;
 pub mod decisions;
 pub mod delegations;
@@ -36,6 +38,7 @@ pub mod fact_catalog;
 pub mod form;
 pub mod kinds;
 pub mod money;
+pub mod my_approvals;
 mod names;
 mod notices;
 pub mod org;
