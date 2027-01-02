@@ -70,7 +70,7 @@ pub struct OpenAttendanceDifference {
     /// payslip from its attendance sheet, and always with NOT_PRICED.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
-    /// The part for overtime when the month of the day paid it by hand (T-0280): in neither `amount` nor a sum; below zero = he got
+    /// The part for overtime when the month of the day paid it by hand (T-0280): not in `amount`; in the `by_hand_` sums; below zero = he got
     /// more by hand than is right now. Not sent when there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by_hand: Option<Money>,
@@ -106,32 +106,46 @@ pub struct OpenDifferenceSum {
     pub to_take: Money,
     /// Differences without an amount: they are in no sum.
     pub without_amount: i64,
+    /// Overtime in favour of employees that the month of the day paid by hand, above 0: HR hands it over, no run pays it. Not in `to_pay`. Not
+    /// sent when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_hand_to_pay: Option<Money>,
+    /// The same where he got more by hand than is right now, below 0. Not in `to_take`. Not sent when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_hand_to_take: Option<Money>,
 }
 
 impl OpenDifferenceSum {
     pub(crate) fn of(items: &[OpenAttendanceDifference]) -> Self {
-        Self::of_amounts(
-            items
-                .iter()
-                .map(|item| item.amount.map(|amount| amount.halalas())),
-        )
+        Self::of_amounts(items.iter().map(|item| {
+            let by_hand = item.by_hand.map_or(0, |by_hand| by_hand.halalas());
+            item.amount.map(|amount| (amount.halalas(), by_hand))
+        }))
     }
 
-    fn of_amounts(amounts: impl IntoIterator<Item = Option<i64>>) -> Self {
+    /// Of each difference the amount and the part that is settled by hand, as [`attendance_difference::worth`] gives them.
+    fn of_amounts(amounts: impl IntoIterator<Item = Option<(i64, i64)>>) -> Self {
         let (mut count, mut to_pay, mut to_take, mut without_amount) = (0, 0, 0, 0);
-        for amount in amounts {
+        let (mut hand_over, mut too_much) = (0, 0);
+        for worth in amounts {
             count += 1;
-            match amount {
-                None => without_amount += 1,
-                Some(amount) if amount < 0 => to_take += amount,
-                Some(amount) => to_pay += amount,
-            }
+            let Some((amount, by_hand)) = worth else {
+                without_amount += 1;
+                continue;
+            };
+            to_pay += amount.max(0);
+            to_take += amount.min(0);
+            hand_over += by_hand.max(0);
+            too_much += by_hand.min(0);
         }
+        let stated = |sum: i64| (sum != 0).then_some(Money::from_halalas(sum));
         OpenDifferenceSum {
             count,
             to_pay: Money::from_halalas(to_pay),
             to_take: Money::from_halalas(to_take),
             without_amount,
+            by_hand_to_pay: stated(hand_over),
+            by_hand_to_take: stated(too_much),
         }
     }
 }
@@ -243,8 +257,7 @@ pub async fn sum_of_person(
     let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
     let mut amounts = Vec::with_capacity(days.len());
     for day in &days {
-        let worth = attendance_difference::worth(tx, day, &unpaid_types).await?;
-        amounts.push(worth.map(|(amount, _)| amount));
+        amounts.push(attendance_difference::worth(tx, day, &unpaid_types).await?);
     }
     Ok(Some(OpenDifferenceSum::of_amounts(amounts)))
 }
@@ -491,6 +504,30 @@ mod tests {
             overtime_waiting_minutes: 0,
             created_at: DateTime::<Utc>::UNIX_EPOCH,
         }
+    }
+
+    /// q1127-1: two changed days of overtime paid by hand, one for and one against him, are two figures and never a silent 0.
+    #[test]
+    fn what_is_settled_by_hand_is_said_beside_the_sums() {
+        let halalas = |sum: OpenDifferenceSum| {
+            let sides = [sum.to_pay, sum.to_take].map(|side| side.halalas());
+            let by_hand = [sum.by_hand_to_pay, sum.by_hand_to_take]
+                .map(|side| side.map(|side| side.halalas()));
+            (sum.count, sum.without_amount, sides, by_hand)
+        };
+        assert_eq!(
+            halalas(OpenDifferenceSum::of_amounts([
+                Some((0, 7_083)),
+                Some((20_000, -7_083)),
+                Some((-500, 0)),
+                None,
+            ])),
+            (4, 1, [20_000, -500], [Some(7_083), Some(-7_083)])
+        );
+        let plain = OpenDifferenceSum::of_amounts([Some((20_000, 0))]);
+        assert_eq!(halalas(plain), (1, 0, [20_000, 0], [None, None]));
+        let sent = serde_json::to_value(plain).unwrap();
+        assert!(sent.get("by_hand_to_pay").is_none() && sent.get("by_hand_to_take").is_none());
     }
 
     fn run(month: u32, status: RunStatus) -> Option<Run> {
