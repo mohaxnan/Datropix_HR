@@ -4100,9 +4100,9 @@ async fn a_raise_names_the_days_that_were_settled_outside_payroll() {
     .unwrap();
     let today = PayslipCorrectionDraft::default();
     let named = async || {
-        let preview =
-            corrections::preview(&w.module, &caller(&w.owner), november, w.absent, &today);
-        preview.await.unwrap().attendance.days_settled_outside
+        let owner = caller(&w.owner);
+        let preview = corrections::preview(&w.module, &owner, november, w.absent, &today).await;
+        preview.unwrap().attendance.days_settled_outside
     };
     assert_eq!(named().await, days);
     correct(&w, november, today.clone()).await;
