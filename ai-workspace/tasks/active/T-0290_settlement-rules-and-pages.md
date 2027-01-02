@@ -207,7 +207,18 @@ Branch `task/T-0290-settlement-rows-server`, on the joined tree, no migration.
 | q1092-3 | A request says before the click that somebody may not approve it, why, and how it goes on: `can_approve`, `approve_refusal`. He may still reject it or send it back. List, request and reminders ask the same guard; when nobody can approve, everybody is reminded | written |
 | q1092-6 | An amount names the one it replaces (`expected_edit_id`): 409 `STALE_VERSION` when somebody saved or took one back meanwhile | written |
 
+<<<<<<< HEAD
 ## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; after S-G, not started)
+||||||| merged common ancestors
+## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; after S-G, not started)
+||||||||| 8f40a14f0
+## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; after S-G, not started)
+=========
+## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; built in two parts, see the end of this section)
+>>>>>>>>> Temporary merge branch 2
+=======
+## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; built in two parts, see the end of this section)
+>>>>>>> task/T-0290-settlement-rows-server
 - Per pay group the company writes the WHOLE formula of the award, of the leave balance and of the Art. 77 compensation, years and
   fractions included, with the formula engine of the pay items.
 - **Law, twice.** At saving: refused when sample cases already show less than the law, with field and article. At calculation: nobody
