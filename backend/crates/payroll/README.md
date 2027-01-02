@@ -317,6 +317,8 @@ with the roles of the pay group. It still only records; nothing is sent to a ban
   recorded for people is a transfer too (`recorded_singly`), one per way. Undoing the last salary alone cancels its transfer with that reason.
 - Nobody pays himself: his salary stays in the rest and the answer names him (`left_out`).
 - The bank file takes `transfer_id`; without it, people of a prepared transfer are left out (IN_TRANSFER).
+- `GET …/payment-blocks/export?way=` is one block as a workbook (rows `src/payment_block_file.rs`, sheet `reports::payment_block`): account and identity number masked,
+  only for a reader of every employee file. Needs the right of the bank file.
 - Payments recorded before 0177 have no transfer: they are in the block of how they were paid.
 
 ## Did it arrive (src/receipts.rs, T-0150 slice 2, migration 0057)

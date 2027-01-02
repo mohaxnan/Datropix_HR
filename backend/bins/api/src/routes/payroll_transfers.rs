@@ -3,6 +3,7 @@
 //! what a person did at the bank or by hand; nothing here sends money.
 
 use axum::extract::State;
+use axum::response::Response;
 use kernel::{CivilDate, PageRequest};
 use payroll::payment_blocks::{RunPaymentBlocks, SalaryPaymentWay};
 use payroll::transfers::{
@@ -19,6 +20,7 @@ use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
 use crate::routes::payroll::{PayrollRunPath, module};
+use crate::routes::reports::{XlsxWorkbook, xlsx_attachment};
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
@@ -46,6 +48,13 @@ pub struct PayrollTransferListQuery {
     pub limit: Option<u32>,
     /// `page.next_cursor` of the previous page; omit for the first page.
     pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PaymentBlockFileQuery {
+    pub way: SalaryPaymentWay,
 }
 
 fn caller(state: &AppState, principal: access::Principal) -> access::Caller<'_> {
@@ -76,6 +85,31 @@ pub async fn get_run_payment_blocks(
     Ok(ApiJson(
         transfers::blocks(&module, &caller, path.run_id).await?,
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/payment-blocks/export",
+    tag = "payroll",
+    operation_id = "exportRunPaymentBlock",
+    params(PayrollRunPath, PaymentBlockFileQuery),
+    responses(
+        (status = 200, description = "One block of getRunPaymentBlocks as an Excel workbook (attachment, not cached): its people in the same order and their sum. Account and identity numbers stand masked to the last 4, only for readers with people.employee.read for the whole company; the columns are empty for others. Needs payroll.run.read and payroll.run.export, or a role in the pay group that exports. 404 unknown run; 409 `status` RUN_NOT_LOCKED; 400 `way` EMPTY (nobody is in that block). Audited.", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body = XlsxWorkbook),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn export_run_payment_block(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<PaymentBlockFileQuery>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    let module = module(&state);
+    let file =
+        reports::payment_block::export(&module, &caller, &meta, path.run_id, query.way).await?;
+    xlsx_attachment(&file.file_name, file.bytes)
 }
 
 #[utoipa::path(

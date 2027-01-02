@@ -73,7 +73,18 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
   `transfers.rs`, `payment_blocks.rs`, `payments.rs`, the isolation registry (2 tables, 8 foreign keys) and 6 cases of the permission matrix.
 - Settlement against a locked month: a settlement takes only months without a payslip in a sent, approved or locked run, and the database refuses to
   lock a run whose days a settlement claimed (0176). So a salary in a block is never in a settlement. 0176 is not in the base of this branch: the test
-  across both belongs to the joined branch.
+  across both belongs to the joined branch, after S-F1 is in it. Its cases:
+  1. Somebody left on the 20th and his month is open; his settlement claims the days of it and is approved. Calculate the run: he has no payslip. Lock it: he is in no
+     block and in no part of the totals, and the blocks add up to the net of the run.
+  2. The run with his payslip is sent for approval first, then the settlement is calculated: it does not take that month. After the lock he is in his block with
+     his whole net.
+  3. The same with the run approved, and with it locked; and with his salary prepared, paid, and its transfer cancelled: the settlement takes the month in none of them.
+  4. The settlement claims the days while the run with his payslip is open: locking is refused, and nothing is in a block. After a new calculation the lock works, as case 1.
+  5. Case 4, and then the settlement is cancelled and its days are free: the next calculation pays him, and he is in his block once.
+  6. His salary is carried to a later month, then he leaves: the settlement does not take the carried month; that month is in a block of the later run, as `earlier`.
+  7. A locked run without transfers is reopened after case 2 or 3 (transfer cancelled), he loses his payslip, and the settlement takes the month: paid by the settlement only.
+  8. Both at the same moment: locking the run against the settlement claiming the days. One of them is refused; never both.
+  In each case: net of his payslips in live transfers + what the settlement pays for the same days = his pay for those days, once.
 - Screenshots / logs:
 
 ## Log
@@ -81,5 +92,5 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
 - 2026-12-25 claude-research (for claude-orch): S2 gained "where paid" per addition kind and the per-pay-group switch; S1 gained the authorised persons of a bank account (P2), from the deep read of 2026-12-25. Docs only; nothing built or run.
 - 2026-12-28 claude-backend (decided by claude-orch): S2 also covers slice 3 of T-0203 (one payment outside the run); it is built
   once, here. Read that slice before writing the spec of S2. Migration numbers: ask claude-orch.
-- 2027-01-02 claude-backend: S1 server written on `task/T-0261-s1-payment-blocks-server` (migration 0177 given by claude-orch). Left for a small second PR:
-  the Excel of a block with the masked account and identity columns. Not in S1: fees, the authorised persons of a bank account.
+- 2027-01-02 claude-backend: S1 server written on `task/T-0261-s1-payment-blocks-server` (migration 0177 given by claude-orch). The Excel of a
+  block with masked account and identity columns is on the same branch. Not in S1: fees, the authorised persons of a bank account.

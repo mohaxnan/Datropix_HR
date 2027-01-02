@@ -6118,6 +6118,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/payment-blocks/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportRunPaymentBlock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/payments": {
         parameters: {
             query?: never;
@@ -47689,6 +47705,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunPaymentBlocks"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportRunPaymentBlock: {
+        parameters: {
+            query: {
+                way: components["schemas"]["SalaryPaymentWay"];
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One block of getRunPaymentBlocks as an Excel workbook (attachment, not cached): its people in the same order and their sum. Account and identity numbers stand masked to the last 4, only for readers with people.employee.read for the whole company; the columns are empty for others. Needs payroll.run.read and payroll.run.export, or a role in the pay group that exports. 404 unknown run; 409 `status` RUN_NOT_LOCKED; 400 `way` EMPTY (nobody is in that block). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */

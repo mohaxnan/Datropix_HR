@@ -848,6 +848,7 @@ fn payroll_run_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
             payroll_outside_payments::take_back_outside_payments
         ))
         .routes(routes!(payroll_transfers::get_run_payment_blocks))
+        .routes(routes!(payroll_transfers::export_run_payment_block))
         .routes(routes!(payroll_transfers::create_payroll_transfer))
         .routes(routes!(payroll_transfers::list_payroll_transfers))
         .routes(routes!(

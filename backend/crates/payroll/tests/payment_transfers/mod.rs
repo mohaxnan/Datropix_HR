@@ -315,6 +315,46 @@ async fn a_block_is_prepared_paid_and_cancelled() {
         bank(&w, index, Some(registered)).await;
     }
 
+    // The file of a block has the page's people in its order, says who took it, and is not for who may not export.
+    let file = async |who: &Principal, way| {
+        payroll::payment_block_file::rows(&w.module, &caller(who), &meta(), run, way).await
+    };
+    let of_wages = file(&w.hr, WageFile).await.unwrap();
+    let found: Vec<_> = of_wages
+        .rows
+        .iter()
+        .map(|row| (row.employee_code.clone(), row.transfer_number, row.amount))
+        .collect();
+    let wages = blocks(&w, &w.hr, run).await;
+    let wages = block(&wages, WageFile);
+    let shown: Vec<_> = wages
+        .people
+        .iter()
+        .map(|p| {
+            let number = p.transfer_id.map(|_| first.number);
+            (p.employee.employee_code.clone(), number, p.amount)
+        })
+        .collect();
+    assert_eq!(found, shown);
+    assert_eq!(
+        refused(file(&w.hr, SalaryPaymentWay::Cash).await),
+        invalid("way EMPTY")
+    );
+    let officer = refused(file(&w.officer, WageFile).await);
+    assert_eq!(officer.0, ErrorCode::Forbidden);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let told: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE tenant_id = $1 AND action = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(payroll::payment_block_file::BLOCK_EXPORTED.code())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0]["row_count"].as_u64(), Some(shown.len() as u64));
+
     // Another day, then paid by the other HR.
     let another = |planned_on, expected_version| PayrollTransferDayInput {
         expected_version,

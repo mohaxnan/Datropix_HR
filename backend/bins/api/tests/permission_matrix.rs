@@ -2979,6 +2979,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/payroll/runs/{run_id}/payment-blocks/export",
+            format!("/v1/payroll/runs/{unpaid}/payment-blocks/export?way=DIRECT"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
             "/v1/payroll/transfers",
             "/v1/payroll/transfers?state=PREPARED".to_owned(),
             None,

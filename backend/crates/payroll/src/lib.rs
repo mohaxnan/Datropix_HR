@@ -130,6 +130,7 @@ pub mod pay_group_people;
 pub mod pay_group_settings;
 pub mod pay_groups;
 pub mod pay_items;
+pub mod payment_block_file;
 pub mod payment_blocks;
 pub mod payments;
 pub mod payslip_files;
