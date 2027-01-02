@@ -88,6 +88,6 @@ T-0251 S1, T-0278 S7, T-0286, ADR-0018
 - CI run 53299754261 (`f699bbff1`, the older joined tree), first shard: 1054 of 1058. Two reds were old expectations of the tests (`offered_prorations`; a day at 24 or 26 days), one was a test that opened January again after
   February had been sent, which keeps January locked; the last is the migration order, closed in the batch. No calculation was wrong.
 - q1134-1: in a part month by parts, days without pay on all the days he was there for take all of it. A difference later gives the same back (`all_taken_at` in the payslip). Absence counts work days, so somebody whose days of rest lie in
-  those days does not reach it by absence alone. In a run with a cut-off day, days of the month before count toward it as well.
+  those days does not reach it by absence alone. **Open row** (claude-orch, 2027-01-02: no second count now). In a run with a cut-off day, days of the month before count toward it as well.
 - q1134-2: `offered` of a proration looks at the day basis beside it. `offered_prorations` stays the list of what exists to choose.
 - q1134-3, q1134-4: the text of `day_divisor`; tests of a raise, absence, formulas and a change of the worked days alone. **Not run yet.**
