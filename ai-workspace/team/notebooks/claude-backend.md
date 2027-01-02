@@ -2267,3 +2267,8 @@
 - 2027-01-02 T-0280 S3m-3 paid by hand (branch `task/T-0280-s3m3-paid-by-hand-server`, migration 0148). Lessons: (1) a record about an amount hangs on person, code and run, not on
   the entry: overtime of the sheets has no entry. (2) A right added to a role of a pay group must also be held by who gives that role, so the migration gives it to the
   holders of the older right. (3) In `tokio::join!` a borrowed temporary does not live long enough: bind it first.
+- 2027-01-02 T-0285 hour rate policies (branch `task/T-0285-hour-policies-server`, migration 0150). Lessons: (1) what prices an hour is kept in three places: the line (`OvertimeBasis`), the attendance of the payslip
+  (`AttendanceRates`, for later differences) and the run (`payroll_runs.hour_policies`, for a locked run that is opened again); a new factor goes into all three. (2) The test policy of attendance gives 30 minutes free.
+- 2027-01-02 q1034-6: confirming a sheet ends what no longer holds (`end_stale`). "The day has no row" is not "the day changed": a day that is not judged (exempt from punching) keeps its decisions. A test that goes through several states of
+  one month finds this; one state at a time does not.
+- 2027-01-02 A database test that never ends with every connection idle: a transaction is still open when `drop_database` closes the pool, which waits for it for ever. `drop(tx)` or commit first.

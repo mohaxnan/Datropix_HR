@@ -927,7 +927,8 @@ async fn pending_corrections(
 }
 
 /// The overtime minutes accepted by decisions in force on days of the year of `scope`, without those
-/// of this sheet itself ([`Records::count_this_month`] knows which of them still count) and those on a day he is exempt from punching.
+/// of this sheet itself ([`Records::count_this_month`] knows which of them still count). In a confirmed month a decision counts when the
+/// confirmed day has the overtime; in an open one, when he is not exempt from punching on the day.
 async fn accepted_in_year(
     tx: &mut TenantTx,
     employees: &[Uuid],
@@ -941,9 +942,17 @@ async fn accepted_in_year(
          WHERE tenant_id = $1 AND employee_id = ANY($2) AND work_date BETWEEN $3 AND $4 \
            AND sheet_id IS DISTINCT FROM $5 \
            AND item = 'OVERTIME' AND decision = 'ACCEPTED' AND ended_at IS NULL \
-           AND NOT EXISTS (SELECT 1 FROM time_employee_rules r WHERE r.tenant_id = d.tenant_id \
-             AND r.employee_id = d.employee_id AND r.punch_exempt AND r.effective_from <= d.work_date \
-             AND (r.effective_to IS NULL OR r.effective_to >= d.work_date)) GROUP BY employee_id",
+           AND CASE WHEN (SELECT s.current_version_id FROM time_sheets s \
+                          WHERE s.tenant_id = d.tenant_id AND s.id = d.sheet_id) IS NOT NULL \
+             THEN EXISTS (SELECT 1 FROM time_sheets s JOIN time_sheet_days y \
+                          ON y.tenant_id = s.tenant_id AND y.version_id = s.current_version_id \
+                          WHERE s.tenant_id = d.tenant_id AND s.id = d.sheet_id AND y.employee_id = d.employee_id \
+                            AND y.work_date = d.work_date \
+                            AND y.overtime_accepted_minutes + y.overtime_refused_minutes > 0) \
+             ELSE NOT EXISTS (SELECT 1 FROM time_employee_rules r WHERE r.tenant_id = d.tenant_id \
+                          AND r.employee_id = d.employee_id AND r.punch_exempt AND r.effective_from <= d.work_date \
+                          AND (r.effective_to IS NULL OR r.effective_to >= d.work_date)) END \
+         GROUP BY employee_id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employees)

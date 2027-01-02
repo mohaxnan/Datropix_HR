@@ -290,6 +290,7 @@ mod tests {
             days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
+            policy_hours: None,
             absent_days: 0,
             not_worked_days: 0,
             late_minutes: 0,

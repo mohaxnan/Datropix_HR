@@ -9,7 +9,7 @@
 | Status | BACKLOG |
 | Priority | P1 |
 | Size | XL |
-| Depends on | T-0250 S1, T-0280 S1b; the split of point 2 confirmed |
+| Depends on | T-0250 S1, T-0280 S1b, T-0285 (stacked); migration 0152 |
 | Reviewer | claude-qa |
 | Branch | — |
 | Created / Started / Done | 2027-01-02 / — / — |
@@ -21,6 +21,7 @@ This is S2 of T-0250 without the pay day, which is built. It is its own card bec
 
 ## Scope
 - In: a cut-off day per group, 1 to 31 or none (= the calendar month, as today).
+- In: **the window of one month changed by hand** from the group's page (added 2027-01-02, it was missing here): the day on which this month's window ends, for this month only; the cut-off day of the group stays.
 - In: the window of the run, stored when the run is opened and shown on the run and the payslip.
 - In: confirming and reading the sheet by date range, also over two months.
 - In: moves between groups, joiners, leavers, the first month after a change.
@@ -35,6 +36,7 @@ This is S2 of T-0250 without the pay day, which is built. It is its own card bec
 |---|---|
 | `PUT /v1/payroll/pay-groups/{id}/settings` | 409 `GROUP_RUN_OPEN` while a run of the group is open. Answers the first month it counts for and the length of that first window |
 | `GET /v1/payroll/pay-groups/{id}/settings/cutoff-preview?day=` | the windows of the next three months, before saving |
+| `PUT /v1/payroll/pay-groups/{id}/windows/{month}` | `{ to, expected_version }`: another last day for this one month; `to: null` = the cut-off day again. 400 `to` OUT_OF_RANGE (before the first day, after the last day of the month); 409 `GROUP_RUN_SENT` once the run was sent or ever locked, `LATER_MONTH_OPENED` when the month after has a run. An open run is marked for a new calculation. The first day is shown and cannot be chosen: it follows from the month before |
 | Confirming and reading the sheet | take `from` and `to`, or a run; the month stays as a short way for groups without a cut-off |
 | Move of an employee to another group | its check names the days that would be paid twice or not at all and how they are settled; 409 `WINDOW_GAP` when it cannot |
 
@@ -44,6 +46,37 @@ This is S2 of T-0250 without the pay day, which is built. It is its own card bec
 3. Every day is in exactly one window: the first month after a change, the last salary of a leaver (the days after the cut-off go into it or into the settlement), the first month of a joiner.
 4. A change counts from the next month without a run. A reopened run keeps the window it had.
 5. The lock of a paid month, the attendance differences, the estimate and the gate of the run ask for the window of the group, not for the month of the legal entity.
+
+## The rule of the days (accepted by claude-orch, 2027-01-02)
+**One rule for everybody, and the cases follow from it.** Each run keeps a window for each person: `from` = the day after the last day that a run of his covered (locked or skipped, in whatever group), or his first day of work if none
+did; `to` = the cut-off day of the group in that month (the last day of a shorter month; no cut-off = the last day), or the day set by hand. So no day is in two windows and none is between two, by the way it is
+worked out and not by a check. The salary is that of the calendar month.
+
+Examples with cut-off 25 unless said:
+
+| Case | Window | Salary |
+|---|---|---|
+| Every month | 26 Feb to 25 Mar | March, whole |
+| First month after none → 25 (February was whole) | 1 to 25 Mar, 25 days. 26 to 31 Mar go to April | March, whole |
+| 25 → none | 26 Feb to 31 Mar, 34 days | March, whole |
+| 19 → 25, and 25 → 19 | 20 Feb to 25 Mar (34 days), and 26 Feb to 19 Mar (22 days) | March, whole |
+| By hand: March ends on the 20th | 26 Feb to 20 Mar; April then begins on 21 Mar | March, whole |
+| Joins 10 Mar | 10 to 25 Mar | his days of March |
+| Joins 28 Mar, after the cut-off | not in the March run, which says so (`JOINED_AFTER_CUTOFF`). April: 28 Mar to 25 Apr | April, and a line of its own for his 4 days of March |
+| Leaves 20 Mar | 26 Feb to 20 Mar | his days of March |
+| Leaves 28 Mar, after the cut-off | March: 26 Feb to 25 Mar. 26 to 28 Mar go into the settlement | his days of March, to the 28th, in the March run |
+| Leaves 3 Apr | April: 26 Mar to 3 Apr | his days of April |
+| Moves in April from cut-off 25 to a group without one | 26 Mar to 30 Apr | April, whole, in the new group |
+| Moves in April from no cut-off to 25 | 1 to 25 Apr | April, whole, in the new group |
+
+With this rule a move is never refused for a gap, so 409 `WINDOW_GAP` falls away; the question before the move shows his window.
+A run that is reopened keeps its windows. A day that changes inside a covered window stays a difference of that month, as today.
+
+**Decided by claude-orch, 2027-01-02**
+1. The absence of one window never costs more than the salary of the month. Nothing is carried on, and the run says in words what was not taken: shown, never dropped in silence.
+2. The late joiner is paid in the next run, his earlier days on a line of their own, his insurance for the month it belongs to. **Inferred, not seen:** how the comparison pays him, and whether his attendance before that month
+   counts, is on claude-jisr's list. The rule stands in one place in the code, so it can change.
+3. Attendance after the last window in the settlement is the second piece. Until it is merged, the run or the settlement of a leaver with such days says that they are not counted.
 
 ## Effect on pay
 - No amount changes for a group without a cut-off day, and none has one on the day this arrives.
@@ -66,7 +99,7 @@ This is S2 of T-0250 without the pay day, which is built. It is its own card bec
 
 ## Open questions
 - Decided by claude-orch on 2027-01-02, to be confirmed before building: the split of point 2 holds (salary on the calendar month, only attendance and unpaid leave by the window).
-- A leaver's days after the cut-off: in his last salary or in the settlement? Proposal: in the settlement, which already closes everything.
+- Decided: a leaver's days after the cut-off go into the settlement (second piece).
 - Is it built in one piece or in three: window and sheet, then moves and leavers, then the web? Proposal: three, with the setting offered only after the last.
 
 ## Related

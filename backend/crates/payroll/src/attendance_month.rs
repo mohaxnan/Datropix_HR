@@ -153,6 +153,10 @@ pub struct AttendanceRates {
     pub monthly_basic: i64,
     pub weekly_hours: i64,
     pub work_days_per_week: i64,
+    /// Hours of a day of his hour policy (T-0285): a later difference and a correction of the month price with them. Not sent when
+    /// he had none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_hours: Option<i64>,
     pub overtime_day: OvertimeDayRule,
     /// The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %,
     /// also for payslips calculated before policies existed.
@@ -793,6 +797,7 @@ impl RunMonth {
                 monthly_basic: month.basic,
                 weekly_hours: month.weekly_hours,
                 work_days_per_week: month.work_days_per_week,
+                policy_hours: month.policy_hours,
                 overtime_day: month.overtime_day,
                 overtime_premium_bp: month.overtime_premium_bp,
                 bases: month.bases.clone(),

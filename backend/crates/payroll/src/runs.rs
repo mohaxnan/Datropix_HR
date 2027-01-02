@@ -2078,6 +2078,8 @@ pub(crate) struct Months {
     attendance: RunMonth,
     /// The formulas of the allowances it was worked out with (T-0280).
     rules: crate::item_rules::RunRules,
+    /// The hour policies it was worked out with (T-0285).
+    policy_hours: crate::hour_policies::PolicyHours,
     /// How the overtime of the sheets is paid, for the run to keep (T-0280).
     sheet_overtime: EntryPaymentWay,
 }
@@ -2144,6 +2146,7 @@ pub(crate) async fn months_of(
     let last_days = crate::components::last_paid_days(&employees, to);
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
     let rules = crate::item_rules::of_run(tx, run.id, run.pay_group_id, kept).await?;
+    let policy_hours = crate::hour_policies::of_run(tx, run.id, &ids, kept).await?;
     let item_names = crate::item_rules::names_of(&crate::components::current_names(tx).await?);
     let spoken_rules = rules.in_words(item_names);
     let sheet_overtime = sheet_overtime_way(tx, run.id, run.pay_group_id, kept).await?;
@@ -2255,6 +2258,7 @@ pub(crate) async fn months_of(
             days_wage: None,
             weekly_hours: i64::from(contract.weekly_hours),
             work_days_per_week,
+            policy_hours: policy_hours.get(&employee.id).copied(),
             absent_days: if takes_absence {
                 attendance.absent_days
             } else {
@@ -2336,6 +2340,7 @@ pub(crate) async fn months_of(
         people,
         attendance: month_read,
         rules,
+        policy_hours,
         sheet_overtime,
     })
 }
@@ -2362,6 +2367,7 @@ pub(crate) async fn calculate_up_to(
         people: mut prepared,
         attendance: month_read,
         rules,
+        policy_hours,
         sheet_overtime,
     } = months_of(module, tx, &run, &entries, basis, None).await?;
     let ids: Vec<Uuid> = prepared.iter().map(|p| p.employee.id).collect();
@@ -2697,7 +2703,7 @@ pub(crate) async fn calculate_up_to(
         "UPDATE payroll_runs SET status = 'CALCULATED', employee_count = $3, gross_total = $4, \
          deduction_total = $5, net_total = $6, employer_contribution_total = $7, warning_count = $8, \
          needs_recalculation = false, calculated_at = now(), item_rules = $9, item_switches = $10, \
-         sheet_overtime_way = $11 WHERE tenant_id = $1 AND id = $2",
+         hour_policies = $11, sheet_overtime_way = $12 WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -2715,6 +2721,7 @@ pub(crate) async fn calculate_up_to(
             .transpose()
             .map_err(|_| AppError::internal())?,
     )
+    .bind(crate::hour_policies::to_keep(&policy_hours)?)
     .bind(sheet_overtime.as_db())
     .execute(&mut **tx)
     .await

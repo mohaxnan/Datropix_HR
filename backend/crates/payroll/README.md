@@ -502,6 +502,18 @@ cost per nationality (`payroll_ticket_costs`).
 - `PUT` saves the policy, `PUT …/costs/{nationality}` one cost. A cost can come before the policy: `pays` is null until it is chosen.
 - One version for both (409 STALE_VERSION); 0 = nothing was ever saved. Without family 0 members are stored.
 
+## The hour rate policies (src/hour_policies.rs, T-0285, migration 0150)
+`/v1/payroll/hour-policies` (read `payroll.run.read`, change `payroll.component.manage`): how many hours (3 to 12, whole) the day of a group of employees has when an hour is priced.
+- **No policy = the contract**, weekly hours over work days, as before: no amount changes until a company chooses. At most one policy is the default, for whoever was not placed; taking the
+  default off it goes back to the contract. The default is not deleted (409 DEFAULT_POLICY). Each number of hours once (HOURS_TAKEN).
+- One policy per employee. Placing him in another takes him out of the first, and `moved` says out of which. `PUT` names who is added and removed, not everybody.
+- **Overtime:** ÷ 30 ÷ the hours of the policy, at most 8, whatever `payroll.overtime_day_hours` says; below `calc::least_overtime` the line is raised (`OvertimeBasis::raised_to`, or `LineFormula::raised_to` with a base).
+- **Late, early leave, short hours:** ÷ the longer of the policy and his real day (`EmployeeMonth::hours_taken_off`), so an hour never costs more than he earns in one. His real day is the contract's, not the schedule's. The
+  minutes of one day still count up to the contract's day.
+- **Formulas:** `HOURS_IN_DAY` is the policy's hours; on a line taken off, the hours it was divided by.
+- **Kept:** `payroll_runs.hour_policies` (employee id → hours) for a run that was sent or ever locked, `facts.attendance.rates.policy_hours` for later differences; a correction reads the run's. A change marks the calculated runs
+  that were never locked.
+
 ## The business trip policies (src/trip_policies.rs, T-0283, migration 0136)
 `/v1/payroll/trip-policies` and `/v1/payroll/trip-cities` (read `payroll.run.read`, change and list of candidates `payroll.component.manage`).
 - **Stored only**, as the ticket policy. T-0270 is the large model of trips. PER_DAY / PER_NIGHT says how days of stay will be counted; no total changes by it.

@@ -20,6 +20,7 @@ use crate::attendance_month::company_source;
 use crate::group_rights::{GroupRight, groups_with};
 use crate::month::{PayrollMonthStepCode, PayrollMonthStepState, steps_of, waiting_requests};
 use crate::month_order::{PayrollUnclosedMonth, oldest_unclosed};
+use crate::pay_group_members::{NextMonths, knows_leavers};
 use crate::pay_group_settings::pay_date;
 use crate::runs::{PayrollRun, RunStatus, runs_in_month};
 use crate::{Payroll, invalid};
@@ -36,8 +37,10 @@ pub struct PayrollMonthGroup {
     pub is_default: bool,
     /// The people employed in the month whom the group pays in it, as they stand now: whom a calculation would make a
     /// payslip for. Known without a run. `run.employee_count` is the number of the last calculation; the two differ
-    /// when somebody joined or left since.
-    pub people_count: i64,
+    /// when somebody joined or left since. Null for a month after the one the group runs next, for a reader with neither
+    /// payroll.run.manage nor people.employee.read: the number would tell that somebody leaves (q1048-3).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub people_count: Option<i64>,
     /// The run of the month as the run list shows it; null when there is none. `is_trial` tells a trial run from a live
     /// one: a group has at most one run a month, live or trial.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -123,6 +126,12 @@ pub async fn overview(
         .collect();
     let group_ids: Vec<Uuid> = groups.iter().map(|group| group.id).collect();
     let mut blocked = oldest_unclosed(&mut tx, &group_ids, from).await?;
+    // Who may not know of leavers is told no number after the month the group runs next.
+    let told_to = if knows_leavers(&mut tx, caller).await? {
+        None
+    } else {
+        Some(NextMonths::of(&mut tx, &group_ids, module.today()).await?)
+    };
     // A default group may have been made just now.
     tx.commit().await?;
 
@@ -149,7 +158,10 @@ pub async fn overview(
                 name_ar: group.name_ar,
                 name_en: group.name_en,
                 is_default: group.is_default,
-                people_count: people_count.get(&group.id).copied().unwrap_or(0),
+                people_count: told_to
+                    .as_ref()
+                    .is_none_or(|next| from <= next.month(group.id))
+                    .then(|| people_count.get(&group.id).copied().unwrap_or(0)),
                 left_out: run
                     .as_ref()
                     .filter(|run| is_calculated(run.status))

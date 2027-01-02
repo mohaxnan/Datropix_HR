@@ -447,6 +447,12 @@ FROM payroll_trip_policies p JOIN payroll_trip_cities c ON c.tenant_id = p.tenan
 INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id)
 SELECT p.tenant_id, p.id, e.id
 FROM payroll_trip_policies p JOIN employees e ON e.tenant_id = p.tenant_id WHERE p.tenant_id = :'tenant'::uuid;
+-- T-0285 (migration 0150): an hour policy with every employee.
+INSERT INTO payroll_hour_policies (tenant_id, name_ar, name_en, name_ar_key, name_en_key, hours, is_default)
+VALUES (:'tenant'::uuid, 'دوام تجريبي', 'Synthetic hours', 'دوام تجريبي', 'synthetic hours', 8, true);
+INSERT INTO payroll_hour_policy_employees (tenant_id, policy_id, employee_id)
+SELECT p.tenant_id, p.id, e.id
+FROM payroll_hour_policies p JOIN employees e ON e.tenant_id = p.tenant_id WHERE p.tenant_id = :'tenant'::uuid;
 
 -- T-0280 S4c (migration 0137): what a legal entity states of the loan policy and of a type of loan.
 INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, max_wage_multiple)
