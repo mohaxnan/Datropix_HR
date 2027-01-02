@@ -388,6 +388,9 @@ export function isNotDraft(failure: Refusal): boolean {
   return failure.details.some((detail) => detail.code === 'NOT_DRAFT');
 }
 
+/** An amount of the exit lines is another one now (409 AMOUNTS_CHANGED); nothing was stored. */
+export const exitAmountsChanged = (failure: Refusal): boolean => failure.details.some((detail) => detail.code === 'AMOUNTS_CHANGED');
+
 /** What the settlement carries of the exit lines, read from the server's fields (nothing is calculated here). */
 export function exitLinesOf(s: Settlement) {
   const owed = s.exit?.notice_owed_calculated ?? 0;
@@ -420,7 +423,10 @@ export function exitLinesDirty(s: Settlement, values: ExitLinesValues): boolean 
   return saved.deduct !== values.deduct || saved.both !== values.both || saved.contract !== values.contract.trim();
 }
 
-/** The PUT body: it replaces everything said before, so all three always go; a line that is not there is never confirmed. */
+/**
+ * The PUT body: it replaces everything said before, so all three always go; a line that is not there is never confirmed.
+ * With the amounts on the screen: the server stores nothing when they are not those of now.
+ */
 export function validateExitLines(s: Settlement, values: ExitLinesValues): { errors: ExitLinesErrors; body: SettlementExitLinesInput | null } {
   const lines = exitLinesOf(s);
   const text = lines.unlawful ? values.contract.trim() : '';
@@ -432,6 +438,9 @@ export function validateExitLines(s: Settlement, values: ExitLinesValues): { err
       deduct_notice_owed: lines.owed > 0 && values.deduct,
       confirm_notice_and_compensation: lines.both && values.both,
       contract_compensation: typed,
+      seen_notice_owed: lines.owed,
+      seen_notice_pay: lines.pay,
+      seen_compensation: lines.compensation,
     },
   };
 }

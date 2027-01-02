@@ -112,7 +112,8 @@
     "type": "Reason",
     "endDate": "Last working day",
     "status": "Status",
-    "totalSar": "Net (SAR)"
+    "totalSar": "Net (SAR)",
+    "created": "Created"
   },
   "warning": {
     "NO_CONTRACT": "No contract covers this employee's last working day, so the wage counted as zero. The settlement cannot be sent for approval until you add the contract and recalculate.",
@@ -206,9 +207,34 @@
     "filter": "Filter by status",
     "all": "All",
     "emptyTitle": "No settlements yet",
-    "emptyFiltered": "No settlements with this status",
+    "emptyFiltered": "No settlements match these filters",
     "emptyManage": "Start a new calculation for an employee; it is saved as a draft.",
-    "empty": "When HR saves a settlement it shows here."
+    "empty": "When HR saves a settlement it shows here.",
+    "exit": "End an employee's service",
+    "download": "Download Excel",
+    "downloading": "Preparing the file…",
+    "downloaded": "The file was downloaded with every settlement the filters find, in the same order.",
+    "tooMany": "There are more than 5,000 settlements, which do not fit in one file. Choose a shorter period of last working days and try again.",
+    "restarted": "The list changed while you were going through it, so it is shown from the start again.",
+    "view": "View",
+    "viewOf": "View the settlement of {{name}}",
+    "unitHint": "With every department below it.",
+    "overdueHint": "Only settlements of exit cases are found, because the last day to pay is known for those alone.",
+    "by": {
+      "payment": "Payment",
+      "entity": "Legal entity",
+      "unit": "Department",
+      "position": "Job title",
+      "location": "Work location",
+      "nationality": "Nationality"
+    },
+    "payment": {
+      "PAID": "Payment recorded",
+      "NOT_PAID": "No payment recorded",
+      "OVERDUE": "Past the last day to pay"
+    },
+    "total_one": "1 settlement",
+    "total_other": "{{count}} settlements"
   },
   "detail": {
     "back": "Back to settlements",
@@ -302,6 +328,7 @@
     "saving": "Saving…",
     "saved": "What you confirmed was saved and the settlement recalculated.",
     "savedChanged": "The confirmation was saved, but the amounts changed while saving because the employee's data changed. Check the new amounts before sending.",
+    "amountsChanged": "Nothing was saved: the amounts changed since the last calculation. Recalculate at the top of the page, check the new amounts, then confirm them here.",
     "notDraft": "Nothing was saved: the settlement is no longer a draft. This is how it stands now.",
     "unsaved": "The settlement was not sent: the exit amounts have a change that is not saved. Save it, then send.",
     "bothRefused": "The settlement was not sent: it has both the notice pay and the Article 77 compensation. Confirm that both are due and save, then send it. If you do not see both amounts, recalculate first.",
@@ -357,6 +384,7 @@
       "CHEQUE": "Cheque"
     },
     "cashHint": "Cash is accepted only if the company's exemption from paying through a bank is recorded in the payroll settings.",
+    "cashNotOffered": "Cash is not offered, because the company has not recorded its exemption from paying through a bank.",
     "why": "Why it was not paid through a bank",
     "whyHint": "10 to 300 characters.",
     "reference": "Reference number",
@@ -365,6 +393,7 @@
     "note": "Note",
     "noteHint": "Optional, up to {{max}} characters.",
     "recordedAt": "Recorded at",
+    "recordedBy": "Recorded by",
     "beforeLastDay": "This date is before the employee's last working day ({{date}}). It is accepted, so make sure it is right.",
     "recordOnly": "This is a record only: the system transfers no money. Pay first, outside the system, then record it here. If you make a mistake, the record can be undone with a reason.",
     "record": {
@@ -390,7 +419,8 @@
       "title_one": "{{count}} undone payment record",
       "title_other": "{{count}} undone payment records",
       "at": "Undone at",
-      "why": "Reason it was undone"
+      "why": "Reason it was undone",
+      "by": "Taken back by"
     },
     "doubt": {
       "record": {
