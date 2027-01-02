@@ -551,7 +551,8 @@ async fn reader_of_requests(w: &World) -> Principal {
     sqlx::query(
         "WITH r AS (INSERT INTO roles (tenant_id, code, name_ar, name_en) VALUES ($1, 'synthetic_reader', 'دور تجريبي', 'Synthetic role') \
          RETURNING tenant_id, id) \
-         INSERT INTO role_permissions (tenant_id, role_id, permission_code) SELECT tenant_id, id, 'approvals.request.read' FROM r",
+         INSERT INTO role_permissions (tenant_id, role_id, permission_code) SELECT r.tenant_id, r.id, p.code FROM r, \
+         (VALUES ('approvals.type.read'), ('approvals.request.read')) AS p (code)",
     )
     .bind(w.tenant.tenant_id.as_uuid())
     .execute(&mut *tx)

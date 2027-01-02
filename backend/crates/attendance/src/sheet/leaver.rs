@@ -4,6 +4,7 @@
 //!   sheet left him out or has no effect: it was looked at. The days after the closing day of a confirmed sheet are here until they
 //!   were judged. So are all days of a sheet that still waits for its approval, as pay reads it (q1113-1), and those of somebody whom
 //!   the sheet did not know when it was confirmed: he was entered later (q1113-2).
+//! - A day that stands on no sheet at all is here as well ([`super::places::on_no_sheet`]): nobody else looks at it.
 //! - Nothing is stored by this module and no day is confirmed for pay: the last salary takes its days from the monthly sheet.
 //! - `key` of a day is a digest of what was recorded (state, punches, minutes), without the answers given on the monthly sheet: an
 //!   answer there takes back no review.
@@ -22,7 +23,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::days::SheetDay;
-use super::places::{Places, unknown_to};
+use super::places::{Places, judged_later, on_no_sheet, under_review};
 use super::read::rows_of_day;
 use super::{
     Scope, SheetItemState, SheetItemType, SheetOf, Stored, last_day, reconcile, records_with,
@@ -76,18 +77,27 @@ pub struct LeaverDays {
     pub over: bool,
 }
 
-/// The days `from..=to` of `person` at `now` that no confirmed monthly sheet has. `hold` keeps them as they are until the transaction
-/// ends: every save of a punch, a correction, a leave or a schedule of his legal entities waits.
+/// The days `from..=to` of `person` at `now` that no confirmed monthly sheet has, without those of `counted` (first and last days).
+/// `hold` keeps them as they are until the transaction ends: every save of a punch, a correction, a leave or a schedule of his legal entities waits.
 pub async fn unreviewed_days(
     (calendar, locks): (&dyn AbsenceCalendar, &dyn PayrollLocks),
     tx: &mut TenantTx,
     person: &EmployeeFacts,
-    (from, to): (NaiveDate, NaiveDate),
+    (mut from, to): (NaiveDate, NaiveDate),
+    counted: &[(NaiveDate, NaiveDate)],
     now: DateTime<Utc>,
     hold: bool,
 ) -> Result<LeaverDays, AppError> {
     let today = approvals::saudi_date(now);
     let over = today > to;
+    let is_in = |spans: &[(NaiveDate, NaiveDate)], day: NaiveDate| {
+        spans
+            .iter()
+            .any(|(first, last)| (*first..=*last).contains(&day))
+    };
+    while from <= to && is_in(counted, from) {
+        from = from.succ_opt().ok_or_else(AppError::internal)?;
+    }
     if from > to {
         return Ok(LeaverDays { days: vec![], over });
     }
@@ -102,7 +112,20 @@ pub async fn unreviewed_days(
             reconcile::lock_entity(tx, entity, true).await?;
         }
     }
+    // All its days are judged, also those after the closing day of an open month. None when no day of his is left.
+    let last = to.min(today.pred_opt().unwrap_or(today));
+    let within = |mut scope: Scope| {
+        scope.from = scope.from.max(from);
+        scope.to = scope.to.min(to);
+        scope.last = scope.to.min(last);
+        if over {
+            // As a confirmation: also the day that still runs in a zone west of Saudi Arabia.
+            scope.now = None;
+        }
+        (scope.from <= scope.last).then_some(scope)
+    };
     let mut found: BTreeMap<NaiveDate, LeaverDay> = BTreeMap::new();
+    let mut done: Vec<(NaiveDate, NaiveDate)> = Vec::new();
     let mut month = from.with_day(1).ok_or_else(AppError::internal)?;
     // The sheet of a pay group with other days than the month can have them in the month after.
     let after = to
@@ -110,36 +133,72 @@ pub async fn unreviewed_days(
         .ok_or_else(AppError::internal)?;
     while month <= after {
         for of in sheets_of(locks, tx, person.id, &history, month, (from, to)).await? {
-            let Some(mut scope) = open_part(locks, tx, (of, month), person.id, now).await? else {
+            let scope = open_part(locks, tx, (of, month), person.id, now).await?;
+            if let Some(scope) = scope.and_then(within) {
+                let days = days_of(calendar, tx, &scope, person).await?;
+                found.extend(days.into_iter().map(|day| (day.work_date.as_naive(), day)));
+            }
+        }
+        done.extend(judged_later(tx, person.id, month).await?);
+        // What none of those sheets shows. By legal entity: he may have moved within the month.
+        let mut left = on_no_sheet(locks, tx, person.id, month).await?;
+        left.extend(under_review(tx, person.id, month).await?);
+        left.retain(|day| !found.contains_key(day));
+        let mut on_none: BTreeMap<Uuid, BTreeSet<NaiveDate>> = BTreeMap::new();
+        for day in left {
+            on_none.entry(history.on(day)).or_default().insert(day);
+        }
+        for (entity, his) in on_none {
+            let (Some(first), Some(end)) = (his.first().copied(), his.last().copied()) else {
                 continue;
             };
-            scope.from = scope.from.max(from);
-            scope.to = scope.to.min(to);
-            // All its days are judged, also those after the closing day of an open month.
-            scope.last = scope.to.min(today.pred_opt().unwrap_or(today));
-            if over {
-                // As a confirmation: also the day that still runs in a zone west of Saudi Arabia.
-                scope.now = None;
-            }
-            if scope.from > scope.last {
-                continue;
-            }
-            let records = records_with(calendar, tx, &scope, std::slice::from_ref(person)).await?;
-            for day in records.days.get(&person.id).into_iter().flatten() {
-                let items = rows_of_day(person.id, day, &records)
-                    .into_iter()
-                    .map(|(item_type, state, _)| LeaverDayItem { item_type, state })
-                    .collect();
-                found.insert(day.date, shown(person.id, day, items));
+            let scope = Scope {
+                entity,
+                group: None,
+                month,
+                from: first,
+                to: end,
+                closes_on: end,
+                last: end,
+                now: Some(now),
+                policy: tenancy::settings::sheet_policy(tx).await?,
+                stored: None,
+                places: Places::default(),
+            };
+            if let Some(scope) = within(scope) {
+                let days = days_of(calendar, tx, &scope, person).await?;
+                let days = days.into_iter().map(|day| (day.work_date.as_naive(), day));
+                found.extend(days.filter(|(date, _)| his.contains(date)));
             }
         }
         month = month
             .checked_add_months(Months::new(1))
             .ok_or_else(AppError::internal)?;
     }
+    found.retain(|day, _| !is_in(counted, *day) && !is_in(&done, *day));
     let mut days: Vec<LeaverDay> = found.into_values().collect();
     digest(tx, &mut days).await?;
     Ok(LeaverDays { days, over })
+}
+
+/// His days on an open sheet, as it judges them.
+async fn days_of(
+    calendar: &dyn AbsenceCalendar,
+    tx: &mut TenantTx,
+    scope: &Scope,
+    person: &EmployeeFacts,
+) -> Result<Vec<LeaverDay>, AppError> {
+    let records = records_with(calendar, tx, scope, std::slice::from_ref(person)).await?;
+    let days = records.days.get(&person.id).into_iter().flatten();
+    Ok(days
+        .map(|day| {
+            let items = rows_of_day(person.id, day, &records)
+                .into_iter()
+                .map(|(item_type, state, _)| LeaverDayItem { item_type, state })
+                .collect();
+            shown(person.id, day, items)
+        })
+        .collect())
 }
 
 fn shown(employee: Uuid, day: &SheetDay, items: Vec<LeaverDayItem>) -> LeaverDay {
@@ -189,9 +248,8 @@ async fn sheets_of(
     let mut sheets = BTreeSet::new();
     let places = locks.sheet_places(tx, month).await?;
     for group in &places.groups {
-        if group.people.contains_key(&employee)
-            && !unknown_to(tx, group, month).await?.contains(&employee)
-        {
+        // Also when its confirmed sheet does not know him: then all his days of it are open.
+        if group.people.contains_key(&employee) {
             sheets.insert(group.of());
         }
     }
@@ -247,8 +305,8 @@ async fn open_part(
 }
 
 /// Did this version look at him: it stored a day of his, wrote him down with his days, or left him out. Written down without days he
-/// stood on the sheet of a pay group: when he left that group before its sheet was confirmed, nobody looked at them (q1113-8). A sheet without effect of before
-/// 0163 wrote nobody down, and it was about everybody.
+/// stood on the sheet of a pay group: when he left that group before its sheet was confirmed, nobody looked at them (q1113-8). A sheet
+/// without effect of before 0163 wrote nobody down, and it was about everybody.
 async fn knows(
     tx: &mut TenantTx,
     sheet: Uuid,

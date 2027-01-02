@@ -38,6 +38,7 @@ fn from_february(branches: Option<Vec<GosiBranchRate>>) -> GosiRateInput {
         branches,
         min_wage: Money::from_halalas(150_000),
         max_wage: Money::from_halalas(4_500_000),
+        counts_commission: None,
         note: None,
     }
 }

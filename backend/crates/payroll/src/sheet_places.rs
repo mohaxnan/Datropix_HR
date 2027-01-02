@@ -3,6 +3,7 @@
 //!
 //! The days are those the runs count ([`crate::windows`]), never a second rule: a group whose days are not the calendar month has its
 //! own sheet, whatever it takes attendance from; each person begins the day after the last day an earlier run covered him.
+//! A month without a run that no run can count any more, because the group has a later one, goes to its last day on that sheet.
 //! Somebody who came from such a group into one that counts the calendar month brings the days nobody counted: they stand
 //! on the sheet of his legal entity ([`attendance::sheet::SheetPlaces::early`]).
 
@@ -17,7 +18,7 @@ use people::entities::entity_histories;
 use uuid::Uuid;
 
 use crate::query_failed;
-use crate::windows::{Span, before, covered_to, month_end, next_day, window_of_month};
+use crate::windows::{OwnDays, Span, after, before, covered_to, month_end, next_day, own_days};
 
 /// A pay group that may count other days than the calendar month.
 type Candidate = (Uuid, Uuid, String, Option<String>);
@@ -49,9 +50,9 @@ pub(crate) async fn of_month(tx: &mut TenantTx, month: NaiveDate) -> Result<Shee
         return Ok(SheetPlaces::default());
     }
     let whole = (month, month_end(month));
-    let mut windows: HashMap<Uuid, Span> = HashMap::new();
+    let mut windows: HashMap<Uuid, Option<OwnDays>> = HashMap::new();
     for (group, ..) in &candidates {
-        windows.insert(*group, window_of_month(tx, *group, month).await?);
+        windows.insert(*group, own_days(tx, *group, month).await?);
     }
     // From the month before on: who stands in a window, and who left such a group.
     let people = people::directory::employees_employed_between(tx, before(month), whole.1).await?;
@@ -64,7 +65,7 @@ pub(crate) async fn of_month(tx: &mut TenantTx, month: NaiveDate) -> Result<Shee
         let Some((entity, group)) = now.get(&person.id).copied() else {
             continue;
         };
-        if windows.get(&group).is_some_and(|days| *days != whole) {
+        if windows.get(&group).is_some_and(Option::is_some) {
             own.entry(group).or_default().push(person);
         } else if person.hire_date < month
             && earlier
@@ -77,10 +78,19 @@ pub(crate) async fn of_month(tx: &mut TenantTx, month: NaiveDate) -> Result<Shee
 
     let mut places = SheetPlaces::default();
     for (group, entity, name_ar, name_en) in candidates {
-        let Some(window) = windows.get(&group).copied().filter(|days| *days != whole) else {
+        let Some(OwnDays {
+            days: window,
+            passed,
+        }) = windows.get(&group).copied().flatten()
+        else {
             continue;
         };
         let members = own.remove(&group).unwrap_or_default();
+        let ends = if passed {
+            counted_next(tx, group, month, &members).await?
+        } else {
+            HashMap::new()
+        };
         let before_him: Vec<Uuid> = members
             .iter()
             .filter(|one| one.hire_date < month)
@@ -91,11 +101,14 @@ pub(crate) async fn of_month(tx: &mut TenantTx, month: NaiveDate) -> Result<Shee
         for person in members {
             places.elsewhere.insert(person.id);
             let from = covered.get(&person.id).map_or(window.0, |to| next_day(*to));
-            let employed = person.hire_date <= window.1
+            let to = ends
+                .get(&person.id)
+                .map_or(window.1, |to| window.1.min(*to));
+            let employed = person.hire_date <= to
                 && person.end_date.is_none_or(|end| end >= from)
-                && from <= window.1;
+                && from <= to;
             if employed {
-                days.insert(person.id, (from, window.1));
+                days.insert(person.id, (from, to));
             }
         }
         // A group that pays nobody has no sheet to confirm, but it is known.
@@ -121,13 +134,41 @@ pub(crate) async fn of_month(tx: &mut TenantTx, month: NaiveDate) -> Result<Shee
     Ok(places)
 }
 
+/// The last day before those his next group counts, of each of `members` of `group` who is in another one in the month after `month` and
+/// brings days there: they stand on the sheet of that one.
+async fn counted_next(
+    tx: &mut TenantTx,
+    group: Uuid,
+    month: NaiveDate,
+    members: &[&EmployeeFacts],
+) -> Result<HashMap<Uuid, NaiveDate>, AppError> {
+    let members: Vec<EmployeeFacts> = members.iter().map(|one| (*one).clone()).collect();
+    let mut moved: BTreeMap<(Uuid, Uuid), Vec<Uuid>> = BTreeMap::new();
+    for (employee, to) in groups_in(tx, after(month), &members).await? {
+        if to.1 != group {
+            moved.entry(to).or_default().push(employee);
+        }
+    }
+    let mut ends = HashMap::new();
+    for ((entity, to), employees) in moved {
+        let covered = covered_to(tx, (entity, to, after(month)), &employees).await?;
+        // A group that never ran covered nobody: then his new one counts him from its own first day, like everybody in it (q1106-16).
+        let own = own_days(tx, to, after(month)).await?;
+        if let Some(end) = own.and_then(|own| own.days.0.pred_opt()) {
+            ends.extend(employees.into_iter().map(|one| (one, end)));
+        }
+        ends.extend(covered);
+    }
+    Ok(ends)
+}
+
 /// The sheet on which the people of the pay group `group` of `entity` stand in the month starting `month`.
 pub(crate) async fn sheet_of(
     tx: &mut TenantTx,
     (entity, group): (Uuid, Uuid),
     month: NaiveDate,
 ) -> Result<SheetOf, AppError> {
-    let own = window_of_month(tx, group, month).await? != (month, month_end(month));
+    let own = own_days(tx, group, month).await?.is_some();
     Ok(SheetOf {
         entity,
         group: own.then_some(group),

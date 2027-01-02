@@ -408,6 +408,125 @@ pub(super) async fn of_day(
     Ok(SheetKey::of_entity(history.on(date), month))
 }
 
+/// The days of `month` of `employee` on a sheet that waits for its approval: nobody confirmed them yet, and no other sheet shows them, also
+/// when he has left the pay group of that one (q1113-10).
+pub(super) async fn under_review(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+) -> Result<Vec<NaiveDate>, AppError> {
+    sqlx::query_scalar(
+        "SELECT d.work_date FROM time_sheets s \
+         JOIN time_sheet_days d ON d.tenant_id = s.tenant_id AND d.version_id = s.current_version_id \
+         WHERE s.tenant_id = $1 AND s.review_pending AND d.employee_id = $2 AND d.work_date BETWEEN $3 AND $4 \
+         UNION SELECT day::date FROM time_sheets s \
+         JOIN time_sheet_people p ON p.tenant_id = s.tenant_id AND p.version_id = s.current_version_id \
+         CROSS JOIN LATERAL generate_series(GREATEST(p.first_day, $3), LEAST(p.last_day, $4), interval '1 day') AS day \
+         WHERE s.tenant_id = $1 AND s.review_pending AND p.employee_id = $2 AND p.first_day IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(month)
+    .bind(last_day(month))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the days of a person on sheets under review"))
+}
+
+/// The days of `month` after the closing day of a confirmed sheet of a legal entity that knows `employee`, once they were judged: they are
+/// not stored in its version, and nobody has to look at them again, whichever sheet he belongs to since (q1113-11).
+pub(super) async fn judged_later(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+) -> Result<Vec<Span>, AppError> {
+    sqlx::query_as(
+        "SELECT v.closed_through + 1, $4::date FROM time_sheets s \
+         JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
+         WHERE s.tenant_id = $1 AND s.month = $2 AND s.pay_group_id IS NULL AND NOT s.review_pending \
+           AND s.later_days_version_id = s.current_version_id AND ( \
+             EXISTS (SELECT 1 FROM time_sheet_days d WHERE d.tenant_id = $1 AND d.version_id = v.id AND d.employee_id = $3) \
+             OR EXISTS (SELECT 1 FROM time_sheet_people p WHERE p.tenant_id = $1 AND p.version_id = v.id AND p.employee_id = $3 \
+                          AND p.first_day IS NOT NULL))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(month)
+    .bind(employee)
+    .bind(last_day(month))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the days judged after the closing day"))
+}
+
+async fn has_no_version(
+    tx: &mut TenantTx,
+    of: SheetOf,
+    month: NaiveDate,
+) -> Result<bool, AppError> {
+    let stored = stored_sheet(tx, of, month).await?;
+    Ok(stored.is_none_or(|stored| stored.version.is_none()))
+}
+
+/// The days of `month` of `employee` that stand on no sheet, confirmed or open. A pay group with a cut-off day begins with its first
+/// run, on the first of a month: what its days leave out before that run is on none, and he is not on the sheet of his legal entity.
+pub(super) async fn on_no_sheet(
+    locks: &dyn PayrollLocks,
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+) -> Result<Vec<NaiveDate>, AppError> {
+    let here = locks.sheet_places(tx, month).await?;
+    if !here.elsewhere.contains(&employee) {
+        return Ok(Vec::new());
+    }
+    let next = month.checked_add_months(Months::new(1)).unwrap_or(month);
+    let later = locks.sheet_places(tx, next).await?;
+    let mut stands: Vec<Span> = Vec::new();
+    // What payroll says holds for an open sheet only. One with a version shows what it was confirmed with, read below, whatever days
+    // the group counts since; one that waits for its approval is read by [`under_review`].
+    for (places, of) in [(&here, month), (&later, next)] {
+        for group in &places.groups {
+            if let Some(days) = group.people.get(&employee)
+                && has_no_version(tx, group.of(), of).await?
+            {
+                stands.push(*days);
+            }
+        }
+    }
+    if let Some((entity, first)) = later.early.get(&employee)
+        && has_no_version(tx, (*entity).into(), next).await?
+    {
+        stands.push((*first, last_day(month)));
+    }
+    let confirmed: Vec<Span> = sqlx::query_as(
+        "SELECT d.work_date, d.work_date FROM time_sheets s \
+         JOIN time_sheet_days d ON d.tenant_id = s.tenant_id AND d.version_id = s.current_version_id \
+         WHERE s.tenant_id = $1 AND s.month IN ($2, $3) AND NOT s.review_pending AND d.employee_id = $4 \
+         UNION SELECT p.first_day, p.last_day FROM time_sheets s \
+         JOIN time_sheet_people p ON p.tenant_id = s.tenant_id AND p.version_id = s.current_version_id \
+         WHERE s.tenant_id = $1 AND s.month IN ($2, $3) AND NOT s.review_pending AND p.employee_id = $4 AND p.first_day IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(month)
+    .bind(next)
+    .bind(employee)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the confirmed days of a person"))?;
+    stands.extend(confirmed);
+    let free = |day: &NaiveDate| {
+        !stands
+            .iter()
+            .any(|(first, last)| (*first..=*last).contains(day))
+    };
+    let end = last_day(month);
+    Ok(month
+        .iter_days()
+        .take_while(|day| *day <= end)
+        .filter(free)
+        .collect())
+}
+
 /// The confirmed sheet of `month` or `next` on which the day stands although it stored none: it left him out, or has no effect.
 async fn without_days(
     tx: &mut TenantTx,

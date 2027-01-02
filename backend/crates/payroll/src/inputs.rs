@@ -266,6 +266,9 @@ pub(crate) async fn changed_since_calculation(
         )),
         ..Basis::of(run, &stored, counted_to)
     };
+    // Before the savepoint: undoing it would let go of a lock that was taken after it, and a rate version could pass the run that is
+    // sent or locked with this answer (q1116-1).
+    crate::gosi::hold_rates(tx).await?;
     sqlx::query("SAVEPOINT payroll_inputs")
         .execute(&mut **tx)
         .await
@@ -531,6 +534,7 @@ mod tests {
                 employer_rate_bp: 1_175,
                 min_wage: 150_000,
                 max_wage: 4_500_000,
+                commission: 0,
             }),
             late_rule: LateRule::default(),
             overtime_day: Default::default(),
@@ -583,6 +587,7 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                insurable_commission: None,
                 gosi_basis: None,
                 gosi_reduction: None,
                 gosi_branches: Vec::new(),
