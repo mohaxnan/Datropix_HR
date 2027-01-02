@@ -133,7 +133,7 @@
     "ISSUED": "صادر",
     "ACKNOWLEDGED": "مستلَمة",
     "RETURNED": "مُعادة",
-    "REVIEWED": "مُرسل للاعتماد",
+    "REVIEWED": "مُرسل للموافقة",
     "LOCKED": "مقفل",
     "APPROVED": "معتمد",
     "DECIDED": "تم البت فيه",

@@ -202,9 +202,9 @@ describe('the details', () => {
 
   it('the figures of a run that was sent are those of the payslip, and that is said', async () => {
     const api = withRow({ from_payslip: true, gosi_rate_id: null, reduction: 'NOT_REGISTERED' });
-    expect((await cells(api.people.employees[0]!.employee_code))[7]).toBe('قسيمة المسير المرسل للاعتماد');
+    expect((await cells(api.people.employees[0]!.employee_code))[7]).toBe('قسيمة المسير المرسل للموافقة');
     const drawer = await show(api);
-    expect(drawer.getByText('قسيمة المسير المرسل للاعتماد')).toBeInTheDocument();
+    expect(drawer.getByText('قسيمة المسير المرسل للموافقة')).toBeInTheDocument();
     const note = drawer.getByText(/^النظام وأساس الحساب والنسب والمبالغ من قسيمته كما حُسبت/);
     // Before the remarks, which are of his file today; and the reason is the one of then.
     expect(note.compareDocumentPosition(drawer.getByRole('heading', { name: 'المشكلات' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
