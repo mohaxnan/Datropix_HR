@@ -285,6 +285,14 @@ describe('Work patterns list', () => {
     expect(dialog.queryAllByText(/240 minutes will be saved/)).toHaveLength(said ? 1 : 0);
   });
 
+  it('with a flexible start, says how late a check-in still counts: 240 minutes and the flexible ones', async () => {
+    const { client } = fakeApi({ 'GET /v1/time/patterns': () => jsonResponse(200, { items: [pattern({ check_in_closes_after: null, flexible_start_minutes: 60 })] }) });
+    const { user } = renderScreen(<PatternsPage />, { client, permissions: grantedPermissions(ALL), locale: 'en' });
+    await user.click(within(await screen.findByRole('listitem', { name: 'Office day (sample)' })).getByRole('button'));
+    await user.click(await screen.findByRole('menuitem', { name: /default/i }));
+    expect(within(await screen.findByRole('dialog')).getByText(/240 minutes will be saved.*more than 300 minutes after the start will not count/)).toBeInTheDocument();
+  });
+
   it('making a pattern the default keeps its flexible start and its check-out opening', async () => {
     const flexible = pattern({ flexible_start_minutes: 90, check_out_opens_before: 45 });
     const { client, requests } = fakeApi({
