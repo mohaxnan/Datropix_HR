@@ -1,9 +1,9 @@
 import { useId, useState } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
-import { calcSettingsApi } from '../calcSettings/calcSettingsApi';
-import { type Setting, hasChoice, inputOf, isInherited, offeredOf, statedOf, valueOf } from '../calcSettings/calcSettingsModel';
+import { useApiLoad } from '@/lib/apiResult';
+import { type ChangeOutcome, calcSettingsApi, changeSettings } from '../calcSettings/calcSettingsApi';
+import { type Setting, hasChoice, isInherited, offeredOf, valueOf } from '../calcSettings/calcSettingsModel';
 import { useValueText } from '../calcSettings/calcSettingsUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { DrawerSection } from './drawerParts';
@@ -26,14 +26,11 @@ export function useSplitChoice(groupId: string | null) {
     valueOf: (split: Split) => wanted[split] ?? (settings ? valueOf(settings, split) : ''),
     choose: (split: Split, value: string) => setWanted((prev) => ({ ...prev, [split]: value })),
     changed: changed.length > 0,
-    /** A save replaces everything the group states: what is in force now is read first, and only the choices made here change it. */
-    save: async (): Promise<ApiFailure | null> => {
+    /** Only the choices made here change what the group states. null = saved. */
+    save: async (): Promise<Extract<ChangeOutcome, { ok: false }> | null> => {
       if (!groupId || changed.length === 0) return null;
-      const now = await callApi(() => calcSettingsApi.read(client, groupId));
-      if (!now.ok) return now.failure;
-      const next = { ...statedOf(now.data), ...Object.fromEntries(changed.map((split) => [split, wanted[split]!])) };
-      const outcome = await callApi(() => calcSettingsApi.save(client, groupId, inputOf(next)));
-      return outcome.ok ? null : outcome.failure;
+      const outcome = await changeSettings(client, groupId, Object.fromEntries(changed.map((split) => [split, wanted[split]!])));
+      return outcome.ok ? null : outcome;
     },
   };
 }

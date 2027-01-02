@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiFailure } from '@/lib/apiResult';
 import { PAYROLL_PATHS, readGroupQuery } from '../paths';
-import { type CalculationSettings, differsFrom, hasChoice, hasWords, inputOf, notOffered, offeredOf, sameStated, statedOf } from './calcSettingsModel';
+import { type CalculationSettings, changeOf, differsFrom, hasChoice, hasWords, inputOf, notOffered, offeredOf, statedOf } from './calcSettingsModel';
 
 const GROUP = '9d100000-0000-4000-8000-000000000001';
 
@@ -41,13 +41,18 @@ describe('payroll calculation settings, as the server rules them (T-0251 S1)', (
   it('a save states both settings: what is inherited is sent as null and stays inherited', () => {
     const own = settings({ pay_group_id: GROUP, day_basis: 'CALENDAR_DAYS', day_basis_inherited: false });
     expect(statedOf(own)).toEqual({ day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: null });
-    expect(inputOf(statedOf(own))).toEqual({ day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: null });
-    expect(inputOf({ ...statedOf(own), day_basis: null })).toEqual({ day_basis: null, proration: null, joiner_difference: null });
-    expect(sameStated(statedOf(own), { day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: null })).toBe(true);
-    expect(sameStated(statedOf(own), statedOf(settings()))).toBe(false);
+    expect(inputOf(own, {})).toEqual({ day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: null });
+    expect(inputOf(own, { day_basis: null })).toEqual({ day_basis: null, proration: null, joiner_difference: null });
+    expect(changeOf(own, statedOf(own))).toEqual({});
+    expect(changeOf(own, statedOf(settings()))).toEqual({ day_basis: null });
     // How the days before joining are shown goes along, or the save would clear it (s6b-2).
     const joiner = settings({ joiner_difference: 'OWN_LINES', joiner_difference_inherited: false });
-    expect(inputOf(statedOf(joiner))).toEqual({ day_basis: null, proration: null, joiner_difference: 'OWN_LINES' });
+    expect(inputOf(joiner, {})).toEqual({ day_basis: null, proration: null, joiner_difference: 'OWN_LINES' });
+  });
+
+  it('a setting this screen does not know goes back as it was read when the scope states it, and is left out when it is inherited', () => {
+    const newer = { ...settings({ proration_inherited: false }), later_rule: 'X', later_rule_inherited: false, other_rule: 'Y', other_rule_inherited: true } as CalculationSettings;
+    expect(inputOf(newer, { joiner_difference: 'OWN_LINES' })).toEqual({ day_basis: null, proration: 'CALENDAR_DAYS', joiner_difference: 'OWN_LINES', later_rule: 'X' });
   });
 
   it('reads the refusal of a value that is not offered from its field', () => {

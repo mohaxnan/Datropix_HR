@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { http } from 'msw';
+import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ROUTE_PERMISSIONS } from '@/app/routePermissions';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
@@ -33,12 +33,13 @@ const ONLY_ONE = 'لا يوجد غير هذا الخيار، فلا شيء تخ�
 const DAY_BASIS = 'أساس أجر اليوم';
 const PART_MONTH = 'راتب الشهر غير المكتمل';
 
-function setup() {
+function setup(extra: RequestHandler[] = []) {
   const people = createPeopleDb({ count: 8 });
   const payroll = createPayrollDb({ people });
   /** How often each scope was read, to wait for an answer before saying what is NOT on the screen. */
   const seen = { company: 0, group: 0 };
   const client = createMockApiClient([
+    ...extra,
     http.get('*/v1/payroll/calculation-settings', () => {
       seen.company += 1;
       return undefined;
@@ -283,6 +284,32 @@ describe('the settings of one pay group', () => {
     await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
     await waitFor(() => expect(api.store.saved).toHaveLength(2));
     expect(api.store.saved.at(-1)!.input).toEqual({ day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: 'OWN_LINES' });
+  });
+
+  it('what somebody else saved meanwhile stays: only what was touched here changes', async () => {
+    const api = setup();
+    offerBoth(api);
+    const { user } = await open(api, { group: api.factory.id });
+    await user.click(card(DAY_BASIS).getByRole('radio', { name: MONTH_DAYS }));
+    api.store.groups.set(api.factory.id, { day_basis: null, proration: 'DAY_BASIS', joiner_difference: 'OWN_LINES' });
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    await waitFor(() => expect(api.store.saved).toHaveLength(1));
+    expect(api.store.saved[0]!.input).toEqual({ day_basis: 'CALENDAR_DAYS', proration: 'DAY_BASIS', joiner_difference: 'OWN_LINES' });
+    // And the page now says what holds.
+    await waitFor(() => expect(card(PART_MONTH).getByRole('radio', { name: BY_DAY_WAGE })).toBeChecked());
+  });
+
+  it('when the settings cannot be read before the save, nothing is sent and that is said', async () => {
+    let fail = false;
+    const api = setup([http.get('*/v1/payroll/pay-groups/:groupId/calculation-settings', () => (fail ? HttpResponse.error() : undefined))]);
+    offerBoth(api);
+    const { user } = await open(api, { group: api.factory.id });
+    await user.click(card(DAY_BASIS).getByRole('radio', { name: MONTH_DAYS }));
+    fail = true;
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^لم يُحفظ شيء: تعذّرت قراءة الإعدادات/);
+    expect(api.store.saved).toEqual([]);
+    expect(card(DAY_BASIS).getByRole('radio', { name: MONTH_DAYS })).toBeChecked();
   });
 
   it('with one value offered: a group that follows the company has nothing to choose', async () => {
