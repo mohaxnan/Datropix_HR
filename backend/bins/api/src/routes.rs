@@ -857,6 +857,11 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             eos::create_eos_settlement
         ))
         .routes(routes!(eos::get_eos_settlement))
+        .routes(routes!(
+            eos::get_settlement_settings,
+            eos::set_settlement_settings
+        ))
+        .routes(routes!(eos::set_group_leave_pay))
         .routes(routes!(eos::recalculate_eos_settlement))
         .routes(routes!(eos::resolve_eos_settlement_custody))
         .routes(routes!(eos::resolve_eos_settlement_exit_lines))

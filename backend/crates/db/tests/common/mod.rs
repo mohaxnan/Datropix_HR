@@ -914,6 +914,19 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
                  SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e",
     },
+    // T-0290 S-C (0156): the company's one row of settlement settings, and what leave pay is counted on in a new pay group.
+    TenantTable {
+        name: "eos_settlement_settings",
+        insert: "INSERT INTO eos_settlement_settings (tenant_id, advance_min_days, updated_by_membership_id) VALUES ($1, 5, $3) \
+                 ON CONFLICT (tenant_id) DO UPDATE SET advance_min_days = EXCLUDED.advance_min_days",
+    },
+    TenantTable {
+        name: "eos_group_leave_pay",
+        insert: "WITH g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                 SELECT $1, id, 'qa leave pay ' || $2::text FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO eos_group_leave_pay (tenant_id, pay_group_id, basis, updated_by_membership_id) \
+                 SELECT g.tenant_id, g.id, 'FULL', $3 FROM g",
+    },
     // T-0152 S2 (0118): the one payment of a CONFIRMED settlement. The seeded settlement is paid already and a
     // statement cannot confirm another one, so the own-tenant insert meets the one-per-settlement key
     // (`OWN_INSERT_REFUSED` in isolation.rs); with another tenant id the same row is refused by RLS first.
@@ -1782,6 +1795,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0250 S3: a payroll manager of that group.
         "INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, created_by_membership_id) \
          SELECT $1, id, $3, 'RUN_VIEWER', $3 FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default LIMIT 1",
+        // T-0290 S-C: what the company states about settlements, and that group about leave pay.
+        "INSERT INTO eos_settlement_settings (tenant_id, final_needs_sheet, updated_by_membership_id) VALUES ($1, true, $3)",
+        "INSERT INTO eos_group_leave_pay (tenant_id, pay_group_id, basis, allowance_codes, updated_by_membership_id) \
+         SELECT $1, id, 'BASIC_PLUS', '{HOUSING}', $3 FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default LIMIT 1",
         // T-0251 S1: the company states its payroll day basis (the built-in value).
         "INSERT INTO payroll_calculation_settings (tenant_id, day_basis) VALUES ($1, 'DAYS_30')",
         // T-0282: the ticket policy and one cost.

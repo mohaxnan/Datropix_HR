@@ -2264,3 +2264,5 @@
   read its own exit code, not that of `tail`. (2) A helper for sqlx takes `sql: &'static str`. (3) Before a new refusal, look what the lock does: it calculates again and refuses with INPUTS_CHANGED.
 - 2027-01-02 T-0280 S3l gaps of the pay items (#1035, no migration), S6b settings of a pay group (branch `task/T-0280-s6b-group-settings-server`, no migration). Lessons: (1) a plan card can be wrong about today: the hours of a day
   come from the contract, not from one company number (s6b-4). (2) A list that says "not possible" says why in the same answer. NEXT: rows s6b-1 to s6b-4.
+- 2027-01-02 T-0290 S-C settlement settings (branch `task/T-0290-settlement-settings-server`, migration 0156). Lessons: (1) a setting without an effect says so in the answer itself (`not_in_effect`), not
+  only on the page. (2) Allowances are chosen by item code, not by id: HOUSING and OTHER of the contract have no row. NEXT: S-D, the list (migration 0157).
