@@ -2,7 +2,7 @@
 //! 1st, 2nd … occurrence (1 to 10 steps, the last one for every later one). Seeded from [`crate::rules::DEFAULT_TYPES`] the first time a company uses
 //! discipline (flagged `needs_verification`); HR adds and edits rows (a row a person saved is no
 //! longer flagged). A recorded violation freezes its penalty, so editing the table never changes
-//! the past. Nothing is deleted: a type is deactivated.
+//! the past. A type is deactivated; only one the company added and never used is deleted (T-0299).
 
 use access::Caller;
 use approvals::audience::Audience;
@@ -23,6 +23,7 @@ use crate::{
 
 pub const TYPE_CREATED: Action = Action::new("discipline.violation_type.create");
 pub const TYPE_UPDATED: Action = Action::new("discipline.violation_type.update");
+pub const TYPE_DELETED: Action = Action::new("discipline.violation_type.delete");
 
 macro_rules! type_columns {
     () => {
@@ -514,6 +515,81 @@ pub async fn update(
     .await?;
     tx.commit().await?;
     Ok(after)
+}
+
+/// Needs `discipline.rule.manage` (company-wide). Only a rule the company added (409 NOT_A_COMPANY_RULE for one of the law's
+/// schedule) that no violation and no report names (409 IN_USE): any other is switched off. 404 unknown code. Audited.
+pub async fn delete(
+    module: &Discipline,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    code: &str,
+) -> Result<(), AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RULE_MANAGE).await?;
+    ensure_setup(&mut tx).await?;
+    let rule = find_locked(&mut tx, code).await?;
+    if rule.source == ViolationRuleSource::Law {
+        return Err(conflict(
+            "This rule is in the schedule of the law: switch it off instead.",
+            "violation_code",
+            "NOT_A_COMPANY_RULE",
+        ));
+    }
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let used: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM discipline_violations WHERE tenant_id = $1 AND violation_code = $2) \
+             OR EXISTS (SELECT 1 FROM discipline_reports WHERE tenant_id = $1 AND violation_code = $2)",
+    )
+    .bind(tenant)
+    .bind(code)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("look for uses of a violation type"))?;
+    if used {
+        return Err(conflict(
+            "A violation or a report names this rule: switch it off instead.",
+            "violation_code",
+            "IN_USE",
+        ));
+    }
+    sqlx::query("DELETE FROM discipline_violation_types WHERE tenant_id = $1 AND code = $2")
+        .bind(tenant)
+        .bind(code)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("delete violation type"))?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: TYPE_DELETED,
+            entity_type: "discipline_violation_type",
+            entity_id: Some(rule.id),
+            before: Some(audit_view(&rule)),
+            after: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Keeps the rule `code` from being deleted until the caller's transaction ends: for whoever writes a record that names it.
+pub(crate) async fn keep(tx: &mut TenantTx, code: &str) -> Result<(), AppError> {
+    sqlx::query(
+        "SELECT 1 FROM discipline_violation_types WHERE tenant_id = $1 AND code = $2 FOR KEY SHARE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(code)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("hold violation type"))?;
+    Ok(())
 }
 
 /// Needs `discipline.rule.manage` (company-wide). The law's penalties again, all of them or the one of `occurrence`;

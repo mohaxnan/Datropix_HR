@@ -21996,6 +21996,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - discipline
+      operationId: deleteViolationType
+      parameters:
+        - name: violation_code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: "Deleted. Needs `discipline.rule.manage`. 409 `violation_code` NOT_A_COMPANY_RULE for a rule of the law's schedule (switch it off, change or reset it), IN_USE when a violation or a report names it (switch it off)."
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/discipline/violation-types/{violation_code}/reset:
     post:
       tags:

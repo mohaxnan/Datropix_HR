@@ -2544,6 +2544,56 @@ async fn a_rule_has_its_own_steps_people_and_files() {
     let refused = reset("own_rule", None).await.unwrap_err();
     assert_eq!(first_detail(&refused), ("violation_code", "NOT_A_LAW_RULE"));
 
+    // Deleted only when the company added it and nothing names it; then the code is free again.
+    let delete = |who: Principal, code: &'static str| {
+        let w = &w;
+        async move { types::delete(&w.discipline, &caller(&who), &meta(), code).await }
+    };
+    let refused = delete(w.hr, code).await.unwrap_err();
+    assert_eq!(
+        first_detail(&refused),
+        ("violation_code", "NOT_A_COMPANY_RULE")
+    );
+    assert_eq!(
+        delete(w.staff, "own_rule").await.unwrap_err().code,
+        ErrorCode::Forbidden
+    );
+    let report = reports::create(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &ViolationReportInput {
+            violation_code: "own_rule".into(),
+            ..report_of(w.senior, None)
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.violation_code, "own_rule");
+    let refused = delete(w.hr, "own_rule").await.unwrap_err();
+    assert_eq!(first_detail(&refused), ("violation_code", "IN_USE"));
+    let unused = ViolationTypeInput {
+        code: "unused_rule".into(),
+        category: "BEHAVIOUR".into(),
+        name_ar: "قاعدة".into(),
+        name_en: "Unused rule".into(),
+        penalties: vec![Penalty::warning()],
+        active: true,
+        severity: None,
+        attachments_required: None,
+        applies_to: None,
+    };
+    for _ in 0..2 {
+        types::create(&w.discipline, &hr, &meta(), &unused)
+            .await
+            .unwrap();
+        delete(w.hr, "unused_rule").await.unwrap();
+    }
+    assert_eq!(
+        delete(w.hr, "unused_rule").await.unwrap_err().code,
+        ErrorCode::NotFound
+    );
+
     // For everyone but the junior, and only with a file.
     let chosen = Audience {
         exclude: vec![w.junior],

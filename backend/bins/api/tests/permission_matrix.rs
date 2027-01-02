@@ -5221,6 +5221,14 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
+        // The rule the case above added.
+        case(
+            "DELETE",
+            "/v1/discipline/violation-types/{violation_code}",
+            "/v1/discipline/violation-types/matrix_new".into(),
+            None,
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/discipline/violation-types/{violation_code}/reset",

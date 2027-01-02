@@ -39,7 +39,7 @@ approval, and the company can change the penalties per rule without going above 
   too late, rules), `bins/api/tests/permission_matrix.rs`, `tests/isolation/src/registry.rs`.
 - Release note: every role that reads the violations of OTHERS may now also report them (`discipline.violation.report`), a read-only
   role the company made itself too.
-- Open: a rule can be switched off but not deleted; the values of severity are our assumption.
+- A rule the company added and never used can be deleted (migration 0186, word of claude-orch). Open: the values of severity are our assumption.
 - Later, not blocking: q0182-1, tie `employee_id` of an exemption and of a report to its violation with a composite FK.
 - The PR needs a money review of its own: exemptions and refunds change pay.
 

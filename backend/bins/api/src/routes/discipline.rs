@@ -134,6 +134,28 @@ pub async fn create_violation_type(
 }
 
 #[utoipa::path(
+    delete,
+    path = "/v1/discipline/violation-types/{violation_code}",
+    tag = "discipline",
+    operation_id = "deleteViolationType",
+    params(ViolationTypePath),
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_violation_type(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ViolationTypePath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    discipline::types::delete(&module(&state), &caller, &meta, &path.violation_code).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
     post,
     path = "/v1/discipline/violation-types/{violation_code}/reset",
     tag = "discipline",

@@ -477,13 +477,14 @@ fn check_dates(
     discovered
 }
 
-/// The active rule `code` that applies to `employee`, or the refusal of `violation_code`.
+/// The active rule `code` that applies to `employee`, held until the commit, or the refusal of `violation_code`.
 pub(crate) async fn active_rule(
     module: &Discipline,
     tx: &mut TenantTx,
     code: &str,
     employee: Uuid,
 ) -> Result<ViolationType, AppError> {
+    crate::types::keep(tx, code).await?;
     let rule = find(tx, code)
         .await?
         .ok_or_else(|| invalid("violation_code", "UNKNOWN"))?;

@@ -1908,7 +1908,7 @@ export interface paths {
         get?: never;
         put: operations["updateViolationType"];
         post?: never;
-        delete?: never;
+        delete: operations["deleteViolationType"];
         options?: never;
         head?: never;
         patch?: never;
@@ -37948,6 +37948,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ViolationType"];
                 };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteViolationType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. Needs `discipline.rule.manage`. 409 `violation_code` NOT_A_COMPANY_RULE for a rule of the law's schedule (switch it off, change or reset it), IN_USE when a violation or a report names it (switch it off). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error, in the standard error format. */
             default: {
