@@ -176,7 +176,7 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       if (!formula && !base) return refused(400, { field: 'base', code: 'REQUIRED' });
       const found = problems(formula ?? base!, formula !== undefined);
       const most = ['LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'OVERTIME'].includes(code) ? 31 : 30;
-      const unknown = sample?.items.findIndex((item) => !words().items.some((one) => one.code === item.code)) ?? -1;
+      const unknown = sample?.items?.findIndex((item) => !words().items.some((one) => one.code === item.code)) ?? -1;
       if (unknown >= 0) return refused(400, { field: `sample.items[${unknown}].code`, code: 'INVALID_VALUE' });
       if (sample && (sample.quantity < 1 || sample.quantity > most)) return refused(400, { field: 'sample.quantity', code: 'OUT_OF_RANGE' });
       return HttpResponse.json({ example: sample && found.length === 0 ? exampleOf(code, formula ?? whole(code, base!), sample) : null, valid: found.length === 0, problems: found.map((one) => ({ ...one, items: [], text_ar: one.code, text_en: one.code })), sentence: sentence(db, code, formula ?? whole(code, base!), nameOf) });

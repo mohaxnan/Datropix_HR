@@ -22,7 +22,7 @@ export function InfoMark({ label, tone = 'info', children }: { label: string; to
           type="button"
           aria-label={label}
           data-info={tone}
-          className={cn('inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-badge align-middle max-md:size-11', tone === 'warning' ? 'text-warning-fg' : 'text-muted-foreground hover:text-foreground', focusRingClasses)}
+          className={cn('inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-badge align-middle max-md:size-11 md:-my-0.5', tone === 'warning' ? 'text-warning-fg' : 'text-muted-foreground hover:text-foreground', focusRingClasses)}
         >
           <Icon aria-hidden="true" className="size-4" />
         </button>

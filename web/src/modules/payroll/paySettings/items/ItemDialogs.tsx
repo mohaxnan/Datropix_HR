@@ -91,7 +91,8 @@ export function ItemSwitchDialog({ item: opened, items, stop, atOnce, read, onCl
     : allowance
       ? [
           t('paySettings.items.switch.offAllowance'),
-          item.employee_count ? t('paySettings.items.switch.keepsAllowance', { n: item.employee_count }) : t('paySettings.items.switch.nobody'),
+          // Who has housing stands in the contracts: the list does not know it, the server says it when it refuses.
+          ...(item.employee_count ? [t('paySettings.items.switch.keepsAllowance', { n: item.employee_count })] : item.employee_count === 0 ? [t('paySettings.items.switch.nobody')] : []),
           t('paySettings.items.switch.again'),
         ]
       : [t('paySettings.items.switch.offName'), ...everyone, ...(item.use_count > 0 ? [t('paySettings.items.switch.keepsName', { n: item.use_count })] : []), t('paySettings.items.switch.again')];

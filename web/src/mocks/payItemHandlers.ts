@@ -58,14 +58,14 @@ const ABOUT_TYPE: Record<string, readonly [ar: string, en: string]> = {
   ADD_READY_EXPENSE_CLAIM: ['مبلغ دفعه الموظف عن العمل ويُعاد إليه', 'Money the employee paid for work and gets back'],
   ALLOWANCE_DIFFERENCE: ['فرق في بدل لم يُصرف كاملًا', 'The missing part of an allowance that was not paid in full'],
   PRIOR_UNDERPAYMENT: ['مبلغ مستحق للموظف من شهر سابق ولم يُصرف فيه', 'An amount the employee was due in an earlier month and did not get'],
-  DED_READY_PENALTY: [
-    'جزاء يُكتب باليد ولم يُسجَّل في المخالفات. المخالفة المسجّلة يخصمها المسير تلقائيًا في بند «جزاء تأديبي»، فلا تُكتب هنا مرة ثانية',
-    'A penalty typed by hand that was not recorded as a violation. The run takes a recorded one by itself on the line "Disciplinary deduction": do not enter it here again',
-  ],
-  DED_READY_ADJUSTMENT: [
-    'خصم لتصحيح مبلغ في هذا الشهر لا يناسبه نوع آخر، مثل فرق في الحساب. لا يُستخدم لمبلغ صُرف بالزيادة في شهر سابق، فله نوع خاص: «استرداد مبلغ صُرف بالزيادة سابقًا»',
-    'A deduction that corrects an amount of this month and fits no other type, such as a difference in the calculation. Not for an amount overpaid in an earlier month: use the type "Overpaid in an earlier month"',
-  ],
+  DED_READY_PENALTY: ['خصم عن مخالفة غير مسجّلة في المخالفات، فالمسجّلة يخصمها المسير تلقائيًا', 'A deduction for a violation that was not recorded: the run takes a recorded one by itself'],
+  DED_READY_ADJUSTMENT: ['خصم لمرة واحدة يصحح مبلغًا في راتب هذا الشهر', 'A single deduction that corrects an amount in the pay of this month'],
+  ADVANCE_RECOVERY: ['استرداد سلفة على الراتب صُرفت للموظف ولم تُسجَّل في السلف', 'Takes back a salary advance that was paid to the employee and not recorded as a loan'],
+  DAMAGE_OR_LOSS: ['قيمة ضرر أو فقد تسبب به الموظف في ممتلكات الشركة', 'The value of company property the employee damaged or lost'],
+  TRAFFIC_FINE: ['مخالفة مرورية على مركبة الشركة يتحملها الموظف', 'A traffic fine on a company vehicle that the employee bears'],
+  PHONE_BILL: ['ما زاد من فاتورة هاتف العمل ويتحمله الموظف', 'The part of the work phone bill that the employee bears'],
+  PRIOR_OVERPAYMENT: ['استرداد مبلغ صُرف للموظف بالزيادة في شهر سابق', 'Takes back an amount the employee was paid too much in an earlier month'],
+  OTHER_DEDUCTION: ['خصم لا تناسبه الأنواع الأخرى، وتُكتب معه ملاحظة توضحه', 'A deduction that fits no other type; a note says what it is'],
   OTHER_ADDITION: ['إضافة لا تناسبها الأنواع الأخرى، وتُكتب معها ملاحظة توضحها', 'An addition that fits no other type; a note says what it is'],
 };
 const aboutOf = (code: string) => (ABOUT[code] ? { ready_description_ar: ABOUT[code][0], ready_description_en: ABOUT[code][1] } : {});

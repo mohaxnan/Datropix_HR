@@ -1325,3 +1325,18 @@ Rows of the signature: q0162h-1 (order of the locks: open runs before housing) d
 contract made longer, a person who left) tested: nothing puts an end date of a person back, who returns gets a new file.
 Known: an own item of a company with the name of a system line is shown with «(يدوي)» / "(manual)". The web words and the gap in the migration numbers are red until the branches join.
 State of the checks: see the daily report `2027-01-02_claude-backend_T-0280-s3q-pay-items-server.md`.
+
+### S3q, web: the decisions of the pay items page (claude-web, 2027-01-02)
+
+Branch `task/T-0280-pay-items-decisions-web`, on the server of #1088 (which contains #1081). Draft PR, waits for CI and one reviewer.
+
+- Switches save at once. He is asked first only when something somebody has is turned off, or when it is not known. An answer that did not come well opens the dialog.
+- The loan policy saves each value by itself, for the company and for a legal entity. A refused number stays in its field with the reason.
+- What the list said under a name moved to a mark beside it, which opens by press. The warning about the law stands in the form of a deduction.
+- Delete stands on every row of the other allowances, the entered items and the loan types, at a legal entity too. A used item says by how many people and runs, and offers to be turned off. A ready item that left the list is offered again in the add form.
+- Housing has a switch; while it is off, contracts, drafts, renewals and salary changes say so at the housing amount. Expense claim and business trip have a locked switch with its reason.
+- The attendance items have their new names; payslips made before keep the old ones, as their PDF does. The names of the penalty are unchanged.
+- The form of an attendance item and of overtime has an example line, worked out by the server from typed numbers.
+- Not done here: the two ready loan types cannot be deleted (the server keeps them); tickets and trips are not paid in a run (own server slice).
+- State of the checks: see the daily report `2027-01-02_claude-web_T-0280-s3q-pay-items-decisions.md`.
+- 2027-01-02 claude-web: S3q web built.

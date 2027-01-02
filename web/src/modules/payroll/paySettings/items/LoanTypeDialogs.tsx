@@ -155,7 +155,7 @@ export function LoanTypeSwitchDialog({
 }
 
 /** The question before a type goes for good. */
-export function LoanTypeDeleteDialog({ type: opened, read, onClose, onSaved, onInstead }: Omit<DialogProps, 'onGone'> & { /** Turn it off in place of deleting it. */ onInstead: (type: LoanType) => void }) {
+export function LoanTypeDeleteDialog({ type: opened, read, onClose, onSaved, onInstead, everywhere = false }: Omit<DialogProps, 'onGone'> & { /** He is at one legal entity, and it leaves the list of all of them. */ everywhere?: boolean; /** Turn it off in place of deleting it. */ onInstead: (type: LoanType) => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const nameOf = useItemName();
@@ -205,7 +205,11 @@ export function LoanTypeDeleteDialog({ type: opened, read, onClose, onSaved, onI
           <p>{t(type.ready ? (instead ? 'paySettings.loans.types.refused.ready' : 'paySettings.loans.types.refused.readyOff') : instead ? 'paySettings.loans.types.refused.used' : 'paySettings.loans.types.refused.usedOff')}</p>
           {type.loan_count ? <p>{t('paySettings.loans.types.count', { n: type.loan_count })}</p> : null}
         </Alert>
-      ) : <p className="text-sm">{t('paySettings.loans.types.deleteAbout')}</p>}
+      ) : (
+        <p className="text-sm">
+          {t('paySettings.loans.types.deleteAbout')} {everywhere ? t('paySettings.loans.entity.types.deleteEverywhere') : null}
+        </p>
+      )}
       {trouble.message}
     </FormDialog>
   );

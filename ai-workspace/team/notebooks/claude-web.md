@@ -9,6 +9,8 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0280 S3q: settings of pay items save at once. `useAtOnce(atOnce, submit)` sends without showing the dialog and shows it only when the change did not end well. `InfoMark` (`components/ui/info-mark.tsx`) holds what a list does not say; its popover has the role dialog, so a test must name the dialog it wants.
+  A payslip with `facts.words` below 3 has the old names (`oldItemLine.*`). A field that asks the server about a formula must stay mounted while the formula is wrong for a moment, or what was typed is lost.
 - 2027-01-02, T-0285: hour rate policies (`payroll/paySettings/hours/`). Send of a group of people only what changes (added, removed), not the list: it survives a change of somebody else and can be sent twice. What stands in `frame.head` of `SettingsSectionPage` stays mounted while the settings load; `frame.denied` replaces the denied state for a page that shows something of its own.
 - 2027-01-02: pages are registered in `app/pages.tsx` (own file `pages-*.js`, budget 51 kB), not in `App.tsx`. A test that counts requests on a sign-in page needs a session of 401 and must wait for the heading.
 - 2027-01-02, T-0279 S4, forgiving: `loans/ForgiveDialog.tsx`, `ForgivenNote.tsx`; what a run keeps is worked out from `useHeldRuns`, and a run the reader may not see is said as unknown, never guessed. A new stage needs a place in

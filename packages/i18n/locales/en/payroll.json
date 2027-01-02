@@ -5139,6 +5139,7 @@
         "leave": "If you choose another legal entity now, what you changed in the loan policy and did not save is lost.",
         "leaveGo": "Switch without saving",
         "types": {
+          "deleteEverywhere": "It leaves every legal entity, not only this one.",
           "about": "On, off and the way of payout are set here for “{{name}}” alone. The names and descriptions of the types are the same in the whole company.",
           "added": "“{{name}}” is added for every legal entity of the company.",
           "act": {

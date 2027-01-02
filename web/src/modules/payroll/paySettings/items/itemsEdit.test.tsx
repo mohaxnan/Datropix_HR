@@ -247,8 +247,8 @@ describe('editing', () => {
   it('the ready penalty says that the system may take it too, also over a description of the company (s3m-1)', async () => {
     const api = setup();
     const { user } = await open('deductions', api);
-    expect(row('DED_READY_PENALTY').getAllByText(/^جزاء يُكتب باليد ولم يُسجَّل في المخالفات/).length).toBeGreaterThan(0);
-    expect(row('DED_READY_ADJUSTMENT').getAllByText(/^خصم لتصحيح مبلغ في هذا الشهر/).length).toBeGreaterThan(0);
+    expect(row('DED_READY_PENALTY').getAllByText('خصم عن مخالفة غير مسجّلة في المخالفات، فالمسجّلة يخصمها المسير تلقائيًا').length).toBeGreaterThan(0);
+    expect(row('DED_READY_ADJUSTMENT').getAllByText('خصم لمرة واحدة يصحح مبلغًا في راتب هذا الشهر').length).toBeGreaterThan(0);
     await user.click(row('DED_READY_PENALTY').getByRole('button', { name: 'تنبيه عن «خصم جزائي»' }));
     expect(await screen.findByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
     await user.keyboard('{Escape}');
@@ -432,6 +432,7 @@ describe('switches with a rule of their own', () => {
     const { user } = await open('allowances', api);
     await user.click(row('HOUSING').getByRole('switch'));
     expect(await (await dialog()).findByText(/^لا يُوقف بدل السكن ما دام في عقود موظفين\. عدد الموظفين: [1-9]/)).toBeInTheDocument();
+    expect(screen.queryByText('ليس عند أي موظف الآن.')).toBeNull();
     expect(row('HOUSING').getByRole('switch', { hidden: true })).toBeChecked();
     for (const contracts of api.db.people.contracts.values()) for (const contract of contracts) contract.housing_allowance = 0;
     await user.keyboard('{Escape}');

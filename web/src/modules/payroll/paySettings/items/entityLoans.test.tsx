@@ -26,7 +26,7 @@ function open({ extra = [], locale, more = '', prepare }: { extra?: RequestHandl
   seedLoanEntities(db);
   const sent: unknown[] = [];
   const spy = http.all('*/v1/*', async ({ request }) => {
-    if (request.method !== 'GET') sent.push(await request.clone().json());
+    if (!['GET', 'DELETE'].includes(request.method)) sent.push(await request.clone().json());
   });
   const client = createMockApiClient([spy, ...extra, ...createSettingsHandlers({ loans: db }), ...createLoansHandlers(db)]);
   prepare?.(db);
@@ -320,6 +320,18 @@ describe('the types in a legal entity', () => {
     await screen.findByText(/رجع «سلفة السيارة»/);
     expect(sent[1]).toEqual({ expected_version: 1, stopped: null, payout_ways: null, default_payout: null });
     expect(row(carId(db)).getByRole('switch')).toBeChecked();
+  });
+
+  it('one that no loan has is deleted from there too, and he is told that it leaves every legal entity', async () => {
+    const { db, user } = open();
+    await ready(db);
+    const marriage = db.types[3]!.names.id;
+    await user.click(row(marriage).getByRole('button', { name: 'حذف: سلفة الزواج' }));
+    const question = await dialog('حذف «سلفة الزواج»؟');
+    expect(question.getByText(/ويختفي عند كل الجهات القانونية، لا عند هذه الجهة وحدها\.$/)).toBeInTheDocument();
+    await user.click(question.getByRole('button', { name: 'حذف' }));
+    await waitFor(() => expect(document.querySelector(`[data-item="${marriage}"]`)).toBeNull());
+    expect(db.types.some(({ names }) => names.id === marriage)).toBe(false);
   });
 
   it('is on there although the company has it off', async () => {
