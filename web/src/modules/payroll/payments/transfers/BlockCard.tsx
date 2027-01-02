@@ -10,7 +10,8 @@ import { PAYROLL_PATHS } from '../../paths';
 import { Sar } from '../../payrollUi';
 import { useTransfersTranslation } from './useTransfersTranslation';
 import { BLOCK_MENU, type BlockEntry, FILE_WAYS, LINE_BEFORE, WAY_ICON, showsRing } from './blockLayout';
-import { type RunPaymentBlock, type Transfer, canDo, inRest, paidPercent, payableOf, transferSearch, withAction } from './transfersModel';
+import { type Owing, type RunPaymentBlock, type Transfer, canDo, inRest, ownInFile, paidPercent, payableOf, transferSearch, withAction } from './transfersModel';
+import { AgainstList } from './Against';
 import { BlockBadge } from './transfersUi';
 import type { TransferStepKind } from './useTransferSteps';
 
@@ -26,6 +27,7 @@ export type BlockStep = 'pay' | 'prepare' | 'bankFile' | 'excel' | 'cancel';
 export function BlockCard({
   runId,
   block,
+  owing,
   mayPay,
   mayExport,
   onStep,
@@ -33,6 +35,8 @@ export function BlockCard({
 }: {
   runId: string;
   block: RunPaymentBlock;
+  /** Open corrections against those of the block who are not paid yet. */
+  owing: readonly Owing[];
   mayPay: boolean;
   mayExport: boolean;
   onStep: (step: BlockStep) => void;
@@ -106,6 +110,7 @@ export function BlockCard({
         </div>
       </div>
       {block.state === 'NOT_PAID' ? null : <LeftToPay block={block} percent={percent} />}
+      <AgainstList items={owing} links className="mt-4" />
       {mayPay ? <WhyNoButton block={block} others={payable.length} /> : null}
       {prepared.length > 0 ? (
         <ul aria-label={t('transfers.preparedList')} className="mt-4 flex flex-col divide-y divide-border border-t border-border">
@@ -208,6 +213,7 @@ function PreparedRow({ transfer, onStep }: { transfer: Transfer; onStep: (kind: 
             .filter(Boolean)
             .join(' · ')}
         </span>
+        {ownInFile(transfer) ? <span className="block text-xs text-muted-foreground">{t('transfers.refused.OWN_SALARY_IN_FILE')}</span> : null}
       </p>
       <div className="flex flex-wrap gap-2 empty:hidden">
         {canDo(transfer, 'EXPORT') ? (

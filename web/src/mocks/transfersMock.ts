@@ -39,6 +39,14 @@ export const slipsIn = (transfer: MockTransfer): Payslip[] => transfer.slips.fil
 export const liveTransferOf = (db: PayrollDb, slip: Payslip): MockTransfer | undefined =>
   transfersOf(db).find((one) => one.state !== 'CANCELLED' && one.slips.some((entry) => entry.slip.id === slip.id && !entry.gone));
 
+/** A bank file of a transfer was made: whom it left out leaves the transfer too. */
+export function fileMade(transfer: MockTransfer, leftOut: readonly Payslip[]): void {
+  transfer.file_exported_at = now();
+  if (leftOut.length === 0) return;
+  for (const entry of transfer.slips) if (!entry.gone && leftOut.includes(entry.slip)) Object.assign(entry, { gone: 'NOT_IN_FILE', gone_at: now() });
+  transfer.version += 1;
+}
+
 /** How his file says he is paid now. */
 function wayNow(db: PayrollDb, slip: Payslip): Way {
   const stored = storedDetails(db.people, slip.employee_id);
@@ -68,10 +76,13 @@ function problemsOf(db: PayrollDb, slip: Payslip): Schemas['PaymentProblem'][] {
 
 const sumOf = (slips: readonly Payslip[]) => ({ people: slips.length, amount: slips.reduce((sum, slip) => sum + slip.net_amount, 0) });
 
-function shown(transfer: MockTransfer): Transfer {
+/** The caller's own salary went into its bank file. */
+const ownInFile = (db: PayrollDb, transfer: MockTransfer) => transfer.file_exported_at !== null && slipsIn(transfer).some((slip) => isOwn(db, slip));
+
+function shown(db: PayrollDb, transfer: MockTransfer): Transfer {
   const { people, amount } = sumOf(slipsIn(transfer));
   const actions: Transfer['allowed_actions'] =
-    transfer.state === 'PREPARED' ? ['PAY', 'CANCEL', 'CHANGE_DAY', ...(['CASH', 'ABROAD'].includes(transfer.way) ? [] : (['EXPORT'] as const))] : transfer.state === 'PAID' ? ['CANCEL'] : [];
+    transfer.state === 'PREPARED' ? [...(ownInFile(db, transfer) ? [] : (['PAY'] as const)), 'CANCEL', 'CHANGE_DAY', ...(['CASH', 'ABROAD'].includes(transfer.way) ? [] : (['EXPORT'] as const))] : transfer.state === 'PAID' ? ['CANCEL'] : [];
   const { slips, ...rest } = transfer;
   return { ...rest, people, amount, allowed_actions: slips.length > 0 ? actions : [] };
 }
@@ -118,7 +129,7 @@ export function blocksOf(db: PayrollDb, run: PayrollRun, facts: Facts): Schemas[
         transfers: transfersOf(db)
           .filter((one) => one.run_id === run.id && one.way === way && one.state !== 'CANCELLED')
           .reverse()
-          .map((one) => shown(one)),
+          .map((one) => shown(db, one)),
         may_transfer: !['NO_WAY', 'CHEQUE'].includes(way) && (way !== 'CASH' || db.cashExempt) && rest.some((slip) => !isOwn(db, slip)),
       },
     ];
@@ -234,7 +245,7 @@ export function transferHandlers(db: PayrollDb, facts: Facts): RequestHandler[] 
   const result = (transfer: MockTransfer, leftOut: Person[] = []) => {
     const run = findRun(transfer.run_id)!;
     run.payment = summaryOfRun(db, run);
-    return HttpResponse.json({ transfer: shown(transfer), left_out: leftOut, page: blocksOf(db, run, facts) } satisfies Schemas['PayrollTransferResult']);
+    return HttpResponse.json({ transfer: shown(db, transfer), left_out: leftOut, page: blocksOf(db, run, facts) } satisfies Schemas['PayrollTransferResult']);
   };
   const wrongPaid = (run: PayrollRun, { paid_on: day, reason, reference }: Paid, prefix: string) => [
     ...(day > db.today ? [{ field: `${prefix}paid_on`, code: 'FUTURE_DATE' }] : day < `${run.month}-01` ? [{ field: `${prefix}paid_on`, code: 'DATE_BEFORE_MONTH' }] : []),
@@ -327,13 +338,13 @@ export function transferHandlers(db: PayrollDb, facts: Facts): RequestHandler[] 
       const limit = Number(query.get('limit') ?? 50);
       const from = Number(query.get('cursor') ?? 0);
       const more = from + limit < found.length;
-      return HttpResponse.json({ items: found.slice(from, from + limit).map((one) => shown(one)), page: { has_more: more, next_cursor: more ? String(from + limit) : null } });
+      return HttpResponse.json({ items: found.slice(from, from + limit).map((one) => shown(db, one)), page: { has_more: more, next_cursor: more ? String(from + limit) : null } });
     }),
     http.get('*/v1/payroll/transfers/:id', ({ params }) => {
       const transfer = find(params.id);
       if (!transfer) return refused(404);
       return HttpResponse.json({
-        transfer: shown(transfer),
+        transfer: shown(db, transfer),
         people: transfer.slips.map(({ slip, gone, gone_at: at }) => ({
           payslip_id: slip.id,
           run_id: slip.run_id,
@@ -366,6 +377,7 @@ export function transferHandlers(db: PayrollDb, facts: Facts): RequestHandler[] 
       if (input.expected_version !== transfer.version) return refused(409, [{ field: 'expected_version', code: 'STALE' }]);
       const wrong = wrongPaid(findRun(transfer.run_id)!, input.paid, 'paid.');
       if (wrong.length > 0) return refused(400, wrong);
+      if (ownInFile(db, transfer)) return refused(409, [{ field: 'people', code: 'OWN_SALARY_IN_FILE' }]);
       const own = transfer.slips.filter(({ slip, gone }) => !gone && isOwn(db, slip));
       if (own.length === slipsIn(transfer).length) return refused(400, [{ field: 'people', code: 'OWN_SALARY' }]);
       for (const entry of own) Object.assign(entry, { gone: 'OWN_SALARY', gone_at: now() });
@@ -380,6 +392,7 @@ export function transferHandlers(db: PayrollDb, facts: Facts): RequestHandler[] 
       if (transfer.state === 'CANCELLED') return refused(409, [{ field: 'state', code: 'CANCELLED' }]);
       if (input.expected_version !== transfer.version) return refused(409, [{ field: 'expected_version', code: 'STALE' }]);
       if ([...input.reason.trim()].length < 10) return refused(400, [{ field: 'reason', code: 'LENGTH' }]);
+      if (transfer.state === 'PREPARED' && transfer.file_exported_at && !input.acknowledge_bank_file) return refused(409, [{ field: 'acknowledge_bank_file', code: 'BANK_FILE_EXPORTED' }]);
       if (transfer.state === 'PAID') {
         if (slipsIn(transfer).some((slip) => isOwn(db, slip))) return refused(400, [{ field: 'people', code: 'OWN_SALARY' }]);
         const stuck = slipsIn(transfer).flatMap((slip) => {

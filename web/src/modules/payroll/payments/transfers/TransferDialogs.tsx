@@ -1,11 +1,12 @@
 import { type ReactNode, useState } from 'react';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import type { ClientResult } from '@/lib/apiResult';
+import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
-import { FormDialog } from '@/modules/approvals/approvalsUi';
+import { CheckboxField, FormDialog } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { payrollApi } from '../../payrollApi';
+import { formatSar } from '../../payrollModel';
 import { Sar } from '../../payrollUi';
 import { useTransfersTranslation } from './useTransfersTranslation';
 import { reasonProblem } from '../paymentsModel';
@@ -22,6 +23,7 @@ import {
   fieldErrors,
   paidBody,
 } from './transfersModel';
+import { AgainstInForm } from './Against';
 import { RefusalsOfTransfer, TransferBadge, TransferRefusals, type TransferSave, usePersonName, useTransferSave } from './transfersUi';
 
 interface SaveProps {
@@ -166,7 +168,9 @@ export function PayPeopleDialog({ run, way, people, ...props }: NewProps) {
         const body = { ...content, idempotency_key: save.keyFor(content) };
         return { call: () => payrollApi.createTransfer(client, run.id, body), sent: people };
       }}
-    />
+    >
+      <AgainstInForm people={people} />
+    </PaidForm>
   );
 }
 
@@ -175,16 +179,26 @@ export function PayTransferDialog({ transfer, ...props }: SaveProps & { transfer
   const { t } = useTransfersTranslation();
   const client = useApiClient();
   const save = useTransferSave(props);
+  // Its run says who is in it, and which of them is the caller: his own salary is not recorded with it.
+  const { state } = useApiLoad(() => payrollApi.paymentBlocks(client, transfer.run_id), [client, transfer.run_id, transfer.version]);
+  const people = state.status === 'ready' ? state.data.blocks.flatMap((block) => block.people).filter((person) => person.transfer_id === transfer.id) : [];
+  const own = people.find((person) => person.is_own);
+  const onlyOwn = !!own && transfer.people === 1;
   return (
     <PaidForm
       save={save}
       title={t('transfers.pay.titleOne', { number: transfer.number })}
       month={transfer.month}
-      people={transfer.people}
-      amount={transfer.amount}
+      people={transfer.people - (own ? 1 : 0)}
+      amount={transfer.amount - (own?.amount ?? 0)}
+      blocked={onlyOwn}
       refusals={<RefusalsOfTransfer save={save} transferId={transfer.id} />}
       send={(paid) => ({ call: () => payrollApi.payTransfer(client, transfer.id, { expected_version: transfer.version, paid }) })}
-    />
+    >
+      {own ? <InlineMessage tone="warning">{t('transfers.pay.own', { amount: formatSar(own.amount) })}</InlineMessage> : null}
+      {state.status === 'failed' ? <InlineMessage tone="warning">{t('transfers.pay.peopleUnknown')}</InlineMessage> : null}
+      {state.status === 'ready' ? <AgainstInForm people={people.filter((person) => !person.is_own)} /> : null}
+    </PaidForm>
   );
 }
 
@@ -230,6 +244,7 @@ export function PrepareDialog({ run, way, people, forFile = false, ...props }: N
     >
       {refusals}
       <p className="text-sm">{t('transfers.prepare.text')}</p>
+      <AgainstInForm people={people} />
       {forFile ? <p className="text-sm">{t('transfers.prepare.forFile')}</p> : null}
       <DayField value={day} error={error} onChange={(next) => { setDay(next); setError(undefined); }} />
     </FormDialog>
@@ -298,14 +313,18 @@ export function CancelTransferDialog({ transfers, ...props }: SaveProps & { tran
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [asked, setAsked] = useState(false);
+  const [knowsFile, setKnowsFile] = useState(false);
+  const dates = useDateFormatters();
   const transfer = transfers.find(({ id }) => id === chosen);
+  // The bank may have the file of a transfer that waits: cancelled here, it is paid there all the same.
+  const fileAt = transfer?.state === 'PREPARED' ? transfer.file_exported_at : null;
 
   async function submit() {
     setAsked(true);
     const problem = reasonProblem(reason);
     setError(problem);
-    if (problem || !transfer) return true;
-    const outcome = await save.save(() => payrollApi.cancelTransfer(client, transfer.id, { expected_version: transfer.version, reason: reason.trim() }));
+    if (problem || !transfer || (fileAt && !knowsFile)) return true;
+    const outcome = await save.save(() => payrollApi.cancelTransfer(client, transfer.id, { expected_version: transfer.version, reason: reason.trim(), ...(fileAt ? { acknowledge_bank_file: true } : {}) }));
     if (!outcome || outcome.ok) return false;
     const wrong = fieldErrors(outcome.failure.details).reason;
     setError(wrong);
@@ -318,7 +337,7 @@ export function CancelTransferDialog({ transfers, ...props }: SaveProps & { tran
       description={transfer ? <HowMany people={transfer.people} amount={transfer.amount} /> : undefined}
       saving={save.saving}
       failure={save.failure}
-      hasErrors={!!error || (asked && !transfer)}
+      hasErrors={!!error || (asked && (!transfer || (!!fileAt && !knowsFile)))}
       onClose={save.close}
       onSubmit={submit}
       submitLabel={t('transfers.cancel.save')}
@@ -326,9 +345,16 @@ export function CancelTransferDialog({ transfers, ...props }: SaveProps & { tran
       dismissLabel={t('transfers.cancel.keep')}
     >
       {transfer ? <RefusalsOfTransfer save={save} transferId={transfer.id} /> : null}
-      {transfers.length > 1 ? <TransferChoice transfers={transfers} value={chosen} onChange={setChosen} legend={t('transfers.cancel.which')} /> : null}
+      {transfers.length > 1 ? <TransferChoice transfers={transfers} value={chosen} onChange={(id) => { setChosen(id); setKnowsFile(false); setAsked(false); }} legend={t('transfers.cancel.which')} /> : null}
       {asked && !transfer ? <p role="alert" className="text-xs font-medium text-danger-fg">{t('transfers.cancel.whichError')}</p> : null}
       <p className="text-sm">{t(transfer?.state === 'PREPARED' ? 'transfers.cancel.textPrepared' : 'transfers.cancel.text')}</p>
+      {fileAt ? (
+        <div className="flex flex-col gap-2">
+          <InlineMessage tone="warning">{t('transfers.cancel.fileMade', { at: dates.instant(fileAt) })}</InlineMessage>
+          <CheckboxField name="acknowledge_bank_file" label={t('transfers.cancel.acknowledge')} checked={knowsFile} onChange={setKnowsFile} />
+          {asked && !knowsFile ? <p role="alert" className="text-xs font-medium text-danger-fg">{t('transfers.cancel.tick')}</p> : null}
+        </div>
+      ) : null}
       <Field label={t('transfers.cancel.reason')} hint={t('payments.undo.hint')} required error={error ? t(error) : undefined}>
         {(control) => <Input {...control} name="reason" value={reason} onChange={({ target }) => { setReason(target.value); setError(undefined); }} />}
       </Field>

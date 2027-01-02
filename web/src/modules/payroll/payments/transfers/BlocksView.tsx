@@ -15,6 +15,7 @@ import { payrollApi } from '../../payrollApi';
 import type { PayrollRun } from '../../payrollTypes';
 import { Sar } from '../../payrollUi';
 import { useTransfersTranslation } from './useTransfersTranslation';
+import { AgainstUnknown, useAgainst } from './Against';
 import { BlockCard, type BlockStep } from './BlockCard';
 import { ChoosePeople } from './ChoosePeople';
 import { CancelTransferDialog, PayPeopleDialog, PrepareDialog, TransferChoice } from './TransferDialogs';
@@ -60,6 +61,7 @@ function Blocks({ run, page, onPage, onReread }: { run: PayrollRun; page: RunPay
   const { t } = useTransfersTranslation();
   const client = useApiClient();
   const may = useRunRights(run);
+  const against = useAgainst();
   const doneText = useDoneText();
   const choosing = readChoose(useLocationSearch());
   const [open, setOpen] = useState<Open | null>(null);
@@ -154,12 +156,13 @@ function Blocks({ run, page, onPage, onReread }: { run: PayrollRun; page: RunPay
           ) : null}
           <Denied run={run} page={page} />
           <Problems page={page} />
+          <AgainstUnknown against={against} className="mb-4" />
           {page.blocks.length === 0 ? (
             <EmptyState icon={BanknoteIcon} title={t('transfers.noBlocks')} />
           ) : (
             <div className="flex flex-col gap-4">
               {page.blocks.map((one) => (
-                <BlockCard key={one.way} runId={run.id} block={one} mayPay={may('RECORD_PAYMENTS')} mayExport={may('EXPORT')} onStep={(what) => step(one.way, what)} onTransfer={steps.start} />
+                <BlockCard key={one.way} runId={run.id} block={one} owing={against.of(one.people.filter((person) => person.status === 'DUE'))} mayPay={may('RECORD_PAYMENTS')} mayExport={may('EXPORT')} onStep={(what) => step(one.way, what)} onTransfer={steps.start} />
               ))}
             </div>
           )}

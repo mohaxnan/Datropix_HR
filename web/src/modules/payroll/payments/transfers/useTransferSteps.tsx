@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
+import { callApi, useApiLoad } from '@/lib/apiResult';
 import { BankFileDialog } from '../../bankFile/BankFileDialog';
 import { PAYROLL_PATHS } from '../../paths';
 import { payrollApi } from '../../payrollApi';
@@ -23,7 +23,7 @@ function TransferFile({ transfer, onClose, onMade }: { transfer: Transfer; onClo
   const { t } = useTransfersTranslation();
   const client = useApiClient();
   const { state, reload } = useApiLoad(() => payrollApi.getRun(client, transfer.run_id), [client, transfer.run_id]);
-  if (state.status === 'ready') return <BankFileDialog run={state.data} transfer={transfer} title={t('transfers.fileTitle', { number: transfer.number })} onClose={onClose} onMade={onMade} />;
+  if (state.status === 'ready') return <BankFileDialog run={state.data} transfer={transfer} title={t('transfers.fileTitle', { number: transfer.number })} leftOut={t('transfers.fileLeftOut')} nobody={t('transfers.fileNobody')} onClose={onClose} onMade={onMade} />;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent closeLabel={t('bankFile.close')}>
@@ -51,6 +51,7 @@ export function useDoneText() {
  */
 export function useTransferSteps({ onChanged, onReread }: { onChanged: (result: TransferResult, done: string) => void; onReread: () => Promise<unknown> }) {
   const { t } = useTransfersTranslation();
+  const client = useApiClient();
   const doneText = useDoneText();
   const [open, setOpen] = useState<{ kind: TransferStepKind; transfer: Transfer } | null>(null);
   const close = () => setOpen(null);
@@ -58,7 +59,15 @@ export function useTransferSteps({ onChanged, onReread }: { onChanged: (result: 
     close();
     onChanged(result, doneText(kind, result));
   };
-  const props = { onReread, onClose: close };
+  // The form goes on with the transfer as it is now: saved again with the old version it would be refused every time.
+  const reread = async () => {
+    await onReread();
+    const id = open?.transfer.id;
+    if (!id) return;
+    const fresh = await callApi(() => payrollApi.transfer(client, id));
+    if (fresh.ok) setOpen((prev) => (prev?.transfer.id === id ? { ...prev, transfer: fresh.data.transfer } : prev));
+  };
+  const props = { onReread: reread, onClose: close };
   let dialog: ReactNode = null;
   if (open?.kind === 'pay') dialog = <PayTransferDialog {...props} transfer={open.transfer} onSaved={saved('paid')} />;
   if (open?.kind === 'day') dialog = <TransferDayDialog {...props} transfer={open.transfer} onSaved={saved('day')} />;

@@ -12,6 +12,7 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { preparedByColleague, transferPaidByColleague, transfersOf } from '@/mocks/transfersMock';
 import { renderScreen } from '@/test/fakeApi';
 import { PAYROLL_PATHS } from '../../paths';
+import { payrollApi } from '../../payrollApi';
 import { formatSar } from '../../payrollModel';
 import { PayrollRoutePage } from '../../PayrollRoutePage';
 import { TransfersRoutePage } from './TransfersPage';
@@ -46,7 +47,7 @@ function setup(extra: (api: { db: ReturnType<typeof createPayrollDb> }) => Reque
     window.history.replaceState(null, '', path);
     return renderScreen(path.startsWith(PAYROLL_PATHS.transfers()) ? <TransfersRoutePage /> : <PayrollRoutePage />, { client, permissions });
   };
-  return { db, people, run, slips, nameOf, open, sent };
+  return { db, people, run, slips, nameOf, client, open, sent };
 }
 const block = async (name: string) => within(await screen.findByRole('region', { name }, { timeout: 10_000 }));
 const dialog = () => within(screen.getByRole('dialog'));
@@ -224,6 +225,116 @@ describe('a transfer for chosen people', () => {
     await user.click(dialog().getByRole('button', { name: 'إلغاء الدفعة' }));
     expect(await dialog().findByText(`أكّد ${api.nameOf(5)} استلام راتبه، فلا تُلغى الدفعة.`)).toBeInTheDocument();
     expect(transfer.state).toBe('PAID');
+  });
+});
+
+describe('what has to be known before paying', () => {
+  /** An open correction against person `index`, as HR makes it. */
+  async function correct(api: ReturnType<typeof setup>, index: number) {
+    const draft = { start_from: 'PAID' as const, keep: [], lines: [{ code: 'WORK_DAYS_DEDUCTED', days: 1 }] };
+    const preview = await payrollApi.previewCorrection(api.client, api.run.id, api.slips[index]!.employee_id, draft);
+    await payrollApi.createCorrection(api.client, api.run.id, api.slips[index]!.employee_id, { draft, check: preview.data!.check, reason: 'يوم غياب لم يُخصم', consent_on: api.db.today });
+    return formatSar(-preview.data!.figures.net_difference);
+  }
+
+  it('an open correction against somebody stands on his block and in the form, also when he has left (q1162-1)', async () => {
+    const api = setup();
+    const owed = await correct(api, 4);
+    api.people.employees.find(({ id }) => id === api.slips[4]!.employee_id)!.status = 'INACTIVE';
+    const { user } = api.open();
+    const direct = await block('تحويل مباشر');
+    const line = (await direct.findByRole('link', { name: api.nameOf(4) })).closest('li')!;
+    expect(line).toHaveTextContent(owed);
+    expect(line).toHaveTextContent('انتهت خدمته، فلن يخصمه مسير قادم');
+    expect((await block('ملف الأجور')).queryByText(/من تصحيح قسيمة/)).toBeNull();
+    await user.click(direct.getByRole('button', { name: 'تسجيل الصرف' }));
+    expect((await dialog().findByText(new RegExp(api.nameOf(4)))).closest('li')).toHaveTextContent(owed);
+    expect(dialog().queryByRole('link')).toBeNull();
+  });
+
+  it('his own salary is named before he saves, and is not in the sum (q1162-3)', async () => {
+    const api = setup();
+    const transfer = preparedByColleague(api.db, api.run, api.slips.slice(0, 2), COLLEAGUE);
+    const { user } = api.open(PAYROLL_PATHS.transfer(transfer.id));
+    await user.click(await screen.findByRole('button', { name: 'تسجيل الصرف' }));
+    expect(await dialog().findByText(/^راتبك أنت في هذه الدفعة/)).toHaveTextContent(formatSar(api.slips[0]!.net_amount));
+    expect(dialog().getByText(/^موظف واحد/)).toHaveTextContent(formatSar(api.slips[1]!.net_amount));
+  });
+
+  it('changed by somebody else meanwhile: the second save goes with the transfer as it is now (q1162-2)', async () => {
+    const api = setup();
+    const transfer = preparedByColleague(api.db, api.run, api.slips.slice(1, 3), COLLEAGUE);
+    const { user } = api.open(PAYROLL_PATHS.transfer(transfer.id));
+    await user.click(await screen.findByRole('button', { name: 'تسجيل الصرف' }));
+    await user.type(dialog().getByLabelText(/^السبب/), WHY);
+    transfer.version += 1;
+    await user.click(dialog().getByRole('button', { name: 'تسجيل الصرف' }));
+    expect(await dialog().findByText(/^تغيّرت هذه الدفعة بعد أن فتحتها/)).toBeInTheDocument();
+    await user.click(dialog().getByRole('button', { name: 'تسجيل الصرف' }));
+    expect(await screen.findByText(/^سُجّل صرف الدفعة رقم 1\./)).toBeInTheDocument();
+  });
+});
+
+describe('the bank file of a transfer', () => {
+  beforeEach(() => void Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }));
+  const withoutIban = (api: ReturnType<typeof setup>, index: number) => Object.assign(api.people.employees.find(({ id }) => id === api.slips[index]!.employee_id)!, { iban: null });
+
+  it('whom it leaves out leaves the transfer and is to be paid again', async () => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const api = setup();
+    const transfer = preparedByColleague(api.db, api.run, api.slips.slice(1, 3), COLLEAGUE);
+    withoutIban(api, 2);
+    const { user } = api.open(PAYROLL_PATHS.transfer(transfer.id));
+    await user.click(await screen.findByRole('button', { name: 'ملف البنك' }));
+    await user.click(await dialog().findByRole('button', { name: 'جهّز ملف البنك' }));
+    expect(await dialog().findByText(/^من لم يدخل الملف خرج من الدفعة/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(await screen.findByText('لم يدخل ملف البنك، وراتبه لم يُصرف')).toBeInTheDocument();
+    expect(transfer.slips.map(({ gone }) => gone)).toEqual([null, 'NOT_IN_FILE']);
+  });
+
+  it('nobody can be in it: each with his reason, and the transfer stays', async () => {
+    const api = setup();
+    const transfer = preparedByColleague(api.db, api.run, api.slips.slice(1, 2), COLLEAGUE);
+    withoutIban(api, 1);
+    const { user } = api.open(PAYROLL_PATHS.transfer(transfer.id));
+    await user.click(await screen.findByRole('button', { name: 'ملف البنك' }));
+    await user.click(await dialog().findByRole('button', { name: 'جهّز ملف البنك' }));
+    expect(await dialog().findByText(/^لم يُعدّ الملف/)).toBeInTheDocument();
+    expect(dialog().getByText(/لا يوجد رقم آيبان/)).toBeInTheDocument();
+    expect(transfer.file_exported_at).toBeNull();
+  });
+
+  it('with his own salary in the file somebody else marks it paid; cancelling asks about the file first', async () => {
+    const api = setup();
+    const transfer = preparedByColleague(api.db, api.run, api.slips.slice(0, 2), COLLEAGUE);
+    transfer.file_exported_at = '2026-12-29T08:00:00Z';
+    const { user } = api.open(PAYROLL_PATHS.transfer(transfer.id));
+    expect(await screen.findByText(/^راتبك أنت في ملف البنك لهذه الدفعة/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'تسجيل الصرف' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'خيارات الدفعة رقم 1' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'إلغاء الدفعة' }));
+    await user.type(dialog().getByLabelText(/^سبب الإلغاء/), 'الملف فيه خطأ في المبلغ');
+    await user.click(dialog().getByRole('button', { name: 'إلغاء الدفعة' }));
+    expect(dialog().getByText('ضع علامة على هذا الإقرار أولًا.')).toBeInTheDocument();
+    expect(transfer.state).toBe('PREPARED');
+    await user.click(dialog().getByRole('checkbox', { name: /^أعلم أن ملف البنك/ }));
+    await user.click(dialog().getByRole('button', { name: 'إلغاء الدفعة' }));
+    expect(await screen.findByText('أُلغيت الدفعة رقم 1.')).toBeInTheDocument();
+  });
+
+  it('a file made meanwhile: the server asks, and the form then shows the question', async () => {
+    const api = setup();
+    const transfer = preparedByColleague(api.db, api.run, api.slips.slice(1, 3), COLLEAGUE);
+    const { user } = api.open(PAYROLL_PATHS.transfer(transfer.id));
+    await user.click(await screen.findByRole('button', { name: 'خيارات الدفعة رقم 1' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'إلغاء الدفعة' }));
+    await user.type(dialog().getByLabelText(/^سبب الإلغاء/), 'الملف فيه خطأ في المبلغ');
+    transfer.file_exported_at = '2026-12-29T08:00:00Z';
+    await user.click(dialog().getByRole('button', { name: 'إلغاء الدفعة' }));
+    await user.click(await dialog().findByRole('checkbox', { name: /^أعلم أن ملف البنك/ }));
+    await user.click(dialog().getByRole('button', { name: 'إلغاء الدفعة' }));
+    expect(await screen.findByText('أُلغيت الدفعة رقم 1.')).toBeInTheDocument();
   });
 });
 

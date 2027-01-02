@@ -3,7 +3,7 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { sarInputValue } from '@/modules/payroll/payrollModel';
 import type { PayrollRun, Payslip } from '@/modules/payroll/payrollTypes';
-import { liveTransferOf, slipsIn, transfersOf } from './transfersMock';
+import { fileMade, liveTransferOf, slipsIn, transfersOf } from './transfersMock';
 import type { PayrollDb } from './payrollHandlers';
 import { accountComplete, storedDetails } from './payrollDetailsMock';
 
@@ -175,7 +175,11 @@ export function createPayrollExportHandlers(db: PayrollDb, helpers: ExportHelper
       if (transfer && transfer.state !== 'PREPARED') return error(409, 'CONFLICT', [{ field: 'transfer_id', code: 'NOT_PREPARED' }]);
       const slips = transfer ? slipsIn(transfer) : (db.payslips.get(run.id) ?? []).filter((slip) => !ids || ids.includes(slip.employee_id));
       const reasons = new Map(slips.map((slip) => [slip.employee_id, skipReasonOf(db, run, slip, wageType, helpers, !!transfer)]));
-      if (transfer) transfer.file_exported_at = new Date().toISOString();
+      if (transfer) {
+        const out = slips.filter((slip) => reasons.get(slip.employee_id) !== null);
+        if (out.length === slips.length) return error(409, 'CONFLICT', out.map((slip) => ({ field: `people[${slip.employee_id}]`, code: reasons.get(slip.employee_id)! })));
+        fileMade(transfer, out);
+      }
       const included = slips.filter((slip) => reasons.get(slip.employee_id) === null);
       const header = exportMock(db).headers.get(run.legal_entity_id) ?? DEFAULT_HEADER;
       const gaps: Schemas['WpsHeaderGap'][] = [];

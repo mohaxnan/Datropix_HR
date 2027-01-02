@@ -71,7 +71,9 @@
       "reasonHint": "Example: the salaries were sent from the bank site. For HR only.",
       "reference": "Transaction number (optional)",
       "referenceHint": "One number for the whole transfer, as the bank shows it.",
-      "save": "Mark as paid"
+      "save": "Mark as paid",
+      "own": "Your own salary is in this transfer ({{amount}}) and is not recorded with it. Somebody else records it.",
+      "peopleUnknown": "The employees of this transfer could not be read. If your own salary is among them, it is not recorded with it."
     },
     "prepare": {
       "title": "Prepare a transfer: {{way}}",
@@ -92,10 +94,13 @@
       "which": "Which transfer?",
       "whichError": "Choose a transfer.",
       "text": "The salaries of this transfer go back to “Not paid yet”. This does not bring back money that was really paid. It cannot be cancelled once one of its employees has confirmed the receipt.",
-      "textPrepared": "These salaries can be paid again. If you sent its file to the bank, stop it there as well.",
+      "textPrepared": "These salaries can be paid again.",
       "reason": "Reason",
       "save": "Cancel the transfer",
-      "keep": "Go back"
+      "keep": "Go back",
+      "fileMade": "The bank file of this transfer was made on {{at}}. If it reached the bank, the bank may pay it: stop it there before you pay these salaries again.",
+      "acknowledge": "I know the bank file was made and may be at the bank",
+      "tick": "Tick this confirmation first."
     },
     "done": {
       "prepared": "Transfer no. {{number}} is prepared. Employees: {{n}}. Amount: {{amount}}.",
@@ -153,7 +158,9 @@
       "OWN_SALARY": "Nobody records his own salary. Somebody else records it.",
       "TOO_MANY": "A transfer takes at most {{max}} employees. Choose fewer.",
       "CASH_NOT_EXEMPT": "Cash cannot be recorded without an exemption in the settings.",
-      "NOT_ALLOWED": "No transfer can be made this way."
+      "NOT_ALLOWED": "No transfer can be made this way.",
+      "OWN_SALARY_IN_FILE": "Your own salary is in the bank file of this transfer, so somebody else marks it as paid.",
+      "BANK_FILE_EXPORTED": "A bank file of this transfer was made. Confirm that first, then cancel it."
     },
     "person": {
       "ALREADY_PAID": "The salary of {{name}} is already recorded as paid.",
@@ -208,13 +215,22 @@
     "left": {
       "CANCELLED": "The transfer was cancelled",
       "UNDONE": "Payment record undone",
-      "OWN_SALARY": "Somebody else records it"
+      "OWN_SALARY": "Somebody else records it",
+      "NOT_IN_FILE": "Not in the bank file, and not paid yet"
     },
     "history": {
       "CREATED": "Transfer made",
       "EXPORTED": "Last bank file",
       "PAID": "Marked as paid",
       "CANCELLED": "Transfer cancelled"
-    }
+    },
+    "against": {
+      "title": "Some of them owe an amount from a payslip correction ({{n}}). What is paid here has not changed.",
+      "next": "deducted in a later run",
+      "gone": "has left, so no coming run deducts it",
+      "loading": "Checking the payslip corrections…"
+    },
+    "fileLeftOut": "Whoever is not in the file has left the transfer, and his salary still has to be paid.",
+    "fileNobody": "No file was made, because nobody of this transfer can be in it. The transfer stays as it is."
   }
 }

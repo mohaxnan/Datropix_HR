@@ -1,7 +1,7 @@
 import type { Schemas, operations } from '@datropix/api-client';
 import { isCivilDate } from '@datropix/date-utils';
 import type { ApiFailure } from '@/lib/apiResult';
-import { reasonProblem } from '../paymentsModel';
+import { owedBack, reasonProblem } from '../paymentsModel';
 import { isMonth } from '../../paths';
 
 /**
@@ -39,6 +39,8 @@ export const inRest = (person: BlockPerson): boolean => person.status === 'DUE' 
 export const payableOf = (block: RunPaymentBlock): BlockPerson[] => block.people.filter((person) => inRest(person) && !person.is_own);
 export const amountOf = (people: readonly { amount: number }[]): number => people.reduce((sum, { amount }) => sum + amount, 0);
 export const canDo = (transfer: Transfer, action: TransferAction): boolean => transfer.allowed_actions.includes(action);
+/** His own salary is in its bank file: somebody else marks it as paid. The server then offers every step but this one. */
+export const ownInFile = (transfer: Transfer): boolean => transfer.state === 'PREPARED' && transfer.file_exported_at !== null && canDo(transfer, 'CANCEL') && !canDo(transfer, 'PAY');
 export const withAction = (transfers: readonly Transfer[], action: TransferAction): Transfer[] => transfers.filter((one) => canDo(one, action));
 
 /** How much of a block is paid, by people. Never 100 while somebody is not paid, and never 0 once somebody is. */
@@ -58,6 +60,22 @@ export function problemsOf({ blocks }: Pick<RunPaymentBlocks, 'blocks'>): Array<
 export function readChoose(search: string): PaymentWay | null {
   const way = new URLSearchParams(search).get('choose');
   return WAYS.find((one) => one === way) ?? null;
+}
+
+/** A salary of a run: of this one, or of an earlier month that is paid with it. */
+export type PersonOfRun = Pick<BlockPerson, 'payslip_id' | 'run_id' | 'employee'>;
+/** What open corrections of his payslip still take from a person; `gone` = he left, no coming run will. */
+export interface Owing {
+  person: PersonOfRun;
+  amount: number;
+  gone: boolean;
+}
+export function owingOf(people: readonly PersonOfRun[], corrections: Parameters<typeof owedBack>[1]): Owing[] {
+  const byRun = new Map([...new Set(people.map((person) => person.run_id))].map((run) => [run, owedBack(run, corrections)]));
+  return people.flatMap((person) => {
+    const owed = byRun.get(person.run_id)?.get(person.employee.employee_id);
+    return owed ? [{ person, ...owed }] : [];
+  });
 }
 
 // --- the forms --------------------------------------------------------------------------------------
@@ -104,6 +122,8 @@ export function wholeProblem(details: ApiFailure['details']): string | null {
   for (const code of ['CANCELLED', 'NOT_PREPARED'] as const) if (has('state', code)) return `transfers.refused.${code}`;
   if (has('expected_version', 'STALE')) return 'transfers.refused.STALE';
   for (const code of ['RUN_NOT_LOCKED', 'NOT_TRACKED', 'KEY_REUSED'] as const) if (details.some((one) => one.code === code)) return `payments.refused.${code}`;
+  if (has('people', 'OWN_SALARY_IN_FILE')) return 'transfers.refused.OWN_SALARY_IN_FILE';
+  if (has('acknowledge_bank_file', 'BANK_FILE_EXPORTED')) return 'transfers.refused.BANK_FILE_EXPORTED';
   for (const field of ['people', 'payslips']) if (has(field, 'OWN_SALARY')) return 'transfers.refused.OWN_SALARY';
   if (has('payslips', 'TOO_MANY')) return 'transfers.refused.TOO_MANY';
   for (const code of ['CASH_NOT_EXEMPT', 'NOT_ALLOWED'] as const) if (has('way', code)) return `transfers.refused.${code}`;

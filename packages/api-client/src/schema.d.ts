@@ -24275,6 +24275,8 @@ export interface components {
         PayrollTransferAction: "PAY" | "CANCEL" | "CHANGE_DAY" | "EXPORT";
         /** @description Cancels a transfer: all its salaries are to be paid again. It brings no money back. */
         PayrollTransferCancelInput: {
+            /** @description True = the person knows that the bank file of this PREPARED transfer was made and may be at the bank. Without it such a transfer is 409 `acknowledge_bank_file` BANK_FILE_EXPORTED. Default false. */
+            acknowledge_bank_file?: boolean;
             /**
              * Format: int32
              * @description 409 STALE when it changed since it was read.
@@ -32494,10 +32496,10 @@ export interface components {
             week_start: components["schemas"]["CivilDate"];
         };
         /**
-         * @description Why a salary is not in a transfer any more. CANCELLED: with the whole transfer. UNDONE: its payment was taken back alone. OWN_SALARY: the one who marked the transfer paid does not pay himself.
+         * @description Why a salary is not in a transfer any more. CANCELLED: with the whole transfer. UNDONE: its payment was taken back alone. OWN_SALARY: the one who marked the transfer paid does not pay himself. NOT_IN_FILE: its bank file left him out.
          * @enum {string}
          */
-        TransferLeave: "CANCELLED" | "UNDONE" | "OWN_SALARY";
+        TransferLeave: "CANCELLED" | "UNDONE" | "OWN_SALARY" | "NOT_IN_FILE";
         /**
          * @description The result of the last test mail, reset to UNTESTED when the server is saved.
          * @enum {string}
@@ -33406,7 +33408,7 @@ export interface components {
             language?: null | components["schemas"]["FileLanguage"];
             /**
              * Format: uuid
-             * @description Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED). 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED. Without it, people of a prepared transfer are left out (IN_TRANSFER).
+             * @description Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED). 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409 `people[<employee id>]` with the reason when nobody would be left. Without it, people of a prepared transfer are left out (IN_TRANSFER).
              */
             transfer_id?: string | null;
             value_date?: null | components["schemas"]["CivilDate"];
@@ -47715,7 +47717,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The salaries of a LOCKED run by way of payment, with the transfers of each and how the sums lead to the net of the run (T-0261). Needs payroll.run.read. 404 unknown run; 409 `status` RUN_NOT_LOCKED. */
+            /** @description The salaries of a LOCKED run by way of payment, with the transfers of each and how the sums lead to the net of the run (T-0261). Needs payroll.run.read, or a role in the pay group of the run. 404 unknown run; 409 `status` RUN_NOT_LOCKED. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -48434,7 +48436,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open, with the details `unconfirmed_people:<number>` and `unconfirmed_check:<mark>` of the people on it: calculate the run with `accept_unconfirmed=<mark>` and repeat it here to send it without their attendance (T-0288); 409 `accept_unconfirmed` CHANGED with the same details when they are others by then; 409 `run` ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again), or when the sheet of its pay group has other days than the run (`days:<from>/<to>`; `unpaid_month:<YYYY-MM>` names an earlier month whose sheet is confirmed and that has no run: pay or skip it first, T-0288); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` SENDING_STOPPED with `employee:<code>` details DEDUCTIONS_OVER_HALF, CONSENT_MISSING or CONTRACT_ENDED: the law does not allow it as it is; names, amounts and what to do are in listPayrollSendingStops. 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, SETTLED_BY_HAND (his settlement pays by hand what this run carries, for example a business trip: the next calculation takes it off), PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
+            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open, with the details `unconfirmed_people:<number>` and `unconfirmed_check:<mark>` of the people on it: calculate the run with `accept_unconfirmed=<mark>` and repeat it here to send it without their attendance (T-0288); 409 `accept_unconfirmed` CHANGED with the same details when they are others by then; 409 `run` ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again), or when the sheet of its pay group has other days than the run (`days:<from>/<to>`; `unpaid_month:<YYYY-MM>` names an earlier month whose sheet is confirmed and that has no run: pay or skip it first, T-0288); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` SENDING_STOPPED with `employee:<code>` details DEDUCTIONS_OVER_HALF, CONSENT_MISSING or CONTRACT_ENDED: the law does not allow it as it is; names, amounts and what to do are in listPayrollSendingStops. 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, SETTLED_BY_HAND (his settlement pays by hand what this run carries, for example a business trip: the next calculation takes it off; of the caller himself PAY_CHANGED is said instead), PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -48768,7 +48770,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Prepares a transfer of a block, or records it as paid at once: all of its people or nobody, without the caller himself. Each paid salary is recorded as by recordRunPayments. Needs payroll.run.manage. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED; the other refusals are in PayrollTransferInput. Audited. */
+            /** @description Prepares a transfer of a block, or records it as paid at once: all of its people or nobody, without the caller himself. Each paid salary is recorded as by recordRunPayments. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED; the other refusals are in PayrollTransferInput. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -49008,7 +49010,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A transfer with everybody it has or had. Needs payroll.run.read. 404 unknown transfer. */
+            /** @description A transfer with everybody it has or had. Needs payroll.run.read, or a role in the pay group of the run. 404 unknown transfer. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -49043,7 +49045,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Another planned day for a PREPARED transfer. Needs payroll.run.manage. 404 unknown transfer; 409 `state` NOT_PREPARED. Audited. */
+            /** @description Another planned day for a PREPARED transfer. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown transfer; 409 `state` NOT_PREPARED. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -49078,7 +49080,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Cancels a PREPARED or PAID transfer with a reason: every salary of it is to be paid again, a loan paid with one waits again, and the transfer stays in the log. All of it or nothing. Needs payroll.run.manage. 404 unknown transfer; 409 `state` CANCELLED; 409 `people[<employee id>]` RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED (take the signed sheet back first), LOAN_REPAID; 400 `people` OWN_SALARY (a paid one has the caller's own salary). Audited. */
+            /** @description Cancels a PREPARED or PAID transfer with a reason: every salary of it is to be paid again, a loan paid with one waits again, and the transfer stays in the log. All of it or nothing. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown transfer; 409 `state` CANCELLED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (see the input); 409 `people[<employee id>]` RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED (take the signed sheet back first), LOAN_REPAID; 400 `people` OWN_SALARY (a paid one has the caller's own salary). Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -49113,7 +49115,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Marks a PREPARED transfer paid, with the day and a reason. The caller's own salary leaves it, stays to be paid, and is named in the answer. Needs payroll.run.manage. 404 unknown transfer; 409 `state` NOT_PREPARED; 400 `people` OWN_SALARY (it has only himself), `way` CASH_NOT_EXEMPT. The same answer for the same save sent again. Audited. */
+            /** @description Marks a PREPARED transfer paid, with the day and a reason. The caller's own salary leaves it, stays to be paid, and is named in the answer. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown transfer; 409 `state` NOT_PREPARED; 409 `people` OWN_SALARY_IN_FILE: the bank file of it was made with the caller's own salary in it, so somebody else marks it paid (then PAY is not in `allowed_actions` either); 400 `people` OWN_SALARY (it has only himself), `way` CASH_NOT_EXEMPT. The same answer for the same save sent again. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

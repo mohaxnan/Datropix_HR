@@ -16,7 +16,7 @@ import { payrollApi } from '../../payrollApi';
 import { Sar, moneyClasses, tdClasses, thClasses } from '../../payrollUi';
 import { PaymentBadge } from '../paymentsUi';
 import { PeopleTools } from './PeopleTools';
-import { type Transfer, type TransferPerson, canDo, stepsOf } from './transfersModel';
+import { type Transfer, type TransferPerson, canDo, ownInFile, stepsOf } from './transfersModel';
 import { TransferBadge, usePeopleFilter, usePersonName } from './transfersUi';
 import { useTransfersTranslation } from './useTransfersTranslation';
 import { useTransferSteps } from './useTransferSteps';
@@ -76,6 +76,7 @@ export function TransferPage({ transferId }: { transferId: string }) {
       <div ref={doneRef} tabIndex={-1} role="status" className="outline-none">
         {done ? <InlineMessage tone="success" className="mb-4">{done}</InlineMessage> : null}
       </div>
+      {ownInFile(transfer) ? <InlineMessage tone="info" className="mb-4">{t('transfers.refused.OWN_SALARY_IN_FILE')}</InlineMessage> : null}
       <Facts transfer={transfer} />
       <People transfer={transfer} people={people} />
       <History transfer={transfer} />

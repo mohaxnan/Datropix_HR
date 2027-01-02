@@ -16,9 +16,10 @@ import { useRunDirectory } from '../run/runDirectory';
  * stamped file, and only that one is uploaded to Mudad. After it is made the dialog says what is in it, what its header
  * lacks and who was left out. The file text is handed to the browser at once and kept nowhere.
  *
- * `transfer`: only the people of this prepared transfer (T-0261); its planned day is the day of the bank. `onMade`: a file was made.
+ * `transfer`: only the people of this prepared transfer (T-0261); its planned day is the day of the bank. `leftOut`, `nobody`: what it
+ * means for that transfer when the file left people out, or nobody could be in it. `onMade`: a file was made.
  */
-export function BankFileDialog({ run, transfer, title, onClose, onMade }: { run: PayrollRun; transfer?: Transfer; title?: string; onClose: () => void; onMade?: () => void }) {
+export function BankFileDialog({ run, transfer, title, leftOut, nobody, onClose, onMade }: { run: PayrollRun; transfer?: Transfer; title?: string; leftOut?: string; nobody?: string; onClose: () => void; onMade?: () => void }) {
   const { t } = usePayrollTranslation();
   // People left out are named when the reader may see the list of employees, else shown by their number.
   const directory = useRunDirectory();
@@ -45,6 +46,12 @@ export function BankFileDialog({ run, transfer, title, onClose, onMade }: { run:
   const serverDate = bank.failure ? bankFileServerErrors(bank.failure.details).value_date : undefined;
   const shownDateError = dateError ?? serverDate ?? null;
   const done = bank.file !== null;
+  const names = new Map(directory.list.map((one) => [one.id, directory.name(one.id)]));
+  /** Nobody of the transfer can be in a file (409 `people[<employee>]`, each with his reason). */
+  const refused = transfer ? (bank.failure?.details ?? []).flatMap(({ field, code }) => {
+    const id = /^people\[([^\]]+)\]$/.exec(field)?.[1];
+    return id ? [{ id, code }] : [];
+  }) : [];
 
   return (
     <FormDialog
@@ -52,7 +59,7 @@ export function BankFileDialog({ run, transfer, title, onClose, onMade }: { run:
       description={t('bankFile.about')}
       saving={bank.busy}
       savingLabel={t('run.preparing')}
-      failure={serverDate ? null : bank.failure}
+      failure={serverDate || refused.length > 0 ? null : bank.failure}
       hasErrors={shownDateError !== null}
       onClose={onClose}
       onSubmit={submit}
@@ -63,13 +70,27 @@ export function BankFileDialog({ run, transfer, title, onClose, onMade }: { run:
     >
       {done ? (
         <>
-          <BankFileResult file={bank.file!} names={new Map(directory.list.map((one) => [one.id, directory.name(one.id)]))} runId={run.id} />
+          <BankFileResult file={bank.file!} names={names} runId={run.id} />
+          {leftOut && bank.file!.skipped.length > 0 ? <InlineMessage tone="warning">{leftOut}</InlineMessage> : null}
           <InlineMessage tone="info">
             <p className="font-medium">{t('bankFile.next')}</p>
             <p>{t('bankFile.nextText')}</p>
           </InlineMessage>
         </>
       ) : (
+        <>
+        {refused.length > 0 ? (
+          <InlineMessage tone="danger" role="alert">
+            <p>{nobody}</p>
+            <ul className="mt-1 list-disc ps-5">
+              {refused.map(({ id, code }) => (
+                <li key={id}>
+                  {names.get(id) ?? t('common.unknownEmployee')}: {t(`wps.reason.${code}`, { defaultValue: code })}
+                </li>
+              ))}
+            </ul>
+          </InlineMessage>
+        ) : null}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Field label={t('bankFile.valueDate')} hint={t('bankFile.valueDateHint')} error={shownDateError ? t(shownDateError) : undefined} required>
             {(control) => (
@@ -111,6 +132,7 @@ export function BankFileDialog({ run, transfer, title, onClose, onMade }: { run:
             )}
           </Field>
         </div>
+        </>
       )}
     </FormDialog>
   );
