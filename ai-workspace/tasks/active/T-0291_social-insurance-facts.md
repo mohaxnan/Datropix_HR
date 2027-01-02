@@ -162,9 +162,55 @@ Branch `task/T-0291-insurance-commission-server`, on S-B. Decided by claude-orch
   2027-01-02, sha256 `22f2935594600d52d23bc518b7bfdb9bde2b3591ffa2baf2a03034e62630b957`.
 - The list and its file have `insurable_commission`; WAGE_DIFFERS compares with the same wage.
 
+## S-B, the page (claude-web, branch `task/T-0291-insurance-people-web`, on the server of S-E)
+Locks: `web/src/modules/payroll/paySettings/insurance/**`, `useSearchedPages.ts`, `PaySections.tsx` (the insurance page), the words
+`paySettings.insurance`, `web/src/mocks/insurancePeopleMock.ts`.
+
+- `/admin/settings/social-insurance` has two tabs: the rates as before, and the employees (`?tab=people`).
+- The list: search, legal entity (when there are several), a drawer with the six filters of the server, the report, and a table with
+  employee, identity number, nationality, age, regime, both rates, their sum, remarks and the source of the figures (the words of the file).
+  The next page is read when the end comes into sight, or by the button.
+- The details of a row: each remark with what it means, his facts, the month, the wage, both shares, the rates by branch. The facts are
+  changed in his file only; the way there stands for who may read it.
+- Said on the page: "—" where nothing can be said, 0% where nothing is taken; the pension age as the one the calculation uses, never as law.
+- Not named: everything in the list above ("What the page still does not have"). The fixed commission is named, as an explanation of the wage.
+- A payroll manager of a pay group has the page in the settings menu, and as an employee without settings in his own menu; without the
+  rates tab. The file of who may export only some of the groups names them, before and after the download (q1122-1, -4).
+- The source of the figures is a sign in the row, its words are over the table and in the details, so the table fits at 1440 px.
+
+## W2: the dates and the branches on the pages (web of S-A2)
+- His file: another registration or case asks from when (from the beginning, or from a month); the date alone can be corrected; both need the
+  reason. The card shows what holds today and, once a date is recorded, every month from which something else held or will hold.
+- Facts that begin later: the form asks nothing by itself. It shows what the server names (LATER_FACTS) with the choice to keep them (chosen
+  at first) or to remove them; another date or another fact drops the choice. Nothing is saved until then.
+- After a save: the locked months the server names, each with a link to its correction for who may correct. The page does not say that their
+  shares differ: the list starts at the first month that reads otherwise, and a later one may read as before. After a lost answer there is no list.
+- Rates: a version can be entered by branch, and the list shows the branches. An empty field takes nothing; both sides must add up. After a
+  lost answer a version counts as saved only with the same branches.
+- The insurance part of a person in the run shows both shares by branch. The correction says when a fact of his insurance has changed.
+- The employee form says that nothing was saved while a run that pays him is being worked on.
+- Review of #1118. B1: the hint of the day says that a date corrected alone moves the facts, and that "from the beginning" leaves locked months
+  and kept later facts as they are. q1118-1: no day is preselected, for any change of the two facts. q1118-2: the correction names the payslip or its
+  last correction. q1118-3 stays: the server refuses it too.
+- Not built: the locked months of a change of nationality or birth date (the server does not name them there).
+
+## S-E, the page (claude-web, branch `task/T-0291-insurance-commission-web`, on S-B's page joined with W2)
+Locks: `GosiRateDialog.tsx`, the rates in `SettingsViewPages.tsx`, `run/InsuranceBasis.tsx` and its two places, `hub.gosi` of the words.
+
+- Every rate version says whether the fixed monthly commission counts. A new one begins with what holds on its day until somebody chooses, and
+  sends what is on screen. Figures, branches and both limits come from the version of that day too.
+- After a change the page offers the other laws the same choice: a version and a confirmation each, only those that differ.
+- A later version entered by the company that says otherwise is named with its day, before and after saving.
+- LOCKED_MONTH: said before sending when the runs can be read, and at the date when the server refuses. PAYROLL_BUSY: what was typed stays.
+- After a lost answer a version counts as saved only with the same choice.
+- The insured wage is explained by the commission in it in the run (insurance part and the amount of his share) and in the list of employees.
+  The two texts that said "basic and housing only" name the choice now.
+
 ## Open
 1. For counsel: the two ages, what is due for an early pensioner who works again, and whether not being registered frees the
-   company of anything beyond the payslip. Until answered the usual shares go on for the early pensioner.
+   company of anything beyond the payslip. Also the sentence `payrollDetails.insurance.noShare` (people.json): "a missing
+   registration may delay his salary and affect the company's compliance" states a consequence and is to be confirmed (q1075-7).
+   Until answered the usual shares go on for the early pensioner.
 2. The length of the number (1 to 15 digits accepted) is to be confirmed.
 3. Release together with W1: the page of today sends `gosi_prior_periods` without a reason, so changing that one field there
    is answered 400 REQUIRED until W1 is out. Everything else on that page goes on working.
@@ -196,7 +242,14 @@ Branch `task/T-0291-insurance-commission-server`, on S-B. Decided by claude-orch
   rows, so the two rows of S-B are not proven yet.
 - Not tested: a running server, and real data.
 
+- S-B page: typecheck, lint, build, 635 tests of the payroll settings, the settings and the app shell, 32 of the words: green. Pictures of the
+  mock at 1440 and 390 px in Arabic and at 1440 px in English looked at. Not run: a real server, CI, the whole suite.
+
 ## Log
+- 2027-01-02 claude-web: the page of S-E built; draft PR.
+- 2027-01-02 claude-web: review rows q1122-7 and q1129-1 to -3 done on the page of S-E, joined with the last head of the server.
+- 2027-01-02 claude-web: q1122-1 to -6 repaired, the server's file in the words of the page joined (c7f5de365).
+- 2027-01-02 claude-web: the page of S-B built on #1116 at 39aa2b6bf; draft PR.
 - 2027-01-02 claude-backend: S-B written (list, file, contract, tests). Not compiled locally, CI is the build.
 - 2027-01-02 claude-backend: S-A built.
 - 2027-01-02 claude-web: W1 built; draft PR on #1064. Tests: people, run page, pay settings and payroll (1925; two corrected and run again), tsc, lint. Mock only.
@@ -204,3 +257,4 @@ Branch `task/T-0291-insurance-commission-server`, on S-B. Decided by claude-orch
 - 2027-01-02 claude-backend: S-A approved at e766bac97 (one small finding list, built in S-A2). CI run 53272253244: rust-test 1 and 2
   green but for the gapless and `migrate_bin` tests (numbers of open branches).
 - 2027-01-02 claude-backend: S-A2 written, migration 0162. Not compiled locally: the build slot was busy, CI is the build.
+- 2027-01-02 claude-web: W2 built on the joined tree of #1099, mock only. Evidence in the daily report.

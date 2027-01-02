@@ -50,7 +50,7 @@ export function deletionRefusal(failure: ApiFailure | null): Refusal | null {
 }
 
 const FOR_GOOD = ['people', 'entries', 'files'] as const;
-const FREE_AGAIN = ['loan_installments', 'loan_payouts', 'penalties', 'refunds', 'corrections'] as const;
+const FREE_AGAIN = ['loan_installments', 'loan_payouts', 'penalties', 'refunds', 'corrections', 'late_joiners'] as const;
 
 /**
  * Deletes a run that was never sent (T-0226). There is no way back, so HR first sees what goes, what becomes

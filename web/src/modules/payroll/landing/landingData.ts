@@ -6,7 +6,7 @@ import { payGroupsApi } from '../payGroups/payGroupsApi';
 import { type PayGroup, type PayGroupUnrunMonth, hasOwnGroups, unrunGroupsOf } from '../payGroups/payGroupsModel';
 import { PAYROLL_MAX_PAGE, payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
-import type { StepPeople } from './landingModel';
+import type { MonthSteps, StepPeople } from './landingModel';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 
 // Everything the landing page and the page of a group read, in one place. The month overview of the server gives the
@@ -34,17 +34,18 @@ export function useLandingData(groupId?: string) {
 }
 
 const NO_DATES: ReadonlyMap<string, string> = new Map();
+const NO_GROUP_IDS: ReadonlySet<string> = new Set();
 
-/** How many people each group pays in the month and on which day, by group; known without a run. Only groups that are on, and not where the server does not say the number (q1048-3). Never of another month. */
+/** How many people each group pays in the month and on which day, by group; known without a run. `withoutSheet`: its run pays people whose attendance sheet is still not confirmed (T-0288). Only groups that are on, and not where the server does not say the number (q1048-3). Never of another month. */
 export function useGroupPeople(month: string) {
   const client = useApiClient();
-  const { state, reload } = useApiLoad<{ month: string; people: ReadonlyMap<string, number>; payDates: ReadonlyMap<string, string> }>(async () => {
+  const { state, reload } = useApiLoad<{ month: string; people: ReadonlyMap<string, number>; payDates: ReadonlyMap<string, string>; withoutSheet: ReadonlySet<string> }>(async () => {
     const answer = await payrollApi.monthOverview(client, { month });
     if (!answer.response.ok || !answer.data) return { error: answer.error, response: answer.response };
-    return { data: { month, people: new Map(answer.data.items.flatMap((item) => (item.people_count === null ? [] : [[item.pay_group_id, item.people_count] as const]))), payDates: new Map(answer.data.items.flatMap((item) => (item.pay_date ? [[item.pay_group_id, item.pay_date] as const] : []))) }, response: answer.response };
+    return { data: { month, people: new Map(answer.data.items.flatMap((item) => (item.people_count === null ? [] : [[item.pay_group_id, item.people_count] as const]))), payDates: new Map(answer.data.items.flatMap((item) => (item.pay_date ? [[item.pay_group_id, item.pay_date] as const] : []))), withoutSheet: new Set(answer.data.items.flatMap((item) => (item.attendance_unconfirmed ? [item.pay_group_id] : []))) }, response: answer.response };
   }, [client, month]);
   const known = state.status === 'ready' && state.data.month === month ? state.data : null;
-  return { people: known?.people ?? null, payDates: known?.payDates ?? NO_DATES, failed: state.status === 'failed', reload };
+  return { people: known?.people ?? null, payDates: known?.payDates ?? NO_DATES, withoutSheet: known?.withoutSheet ?? NO_GROUP_IDS, failed: state.status === 'failed', reload };
 }
 
 type MonthState = Schemas['PayrollMonthState'];
@@ -118,10 +119,14 @@ export function useStepPeople(all: readonly PayGroup[], month: string, known: re
   const groups = useMonthReader() ? all : NO_GROUPS;
   const { states, reload } = useMonthStates(entitiesOf(groups).filter((id) => !hasOwnGroups(groups, id)), month);
   const byGroup = new Map<string, StepPeople>();
+  const steps = new Map<string, MonthSteps>();
   for (const state of [...known, ...states]) {
     const group = groups.find((item) => item.is_default && item.legal_entity_id === state.legal_entity_id);
     const now = state.steps.find((step) => step.state === 'NOW');
-    if (group && state.month === month && now && now.waits_for.length > 0) byGroup.set(group.id, { runId: state.run?.id ?? null, people: now.waits_for, count: now.waits_for_count });
+    const stateOf = (code: Schemas['PayrollMonthStepCode']) => state.steps.find(({ step }) => step === code)?.state;
+    const attendance = stateOf('ATTENDANCE');
+    if (group && state.month === month && attendance) steps.set(group.id, { runId: state.run?.id ?? null, attendance, collected: attendance === 'DONE' && stateOf('REQUESTS') === 'DONE' });
+    if (group && state.month === month && now && now.waits_for.length > 0) byGroup.set(group.id, { runId: state.run?.id ?? null, people: now.waits_for, count: now.waits_for_count, decides: now.step === 'APPROVE' && now.waits_for_you });
   }
-  return { of: byGroup as ReadonlyMap<string, StepPeople>, reload };
+  return { of: byGroup as ReadonlyMap<string, StepPeople>, steps: steps as ReadonlyMap<string, MonthSteps>, reload };
 }

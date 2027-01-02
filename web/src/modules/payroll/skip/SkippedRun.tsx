@@ -107,7 +107,8 @@ export function SkippedRun({
   );
 }
 
-function UnskipDialog({
+/** Also opened from the lists of the runs. */
+export function UnskipDialog({
   run,
   onClose,
   onUnskipped,

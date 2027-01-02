@@ -906,6 +906,7 @@ mod tests {
             Proration::CalendarDays,
             Proration::DayBasis,
             Proration::DaysBeforeJoining,
+            Proration::ByParts,
         ];
         for (proration, days) in prorations
             .into_iter()
@@ -968,6 +969,7 @@ mod tests {
             Proration::CalendarDays,
             Proration::DayBasis,
             Proration::DaysBeforeJoining,
+            Proration::ByParts,
         ] {
             for (days, before) in (28..=31).flat_map(|d| (0..d).map(move |b| (d, b))) {
                 let day_rules = DayRules {
@@ -1014,6 +1016,7 @@ mod tests {
             Proration::CalendarDays,
             Proration::DayBasis,
             Proration::DaysBeforeJoining,
+            Proration::ByParts,
         ] {
             for (days, before) in (28..=31).flat_map(|d| (0..d).map(move |b| (d, b))) {
                 let plain = month(

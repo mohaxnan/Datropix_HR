@@ -17,6 +17,7 @@ import {
   detailsServerErrors,
   detailsValues,
   droppedNumber,
+  fromHint,
   gosiParts,
   isOnFile,
   isOvertaken,
@@ -83,6 +84,9 @@ const values = (over: Partial<DetailsValues> = {}): DetailsValues => ({
   clear_gosi_number: false,
   gosi_registered_on: '',
   gosi_case: '',
+  gosi_from: 'BEGINNING',
+  gosi_from_month: '',
+  gosi_later_facts: null,
   gosi_change_reason: '',
   ...over,
 });
@@ -478,6 +482,7 @@ describe('his facts at the social insurance (T-0291)', () => {
     expect(dialog.queryByLabelText(/^سبب التغيير/)).toBeNull();
     expect(dialog.queryByLabelText(/^رقمه في التأمينات/)).toBeNull();
     await user.selectOptions(dialog.getByLabelText(/^التسجيل في التأمينات/), 'YES');
+    await user.selectOptions(dialog.getByLabelText(/^يسري من/), 'BEGINNING');
     await user.type(dialog.getByLabelText(/^رقمه في التأمينات/), '123 456 789');
     await user.type(dialog.getByLabelText(/^تاريخ التسجيل/), '2025-02-01');
     await user.click(save(dialog));
@@ -502,9 +507,10 @@ describe('his facts at the social insurance (T-0291)', () => {
     const dialog = await edit(user);
     const choice = dialog.getByLabelText(/^التسجيل في التأمينات/);
     await user.selectOptions(choice, 'NO');
-    expect(choice).toHaveAccessibleDescription(/ولا يقول هل يجب تسجيله.*يسري على كل شهر لم يُقفل/);
+    expect(choice).toHaveAccessibleDescription(/ولا يقول هل يجب تسجيله/);
     expect(dialog.queryByLabelText(/^رقمه في التأمينات/)).toBeNull();
     expect(dialog.queryByLabelText(/^حالته في التأمينات/)).toBeNull();
+    await user.selectOptions(dialog.getByLabelText(/^يسري من/), 'BEGINNING');
     await user.type(dialog.getByLabelText(/^سبب التغيير/), 'لم يُسجَّل بعد');
     await user.click(save(dialog));
     expect(await screen.findByText(/لا تُحسب حصة عليه ولا على المنشأة/)).toBeInTheDocument();
@@ -521,6 +527,7 @@ describe('his facts at the social insurance (T-0291)', () => {
     expect(screen.queryByText('مدد في التأمينات قبل 3 يوليو 2024')).toBeNull();
     expect(dialog.queryByLabelText(/^حالته في التأمينات/)).toBeNull();
     await user.selectOptions(dialog.getByLabelText(/^التسجيل في التأمينات/), 'YES');
+    await user.selectOptions(dialog.getByLabelText(/^يسري من/), 'BEGINNING');
     await user.type(dialog.getByLabelText(/^سبب التغيير/), 'سُجّل');
     await user.click(save(dialog));
     expect(await screen.findByText(/^حُفظت بيانات التأمينات/)).toBeInTheDocument();
@@ -544,6 +551,7 @@ describe('his facts at the social insurance (T-0291)', () => {
     let dialog = await edit(user);
     setDetails(api.db, ID, { gosi_prior_periods: true });
     await user.selectOptions(dialog.getByLabelText(/^حالته في التأمينات/), 'PENSIONER');
+    await user.selectOptions(dialog.getByLabelText(/^يسري من/), 'BEGINNING');
     await user.type(dialog.getByLabelText(/^سبب التغيير/), 'تقاعد');
     await user.click(save(dialog));
     expect(await screen.findByText(/^حُفظت بيانات التأمينات/)).toBeInTheDocument();
@@ -628,6 +636,7 @@ describe('his facts at the social insurance (T-0291)', () => {
     const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} saudi />, { client: api.client, permissions: WRITER });
     const dialog = await edit(user);
     await user.selectOptions(dialog.getByLabelText(/^التسجيل في التأمينات/), 'NO');
+    await user.selectOptions(dialog.getByLabelText(/^يسري من/), 'BEGINNING');
     await user.type(dialog.getByLabelText(/^سبب التغيير/), 'لم يُسجَّل');
     await user.click(save(dialog));
     return { user, dialog };
@@ -706,5 +715,124 @@ describe('his facts at the social insurance (T-0291)', () => {
     await user.click(save(dialog));
     expect(await dialog.findByText(/^لم يُحفظ شيء: يُعالَج الآن مسير/)).toBeInTheDocument();
     expect(storedDetails(api.db, ID).gosi_prior_periods).toBeNull();
+  });
+
+  const month = async (user: ReturnType<typeof renderScreen>['user'], dialog: ReturnType<typeof within>, value: string) => {
+    await user.selectOptions(dialog.getByLabelText(/^يسري من/), 'MONTH');
+    await user.type(dialog.getByLabelText(/^الشهر/), value);
+  };
+
+  it('another registration asks from when; the months before it keep theirs, and the page says what holds today', async () => {
+    const api = setup();
+    setDetails(api.db, ID, { gosi_registered: true, gosi_prior_periods: true });
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} saudi />, { client: api.client, permissions: WRITER });
+    const dialog = await edit(user);
+    await user.selectOptions(dialog.getByLabelText(/^التسجيل في التأمينات/), 'NO');
+    await user.type(dialog.getByLabelText(/^سبب التغيير/), 'استقال');
+    await user.click(save(dialog));
+    expect(dialog.getByLabelText(/^يسري من/)).toHaveAccessibleDescription(/حدّد من متى يسري/);
+    expect(api.puts).toHaveLength(0);
+    await month(user, dialog, '2999-03');
+    await user.click(save(dialog));
+    expect(await screen.findByText(/^حُفظت بيانات التأمينات/)).toBeInTheDocument();
+    expect(api.puts[0]).toMatchObject({ gosi_registered: false, gosi_applies_from: '2999-03-01' });
+    expect(api.puts[0]).not.toHaveProperty('gosi_later_facts');
+    // It lies ahead: today he is still registered, and a share is calculated.
+    const lines = within(screen.getByRole('list', { name: 'التسجيل والحالة بحسب الأشهر' })).getAllByRole('listitem');
+    expect(lines.map((line) => line.textContent)).toEqual([expect.stringMatching(/^من البداية: .*يسري اليوم/), expect.stringMatching(/^من مارس 2999: /)]);
+    expect(screen.queryByText(/لا تُحسب حصة عليه ولا على المنشأة/)).toBeNull();
+  });
+
+  it('corrects the date alone, with its reason, and names the locked months that stay as they were paid', async () => {
+    const api = setup();
+    setDetails(api.db, ID, { gosi_registered: false, gosi_applies_from: '2026-03-01' });
+    payrollDetailsMock(api.db).lockedMonths = [{ run_id: 'run-1', month: '2026-01' }, { run_id: 'run-2', month: '2026-02' }];
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} saudi />, {
+      client: api.client,
+      permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.employeeWrite, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]),
+    });
+    expect(await screen.findByText(/^قبل مارس 2026/)).toBeInTheDocument();
+    const dialog = await edit(user);
+    expect(dialog.queryByLabelText(/^سبب التغيير/)).toBeNull();
+    await month(user, dialog, '2026-02');
+    await user.type(dialog.getByLabelText(/^سبب التغيير/), 'التاريخ الصحيح');
+    await user.click(save(dialog));
+    expect(await screen.findByRole('link', { name: 'صحّح قسيمة فبراير 2026' })).toHaveAttribute('href', `/payroll/runs/run-2/payslips/${ID}/correct`);
+    expect(screen.queryByText(/يناير 2026/)).toBeNull();
+    expect(api.puts[0]).toMatchObject({ gosi_applies_from: '2026-02-01', gosi_change_reason: 'التاريخ الصحيح' });
+    expect(api.puts[0]).not.toHaveProperty('gosi_registered');
+  });
+
+  it.each(['KEEP', 'DROP'] as const)('facts that begin later are never lost in silence: %s', async (choice) => {
+    const api = setup();
+    setDetails(api.db, ID, { gosi_registered: true, gosi_applies_from: '2026-05-01' });
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} saudi />, { client: api.client, permissions: WRITER });
+    const dialog = await edit(user);
+    await user.selectOptions(dialog.getByLabelText(/^التسجيل في التأمينات/), 'NO');
+    await month(user, dialog, '2026-02');
+    await user.type(dialog.getByLabelText(/^سبب التغيير/), 'لم يُسجَّل قبلها');
+    await user.click(save(dialog));
+    expect(await dialog.findByText(/^من مايو 2026: مسجل/)).toBeInTheDocument();
+    expect(storedDetails(api.db, ID).gosi_applies_from).toBe('2026-05-01');
+    expect(dialog.getByRole('radio', { name: /^أبقها/ })).toBeChecked();
+    // Another month is another question.
+    await user.clear(dialog.getByLabelText(/^الشهر/));
+    expect(dialog.queryByRole('radio')).toBeNull();
+    await user.type(dialog.getByLabelText(/^الشهر/), '2026-03');
+    await user.click(save(dialog));
+    if (choice === 'DROP') await user.click(await dialog.findByRole('radio', { name: /^احذفها/ }));
+    else await dialog.findByRole('radio', { name: /^أبقها/ });
+    await user.click(save(dialog));
+    expect(await screen.findByText(/^حُفظت بيانات التأمينات/)).toBeInTheDocument();
+    expect(api.puts.at(-1)).toMatchObject({ gosi_later_facts: choice, gosi_applies_from: '2026-03-01' });
+    expect(storedDetails(api.db, ID)).toMatchObject({ gosi_registered: choice === 'KEEP', gosi_earlier: choice === 'KEEP' ? [{ applies_from: '2026-03-01', gosi_registered: false }] : [] });
+  });
+
+  it('taken off the register with nothing recorded before: nobody chooses the day for him', async () => {
+    const api = setup();
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} saudi />, { client: api.client, permissions: WRITER });
+    const dialog = await edit(user);
+    expect(dialog.queryByLabelText(/^يسري من/)).toBeNull();
+    await user.selectOptions(dialog.getByLabelText(/^التسجيل في التأمينات/), 'NO');
+    const from = dialog.getByLabelText(/^يسري من/);
+    expect(from).toHaveDisplayValue('اختر من متى');
+    await user.type(dialog.getByLabelText(/^سبب التغيير/), 'انتهى اشتراكه');
+    await user.click(save(dialog));
+    expect(from).toHaveAccessibleDescription(/حدّد من متى يسري/);
+    expect(api.puts).toHaveLength(0);
+  });
+
+  it('says what the day does: a date corrected alone moves the facts, and locked months stay (B1 of #1118)', async () => {
+    const recorded = { ...READ, gosi_registered: false, gosi_timeline: [{ applies_from: null, gosi_registered: false, gosi_case: null, holds_today: true }] };
+    const typed = detailsValues(recorded);
+    expect(fromHint(typed, recorded)).toBe('RECORDED');
+    expect(fromHint({ ...typed, gosi_from: 'MONTH' }, recorded)).toBe('MOVED');
+    expect(fromHint({ ...typed, gosi_registered: 'YES' }, recorded)).toBe('CHOOSE');
+    expect(fromHint({ ...typed, gosi_registered: 'YES', gosi_from: 'MONTH' }, recorded)).toBe('MONTH');
+
+    const api = setup();
+    setDetails(api.db, ID, { gosi_registered: false });
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} saudi />, { client: api.client, permissions: WRITER });
+    const dialog = await edit(user);
+    const from = dialog.getByLabelText(/^يسري من/);
+    await user.selectOptions(from, 'MONTH');
+    expect(from).toHaveAccessibleDescription(/فالأشهر بين التاريخين تُحسب بما سُجّل قبله، وإن لم يُسجَّل قبله شيء فتُحسب كأنه مسجل/);
+    expect(from).not.toHaveAccessibleDescription(/وما قبله يبقى كما كان/);
+    await user.selectOptions(dialog.getByLabelText(/^التسجيل في التأمينات/), 'YES');
+    expect(from).toHaveAccessibleDescription(/وما قبله يبقى كما كان/);
+    await user.selectOptions(from, 'BEGINNING');
+    expect(from).toHaveAccessibleDescription(/كل شهر غير مقفل.*لا يتغير ما لم يُصحَّح أو يُعَد فتحه.*فيسري حتى تبدأ/);
+  });
+
+  it('after a lost answer, facts kept before later ones are found on file', () => {
+    const entry = (applies_from: string | null, gosi_registered: boolean) => ({ applies_from, gosi_registered, gosi_case: null, holds_today: false });
+    const opened = { ...READ, gosi_registered: true, gosi_applies_from: '2026-05-01', gosi_timeline: [entry('2026-05-01', true)] };
+    const typed: DetailsValues = { ...detailsValues(opened), gosi_registered: 'NO', gosi_from: 'MONTH', gosi_from_month: '2026-02', gosi_later_facts: 'KEEP', gosi_change_reason: 'سبب' };
+    const now = { ...opened, gosi_change_reason: 'سبب', gosi_timeline: [entry('2026-02-01', false), entry('2026-05-01', true)] };
+    expect(isOnFile(typed, opened, now, 'insurance')).toBe(true);
+    expect(isOnFile({ ...typed, gosi_later_facts: 'DROP' }, opened, now, 'insurance')).toBe(false);
+    expect(isOnFile(typed, opened, { ...opened, gosi_change_reason: 'سبب' }, 'insurance')).toBe(false);
+    expect(isOvertaken(typed, opened, { ...now, gosi_timeline: [entry('2026-04-01', false), entry('2026-05-01', true)] }, 'insurance')).toBe(true);
+    expect(isOvertaken(typed, opened, opened, 'insurance')).toBe(false);
   });
 });

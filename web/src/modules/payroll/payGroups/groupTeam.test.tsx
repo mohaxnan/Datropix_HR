@@ -337,7 +337,7 @@ describe('the payroll managers of a pay group', () => {
 describe('who may change them', () => {
   it('a reader without the rights sees both lists without any control', async () => {
     const api = setup();
-    Object.assign(api.store, { mayApproval: false, assigns: [] });
+    Object.assign(api.store, { mayApproval: false, mayReviewer: false, assigns: [] });
     Object.assign(api.team, { on: true, approvers: [a, gone], managers: [{ membership_id: b, role: 'RUN_EXECUTOR' }] });
     await open(api, [PERMISSION.payrollRunRead]);
     expect(chain().getAllByRole('listitem').map((row) => row.textContent)).toEqual([expect.stringContaining('علي المثالي'), expect.stringMatching(/وليد المثالي.*لم يعد له دخول/)]);
@@ -388,5 +388,32 @@ describe('the rules behind the page', () => {
     expect(refusedRows(failure, 'approver_membership_ids', [row('x'), row('y')]).size).toBe(0);
     expect(isUnknown(failure)).toBe(false);
     expect(isUnknown({ ...failure, code: 'NETWORK' })).toBe(true);
+  });
+});
+
+describe('the attendance reviewer (T-0288)', () => {
+  const card = () => within(screen.getByRole('region', { name: 'مراجع الحضور' }));
+
+  it('is one person, named and taken away again, saved apart from the rest', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    await user.click(card().getByRole('button', { name: 'اختيار مراجع الحضور' }));
+    await choose(user, 'بدر');
+    await user.click(card().getByRole('button', { name: SAVE }));
+    await waitFor(() => expect(api.team.reviewer).toBe(b));
+    expect(await card().findByText('حُفظت التغييرات.')).toBeInTheDocument();
+    await user.click(card().getByRole('button', { name: /^حذف/ }));
+    await user.click(card().getByRole('button', { name: SAVE }));
+    await waitFor(() => expect(api.team.reviewer).toBeNull());
+  });
+
+  it('who may not name him reads who it is, and that he lost his access', async () => {
+    const api = setup();
+    Object.assign(api.store, { mayReviewer: false });
+    api.team.reviewer = gone;
+    await open(api);
+    expect(card().getByText('وليد المثالي')).toBeInTheDocument();
+    expect(card().getByText(/^لم يعد له دخول إلى النظام/)).toBeInTheDocument();
+    expect(card().queryByRole('button')).toBeNull();
   });
 });

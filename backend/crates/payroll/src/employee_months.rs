@@ -41,8 +41,13 @@ pub struct PayrollEmployeeMonth {
     pub run_status: Option<RunStatus>,
     /// That run is a trial run.
     pub is_trial: bool,
-    /// He has a payslip in that run. False also before its first calculation, and when he came after it.
+    /// He has a payslip in that run. False also before its first calculation, and when he came after it. A payslip alone does not
+    /// say that he is paid: see `left_out`.
     pub has_payslip: bool,
+    /// The last calculation of that run left him out (`/v1/payroll/runs/{run_id}/exclusions`): he has a payslip there, and the run
+    /// pays him nothing. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub left_out: bool,
 }
 
 /// The months of an employee.
@@ -64,6 +69,8 @@ struct Run {
     trial: bool,
     /// The employee has a payslip in it.
     his: bool,
+    /// It pays him nothing ([`crate::exclusions`]).
+    left_out: bool,
 }
 
 /// Needs `payroll.run.read` for the whole company; a payroll manager of a group sees the months that his groups pay, and 404 when
@@ -123,6 +130,7 @@ pub async fn of_employee(
                 run_status: run.map(|run| run.status),
                 is_trial: run.is_some_and(|run| run.trial),
                 has_payslip: run.is_some_and(|run| run.his),
+                left_out: run.is_some_and(|run| run.left_out),
             })
         })
         .collect();
@@ -201,10 +209,12 @@ async fn runs_between(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<Run>, AppError> {
-    let rows: Vec<(Uuid, Uuid, NaiveDate, String, bool, bool)> = sqlx::query_as(
+    let rows: Vec<(Uuid, Uuid, NaiveDate, String, bool, bool, bool)> = sqlx::query_as(
         "SELECT r.id, r.pay_group_id, r.period_start, r.status, r.is_trial, \
                 EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id \
-                          AND p.employee_id = $2) \
+                          AND p.employee_id = $2), \
+                EXISTS (SELECT 1 FROM payroll_run_exclusions x WHERE x.tenant_id = r.tenant_id AND x.run_id = r.id \
+                          AND x.employee_id = $2) \
          FROM payroll_runs r WHERE r.tenant_id = $1 AND r.period_start BETWEEN $3 AND $4",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -215,7 +225,7 @@ async fn runs_between(
     .await
     .map_err(query_failed("read the runs of some months"))?;
     rows.into_iter()
-        .map(|(id, group, month, status, trial, his)| {
+        .map(|(id, group, month, status, trial, his, left_out)| {
             Ok(Run {
                 id,
                 group,
@@ -223,6 +233,7 @@ async fn runs_between(
                 status: RunStatus::from_db(&status).ok_or_else(AppError::internal)?,
                 trial,
                 his,
+                left_out,
             })
         })
         .collect()
@@ -265,6 +276,7 @@ mod tests {
             status: RunStatus::Locked,
             trial,
             his: true,
+            left_out: false,
         };
         let employed: Vec<(NaiveDate, Uuid)> = (1..=3).map(|n| (month(n), entity)).collect();
         // Placed in another legal entity from March on: he is in the default group of his own, and there is none here.

@@ -39,6 +39,7 @@ import { createLoansDb, createLoansHandlers, linkLoanPapers, linkSettlementFiles
 import { createMeDb, createMeHandlers } from './meHandlers';
 import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
 import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
+import { showInsuranceCases } from './insurancePeopleMock';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from './peopleData';
 import { type GroupManagerMock, asGroupManager } from './groupRoleMock';
 import { defaultGroupOf, groupOfEmployee, payGroupsOf, teamOf } from './payGroupsMock';
@@ -102,6 +103,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   linkRequestFiles(approvals, files);
   seedFileField(approvals, 'c_seed0001');
   const payroll = createPayrollDb({ people, files });
+  showInsuranceCases(payroll.insurance, people.employees.map(({ id }) => id));
   linkPayrollApprovals(payroll, approvals);
   seedCompanyNames(payroll);
   // Who approves and who works on the runs of the first group (T-0250 S3).
@@ -290,6 +292,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     },
     overtime: new Map(people.employees.slice(1, 4).map(({ id }) => [id, 120])),
     sourceBefore: 'LIVE',
+    sendsWithout: true,
     waitsFor: people.employees.slice(1, 2),
   });
   // Leave years (T-0252 S3): one written year end on the first employee's file, as the daily job writes it.

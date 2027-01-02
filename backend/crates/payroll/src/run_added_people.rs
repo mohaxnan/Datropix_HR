@@ -34,9 +34,13 @@ pub struct PayrollRunAddedPerson {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayrollRunAddedPeople {
     pub run_id: Uuid,
+    /// Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub run_status: RunStatus,
     /// The last calculation, or the opening of a run that was never calculated.
     pub since: Timestamp,
-    /// By employee code. The next calculation pays them. Empty for a run that is LOCKED or SKIPPED.
+    /// By employee code. The next calculation pays them. A run that is REVIEWED or APPROVED is calculated again only when it
+    /// comes back (returned, withdrawn or opened again); until then it does not pay them. Empty for a run that is LOCKED or SKIPPED.
     pub items: Vec<PayrollRunAddedPerson>,
 }
 
@@ -58,6 +62,7 @@ pub async fn of_run(
     let since = calculated.unwrap_or(run.created_at);
     let mut found = PayrollRunAddedPeople {
         run_id,
+        run_status: run.status,
         since,
         items: Vec::new(),
     };

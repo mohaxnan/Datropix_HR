@@ -37,7 +37,7 @@ export function ConfirmedNote() {
           <p className="font-semibold">
             {sheet.confirmed_by ? t('confirmed.by', { name: text.name(sheet.confirmed_by), date, n }) : t('confirmed.at', { date, n })}
           </p>
-          {sheet.without_effect ? <p>{t('confirmed.withoutEffect')}</p> : null}
+          {sheet.left_out ? <p>{t('confirmed.leftOut')}</p> : sheet.without_effect ? <p>{t('confirmed.withoutEffect')}</p> : null}
           <p>{t('confirmed.readOnly')}</p>
           {sent && (confirms || manages) ? <p>{t(`reopen.why.${sent}`)}</p> : null}
           {!sent && !confirms && manages ? <p>{t('reopen.why.noRight')}</p> : null}
@@ -218,11 +218,11 @@ export function SheetHistory() {
   const { t } = useSheetTranslation();
   const client = useApiClient();
   const { sheet, sheetKey } = useSheet();
-  const { entity, month } = sheetKey;
+  const { entity, group, month } = sheetKey;
   const reviewed = sheet.team_reviews.map((review) => review.reviewed_at).join('|');
   const { state, reload } = useApiLoad(
-    () => sheetApi.history(client, { entity, month }),
-    [client, entity, month, sheet.status, sheet.version_no, sheet.confirmed_at, reviewed],
+    () => sheetApi.history(client, { entity, group, month }),
+    [client, entity, group, month, sheet.status, sheet.version_no, sheet.confirmed_at, reviewed],
   );
   if (state.status === 'loading') return <LoadingState lines={3} />;
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} />;
@@ -252,7 +252,7 @@ function HistoryRow({ event }: { event: SheetEvent }) {
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="font-medium">
           {t(`history.${event.kind}`, { n: event.version_no ?? '' })}
-          {event.without_effect ? ` · ${t('history.withoutEffect')}` : null}
+          {event.left_out ? ` · ${t('history.leftOut')}` : event.without_effect ? ` · ${t('history.withoutEffect')}` : null}
         </p>
         <p className="text-xs text-muted-foreground">
           {event.actor ? t('history.by', { name: text.name(event.actor), date }) : t('history.at', { date })}

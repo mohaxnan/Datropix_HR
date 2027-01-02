@@ -396,6 +396,7 @@ async fn the_people_in_the_run_and_the_rows_left_out_are_the_totals_and_the_summ
     assert_eq!(facts["employee_count"], 3);
     assert_eq!(facts["left_out_people"], 2);
     assert_eq!(facts["paid_net_total"], 693_002);
+    assert!(facts.get("raises_without_past_count").is_none());
     assert_eq!(facts["net_total"], sent.net_total.halalas());
     w.db.drop_database().await;
 }

@@ -136,23 +136,28 @@ async fn a_sheet_is_confirmed_once_everything_is_decided() {
         .await
         .unwrap_err();
     assert_eq!(detail(&error), (Conflict, "month", "NOT_OVER"));
-    let no_effect = async |reason: Option<&str>| {
+    let no_effect = async |who: &Principal, reason: Option<&str>| {
         let input = SheetConfirmInput {
             facts_key: key.clone(),
             without_effect: true,
             left_out: false,
             reason: reason.map(str::to_owned),
         };
-        confirm_input(&w, &w.hr, w.entity, MONTH, &input)
+        confirm_input(&w, who, w.entity, MONTH, &input)
             .await
             .unwrap_err()
     };
     assert_eq!(
-        detail(&no_effect(None).await),
+        detail(&no_effect(&w.hr, None).await),
         (ValidationFailed, "reason", "REQUIRED")
     );
+    // HR stands on the sheet, and nobody takes his own days out of pay: told before anything about the punches.
     assert_eq!(
-        detail(&no_effect(Some(REASON)).await),
+        detail(&no_effect(&w.hr, Some(REASON)).await),
+        (Forbidden, "without_effect", "OWN_RECORD")
+    );
+    assert_eq!(
+        detail(&no_effect(&w.owner, Some(REASON)).await),
         (Conflict, "without_effect", "HAS_PUNCHES")
     );
     assert_eq!(
@@ -246,7 +251,7 @@ async fn a_fact_during_a_confirmation_is_in_it_or_a_difference() {
     let at = instant(1, 8, 0);
     punch(&mut tx, w.staff_employee, PunchDirection::In, vec![at]).await;
     sheet::fact_changed(
-        w.calendar.as_ref(),
+        w.module.ports(),
         &mut tx,
         &[FactDays::of_punch(
             w.staff_employee,
@@ -538,7 +543,7 @@ async fn settling_checks_the_right_before_it_waits() {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let at = instant(2, 8, 0);
     sheet::fact_changed(
-        w.calendar.as_ref(),
+        w.module.ports(),
         &mut tx,
         &[FactDays::of_punch(
             w.hr_employee,
@@ -576,7 +581,7 @@ async fn nobody_settles_a_difference_about_himself() {
     let at = instant(1, 8, 0);
     punch(&mut tx, w.hr_employee, PunchDirection::In, vec![at]).await;
     sheet::fact_changed(
-        w.calendar.as_ref(),
+        w.module.ports(),
         &mut tx,
         &[FactDays::of_punch(
             w.hr_employee,
@@ -621,7 +626,7 @@ async fn leave_holidays_and_corrections_reach_a_confirmed_day() {
         to: nov(10),
     };
     sheet::fact_changed(
-        w.calendar.as_ref(),
+        w.module.ports(),
         &mut tx,
         &[fact],
         SheetDifferenceCause::Leave,
@@ -645,7 +650,7 @@ async fn leave_holidays_and_corrections_reach_a_confirmed_day() {
             }
         }
         let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-        sheet::holiday_changed(w.calendar.as_ref(), &mut tx, nov(1), nov(1))
+        sheet::holiday_changed(w.module.ports(), &mut tx, nov(1), nov(1))
             .await
             .unwrap();
         tx.commit().await.unwrap();
@@ -805,6 +810,17 @@ async fn a_person_left_out_gets_his_days_as_differences() {
         detail(&error),
         (ErrorCode::Conflict, "differences", "ITEMS_OPEN")
     );
+    // It names every one that waits (T-0293).
+    let mut named: Vec<String> = error
+        .details
+        .iter()
+        .filter_map(|one| one.field.strip_prefix("difference:").map(str::to_owned))
+        .collect();
+    let mut expected: Vec<String> = waiting(&w).await.iter().map(|d| d.id.to_string()).collect();
+    named.sort();
+    expected.sort();
+    assert!(!expected.is_empty());
+    assert_eq!(named, expected);
     w.db.drop_database().await;
 }
 
@@ -1131,6 +1147,7 @@ async fn a_move_between_two_confirmations_leaves_no_day_out() {
 fn dates(w: &World) -> sheet::SheetDates {
     sheet::SheetDates {
         calendar: w.calendar.clone(),
+        payroll_locks: w.runs.clone(),
     }
 }
 

@@ -95,10 +95,12 @@ export const KNOWN_KINDS = [
   'ATTENDANCE_SHEET_REMINDER',
   // T-0290: to whoever can confirm the last days of a leaver; it names nobody.
   'SETTLEMENT_SHEET_WAITING',
+  // T-0280 S7: a colleague tells of a salary change, the day only; `state` OWN = the reader's own pay.
+  'SALARY_CHANGED',
 ] as const satisfies ReadonlyArray<Notification['kind']>;
 
 /** The profile tab a notification opens (`?tab=` of `/people/employees/<id>`). */
-export type ProfileTab = 'documents' | 'contract' | 'custody';
+export type ProfileTab = 'documents' | 'contract' | 'custody' | 'history';
 
 function profile(employeeId: string, tab?: ProfileTab): string {
   const path = PEOPLE_PATHS.employee(employeeId);
@@ -156,6 +158,8 @@ export function notificationHref(
     case 'EMPLOYEE':
       // T-0265: to the employee himself: his own page with the punch card, never his HR profile.
       if (n.kind === 'PUNCH_REMINDER') return ME_PATHS.home;
+      // To whom HR chose: the paper is in the history, and opens with his own rights. About his own pay there is no page of his.
+      if (n.kind === 'SALARY_CHANGED') return n.params.state === 'OWN' ? null : profile(n.entity_id, 'history');
       return profile(n.entity_id);
     case 'IDENTITY_DOCUMENT':
       return employeeId ? profile(employeeId, 'documents') : null;
@@ -314,6 +318,8 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'LOAN_CHANGE_DECIDED':
       // Approved but not carried out, also when HR closed an early payment nobody paid: the reason stands on the loan.
       return { key: p.decision === 'NOT_APPLIED' ? 'kind.LOAN_CHANGE_DECIDED_NOT_APPLIED' : 'kind.LOAN_CHANGE_DECIDED' };
+    case 'SALARY_CHANGED':
+      return { key: `kind.SALARY_CHANGED${p.state === 'OWN' ? '_OWN' : ''}` };
     case 'PUNCH_REMINDER': {
       const which = PUNCH_REMINDERS.find((known) => known === p.state);
       return { key: `kind.PUNCH_REMINDER${which ? `_${which}` : ''}` };

@@ -162,6 +162,7 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "attendance_unconfirmed_people",
             "attendance_unconfirmed_sheets",
             "attendance_unconfirmed_overtime_minutes",
+            "raises_without_past_count",
         ],
     ),
 ];

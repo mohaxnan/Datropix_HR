@@ -35,6 +35,8 @@ export interface PayGroupsMock {
   directory: () => readonly Schemas['Member'][];
   /** The caller holds `approvals.type.manage`. */
   mayApproval: boolean;
+  /** The reader may name the attendance reviewer. */
+  mayReviewer: boolean;
   /** The roles the caller may give and take. */
   assigns: readonly GroupRole[];
   /** Who may not open approval requests: no approver, but a manager. */
@@ -55,6 +57,8 @@ export interface TeamMock {
   on: boolean;
   approvers: string[];
   managers: Array<Schemas['PayGroupManagerInput']>;
+  /** Membership of the attendance reviewer (T-0288). */
+  reviewer?: string | null;
 }
 
 /** As the server's `GroupRole::rights`. */
@@ -73,7 +77,7 @@ const stores = new WeakMap<PayrollDb, PayGroupsMock>();
 export function payGroupsOf(db: PayrollDb): PayGroupsMock {
   let store = stores.get(db);
   if (!store) {
-    store = { groups: [], members: [], manageAllowed: true, filesAllowed: true, readAllowed: true, seq: 0, teams: new Map(), directory: () => [], mayApproval: true, assigns: GROUP_ROLES, cannotDecide: new Set(), settings: new Map(), settingsAllowed: true, companySource: 'CONFIRMED_SHEET', emailReady: true };
+    store = { groups: [], members: [], manageAllowed: true, filesAllowed: true, readAllowed: true, seq: 0, teams: new Map(), directory: () => [], mayApproval: true, mayReviewer: true, assigns: GROUP_ROLES, cannotDecide: new Set(), settings: new Map(), settingsAllowed: true, companySource: 'CONFIRMED_SHEET', emailReady: true };
     stores.set(db, store);
   }
   return store;
@@ -251,6 +255,8 @@ function teamView(db: PayrollDb, groupId: string): Schemas['PayGroupPeople'] {
     managers: team.managers.map(({ membership_id: id, role }) => ({ ...person(id), role })),
     roles: GROUP_ROLES.map((role) => ({ role, rights: [...ROLE_RIGHTS[role]], may_assign: store.assigns.includes(role) })),
     may_change_approval: store.mayApproval,
+    attendance_reviewer: team.reviewer ? person(team.reviewer) : null,
+    may_change_attendance_reviewer: store.mayReviewer,
   };
 }
 
@@ -284,6 +290,18 @@ function createTeamHandlers(db: PayrollDb): RequestHandler[] {
       const unable = on || !sameList ? refuse(ids.flatMap((id, index) => (store.cannotDecide.has(id) ? [{ field: `approver_membership_ids[${index}]`, code: 'CANNOT_DECIDE' }] : []))) : null;
       if (unable) return unable;
       Object.assign(team, { on, approvers: [...ids], version: team.version + 1 });
+      return HttpResponse.json(teamView(db, groupId));
+    }),
+    http.put('*/v1/payroll/pay-groups/:groupId/attendance-reviewer', async ({ params, request }) => {
+      const { membership_id: id, expected_version: version } = (await request.json()) as Schemas['PayGroupAttendanceReviewerInput'];
+      if (!store.mayReviewer) return error(403, 'FORBIDDEN');
+      if (!known(params.groupId)) return error(404, 'NOT_FOUND');
+      const groupId = String(params.groupId);
+      const team = teamOf(db, groupId);
+      if (version !== team.version) return conflict('expected_version', 'STALE_VERSION');
+      if (id === (team.reviewer ?? null)) return HttpResponse.json(teamView(db, groupId));
+      if (id && !isActive(id)) return invalid('membership_id', 'NOT_FOUND');
+      Object.assign(team, { reviewer: id, version: team.version + 1 });
       return HttpResponse.json(teamView(db, groupId));
     }),
     http.put('*/v1/payroll/pay-groups/:groupId/managers', async ({ params, request }) => {

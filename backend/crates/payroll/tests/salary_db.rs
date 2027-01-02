@@ -3234,6 +3234,11 @@ async fn a_raise_can_leave_its_closed_months_unpaid_on_purpose() {
     let over = w.preview_as(&w.hr, w.person, &over).await.unwrap();
     assert_eq!(over.months.len(), 2);
     assert!(over.months.iter().all(|month| month.raise_left_unpaid));
+
+    // Who may not open the run reads in its request how many such raises it pays, and nothing else of them (q1132-5).
+    let facts = w.sent_facts(march).await;
+    assert_eq!(facts["raises_without_past_count"], 1);
+    assert!(!facts.to_string().contains(why));
     w.db.drop_database().await;
 }
 
@@ -3267,6 +3272,21 @@ impl World {
             reason: "Agreed with him in writing".to_owned(),
         });
         self.change_as(who, self.person, &input).await.unwrap();
+    }
+
+    /// Sends the run; what its approval request says.
+    async fn sent_facts(&self, run: Uuid) -> serde_json::Value {
+        let sent = payroll::runs::review(&self.module, &caller(&self.hr), &meta(), run)
+            .await
+            .unwrap();
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        let facts = sqlx::query_scalar("SELECT facts FROM approval_requests WHERE id = $1")
+            .bind(sent.approval_request_id.unwrap())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+        facts
     }
 
     async fn left_unpaid(&self, run: Uuid) -> Vec<salary_kinds::RaiseWithoutPastPay> {
@@ -3320,6 +3340,38 @@ async fn a_raise_without_its_past_is_named_by_the_first_run_that_pays_it() {
     let may = w.calculated("2027-05").await;
     assert!(w.left_unpaid(may).await.is_empty());
     assert_eq!(w.left_unpaid(april).await.len(), 1);
+    w.db.drop_database().await;
+}
+
+/// q1140-1: the only month between is open again when the run is sent: it pays him without the raise, so the request counts it.
+#[tokio::test]
+async fn a_raise_can_leave_a_reopened_month_unpaid_and_is_counted() {
+    let w = world().await;
+    let february = w.calculated("2027-02").await;
+    w.move_to(february, RunStatus::Locked).await;
+    let mut input = w.form(day(2027, 3, 1)).await;
+    input.basic_salary = Money::from_halalas(700_000);
+    input.kind = Some(SalaryChangeKind::Raise);
+    input.past_not_paid = Some(PastNotPaid {
+        agreed_from: civil(day(2027, 2, 1)),
+        reason: "Agreed with him in writing".to_owned(),
+    });
+    w.change(&input).await.unwrap();
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let owner = member_with_role(migrator, app, w.tenant, DefaultRole::Owner).await;
+    let again = payroll::reopen::PayrollRunReopenInput {
+        reason: "Synthetic reopen reason".into(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: false,
+    };
+    payroll::reopen::reopen(&w.module, &caller(&owner), &meta(), february, &again)
+        .await
+        .unwrap();
+    let march = w.calculated("2027-03").await;
+    let listed = w.left_unpaid(march).await;
+    assert_eq!(states(&listed[0]), [("2027-02", RaiseMonthState::Open)]);
+    let facts = w.sent_facts(march).await;
+    assert_eq!(facts["raises_without_past_count"], 1);
     w.db.drop_database().await;
 }
 

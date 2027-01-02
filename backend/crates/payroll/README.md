@@ -502,7 +502,8 @@ way HOUSING is worked out is set here (next section).
   contract's amount for the days paid: `LineFormula::raised_to`. The full wage has the result for a full month; social insurance (`calc.rs`) counts the
   contract's amount. The end of service owes the full-month result and takes it (`eos::wage`, T-0280 S4a). No switch
   (`may_switch: false`): the contract owes it.
-- **For others:** `full_month::full_month_pay` gives the housing and the allowances of a full month with the formulas in force, as the run's full wage has them.
+- **For others:** `full_month::full_month_pay` gives the housing and the allowances of a full month with the formulas in force, as the run's full wage has them. The group
+  is the one he was in on that day, in his legal entity of that day; a penalty is priced so too (`pay_groups::of_people_on`, T-0295).
 - **Shown, not used:** `item_rules::built_in` is the formula of BASIC and HOUSING as long as nobody states anything. It says what `calc.rs` pays; `in_force`
   leaves it out, so a run calculates, and its lines say, what they did before it existed.
 - **It cannot be worked out, or is below zero:** no line, `facts.formula_stops`, warning FORMULA_STOPPED, and the run cannot be sent (`sending.rs`).
@@ -528,6 +529,8 @@ way HOUSING is worked out is set here (next section).
   Papers made anew for a run that was sent before this release show both figures apart, while its request and its stored payslips keep the old one.
 - **Whom the run pays, in the request**: `net_total` and `employee_count` are of everybody with a payslip. `left_out_people` and `paid_net_total` (= the summary's `counts.left_out` and
   `in_run.net`, when it was sent) are in every request of a run; one without them was sent before they existed.
+- **Raises without their past, in the request** (q1132-5): `raises_without_past_count`, only above zero: how many raises the run pays first that leave an earlier month unpaid, whole or in part, when it
+  was sent; a month that is open again counts. Never who or how much: an approver without a right to the run reads it too.
 - **The switch per pay group** (`src/entry_switches.rs`, s3a-5): `enabled` of the group's row, for a ready type and an own name, wins over the company both ways; null = follows. Every place that
   refuses or offers a name takes `EntrySwitches`. Off is refused (`IN_OPEN_RUN`) while an open run it reaches has an amount, so no switch moves an amount and no run is marked.
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
@@ -794,6 +797,9 @@ item the run does not have or a table read before another calculation (`calculat
   cell over each run of columns of one band; columns FIXED_PAY_TOTAL, ADDITIONS_TOTAL, GROSS, DEDUCTIONS_TOTAL. The header is one row lower.
 - Countries: `people::countries`, generated from the list the web uses. One audit row `payroll.run.download_table` with the employees' ids and
   the columns, no amounts.
+- **Loans by type** (`src/loan_columns.rs`): LOAN_INSTALLMENT, ADVANCE_RECOVERY and LOAN_PAYOUT are one line code for every loan type of their rule. `RunColumn.loan_types` and
+  `RunRowTotals.loan_types` split them by the loans behind each payslip; the parts add up to the column and the cell, the part without a type is what no loan is on record for, with words of its own behind the name of the item. The file takes one
+  part with `loan_type_id` or `loan_type_rest`. Nothing is stored: a type renamed later shows its new name here, the payslip keeps the old one.
 
 ## Payslips in one file (src/payslip_pdf.rs, T-0198)
 `POST /v1/payroll/runs/{id}/payslips/pdf` (`payroll.run.read`): the payslips of chosen employees or of the whole run, by employee code, at

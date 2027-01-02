@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use attendance::compute::{AttendanceTotals, DayStatus};
 use attendance::report::JudgedDay;
 use attendance::sheet::{PayDays, PayMonth, PaySheet, SheetDayValue, SheetKey, SheetOf};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, Timestamp};
 use leave::law::PayTier;
@@ -32,8 +32,8 @@ use uuid::Uuid;
 
 use crate::attendance_difference::{self, DueDifferences, PaidDifference, WaitingDifference};
 use crate::calc::{
-    AttendanceMinutes, DAY_X100, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, LateRule, PayBefore,
-    SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, WageStretch, day_minutes,
+    AttendanceMinutes, DAY_X100, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, KeptPay, LateRule,
+    PayBefore, SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, WageStretch, day_minutes,
 };
 use crate::item_base::{ItemBase, LATE, UNPAID_LEAVE};
 use crate::item_switches::Switches;
@@ -196,6 +196,10 @@ pub struct AttendanceRates {
     /// back later give back what they took. Sent when the run had that limit: with `stretches`, or with a day basis or a part month that somebody chose; a payslip from before this field has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed_pay: Option<i64>,
+    /// So many days without pay take all of `fixed_pay`: the days he worked in a month he was there for in part, where the run paid it
+    /// by parts (q1134-1). Not sent for any other month.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_taken_at: Option<i64>,
     /// The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overtime_by_hand: bool,
@@ -221,6 +225,9 @@ pub(crate) struct RaisedRates {
     /// As in [`AttendanceRates`]: what the fixed components of the month pay now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed_pay: Option<i64>,
+    /// As in [`AttendanceRates`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_taken_at: Option<i64>,
     /// The differences of this month that salaries had settled before the raise. The correction pays what they are worth more
     /// now, so a run that prices them again keeps the pay from before it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -239,6 +246,7 @@ impl RaisedRates {
             days_beside: month.unpaid_beside_the_sheet(),
             before_month: month.pay_before(),
             fixed_pay: month.kept_fixed_pay(),
+            all_taken_at: month.days_that_take_all(),
             settled: Vec::new(),
         }
     }
@@ -250,6 +258,14 @@ impl RaisedRates {
 }
 
 impl AttendanceRates {
+    /// For [`crate::calc::calculate_up_to`].
+    pub(crate) fn kept_pay(&self) -> KeptPay {
+        KeptPay {
+            fixed: self.fixed_pay,
+            all_at: self.all_taken_at,
+        }
+    }
+
     /// The days without pay of this month have a limit or a lower pay together, so what one of them costs depends on the others.
     pub(crate) fn days_count_together(&self) -> bool {
         self.fixed_pay.is_some() || !self.stretches.is_empty()
@@ -266,6 +282,7 @@ impl AttendanceRates {
             days_beside: raise.days_beside,
             before_month: raise.before_month.clone(),
             fixed_pay: raise.fixed_pay,
+            all_taken_at: raise.all_taken_at,
             ..self
         }
     }
@@ -680,6 +697,10 @@ pub(crate) async fn read(
                     leave_as_locked(module, tx, people, at, |id| of.get(&id).copied()).await?;
                 }
             }
+            if run.status == RunStatus::Locked || run.reopen_count > 0 {
+                leave_before_differences(tx, run.id, &sheets, &mut month, (windows, before))
+                    .await?;
+            }
         }
     }
     if let Reading::From(source) = reading {
@@ -895,6 +916,59 @@ async fn leave_as_locked(
     Ok(())
 }
 
+/// A day with a difference that the sheet has no confirmed value for counts, in a run that was locked once, the leave its difference is
+/// measured against: a correction from the data of today or a run that was opened again takes nothing that a difference takes, that HR left
+/// or that was settled outside payroll (T-0293, q1137-1).
+async fn leave_before_differences(
+    tx: &mut TenantTx,
+    run: Uuid,
+    sheets: &PayMonth,
+    month: &mut RunMonth,
+    (windows, before): (&PeopleWindows, &[DaysOf]),
+) -> Result<(), AppError> {
+    let ids: Vec<Uuid> = month.people.keys().copied().collect();
+    let taken = crate::unconfirmed::leave_taken_in(tx, run, &ids).await?;
+    for version in sheets.sheets.iter().filter_map(|sheet| sheet.version) {
+        for day in attendance::sheet::answered_days(tx, version.id, &ids).await? {
+            let (first, last) = windows.of(day.employee);
+            let Some(found) = month.people.get_mut(&day.employee) else {
+                continue;
+            };
+            let his = taken.get(&day.employee);
+            // Of who was paid without his sheet, the lock says it for every day ([`leave_as_locked`]) until the run is opened again.
+            let by_lock = found.paid_without && his.is_none_or(|taken| !taken.reopened);
+            if by_lock || day.date < first || last < day.date {
+                continue;
+            }
+            let leave = crate::unconfirmed::leave_before(tx, &day, his).await?;
+            let just_before = day.opened_at - Duration::microseconds(1);
+            let moment = his.and_then(|taken| taken.until(just_before, leave.as_deref()));
+            let counted = ConfirmedDay {
+                date: day.date,
+                status: match leave {
+                    Some(_) => DayStatus::OnLeave,
+                    None => DayStatus::Present,
+                },
+                leave,
+                confirmed_at: moment.unwrap_or(just_before),
+            };
+            let replace = |found: &mut Attended| {
+                found.confirmed.retain(|one| one.date != counted.date);
+                found.confirmed.push(counted.clone());
+            };
+            replace(found);
+            for (people, of) in month.before.iter_mut().zip(before) {
+                let days = of.get(&day.employee);
+                let alone = days.is_some_and(|(from, to)| (from..=to).contains(&&day.date));
+                if let Some(found) = people.get_mut(&day.employee).filter(|_| alone) {
+                    replace(found);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Where the last locked run of the pay group before `run` took attendance from; None = there is none.
 async fn source_before(
     tx: &mut TenantTx,
@@ -1044,6 +1118,7 @@ impl RunMonth {
                 days_beside: month.unpaid_beside_the_sheet(),
                 before_month: month.pay_before(),
                 fixed_pay: month.kept_fixed_pay(),
+                all_taken_at: month.days_that_take_all(),
                 overtime_by_hand: entered.sheet_by_hand,
             }),
             differences: if month.is_some() { due } else { Vec::new() },

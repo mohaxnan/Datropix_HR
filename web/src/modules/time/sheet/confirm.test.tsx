@@ -7,14 +7,17 @@ import { storeOvertimeRequest } from '@/mocks/overtimeRequestHandlers';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { saveBlob } from '@/modules/letters/lettersModel';
 import { renderScreen } from '@/test/fakeApi';
+import { TIME_PATHS } from '../paths';
 import { AttendanceCalendarPage } from '../AttendanceCalendarPage';
+import { waitingDifferencesOf } from './confirmModel';
 import { sheetApi } from './sheetApi';
 import { DAYS, ENTITY, MANAGER, MONTH, type Setup, open, setUp } from './sheetTestKit';
 import type { SheetDifference } from './sheetTypes';
+import { WaitingDifferences } from './WaitingDifferences';
 
 vi.mock('@/modules/letters/lettersModel', async (original) => ({ ...(await original<object>()), saveBlob: vi.fn() }));
 
-const KEY = { entity: ENTITY, month: MONTH };
+const KEY = { entity: ENTITY, month: MONTH, group: null };
 const THIS_MONTH = monthOf(todayCivilDate());
 const inWords = (month: string) =>
   new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
@@ -379,6 +382,36 @@ describe('differences after the confirmation', () => {
     return screen.findByRole('dialog');
   };
 
+  it('a refused confirmation names the differences that wait, each a link to its line (T-0293)', async () => {
+    let waiting: SheetDifference[] = [];
+    const extra = http.post('*/v1/time/sheets/:entity/:month/confirm', ({ params }) =>
+      params.month === THIS_MONTH
+        ? HttpResponse.json({ error: { code: 'CONFLICT', message: '', request_id: null, details: [{ field: 'differences', code: 'ITEMS_OPEN' }, ...[...waiting.map(({ id }) => id), ...Array.from({ length: 11 }, (_, i) => `00000000-0000-4000-8000-0000000000${10 + i}`)].map((id) => ({ field: `difference:${id}`, code: 'ITEMS_OPEN' }))] } }, { status: 409 })
+        : undefined,
+    );
+    const setup = await changedDay(1, false, [extra]);
+    waiting = [await firstDifference(setup)];
+    const refused = await sheetApi.confirm(setup.client, { ...KEY, month: THIS_MONTH }, { facts_key: 'x' });
+    const ids = waitingDifferencesOf((refused.error as unknown as { error: { details: { field: string }[] } }).error.details);
+    expect(ids).toHaveLength(12);
+    renderScreen(<WaitingDifferences ids={ids} />, { client: setup.client, permissions: grantedPermissions([]), locale: 'en' });
+    const list = within(await screen.findByRole('list', { name: 'Differences that wait' }));
+    // What cannot be read is not named; what was not asked for is counted.
+    expect(list.getAllByRole('link')).toHaveLength(1);
+    expect(list.getByRole('link', { name: new RegExp(setup.name(1)) })).toHaveAttribute('href', `${TIME_PATHS.sheet(ENTITY, MONTH)}&difference=${waiting[0]!.id}`);
+    expect(list.getByText('and 2 more differences')).toBeInTheDocument();
+  });
+
+  it('a link to a difference puts the focus on its line', async () => {
+    const setup = await changedDay();
+    setup.drop(2, DAYS[3]!);
+    const all = (await sheetApi.differences(setup.client, ENTITY, { month: MONTH })).data!.items;
+    expect(all).toHaveLength(2);
+    window.history.replaceState(null, '', TIME_PATHS.sheet(ENTITY, MONTH, null, all[1]!.id));
+    await open(setup);
+    await waitFor(() => expect(document.activeElement?.closest('[data-difference]')).toHaveAttribute('data-difference', all[1]!.id));
+  });
+
   it('lists was and now, and records one for the next salary, saying when it is paid', async () => {
     const setup = await changedDay();
     const { user } = await open(setup);
@@ -503,7 +536,7 @@ describe('differences after the confirmation', () => {
     await user.type(within(dialog).getByLabelText(/Reason/), 'He was at a client');
     await user.click(within(dialog).getByRole('button', { name: 'Do not count' }));
     await screen.findByText(/^The difference is not counted: /);
-    expect((await sheetApi.get(setup.client, { entity: ENTITY, month: THIS_MONTH })).data!.differences.earlier).toBe(0);
+    expect((await sheetApi.get(setup.client, { entity: ENTITY, month: THIS_MONTH, group: null })).data!.differences.earlier).toBe(0);
   });
 
   it('someone who does not manage sheets sees them and decides nothing', async () => {

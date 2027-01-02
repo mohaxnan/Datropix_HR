@@ -102,18 +102,19 @@ describe('overtime by a whole formula of the company (T-0280 S3n)', () => {
   });
 
   it('the run table has the hours alone, and the list of his entries nothing of the usual price of an hour', async () => {
-    const { run, client, person } = await paid('900');
+    // Not 900: that is also the annuities share of the same person.
+    const { run, client, person } = await paid('910');
     const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL });
     const row = await waitFor(() => {
       const found = document.querySelector<HTMLElement>(`tr[data-employee="${person}"]`);
-      expect(found).toHaveTextContent('1,800.00');
+      expect(found).toHaveTextContent('1,820.00');
       return found!;
     }, { timeout: 10_000 });
     expect(row).toHaveTextContent('2:00');
-    expect(row.textContent).not.toMatch(/×|(?<![\d,])900\.00/);
+    expect(row.textContent).not.toMatch(/×|(?<![\d,])910\.00/);
     await user.click(row.querySelector<HTMLElement>('th button')!);
     const drawer = await screen.findByRole('dialog');
-    expect(drawer.textContent).not.toMatch(/قيمة ساعة العمل الإضافي|(?<![\d,])900\.00/);
+    expect(drawer.textContent).not.toMatch(/قيمة ساعة العمل الإضافي|(?<![\d,])910\.00/);
   });
 
   it('a result below the law is raised, and the line says so', async () => {
