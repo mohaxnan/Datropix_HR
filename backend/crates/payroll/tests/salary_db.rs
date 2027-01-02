@@ -3234,6 +3234,21 @@ async fn a_raise_can_leave_its_closed_months_unpaid_on_purpose() {
     let over = w.preview_as(&w.hr, w.person, &over).await.unwrap();
     assert_eq!(over.months.len(), 2);
     assert!(over.months.iter().all(|month| month.raise_left_unpaid));
+
+    // Who may not open the run reads in its request how many such raises it pays, and nothing else of them (q1132-5).
+    let sent = payroll::runs::review(&w.module, &by, &meta(), march)
+        .await
+        .unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let facts: serde_json::Value =
+        sqlx::query_scalar("SELECT facts FROM approval_requests WHERE id = $1")
+            .bind(sent.approval_request_id.unwrap())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(facts["raises_without_past_count"], 1);
+    assert!(!facts.to_string().contains(why));
     w.db.drop_database().await;
 }
 

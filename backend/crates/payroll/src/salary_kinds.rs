@@ -8,7 +8,7 @@
 //!   month opened again, brings the raise back or takes it away. Only another raise dated in those months does, and its preview
 //!   says so ([`crate::salary_preview::SalaryDifferenceMonth::raise_left_unpaid`]).
 //! - **Who approves** reads the choice and the reason in the run that pays the raise first ([`list`]), and what became of each month between;
-//!   the employment history has both. A skipped run pays nobody, so the next one says it.
+//!   the employment history has both. Its approval request has only their number (`raises_without_past_count`). A skipped run pays nobody, so the next one says it.
 //! - **Whoever made that choice** does not approve that run in somebody's place, the account owner excepted ([`crate::stand_in`]).
 //! - **A correction** ([`SalaryChangeKind::Correction`]) starts in his open payroll month, neither before it nor after.
 
@@ -293,6 +293,25 @@ async fn allowance_names(
             name_en,
         })
         .collect())
+}
+
+/// How many raises that `run` pays first leave a closed month unpaid, whole or in part: what its approval request says of [`list`].
+pub(crate) async fn left_unpaid_count(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+) -> Result<usize, AppError> {
+    let mut count = 0;
+    for raise in first_paid_by(tx, run).await? {
+        let months = months_between(tx, &raise).await?;
+        let unpaid = |month: &RaiseWithoutPastMonth| {
+            matches!(
+                month.state,
+                RaiseMonthState::NotPaid | RaiseMonthState::PartlyPaid
+            )
+        };
+        count += usize::from(months.iter().any(unpaid));
+    }
+    Ok(count)
 }
 
 /// Who chose, for a raise that `run_id` pays first, not to pay its past.
