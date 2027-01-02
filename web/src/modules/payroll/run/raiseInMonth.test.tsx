@@ -155,7 +155,7 @@ describe('a raise inside the month, paid from its day', () => {
   it('the payslip says how days and hours are priced, only when it has some', async () => {
     const { client, run, who, slip } = setup('FROM_ITS_DAY');
     const view = renderScreen(<PayslipPage runId={run.id} employeeId={who} />, { client, permissions });
-    await screen.findByRole('row', { name: new RegExp(`^${BASIC}`) });
+    await screen.findByRole('row', { name: new RegExp(`^${BASIC} 10`) });
     expect(screen.queryByText(/تؤخذ من أيام الراتب الأقل أولًا/)).toBeNull();
     view.unmount();
     slip.lines.push({ code: 'ABSENCE', kind: 'DEDUCTION', amount: 1000, quantity: 1, unit: 'DAYS', rate_bp: null });

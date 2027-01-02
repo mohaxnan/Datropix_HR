@@ -1588,7 +1588,7 @@ Branch `task/T-0280-s7j-kind-and-tell-web`, on part 5 (#1126), with the server o
 - After the review of #1126: q1126-1 (the author does not vanish for an allowance outside the company's list), q1126-2 (the days of a second change count since the first), q1126-3 (a leaver whom only an earlier open run still covers).
 - Small gap: the list gives an allowance only as `allowance:<code>`. One that is in no payslip of the run shows its code.
 - After the review of #1132: q1132-1 (the request itself, where a run is approved, shows the same line and panel, and says when the list cannot be read), q1132-2 and -3 (a sent or approved month is not called locked and paid; a later change "covers" a month), q1132-4 (each raise says that its amounts are those recorded with it, and that a later change for the same day is the one paid). The list already takes the names of allowances that the server of S7k sends (`allowance_names`).
-- **Open, server (q1132-5):** an approver who may not open the run learns of these raises only if the request carries their count among its facts. Until then the form promises the reason only to an approver who may open the run.
+- q1132-5: closed with the fact `raises_without_past_count` of the request, for who may not open the run and for who approves from the inbox list too; see "Run table" below.
 - Tests: `run/salary/changeKind.test.tsx`, `people/job/decisionPapers.test.tsx`, `notifications.test.tsx`, `salaryModel.test.ts`. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
 
 ### Months of every group, log of a run, search by employee (claude-backend, 2027-01-02)
@@ -1613,8 +1613,21 @@ Branch `task/T-0280-months-log-web`, on `task/T-0280-joined-payroll-web`. Web of
 - q1133-1: nothing on the page says that no month is missing. q1133-3: a month never run is no longer called unpaid, here, in the refusals of a new run and on the page of the month. q1133-4: months after this one are not listed.
 - Tests: `landing/months.test.tsx`, cases in `landing.test.tsx` and `landingModel.test.ts`.
 
-**Open:** a month in which nobody was placed is named nowhere (q1133-1, server). q1132-5 also holds for who approves from the inbox list, where the card of the request is not shown.
+**Open:** a month in which nobody was placed is named nowhere (q1133-1, server).
 
 Review of #1141 (text of the employee search, and q1141-1, -3, -4, -5): done in the web. A closed or skipped run no longer says "yet"; a trial is not in the share and its payslip is called a trial; locked and skipped runs are named as not in the share; "no group pays him" is never said, because the page cannot know whether the server told this reader everything. Open rows:
 - **q1141-2** the stored health does not name a group whose attendance sheet is not confirmed; the card after a check does. The overview already sends the step.
 - **q1141-6** after a skip is taken back `calculated_at` stays on the draft, and the panel of added people speaks of a last calculation. Decide by the status DRAFT, as the server does.
+
+### Run table: names, cut-off date in the list, a column for each type of loan (claude-web, 2027-01-02)
+
+Branch `task/T-0280-run-table-names-web`, on `task/T-0280-months-log-web` with the server of `task/T-0280-run-facts-loan-columns`. Draft PR, waits for CI and one reviewer.
+
+- The difference columns have the names payroll people know; what each holds is in the help of the column. The same names stand on the payslip and in the drawers of the web.
+- The list of the groups on the months page has the cut-off date, as the other view has.
+- A loan item with more than one type of loan in the run has a column for each type, with the server's amounts and sums; what is of no type stands last under the server's name. One type stays one column. The item is hidden or shown as one. A cell leads to the loans, or to the whole item under its own name. The file is asked for the same columns. Only the grouped table of a wide screen splits; the short table and the phone keep the whole item.
+- q1140-3: the request, the decision dialog and the row of the inbox say how many raises were recorded without paying earlier months. The form of a raise says that everybody who approves sees the number, and the reason only who may view the run.
+
+**Open, server:** (a) PDF, Excel and `/columns` still print the old names of the difference lines (`payslip_pdf.rs`: `JOINER_*`, `CHANGE_*`, `LEAVE_*`, `SYSTEM_LABELS`; the notes in `run_table.rs`). Until they follow, the screen and the file differ. (b) In the file the payout and the installment of one type have the same name, the type alone; the screen says "paid out" for the first. (c) The employee columns for labels and document number: the server has no labels on an employee and sends no such number with a run, so nothing was built.
+
+- Tests: `run/newColumns.test.tsx`, `requestFacts.test.tsx`, `landing/attendanceDays.test.tsx`, and the names in the tests of leave and raises. Not run: the full suite, the build, CI, a browser, a real server. No pictures.
