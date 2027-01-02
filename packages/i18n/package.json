@@ -29,7 +29,8 @@
     "./attachments": "./src/attachments.ts",
     "./trips": "./src/trips.ts",
     "./tickets": "./src/tickets.ts",
-    "./transfers": "./src/transfers.ts"
+    "./transfers": "./src/transfers.ts",
+    "./payrun": "./src/payrun.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

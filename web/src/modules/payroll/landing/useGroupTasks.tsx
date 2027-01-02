@@ -13,9 +13,11 @@ import { SideDrawer } from '../run/SideDrawer';
 import { RunToast, type Said } from '../run/RunToast';
 import { wasLocked } from '../trial/trialModel';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { usePayrunTranslation } from '../usePayrunTranslation';
 import type { LandingData } from './landingData';
 import { AddedPeople } from './AddedPeople';
 import { RunActivity } from './RunActivity';
+import { GroupMembers } from './GroupMembers';
 import { RunPeople } from './RunPeople';
 import { useGroupRights } from '../groupRights';
 import { RunPeopleOf } from '../run/RunPeopleOf';
@@ -35,6 +37,8 @@ export type GroupTask =
   | { what: 'window'; group: PayGroup; month: string }
   /** `name`: of the group of the run. */
   | { what: 'people'; run: PayrollRun; name: string }
+  /** The people of the group in a month whose run is not calculated yet, and its list of those left out, which is not known by then. */
+  | { what: 'members' | 'leftOutLater'; group: PayGroup; month: string; name: string }
   | { what: 'skip' | 'unskip' | 'leftOut' | 'bankFile' | 'activity' | 'added'; run: PayrollRun };
 
 export interface GroupTasks {
@@ -62,6 +66,7 @@ const NONE: LandingData = { groups: [], runs: [] };
 /** What can be done with a group and its runs from the landing page and from the page of the group: one set of dialogs for both. */
 export function useGroupTasks({ data, entities, first = null, onFirstDone, onChanged, retryMonths }: { data: LandingData | null; entities: ReturnType<typeof useLegalEntities>; /** Open at once. */ first?: GroupTask | null; onFirstDone?: () => void; /** The runs are read again. */ onChanged: () => void; retryMonths: () => void }): GroupTasks {
   const { t } = usePayrollTranslation();
+  const { t: words } = usePayrunTranslation();
   const monthLabel = useMonthLabel();
   const { can } = usePermissions();
   const { may, byRole } = useGroupRights();
@@ -197,6 +202,12 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
           ) : null}
         </Suspense>
         {task?.what === 'people' ? <RunPeople run={task.run} group={task.name} groupId={task.run.pay_group_id ?? null} settings={maySettings} onClose={close} /> : null}
+        {task?.what === 'members' ? <GroupMembers groupId={task.group.id} name={task.name} month={task.month} settings={maySettings} onClose={close} /> : null}
+        {task?.what === 'leftOutLater' ? (
+          <SideDrawer title={t('runPage.leftOut')} onClose={close}>
+            <p className="text-sm">{words('timeline.leftOutLater')}</p>
+          </SideDrawer>
+        ) : null}
         {task?.what === 'activity' ? <RunActivity run={task.run} onClose={close} /> : null}
         {task?.what === 'added' ? <AddedPeople run={task.run} onClose={close} /> : null}
         {task?.what === 'leftOut' ? <LeftOut run={task.run} onClose={close} /> : null}

@@ -60,6 +60,7 @@ export type BalanceYear = Schemas['BalanceYear'];
 export type EmployeeBalanceYear = Schemas['EmployeeBalanceYear'];
 export type EmployeeBalanceYearInput = Schemas['EmployeeBalanceYearInput'];
 export type LeaveYearEndLine = Schemas['LeaveYearEndLine'];
+export type LeaveYearEndCorrectionInput = Schemas['LeaveYearEndCorrectionInput'];
 export type LeaveYearEndRule = Schemas['LeaveYearEndRule'];
 export type LeaveAvailability = Schemas['LeaveAvailability'];
 

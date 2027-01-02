@@ -20,7 +20,10 @@ import type { PayLine, Payslip, RunEntry } from '../payrollTypes';
 import { CorrectedNote, Sar, type NamedLine, entryText, quantityText } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { useDateFormatters } from '@/lib/date';
+import { usePayrunTranslation } from '../usePayrunTranslation';
 import { EntryTrail } from './EntryTrail';
+import { JoinerDifference, useJoinerFacts } from './JoinerDifference';
+import { isJoinerDifference, joinerLines } from './joinerModel';
 import { NoValue } from './NoValue';
 import type { RunMonth } from './runMonth';
 import { type Fact, FactRows, PersonHead, SideDrawer, Steps } from './SideDrawer';
@@ -77,6 +80,8 @@ export function AmountDrawer({
   onClose: () => void;
 }) {
   const { t } = usePayrollTranslation();
+  const { t: words } = usePayrunTranslation();
+  const joinerFacts = useJoinerFacts(payslip, month.run);
   const dates = useDateFormatters();
   const { run, items, editable, isNew } = month;
   const [editing, setEditing] = useState<RunEntry | null>(null);
@@ -126,6 +131,10 @@ export function AmountDrawer({
   const quantity = lines.length === 1 || sameDays ? lines[0]! : null;
   // The column stands for every type of loan; his own has its name. So has a cut of his pay beside the raises of others.
   const title = quantity?.code === 'LOAN_PAYOUT' ? lineLabel(quantity) : isSalaryChange(line) && lines.length > 0 ? lineLabel({ code: line.code, amount }) : label;
+  /** The days before joining: the basic salary and the allowances are one matter, whichever column was opened. */
+  const joiner = isJoinerDifference(line) && lines.length > 0 && !withheld;
+  const boxed = joiner ? joinerLines(payslip).reduce((sum, one) => sum + one.amount, 0) : amount;
+  const sourceFact: Fact[] = stopped || sourceless || withheld || mixed ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }];
   /** His pay changed inside the month, and this item is of it: from when, from how much, and who entered it (T-0280 S7). */
   const salaryChanges = changesBehind(payslip.facts, lines);
   const facts: Fact[] = [
@@ -151,7 +160,7 @@ export function AmountDrawer({
     ...(line.code === 'SALARY_CHANGE_BASIC' && salaryChanges.length === 0
       ? (payslip.facts.attendance?.rates?.stretches ?? []).map(({ days, monthly_basic }) => ({ label: t('drawer.stretch', { days: t('payslip.days', { count: days }) }), value: <Sar halalas={monthly_basic} unit /> }))
       : []),
-    ...(stopped || sourceless || withheld || mixed ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
+    ...sourceFact,
   ];
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
   // Of several entries each says its own value; one alone says the calculated amount when it is another.
@@ -163,15 +172,21 @@ export function AmountDrawer({
         <Steps onPrevious={before ? () => onPerson(before) : null} onNext={after ? () => onPerson(after) : null} />
       </PersonHead>
       <div ref={amountRef} tabIndex={-1} className="rounded-card bg-muted px-4 py-5 text-center outline-none">
-        <p className="text-sm text-muted-foreground">{t('drawer.totalOf', { item: title })}</p>
+        <p className="text-sm text-muted-foreground">{joiner ? words('joiner.total') : t('drawer.totalOf', { item: title })}</p>
         <p className={cn('mt-1 text-xl font-bold', deduction && amount > 0 && 'text-danger-fg')}>
-          {withheld ? <NoValue why={t('drawer.notKnown')} /> : <Sar halalas={deduction ? -amount : amount} signed={deduction && amount > 0} unit />}
+          {withheld ? <NoValue why={t('drawer.notKnown')} /> : <Sar halalas={deduction ? -amount : boxed} signed={deduction && amount > 0} unit />}
         </p>
+        {joiner && boxed !== amount ? (
+          <p className="mt-1 text-sm text-muted-foreground">
+            {words('joiner.ofColumn')} <Sar halalas={amount} unit />
+          </p>
+        ) : null}
       </div>
       {outdated ? <InlineMessage tone="warning">{t('drawer.outdated')}</InlineMessage> : null}
       {none ? <p className="text-sm text-muted-foreground">{t('drawer.none')}</p> : null}
       {withheld ? <InlineMessage tone="warning">{t('drawer.withheld')}</InlineMessage> : null}
-      <FactRows facts={facts} />
+      <FactRows facts={joiner ? [...joinerFacts, ...sourceFact] : facts} />
+      {joiner ? <JoinerDifference payslip={payslip} run={run} lineLabel={lineLabel} /> : null}
       {apart ? (
         <>
           <InlineMessage>{t('outsideRun.alsoOvertime', { hours: t('payslip.hours', { h: formatHours(apart.minutes ?? 0) }), amount: formatSar(apart.amount) })}</InlineMessage>

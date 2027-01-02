@@ -200,3 +200,14 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
     here would duplicate that work. Migration 0112 (offered for this slice) is NOT used.
   S6 can start when T-0237 slice 2 is on main with: the earned-balance table (minutes, earned on, expires on, employee),
   a read of what is left unexpired on a date, and a way to reserve / consume minutes from another crate.
+- 2027-01-02 claude-web: a written year end is corrected on the screen (branch `task/T-0252-correct-year-end`, the server part is
+  `correctEmployeeLeaveYearEnd` of T-0116 d669-1). Employee file, «الإجازات», year-end history: «تصحيح» on each line (holders of
+  `leave.type.manage`, never one's own file, also after the service ended). HR types the days that lapse and a reason; the dialog
+  shows what is carried now and after, and says when a later year end is recorded (it is not worked out again) or a request before
+  this year end still waits. The table shows what stands now and what was recorded first, with every correction under the line. A
+  lost answer is looked for before anything is sent again. The balance cards of the tab are read again. Tests:
+  `yearEndCorrectionModel.test.ts`, `yearEndCorrection.test.tsx`.
+- 2027-01-02 claude-web: review of #1173. A later year end recorded before an earlier one was corrected says so, names that year end and
+  states no carried days, in the row, the dialog and the message (its stored balance still holds the old carry). The warning names
+  the later year ends by date. After the service ended the dialog says that a settlement already paid does not change (q1173-2).
+  Open, server: the real figures of such a line, and the limit of q1173-1.

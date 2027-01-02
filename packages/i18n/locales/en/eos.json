@@ -1527,8 +1527,8 @@
         "ART_77": "Compensation under Article 77"
       },
       "about": {
-        "AWARD": "How the end-of-service award is calculated. A resignation has its own formula in the next card.",
-        "RESIGNATION_AWARD": "The award of somebody who resigned. A resignation under Article 87 is calculated with the formula before this one.",
+        "AWARD": "How the end-of-service award is calculated. A resignation has its own formula at the end of the page.",
+        "RESIGNATION_AWARD": "The award of somebody who resigned. A resignation under Article 87 is calculated with the formula of the award.",
         "LEAVE_BALANCE": "How the leave balance is calculated.",
         "ART_77": "How the compensation is calculated in the cases of Article 77. An amount set in the employee's contract comes before the formula."
       },
@@ -1591,7 +1591,19 @@
       "staleUnread": "What you typed was not saved: another version of this formula was saved meanwhile, and it could not be read. Reload the page to see it before you save.",
       "replaces": "A saved version starts on {{date}} itself. If you save, yours takes its place. What counts for this day now:",
       "standsThen": "What counts now for a last working day on {{date}}:",
-      "unknownUnread": "The server's answer did not arrive, and we don't know whether what you typed was saved. Save again: it is not saved twice."
+      "unknownUnread": "The server's answer did not arrive, and we don't know whether what you typed was saved. Save again: it is not saved twice.",
+      "how": "How a settlement is calculated with these formulas",
+      "today": "In force today:",
+      "todayOwn": "a saved formula, from {{date}}.",
+      "todayRules": "You see them here written as a formula. Nothing is saved until you change it and press “Save”.",
+      "ownToday": "(has a formula in force today)",
+      "more": "A worked example, the first day and the versions",
+      "moreRead": "A worked example and the versions",
+      "counts": "what you save counts from {{date}}",
+      "pickDay": "choose the first day",
+      "editWhole": "Edit the whole formula",
+      "shownFrom": "What is shown here counts from {{date}}.",
+      "laterFrom": "Another saved version counts from {{date}}."
     },
     "pickGroup": "Choose the group",
     "groupGone": "The pay group in the link is not there. Choose a group to see its settings."

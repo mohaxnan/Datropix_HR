@@ -69,6 +69,7 @@ import { linkTaskRules } from './taskRunsMock';
 import { createTasksDb, createTasksHandlers, seedAnswerTasks } from './tasksHandlers';
 import { createTicketRequestHandlers, createTicketRequestsDb, seedTickets } from './ticketRequestHandlers';
 import { createTripRequestHandlers, createTripRequestsDb, seedTrips } from './tripRequestHandlers';
+import { seedOutsidePunches } from './outsidePunchHandlers';
 import { seedOvertimeRequests } from './overtimeRequestHandlers';
 import { seedShortAbsences } from './shortAbsenceHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
@@ -212,6 +213,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   });
   seedShortAbsences(time);
   seedOvertimeRequests(time);
+  seedOutsidePunches(time);
   const tripRequests = createTripRequestsDb({ trips: payroll.trips, employees: people.employees, approvals, today: people.today });
   seedTrips(tripRequests);
   const ticketRequests = createTicketRequestsDb({ tickets: payroll.tickets, employees: people.employees, approvals, today: people.today });
@@ -326,6 +328,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   // Leave years (T-0252 S3): one written year end on the first employee's file, as the daily job writes it.
   const balanceYears = createBalanceYearDb({ employees: people.employees });
   if (people.employees[0]) balanceYears.lines.set(people.employees[0].id, [yearEndLine('2026-03-01', 34, 'CARRY_UP_TO', 30)]);
+  // A colleague too: nobody corrects a year end of his own.
+  if (people.employees[1]) balanceYears.lines.set(people.employees[1].id, [yearEndLine('2025-03-01', 12, 'CARRY_ALL'), yearEndLine('2026-03-01', 34, 'CARRY_UP_TO', 30)]);
   // Publishing the roster ends the attendance mock's waiting requests on days that lose their shift (T-0262 S3).
   const schedule = createScheduleDb({ people });
   // One employee keeps his overtime and nothing is deducted from him (T-0284): the sheet and the salary say what was found.

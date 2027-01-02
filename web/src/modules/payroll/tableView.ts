@@ -46,8 +46,10 @@ export interface TableView {
   extraOld: readonly ExtraColumn[];
   /** Items the reader took out of the grouped table (T-0278 S4). Their amounts stay in the totals. */
   hidden: readonly ItemColumn[];
-  /** Items without an amount in the run have no column (T-0278 S8). */
+  /** Items without an amount in the run have no column in the new view (T-0278 S8); off from the start: every item has its column. */
   hideEmpty: boolean;
+  /** The same for the old view, where it follows the search and the filters too; on from the start. */
+  hideEmptyOld: boolean;
   /** Lower rows in the grouped table, for more people on one screen. */
   dense: boolean;
   /** Null = by employee number, as the server sends them. */
@@ -62,17 +64,20 @@ export const isExtraColumn = (id: unknown): id is ExtraColumn => (EXTRA_COLUMNS 
 const SINCE_S11: readonly ExtraColumn[] = ['insurableWage', 'insuranceTotal', 'establishment', 'bank', 'account'];
 const DEFAULT_EXTRA: readonly ExtraColumn[] = ['workDays', 'employer', ...SINCE_S11, 'payment', 'outsideRun', 'notes', 'payslip'];
 
-export const DEFAULT_VIEW: TableView = { design: 'new', layout: 'grouped', columns: AMOUNT_COLUMNS, extra: DEFAULT_EXTRA, extraOld: [], hidden: [], hideEmpty: false, dense: false, sort: null };
+export const DEFAULT_VIEW: TableView = { design: 'new', layout: 'grouped', columns: AMOUNT_COLUMNS, extra: DEFAULT_EXTRA, extraOld: [], hidden: [], hideEmpty: false, hideEmptyOld: true, dense: false, sort: null };
 
 /** What is added to the table in the look it has now. */
 export const extraOf = (view: Pick<TableView, 'design' | 'extra' | 'extraOld'>): readonly ExtraColumn[] => (view.design === 'old' ? view.extraOld : view.extra);
+
+/** Whether items without an amount have a column in the look it has now. */
+export const hidesEmpty = (view: Pick<TableView, 'design' | 'hideEmpty' | 'hideEmptyOld'>): boolean => (view.design === 'old' ? view.hideEmptyOld : view.hideEmpty);
 
 /** How many choices of the reader differ from the standard table of the look he has; its order is no difference. */
 export function changedChoices(view: TableView): number {
   const standard = view.design === 'old' ? DEFAULT_VIEW.extraOld : DEFAULT_VIEW.extra;
   const differing = (now: readonly string[], then: readonly string[]) => now.filter((id) => !then.includes(id)).length + then.filter((id) => !now.includes(id)).length;
   if (view.layout !== DEFAULT_VIEW.layout) return 1 + differing(view.columns, DEFAULT_VIEW.columns);
-  return differing(extraOf(view), standard) + view.hidden.length + Number(view.hideEmpty) + Number(view.dense);
+  return differing(extraOf(view), standard) + view.hidden.length + Number(hidesEmpty(view) !== hidesEmpty({ ...DEFAULT_VIEW, design: view.design })) + Number(view.dense);
 }
 
 /** The table shows an ID number or an account: only then are they read. */
@@ -227,6 +232,7 @@ export function loadView(who: string | undefined): TableView {
       since?: unknown;
       hidden?: unknown;
       hideEmpty?: unknown;
+      hideEmptyOld?: unknown;
       dense?: unknown;
       sort?: Partial<Sort> | null;
     } | null;
@@ -243,9 +249,11 @@ export function loadView(who: string | undefined): TableView {
     const extra = chosen ? [...added, ...chosen.filter((id) => !added.includes(id))] : DEFAULT_EXTRA;
     const extraOld = extrasOf(before ? stored?.extra : stored?.extraOld) ?? [];
     const hideEmpty = stored?.hideEmpty === true;
+    // Stored before the old view had its own choice: it starts as everybody's.
+    const hideEmptyOld = stored?.hideEmptyOld !== false;
     const hidden = Array.isArray(stored?.hidden) ? [...new Set(stored.hidden.filter((id): id is ItemColumn => typeof id === 'string' && isItemColumn(id)))] : [];
     const dense = stored?.dense === true;
-    if (!Array.isArray(stored?.columns)) return { ...DEFAULT_VIEW, design, layout, extra, extraOld, hidden, hideEmpty, dense };
+    if (!Array.isArray(stored?.columns)) return { ...DEFAULT_VIEW, design, layout, extra, extraOld, hidden, hideEmpty, hideEmptyOld, dense };
     const by = stored.sort?.by;
     return {
       design,
@@ -254,6 +262,7 @@ export function loadView(who: string | undefined): TableView {
       extraOld,
       hidden,
       hideEmpty,
+      hideEmptyOld,
       dense,
       columns: [...new Set(stored.columns.filter(isColumn))],
       sort: by === 'employee' || isColumn(by) ? { by, down: stored.sort?.down === true } : null,
@@ -266,7 +275,7 @@ export function loadView(who: string | undefined): TableView {
 export function saveView(who: string | undefined, view: TableView): void {
   if (!who) return;
   try {
-    window.localStorage.setItem(viewKey(who), JSON.stringify({ since: SINCE, design: view.design, layout: view.layout, columns: view.columns.filter(isColumn), extra: view.extra.filter(isExtraColumn), extraOld: view.extraOld.filter(isExtraColumn), hidden: view.hidden.filter(isItemColumn), hideEmpty: view.hideEmpty, dense: view.dense, sort: view.sort }));
+    window.localStorage.setItem(viewKey(who), JSON.stringify({ since: SINCE, design: view.design, layout: view.layout, columns: view.columns.filter(isColumn), extra: view.extra.filter(isExtraColumn), extraOld: view.extraOld.filter(isExtraColumn), hidden: view.hidden.filter(isItemColumn), hideEmpty: view.hideEmpty, hideEmptyOld: view.hideEmptyOld, dense: view.dense, sort: view.sort }));
   } catch {
     // Without storage the choice lasts as long as the page.
   }

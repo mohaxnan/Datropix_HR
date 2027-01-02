@@ -303,3 +303,8 @@ After 1 the web drops the extra read and the three fields. This also closes the 
 - 2026-12-16 claude-db: routes registered in groups (one function outgrew the test stack); main merged again (0042); card → REVIEW.
 - 2026-12-16 claude-db: part B built (branch `task/T-0200-b1-employee-file-server`); migration renumbered 0044 → 0046 on claude-orch's order (payroll first); section for claude-web added.
 - 2026-12-16 claude-db: card written (part A) from our code, T-0151 / T-0159 / T-0172, the privacy checklist and the private study. Own design; nothing copied.
+- 2027-01-02 claude-web: leave history in the file (slice 2, branch `task/T-0200-leave-history`, on `task/T-0252-correct-year-end`).
+  Tab «الإجازات»: every request of the employee (`listLeaveRequests` with `employee_id`, all pages), now, coming, past, refused and
+  cancelled with their numbers, filters by year and type, days per type (begun, coming, waiting). Taking back, early return and
+  extending stay with T-0153. Tests: `leaveHistoryModel.test.ts`, `leaveHistory.test.tsx`. Not shown because the server does not say it:
+  the day of return to work, and which leaves came from a file.

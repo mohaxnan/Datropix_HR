@@ -5,6 +5,7 @@ import { usePayGroupRoles } from '@/lib/payGroupRoles';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { SettingsSectionPage } from '@/modules/settings/SettingsSectionPage';
 import { FinalSettlementTab } from '@/modules/eos/settings/FinalSettlementTab';
+import { Folded } from '@/modules/eos/settings/SettingParts';
 import { LeaveSettlementTab } from '@/modules/eos/settings/LeaveSettlementTab';
 import { EosRulesPage, GosiRatesPage } from '@/modules/settings/SettingsViewPages';
 import { type SectionDef, sectionDef } from '@/modules/settings/settingsSections';
@@ -104,9 +105,11 @@ export function EosSettingsPage({ def }: { def: SectionDef }) {
       <SettingsHead title={t('paySettings.menu.eos')} tab={tab} tabs={EOS_TABS.map((key) => ({ key, label: t(`paySettings.calc.${key}`), href: keep(`/admin/settings/eos?tab=${key}`) }))} />
       <div className="mx-auto flex max-w-175 flex-col gap-4">
         {tab === 'leave' ? <LeaveSettlementTab /> : <FinalSettlementTab />}
-        <div className="mt-4">
-          <EosRulesPage def={def} framed part={tab} />
-        </div>
+        <Folded key={tab} title={t('paySettings.companyRules')}>
+          <div>
+            <EosRulesPage def={def} framed part={tab} />
+          </div>
+        </Folded>
       </div>
     </>
   );

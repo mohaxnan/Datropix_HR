@@ -15,12 +15,17 @@ const FIXED_PAY: readonly PayPlace[] = ['BASIC', 'HOUSING', 'TRANSPORT', 'PHONE'
 /** The ready additions of T-0280 S3f, whose names say all. */
 const READY = ENTRY_TYPES.ADDITION.filter((code) => code.startsWith('ADD_READY_'));
 const DIFFERENCES = ['ALLOWANCE_DIFFERENCE', 'PRIOR_UNDERPAYMENT'];
-const ADDITIONS = ['COMMISSION', 'BONUS', ...READY, NAMES, 'OVERTIME', ...DIFFERENCES, 'WORK_DAYS_ADDED', REST, 'OTHER_ADDITION'];
-const FROM_ATTENDANCE = ['ABSENCE', 'EARLY_LEAVE', 'LATE', 'MISSING_PUNCH', 'SHORT_HOURS', 'SICK_LEAVE_REDUCED'];
-const TYPED = ['WORK_DAYS_DEDUCTED', 'DAMAGE_OR_LOSS', NAMES, 'TRAFFIC_FINE', 'PHONE_BILL', 'PRIOR_OVERPAYMENT', 'DED_READY_PENALTY', 'DED_READY_ADJUSTMENT', REST, 'OTHER_DEDUCTION', 'GOSI_EMPLOYEE'];
+const ADDITIONS: Readonly<Record<TableDesign, readonly string[]>> = {
+  new: ['COMMISSION', 'BONUS', ...READY, NAMES, 'OVERTIME', ...DIFFERENCES, 'WORK_DAYS_ADDED', REST, 'OTHER_ADDITION'],
+  // What is owed from earlier months first, then the overtime, and the differences after the company's own.
+  old: ['PRIOR_UNDERPAYMENT', 'OVERTIME', 'COMMISSION', 'BONUS', ...READY, NAMES, 'WORK_DAYS_ADDED', 'ALLOWANCE_DIFFERENCE', REST, 'OTHER_ADDITION'],
+};
+const FROM_ATTENDANCE = ['ABSENCE', 'EARLY_LEAVE', 'LATE', 'MISSING_PUNCH', 'SHORT_HOURS'];
+const TYPED = ['WORK_DAYS_DEDUCTED', 'DAMAGE_OR_LOSS', NAMES, 'TRAFFIC_FINE', 'PHONE_BILL', 'PRIOR_OVERPAYMENT'];
 const DEDUCTIONS: Readonly<Record<TableDesign, readonly string[]>> = {
-  new: [...FROM_ATTENDANCE, 'UNPAID_LEAVE', 'CUSTODY_DAMAGE', 'DISCIPLINARY_DEDUCTION', 'LOAN_INSTALLMENT', 'ADVANCE_RECOVERY', ...TYPED],
-  old: ['UNPAID_LEAVE', 'DISCIPLINARY_DEDUCTION', 'LOAN_INSTALLMENT', 'ADVANCE_RECOVERY', ...FROM_ATTENDANCE, 'CUSTODY_DAMAGE', ...TYPED],
+  new: [...FROM_ATTENDANCE, 'SICK_LEAVE_REDUCED', 'UNPAID_LEAVE', 'CUSTODY_DAMAGE', 'DISCIPLINARY_DEDUCTION', 'LOAN_INSTALLMENT', 'ADVANCE_RECOVERY', ...TYPED, 'DED_READY_PENALTY', 'DED_READY_ADJUSTMENT', REST, 'OTHER_DEDUCTION', 'GOSI_EMPLOYEE'],
+  // The social insurance among the first, before the violations and the loans; the absence after the penalty.
+  old: ['UNPAID_LEAVE', 'SICK_LEAVE_REDUCED', 'GOSI_EMPLOYEE', 'DISCIPLINARY_DEDUCTION', 'LOAN_INSTALLMENT', 'ADVANCE_RECOVERY', 'DED_READY_PENALTY', ...FROM_ATTENDANCE, 'CUSTODY_DAMAGE', ...TYPED, 'DED_READY_ADJUSTMENT', REST, 'OTHER_DEDUCTION'],
 };
 
 /** The listed types of an entry. An advance that is taken back is also a line of the loans, so it always has its column. */
@@ -83,7 +88,7 @@ export function allItems(found: GroupedItems, printed: readonly RunColumn[], nob
   const of = (group: RunColumn['group']) => nobody?.filter((column) => column.group === group);
   const split = {
     fixedPay: fixedPay(found.split.fixedPay, printed, of('FIXED_PAY') ?? [], design),
-    additions: complete(found.split.additions, 'EARNING', ADDITIONS, of('ADDITION'), found.split.fixedPay),
+    additions: complete(found.split.additions, 'EARNING', ADDITIONS[design], of('ADDITION'), found.split.fixedPay),
   };
   return { earnings: [...split.fixedPay, ...split.additions], deductions: complete(found.deductions, 'DEDUCTION', DEDUCTIONS[design], of('DEDUCTION')), split };
 }

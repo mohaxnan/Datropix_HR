@@ -3,6 +3,7 @@ import type {
   CorrectionInput,
   CorrectionStatus,
   ExcuseReasonKind,
+  OutsidePunchState,
   OvertimeRequestInput,
   OvertimeRequestStatus,
   PunchInput,
@@ -34,6 +35,15 @@ export const timeApi = {
     client.GET('/v1/time/punches', { params: { query: compact({ limit: 200, ...query }) } }),
   createPunch: (client: ApiClient, body: PunchInput) => client.POST('/v1/time/punches', { body }),
   importPunches: (client: ApiClient, csv: string) => client.POST('/v1/time/punches/import', { body: { csv } }),
+  /** Without an employee: everybody the reader may see. At most 31 days. */
+  listOutsidePunches: (
+    client: ApiClient,
+    query: { employee_id?: string; from: string; to: string; state?: OutsidePunchState; limit?: number; cursor?: string },
+  ) => client.GET('/v1/time/outside-punches', { params: { query: compact({ limit: TIME_PAGE_SIZE, ...query }) } }),
+  acceptOutsidePunch: (client: ApiClient, id: string, workDate: string) =>
+    client.POST('/v1/time/outside-punches/{punch_id}/acceptance', { params: { path: { punch_id: id } }, body: { work_date: workDate } }),
+  takeBackOutsidePunch: (client: ApiClient, id: string) =>
+    client.DELETE('/v1/time/outside-punches/{punch_id}/acceptance', { params: { path: { punch_id: id } } }),
   employeeAttendance: (client: ApiClient, employeeId: string, from: string, to: string) =>
     client.GET('/v1/time/employees/{employee_id}/attendance', {
       params: { path: { employee_id: employeeId }, query: { from, to } },

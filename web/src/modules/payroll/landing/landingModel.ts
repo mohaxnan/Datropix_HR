@@ -225,16 +225,20 @@ export function stepPeopleOf(row: GroupRow, month: string, today: string, of: Re
 
 // --- the days ----------------------------------------------------------------------------------------
 
-export const TIMELINE_DAYS = 28;
-const LEAD = 7;
+/** About six weeks: a period from cut-off to cut-off fits in, with what comes before and after it. */
+export const TIMELINE_DAYS = 43;
+/** Days shown before today. */
+const BEFORE_TODAY = 21;
+/** Days shown before the first of another month. */
+const BEFORE_MONTH = 12;
 
 const DAY_MS = 86_400_000;
 const at = (date: string) => Date.parse(`${date}T00:00:00Z`);
 const addDays = (date: string, days: number) => new Date(at(date) + days * DAY_MS).toISOString().slice(0, 10);
 
-/** Four weeks from a week before today; for another month from a week before its last day, where a payroll is done. */
+/** Three weeks before today and three after it; another month whole, with the days around it. */
 export function daysOf(month: string, today: string): string[] {
-  const first = addDays(monthOf(today) === month ? today : monthRange(month).to, -LEAD);
+  const first = monthOf(today) === month ? addDays(today, -BEFORE_TODAY) : addDays(monthRange(month).from, -BEFORE_MONTH);
   return Array.from({ length: TIMELINE_DAYS }, (_, index) => addDays(first, index));
 }
 
@@ -260,6 +264,9 @@ export function barOf(days: readonly string[], from: string, to: string): { star
     ends: last < days.length,
   };
 }
+
+/** The days after a period, as far as they are shown; null = it reaches over the last one. */
+export const daysAfter = (days: readonly string[], to: string): { from: string; to: string } | null => (to < days.at(-1)! ? { from: addDays(to, 1), to: addDays(days.at(-1)!, 1) } : null);
 
 /** Friday and Saturday. */
 export const isWeekend = (date: string): boolean => [5, 6].includes(new Date(at(date)).getUTCDay());
