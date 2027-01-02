@@ -4,14 +4,12 @@ import type { PayrollRun } from '../../payrollTypes';
 import { isOurs } from '../loans/saveLoan';
 import { figuresChanged } from './pastModel';
 import { type Salary, type SalaryChange, type SalaryChangeInput, type SalaryPreview, salaryApi } from './salaryApi';
-import { type Reach, type Terms, paysWhatWasSent, refusalOf } from './salaryModel';
+import { paysWhatWasSent, refusalOf } from './salaryModel';
 
 /** What was sent, for which nobody knows yet whether it was saved. */
 export interface Lost {
   before: Salary;
   sent: SalaryChangeInput;
-  /** The run the form was opened from pays something of it. */
-  counts: Reach;
   /** What was shown of the closed months, for a date in one of them. */
   shown: SalaryPreview | null;
 }
@@ -69,16 +67,16 @@ export async function saveSalary(client: ApiClient, employeeId: string, before: 
 /** Anything but other figures for the closed months: those are shown before anything else is said. */
 export type Settled = Exclude<SaveResult, { kind: 'changed' }>;
 
-export type PreviewResult = { kind: 'shown'; preview: SalaryPreview } | { kind: 'stale'; failure: ApiFailure; now: Salary | null; afterLost: false } | { kind: 'refused'; failure: ApiFailure };
+export type PreviewResult = { kind: 'shown'; preview: SalaryPreview } | { kind: 'stale'; failure: ApiFailure; now: Salary | null; afterLost: boolean } | { kind: 'refused'; failure: ApiFailure };
 
-/** What the change would owe for closed months. It stores nothing, so a lost answer is only asked for again. */
-export async function previewSalary(client: ApiClient, employeeId: string, input: SalaryChangeInput): Promise<PreviewResult> {
+/** What the change would owe for closed months. It stores nothing, so a lost answer is only asked for again. `lost` = an earlier try to save whose answer never came. */
+export async function previewSalary(client: ApiClient, employeeId: string, input: SalaryChangeInput, lost: boolean): Promise<PreviewResult> {
   const outcome = await callApi(() => salaryApi.preview(client, employeeId, input));
   if (outcome.ok) return { kind: 'shown', preview: outcome.data };
   const { failure } = outcome;
   if (!refusalOf(failure)?.reread) return { kind: 'refused', failure };
   const fresh = await callApi(() => salaryApi.on(client, employeeId, input.effective_from));
-  return { kind: 'stale', failure, now: fresh.ok ? fresh.data : null, afterLost: false };
+  return { kind: 'stale', failure, now: fresh.ok ? fresh.data : null, afterLost: lost };
 }
 
 const NOT_THE_SAME: ApiFailure = { kind: 'error', code: 'CONFLICT', requestId: null, details: [{ field: 'expected_version', code: 'STALE_VERSION' }] };
@@ -95,10 +93,4 @@ export async function readFirst(client: ApiClient, employeeId: string, run: Pick
   if (!found.ok || found.data.earliest_change <= run.period_start) return start;
   const day = found.data.earliest_change;
   return { day, outcome: day === found.data.on ? found : await read(day) };
-}
-
-/** Null = not known: then nothing is said about the months. */
-export async function readTerms(client: ApiClient, employeeId: string): Promise<Terms | null> {
-  const [employee, contracts] = await Promise.all([callApi(() => salaryApi.employee(client, employeeId)), callApi(() => salaryApi.contracts(client, employeeId))]);
-  return employee.ok && contracts.ok ? { lastDay: employee.data.end_date ?? null, hired: employee.data.hire_date, contracts: contracts.data.items } : null;
 }

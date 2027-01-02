@@ -25,7 +25,10 @@ function setup({ runs = true, lose = false } = {}) {
   const db = createPayrollDb({ people });
   const him = people.employees[0]!;
   const run = db.runs.find(({ month }) => month === '2026-12')!;
-  if (runs) calculate(db, run);
+  if (runs) {
+    calculate(db, run);
+    run.status = 'CALCULATED';
+  }
   else db.runs = db.runs.filter(({ status }) => status === 'LOCKED');
   const handlers = [...createPeopleHandlers(people), ...createPayrollHandlers(db)];
   const client = createMockApiClient([...(lose ? [http.post('*/v1/payroll/employees/:id/salary-changes', () => HttpResponse.error())] : []), ...handlers]);
@@ -41,14 +44,14 @@ async function open(api: ReturnType<typeof setup>) {
   await user.type(box, '9000');
   return { user, form };
 }
-const basic = () => within(screen.getByRole('region', { name: 'مكونات العقد' })).getByRole('row', { name: /^الراتب الأساسي/ });
+const basic = () => within(screen.getAllByRole('region', { name: 'مكونات العقد' })[0]!).getByRole('row', { name: /^الراتب الأساسي/ });
 
 describe('a salary edited from the employee file', () => {
-  it('starts with this month and names the first month paid with it, and no run', async () => {
+  it('starts with this month, and says that the open runs show the amounts once they are calculated again', async () => {
     const { form } = await open(setup());
     expect(form.getByLabelText(/^يبدأ من/)).toHaveValue('2026-12-01');
-    expect(await form.findByText('أول شهر يُصرف بالراتب الجديد: ديسمبر 2026.', undefined, WAIT)).toBeInTheDocument();
-    expect(form.queryByText(/هذا المسير|مسير .+ هذا/)).toBeNull();
+    expect(form.getByText('بعد الحفظ احسب المسيرات المفتوحة من جديد، وتظهر مبالغها عندها.')).toBeInTheDocument();
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/أول شهر|هذا المسير|يدخل في/);
   });
 
   it('saved: the runs to calculate again are named, then the file shows the new amount', async () => {
@@ -56,8 +59,8 @@ describe('a salary edited from the employee file', () => {
     const { user, form } = await open(api);
     await user.type(form.getByLabelText(/^سبب التعديل/), 'زيادة سنوية');
     await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
-    expect(await form.findByText(/^مسيرات يلزم حسابها من جديد: ديسمبر 2026/, undefined, WAIT)).toBeInTheDocument();
-    await user.click(form.getByRole('button', { name: 'إغلاق' }));
+    expect(await screen.findByText(/^مسيرات يلزم حسابها من جديد: ديسمبر 2026/, undefined, WAIT)).toBeInTheDocument();
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'إغلاق' }));
     expect(await screen.findByText(/^حُفظ الراتب الجديد، من .+\.$/, undefined, WAIT)).toBeInTheDocument();
     await waitFor(() => expect(basic()).toHaveTextContent('9,000.00'), WAIT);
     expect(api.store.sent).toHaveLength(1);

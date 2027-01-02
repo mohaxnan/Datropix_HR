@@ -15,7 +15,7 @@ import { RiyalText, typed as asTyped } from '../../RiyalText';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import type { DrawerPerson } from '../AmountDrawer';
 import { DrawerForm, PersonHead, SideDrawer } from '../SideDrawer';
-import { BeforeAfter, Effects, LaterPay, Saved, usePartName } from './salaryParts';
+import { BeforeAfter, LaterPay, Saved, usePartName } from './salaryParts';
 import { LoweredMonths, PastMonths } from './PastMonths';
 import { shownFor, startsInClosedMonth } from './pastModel';
 import { type Salary, type SalaryChange, type SalaryPreview, salaryApi } from './salaryApi';
@@ -24,11 +24,8 @@ import {
   type Moved,
   type Part,
   type PartKey,
-  type Reach,
   type Said,
-  type Terms,
   type Typed,
-  countsInRun,
   goesOn,
   isChanged,
   laterShown,
@@ -40,7 +37,7 @@ import {
   sameLater,
   toInput,
 } from './salaryModel';
-import { type Lost, type PreviewResult, type Settled, lookFor, previewSalary, readFirst, readTerms, saveSalary } from './saveSalary';
+import { type Lost, type PreviewResult, type Settled, lookFor, previewSalary, readFirst, saveSalary } from './saveSalary';
 
 /** The answer to the last press on "save", when it was not saved. */
 type Problem =
@@ -51,7 +48,8 @@ type Problem =
 
 /**
  * "Edit salary" of a row (T-0278 S6): what he is paid from a date on. It changes his contract pay and his allowances, never this
- * run alone; what that does to the months is said before it is saved, and what it did after.
+ * run alone; what closed months owe by it is shown by the server before it is saved, and what a run pays by the
+ * run itself, once it is calculated again. Nothing of it is predicted here.
  */
 export function EditSalary({
   person,
@@ -65,8 +63,8 @@ export function EditSalary({
   run: PayrollRun | null;
   /** `unsure`: a save got no answer, so the run must be read again. */
   onClose: (unsure: boolean) => void;
-  /** It is recorded; the text says so. `inRun`: his row of this run changes with it. */
-  onSaved: (message: string, inRun: boolean) => void;
+  /** It is recorded; the text says so. `newSalary`: this run was calculated with another salary, as far as is known. */
+  onSaved: (message: string, newSalary: boolean) => void;
   /** The server closed a month meanwhile, perhaps this one. */
   onStale: () => void;
 }) {
@@ -92,11 +90,10 @@ export function EditSalary({
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [lost, setLost] = useState<Lost | null>(null);
-  const [done, setDone] = useState<{ change: SalaryChange | null; now: Salary; counts: Reach; shown: SalaryPreview | null } | null>(null);
+  const [done, setDone] = useState<{ change: SalaryChange | null; now: Salary; shown: SalaryPreview | null } | null>(null);
   /** What the closed months owe, and for which figures it was worked out. `changed`: others than those shown before. */
   const [past, setPast] = useState<{ key: string; preview: SalaryPreview; changed: boolean } | null>(null);
   const differences = useRef<HTMLDivElement>(null);
-  const [terms, setTerms] = useState<Terms | null | undefined>(undefined);
   /** An answer for a date that was left meanwhile is dropped. */
   const turn = useRef(0);
   /** A second press before the first one is on the screen. */
@@ -149,16 +146,6 @@ export function EditSalary({
     return () => void turns.current++;
   }, []);
 
-  // With every reading of his pay: a contract may have changed as well.
-  const version = salary?.version;
-  useEffect(() => {
-    if (version === undefined) return;
-    let left = false;
-    setTerms(undefined);
-    void readTerms(client, person.id).then((read) => (left ? undefined : setTerms(read)));
-    return () => void (left = true);
-  }, [client, person.id, version]);
-
   function chooseDay(next: string) {
     setDay(next);
     clear('effective_from');
@@ -195,8 +182,8 @@ export function EditSalary({
       setLost(null);
       const { change, now } = result;
       const elsewhere = change?.runs.some(({ run_id }) => run_id !== run?.id) ?? true;
-      if (change && change.moved_later.length === 0 && !elsewhere && !sent.shown) finish(change, now, sent.counts);
-      else setDone({ change, now, counts: sent.counts, shown: sent.shown });
+      if (change && change.moved_later.length === 0 && !elsewhere && !sent.shown) finish(change, now);
+      else setDone({ change, now, shown: sent.shown });
       return;
     }
     if (result.kind === 'unknown') {
@@ -229,7 +216,7 @@ export function EditSalary({
     const input = toInput(from, parts, reason, keep);
     busy.current = true;
     setSaving(true);
-    const result: PreviewResult = await previewSalary(client, person.id, input);
+    const result: PreviewResult = await previewSalary(client, person.id, input, lost !== null);
     busy.current = false;
     setSaving(false);
     if (result.kind === 'shown') {
@@ -238,7 +225,7 @@ export function EditSalary({
     }
     setPast(null);
     if (result.kind === 'stale') {
-      settle(result, { before: from, sent: input, counts: 'no', shown: null });
+      settle(result, { before: from, sent: input, shown: null });
       return true;
     }
     const refusal = refusalOf(result.failure, parts.flatMap(({ allowance, key }) => (allowance ? [key] : [])));
@@ -266,7 +253,7 @@ export function EditSalary({
     if (nothing || Object.keys(wrong).length > 0) return !nothing;
     if (inPast && !current) return showPast(salary, false);
     const shown = current?.preview ?? null;
-    const sent: Lost = { before: salary, sent: { ...toInput(salary, parts, reason, keep), ...(shown ? { check: shown.check } : {}) }, counts: run ? countsInRun(salary, parts, run, terms) : 'no', shown };
+    const sent: Lost = { before: salary, sent: { ...toInput(salary, parts, reason, keep), ...(shown ? { check: shown.check } : {}) }, shown };
     busy.current = true;
     setSaving(true);
     const result = await saveSalary(client, person.id, salary, sent.sent, lost !== null);
@@ -294,20 +281,18 @@ export function EditSalary({
   }
 
   /** Closed after it was saved: the page says it, and reads the run again. */
-  function finish(change: SalaryChange | null, now: Salary, counts: Reach) {
+  function finish(change: SalaryChange | null, now: Salary) {
     if (!run) return onSaved(t('editSalary.saved.text', { date: dates.civil(now.on) }), false);
     const mine = change?.runs.find(({ run_id }) => run_id === run.id);
-    // Without the answer only the date says it: this run pays him from it on, or ended before.
-    const inRun = change ? mine !== undefined : now.on <= run.period_end;
-    const draft = (mine?.status ?? run.status) === 'DRAFT';
-    const what = !inRun ? 'notHere' : counts === 'yes' ? (draft ? 'draft' : 'calculate') : counts === 'maybe' ? (draft ? 'maybeDraft' : 'maybe') : draft ? 'sameDraft' : 'same';
-    onSaved(t(`editSalary.done.${what}`, { date: dates.civil(now.on) }), inRun && counts !== 'no');
+    const what = mine?.needs_recalculation ? 'done.calculate' : mine ? 'done.draft' : 'saved.text';
+    // Without the answer it is not known: the run is read again and says whether it has to be calculated.
+    onSaved(t(`editSalary.${what}`, { date: dates.civil(now.on) }), !change || mine !== undefined);
   }
 
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
   if (done) {
     return (
-      <SideDrawer title={t('editSalary.title')} onClose={() => finish(done.change, done.now, done.counts)}>
+      <SideDrawer title={t('editSalary.title')} onClose={() => finish(done.change, done.now)}>
         {whose}
         <Saved change={done.change} now={done.now} shown={done.shown} employeeId={person.id} />
       </SideDrawer>
@@ -421,7 +406,8 @@ export function EditSalary({
             {reading ? null : (
               <>
                 <BeforeAfter parts={parts} was={salary.monthly_total} on={salary.on} />
-                <Effects salary={salary} parts={parts} run={run} terms={terms} past={inPast} />
+                {/* A date after the month of this run leaves it as it is calculated. */}
+                {run && salary.on > run.period_end ? null : <InlineMessage>{t(run ? 'editSalary.recalculate' : 'editSalary.recalculateOpen')}</InlineMessage>}
                 {mustKeep ? (
                   <LaterPay
                     later={later}
