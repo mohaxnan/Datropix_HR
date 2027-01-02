@@ -2,7 +2,6 @@
 
 use super::*;
 use loans::forgive::{ForgiveInput, LoanForgiving};
-use loans::loans::InstallmentState;
 
 const REASON: &str = "Synthetic reason of the company";
 
@@ -351,5 +350,255 @@ async fn what_a_sent_run_holds_is_still_deducted() {
         payslip_line(&w, april, w.senior, "LOAN_INSTALLMENT").await,
         None
     );
+    w.db.drop_database().await;
+}
+
+/// The run that held the last month comes back: that month is still owed, the loan says so, and it can be forgiven too.
+#[tokio::test]
+async fn what_a_returned_run_gives_back_is_shown_and_forgiven_too() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    assert_eq!(loan.open_after_forgiving, None);
+    let march = calculated_run(&w, "2027-03").await;
+    let sent = payroll::runs::review(&w.payroll, &caller(&w.hr), &meta(), march)
+        .await
+        .unwrap();
+    // The run holds two of the three months.
+    hold(&w, loan.id, 2, Some(march)).await;
+    let still_open = |loan: &Loan| loan.open_after_forgiving.map(Money::halalas);
+    let first = forgive(&w, &w.owner, loan.id, &rest_of(&loan))
+        .await
+        .unwrap();
+    assert_eq!(first.forgiven_amount.halalas(), 100_000);
+    assert_eq!(still_open(&first.loan), Some(200_000));
+
+    // One of them is free again and forgiven: he is told again, for it is another forgiving.
+    hold(&w, loan.id, 2, None).await;
+    let second = forgive(&w, &w.owner, loan.id, &rest_of(&first.loan))
+        .await
+        .unwrap();
+    assert_eq!(second.forgiven_amount.halalas(), 100_000);
+    assert_eq!(still_open(&second.loan), Some(100_000));
+    assert_eq!(told(&w).await, ["PART", "PART"]);
+
+    let request = sent.approval_request_id.unwrap();
+    let engine = &w.payroll.attendance.approvals;
+    let detail = approvals::requests::get(engine, &caller(&w.owner), request)
+        .await
+        .unwrap();
+    let no = DecisionInput {
+        decision: Decision::Reject,
+        activation: detail.request.activation,
+        comment: Some("Synthetic reject reason".into()),
+    };
+    approvals::requests::decide(engine, &caller(&w.owner), &meta(), request, &no)
+        .await
+        .unwrap();
+    drain(&w).await;
+    let back = loan_of(&w, loan.id).await;
+    assert_eq!(back.stage, LoanStage::Repaying);
+    assert_eq!(still_open(&back), Some(100_000));
+    let last = forgive(&w, &w.owner, loan.id, &rest_of(&back))
+        .await
+        .unwrap();
+    assert_eq!(amounts(&last.loan), (0, 300_000, 0));
+    assert_eq!(still_open(&last.loan), Some(0));
+    assert_eq!(last.loan.stage, LoanStage::Forgiven);
+    assert_eq!(told(&w).await, ["PART", "PART", "CLOSED"]);
+    w.db.drop_database().await;
+}
+
+/// The run was reopened after its bank file went out, so the bank may have what it says: its month is not forgiven.
+#[tokio::test]
+async fn what_an_exported_bank_file_may_have_taken_is_not_forgiven() {
+    let w = world().await;
+    // A run that deducted a loan is never reopened: this one is locked before the loan is there.
+    let march = calculated_run(&w, "2027-03").await;
+    approve_run(&w, march).await;
+    payroll::runs::lock(&w.payroll, &caller(&w.hr), &meta(), march)
+        .await
+        .unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_runs SET wps_exported_at = now() WHERE id = $1")
+        .bind(march)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let again = payroll::reopen::PayrollRunReopenInput {
+        reason: "Synthetic reopen reason".into(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: true,
+    };
+    payroll::reopen::reopen(&w.payroll, &caller(&w.owner), &meta(), march, &again)
+        .await
+        .unwrap();
+    let loan = march_loan(&w).await;
+    payroll::runs::calculate_run(&w.payroll, &caller(&w.hr), &meta(), march)
+        .await
+        .unwrap();
+    assert_eq!(first_open(&loan_of(&w, loan.id).await), "2027-03");
+    assert_eq!(owed(&w).await, (200_000, 100_000));
+
+    let loan = loan_of(&w, loan.id).await;
+    let done = forgive(&w, &w.owner, loan.id, &rest_of(&loan))
+        .await
+        .unwrap();
+    assert_eq!(done.forgiven_amount.halalas(), 200_000);
+    assert_eq!(done.left_in_payroll.halalas(), 100_000);
+    let error = forgive(&w, &w.owner, loan.id, &rest_of(&done.loan)).await;
+    assert_eq!(
+        code(&error.unwrap_err()),
+        loans::forgive::NOTHING_TO_FORGIVE
+    );
+    assert_eq!(recalculate_and_lock(&w, march).await, Some(100_000));
+    let closed = loan_of(&w, loan.id).await;
+    assert_eq!(amounts(&closed), (100_000, 200_000, 0));
+    assert_eq!(closed.stage, LoanStage::Forgiven);
+    w.db.drop_database().await;
+}
+
+/// Runs the jobs of the settlement's approval.
+async fn decide_settlements(w: &World) {
+    let mut registry = JobRegistry::new();
+    let job = eos::decision::DECISION_JOB;
+    registry
+        .register_job(
+            job.clone(),
+            eos::decision::DecisionHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    registry
+        .subscribe(approvals::REQUEST_APPROVED, job, Retry::UpTo(3))
+        .unwrap();
+    let config = WorkerConfig::new("loan-forgive-test");
+    let worker = Worker::new(w.db.app_worker().clone(), registry, config).unwrap();
+    while worker.run_once().await.unwrap() > 0 {}
+}
+
+/// The settlement was sent with the loan in it, and then the loan is forgiven: it comes back and never deducts it.
+#[tokio::test]
+async fn a_settlement_already_sent_never_deducts_what_was_forgiven() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    let clock = FakeClock::new(Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap());
+    let eos = eos::Eos::new(w.db.app_user().clone(), Arc::new(clock));
+    let hr = caller(&w.hr);
+    let terms = eos::settlements::SettlementInput {
+        employee_id: w.senior,
+        termination_type: eos::rules::TerminationType::Resignation,
+        last_working_day: civil(2026, 12, 31),
+        note: None,
+    };
+    let draft = eos::settlements::create(&eos, &hr, &meta(), &terms)
+        .await
+        .unwrap();
+    assert_eq!(draft.loan_deduction.halalas(), 300_000);
+    let sent = eos::settlements::submit(&eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    let done = forgive(&w, &w.owner, loan.id, &rest_of(&loan))
+        .await
+        .unwrap();
+    assert_eq!(done.forgiven_amount.halalas(), 300_000);
+    let request = sent.approval_request_id.unwrap();
+    decide_all(&eos.approvals, &w, request, &[&w.owner]).await;
+    decide_settlements(&w).await;
+    let back = eos::settlements::get(&eos, &hr, draft.id).await.unwrap();
+    assert_eq!(back.status, eos::settlements::SettlementStatus::Draft);
+    let why = eos::decision::LOANS_CHANGED;
+    assert!(back.warnings.iter().any(|warning| warning == why));
+
+    let same = eos::settlements::RecalculateInput::default();
+    let owes = eos::settlements::recalculate(&eos, &hr, &meta(), draft.id, &same)
+        .await
+        .unwrap();
+    assert_eq!(owes.loan_deduction.halalas(), 0);
+    let sent = eos::settlements::submit(&eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    let request = sent.approval_request_id.unwrap();
+    decide_all(&eos.approvals, &w, request, &[&w.owner]).await;
+    decide_settlements(&w).await;
+    let paid = eos::settlements::get(&eos, &hr, draft.id).await.unwrap();
+    assert_eq!(paid.status, eos::settlements::SettlementStatus::Confirmed);
+    let closed = loan_of(&w, loan.id).await;
+    assert_eq!(amounts(&closed), (0, 300_000, 0));
+    assert_eq!(closed.stage, LoanStage::Forgiven);
+    w.db.drop_database().await;
+}
+
+/// Two people at the same moment: one of them wins, and the other one is told to look again.
+#[tokio::test]
+async fn a_skip_or_an_early_payment_at_the_same_moment() {
+    let w = world().await;
+    let limit = std::time::Duration::from_secs(30);
+    for round in 0..4 {
+        let loan = march_loan(&w).await;
+        let (wanted, hr, owner, m) = (rest_of(&loan), caller(&w.hr), caller(&w.owner), meta());
+        let forgiving = loans::forgive::forgive(&w.loans, &owner, &m, loan.id, &wanted);
+        let first = loan.installments.iter().map(|i| i.seq).min().unwrap();
+        let (forgiven, other) = if round % 2 == 0 {
+            let skip = loans::month_changes::SkipLoanMonthInput {
+                installment_seq: first,
+                reason: None,
+                schedule_version: loan.schedule_version,
+            };
+            let skipping = loans::month_changes::skip_month(&w.loans, &hr, &m, loan.id, &skip);
+            let both = async { tokio::join!(forgiving, skipping) };
+            let (one, two) = tokio::time::timeout(limit, both).await.unwrap();
+            (one.map(|_| ()), two.map(|_| ()))
+        } else {
+            let pays = payment(&loan, 50_000, None);
+            let paying = loans::lifecycle::settle(&w.loans, &hr, &m, loan.id, Some(&pays));
+            let both = async { tokio::join!(forgiving, paying) };
+            let (one, two) = tokio::time::timeout(limit, both).await.unwrap();
+            (one.map(|_| ()), two.map(|_| ()))
+        };
+        assert!(forgiven.is_ok() != other.is_ok(), "round {round}");
+        let now = loan_of(&w, loan.id).await;
+        assert_balanced(&now);
+        let (repaid, gone, open) = amounts(&now);
+        assert_eq!(repaid + gone + open, 300_000, "round {round}");
+        if let Err(error) = &forgiven {
+            assert_eq!(code(error), "STALE", "round {round}");
+            assert_eq!(gone, 0);
+            forgive(&w, &w.owner, loan.id, &rest_of(&now))
+                .await
+                .unwrap();
+        } else {
+            assert_eq!(gone, 300_000);
+        }
+        assert_eq!(loan_of(&w, loan.id).await.stage, LoanStage::Forgiven);
+    }
+    w.db.drop_database().await;
+}
+
+/// The right for one legal entity reaches the loans of its people only.
+#[tokio::test]
+async fn the_right_for_another_entity_forgives_nothing_here() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    give_hr_the_right(&w).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let branch: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'فرع', 'Branch') RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let scope = [("hr_admin", DataScope::LegalEntity(branch))];
+    let elsewhere = member(migrator, app, w.tenant, &scope).await;
+    let error = forgive(&w, &elsewhere, loan.id, &rest_of(&loan)).await;
+    assert_eq!(error.unwrap_err().code, ErrorCode::Forbidden);
+    assert_eq!(amounts(&loan_of(&w, loan.id).await), (0, 0, 300_000));
+    let scope = [("hr_admin", DataScope::LegalEntity(w.entity))];
+    let here = member(migrator, app, w.tenant, &scope).await;
+    let done = forgive(&w, &here, loan.id, &rest_of(&loan)).await.unwrap();
+    assert_eq!(done.forgiven_amount.halalas(), 300_000);
     w.db.drop_database().await;
 }

@@ -228,7 +228,7 @@ Scope by claude-orch: parity first, so only the whole rest, by hand. Details of 
 | Approval | None: own right, required reason, and the employee is told | ours | open (s4-2) |
 | Reason | Required, 10 to 300 characters | rule | new |
 | A run that is only calculated | Lets the installment go and asks for a new calculation, as for a skipped month | ours | new |
-| A sent, approved or locked run, or one whose bank file went out | Never changed: what it holds is still deducted (`left_in_payroll`), then the loan closes | rule | new |
+| A sent, approved or locked run, or one whose bank file went out | Never changed: what it holds is still deducted (`left_in_payroll`), then the loan closes. A run that comes back gives the month back open: `open_after_forgiving` shows it, and it can be forgiven too | rule | new |
 | Payslip and run | No line: nothing is deducted | ours | nothing to build |
 | The loan | `forgiven` beside `repaid` and `outstanding`; closed with any forgiven part: `completed_via` and `stage` FORGIVEN, never REPAID | rule | new |
 | History | FORGIVEN with who, when, why, how much and which months | rule | new |
@@ -237,8 +237,14 @@ Scope by claude-orch: parity first, so only the whole rest, by hand. Details of 
 | Lists and reports | Own total and own column, never in "repaid" | rule | new |
 | Sent twice | `idempotency_key` and `repeated`, as for requests and early payments | ours | new |
 
-- [x] Contract, migration, code, tests (`crates/eos/tests/loan_forgive` 4, unit tests, permission matrix), README.
+- [x] Contract, migration, code, tests (`crates/eos/tests/loan_forgive` 9, unit tests, permission matrix), README.
 - [ ] Build and run them. [ ] claude-db sign-off of 0145. [ ] Web: the action, the words for FORGIVEN and the new right, the subtitle of the loans card.
+- Review (approved 2027-01-02): q1043-2 `Loan.open_after_forgiving` = what is still owed after a forgiving (a run held it, or gave it back), null when
+  nothing was forgiven; the PART notice goes out once per forgiving. q1043-4 five more tests: a returned run, an exported bank file, a settlement
+  already sent, a skip or an early payment at the same moment, the right for another legal entity. q1043-3 is web.
+- **Deploy** (q1043-1): nobody is given or uses `loans.loan.forgive`, the company owner included, until every api and every worker runs this
+  release. An older one cannot read a loan with a forgiven installment, and an older worker that closes such a loan writes PAYROLL: the paper then is a
+  repayment certificate. After the first forgiving the release is not rolled back.
 - Ideas for after parity, not built: s4-1 forgiving without a person; s4-2 an approval chain for it; s4-3 taking it back;
   s4-4 chosen installments or an amount (0145 can hold both as it is).
 

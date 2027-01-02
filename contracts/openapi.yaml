@@ -50570,6 +50570,11 @@ components:
         forgiven:
           $ref: "#/components/schemas/Money"
           description: "Forgiven by the company (T-0279): no longer owed and never paid, so not in `repaid`. 0 when nothing was. Always sent."
+        open_after_forgiving:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "What is still owed although the rest was forgiven: a payroll run held it then, and deducts it, or gives it back open when it is returned or deleted; then it can be forgiven too. 0 once the loan is closed. Null when nothing was forgiven. Always sent."
         status:
           $ref: "#/components/schemas/LoanStatus"
     LoanConsentState:

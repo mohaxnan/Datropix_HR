@@ -17735,6 +17735,8 @@ export interface components {
             next_installment: components["schemas"]["LoanNextInstallment"] | null;
             /** @description The description given with the request. It never changes afterwards; what is added later is in `additions`. */
             note: string | null;
+            /** @description What is still owed although the rest was forgiven: a payroll run held it then, and deducts it, or gives it back open when it is returned or deleted; then it can be forgiven too. 0 once the loan is closed. Null when nothing was forgiven. Always sent. */
+            open_after_forgiving?: null | components["schemas"]["Money"];
             /** @description Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193). */
             outstanding: components["schemas"]["Money"];
             /** @description Only with `payout_way` OUTSIDE: the day it is to be paid by hand, as stated with `changeLoanPayoutWay` (T-0279 S3). It stays after the payment. Null when nobody stated one. Always sent. */

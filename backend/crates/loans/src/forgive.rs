@@ -217,7 +217,7 @@ pub async fn forgive(
     complete_if_done(&mut tx, &[id], CompletedVia::Forgiven).await?;
     let after = answer(module, &mut tx, caller, id).await?;
     if after.status == LoanStatus::Active {
-        notices::forgiven(&mut tx, id, loan.employee_id, false).await?;
+        notices::forgiven(&mut tx, id, loan.employee_id, Some(after.schedule_version)).await?;
     }
     audit_change(
         &mut tx,
