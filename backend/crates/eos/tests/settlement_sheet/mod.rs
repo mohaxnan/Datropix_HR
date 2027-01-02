@@ -53,15 +53,16 @@ async fn punch(w: &World, employee: Uuid) {
 
 /// The sheet of the legal entity for `month`, confirmed without effect up to `through`.
 async fn monthly_sheet(w: &World, month: CivilDate, through: CivilDate) {
-    sheet_of(w, (month, through), None, None).await;
+    sheet_of(w, (month, through), None, &[]).await;
 }
 
-/// The same; `review`: it waits for that approval request. `only`: confirmed with effect, and it knows this one person.
+/// The same; `review`: it waits for that approval request. `people`: confirmed with effect, and these are written down, with their
+/// days or without.
 async fn sheet_of(
     w: &World,
     (month, through): (CivilDate, CivilDate),
     review: Option<Uuid>,
-    only: Option<Uuid>,
+    people: &[(Uuid, bool)],
 ) -> Uuid {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let t = *w.tenant.tenant_id.as_uuid();
@@ -85,20 +86,20 @@ async fn sheet_of(
     .bind(through.as_naive())
     .bind(serde_json::to_value(policy).unwrap())
     .bind(w.hr.membership_id)
-    .bind(only.is_none())
+    .bind(people.is_empty())
     .bind(review)
     .fetch_one(&mut *tx)
     .await
     .unwrap();
-    if let Some(employee) = only {
+    for (employee, with_days) in people {
         sqlx::query(
             "INSERT INTO time_sheet_people (tenant_id, version_id, employee_id, first_day, last_day) VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(t)
         .bind(version)
         .bind(employee)
-        .bind(month.as_naive())
-        .bind(through.as_naive())
+        .bind(with_days.then(|| month.as_naive()))
+        .bind(with_days.then(|| through.as_naive()))
         .execute(&mut *tx)
         .await
         .unwrap();
@@ -494,8 +495,8 @@ async fn a_monthly_sheet_under_review_confirms_nothing() {
     need_sheet(&w, true, 2).await;
     let november = (day(2026, 11, 1), day(2026, 11, 30));
     let december = (day(2026, 12, 1), day(2026, 12, 31));
-    let first = sheet_of(&w, november, request, None).await;
-    sheet_of(&w, december, None, None).await;
+    let first = sheet_of(&w, november, request, &[]).await;
+    sheet_of(&w, december, None, &[]).await;
     let shown = read(&w, &w.hr, id).await.unwrap();
     assert_eq!(
         dates(&shown),
@@ -528,7 +529,13 @@ async fn a_confirmed_sheet_covers_only_those_it_knew() {
     let w = world().await;
     let known = employee(&w, "S934", "INDEFINITE").await;
     let later = employee(&w, "S935", "INDEFINITE").await;
-    sheet_of(&w, (day(2026, 11, 1), day(2026, 11, 30)), None, Some(known)).await;
+    sheet_of(
+        &w,
+        (day(2026, 11, 1), day(2026, 11, 30)),
+        None,
+        &[(known, true)],
+    )
+    .await;
     let mut shown = Vec::new();
     for worker in [known, later] {
         let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
@@ -536,6 +543,22 @@ async fn a_confirmed_sheet_covers_only_those_it_knew() {
     }
     assert_eq!(shown[0], every_day(day(2026, 12, 1), day(2026, 12, 10)));
     assert_eq!(shown[1], every_day(day(2026, 11, 1), day(2026, 12, 10)));
+}
+
+/// q1113-8: the sheet of the legal entity was confirmed while he stood on the one of a pay group, and he left that group before its
+/// sheet was confirmed: his days stand on none.
+#[tokio::test]
+async fn whoever_left_a_pay_group_before_its_sheet_was_confirmed_is_reviewed() {
+    let w = world().await;
+    let worker = employee(&w, "S937", "INDEFINITE").await;
+    let other = employee(&w, "S938", "INDEFINITE").await;
+    let november = (day(2026, 11, 1), day(2026, 11, 30));
+    sheet_of(&w, november, None, &[(other, true), (worker, false)]).await;
+    let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    assert_eq!(
+        dates(&read(&w, &w.hr, id).await.unwrap()),
+        every_day(day(2026, 11, 1), day(2026, 12, 10))
+    );
 }
 
 /// q1113-3: a run that was locked on 25 November paid the days after that before they had been.

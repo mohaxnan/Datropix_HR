@@ -302,7 +302,7 @@ Choices taken inside the agreed points, each one line to change:
   attendance source has nothing to review, so the condition is met.
 - It can be confirmed once the last working day is over. With the condition on, a settlement is therefore not sent on the last day itself.
 - Handing over is possible only while nobody but the leaver and whoever asked can confirm.
-- From the review (q1113-1 to -5): a monthly sheet that waits for its approval confirms nothing; a sheet that did not know him covers nothing of his;
+- From the review (q1113-1 to -5): a monthly sheet that waits for its approval confirms nothing; a sheet that did not know him, or wrote him down without days (q1113-8), covers nothing of his;
   a run locked before its last day paid only the days before the lock; `days_key` holds everything that is shown; the right to confirm attendance
   does not open his own sheet.
 - What was recorded counts (punches, leave, corrections, schedule), not what somebody decided on the monthly sheet: a decision there does not
