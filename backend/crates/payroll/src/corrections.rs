@@ -801,6 +801,7 @@ fn salary_line(part: &SalaryPartOwed, owed: &Owed) -> PayLine {
             salary_part: Some(part.code.clone()),
             ..owed.correction.clone()
         }),
+        column_part: crate::columns::RunColumnPart::of(&part.code),
         ..calc::line(CORRECTION_ADDED, LineKind::Earning, part.amount)
     }
 }
@@ -3276,6 +3277,9 @@ mod tests {
             lines[0].name_en.as_deref(),
             Some("Salary difference, October 2026: Basic salary")
         );
+        use crate::columns::RunColumnPart::{Allowances, Basic};
+        let parts: Vec<_> = lines.iter().map(|line| line.column_part).collect();
+        assert_eq!(parts, [Some(Basic), Some(Allowances)]);
         // Parts that do not add up to what is left are never printed: the amount is right on one line.
         let rest = Owed {
             amount: 50_000,
@@ -3283,6 +3287,7 @@ mod tests {
         };
         let lines = allocate(&[rest], true, 0).lines;
         assert_eq!((lines.len(), lines[0].amount), (1, 50_000));
+        assert_eq!(lines[0].column_part, None);
         // Hours paid by hand are named beside the lines, also alone, and never in them.
         let hours = Owed {
             by_hand: Some(1_500),

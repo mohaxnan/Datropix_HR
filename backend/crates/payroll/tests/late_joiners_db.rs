@@ -1082,3 +1082,165 @@ async fn a_decision_is_taken_back_in_an_open_run_of_his_group() {
     assert_eq!(list(&w, his).await.len(), 1, "it stands");
     w.db.drop_database().await;
 }
+
+/// T-0278: a new joiner's pay of a closed month and a raise dated in it stand in the salary, each amount in one column, in the answer
+/// and in the file. A run calculated before keeps its columns until somebody calculates it again.
+#[tokio::test]
+async fn the_pay_of_a_closed_month_is_a_part_of_the_salary_in_the_table() {
+    use payroll::calc::{JoinerDifference, LineKind};
+    use payroll::calculation_settings::{self, CalculationSettingsInput};
+    use payroll::columns::{RunColumnGroup, RunColumnPart, RunColumns, run_columns};
+    use payroll::run_table::{RunTableColumn, RunTableColumnName, RunTableInput, pdf, xlsx};
+    const RAISE: &str = "CORRECTION_ADDED";
+
+    let w = world().await;
+    let (_, late) = joined(&w).await;
+    let own_lines = CalculationSettingsInput {
+        joiner_difference: Some(JoinerDifference::OwnLines),
+        ..CalculationSettingsInput::default()
+    };
+    calculation_settings::set(&w.module, &caller(&w.hr), &meta(), None, &own_lines)
+        .await
+        .unwrap();
+    let february = w.open(w.default_group().await, "2027-02").await;
+    let check = list(&w, february).await[0].check.clone();
+    decide(&w, (february, late), &pay(check)).await.unwrap();
+
+    // 1,000.00 more basic salary and 300.00 more housing since the first day of January.
+    let first = kernel::CivilDate::from_naive("2027-01-01".parse().unwrap());
+    let now = salary::salary_on(&w.module, &caller(&w.hr), w.people[0], Some(first))
+        .await
+        .unwrap();
+    let mut raise = EmployeeSalaryChangeInput {
+        effective_from: now.on,
+        basic_salary: Money::from_halalas(now.basic_salary.halalas() + 100_000),
+        housing_allowance: Money::from_halalas(now.housing_allowance.halalas() + 30_000),
+        other_allowances: now.other_allowances,
+        allowances: Vec::new(),
+        reason: "Synthetic yearly raise".into(),
+        expected_version: now.version,
+        keep_later_changes: false,
+        check: None,
+        kind: None,
+        past_not_paid: None,
+    };
+    let owed = salary_preview::preview(&w.module, &caller(&w.hr), w.people[0], &raise)
+        .await
+        .unwrap();
+    raise.check = Some(owed.check);
+    salary::change(&w.module, &caller(&w.hr), &meta(), w.people[0], &raise)
+        .await
+        .unwrap();
+    w.calculate(february).await;
+
+    let read = async || -> RunColumns {
+        let read = run_columns(&w.module, &caller(&w.hr), february)
+            .await
+            .unwrap();
+        let of = |wanted: &dyn Fn(RunColumnGroup) -> bool| -> i64 {
+            let columns = read.columns.iter().filter(|one| wanted(one.group));
+            columns.map(|one| one.amount.halalas()).sum()
+        };
+        let fixed = of(&|group| group == RunColumnGroup::FixedPay);
+        let added = of(&|group| group == RunColumnGroup::Addition);
+        let taken = of(&|group| group == RunColumnGroup::Deduction);
+        assert_eq!(fixed, read.totals.fixed_pay.halalas());
+        assert_eq!(added, read.totals.additions.halalas());
+        let run = w.run(february).await;
+        assert_eq!(fixed + added, run.gross_total.halalas());
+        assert_eq!(fixed + added - taken, run.net_total.halalas());
+        read
+    };
+    let of_earlier =
+        |read: &RunColumns| -> Vec<(String, Option<RunColumnPart>, RunColumnGroup, i64)> {
+            let columns = read.columns.iter();
+            columns
+                .filter(|one| [LINE, RAISE].contains(&one.code.as_str()))
+                .map(|one| (one.code.clone(), one.part, one.group, one.amount.halalas()))
+                .collect()
+        };
+    let split = read().await;
+    let now = of_earlier(&split);
+    let keys: Vec<_> = now
+        .iter()
+        .map(|(code, part, group, _)| (code.as_str(), *part, *group))
+        .collect();
+    let (basic, allowances) = (RunColumnPart::Basic, RunColumnPart::Allowances);
+    let fixed = RunColumnGroup::FixedPay;
+    assert_eq!(
+        keys,
+        [
+            (RAISE, Some(basic), fixed),
+            (RAISE, Some(allowances), fixed),
+            (LINE, Some(basic), fixed),
+            (LINE, Some(allowances), fixed),
+        ]
+    );
+    assert_eq!((now[0].3, now[1].3), (100_000, 30_000));
+    let named = split.columns.iter().find(|one| one.part == Some(basic));
+    assert!(named.unwrap().name_en.ends_with(": basic salary"));
+
+    let calculated_at = w.run(february).await.calculated_at.unwrap();
+    let table = |parts: &[Option<RunColumnPart>]| RunTableInput {
+        calculated_at,
+        employee_ids: vec![late, w.people[0]],
+        columns: parts
+            .iter()
+            .map(|part| RunTableColumn {
+                column: RunTableColumnName::Item,
+                code: Some(LINE.to_owned()),
+                kind: Some(LineKind::Earning),
+                loan_type_id: None,
+                loan_type_rest: false,
+                part: *part,
+            })
+            .collect(),
+        language: None,
+    };
+    let (by, both) = (caller(&w.hr), table(&[Some(basic), Some(allowances)]));
+    xlsx(&w.module, &by, &meta(), february, &both)
+        .await
+        .unwrap();
+    pdf(&w.module, &by, &meta(), february, &both).await.unwrap();
+    let whole = xlsx(&w.module, &by, &meta(), february, &table(&[None])).await;
+    refused(
+        whole.map(|file| file.file_name),
+        ErrorCode::ValidationFailed,
+        "columns[0]",
+        "NOT_IN_RUN",
+    );
+
+    // As a payslip calculated before has it: no mark on its lines.
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    for statement in [
+        "ALTER TABLE payroll_payslips DISABLE TRIGGER USER",
+        "UPDATE payroll_payslips SET lines = (SELECT jsonb_agg(l.line - 'column_part' ORDER BY l.place) \
+         FROM jsonb_array_elements(lines) WITH ORDINALITY AS l(line, place)) WHERE lines <> '[]'::jsonb",
+        "ALTER TABLE payroll_payslips ENABLE TRIGGER USER",
+    ] {
+        sqlx::query(statement).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let old = read().await;
+    let added = RunColumnGroup::Addition;
+    assert_eq!(
+        of_earlier(&old),
+        [
+            (RAISE.to_owned(), None, added, now[0].3 + now[1].3),
+            (LINE.to_owned(), None, added, now[2].3 + now[3].3),
+        ]
+    );
+    assert_eq!(
+        (old.totals.gross, old.totals.net, old.totals.employer),
+        (split.totals.gross, split.totals.net, split.totals.employer)
+    );
+    xlsx(&w.module, &by, &meta(), february, &table(&[None]))
+        .await
+        .unwrap();
+
+    w.calculate(february).await;
+    assert_eq!(of_earlier(&read().await), now);
+    w.db.drop_database().await;
+}

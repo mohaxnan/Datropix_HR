@@ -1197,6 +1197,7 @@ impl LateJoinerPay {
                 month: self.month.clone(),
                 part: part.map(|part| part.code.clone()),
             }),
+            column_part: part.and_then(|part| crate::columns::RunColumnPart::of(&part.code)),
             ..calc::line(LINE_CODE, LineKind::Earning, amount)
         }
     }
@@ -1749,6 +1750,11 @@ mod tests {
                 .map(|line| {
                     assert_eq!(line.code, LINE_CODE);
                     let part = line.earlier_month.unwrap().part;
+                    let column = part.as_deref().and_then(crate::columns::RunColumnPart::of);
+                    assert_eq!(
+                        (line.column_part, column.is_some()),
+                        (column, part.is_some())
+                    );
                     (part, line.name_en.unwrap(), line.amount)
                 })
                 .collect::<Vec<_>>()

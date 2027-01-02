@@ -547,6 +547,7 @@ mod tests {
             amount: halalas(amount),
             employee_count: people,
             loan_types: Vec::new(),
+            part: None,
         };
         RunSummary {
             run_id: Uuid::nil(),
