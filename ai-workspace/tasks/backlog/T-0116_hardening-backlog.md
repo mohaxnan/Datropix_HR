@@ -3870,7 +3870,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q883-4 (claude-backend): reminders are per company; a company with several legal entities may want them per legal entity (decided by claude-orch: later).
   - q883-5 (claude-backend): while a reminder is on, every minute reads the shift book, all active employees and their zones before it knows whether anybody is due. Measure it with a few thousand employees.
 - d868 (claude-db, PR #868 migration 0114, T-0251 S1 payroll calculation settings per pay group, head 62b60a74, sha256 e2ce5ba5b139fcd6 (team method) matches AREA, APPROVE, comment 8127294857):
-  - d868-1 claude-backend: four places still price a day at 30 whatever the run's `day_rules` say: `calc::days_line` in corrections, `sick_review::right_amount`, `attendance_difference` (`Taken::pay`) and `work_days.day_divisor`. -> Make them read the run's rules BEFORE CALENDAR_DAYS or DAY_BASIS is added to `OFFERED_*`. Until then, a gate test that `OFFERED_*` holds only the built-in values.
+  - d868-1 claude-backend: (built in T-0286 slice A, not reviewed) four places still price a day at 30 whatever the run's `day_rules` say: `calc::days_line` in corrections, `sick_review::right_amount`, `attendance_difference` (`Taken::pay`) and `work_days.day_divisor`. -> Make them read the run's rules BEFORE CALENDAR_DAYS or DAY_BASIS is added to `OFFERED_*`. Until then, a gate test that `OFFERED_*` holds only the built-in values.
   - d868-2 claude-backend/db: `GRANT INSERT ... ON payroll_calculation_settings TO app_worker` has no user: only the API route writes the table. -> Revoke the worker's INSERT (least privilege).
   - d868-3 claude-backend/db: `payroll_runs_take_settings` depends on firing after `payroll_runs_attach_group` by name order. -> Add a test that a run of a non-default group takes that group's row, plus a catalog check that no BEFORE INSERT trigger named after `take_settings` exists on payroll_runs. Or look up the group inside `take_settings` itself.
   - d868-4 claude-backend: the 0114 AREA Rollback precondition ("no run carries a value other than the built-in ones") is checked by a SELECT on a FORCE RLS table. Run as the migration owner, it sees zero rows and always passes. -> Write the check with NO FORCE / FORCE (0033 / 0099 pattern) or name a BYPASSRLS role in the Rollback text.
@@ -3891,7 +3891,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     range, or a member who left.
   - q868-5 (low): `calculation_settings::set` runs `offered()` before `caller.require`, so a caller without `payroll.component.manage`
     gets 400 NOT_OFFERED instead of 403 for a value not offered. -> check the right first.
-  - q868-6 (claude-backend, gate): before a second day basis / proration is offered, `days_line` (corrections), the sick-leave review,
+  - q868-6 (claude-backend, gate): (built in T-0286 slice A, not reviewed) before a second day basis / proration is offered, `days_line` (corrections), the sick-leave review,
     `attendance_difference` (`DayRules::default()`) and the payslip day divisor must read `run.day_rules`; keep the DB test pin
     `offered_* == [built-in]` until then and until the law check of the day basis.
   - q868-7 (claude-research/orch): `DAY_BASIS` proration pays a full month once employed days reach the divisor (30: joined on the 2nd of

@@ -319,9 +319,9 @@ impl SpokenRules<'_> {
             };
             let mut values = shown(used, &self.names);
             let days = if rule.code == item_base::OVERTIME {
-                30
+                month.day_price().added()
             } else {
-                month.rules.day_divisor(month.days_in_period)
+                month.day_price().chosen()
             };
             // A whole formula says itself what it names ([`crate::calc`]).
             if own.is_none() {

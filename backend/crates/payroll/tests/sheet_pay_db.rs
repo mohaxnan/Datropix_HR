@@ -34,7 +34,7 @@ use kernel::{
     AppError, CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext, Timestamp,
 };
 use payroll::Payroll;
-use payroll::calc::{LineKind, SalaryChangeInMonth};
+use payroll::calc::{DayBasis, LineKind, SalaryChangeInMonth};
 use payroll::calculation_settings::{self, CalculationSettingsInput};
 use payroll::corrections::{
     self, PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionInput,
@@ -4495,5 +4495,218 @@ async fn a_late_joiner_is_proposed_by_the_confirmed_sheet_of_his_month() {
     ];
     assert_eq!(items, expected);
     assert_eq!(one.total.halalas(), 580_000);
+    w.db.drop_database().await;
+}
+
+/// November, closed: 6,000.00 a month until the 10th and 7,500.00 from the 11th, paid from its day, ten days taken off by hand and the
+/// absence of the 8th. Together 10 x 200.00 and 250.00.
+async fn a_split_november_with_days_by_hand(w: &World) -> Uuid {
+    let owner = caller(&w.owner);
+    let from_its_day = CalculationSettingsInput {
+        salary_change_in_month: Some(SalaryChangeInMonth::FromItsDay),
+        ..CalculationSettingsInput::default()
+    };
+    calculation_settings::set(&w.module, &owner, &meta(), None, &from_its_day)
+        .await
+        .unwrap();
+    raised_from(w, w.absent, nov(11), 650_000).await;
+    confirm(w).await;
+    let november = run_of(w, MONTH).await;
+    let off = by_hand(w.absent, EntryKind::Deduction, (None, Some(10)));
+    payroll::runs::add_entry(&w.module, &owner, &meta(), november, &off)
+        .await
+        .unwrap();
+    calculate(w, november).await;
+    send(w, november).await.unwrap();
+    approve_and_lock(w, november).await.unwrap();
+    november
+}
+
+/// December with the changed day of November, and what it gives for it.
+async fn december_with_the_day(w: &World) -> (Uuid, i64) {
+    let change = he_was_there(w).await;
+    add_to_december(w, change).await;
+    source(w, "LIVE").await;
+    let december = run_of(w, DECEMBER).await;
+    let slip = payslip(w, december, w.absent).await;
+    (december, line(&slip, DIFFERENCE).unwrap().1)
+}
+
+/// q1094-3: a correction takes the days by hand away. Whether a salary gave the absence back before it or after it, the two are what the
+/// eleven days took, 2,250.00, and not 50.00 more.
+#[tokio::test]
+async fn days_by_hand_taken_away_by_a_correction_never_pay_a_day_twice() {
+    for settled_before in [false, true] {
+        let w = world().await;
+        let november = a_split_november_with_days_by_hand(&w).await;
+        let none_by_hand = typed("WORK_DAYS_DEDUCTED", Some(0), None);
+        let mut december = None;
+        let (given, corrected) = if settled_before {
+            let (run, given) = december_with_the_day(&w).await;
+            send(&w, run).await.unwrap();
+            approve_and_lock(&w, run).await.unwrap();
+            december = Some(run);
+            (given, correct(&w, november, none_by_hand).await)
+        } else {
+            // q1094-6: the absence has another price without the days by hand, so its line is not kept.
+            let kept = PayslipCorrectionDraft {
+                keep: Some(vec!["ABSENCE".into()]),
+                ..none_by_hand.clone()
+            };
+            let owner = caller(&w.owner);
+            let error = corrections::preview(&w.module, &owner, november, w.absent, &kept)
+                .await
+                .unwrap_err();
+            let detail = &error.details[0];
+            let found = (detail.field.as_str(), detail.code.as_str());
+            assert_eq!(found, ("draft.keep[0]", "MOVES_WITH_DAYS_BY_HAND"));
+            let corrected = correct(&w, november, none_by_hand).await;
+            (december_with_the_day(&w).await.1, corrected)
+        };
+        let expected = if settled_before {
+            (25_000, 200_000)
+        } else {
+            (20_000, 205_000)
+        };
+        assert_eq!((given, corrected), expected);
+        if settled_before {
+            // q1094-5: December is reopened and worked out again. The correction took 50.00 for the day at what it was worth beside the
+            // ten days, so December gives that again.
+            let input = payroll::reopen::PayrollRunReopenInput {
+                reason: REASON.into(),
+                expected_reopen_count: 0,
+                acknowledge_bank_file: false,
+            };
+            let december = december.unwrap();
+            payroll::reopen::reopen(&w.module, &caller(&w.owner), &meta(), december, &input)
+                .await
+                .unwrap();
+            calculate(&w, december).await;
+            let slip = payslip(&w, december, w.absent).await;
+            assert_eq!(line(&slip, DIFFERENCE), Some((None, 25_000)));
+        }
+        w.db.drop_database().await;
+    }
+}
+
+/// The same with a correction that leaves the salary as it was paid and so prices no settled day again. After the day was settled it is
+/// refused. Before it, the day is priced beside the days that are left, and then the correction is not taken back any more.
+#[tokio::test]
+async fn days_by_hand_beside_a_settled_day_stay() {
+    for settled_before in [false, true] {
+        let w = world().await;
+        let owner = caller(&w.owner);
+        let november = a_split_november_with_days_by_hand(&w).await;
+        // The data of today pay more than November did, and the correction of that is taken back.
+        let (_, saved) = raised_from(&w, w.absent, nov(11), 800_000).await;
+        let why = corrections::PayslipCorrectionCancelReason::Mistake;
+        corrections::cancel(&w.module, &owner, &meta(), saved[0].correction_id, why)
+            .await
+            .unwrap();
+        let draft = PayslipCorrectionDraft {
+            keep: Some(vec!["BASIC".into()]),
+            ..typed("WORK_DAYS_DEDUCTED", Some(0), None)
+        };
+        if settled_before {
+            let (december, given) = december_with_the_day(&w).await;
+            assert_eq!(given, 25_000);
+            send(&w, december).await.unwrap();
+            for status in ["REVIEWED", "LOCKED"] {
+                if status == "LOCKED" {
+                    approve_and_lock(&w, december).await.unwrap();
+                }
+                let error = corrections::preview(&w.module, &owner, november, w.absent, &draft)
+                    .await
+                    .unwrap_err();
+                assert_eq!(
+                    refusal(&error),
+                    [
+                        ("draft.lines", "DAYS_BESIDE_SETTLED_DAY"),
+                        ("settled_month:2026-12", status),
+                    ]
+                );
+            }
+        } else {
+            let input = PayslipCorrectionInput {
+                check: shown(&w, november, &draft).await.check,
+                draft,
+                reason: REASON.into(),
+                consent_on: None,
+            };
+            let made = corrections::create(&w.module, &owner, &meta(), november, w.absent, &input)
+                .await
+                .unwrap();
+            let (december, given) = december_with_the_day(&w).await;
+            assert_eq!(given, 20_000, "beside no day by hand");
+            send(&w, december).await.unwrap();
+            let error = corrections::cancel(&w.module, &owner, &meta(), made.id, why)
+                .await
+                .unwrap_err();
+            assert_eq!(refusal(&error), [("status", "IN_SENT_RUN")]);
+        }
+        w.db.drop_database().await;
+    }
+}
+
+/// q1100-4: a day of November comes back in December at what November took for it. By 24 or 26 days too that is 6,000.00 / 30 and no
+/// more (ADR-0018), although the company counts 30 days again by then.
+#[tokio::test]
+async fn a_changed_day_comes_back_at_the_day_basis_of_its_own_month() {
+    for basis in [DayBasis::Days24, DayBasis::Days26] {
+        let day = 20_000;
+        let w = world().await;
+        let choose = async |basis: DayBasis| {
+            let input = CalculationSettingsInput {
+                day_basis: Some(basis),
+                ..CalculationSettingsInput::default()
+            };
+            calculation_settings::set(&w.module, &caller(&w.owner), &meta(), None, &input)
+                .await
+                .unwrap();
+        };
+        choose(basis).await;
+        confirm(&w).await;
+        let november = paid_november(&w).await;
+        let slip = payslip(&w, november, w.absent).await;
+        assert_eq!(line(&slip, "ABSENCE"), Some((Some(1), day)));
+        choose(DayBasis::Days30).await;
+        assert_eq!(december_with_the_day(&w).await.1, day);
+        w.db.drop_database().await;
+    }
+}
+
+/// q1100-3: an earlier correction kept the sick days although the leave is gone. A later one that changes the days by hand leaves them.
+#[tokio::test]
+async fn sick_days_an_earlier_correction_kept_stay_beside_new_days_by_hand() {
+    const SICK: &str = "SICK_LEAVE_REDUCED";
+    let w = world().await;
+    let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+    let from_its_day = CalculationSettingsInput {
+        salary_change_in_month: Some(SalaryChangeInMonth::FromItsDay),
+        ..CalculationSettingsInput::default()
+    };
+    calculation_settings::set(&w.module, &caller(&w.owner), &meta(), None, &from_its_day)
+        .await
+        .unwrap();
+    raised_from(&w, w.absent, nov(11), 650_000).await;
+    // Thirty days at full pay, so the two of November are at 75 %.
+    approved_leave(&w, w.absent, "sick", day(2025, 12, 1), day(2025, 12, 30)).await;
+    approved_leave(&w, w.absent, "sick", nov(15), nov(16)).await;
+    source(&w, "LIVE").await;
+    let november = paid_november(&w).await;
+    let slip = payslip(&w, november, w.absent).await;
+    assert_eq!(line(&slip, SICK).unwrap().0, Some(2));
+
+    taken_back(&w, w.absent, nov(15), nov(16)).await;
+    let kept = PayslipCorrectionDraft {
+        keep: Some(vec![SICK.into()]),
+        ..typed("BONUS", None, Some(5_000))
+    };
+    assert_eq!(correct(&w, november, kept).await, 5_000);
+    let off = typed("WORK_DAYS_DEDUCTED", Some(2), None);
+    let figures = shown(&w, november, &off).await.figures;
+    let sick = figures.lines.iter().find(|line| line.code == SICK);
+    assert_eq!(sick.and_then(|line| line.right_quantity), Some(2));
+    assert!(figures.net_difference.halalas() < 0);
     w.db.drop_database().await;
 }

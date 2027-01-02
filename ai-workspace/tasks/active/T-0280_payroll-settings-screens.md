@@ -1182,7 +1182,7 @@ the month owes nothing by itself, but the new pay stays recorded, and a correcti
 | q1057-2 (review of 0152) | the database does not check that `salary_parts` add up to `net_difference`; the service does, before it saves and again before it prints |
 | q1066-3 (closed in #1054) | the group columns BASIC and ALLOWANCES hold the lines that carry a part of them, so the short table adds up to gross; such a line that is asked for as an item leaves its group; the notes stay for item columns only |
 | q1066-4 (closed in #1057) | a correction line with half days carries `wrong_quantity_x100` and `right_quantity_x100` (hundredths of a day), only when the days are not whole |
-| q1056-1 (before DAY_BASIS or DAYS_BEFORE_JOINING are offered) | open: a month with a salary change inside it must be reviewed with these two settings before a company can choose them; until then they are not offered |
+| q1056-1 (before DAY_BASIS or DAYS_BEFORE_JOINING are offered) | built in T-0286 slice A, not reviewed: the days before a salary change are their calendar part of what the month pays, whatever it is counted as |
 | q1056-4 | annual leave on lines of its own is shown at the new pay, also for leave days before a raise inside the month; the total is right, only the split between salary and leave line is moved. Said in the README |
 | q1056-7, -8, -11 (closed in part 3) | days off that no sheet counts take the lower pay before a day that changes later; the printed steps of a line the cap lowered end at its amount; a comment in the payslip code stood at the wrong place |
 | q1057-4, -5, -6, -8 (closed in part 3) | two half days of one code are one day; tests for two saves at once and for a paying run deleted or opened again; days that change before or after the raise; hours by hand when nothing else is owed |
@@ -1583,3 +1583,14 @@ Branch `task/T-0280-s7j-kind-and-tell-web`, on part 5 (#1126), with the server o
 - After the review of #1132: q1132-1 (the request itself, where a run is approved, shows the same line and panel, and says when the list cannot be read), q1132-2 and -3 (a sent or approved month is not called locked and paid; a later change "covers" a month), q1132-4 (each raise says that its amounts are those recorded with it, and that a later change for the same day is the one paid). The list already takes the names of allowances that the server of S7k sends (`allowance_names`).
 - **Open, server (q1132-5):** an approver who may not open the run learns of these raises only if the request carries their count among its facts. Until then the form promises the reason only to an approver who may open the run.
 - Tests: `run/salary/changeKind.test.tsx`, `people/job/decisionPapers.test.tsx`, `notifications.test.tsx`, `salaryModel.test.ts`. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
+
+### Months of every group, log of a run, search by employee (claude-backend, 2027-01-02)
+
+Branch `task/T-0280-months-groups-log-server`, on `task/T-0280-joined-0162`. Server only, no migration. It answers "Needed from the server" (2) and (3) above and the points of the months page.
+
+- `getPayrollMonthOverview`, each group: `steps` (the six steps and whom each waits for, with the payroll managers of the group), `unrun_months` (every month never run, q1084-8), `health` (people, stopped, time of the calculation). `getPayrollMonthState` names the managers of the default group too.
+- `getPayrollMonthsOfEmployee`: the group and the run of an employee, month by month, at most 24 months.
+- `listPayrollRunAddedPeople`: who came to an open run since its last calculation, or since it was opened.
+- `listPayrollRunActivity`: opened, calculated, sent, decided, locked, reopened, skipped, files. A written reason only for whoever may read it, else `reason_withheld`.
+
+**Left out.** (a) A check of a month without a run stores no share: that needs a table. (b) No limit on how far ahead a run may be opened: our notes of the reference say only that the months of a group follow one another, which the server does already; to be looked at again in the reference.

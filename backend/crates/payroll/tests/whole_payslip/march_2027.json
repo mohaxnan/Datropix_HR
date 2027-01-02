@@ -137,6 +137,7 @@
     ],
     "work_days": {
       "day_divisor": 30,
+      "day_divisor_added": 30,
       "days_added": 0,
       "days_added_amount": 0,
       "days_deducted": 0,
@@ -325,6 +326,7 @@
     ],
     "work_days": {
       "day_divisor": 30,
+      "day_divisor_added": 30,
       "days_added": 0,
       "days_added_amount": 0,
       "days_deducted": 0,
@@ -488,6 +490,7 @@
     ],
     "work_days": {
       "day_divisor": 30,
+      "day_divisor_added": 30,
       "days_added": 0,
       "days_added_amount": 0,
       "days_deducted": 0,

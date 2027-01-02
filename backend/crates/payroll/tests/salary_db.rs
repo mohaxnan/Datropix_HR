@@ -3257,6 +3257,10 @@ impl World {
     async fn leave_unpaid(&self, who: &Principal, basic: i64) {
         let mut input = self.form(day(2027, 3, 1)).await;
         input.basic_salary = Money::from_halalas(basic);
+        // His allowances, when he has any, go up with it.
+        for allowance in &mut input.allowances {
+            allowance.amount = Money::from_halalas(allowance.amount.halalas() + 5_000);
+        }
         input.kind = Some(SalaryChangeKind::Raise);
         input.past_not_paid = Some(PastNotPaid {
             agreed_from: civil(day(2027, 1, 15)),
@@ -3275,9 +3279,20 @@ impl World {
 #[tokio::test]
 async fn a_raise_without_its_past_is_named_by_the_first_run_that_pays_it() {
     let w = world().await;
+    w.allowance("بدل جوال", 20_000, day(2020, 1, 1), None).await;
     w.months_left_unpaid(700_000).await;
     let march = w.run("2027-03").await;
-    assert_eq!(w.left_unpaid(march).await.len(), 1);
+    // No payslip of the run has the allowance yet: its name comes with the raise.
+    let shown = w.left_unpaid(march).await;
+    let [one] = &shown[..] else {
+        panic!("{shown:?}")
+    };
+    let [name] = &one.allowance_names[..] else {
+        panic!("{one:?}")
+    };
+    assert_eq!(name.name_ar, "بدل جوال");
+    let field = format!("allowance:{}", name.code);
+    assert!(one.changes.iter().any(|change| change.field == field));
     payroll::month_order::skip(
         &w.module,
         &caller(&w.hr),

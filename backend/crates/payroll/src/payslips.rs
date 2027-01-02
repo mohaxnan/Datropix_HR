@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::attendance_month::PayslipAttendance;
 use crate::calc::{
-    DaysX100, GosiTerms, LineKind, PayLine, is_paid_leave, is_salary_change, mul_div,
+    DayBasis, DaysX100, GosiTerms, LineKind, PayLine, is_paid_leave, is_salary_change, mul_div,
 };
 use crate::deduction_limit::PayslipDeductionLimit;
 use crate::entry_ways::OutsideRunAmount;
@@ -38,7 +38,9 @@ use crate::{PAYSLIP_READ_OWN, Payroll, invalid, query_failed};
 macro_rules! payslip_columns {
     () => {
         "id, run_id, employee_id, employee_code, gosi_regime, days_in_period, employed_days, gross_amount, \
-         deduction_amount, net_amount, employer_contribution, lines, facts, warnings"
+         deduction_amount, net_amount, employer_contribution, lines, facts, warnings, \
+         (SELECT r.day_basis FROM payroll_runs r \
+            WHERE r.tenant_id = payroll_payslips.tenant_id AND r.id = payroll_payslips.run_id) AS day_basis"
     };
 }
 
@@ -837,6 +839,20 @@ pub struct PayslipMovedFrom {
     pub name_en: Option<String>,
 }
 
+impl PayslipMovedFrom {
+    /// `seen`: the groups the reader may see; None = every one.
+    pub(crate) fn of(group: &crate::pay_groups::NamedGroup, seen: Option<&[Uuid]>) -> Self {
+        if seen.is_some_and(|seen| !seen.contains(&group.id)) {
+            return PayslipMovedFrom::default();
+        }
+        PayslipMovedFrom {
+            id: Some(group.id),
+            name_ar: Some(group.name_ar.clone()),
+            name_en: group.name_en.clone(),
+        }
+    }
+}
+
 /// The bank of an account at a bank in the Kingdom, without the number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -1050,17 +1066,9 @@ pub async fn list_as(
         // None: every group of the company.
         let seen = groups_with(&mut tx, caller, GroupRight::View).await?;
         for person in &mut employees {
-            person.moved_from_group = moved.get(&person.employee_id).map(|group| {
-                let shown = seen.as_ref().is_none_or(|seen| seen.contains(&group.id));
-                if !shown {
-                    return PayslipMovedFrom::default();
-                }
-                PayslipMovedFrom {
-                    id: Some(group.id),
-                    name_ar: Some(group.name_ar.clone()),
-                    name_en: group.name_en.clone(),
-                }
-            });
+            person.moved_from_group = moved
+                .get(&person.employee_id)
+                .map(|group| PayslipMovedFrom::of(group, seen.as_deref()));
         }
     }
     if reads_people && listing.with_identity {
@@ -1278,6 +1286,7 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         !warnings.iter().any(|w| w == "NO_CONTRACT"),
         &lines,
         facts.employment.as_ref(),
+        DayBasis::from_db(row.try_get("day_basis")?).ok_or_else(|| decode("day basis"))?,
     );
     let held: i64 = lines
         .iter()
@@ -2047,7 +2056,7 @@ mod tests {
             });
         }
         Payslip {
-            work_days: crate::work_days::work_days(30, 30, true, &[], None),
+            work_days: crate::work_days::work_days(30, 30, true, &[], None, Default::default()),
             id: Uuid::from_u128(employee + 100),
             run_id: Uuid::nil(),
             employee_id: Uuid::from_u128(employee),

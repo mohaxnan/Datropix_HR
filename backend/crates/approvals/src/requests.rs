@@ -144,7 +144,7 @@ impl HistoryEvent {
         }
     }
 
-    fn from_db(value: &str) -> Self {
+    pub(crate) fn from_db(value: &str) -> Self {
         match value {
             "SUBMIT" => HistoryEvent::Submit,
             "RESUBMIT" => HistoryEvent::Resubmit,
