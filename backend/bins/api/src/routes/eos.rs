@@ -731,7 +731,7 @@ pub struct SettlementMonthPath {
     params(SettlementMonthPath),
     request_body = EarlierMonthAnswerInput,
     responses(
-        (status = 200, description = "The settlement with the answer. PAID_OUTSIDE is possible until it is paid, IN_SETTLEMENT while it is a draft. Answering a month of `answered_months` again replaces the answer. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `month` INVALID_FORMAT, `reason` LENGTH (10 to 300), `entry_id` REQUIRED / NOT_FOUND / NOT_AN_ADDITION / NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT / CANCELLED, `payment` ALREADY_PAID, `month` NOT_OWED, `check` CHANGED (read it again).", body = Settlement),
+        (status = 200, description = "The settlement with the answer. PAID_OUTSIDE is possible until it is paid, IN_SETTLEMENT while it is a draft. Answering a month of `answered_months` again replaces the answer named in `replaces`; the same answer of the same person again changes nothing. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `month` INVALID_FORMAT, `reason` LENGTH (10 to 300), `entry_id` REQUIRED / NOT_FOUND / NOT_AN_ADDITION / NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT / CANCELLED, `payment` ALREADY_PAID, `month` NOT_OWED, `check` CHANGED and `replaces` ANSWERED_MEANWHILE (read it again).", body = Settlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -649,7 +649,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The settlement with the answer. PAID_OUTSIDE is possible until it is paid, IN_SETTLEMENT while it is a draft. Answering a month of `answered_months` again replaces the answer. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `month` INVALID_FORMAT, `reason` LENGTH (10 to 300), `entry_id` REQUIRED / NOT_FOUND / NOT_AN_ADDITION / NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT / CANCELLED, `payment` ALREADY_PAID, `month` NOT_OWED, `check` CHANGED (read it again)."
+          description: "The settlement with the answer. PAID_OUTSIDE is possible until it is paid, IN_SETTLEMENT while it is a draft. Answering a month of `answered_months` again replaces the answer named in `replaces`; the same answer of the same person again changes nothing. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `month` INVALID_FORMAT, `reason` LENGTH (10 to 300), `entry_id` REQUIRED / NOT_FOUND / NOT_AN_ADDITION / NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT / CANCELLED, `payment` ALREADY_PAID, `month` NOT_OWED, `check` CHANGED and `replaces` ANSWERED_MEANWHILE (read it again)."
           content:
             application/json:
               schema:
@@ -57018,8 +57018,12 @@ components:
     AnsweredEarlierMonth:
       type: object
       description: A month that was answered in this settlement.
-      required: [ month, answer, entry_id, entry_amount, run_amount, from_cancelled, reason, answered_by, answered_at ]
+      required: [ id, month, answer, entry_id, entry_amount, run_amount, from_cancelled, reason, answered_by, answered_at ]
       properties:
+        id:
+          type: string
+          format: uuid
+          description: "Names this answer in `replaces` of another one for the month."
         month:
           type: string
           pattern: "^\\d{4}-\\d{2}$"
@@ -57071,6 +57075,10 @@ components:
         reason:
           type: string
           description: 10–300 characters after trimming (400 LENGTH).
+        replaces:
+          type: [string, "null"]
+          format: uuid
+          description: "The `id` of the answer in `answered_months` that this one replaces; null when the month has none there. Another one is in force by now, or that one is not any more: 409 ANSWERED_MEANWHILE."
       additionalProperties: false
     SettlementAmountChange:
       type: object
