@@ -1284,6 +1284,7 @@ mod tests {
             overtime: None,
             correction: None,
             earlier_month: None,
+            column_part: None,
             of_code: None,
             formula: None,
         }
