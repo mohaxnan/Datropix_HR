@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { Badge } from '@/modules/approvals/approvalsUi';
+import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { useMyEmployee } from '@/modules/time/timeUi';
 import type { Settlement, SettlementPayment } from '../eosTypes';
 import { Money } from '../eosUi';
@@ -62,6 +62,7 @@ export function PaymentSection({
   const today = useTodayCivilDate();
   const mayManage = usePermissions().can(PERMISSION.eosManage);
   const me = useMyEmployee();
+  const pick = usePick();
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const state = paymentState(s);
   const late = daysLate(s, today);
@@ -129,6 +130,7 @@ export function PaymentSection({
                 <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
                   <PaymentFacts payment={one.payment} />
                   <Fact label={t('payment.reversed.at')}>{dates.instant(one.reversed_at)}</Fact>
+                  {one.reversed_by ? <Fact label={t('payment.reversed.by')}>{pick(one.reversed_by.full_name_ar, one.reversed_by.full_name_en)}</Fact> : null}
                   <Fact label={t('payment.reversed.why')}>{one.reason}</Fact>
                 </dl>
               </li>
@@ -145,6 +147,7 @@ export function PaymentSection({
 function PaymentFacts({ payment }: { payment: SettlementPayment }) {
   const { t } = useEosTranslation();
   const dates = useDateFormatters();
+  const pick = usePick();
   return (
     <>
       <Fact label={t('payment.amount')}>
@@ -160,6 +163,7 @@ function PaymentFacts({ payment }: { payment: SettlementPayment }) {
       {payment.method_reason ? <Fact label={t('payment.why')}>{payment.method_reason}</Fact> : null}
       {payment.payee_note ? <Fact label={t('payment.note')}>{payment.payee_note}</Fact> : null}
       <Fact label={t('payment.recordedAt')}>{dates.instant(payment.recorded_at)}</Fact>
+      {payment.recorded_by ? <Fact label={t('payment.recordedBy')}>{pick(payment.recorded_by.full_name_ar, payment.recorded_by.full_name_en)}</Fact> : null}
     </>
   );
 }

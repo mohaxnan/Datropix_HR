@@ -1,5 +1,6 @@
 import type { ApiClient } from '@datropix/api-client';
-import type { EntryKind, RecalculateInput, SettlementAmountInput, SettlementCustodyInput, SettlementEntryInput, SettlementEntryUpdate, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementRemarkInput, SettlementRemarkUpdate, SettlementStatus } from './eosTypes';
+import type { ListQuery } from './list/settlementFilters';
+import type { EntryKind, RecalculateInput, SettlementAmountInput, SettlementCustodyInput, SettlementEntryInput, SettlementEntryUpdate, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementRemarkInput, SettlementRemarkUpdate } from './eosTypes';
 
 const one = (id: string) => ({ path: { settlement_id: id } });
 
@@ -11,8 +12,10 @@ function compact<T extends object>(query: T): T {
 
 /** Every end-of-service call (PROTOCOL §4: the generated client only). */
 export const eosApi = {
-  list: (client: ApiClient, query: { status?: SettlementStatus; employee_id?: string; cursor?: string; limit?: number } = {}) =>
+  list: (client: ApiClient, query: ListQuery = {}) =>
     client.GET('/v1/eos/settlements', { params: { query: compact({ limit: EOS_PAGE_SIZE, ...query }) } }),
+  /** The same settlements in the same order as an Excel file; more than 5000: 400 TOO_MANY_ROWS. */
+  download: (client: ApiClient, query: ListQuery) => client.GET('/v1/eos/settlements/xlsx', { params: { query: compact(query) }, parseAs: 'blob' }),
   /** Calculates and saves a DRAFT (the calculator's "Calculate"). 409 OPEN_SETTLEMENT: one open per employee. */
   create: (client: ApiClient, body: SettlementInput) => client.POST('/v1/eos/settlements', { body }),
   get: (client: ApiClient, id: string) => client.GET('/v1/eos/settlements/{settlement_id}', { params: one(id) }),
