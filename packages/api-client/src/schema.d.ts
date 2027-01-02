@@ -23658,7 +23658,7 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
             /** @description His overtime of that month that was paid by hand, as the preview showed it. The correction does not pay it and no run does, HR pays it by hand. Not sent otherwise. */
-            outside_run?: components["schemas"]["OutsideRunDifference"];
+            outside_run?: components["schemas"]["OutsideRunDifference"] | null;
             /**
              * Format: uuid
              * @description The closed run.
@@ -25665,7 +25665,7 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
             /** @description His overtime of that month that was paid by hand, when the new pay moves it. It is not in `difference` and in no total. Not sent otherwise. */
-            outside_run?: components["schemas"]["OutsideRunDifference"];
+            outside_run?: components["schemas"]["OutsideRunDifference"] | null;
             /** @description True when the month was paid with other amounts than the pay that is recorded today gives. The raise does not settle that gap, a correction of the payslip does. Always sent. */
             paid_differs?: boolean;
             /** Format: uuid */

@@ -45149,7 +45149,9 @@ components:
           pattern: '^\d{4}-\d{2}$'
           description: "`YYYY-MM`."
         outside_run:
-          $ref: "#/components/schemas/OutsideRunDifference"
+          oneOf:
+            - $ref: "#/components/schemas/OutsideRunDifference"
+            - type: "null"
           description: >-
             His overtime of that month that was paid by hand, as the preview showed it. The correction does not pay it and no run does, HR pays it by hand. Not sent otherwise.
         run_id:
@@ -45228,7 +45230,9 @@ components:
           pattern: '^\d{4}-\d{2}$'
           description: "`YYYY-MM`."
         outside_run:
-          $ref: "#/components/schemas/OutsideRunDifference"
+          oneOf:
+            - $ref: "#/components/schemas/OutsideRunDifference"
+            - type: "null"
           description: >-
             His overtime of that month that was paid by hand, when the new pay moves it. It is not in `difference` and in no total. Not sent otherwise.
         paid_differs:
