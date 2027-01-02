@@ -1068,7 +1068,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description For whoever may open the request (`getRequest`: the same 403 and 404). The tasks that open once the request is approved, and for whom: those of its type, then those of its approval path. A forecast on the data of today: what is changed before the approval counts. `waiting` false with no items when the request does not wait for approval; once it is approved its tasks are read from the task pages. */
+        /** @description For whoever may open the request (`getRequest`: the same 403 and 404). The tasks that open once the request is approved, and for whom: those of its type, then those of its approval path. A forecast on the data of today: what is changed before the approval counts. `waiting` false with no items when the request does not wait for approval; once it is approved its tasks are read from the task pages. Nobody is told more than by the request itself (`withheld` true): the person it is about gets no items when somebody else sent it; a reader from whom a fact is withheld (an amount, the exact share of a wage) gets no task that depends on a fact or an amount, whether it would open or not. Without `tasks.rule.manage` a `doer` with `missing` true has no `person`: the answer says which role gets the task, not why. */
         get: operations["getTasksAfterApproval"];
         put?: never;
         post?: never;
@@ -32632,6 +32632,8 @@ export interface components {
             items: components["schemas"]["UpcomingTask"][];
             /** @description The request waits for approval. False: `items` is empty. */
             waiting: boolean;
+            /** @description The list is not whole for this reader. Say only that, never what is left out. */
+            withheld: boolean;
         };
         /**
          * @description Whether the employee is linked to a user of the system. A user exists only after the person
