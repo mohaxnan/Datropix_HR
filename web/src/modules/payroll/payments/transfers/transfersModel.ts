@@ -186,10 +186,15 @@ export function readTransferFilters(search: string): TransferFilters {
   };
 }
 
+/** The server knows the number of a transfer in Latin digits; a name is searched as it is written. */
+function searchText(q: string): string {
+  const latin = toLatinDigits(q);
+  return /^#?\d+$/.test(latin) ? latin : q;
+}
+
 /** The filters as the server takes them. */
 export const transfersQuery = ({ q, run, entity, group, month, way, state, from, to }: TransferFilters): TransfersQuery => ({
-  // The server knows its numbers in Latin digits.
-  q: toLatinDigits(q) || undefined,
+  q: searchText(q) || undefined,
   run_id: run || undefined,
   legal_entity_id: entity || undefined,
   pay_group_id: group || undefined,

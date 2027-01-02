@@ -68,6 +68,7 @@ describe('the log', () => {
     expect(filters).toEqual({ q: '#١٢', run, entity: '', group: '', month: '', way: 'CASH', state: '', from: '2026-12-01', to: '' });
     expect(transfersQuery(filters)).toEqual({ q: '#12', run_id: run, way: 'CASH', from: '2026-12-01' });
     expect(transferSearch({ ...filters, q: '' })).toBe(`?run=${run}&way=CASH&from=2026-12-01`);
+    expect(transfersQuery({ ...filters, q: 'فرع ٢' }).q).toBe('فرع ٢');
     expect(transferSearch({})).toBe('');
   });
 

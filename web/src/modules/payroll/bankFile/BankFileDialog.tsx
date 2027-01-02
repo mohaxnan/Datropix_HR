@@ -75,7 +75,9 @@ export function BankFileDialog({ run, transfer, title, words, onClose, onMade, o
       if (!knowsFile) return true;
     }
     const made = await bank.download(undefined, {
-      ...(sameDay ? {} : { value_date: valueDate.trim() }),
+      // The day that is shown is sent, so that the server asks when somebody made a file for another one meanwhile. A day that is
+      // over is refused when it is sent: then the last file is made again, whichever it is.
+      ...(sameDay && valueDate < today ? {} : { value_date: valueDate.trim() }),
       ...(wageType ? { wage_type: wageType } : {}),
       language,
       ...(transfer ? { transfer_id: transfer.id } : {}),

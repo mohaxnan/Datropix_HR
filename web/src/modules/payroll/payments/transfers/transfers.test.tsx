@@ -381,6 +381,18 @@ describe('the bank file of a transfer', () => {
     expect(await dialog().findByText(/بتاريخ صرف .*2026/)).toBeInTheDocument();
   });
 
+  it('a file for another day, made while the form was open, is asked about and not made again unseen (q1162-8)', async () => {
+    const api = setup();
+    const transfer = preparedByColleague(api.db, api.run, api.slips.slice(1, 3), COLLEAGUE);
+    Object.assign(transfer, { file_exported_at: '2026-12-29T08:00:00Z', file_value_date: '2099-01-04', file_wage_type: 'WAGES' });
+    const { user } = api.open(PAYROLL_PATHS.transfer(transfer.id));
+    await user.click(await screen.findByRole('button', { name: 'ملف البنك' }));
+    const make = await dialog().findByRole('button', { name: 'جهّز ملف البنك' });
+    transfer.file_value_date = '2098-01-05';
+    await user.click(make);
+    expect(await dialog().findByText(/بتاريخ صرف .*2098/)).toBeInTheDocument();
+  });
+
   it('with his own salary in the file somebody else marks it paid; cancelling asks about the file first', async () => {
     const api = setup();
     const transfer = preparedByColleague(api.db, api.run, api.slips.slice(0, 2), COLLEAGUE);
