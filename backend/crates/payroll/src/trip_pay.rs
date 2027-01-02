@@ -601,7 +601,7 @@ pub async fn take(
         }
         taken.push(TakenRequest {
             id: *id,
-            code: *code,
+            code,
             first_day: CivilDate::from_naive(*first),
             last_day: CivilDate::from_naive(*last),
             amount: Money::from_halalas(amount),

@@ -1375,7 +1375,7 @@ pub async fn set_amount(
     .bind(approved && types_it)
     .execute(&mut *tx)
     .await
-    .map_err(query_failed("set the amount of a business trip"))?;
+    .map_err(query_failed("store the amount of a business trip"))?;
     let pays = typed.or(trip.amount).is_some_and(|amount| amount > 0);
     if approved && pays && before != after {
         let why = if input.paid_outside_run {

@@ -1017,10 +1017,11 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .await
     .expect("settlements to pay");
     // T-0290 (0181): while it is a draft; the amount is in no sum, the database does not check that.
+    // Its id sorts last as theirs do: whoever takes the first entry gets one of a DRAFT, which takes an UPDATE.
     tenant.eos_settlement_entry = sqlx::query_scalar(
-        "INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, \
+        "INSERT INTO eos_settlement_entries (id, tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, \
            created_by_membership_id) \
-         VALUES ($1, $2, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, left($3, 300), gen_random_uuid(), $4) RETURNING id",
+         VALUES (overlay(gen_random_uuid()::text PLACING 'ffffffff' FROM 1 FOR 8)::uuid, $1, $2, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, left($3, 300), gen_random_uuid(), $4) RETURNING id",
     )
     .bind(id)
     .bind(settlements.iter().max().expect("a settlement"))
