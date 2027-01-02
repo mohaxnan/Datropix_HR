@@ -581,9 +581,10 @@ async fn self_approval_is_impossible_and_a_missing_actor_falls_back_to_hr_admin(
     assert_eq!(decided.status, RequestStatus::Approved);
 }
 
-/// T-0209: another part of the page of a request (what its approval opens) has the readers of the request.
+/// T-0209: another part of the page of a request (what its approval opens) has the readers of the request,
+/// and is told what the page withholds from each of them (q1168-1).
 #[tokio::test]
-async fn the_status_of_a_request_is_told_to_whoever_may_open_it() {
+async fn a_reader_of_a_request_is_told_no_more_than_its_page_tells_him() {
     let w = World::new().await;
     w.request_type(
         "permit",
@@ -591,8 +592,8 @@ async fn the_status_of_a_request_is_told_to_whoever_may_open_it() {
     )
     .await;
     let id = w.submit(w.employee, "permit", json!({})).await.unwrap().id;
-    let status = async |who, id| {
-        approvals::requests::status_for_reader(&w.engine(), &w.caller(who), id)
+    let reader = async |who, id| {
+        approvals::requests::reader_of(&w.engine(), &w.caller(who), id)
             .await
             .map_err(|error| error.code)
     };
@@ -601,13 +602,31 @@ async fn the_status_of_a_request_is_told_to_whoever_may_open_it() {
             .await
             .map(|detail| detail.request.status)
             .map_err(|error| error.code);
-        assert_eq!(status(who, id).await, opened);
+        assert_eq!(reader(who, id).await.map(|told| told.status), opened);
     }
-    assert_eq!(status(w.employee, id).await, Ok(RequestStatus::InApproval));
-    assert_eq!(status(w.manager, id).await, Ok(RequestStatus::InApproval));
-    assert_eq!(status(w.other, id).await, Err(ErrorCode::Forbidden));
-    let unknown = status(w.hr, Uuid::now_v7()).await;
+    for who in [w.employee, w.manager, w.hr] {
+        let told = reader(who, id).await.unwrap();
+        assert_eq!(told.status, RequestStatus::InApproval);
+        assert!(told.sees_answers && !told.facts_hidden);
+    }
+    assert_eq!(reader(w.other, id).await, Err(ErrorCode::Forbidden));
+    let unknown = reader(w.hr, Uuid::now_v7()).await;
     assert_eq!(unknown, Err(ErrorCode::NotFound));
+
+    // HR sends one about him: he may open it, not read what it says.
+    let about_him = SubmitInput {
+        subject_ref: Some(w.employee.membership_id),
+        ..new_request("permit", json!({}))
+    };
+    let about_him = w
+        .submit_with(&w.engine(), w.hr, &about_him)
+        .await
+        .unwrap()
+        .id;
+    let told = reader(w.employee, about_him).await.unwrap();
+    assert_eq!(told.status, RequestStatus::InApproval);
+    assert!(!told.sees_answers);
+    assert!(reader(w.hr, about_him).await.unwrap().sees_answers);
 }
 
 #[tokio::test]

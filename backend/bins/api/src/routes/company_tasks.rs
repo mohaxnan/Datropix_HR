@@ -4,7 +4,6 @@
 //! open the request.
 
 use access::Caller;
-use approvals::requests::RequestStatus;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
@@ -225,13 +224,8 @@ pub async fn get_tasks_after_approval(
     ApiPath(path): ApiPath<RequestPath>,
 ) -> Result<ApiJson<UpcomingTasks>, ApiError> {
     let caller = caller(&state, principal);
-    let status =
-        approvals::requests::status_for_reader(&engine(&state), &caller, path.request_id).await?;
-    if status != RequestStatus::InApproval {
-        return Ok(ApiJson(UpcomingTasks::none()));
-    }
+    let reader = approvals::requests::reader_of(&engine(&state), &caller, path.request_id).await?;
     Ok(ApiJson(
-        tasks::upcoming::of_request(&module(&state), &caller.principal.tenant, path.request_id)
-            .await?,
+        tasks::upcoming::of_request(&module(&state), &caller, path.request_id, reader).await?,
     ))
 }
