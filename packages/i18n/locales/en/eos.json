@@ -1612,7 +1612,7 @@
       },
       "amounts": {
         "title": "The allowances in the example",
-        "about": "In a settlement an allowance counts with its amount of a month on the last working day, as it stands in the wage of the settlement; one with a formula counts with what that gives for a full month. It is 0 for somebody who does not have it. Every allowance is already a part of the monthly wage.",
+        "about": "In a settlement an allowance counts with its amount of a month on the last working day, as it stands in the wage of the settlement; one with a formula counts with what that gives for a full month. It is 0 for somebody who does not have it. It may already be a part of the monthly wage: the end-of-service rules in force on that day say so.",
         "of": "{{name}} (SAR a month)",
         "wrong": "Enter an amount in riyals, such as 1500 or 1500.50."
       }

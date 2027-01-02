@@ -113,6 +113,8 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
       if (own && !isSystemLine(code)) return pick(own.name_ar, own.name_en);
       if (words < 1 && isRewordedLine(code)) return t(`oldestLine.${code}`);
       if (words < 3 && isRenamedItem(code)) return t(`oldItemLine.${code}`);
+      // Renamed after those (server: `payslip_pdf::OLD_KPI_NAME`).
+      if (words < 4 && code === 'ADD_READY_KPI') return t('oldKpiLine');
     }
     // An ordinary allowance of the company that also has a name here: the company's own name goes first.
     if (isKnownLineCode(code) && !(own && code === 'TRANSPORT')) return t(`line.${code}`);

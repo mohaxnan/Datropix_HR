@@ -6409,6 +6409,7 @@
     "DAMAGE_OR_LOSS": "Damage or loss of company property",
     "OTHER_DEDUCTION": "Other deduction"
   },
+  "oldKpiLine": "KPI bonus",
   "outsideRun": {
     "title": "To pay by hand outside the run",
     "note": "Not part of the net pay. Its payment is recorded after the run is locked.",

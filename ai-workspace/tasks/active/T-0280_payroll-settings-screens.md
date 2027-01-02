@@ -1740,6 +1740,7 @@ Branch `task/T-0280-pay-items-web2`, on `task/T-0280-pay-items-server2` (#1202) 
 
 - ML-1206: the formula box of a settlement offers the allowances in use. For a formula that names some, each has a field for its amount in the example (nothing typed: 0), and one text says which amount counts in a settlement. The example and the cases below the law or below the company's rules name every allowance of the formula with its amount, 0 included.
 - A saved formula that names an allowance switched off since stays: the allowance keeps its name with "(switched off)", and a note says that it counts for whoever still has it. The moment the formula is changed the field refuses it. The server works out no example for such a formula, and the note says so. Who may not read the pay components sees "switched-off allowance" without the name.
-- ML-1066: the Arabic name of the KPI addition is that of the server.
+- ML-1066: the Arabic name of the KPI addition is that of the server. A payslip calculated before the change keeps the old one on the screen, as in its PDF (q1203-1).
+- From the review, not blocking: names of the switched-off allowances from the server for everybody who may read settlements (q1203-2, server); an amount in the example larger than the wage leaves room for (q1203-3). The text on what counts says that an allowance may already be in the monthly wage, as the rules of that day say (q1203-4); the contract still says "every allowance".
 - Open: the first row of #1201 left by the review (q1201-6): when the save back to the earlier value is lost too, the warning asks for "save changes" and the button is not shown.
 - State of the checks: daily report `2027-01-02_claude-web_T-0280-pay-items-web2.md`.
