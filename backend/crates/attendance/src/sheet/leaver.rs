@@ -246,7 +246,8 @@ async fn open_part(
     }))
 }
 
-/// Did this version look at him: it stored a day of his, wrote him down without one, or left him out. A sheet without effect of before
+/// Did this version look at him: it stored a day of his, wrote him down with his days, or left him out. Written down without days he
+/// stood on the sheet of a pay group: when he left that group before its sheet was confirmed, nobody looked at them (q1113-8). A sheet without effect of before
 /// 0163 wrote nobody down, and it was about everybody.
 async fn knows(
     tx: &mut TenantTx,
@@ -256,7 +257,7 @@ async fn knows(
 ) -> Result<bool, AppError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM time_sheet_days WHERE tenant_id = $1 AND version_id = $3 AND employee_id = $4) \
-             OR EXISTS (SELECT 1 FROM time_sheet_people WHERE tenant_id = $1 AND version_id = $3 AND employee_id = $4) \
+             OR EXISTS (SELECT 1 FROM time_sheet_people WHERE tenant_id = $1 AND version_id = $3 AND employee_id = $4 AND first_day IS NOT NULL) \
              OR EXISTS (SELECT 1 FROM time_sheet_exclusions \
                         WHERE tenant_id = $1 AND sheet_id = $2 AND employee_id = $4 AND ended_at IS NULL) \
              OR EXISTS (SELECT 1 FROM time_sheet_versions v WHERE v.tenant_id = $1 AND v.id = $3 AND v.without_effect \
