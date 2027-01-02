@@ -285,18 +285,12 @@ pub async fn apply(
         return Ok(None);
     };
     let mut tx = job.begin().await?;
-    let applied = apply_in(
-        locks,
-        &mut tx,
-        payload.event.request_id,
-        change_id,
-        status,
-    )
-    .await
-    .map_err(|error| {
-        tracing::error!(code = ?error.code, "a decided change of a leave was not applied");
-        JobFailure::retry("a decided change of a leave was not applied")
-    })?;
+    let applied = apply_in(locks, &mut tx, payload.event.request_id, change_id, status)
+        .await
+        .map_err(|error| {
+            tracing::error!(code = ?error.code, "a decided change of a leave was not applied");
+            JobFailure::retry("a decided change of a leave was not applied")
+        })?;
     if let Some(status) = applied {
         tx.commit().await?;
         tracing::info!(leave_change_id = %change_id, status = status.db_value(), "leave change decided");

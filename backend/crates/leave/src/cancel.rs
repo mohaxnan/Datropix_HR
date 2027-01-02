@@ -465,7 +465,10 @@ pub(crate) fn any_locked(runs: &[LeavePayRun]) -> bool {
 
 /// The task engine cancels the open tasks its rules made for this leave and tells who had them. A rule
 /// may hang its task on the leave or on its request, so both are named.
-pub(crate) async fn end_open_tasks(tx: &mut TenantTx, request: &LeaveRequest) -> Result<(), AppError> {
+pub(crate) async fn end_open_tasks(
+    tx: &mut TenantTx,
+    request: &LeaveRequest,
+) -> Result<(), AppError> {
     let records = [
         Some(("LEAVE_REQUEST", request.id)),
         request.approval_request_id.map(|id| ("REQUEST", id)),

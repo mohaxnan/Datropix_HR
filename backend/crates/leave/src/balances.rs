@@ -817,7 +817,8 @@ pub(crate) async fn lapses_after_late_approval(
             without.push((start, before_x100));
         }
     }
-    let stored_without = stored.map(|(adjustment, used)| (adjustment, used - (taken_x100 - before_x100)));
+    let stored_without =
+        stored.map(|(adjustment, used)| (adjustment, used - (taken_x100 - before_x100)));
     let policy = years::policy_of(tx, &[employee.id]).await?;
     let recorded = policy.recorded(employee.id, &leave_type.code);
     // Up to the last written year end at least (they are passed year ends; the database clock decides `today` here).

@@ -914,8 +914,7 @@ async fn pay_of(
             }])
         }
         BalanceRule::SickTiers => {
-            let (tiers, covered) =
-                tiers_of(tx, employee.id, leave_type, start, end, None).await?;
+            let (tiers, covered) = tiers_of(tx, employee.id, leave_type, start, end, None).await?;
             if !covered {
                 return Err(insufficient());
             }

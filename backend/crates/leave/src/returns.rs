@@ -229,10 +229,8 @@ pub async fn not_back(
         i64::from(page.limit),
     )
     .await?;
-    let wanted: Vec<(Uuid, NaiveDate)> = found
-        .iter()
-        .map(|one| (one.employee.id, one.end))
-        .collect();
+    let wanted: Vec<(Uuid, NaiveDate)> =
+        found.iter().map(|one| (one.employee.id, one.end)).collect();
     let punched = attendance::punches::first_days_after(&mut tx, &wanted).await?;
     let ids: Vec<Uuid> = wanted.iter().map(|(employee, _)| *employee).collect();
     let names: HashMap<Uuid, EmployeeRef> = people::insights::employee_refs(&mut tx, &ids)
@@ -271,8 +269,10 @@ pub async fn not_back(
     }
     tx.commit().await?;
     let page = match last {
-        Some((end, id)) => PageInfo::more(format!("{}_{}", CivilDate::from_naive(end), id.simple()))
-            .map_err(|_| AppError::internal())?,
+        Some((end, id)) => {
+            PageInfo::more(format!("{}_{}", CivilDate::from_naive(end), id.simple()))
+                .map_err(|_| AppError::internal())?
+        }
         None => PageInfo::last(),
     };
     Ok(LeaveNotBackPage { items, page })

@@ -113,7 +113,10 @@ WITH record AS (
     UNION ALL
     SELECT 'leave', r.id, r.approval_request_id,
            jsonb_build_object('leave_type_code', CASE WHEN t.private THEN 'private' ELSE r.leave_type_code END,
-                              'days', r.days)
+                              -- T-0153: a leave whose dates were changed since was asked for with the days of its first version.
+                              'days', coalesce((SELECT h.days FROM leave_requests h
+                                                WHERE h.tenant_id = r.tenant_id AND h.history_of_leave_id = r.id
+                                                ORDER BY h.decided_at LIMIT 1), r.days))
     FROM leave_requests r
     JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id
     UNION ALL

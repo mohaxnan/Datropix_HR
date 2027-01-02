@@ -145,6 +145,63 @@ async fn a_leave_that_was_taken_back_after_the_lock_is_owed_to_him() {
     w.db.drop_database().await;
 }
 
+/// T-0153: he came back early from an unpaid leave whose month is locked. The payslip stays as it is, only the days he worked are owed to
+/// him, and the correction pays them once.
+#[tokio::test]
+async fn an_early_return_after_the_lock_owes_him_the_days_he_came_back() {
+    let w = world().await;
+    source(&w, "LIVE").await;
+    approved_leave(&w, w.refused, "unpaid", nov(22), nov(24)).await;
+    let november = paid_november(&w).await;
+    let before = payslip(&w, november, w.refused).await;
+    assert!(open(&w).await.is_empty());
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let (change, approval): (Uuid, Uuid) = sqlx::query_as(
+        "WITH t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                    VALUES ($1, 'synthetic_change', 'نوع', 'type') RETURNING tenant_id, id), \
+              a AS (INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+                    chain_id, chain_version, steps, current_step, assignee_role_code) \
+                    SELECT tenant_id, id, $3, $2, gen_random_uuid(), 1, '[]', 1, 'owner' FROM t RETURNING id) \
+         INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, end_date_after, \
+           return_date, days_change_x100, reason, approval_request_id, requested_by_membership_id) \
+         SELECT r.tenant_id, r.id, r.employee_id, 'EARLY_RETURN', r.end_date, $4, $4 + 1, -200, 'Synthetic reason', a.id, $3 \
+         FROM leave_requests r, a WHERE r.tenant_id = $1 AND r.employee_id = $2 AND r.status = 'APPROVED' \
+         RETURNING id, approval_request_id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.refused)
+    .bind(w.hr.membership_id)
+    .bind(nov(22))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    for done in [Some(leave::requests::LeaveStatus::Approved), None] {
+        let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+        let applied = leave::change_decision::apply_in(
+            &LockedMonths,
+            &mut tx,
+            approval,
+            change,
+            leave::requests::LeaveStatus::Approved,
+        )
+        .await
+        .unwrap();
+        assert_eq!(applied, done, "once");
+        tx.commit().await.unwrap();
+    }
+
+    assert_eq!(payslip(&w, november, w.refused).await, before);
+    let found = open(&w).await;
+    assert_eq!(days(&found[0]), [23, 24].map(|day| (nov(day), 100, 0)));
+    assert_eq!(halalas(&found[0]), Some(40_000));
+    let draft = PayslipCorrectionDraft::default();
+    assert_eq!(correct_his(&w, november, w.refused, draft).await, 40_000);
+    assert!(open(&w).await.is_empty());
+    w.db.drop_database().await;
+}
+
 /// A month paid from live attendance took the day without a punch as an absence. The leave that came later moves no money, and neither
 /// does taking it back: no list asks for the day a second time (q1158-1).
 #[tokio::test]

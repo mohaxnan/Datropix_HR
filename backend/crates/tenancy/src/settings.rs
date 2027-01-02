@@ -1691,7 +1691,9 @@ pub async fn leave_return_policy(tx: &mut TenantTx) -> Result<LeaveReturnPolicy,
         .bind(LEAVE_RETURN_CONFIRMATION_REQUIRED)
         .fetch_optional(&mut **tx)
         .await
-        .map_err(query_failed("read when the return confirmation was switched on"))?
+        .map_err(query_failed(
+            "read when the return confirmation was switched on",
+        ))?
     } else {
         None
     };

@@ -979,8 +979,7 @@ pub async fn sheet(
     caller.grants(&mut tx, LEAVE_READ).await?;
     let id = standing(&mut tx, id).await?;
     let mut request = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
-    let employee =
-        require_on_employee(&mut tx, caller, LEAVE_READ, request.employee_id).await?;
+    let employee = require_on_employee(&mut tx, caller, LEAVE_READ, request.employee_id).await?;
     let one = std::slice::from_mut(&mut request);
     hide_private(&mut tx, caller, one).await?;
     fill_follow_ups(&mut tx, caller, leave.today(), one).await?;
@@ -1034,11 +1033,9 @@ pub async fn list(
         ]),
         None if grants.has_all() => None,
         None => {
-            let own = people::directory::employee_of_membership(
-                &mut tx,
-                caller.principal.membership_id,
-            )
-            .await?;
+            let own =
+                people::directory::employee_of_membership(&mut tx, caller.principal.membership_id)
+                    .await?;
             let mut employees: Vec<Uuid> = own.into_iter().collect();
             if team_calendar::beyond_self(&grants) {
                 let changed: Vec<Uuid> = sqlx::query_scalar(
@@ -1048,9 +1045,7 @@ pub async fn list(
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(query_failed("read the employees with a changed leave"))?;
-                employees.extend(
-                    team_calendar::covered(&mut tx, caller, &grants, &changed).await?,
-                );
+                employees.extend(team_calendar::covered(&mut tx, caller, &grants, &changed).await?);
             }
             Some(employees)
         }
@@ -1159,8 +1154,7 @@ async fn read(
     let mut view = PrivateLeave::load(tx).await?;
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
-        let mut change =
-            to_change(row, &people).map_err(query_failed("read leave change"))?;
+        let mut change = to_change(row, &people).map_err(query_failed("read leave change"))?;
         if !view
             .shows(tx, caller, change.employee_id, &change.leave_type_code)
             .await?
@@ -1308,7 +1302,10 @@ mod tests {
         assert_eq!(none(back), [Cancel]);
         let mut returned = leave();
         back(&mut returned);
-        assert_eq!(allowed(&returned, Sender::Employee, &policy(true), day(30)), []);
+        assert_eq!(
+            allowed(&returned, Sender::Employee, &policy(true), day(30)),
+            []
+        );
         // Another type is not asked about, and one that only HR records is extended by HR alone.
         assert_eq!(
             none(|one| one.leave_type_code = "marriage".to_owned()),
