@@ -5,7 +5,7 @@ import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { type ApiFailure, callApi, isUnsure, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useIsWide } from '@/lib/useIsWide';
 import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
@@ -223,6 +223,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     const before = refused ? await readPayslips(client, run.id) : null;
     const outcome = await callApi(() => payrollApi.calculate(client, run.id, accepted));
     const after = before?.ok && outcome.ok ? await readPayslips(client, run.id) : null;
+    // The answer was lost: it may have been calculated all the same (q1131-1).
+    if (!outcome.ok && isUnsure(outcome.failure)) await reread(null);
     setCalculating(false);
     if (!outcome.ok) {
       if (unconfirmedMoved(outcome.failure)) return 'changed';
