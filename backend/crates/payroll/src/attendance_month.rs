@@ -175,9 +175,21 @@ pub struct AttendanceRates {
     /// S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stretches: Vec<WageStretch>,
+    /// With `stretches`: days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took
+    /// the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub days_beside: i64,
+    /// Halalas: what the fixed components of the month paid, the most its days without pay took together (q1094-1). So days that are given
+    /// back later give back what they took. Sent when the run had that limit, with `stretches`; a payslip from before this field has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_pay: Option<i64>,
     /// The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overtime_by_hand: bool,
+}
+
+fn is_zero(days: &i64) -> bool {
+    *days == 0
 }
 
 fn legal_overtime_premium() -> i32 {
@@ -808,6 +820,8 @@ impl RunMonth {
                 bases: month.bases.clone(),
                 switches: found.switches.as_ref().unwrap_or(&self.switches).0.clone(),
                 stretches: month.wage_stretches(),
+                days_beside: month.unpaid_beside_the_sheet(),
+                fixed_pay: month.kept_fixed_pay(),
                 overtime_by_hand: entered.sheet_by_hand,
             }),
             differences: if month.is_some() { due } else { Vec::new() },

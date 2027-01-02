@@ -47876,6 +47876,18 @@ components:
             (T-0280 S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one.
           items:
             $ref: "#/components/schemas/WageStretch"
+        days_beside:
+          type: integer
+          format: int64
+          description: >-
+            With `stretches`, days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took
+            the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
+        fixed_pay:
+          type: integer
+          format: int64
+          description: >-
+            Halalas: what the fixed components of the month paid, the most its days without pay took together. So days that are given back
+            later give back what they took. Sent when the run had that limit, with `stretches`; a payslip from before this field has none.
         switches:
           type: object
           description: |-

@@ -1222,15 +1222,40 @@ impl EmployeeMonth {
     /// Days of the month that pay nothing, in hundredths: absence, unpaid leave, a missing punch, sick days without pay and days
     /// taken off by hand.
     fn unpaid_x100(&self) -> i64 {
-        let sick: i64 = self
-            .sick_reduced
-            .iter()
-            .filter(|sick| sick.deducted_bp == WHOLE_DAY_BP)
-            .map(|sick| sick.days)
-            .sum();
         self.absent_x100()
             + self.unpaid_leave_x100()
-            + (sick + self.not_worked_days + self.days_deducted) * DAY_X100
+            + (self.unpaid_sick_days() + self.not_worked_days + self.days_deducted) * DAY_X100
+    }
+
+    /// Sick days that pay nothing.
+    pub(crate) fn unpaid_sick_days(&self) -> i64 {
+        let whole = |sick: &&SickReduction| sick.deducted_bp == WHOLE_DAY_BP;
+        self.sick_reduced
+            .iter()
+            .filter(whole)
+            .map(|sick| sick.days)
+            .sum()
+    }
+
+    /// Of a month whose pay changed inside it, for its payslip to keep beside [`Self::wage_stretches`]: the unpaid days that come
+    /// from no attendance sheet. 0 without a change.
+    pub(crate) fn unpaid_beside_the_sheet(&self) -> i64 {
+        if self.earlier_pay.is_empty() {
+            return 0;
+        }
+        self.days_deducted + self.unpaid_sick_days()
+    }
+
+    /// What the fixed components of the month pay, for its payslip to keep: the most its unpaid days take together
+    /// ([`at_most_all_of`]). None for a month without that limit.
+    pub(crate) fn kept_fixed_pay(&self) -> Option<i64> {
+        self.days_off_are_limited()
+            .then(|| self.fixed_lines().iter().map(|line| line.amount).sum())
+    }
+
+    /// The unpaid days of this month never take more together than its fixed components pay.
+    fn days_off_are_limited(&self) -> bool {
+        !self.earlier_pay.is_empty()
     }
 
     /// What the days before the change move: for each component the pay of those days less what the new pay counts for them, by
@@ -1928,6 +1953,13 @@ fn at_most_all_of(fixed: i64, lines: &mut [PayLine]) {
 
 /// Calculates one employee's month.
 pub fn calculate(input: &EmployeeMonth) -> Calculated {
+    calculate_up_to(input, None)
+}
+
+/// [`calculate`] of a month that was built again from what its payslip kept: its unpaid days take together at most `fixed_pay`, what
+/// that month really paid, where a payslip kept it (q1094-1). A formula decides itself what a part month pays, so it is not worked out
+/// again from the wages.
+pub(crate) fn calculate_up_to(input: &EmployeeMonth, fixed_pay: Option<i64>) -> Calculated {
     // What minutes, and sick days paid in part, are priced from. Whole days, overtime and added days read theirs on their own.
     let wage = i128::from(input.wage_of_minutes());
 
@@ -2043,8 +2075,8 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
             _ => line,
         })
         .collect();
-    if !input.earlier_pay.is_empty() {
-        at_most_all_of(fixed, &mut lines);
+    if input.days_off_are_limited() {
+        at_most_all_of(fixed_pay.unwrap_or(fixed), &mut lines);
     }
     let mut insurable_wage = None;
     if let Some(gosi) = input.gosi {

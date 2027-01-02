@@ -11116,12 +11116,22 @@ export interface components {
             };
             /**
              * Format: int64
+             * @description With `stretches`, days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
+             */
+            days_beside?: number;
+            /**
+             * Format: int64
              * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a
              *     month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a
              *     month whose pay changed inside it, where the days taken off are laid on the days of the lower pay first and this is their
              *     average. Not sent otherwise.
              */
             days_wage?: number | null;
+            /**
+             * Format: int64
+             * @description Halalas: what the fixed components of the month paid, the most its days without pay took together. So days that are given back later give back what they took. Sent when the run had that limit, with `stretches`; a payslip from before this field has none.
+             */
+            fixed_pay?: number;
             /**
              * Format: int64
              * @description Halalas.
