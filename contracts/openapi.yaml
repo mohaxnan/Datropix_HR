@@ -49224,8 +49224,8 @@ components:
         A column of the salary table. The employee (number and name) always comes first and is not named.
         WORK_DAYS = days paid; BASIC = the basic wage; ALLOWANCES = every earning but the basic wage and overtime. Both hold the
         lines that carry a part of them (JOINER_DIFFERENCE_BASIC, PAID_LEAVE_BASIC and SALARY_CHANGE_BASIC in BASIC,
-        JOINER_DIFFERENCE_ALLOWANCE, PAID_LEAVE_ALLOWANCE and SALARY_CHANGE_ALLOWANCE in ALLOWANCES), so BASIC, ALLOWANCES and OVERTIME add up to GROSS. Such a line that is asked for
-        as an ITEM too is left out of its group, so that nothing is counted twice. An ITEM of one component (BASIC, HOUSING)
+        JOINER_DIFFERENCE_ALLOWANCE, PAID_LEAVE_ALLOWANCE and SALARY_CHANGE_ALLOWANCE in ALLOWANCES), so BASIC, ALLOWANCES
+        and OVERTIME add up to GROSS. Such a line that is asked for as an ITEM too is still counted in its group, as an allowance is. An ITEM of one component (BASIC, HOUSING)
         is without those lines, and the file says so when they have no column in it; DEDUCTIONS = every
         deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
         net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;

@@ -578,8 +578,8 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
   days employed, at most 30; joined and left in one month = the lower of the two; never under 1 and never over 30; the whole month =
   the full amount. The insurance wage of a part month always follows the days of the calendar.
 - Run table and Excel: the group columns BASIC and ALLOWANCES hold the lines that carry a part of them (days before joining,
-  annual leave, days before a salary change), so the short table adds up to gross. A line that is asked for as an item too leaves
-  its group. The column of one component (item BASIC, HOUSING) is without those lines; a file that shows it and not the line says
+  annual leave, days before a salary change), so the short table adds up to gross. A line that is asked for as an item too stays
+  in its group, as an allowance does. The column of one component (item BASIC, HOUSING) is without those lines; a file that shows it and not the line says
   so in a note.
 
 ## The days of annual leave (src/calc.rs, T-0280 S7)

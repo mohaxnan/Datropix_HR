@@ -58,7 +58,8 @@ pub enum RunTableColumnName {
     /// Days paid.
     WorkDays,
     /// The line BASIC with the lines that carry a part of it (`is_part_of_component`: JOINER_DIFFERENCE_BASIC,
-    /// PAID_LEAVE_BASIC, SALARY_CHANGE_BASIC). One of those that is asked for as an ITEM of its own is left out here: nothing is counted twice.
+    /// PAID_LEAVE_BASIC, SALARY_CHANGE_BASIC). One of those that is asked for as an ITEM too is still
+    /// counted here, as an allowance is in ALLOWANCES.
     Basic,
     /// Every earning that is neither in BASIC nor overtime, with the lines that carry a part of an allowance
     /// (JOINER_DIFFERENCE_ALLOWANCE, PAID_LEAVE_ALLOWANCE, SALARY_CHANGE_ALLOWANCE) under the rule of BASIC.
@@ -424,38 +425,18 @@ fn check_columns(payslips: &[Payslip], columns: &[RunTableColumn]) -> Result<(),
     }
 }
 
-/// The line has a column of its own among `columns`.
-fn has_item(columns: &[RunTableColumn], line: &PayLine) -> bool {
-    columns.iter().any(|column| {
-        column.column == RunTableColumnName::Item
-            && column.kind == Some(line.kind)
-            && column.code.as_deref() == Some(line.code.as_str())
-    })
-}
-
 /// The line is counted in this column (the same rule as web `payrollModel.payslipColumns`; the totals of the
-/// groups as `/columns` counts them). `columns` are all that were asked for: BASIC and ALLOWANCES hold the lines
-/// that carry a part of them, unless such a line has a column of its own beside them.
-fn counts_in(
-    line: &PayLine,
-    column: &RunTableColumn,
-    columns: &[RunTableColumn],
-    groups: &Groups,
-) -> bool {
+/// groups as `/columns` counts them). BASIC and ALLOWANCES hold the lines that carry a part of them, also when
+/// such a line has a column of its own beside them, as an allowance has.
+fn counts_in(line: &PayLine, column: &RunTableColumn, groups: &Groups) -> bool {
     let code = line.code.as_str();
     let earning = line.kind == LineKind::Earning;
     let deduction = line.kind == LineKind::Deduction;
-    let part = is_part_of_component(code);
     match column.column {
-        RunTableColumnName::Basic => {
-            earning && line.component() == "BASIC" && !(part && has_item(columns, line))
-        }
+        RunTableColumnName::Basic => earning && line.component() == "BASIC",
         RunTableColumnName::Overtime => earning && code == "OVERTIME",
         RunTableColumnName::Allowances => {
-            earning
-                && line.component() != "BASIC"
-                && code != "OVERTIME"
-                && !(part && has_item(columns, line))
+            earning && line.component() != "BASIC" && code != "OVERTIME"
         }
         RunTableColumnName::Gosi => deduction && code == "GOSI_EMPLOYEE",
         RunTableColumnName::Deductions => deduction && code != "GOSI_EMPLOYEE",
@@ -473,12 +454,7 @@ fn counts_in(
 }
 
 /// The amount of a money column; `None`: not a sum of lines, or an item this person does not have.
-fn amount(
-    slip: &Payslip,
-    column: &RunTableColumn,
-    columns: &[RunTableColumn],
-    groups: &Groups,
-) -> Option<i64> {
+fn amount(slip: &Payslip, column: &RunTableColumn, groups: &Groups) -> Option<i64> {
     match column.column {
         RunTableColumnName::Net => Some(slip.net_amount.halalas()),
         RunTableColumnName::Gross => Some(slip.gross_amount.halalas()),
@@ -490,25 +466,20 @@ fn amount(
         | RunTableColumnName::Deductions
         | RunTableColumnName::Gosi
         | RunTableColumnName::FixedPayTotal
-        | RunTableColumnName::AdditionsTotal => Some(sum_of(slip, column, columns, groups)),
+        | RunTableColumnName::AdditionsTotal => Some(sum_of(slip, column, groups)),
         RunTableColumnName::Item => slip
             .lines
             .iter()
-            .any(|line| counts_in(line, column, columns, groups))
-            .then(|| sum_of(slip, column, columns, groups)),
+            .any(|line| counts_in(line, column, groups))
+            .then(|| sum_of(slip, column, groups)),
         _ => None,
     }
 }
 
-fn sum_of(
-    slip: &Payslip,
-    column: &RunTableColumn,
-    columns: &[RunTableColumn],
-    groups: &Groups,
-) -> i64 {
+fn sum_of(slip: &Payslip, column: &RunTableColumn, groups: &Groups) -> i64 {
     slip.lines
         .iter()
-        .filter(|line| counts_in(line, column, columns, groups))
+        .filter(|line| counts_in(line, column, groups))
         .map(|line| line.amount)
         .sum()
 }
@@ -551,7 +522,7 @@ fn row(slip: &Payslip, columns: &[RunTableColumn], source: &Source<'_>) -> Vec<C
             })),
             RunTableColumnName::WorkDays => Cell::Int(slip.work_days.days_paid),
             RunTableColumnName::Difference => difference(slip, facts, source),
-            _ => amount(slip, column, columns, source.groups).map_or(Cell::Empty, Cell::Money),
+            _ => amount(slip, column, source.groups).map_or(Cell::Empty, Cell::Money),
         });
     }
     cells
@@ -601,7 +572,7 @@ fn total(shown: &[&Payslip], columns: &[RunTableColumn], groups: &Groups, ar: bo
             _ => Cell::Money(
                 shown
                     .iter()
-                    .filter_map(|slip| amount(slip, column, columns, groups))
+                    .filter_map(|slip| amount(slip, column, groups))
                     .sum(),
             ),
         }
@@ -718,14 +689,17 @@ fn headers(
                 let name = items.get(code).map_or(code, String::as_str);
                 let of = match column.kind {
                     Some(LineKind::Deduction) => pick("من الخصومات:", "Of deductions:"),
+                    _ if is_part_of_component(code) && code.ends_with("_BASIC") => {
+                        pick("من الراتب الأساسي:", "Of basic salary:")
+                    }
                     _ => pick("من البدلات والإضافات:", "Of allowances and additions:"),
                 };
-                if is_part_of_component(code) {
-                    // Part of no other column: BASIC and ALLOWANCES beside it are without it.
-                    (name.to_owned(), 24.0)
+                let width = if is_part_of_component(code) {
+                    24.0
                 } else {
-                    (format!("{of} {name}"), 20.0)
-                }
+                    20.0
+                };
+                (format!("{of} {name}"), width)
             }
         };
         // Two items may carry one name: the second is «name (2)», so that nobody reads them as one.
@@ -1244,7 +1218,7 @@ mod tests {
         let money = |slip: &Payslip| -> Vec<Cell> {
             columns
                 .iter()
-                .map(|c| amount(slip, c, &columns, &groups).map_or(Cell::Empty, Cell::Money))
+                .map(|c| amount(slip, c, &groups).map_or(Cell::Empty, Cell::Money))
                 .collect()
         };
         // BASIC + HOUSING; OVERTIME + BONUS; all earnings; GOSI + LATE; net.
@@ -1271,7 +1245,7 @@ mod tests {
         for slip in &slips {
             let cells: Vec<i64> = columns
                 .iter()
-                .map(|c| amount(slip, c, &columns, &groups).unwrap())
+                .map(|c| amount(slip, c, &groups).unwrap())
                 .collect();
             assert_eq!(cells[0] + cells[1], cells[2]);
             assert_eq!(cells[2] - cells[3], cells[4]);
@@ -1469,20 +1443,24 @@ mod tests {
         assert!(check_columns(&slips, &columns).is_ok());
         let cells: Vec<i64> = columns
             .iter()
-            .map(|c| amount(&slips[0], c, &columns, &groups).unwrap())
+            .map(|c| amount(&slips[0], c, &groups).unwrap())
             .collect();
         assert_eq!(
             cells,
-            [1_000_000, 320_000, -483_871, -150_000, 686_129, 676_129]
+            [516_129, 170_000, -483_871, -150_000, 686_129, 676_129]
         );
-        assert_eq!(cells[..4].iter().sum::<i64>(), cells[4]);
+        assert_eq!(cells[0] + cells[1], cells[4]);
         let names = BTreeMap::from([(
             "JOINER_DIFFERENCE_BASIC".to_owned(),
             "Days before joining: basic salary".to_owned(),
         )]);
         assert_eq!(
             headers(std::slice::from_ref(&basic), &names, false)[2].0,
-            "Days before joining: basic salary"
+            "Of basic salary: Days before joining: basic salary"
+        );
+        assert_eq!(
+            headers(std::slice::from_ref(&allowance), &names, false)[2].0,
+            "Of allowances and additions: JOINER_DIFFERENCE_ALLOWANCE"
         );
         let shown: Vec<&Payslip> = slips.iter().collect();
         let said = |columns: &[RunTableColumn]| joiner_note(&shown, columns, true).is_some();
@@ -1520,14 +1498,14 @@ mod tests {
         assert!(check_columns(&slips, &columns).is_ok());
         let cells: Vec<i64> = columns
             .iter()
-            .map(|c| amount(&slips[0], c, &columns, &groups).unwrap())
+            .map(|c| amount(&slips[0], c, &groups).unwrap())
             .collect();
         // A third of the month; the allowances with the bonus of 100.00.
         assert_eq!(
             cells,
-            [666_667, 216_667, 333_333, 103_333, 1_320_000, 1_310_000]
+            [1_000_000, 320_000, 333_333, 103_333, 1_320_000, 1_310_000]
         );
-        assert_eq!(cells[..4].iter().sum::<i64>(), cells[4]);
+        assert_eq!(cells[0] + cells[1], cells[4]);
         let shown: Vec<&Payslip> = slips.iter().collect();
         assert_eq!(leave_note(&shown, &columns, true), None);
         assert_eq!(leave_note(&shown, &columns[..3], true), None);
@@ -1540,7 +1518,7 @@ mod tests {
     }
 
     /// T-0280 S7: the short table. BASIC and ALLOWANCES hold the lines that carry a part of them, so they add up to gross
-    /// without a note; a line that is asked for as an item leaves its group, so nothing is counted twice.
+    /// without a note. A line that is asked for as an item too changes nothing in its group, as an allowance does not.
     #[test]
     fn basic_and_allowances_add_up_to_gross() {
         use crate::calc::{JoinerDifference, PaidLeaveDifference, joiner_lines, leave_lines};
@@ -1573,19 +1551,14 @@ mod tests {
             let gross = slip.gross_amount.halalas();
             let slips = [slip];
             let groups = Groups::of(&slips, &HashSet::new());
-            let sum = |columns: &[RunTableColumn]| -> i64 {
-                columns
-                    .iter()
-                    .filter_map(|c| amount(&slips[0], c, columns, &groups))
-                    .sum()
-            };
-            assert_eq!(sum(&short), gross);
+            let of = |column: &RunTableColumn| amount(&slips[0], column, &groups).unwrap();
+            let groups_alone = [of(&short[0]), of(&short[1])];
+            assert_eq!(groups_alone.iter().sum::<i64>(), gross);
             let shown: Vec<&Payslip> = slips.iter().collect();
             assert_eq!(joiner_note(&shown, &short, true), None);
             assert_eq!(leave_note(&shown, &short, true), None);
             assert_eq!(change_note(&shown, &short, true), None);
 
-            // With one of the lines as an item, then with every one of them.
             let codes: std::collections::BTreeSet<&str> = slips[0]
                 .lines
                 .iter()
@@ -1593,11 +1566,13 @@ mod tests {
                 .filter(|code| is_part_of_component(code))
                 .collect();
             assert_eq!(codes.len(), parts);
+            // With every one of them as an item beside the groups.
             let mut columns = short.to_vec();
-            for code in codes {
-                columns.push(item(code, earning));
-                assert_eq!(sum(&columns), gross, "{code}");
-            }
+            columns.extend(codes.into_iter().map(|code| item(code, earning)));
+            assert!(check_columns(&slips, &columns).is_ok());
+            let cells: Vec<i64> = columns.iter().map(of).collect();
+            assert_eq!(cells[..2], groups_alone);
+            assert!(cells[2..].iter().all(|amount| *amount != 0));
         }
     }
 }
