@@ -186,7 +186,8 @@
     "unconfirmedSheets": "Attendance sheets not confirmed",
     "sheetOutPeople": "Employees with punches this run does not count, because their sheet was left out",
     "sheetOutDays": "Days with punches this run does not count",
-    "unconfirmedOvertime": "Overtime on their sheets that is not paid now"
+    "unconfirmedOvertime": "Overtime on their sheets that is not paid now",
+    "unpaidRaises": "Raises recorded without paying earlier months"
   },
   "totals": {
     "label": "Run totals",
@@ -3471,7 +3472,8 @@
       "phone": "Phone allowance",
       "loan": "Loan",
       "notes": "Notes",
-      "additionHolds": "with loans paid out"
+      "additionHolds": "with loans paid out",
+      "paidOut": "{{name}} paid out"
     },
     "payslipOpen": "View",
     "foot": {
@@ -4011,7 +4013,7 @@
       "SKIP": "Do not pay their differences",
       "about": {
         "PAY": "The difference of each month is worked out and shown before you save.",
-        "SKIP": "The raise is paid from {{date}}, and what was paid before stays as it is. An approver of the run sees this with the reason only if they may open the run."
+        "SKIP": "The raise is paid from {{date}}, and what was paid before stays as it is. Everyone who approves the run sees how many such raises it has; the reason is shown to who can view the run."
       },
       "reason": "Why are they not paid?",
       "reasonHint": "Everybody who may read employees sees it in the employment history, and so does everybody who may open the run. 10 to 300 characters.",

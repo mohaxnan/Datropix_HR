@@ -117,6 +117,7 @@ export const FACT_LABELS = [
   'deduction_total',
   'net_total',
   'left_out_people',
+  'raises_without_past_count',
   'paid_net_total',
   'attendance_left_out_people',
   'attendance_left_out_days',
@@ -231,6 +232,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     // Whom the run pays and their net, as sent (T-0288 S2c). A request of before has neither: its net is of the whole run.
     { key: 'paid_net_total', label: 'paid_net_total', read: money, line: true, lineLabel: true },
     { key: 'left_out_people', label: 'left_out_people', read: count, line: (all) => all.left_out_people !== 0, lineLabel: true },
+    // Raises whose closed months were left unpaid on purpose: who approves from the list reads of them too (q1140-3). Absent = none, or an older request.
+    { key: 'raises_without_past_count', label: 'raises_without_past_count', read: count, line: (all) => all.raises_without_past_count !== 0, unless: (all) => all.raises_without_past_count === 0, lineLabel: true },
     { key: 'net_total', label: 'net_total', read: money, line: (all) => money(all.paid_net_total) === null, lineLabel: true },
     // Said by the server only when there are any.
     { key: 'attendance_unconfirmed_people', label: 'attendance_unconfirmed_people', read: count },

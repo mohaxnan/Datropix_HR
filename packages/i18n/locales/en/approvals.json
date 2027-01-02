@@ -1207,7 +1207,8 @@
       "leave_calculated": "Leave balance pay as calculated",
       "leave_edited": "Leave balance pay set by hand, which is paid",
       "settlement_additions": "Additions put in by hand",
-      "settlement_deductions": "Deductions put in by hand"
+      "settlement_deductions": "Deductions put in by hand",
+      "raises_without_past_count": "Raises recorded without paying earlier months"
     },
     "record": {
       "note": "Note with the request",

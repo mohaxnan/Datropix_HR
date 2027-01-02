@@ -1239,7 +1239,8 @@
       "leave_calculated": "بدل رصيد الإجازات كما حُسب",
       "leave_edited": "بدل رصيد الإجازات المعدّل يدويًا، وهو الذي يُصرف",
       "settlement_additions": "إضافات أُدخلت يدويًا",
-      "settlement_deductions": "خصومات أُدخلت يدويًا"
+      "settlement_deductions": "خصومات أُدخلت يدويًا",
+      "raises_without_past_count": "زيادات سُجّلت دون صرفها عن أشهر سابقة"
     },
     "record": {
       "note": "ملاحظة الطلب",
