@@ -337,6 +337,7 @@ async fn a_run_with_overtime_by_hand_goes_through_the_queue() {
 async fn who_enters_hours_in_one_group_reads_how_they_are_paid() {
     let w = world().await;
     let a = group(&w, "أ").await;
+    let other = group(&w, "ب").await;
     set_ways(&w, None, Some(PaymentWay::OutsideRun), None)
         .await
         .unwrap();
@@ -370,5 +371,13 @@ async fn who_enters_hours_in_one_group_reads_how_they_are_paid() {
             assert_eq!(names.overtime_ways, expected, "{scope:?}");
         }
     }
+    // A group he has no role in is not there for him (q1069-1); whoever has the right for the company reads it.
+    let addition = EntryKind::Addition;
+    let hidden =
+        entry_names::suggest(&w.module, &caller(&clerk), addition, None, Some(other)).await;
+    assert_eq!(hidden.unwrap_err().code, ErrorCode::NotFound);
+    entry_names::suggest(&w.module, &caller(&w.owner), addition, None, Some(other))
+        .await
+        .unwrap();
     w.db.drop_database().await;
 }

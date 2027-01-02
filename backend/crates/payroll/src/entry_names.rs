@@ -684,7 +684,8 @@ fn remembered_entry(kind: EntryKind, (code, name_ar, name_en): Remembered) -> En
 }
 
 /// Needs `payroll.run.edit_amounts` (T-0244 S3: only who writes entries types their names). The names
-/// offered while HR types: `q` = the letters so far. `pay_group_id`: how the additions are paid there (404 unknown).
+/// offered while HR types: `q` = the letters so far. `pay_group_id`: the names and the ways of payment there. 404 unknown, and for
+/// somebody whose right is that of pay groups, one he has no such role in. Without it: the company's, which every one of them reads.
 pub async fn suggest(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -707,8 +708,13 @@ pub async fn suggest(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     // The names are those of the company, without a person: enough to write entries in one pay group.
-    groups_with(&mut tx, caller, GroupRight::EditAmounts).await?;
+    let his = groups_with(&mut tx, caller, GroupRight::EditAmounts).await?;
     known_group(&mut tx, pay_group_id).await?;
+    if let (Some(his), Some(group)) = (his, pay_group_id)
+        && !his.contains(&group)
+    {
+        return Err(AppError::not_found());
+    }
     let ways = Ways::read(&mut tx, pay_group_id).await?;
     let off = stopped_types(&mut tx).await?;
     let switches = EntrySwitches::read(&mut tx, pay_group_id).await?;

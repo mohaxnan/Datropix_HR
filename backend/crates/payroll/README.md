@@ -431,6 +431,7 @@ way HOUSING is worked out is set here (next section).
 - **Two figures, never set off** (s3m4-1, `columns::OutsideSum`): what is to be paid (`outside_run_total`, `outside_run` of a row and of the summary, `amount` of an item) counts the amounts above zero;
   what was recorded too much (`outside_run_excess`, `excess` of an item) stands beside it without its sign. One amount = one person and one code. Both PDFs, the Excel table and the facts of the
   request take the first; the request says the second apart, only above zero (`outside_run_excess_people`, `outside_run_excess`). Facts of a run sent before keep the figure they were sent with.
+  Papers made anew for a run that was sent before this release show both figures apart, while its request and its stored payslips keep the old one.
 - **The switch per pay group** (`src/entry_switches.rs`, s3a-5): `enabled` of the group's row, for a ready type and an own name, wins over the company both ways; null = follows. Every place that
   refuses or offers a name takes `EntrySwitches`. Off is refused (`IN_OPEN_RUN`) while an open run it reaches has an amount, so no switch moves an amount and no run is marked.
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
@@ -458,7 +459,7 @@ way HOUSING is worked out is set here (next section).
 - **One amount** = one person, one code, one run: the sum of that code in `facts.outside_run` of his payslip, whatever it is for. A new kind of amount
   outside the run is covered as soon as it stands there, with a code of its own. People the run leaves out are included.
 - **No record = due.** Only of a LOCKED run; the day of payment may be earlier. No run, payslip or total changes, and the system sends no money.
-- **Below zero** (q1047-7): a later difference of overtime by hand can be negative. He was then paid too much by hand, and NOTHING takes it back by itself: not this
+- **Below zero** (q1047-7): a later difference of overtime by hand can be negative. More was then recorded by hand than is due, and NOTHING takes it back by itself: not this
   run, not a later one, not the end of service. It is listed as NOTHING_TO_PAY, is in no sum and cannot be recorded; the company settles it with him.
 - **Taken back** with a reason: due again, the record stays in the history. A standing record keeps the run locked (409 RUN_PAID_BY_HAND, and a trigger).
 - The right is its own: `payroll.run.pay_outside`, or the role of a pay group with PAY_OUTSIDE. Nobody does it for himself, the account owner excepted.

@@ -13950,14 +13950,14 @@ paths:
             type: string
         - name: pay_group_id
           in: query
-          description: "The pay group of the run: the names in use and the `payment_way` of each are then those of this group. Omit for the company's."
+          description: "The pay group of the run: the names in use, the `payment_way` of each and `overtime_ways` are then those of this group. 404 for a group that is unknown, or that the caller has no such role in when his right is that of pay groups. Omit for the company's."
           required: false
           schema:
             type: string
             format: uuid
       responses:
         "200":
-          description: "What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts."
+          description: "What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts, or a role that changes amounts in one pay group."
           content:
             application/json:
               schema:
