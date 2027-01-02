@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { EmployeeBalanceYearPanel } from './EmployeeBalanceYearPanel';
 import { EmployeeEntitlementPanel, type EntitlementEmployee } from './EmployeeEntitlementPanel';
 import { EmployeeLeaveBalances } from './EmployeeLeaveBalances';
@@ -5,14 +6,15 @@ import { EmployeeLeaveBalances } from './EmployeeLeaveBalances';
 /**
  * The «الإجازات» tab of the employee file: the annual and sick balance cards with their breakdown (T-0252 S4), the
  * employee's annual entitlement (T-0252 S1) and leave year with its written year ends (T-0252 S3). Each part reads,
- * fails and is denied on its own.
+ * fails and is denied on its own; the cards are read again when the balance changes further down.
  */
 export function EmployeeLeaveTab({ employee }: { employee: EntitlementEmployee }) {
+  const [balanceRead, setBalanceRead] = useState(0);
   return (
     <div className="flex flex-col gap-8">
-      <EmployeeLeaveBalances employee={employee} />
+      <EmployeeLeaveBalances key={balanceRead} employee={employee} />
       <EmployeeEntitlementPanel employee={employee} />
-      <EmployeeBalanceYearPanel employee={employee} />
+      <EmployeeBalanceYearPanel employee={employee} onBalanceChanged={() => setBalanceRead((n) => n + 1)} />
     </div>
   );
 }
