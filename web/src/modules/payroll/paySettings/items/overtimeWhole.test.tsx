@@ -166,7 +166,7 @@ describe('the whole formula of overtime', () => {
     expect(await way()).toHaveDisplayValue('كتابة المعادلة كاملة');
     await user.selectOptions(await way(), 'مثل الشركة');
     await user.click(press('حفظ التغييرات'));
-    await waitFor(() => expect(api.writes.at(-1)).toEqual({ group: api.shops.id, body: { expected_version: 1, base: null } }));
+    await waitFor(() => expect(api.writes.at(-1)).toEqual({ group: api.shops.id, body: { expected_version: 1, base: null, formula: null } }));
   });
 });
 
@@ -188,7 +188,7 @@ describe('the company switched it off again', () => {
     await waitFor(() => expect(sentence()).toContain('((كامل الراتب) ÷ أيام الشهر ÷ ساعات اليوم)'), { timeout: 3000 });
     await user.click(press('حفظ التغييرات'));
     await screen.findByText(/^حُفظ «العمل الإضافي»/);
-    expect(api.writes).toEqual([{ group: null, body: { expected_version: 1, base: [variable('FULL_PACKAGE')] } }]);
+    expect(api.writes).toEqual([{ group: null, body: { expected_version: 1, base: [variable('FULL_PACKAGE')], formula: null } }]);
   });
 
   it('other words about overtime leave the formula as it stands', async () => {

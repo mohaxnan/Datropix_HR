@@ -825,7 +825,7 @@ Merge order: together with #1035. `payrollModel.test.ts` compares the ready type
 
 ## S3n web (claude-web, 2027-01-02): the editor of the whole overtime formula
 
-Branch `task/T-0280-s3n-overtime-editor-web` on #1036, on the contract of #1039 (a90f6880e; only its contract and the generated client are here, not its server code). The two contract texts that #1035 and #1039 both change are joined here; whoever merges the server branches has the same place to join.
+Branch `task/T-0280-s3n-overtime-editor-web` on #1036, on the contract of #1039 (27714d761; only its contract and the generated client are here, not its server code). The two contract texts that #1035 and #1039 both change are joined here; whoever merges the server branches has the same place to join.
 
 | # | What | State |
 |---|---|---|
@@ -840,6 +840,7 @@ Branch `task/T-0280-s3n-overtime-editor-web` on #1036, on the contract of #1039 
 | q1036-10 | Today board: refreshed while "mark as read" is being saved, the alerts are read again, so the row does not stay unread | built, with a test that fails without it |
 | q1036-11 | Turning an attendance item on or off for a pay group: the message names the group | built |
 
+- The form of overtime always says `formula`, null to take a whole one back (left out, the server refuses it: REQUIRED). The average in `hour_amount` is never shown as the price of an hour.
 - Of letters that are no function nothing is kept, and the field says so.
 - Checks (2027-01-02): whole web suite 4996 passed (277 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean. Mock only, no real server.
 - A wrong number of values in a function is found by the server (asked while typing rests, and at saving), not by the page.

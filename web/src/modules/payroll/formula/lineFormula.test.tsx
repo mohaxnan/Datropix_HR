@@ -92,6 +92,8 @@ describe('overtime by a whole formula of the company (T-0280 S3n)', () => {
     expect(plain(block.textContent)).toContain('إذا(عدد الساعات > 1، 900، 0) × عدد الساعات');
     expect(within(block).getByRole('definition')).toHaveTextContent('2');
     expect(screen.queryByText('كيف حُسب العمل الإضافي')).toBeNull();
+    // `hour_amount` is an average here, so it is never shown as what an hour pays.
+    expect(document.body.textContent).not.toContain('900.00');
     expect(block.querySelector('[data-limited]')).toBeNull();
   });
 

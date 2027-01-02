@@ -6,6 +6,6 @@
 - Checks: see the card.
 
 ## HANDOFF
-- Merge after #1036, #1035 and #1039. The server sends `whole_formula`, `may_write_formula` and `formula_words` only with #1039; without them the page is as before.
+- Merge after #1036, #1035 and #1039. The server sends `whole_formula`, `may_write_formula` and `formula_words` only with #1039. The form of overtime always sends `formula` (null takes a whole formula back), which a server without #1039 refuses, so never merge this first.
 - Next: the payment way of overtime (s3n-1), server first.
 - Mock data only; nothing was run against a real server.

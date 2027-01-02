@@ -137,6 +137,7 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       let formula = (input.formula as FormulaPart[] | null | undefined) ?? null;
       if (base && formula) return refused(400, { field: 'formula', code: 'NOT_ALLOWED' });
       const standing = attendance.get(code)?.get(group)?.formula;
+      if (standing && input.formula === undefined) return refused(400, { field: 'formula', code: 'REQUIRED' });
       if (formula && !now.may_write_formula && !(standing && sameParts(standing, formula))) return refused(400, { field: 'formula', code: 'NOT_OFFERED' });
       const field = formula ? 'formula' : 'base';
       const written = formula ?? base;

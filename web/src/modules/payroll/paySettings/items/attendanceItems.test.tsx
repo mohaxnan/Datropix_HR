@@ -229,7 +229,7 @@ describe('overtime, on the tab of the additions', () => {
     await user.click(press('حفظ التغييرات'));
     await screen.findByText(/^حُفظ «العمل الإضافي»\. المسيرات المحسوبة/);
     expect(address()).toBe(`${ADDITIONS}&group=${api.shops.id}`);
-    expect(api.writes).toEqual([{ path: 'OVERTIME', group: api.shops.id, body: { expected_version: 0, base: [BASIC] } }]);
+    expect(api.writes).toEqual([{ path: 'OVERTIME', group: api.shops.id, body: { expected_version: 0, base: [BASIC], formula: null } }]);
   });
 
   it('who may not change it finds the policy in the list', async () => {

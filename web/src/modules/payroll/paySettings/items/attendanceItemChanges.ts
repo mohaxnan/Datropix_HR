@@ -73,7 +73,8 @@ export async function changeAttendanceItem(client: ApiClient, item: AttendanceIt
     payrollApi.setAttendanceItem(client, item.code, group, {
       expected_version: item.version,
       base: wanted.base && [...wanted.base],
-      ...(wanted.formula ? { formula: [...wanted.formula] } : {}),
+      // Always said of overtime: the server refuses a statement that would remove a whole formula without saying so.
+      ...(item.code === 'OVERTIME' ? { formula: wanted.formula ? [...wanted.formula] : null } : {}),
       ...(item.may_switch ? { enabled: wanted.enabled } : {}),
       ...(wanted.description === undefined ? {} : { description: wanted.description }),
     }),
