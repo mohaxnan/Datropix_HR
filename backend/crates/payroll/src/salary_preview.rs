@@ -705,12 +705,15 @@ async fn worked_out(
         )
     })?;
     let facts = &closed.payslip.facts;
-    let month = as_paid(
+    let mut month = as_paid(
         month,
         &closed.lines,
         facts.days_x100.map_or(0, |days| days.same_day_halves),
         &facts.outside_run,
     );
+    // The month held these days to its salary when it counted other days than its own (T-0288); the new pay does too.
+    let window = facts.attendance.as_ref().and_then(|a| a.window.as_ref());
+    month.within_the_salary = window.is_some();
     Ok(WorkedOut {
         by_hand: month.overtime_by_hand(minutes_by_hand(&facts.outside_run)),
         calculated: calculate(&month),
@@ -1192,6 +1195,7 @@ mod tests {
             overtime_premium_bp: 5_000,
             minutes: Default::default(),
             rules: DayRules::default(),
+            within_the_salary: false,
         }
     }
 }

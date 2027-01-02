@@ -1779,6 +1779,10 @@ mod tests {
             month: "2026-11".to_owned(),
             period_start: CivilDate::from_naive(start),
             period_end: CivilDate::from_naive(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            attendance_window: crate::windows::AttendanceWindow {
+                from: CivilDate::from_naive(start),
+                to: CivilDate::from_naive(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            },
             status: RunStatus::Calculated,
             skipped_at: None,
             skip_reason: None,
