@@ -396,7 +396,7 @@ describe('the rows (T-0278 S2)', () => {
     const grid = await table();
     const housing = within(within(grid).getAllByRole('row')[1]!).getAllByRole('columnheader').findIndex((head) => head.textContent === 'بدل سكن');
     const cell = (id: string) => grid.querySelectorAll(`tr[data-employee="${id}"] > *`)[housing]!;
-    expect(cell(first!.employee_id)).toHaveTextContent(/^0\.00$/);
+    expect(cell(first!.employee_id)).toHaveTextContent(/^0\.00 \(بدل سكن، /);
     expect(cell(second!.employee_id)).toHaveTextContent(/^—$/);
   });
 

@@ -2353,3 +2353,8 @@
 - What a person leaves in the browser and must not outlive his session goes through `lib/untilSignOut.ts` (per person and company, cleared in `logout`).
 - `run/tableAddress.ts` holds who is shown. The table can be built anew by its `key`: whatever wants a fresh one calls `forgetShown` first.
 - `test/setup.ts` clears the address and the history entry after each test; a test that shows a page twice clears them itself.
+
+## 2027-01-02 — T-0280 S5 run table, part 3 (branch `task/T-0280-s5-run-table-web-3`)
+- A drawer with previous and next: whatever it reads or keeps of one person needs `key={employee id}` on that part. Not on the whole drawer, or the button just pressed loses the focus.
+- `lib/personalParams.ts`: a page names the address keys that belong to the person; the way back after sign-in drops them.
+- `run/rowKeys.ts`: a cell that opens but is no Tab stop must carry `data-amount` or `data-cell-button`, or the arrows miss it.
