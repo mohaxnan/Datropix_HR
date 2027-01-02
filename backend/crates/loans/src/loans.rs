@@ -27,6 +27,7 @@ use crate::additions::{LoanAddition, MAX_TEXT};
 use crate::consent::{self, LoanConsentCheck, LoanConsentState};
 use crate::month_changes::{fill_for_reader, fill_skipped};
 use crate::policy::{self, CheckOutcome, EligibilityCode, LoanPreview};
+use crate::repeat;
 use crate::schedule::{Planned, month_start, plan, plan_by_amount};
 use crate::types::{self, LoanPayoutWay, LoanTypeRef};
 use crate::{
@@ -554,6 +555,11 @@ pub struct Loan {
     pub skipped_months: Vec<LoanSkippedMonth>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_month_change: Option<LoanMonthChange>,
+    /// Only in the answer to a request: true when its `idempotency_key` was used before, so this is the loan stored then, as it is
+    /// now, and nothing was written. Left out otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub repeated: bool,
     /// Pre-0036 loans need no payment record (internal).
     #[serde(skip)]
     pub payout_required: bool,
@@ -668,6 +674,11 @@ pub struct LoanInput {
     /// type `loan_request_file` and never count as the signed consent.
     #[serde(default)]
     pub file_ids: Vec<Uuid>,
+    /// A UUID made once per opened form and sent again with every retry: the request is stored once, and a repeat by the same
+    /// person answers with the loan as it is now. With other content: 409 `idempotency_key` KEY_REUSED. Without it every
+    /// request is a new one. The preview ignores it.
+    #[serde(default)]
+    pub idempotency_key: Option<Uuid>,
 }
 
 /// The list filter.
@@ -717,6 +728,11 @@ pub struct EarlySettlement {
     /// The recorded payment (null without a body).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub payment_id: Option<Uuid>,
+    /// True when the `idempotency_key` was used before, so this is the payment stored then and nothing was written. Left out
+    /// otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub repeated: bool,
 }
 
 /// `YYYY-MM` → the first day of that month.
@@ -740,15 +756,19 @@ pub(crate) fn format_month(date: NaiveDate) -> String {
 /// (T-0154): amount limits → 400 `principal` BELOW_MIN / ABOVE_MAX, instalments → 400
 /// `installment_count` ABOVE_MAX, any other FAIL line → 409 NOT_ELIGIBLE with one detail per line
 /// (field `eligibility`). The payout as [`crate::run_payout::start_of`] says, with `payout_due_on` REQUIRED when the request states
-/// OUTSIDE; its files as [`crate::paper::take`] says. Audited (no note text in the audit row).
+/// OUTSIDE; its files as [`crate::paper::take`] says. With an `idempotency_key` a repeat answers with the stored loan ([`repeat`]). Audited (no note text in the
+/// audit row).
 pub async fn request(
     module: &Loans,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     input: &LoanInput,
 ) -> Result<Loan, AppError> {
-    let (first_month, planned) = check_input(input, module.today())?;
-    let count = i32::try_from(planned.len()).map_err(|_| AppError::internal())?;
+    let checked = match check_input(input, module.today()) {
+        Err(error) if input.idempotency_key.is_none() => return Err(error),
+        // A repeat is answered also when its first month has passed since.
+        checked => checked,
+    };
     let text = |text: &Option<String>| -> Option<String> {
         let text = text.as_deref().map(str::trim);
         text.filter(|text| !text.is_empty()).map(str::to_owned)
@@ -758,6 +778,29 @@ pub async fn request(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
+    let keyed = repeat::of_request(input, employee.id);
+    if let Some(keyed) = &keyed {
+        lock_employee(&mut tx, employee.id).await?;
+        let by = caller.principal.membership_id;
+        if let Some(stored) = repeat::earlier_request(&mut tx, keyed, by).await? {
+            let mut loan = load(&mut tx, stored)
+                .await?
+                .ok_or_else(AppError::internal)?;
+            loan.repeated = true;
+            fill_for_reader(module, &mut tx, caller, std::slice::from_mut(&mut loan)).await?;
+            consent::fill(
+                &mut tx,
+                caller,
+                std::slice::from_mut(&mut loan),
+                module.today(),
+            )
+            .await?;
+            tx.commit().await?;
+            return Ok(loan);
+        }
+    }
+    let (first_month, planned) = checked?;
+    let count = i32::try_from(planned.len()).map_err(|_| AppError::internal())?;
     if !employee.active {
         return Err(invalid("employee_id", "INACTIVE"));
     }
@@ -788,8 +831,9 @@ pub async fn request(
             .then(|| module.now());
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
-         requested_by_membership_id, note, consent_at, loan_type_id, payout_way, guarantor_names) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
+         requested_by_membership_id, note, consent_at, loan_type_id, payout_way, guarantor_names, idempotency_key, \
+         request_hash) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, sha256(convert_to($14, 'UTF8'))) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
@@ -803,9 +847,11 @@ pub async fn request(
     .bind(loan_type)
     .bind(payout_way)
     .bind(text(&input.guarantor_names))
+    .bind(keyed.as_ref().map(|keyed| keyed.key))
+    .bind(keyed.as_ref().map(|keyed| keyed.content.as_str()))
     .fetch_one(&mut *tx)
     .await
-    .map_err(query_failed("insert loan"))?;
+    .map_err(repeat::insert_failed("insert loan"))?;
     if let Some(day) = start.due_on {
         sqlx::query("UPDATE loans SET payout_due_on = $3 WHERE tenant_id = $1 AND id = $2")
             .bind(tx.tenant().tenant_id.as_uuid())
@@ -1608,6 +1654,7 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         disbursement,
         skipped_months: Vec::new(),
         last_month_change: None,
+        repeated: false,
         payout_way: LoanPayoutWay::from_db(&way)
             .ok_or_else(|| sqlx::Error::Decode("unknown payout way".into()))?,
         payout_ways: Vec::new(),
@@ -1747,6 +1794,7 @@ mod tests {
             payout_way: None,
             payout_due_on: None,
             file_ids: Vec::new(),
+            idempotency_key: None,
         }
     }
 
