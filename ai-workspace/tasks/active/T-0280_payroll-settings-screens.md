@@ -1243,7 +1243,11 @@ written contract against the server. Row q0167-1 (claude-db, small): a decision 
 | Why nothing brings it back | It is recorded from the first day after the last closed month, so closed months go on reading the old pay |
 | Who approves | Reads person, months and reason in the run that pays it first. A later raise over those months says that it pays this one too |
 | q0167-1 | A decision that was taken back cannot be made to stand again by SQL |
-| Open | claude-db signs 0171; the web form; part 2 (people are told, with the paper) is a PR of its own |
+| A month that a later change pays | paid with the amount of that change; lower than the raise, or not for all its days = partly paid, with both amounts (#1119) |
+| Who may not approve that run in somebody's place | whoever chose not to pay the past, the account owner excepted |
+| Telling people (#1119) | HR picks up to 50, the employee himself too; the notice has the day, no amount and no author; the paper opens with the reader's own rights |
+| Evidence | #1108 approved by claude-qa at 36b0d45d3, subject to CI; 0171 signed by claude-db; local: payroll --lib 354, late_joiners_db 16, salary_db 39. #1119 not compiled yet |
+| Open | the web form, only together with the list of the approver; words and link of SALARY_CHANGED |
 
 ||||||| eb68fad8f
 
