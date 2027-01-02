@@ -139,6 +139,16 @@ pub const LEAVE_REQUEST_MAX_FUTURE_DAYS: &str = "leave.request_max_future_days";
 /// May leave be asked for half a day (T-0253)? `false` (default) = whole days only. With it on, a leave type that
 /// allows it (`half_day_allowed`) takes a request for the first or the second half of one work day.
 pub const LEAVE_HALF_DAY_ENABLED: &str = "leave.half_day_enabled";
+/// Is the return from leave confirmed through an approval (T-0153)? `false` (default) = nobody confirms.
+pub const LEAVE_RETURN_CONFIRMATION_REQUIRED: &str = "leave.return_confirmation_required";
+/// After which leave types (T-0153): their codes, the annual leave by default. The company adds and takes away.
+pub const LEAVE_RETURN_CONFIRMATION_TYPES: &str = "leave.return_confirmation_types";
+/// More leave types than a company has.
+const LEAVE_RETURN_CONFIRMATION_TYPES_MOST: usize = 100;
+/// How many days after its last day the employee may still extend a leave or send its early return (T-0153).
+pub const LEAVE_FOLLOW_UP_DAYS: &str = "leave.follow_up_days";
+/// 0 to 30 days.
+pub const LEAVE_FOLLOW_UP_DAYS_RANGE: (i64, i64) = (0, 30);
 /// Do attendance and payroll read a half-day leave (T-0253 S2)? Until they do, [`LEAVE_HALF_DAY_ENABLED`] cannot be
 /// switched on: the day sheet would take the whole day as leave and hide an absence in the other half. S2 sets this
 /// to true in the change that makes attendance read the half.
@@ -667,6 +677,36 @@ pub const SETTINGS: &[SettingDef] = &[
             } else {
                 Err("INVALID_VALUE")
             }
+        },
+    },
+    SettingDef {
+        key: LEAVE_RETURN_CONFIRMATION_REQUIRED,
+        group: SettingGroup::Leave,
+        value_type: ValueType::Boolean,
+        default: || json!(false),
+        check: |v| {
+            if v.is_boolean() {
+                Ok(())
+            } else {
+                Err("INVALID_VALUE")
+            }
+        },
+    },
+    SettingDef {
+        key: LEAVE_RETURN_CONFIRMATION_TYPES,
+        group: SettingGroup::Leave,
+        value_type: ValueType::StringList,
+        default: || json!(["annual"]),
+        check: check_leave_type_codes,
+    },
+    SettingDef {
+        key: LEAVE_FOLLOW_UP_DAYS,
+        group: SettingGroup::Leave,
+        value_type: ValueType::Integer,
+        default: || json!(2),
+        check: |v| {
+            let (min, max) = LEAVE_FOLLOW_UP_DAYS_RANGE;
+            int_in(v, min, max)
         },
     },
     SettingDef {
@@ -1590,6 +1630,85 @@ pub async fn overtime_whole_formula(tx: &mut TenantTx) -> Result<bool, AppError>
 pub async fn leave_half_day_enabled(tx: &mut TenantTx) -> Result<bool, AppError> {
     let stored = load_stored(tx).await?;
     Ok(effective(&stored, LEAVE_HALF_DAY_ENABLED).as_bool() == Some(true))
+}
+
+/// Codes of leave types, each once. Whether the company has such a type is the leave module's business: a code without one asks
+/// nobody.
+fn check_leave_type_codes(value: &Value) -> Result<(), &'static str> {
+    let codes: Vec<&str> = value
+        .as_array()
+        .and_then(|codes| codes.iter().map(Value::as_str).collect())
+        .ok_or("INVALID_VALUE")?;
+    let fits = |code: &str| {
+        !code.is_empty()
+            && code.len() <= 31
+            && code
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    };
+    let mut once = codes.clone();
+    once.sort_unstable();
+    once.dedup();
+    if codes.len() > LEAVE_RETURN_CONFIRMATION_TYPES_MOST
+        || once.len() != codes.len()
+        || !codes.iter().all(|code| fits(code))
+    {
+        return Err("INVALID_VALUE");
+    }
+    Ok(())
+}
+
+/// The company's rules for what follows an approved leave (T-0153).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeaveReturnPolicy {
+    /// See [`LEAVE_RETURN_CONFIRMATION_REQUIRED`].
+    pub confirmation_required: bool,
+    /// See [`LEAVE_RETURN_CONFIRMATION_TYPES`].
+    pub confirmed_types: Vec<String>,
+    /// When it was switched on last; `None` while it is off. A leave that ended before is not asked about.
+    pub required_since: Option<chrono::DateTime<chrono::Utc>>,
+    /// See [`LEAVE_FOLLOW_UP_DAYS`].
+    pub follow_up_days: i64,
+}
+
+impl LeaveReturnPolicy {
+    /// Is the return from a leave of type `code` confirmed?
+    pub fn asks_after(&self, code: &str) -> bool {
+        self.confirmation_required && self.confirmed_types.iter().any(|one| one == code)
+    }
+}
+
+/// The [`LeaveReturnPolicy`] of the transaction's tenant, defaults filled in.
+pub async fn leave_return_policy(tx: &mut TenantTx) -> Result<LeaveReturnPolicy, AppError> {
+    let stored = load_stored(tx).await?;
+    let confirmation_required =
+        effective(&stored, LEAVE_RETURN_CONFIRMATION_REQUIRED).as_bool() == Some(true);
+    let required_since = if confirmation_required {
+        sqlx::query_scalar(
+            "SELECT updated_at FROM tenant_settings WHERE tenant_id = $1 AND key = $2",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(LEAVE_RETURN_CONFIRMATION_REQUIRED)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query_failed(
+            "read when the return confirmation was switched on",
+        ))?
+    } else {
+        None
+    };
+    Ok(LeaveReturnPolicy {
+        confirmation_required,
+        confirmed_types: serde_json::from_value(effective(
+            &stored,
+            LEAVE_RETURN_CONFIRMATION_TYPES,
+        ))
+        .unwrap_or_default(),
+        required_since,
+        follow_up_days: effective(&stored, LEAVE_FOLLOW_UP_DAYS)
+            .as_i64()
+            .unwrap_or_default(),
+    })
 }
 
 /// The company's date window of a leave request (T-0254 S1): how many days before and after today a request may
@@ -2896,7 +3015,32 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 90] = [
+        let cases: [(&str, Value, Result<(), &str>); 99] = [
+            (LEAVE_RETURN_CONFIRMATION_TYPES, json!([]), Ok(())),
+            (
+                LEAVE_RETURN_CONFIRMATION_TYPES,
+                json!(["annual", "own_2"]),
+                Ok(()),
+            ),
+            (
+                LEAVE_RETURN_CONFIRMATION_TYPES,
+                json!(["annual", "annual"]),
+                Err("INVALID_VALUE"),
+            ),
+            (
+                LEAVE_RETURN_CONFIRMATION_TYPES,
+                json!(["Annual leave"]),
+                Err("INVALID_VALUE"),
+            ),
+            (LEAVE_RETURN_CONFIRMATION_REQUIRED, json!(true), Ok(())),
+            (
+                LEAVE_RETURN_CONFIRMATION_REQUIRED,
+                json!(1),
+                Err("INVALID_VALUE"),
+            ),
+            (LEAVE_FOLLOW_UP_DAYS, json!(0), Ok(())),
+            (LEAVE_FOLLOW_UP_DAYS, json!(30), Ok(())),
+            (LEAVE_FOLLOW_UP_DAYS, json!(31), Err("OUT_OF_RANGE")),
             (LEAVE_HALF_DAY_ENABLED, json!(true), Ok(())),
             (LEAVE_HALF_DAY_ENABLED, json!("on"), Err("INVALID_VALUE")),
             (LEAVE_REQUEST_MAX_PAST_DAYS, json!(-1), Ok(())),

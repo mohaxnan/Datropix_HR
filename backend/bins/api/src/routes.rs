@@ -38,6 +38,7 @@ pub mod payroll_holds;
 pub mod payroll_hour_policies;
 pub mod payroll_insurance;
 pub mod payroll_late_joiners;
+pub mod payroll_late_unpaid_leave;
 pub mod payroll_limits;
 pub mod payroll_month;
 pub mod payroll_month_order;
@@ -346,6 +347,13 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             leave::preview_leave_cancellation,
             leave::cancel_approved_leave
         ))
+        .routes(routes!(leave::list_leave_changes))
+        .routes(routes!(leave::list_leave_not_back))
+        .routes(routes!(
+            leave::get_leave_changes,
+            leave::submit_leave_change
+        ))
+        .routes(routes!(leave::preview_leave_change))
 }
 
 /// The company's own employee fields and their values (T-0238).
@@ -850,6 +858,11 @@ fn payroll_run_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
         .routes(routes!(payroll_late_joiners::list_payroll_late_joiners))
         .routes(routes!(payroll_late_joiners::decide_payroll_late_joiner))
         .routes(routes!(payroll_late_joiners::take_back_payroll_late_joiner))
+        .routes(routes!(payroll_late_unpaid_leave::list_late_unpaid_leave))
+        .routes(routes!(
+            payroll_late_unpaid_leave::leave_late_unpaid_leave,
+            payroll_late_unpaid_leave::take_back_left_unpaid_leave
+        ))
         .routes(routes!(payroll_open::list_open_attendance_differences))
         .routes(routes!(payroll_open::list_open_salaries))
         .routes(routes!(payroll_holds::list_payroll_run_exclusions))

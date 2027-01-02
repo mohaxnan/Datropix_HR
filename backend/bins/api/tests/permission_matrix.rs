@@ -409,6 +409,20 @@ const LATE_JOINERS_ELSEWHERE: [(&str, &str); 2] = [
     ),
 ];
 
+/// T-0294: an answer needs a locked payslip with a later unpaid leave and the `check` of what was read. Every default role (owner and
+/// hr_admin allowed through `payroll.run.manage`; hr_officer, manager, employee 403), himself and another company (404) are in
+/// crates/payroll tests/sheet_pay_db.rs.
+const LATE_UNPAID_LEAVE_ELSEWHERE: [(&str, &str); 2] = [
+    (
+        "PUT",
+        "/v1/payroll/late-unpaid-leave/{run_id}/{employee_id}/left",
+    ),
+    (
+        "DELETE",
+        "/v1/payroll/late-unpaid-leave/{run_id}/{employee_id}/left",
+    ),
+];
+
 /// T-0280 S7 (q1086-7): an answer needs a leaver with a month whose run was locked without him. Every default role (owner and hr_admin
 /// allowed through `eos.settlement.manage`; hr_officer, manager, employee 403), himself and another company (404) are in crates/eos
 /// tests/owed_months.
@@ -3130,6 +3144,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/payroll/open-differences",
             "/v1/payroll/open-differences".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/late-unpaid-leave",
+            "/v1/payroll/late-unpaid-leave".into(),
             None,
             HR,
         ),
@@ -6483,6 +6504,43 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"reason": "Synthetic cancelling reason"})),
             ADMINS,
         ),
+        // T-0153: the changes of an approved leave. The lists give everyone what his `leave.request.read` covers; the
+        // leave of somebody else is changed with `leave.request.submit_on_behalf`.
+        case(
+            "GET",
+            "/v1/leave/changes",
+            "/v1/leave/changes".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/leave/not-back",
+            "/v1/leave/not-back".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/leave/requests/{leave_request_id}/changes",
+            format!("/v1/leave/requests/{approved}/changes"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/leave/requests/{leave_request_id}/changes/preview",
+            format!("/v1/leave/requests/{approved}/changes/preview"),
+            Some(json!({"kind": "CANCEL"})),
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/leave/requests/{leave_request_id}/changes",
+            format!("/v1/leave/requests/{approved}/changes"),
+            Some(json!({"kind": "CANCEL", "reason": "Synthetic cancelling reason"})),
+            HR,
+        ),
     ]
 }
 
@@ -7754,6 +7812,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(MONTH_ORDER_ELSEWHERE.iter())
         .chain(LATE_JOINERS_ELSEWHERE.iter())
+        .chain(LATE_UNPAID_LEAVE_ELSEWHERE.iter())
         .chain(OWED_MONTHS_ELSEWHERE.iter())
         .chain(SETTLEMENT_DIFFERENCES_ELSEWHERE.iter())
         .chain(SALARY_CHANGE_ELSEWHERE.iter())
@@ -8062,6 +8121,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         async move {
             let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
             for builtin in [
+                leave::changes::approval_type(),
                 loans::approval_type(),
                 loans::change_approval_type(),
                 eos::approval_type(),
@@ -8119,6 +8179,16 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         "custody_request",
         custody_record,
         json!({"kind": "ISSUE", "category": "LAPTOP"}),
+    )
+    .await;
+    // T-0153: a request to cancel the fixture's approved leave.
+    let leave_change_record = Uuid::now_v7();
+    let approved_leave = fixture.leave.approved;
+    let leave_change_request = send(
+        "leave_change",
+        leave_change_record,
+        json!({"leave_request_id": approved_leave, "kind": "CANCEL", "leave_type_code": "unpaid", "days": 2,
+            "start_date": "2027-06-07", "end_date_before": "2027-06-08"}),
     )
     .await;
     // T-0242 S3: a phone binding request and its PENDING phone row (synthetic key hash).
@@ -8223,6 +8293,20 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .bind(owner.membership_id)
     .bind(change_request)
     .bind(json!({"facts": {"settle_amount": 40_000, "effect": "FULL"}}))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO leave_changes (id, tenant_id, leave_request_id, employee_id, kind, end_date_before, \
+           days_change_x100, reason, approval_request_id, requested_by_membership_id) \
+         SELECT $1, tenant_id, id, employee_id, 'CANCEL', end_date, -200, 'Synthetic reason', $4, $5 \
+         FROM leave_requests WHERE tenant_id = $2 AND id = $3",
+    )
+    .bind(leave_change_record)
+    .bind(t)
+    .bind(approved_leave)
+    .bind(leave_change_request)
+    .bind(owner.membership_id)
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -8362,6 +8446,8 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("discipline_penalty", json!({"deduction_amount": 1})),
         ("eos_settlement", json!({"service_days": -1})),
         ("leave", json!({"amount": 1, "days": 300})),
+        // The reason of a change is never a fact: one that appears is reported.
+        ("leave_change", json!({"days": 300, "reason": "x"})),
         ("letter", json!({"letter_type": "NOC"})),
         ("loan", json!({"first_month": "2027-02", "principal": 1})),
         (

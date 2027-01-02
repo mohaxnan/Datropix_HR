@@ -13,7 +13,7 @@ use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::{SheetDayValue, SheetDifferenceCause, SheetDifferenceStatus};
+use super::{SheetDayValue, SheetDifferenceCause, SheetDifferenceStatus, SheetOf, stored_sheet};
 use crate::compute::DayStatus;
 use crate::query_failed;
 
@@ -95,6 +95,54 @@ fn leave_of(day: &SheetDayValue) -> Option<&str> {
     (day.status == DayStatus::OnLeave)
         .then_some(day.leave_type_code.as_deref())
         .flatten()
+}
+
+/// The days of `employees` with a difference that stands, in whatever state and on whatever sheet: it settles them (T-0294).
+pub async fn days_with_difference(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<HashSet<(Uuid, NaiveDate)>, AppError> {
+    let days: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT DISTINCT employee_id, work_date FROM time_sheet_differences \
+         WHERE tenant_id = $1 AND employee_id = ANY($2) AND status <> 'VOID'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which days have a difference"))?;
+    Ok(days.into_iter().collect())
+}
+
+/// The days of `employees` that the confirmed sheet `of` of the month judged: a change of them becomes a difference, and what it says is
+/// what was paid. None of a sheet HR left out as a whole, nor of somebody it left out. `None` = the sheet is not in force: what it will say
+/// is not known (T-0294).
+pub async fn days_judged(
+    tx: &mut TenantTx,
+    of: SheetOf,
+    month: NaiveDate,
+    employees: &[Uuid],
+) -> Result<Option<HashSet<(Uuid, NaiveDate)>>, AppError> {
+    let version = stored_sheet(tx, of, month)
+        .await?
+        .and_then(|stored| stored.version);
+    let Some(version) = version else {
+        return Ok(None);
+    };
+    if version.left_out {
+        return Ok(Some(HashSet::new()));
+    }
+    let days: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT employee_id, work_date FROM time_sheet_days \
+         WHERE tenant_id = $1 AND version_id = $2 AND employee_id = ANY($3)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(version.id)
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which days a confirmed sheet judged"))?;
+    Ok(Some(days.into_iter().collect()))
 }
 
 /// The [`AnsweredDay`]s of `employees` behind `version`, by person and day.

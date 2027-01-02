@@ -36,9 +36,9 @@ use uuid::Uuid;
 use crate::attendance_difference::{NotPriced, at_new_pay, days_off_by_hand};
 use crate::attendance_month::{AttendanceRates, Basis, RaisedRates};
 use crate::calc::{
-    self, CORRECTION_ADDED, CORRECTION_DEDUCTED, CorrectedPayslip, DayPrice, EmployeeMonth,
-    LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED,
-    calculate,
+    self, CORRECTION_ADDED, CORRECTION_DEDUCTED, CorrectedPayslip, DayPrice, EARLY_LEAVE,
+    EmployeeMonth, LineKind, LineUnit, PayLine, SHORT_HOURS, SICK_LEAVE_REDUCED, WORK_DAYS_ADDED,
+    WORK_DAYS_DEDUCTED, calculate,
 };
 use crate::correction_pdf;
 use crate::entry_names::{is_remembered, is_reserved_code, listed};
@@ -1713,6 +1713,35 @@ async fn has_formulas(tx: &mut TenantTx, run_id: Uuid) -> Result<bool, AppError>
 /// The overtime of the month that is paid by hand.
 fn overtime_by_hand(outside: &[OutsideRunAmount]) -> Option<&OutsideRunAmount> {
     outside.iter().find(|one| one.code == OVERTIME)
+}
+
+/// What a correction of this payslip from the data of today would move in the days and minutes that are taken off, halalas: below zero =
+/// taken from him. None where it is refused. Nothing is stored, and no permission is checked.
+pub(crate) async fn days_off_moved(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    employee_id: Uuid,
+) -> Result<Option<i64>, AppError> {
+    let run = runs::load(tx, run_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let payslip = payslip_of(tx, run_id, employee_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let draft = PayslipCorrectionDraft::default();
+    let built = match build(module, tx, &run, &payslip, &draft).await {
+        Ok(built) => built,
+        Err(error) if error.code == ErrorCode::Conflict => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let taken_off = |line: &&PayslipCorrectionLine| {
+        let code = line.code.as_str();
+        line.kind == LineKind::Deduction
+            && (UNPAID_DAYS.contains(&code) || [LATE, EARLY_LEAVE, SHORT_HOURS].contains(&code))
+    };
+    let lines = built.figures.lines.iter().filter(taken_off);
+    Ok(Some(lines.map(|line| line.difference.halalas()).sum()))
 }
 
 async fn build(

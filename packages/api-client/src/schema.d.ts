@@ -2770,6 +2770,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLeaveChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/day-count": {
         parameters: {
             query?: never;
@@ -2992,6 +3008,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/not-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLeaveNotBack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/requests": {
         parameters: {
             query?: never;
@@ -3034,6 +3066,38 @@ export interface paths {
         get: operations["previewLeaveCancellation"];
         put?: never;
         post: operations["cancelApprovedLeave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/requests/{leave_request_id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLeaveChanges"];
+        put?: never;
+        post: operations["submitLeaveChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/requests/{leave_request_id}/changes/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewLeaveChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9512,6 +9576,11 @@ export interface paths {
          *     reminder is off; minutes before the shift starts, before the late grace ends, before the shift ends and after it
          *     ended at which an employee who checks in himself gets the in-app notification PUNCH_REMINDER; group ATTENDANCE;
          *     T-0265) ·
+         *     `leave.return_confirmation_required` true | false (default; true: after a leave the return is confirmed
+         *     through an approval, the first punch opens it, and who did not is listed, never marked absent),
+         *     `leave.return_confirmation_types` the codes of the leave types it holds for (default `["annual"]`) and
+         *     `leave.follow_up_days` 0–30 (default 2: how many days after its last day a leave can still be extended or its
+         *     early return sent by the employee; T-0153) ·
          *     `leave.half_day_enabled` true | false (default: whole days only; with true, a leave type whose
          *     `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
          *     attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
@@ -18260,6 +18329,20 @@ export interface components {
             /** @description Why, 10–300 characters after trimming (400 `reason` LENGTH). */
             reason: string;
         };
+        /** @description A day of a paid leave that changed after the month was locked. 0 then and 100 now: it is leave now, and he may be owed what the salary took of it. 100 then and 0 now: it is no leave any more, and he may have been paid too much. The same on both sides: another kind of leave, one of them sick leave. */
+        LatePaidLeaveDay: {
+            date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Paid leave of the day today.
+             */
+            now_x100: number;
+            /**
+             * Format: int64
+             * @description Paid leave of the day when the month was locked, in hundredths: 0, 50 or 100.
+             */
+            then_x100: number;
+        };
         /** @description A run of a later month that the deletion touches. */
         LaterRun: {
             /** Format: uuid */
@@ -18292,13 +18375,13 @@ export interface components {
         };
         /** @enum {string} */
         LaterSalaryKind: "SALARY_CHANGE" | "CONTRACT" | "ALLOWANCE";
-        /** @description A locked payslip that took another unpaid leave than is right today, on days no attendance sheet settles. */
+        /** @description A locked payslip that took another unpaid leave than is right today, or whose paid leave changed after the lock, on days no attendance sheet settles. */
         LateUnpaidLeave: {
-            /** @description What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right name. Null when it cannot be worked out. The preview of the correction has the figures that count. */
+            /** @description What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right name. Null when it cannot be worked out, always with `paid_days` in a month that was not paid from live attendance: HR checks the payslip by hand. The preview of the correction has the figures that count. */
             amount: components["schemas"]["Money"] | null;
             /** @description The mark of these days and this amount, to send back as `check`. */
             check: string;
-            /** @description Only the days that differ, oldest first. */
+            /** @description Only the days of unpaid leave that differ, oldest first. Empty for a row about paid leave alone. */
             days: components["schemas"]["LateUnpaidLeaveDay"][];
             employee: components["schemas"]["EmployeeRef"];
             /** @description Only with LEFT, else null. */
@@ -18309,6 +18392,8 @@ export interface components {
             month: string;
             /** @description The caller's own row, and he is not the account owner: somebody else leaves it or takes that back. */
             own_record: boolean;
+            /** @description The days of paid leave that changed after the lock, oldest first; none of them is in `days`. Always sent. */
+            paid_days: components["schemas"]["LatePaidLeaveDay"][];
             /**
              * Format: int64
              * @description The sum of `right_x100` of `days`.
@@ -18575,6 +18660,112 @@ export interface components {
          * @enum {string}
          */
         LeaveCancellationRefusal: "PAYROLL_LOCKED";
+        /** @description A request to change an approved leave (T-0153). */
+        LeaveChange: {
+            /**
+             * Format: uuid
+             * @description The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string;
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int64
+             * @description Hundredths of a day the leave grows (above 0) or shrinks (below 0).
+             */
+            days_change_x100: number;
+            decided_at: null | components["schemas"]["Timestamp"];
+            employee: components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            employee_id: string;
+            /** @description Last day of the leave with the change; null for CANCEL. */
+            end_date_after: null | components["schemas"]["CivilDate"];
+            /** @description Last day of the leave when the change was sent. */
+            end_date_before: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LeaveChangeKind"];
+            /** Format: uuid */
+            leave_request_id: string;
+            /** @description `private` for a private type the reader may not see (T-0178). */
+            leave_type_code: string;
+            /** @description Set when the change was approved and then not applied: the leave stands as it was. */
+            not_applied: null | components["schemas"]["LeaveChangeNotApplied"];
+            /** @description The first punch after the leave sent it, not a person. */
+            opened_by_punch: boolean;
+            /** @description Null when none was given, and for a private type the reader may not see. */
+            reason: string | null;
+            /** Format: uuid */
+            requested_by_membership_id: string;
+            /** @description EARLY_RETURN and CONFIRM_RETURN: the first day back at work. */
+            return_date: null | components["schemas"]["CivilDate"];
+            /** @description First day of the leave. */
+            start_date: components["schemas"]["CivilDate"];
+            /** @description CANCELLED = withdrawn, closed because HR took the leave back, or approved and not applied (`not_applied`). */
+            status: components["schemas"]["LeaveStatus"];
+        };
+        LeaveChangeInput: {
+            /** @description EXTEND: the new last day of the leave. Not sent for another kind. */
+            end_date?: null | components["schemas"]["CivilDate"];
+            kind: components["schemas"]["LeaveChangeKind"];
+            /** @description 10–300 characters. Needed for CANCEL, and for every change sent for another employee. */
+            reason?: string | null;
+            /** @description EARLY_RETURN: the first day back at work, after the first and not after the last day of the leave. CONFIRM_RETURN: the day he came back, after the last day of the leave and not in the future. Not sent for another kind. */
+            return_date?: null | components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description CANCEL = the whole leave. EARLY_RETURN = back at work before the last day; the days from then on return to the
+         *     balance. EXTEND = a later last day. CONFIRM_RETURN = he is back (with
+         *     `leave.return_confirmation_required`, after a type of `leave.return_confirmation_types`).
+         * @enum {string}
+         */
+        LeaveChangeKind: "CANCEL" | "EARLY_RETURN" | "EXTEND" | "CONFIRM_RETURN";
+        /**
+         * @description Why an approved change was not applied. PAYROLL_LOCKED = the month of sick leave that it would change was locked before it
+         *     could be applied: correct it with an entry in the next run. LEAVE_CHANGED = the leave was taken back.
+         * @enum {string}
+         */
+        LeaveChangeNotApplied: "PAYROLL_LOCKED" | "LEAVE_CHANGED";
+        /** @description A page of requests to change a leave. */
+        LeaveChangePage: {
+            items: components["schemas"]["LeaveChange"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description What a change would do once approved. Nothing is written. */
+        LeaveChangePreview: {
+            /** @description Null for a type without a balance (unpaid, marriage, …). */
+            balance: null | components["schemas"]["LeaveBalanceChange"];
+            /**
+             * Format: int64
+             * @description Hundredths of a day with the change.
+             */
+            days_after_x100: number;
+            /**
+             * Format: int64
+             * @description Hundredths of a day the leave takes now.
+             */
+            days_before_x100: number;
+            /** @description Null for CANCEL. */
+            end_date_after: null | components["schemas"]["CivilDate"];
+            end_date_before: components["schemas"]["CivilDate"];
+            kind: components["schemas"]["LeaveChangeKind"];
+            /** @description A changed day is in a LOCKED run: that payslip stays as it is, and its pay may be wrong then. What no attendance sheet settles is on the list `/v1/payroll/late-unpaid-leave`. */
+            pay_may_differ: boolean;
+            /** @description The pay runs with a changed day, oldest first. A LOCKED one is never changed: what it paid is listed for HR (late unpaid leave, or the differences of the confirmed sheet). One that is CALCULATED, REVIEWED or APPROVED must be calculated again when its pay changes. */
+            pay_runs: components["schemas"]["LeavePayRun"][];
+            start_date: components["schemas"]["CivilDate"];
+        };
+        /** @description The changes of one leave. */
+        LeaveChangeSheet: {
+            /** @description The first work day of the employee after the last day of the leave. */
+            expected_return_date: components["schemas"]["CivilDate"];
+            /** @description What the reader may send now: exactly what the server accepts for the leave as it stands. */
+            follow_ups: components["schemas"]["LeaveChangeKind"][];
+            items: components["schemas"]["LeaveChange"][];
+            /** Format: uuid */
+            leave_request_id: string;
+            /** @description The first day back at work, once it was confirmed. */
+            returned_on: null | components["schemas"]["CivilDate"];
+        };
         /**
          * @description Which half of the work day is on leave, as attendance reads it (T-0253 S2; the values of `DayPart`).
          * @enum {string}
@@ -18698,6 +18889,29 @@ export interface components {
              */
             days_per_year: number;
         };
+        /** @description A leave that ended and whose return nobody confirmed. */
+        LeaveNotBack: {
+            employee: components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            employee_id: string;
+            end_date: components["schemas"]["CivilDate"];
+            /** @description The first work day of the employee after the last day of the leave. */
+            expected_return_date: components["schemas"]["CivilDate"];
+            /** @description The day of his first punch after the leave; null = none yet. */
+            first_punch_on: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            leave_request_id: string;
+            /** @description `private` for a private type the reader may not see (T-0178). */
+            leave_type_code: string;
+            /** @description A change that waits for approval. */
+            open_change: null | components["schemas"]["LeaveOpenChange"];
+            start_date: components["schemas"]["CivilDate"];
+        };
+        /** @description A page of leave without a confirmed return. */
+        LeaveNotBackPage: {
+            items: components["schemas"]["LeaveNotBack"][];
+            page: components["schemas"]["PageInfo"];
+        };
         /** @description Days of a balance that are not counted, and why. */
         LeaveNotCounted: {
             /**
@@ -18719,6 +18933,12 @@ export interface components {
          * @enum {string}
          */
         LeaveNotCountedReason: "CARRY_OVER_CAP";
+        /** @description The change of a leave that waits for approval. */
+        LeaveOpenChange: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LeaveChangeKind"];
+        };
         /**
          * @description Where a leave type comes from (T-0178). STATUTORY: the labour law, never below its floor. COMPANY: the company's own type.
          * @enum {string}
@@ -18841,6 +19061,8 @@ export interface components {
              *     Always sent.
              */
             event_date?: null | components["schemas"]["CivilDate"];
+            /** @description What the reader may still send for this leave (T-0153): cancel it, return early, extend it, confirm the return. Empty when nothing. Filled by the list and by one leave; always sent. */
+            follow_ups?: components["schemas"]["LeaveChangeKind"][];
             /**
              * @description The half of the day and its clock times, read from the employee's shift when the request was sent (T-0253).
              *     Left out for a request of whole days.
@@ -18857,6 +19079,8 @@ export interface components {
             leave_type_id: string;
             /** @description The note sent with the request; null for a private type the reader may not see (T-0178). */
             note: string | null;
+            /** @description A change of this leave that waits for approval (T-0153). Left out when none. */
+            open_change?: null | components["schemas"]["LeaveOpenChange"];
             /**
              * @description Is there a paper, and can it be opened by those who may? Left out when there is none. Its name and content:
              *     `/v1/files`, owner type `leave_request_paper`, for the employee himself and holders of `leave.paper.open`
@@ -18868,6 +19092,8 @@ export interface components {
             pay_breakdown: components["schemas"]["PayTier"][];
             /** Format: uuid */
             requested_by_membership_id: string | null;
+            /** @description The first day back at work, once it was confirmed (T-0153). Left out otherwise. */
+            returned_on?: null | components["schemas"]["CivilDate"];
             start_date: components["schemas"]["CivilDate"];
             status: components["schemas"]["LeaveStatus"];
             /** @description `LATE_EXAM_REQUEST`: HR sent it later than the notice of the type (exam: 15 days before). Always sent. */
@@ -21196,10 +21422,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE" | "EMAIL_SENDING" | "SETTLEMENT";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Business trips (T-0270, to the employee): BUSINESS_TRIP_WITHDRAWN (somebody cancelled an approved trip of his, `due_date` = its first day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet). SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to: `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290). Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on; `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day), LEAVE_CHANGED (T-0153: somebody else's change of his approved leave was approved; `state` = EXTEND with `due_date` = the new last day, EARLY_RETURN or CONFIRM_RETURN with `due_date` = the first day back at work). LEAVE_CHANGE_NOT_APPLIED (T-0153, to HR, who asked for the change and the employee: an approved change was not applied and the leave stands as it was; `state` = PAYROLL_LOCKED or LEAVE_CHANGED, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Business trips (T-0270, to the employee): BUSINESS_TRIP_WITHDRAWN (somebody cancelled an approved trip of his, `due_date` = its first day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet). SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to: `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290). Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on; `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "BUSINESS_TRIP_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER" | "SETTLEMENT_SHEET_WAITING" | "SALARY_CHANGED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "LEAVE_CHANGED" | "LEAVE_CHANGE_NOT_APPLIED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "BUSINESS_TRIP_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER" | "SETTLEMENT_SHEET_WAITING" | "SALARY_CHANGED";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -21263,6 +21489,7 @@ export interface components {
              * @description EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or
              *     FAILING (recent mails failed; T-0173 E10). SALARY_SHEET_RECORDED, ATTENDANCE_DIFFERENCE_ADDED: ASK_HR = questions go
              *     to HR, there is no payslip to open; left out = the payslip answers them.
+             *     LEAVE_CHANGED: EXTEND / EARLY_RETURN / CONFIRM_RETURN. LEAVE_CHANGE_NOT_APPLIED: PAYROLL_LOCKED / LEAVE_CHANGED.
              */
             state?: string | null;
             /** @description TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here). */
@@ -39807,6 +40034,47 @@ export interface operations {
             };
         };
     };
+    listLeaveChanges: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /**
+                 * @description One employee (scope-checked). Omit: everyone your `leave.request.read` covers (a manager: his team), and
+                 *     your own.
+                 */
+                employee_id?: string;
+                kind?: "CANCEL" | "EARLY_RETURN" | "EXTEND" | "CONFIRM_RETURN";
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requests to change an approved leave, newest first (T-0153). The approval request of one has the change as `entity_ref`, the employee as subject and the facts `leave_request_id`, `kind`, `leave_type_code`, `days` (dates the leave grows or shrinks by), `start_date`, `end_date_before`, `end_date_after` (not for CANCEL) and `return_date` (EARLY_RETURN, CONFIRM_RETURN). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChangePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     countLeaveDays: {
         parameters: {
             query: {
@@ -40403,6 +40671,40 @@ export interface operations {
             };
         };
     };
+    listLeaveNotBack: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who has not confirmed the return from a leave that ended, of the types in `leave.return_confirmation_types`, oldest end first (T-0153). Empty while `leave.return_confirmation_required` is false. Only leave that ended since it was switched on, and nobody who is on another approved leave today. A list, never an absence: attendance and pay do not read it. Everyone your `leave.request.read` covers (a manager: his team), and yourself. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveNotBackPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listLeaveRequests: {
         parameters: {
             query?: {
@@ -40560,6 +40862,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaveRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLeaveChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leave_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requests to change this leave, newest first, and which change the reader may send now (T-0153). Needs `leave.request.read` on the employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChangeSheet"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitLeaveChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leave_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveChangeInput"];
+            };
+        };
+        responses: {
+            /** @description The change waits in the approval chain of the type `leave_change`; the leave stays as it was approved until then. Withdraw it with `/v1/approvals/requests/{id}/cancel`. Your own leave needs `leave.request.submit`, another employee `leave.request.submit_on_behalf` with him in scope. Audited. Refusals: 404 unknown leave; 403 without the right on the employee; 409 `status: NOT_APPROVED`, `kind: CHANGE_OPEN` (one waits already), `kind: NOT_OPEN` (the reader may not send this change now: it is not in `follow_ups`), `pay_run: PAYROLL_LOCKED` (sick leave with a changed day in a locked pay run), `end_date: OVERLAPS`; 400 `return_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | IN_FUTURE, `end_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | SPAN_TOO_LONG | NO_LEAVE_DAYS | ABOVE_MAX_DAYS | ABOVE_YEARLY_LIMIT | INSUFFICIENT_BALANCE (the message tells the days left) | AFTER_EMPLOYMENT_END | PAPER_REQUIRED | MANDATORY_AFTER_BIRTH, `reason` REQUIRED | LENGTH. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChange"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewLeaveChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leave_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveChangeInput"];
+            };
+        };
+        responses: {
+            /** @description What the change would do once approved: days, balance and the pay runs with a changed day. Nothing is written. The same rights and refusals as sending it, except that `reason` is not looked at. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChangePreview"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -44778,7 +45181,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Locked payslips that took another unpaid leave than is right today, on days no attendance sheet settles: leave that was approved after the lock, or taken back after it (T-0294). The oldest month first, also of people who left. A day with an attendance difference is never here. Nothing is taken by itself: correct the payslip (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`), and the row is gone, or leave it with a reason. Needs payroll.run.read. 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID. */
+            /** @description Locked payslips that took another unpaid leave than is right today, on days no attendance sheet settles: leave that was approved after the lock, or taken back after it (T-0294). Also those whose paid leave changed after the lock, when their pay may be wrong (`paid_days`). The oldest month first, also of people who left. A day with an attendance difference is never here. Nothing is taken by itself: correct the payslip (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`), and the row is gone, or leave it with a reason. Needs payroll.run.read. 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID. */
             200: {
                 headers: {
                     [name: string]: unknown;

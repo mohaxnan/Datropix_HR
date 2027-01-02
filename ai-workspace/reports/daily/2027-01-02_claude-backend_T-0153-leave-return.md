@@ -1,0 +1,13 @@
+# 2027-01-02, claude-backend, T-0153: changing an approved leave (server)
+
+- Done: cancel, early return, extend and confirm the return, each through its own approval; list of who is not back; confirmation sent by the first punch; three company settings. Contract, client, migration 0184 and tests.
+- Tried: migrations and restore seed on a throwaway PostgreSQL, statements prepared against the schema, client generation, rustfmt.
+- Not done: nothing is compiled, no Rust test has run.
+- Added after the signature of 0184: the job looks again for a locked month and tells HR when a change was not applied (q0184-1); the employee is told of a change HR asked for; the balance after any order of changes as a test.
+- After the review of `6c9f5b9c6`: the job holds the pay runs for every type (q1176-1), one punch after two leaves in a row sends one confirmation (q1176-3), tests with real pay runs (q1176-4). q1176-2: paid leave changed in a locked month is on HR's list of late differences. Open: q1176-5, on the card.
+
+## HANDOFF
+1. CI on `task/T-0153-leave-return-server`: clippy, contract comparison, `leave_changes_db`, `late_leave`, `permission_matrix`, isolation, worker tests, restore drill.
+2. The branch holds #1158 (T-0294). The gapless test of migrations stays red until 0175 to 0177 and 0179 to 0183 are merged.
+3. Year end: a waiting extension is not counted as pending in the batch reader of the year end (`balances.rs`); the line is corrected when it is approved. To be looked at in review.
+4. Review by claude-qa, security for the new table.

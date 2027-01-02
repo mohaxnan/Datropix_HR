@@ -348,6 +348,23 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  VALUES ($1, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), \
                  'FIXTURE', 'عطلة', 'Fixture holiday')",
     },
+    // T-0153: a change of a new leave of the attacker's own employee, with its approval request.
+    TenantTable {
+        name: "leave_changes",
+        insert: "WITH t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                 VALUES ($1, 'fixture_lc_' || replace($2::text, '-', '_'), 'نوع', 'type') RETURNING tenant_id, id), \
+                 a AS (INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+                 chain_id, chain_version, steps, current_step, assignee_role_code) \
+                 SELECT tenant_id, id, $3, $3, gen_random_uuid(), 1, '[]', 1, 'owner' FROM t RETURNING tenant_id, id), \
+                 r AS (INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, \
+                 end_date, days, pay_breakdown, status, decided_at) \
+                 SELECT $1, e.id, t.id, t.code, DATE '2026-02-01', DATE '2026-02-02', 2, '[]', 'APPROVED', now() \
+                 FROM employees e, leave_types t LIMIT 1 RETURNING tenant_id, id, employee_id) \
+                 INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, \
+                 end_date_after, days_change_x100, approval_request_id, requested_by_membership_id) \
+                 SELECT r.tenant_id, r.id, r.employee_id, 'EXTEND', DATE '2026-02-02', DATE '2026-02-03', 100, a.id, $3 \
+                 FROM r, a",
+    },
     TenantTable {
         name: "leave_requests",
         insert: "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, \
@@ -933,6 +950,16 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, employed_days, decided_by_membership_id) \
                  SELECT r.tenant_id, r.id, e.id, m.month, (m.month + interval '1 month')::date, m.month, 'PAY', 100, '[]', 30, u.id \
                  FROM r, m, employees e, user_memberships u LIMIT 1",
+    },
+    // T-0294 (0178): a locked payslip that HR left as it was paid.
+    TenantTable {
+        name: "payroll_late_leave_left",
+        insert: "WITH r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                 SELECT $1, id, DATE '2130-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2150-01-01' \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_late_leave_left (tenant_id, run_id, employee_id, days_x100, amount, facts_digest, reason, left_by_membership_id) \
+                 SELECT r.tenant_id, r.id, e.id, 100, -100, repeat('a', 64), 'Synthetic reason', u.id \
+                 FROM r, employees e, user_memberships u LIMIT 1",
     },
     // T-0280 S3m-3 (0148): an amount of a run that was paid by hand.
     TenantTable {
@@ -1842,6 +1869,11 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
            days, pay_breakdown, requested_by_membership_id) \
          SELECT $1, e.id, t.id, t.code, DATE '2026-03-01', DATE '2026-03-02', 2, '[]', $3 \
          FROM employees e JOIN leave_types t ON t.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
+        // T-0153: a change of that leave.
+        "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, end_date_after, \
+           days_change_x100, approval_request_id, requested_by_membership_id) \
+         SELECT $1, r.id, r.employee_id, 'EXTEND', r.end_date, r.end_date + 1, 100, a.id, $3 \
+         FROM leave_requests r JOIN approval_requests a ON a.tenant_id = r.tenant_id WHERE r.tenant_id = $1 LIMIT 1",
         // T-0120 attendance tables: a shift, its assignment, a punch and a correction.
         "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days, is_default) \
          VALUES ($1, 'SEED', 'وردية تجريبية', 'Seed shift', TIME '08:00', TIME '17:00', '{7,1,2,3,4}', true)",
@@ -1928,6 +1960,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          WHERE r.tenant_id = $1",
         "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, employed_days, decided_by_membership_id) \
          SELECT $1, r.id, e.id, r.period_start, (r.period_start + interval '1 month')::date, r.period_start, 'PAY', 100, '[]', 31, $3 FROM payroll_runs r \
+         JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $1",
+        "INSERT INTO payroll_late_leave_left (tenant_id, run_id, employee_id, days_x100, amount, facts_digest, reason, left_by_membership_id) \
+         SELECT $1, r.id, e.id, 100, -100, repeat('a', 64), 'Synthetic reason', $3 FROM payroll_runs r \
          JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $1",
         "INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id) \
          SELECT $1, r.id, e.id, 'BONUS', 100, DATE '2026-03-31', gen_random_uuid(), $3 FROM payroll_runs r \

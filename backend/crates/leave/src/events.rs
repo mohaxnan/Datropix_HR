@@ -163,7 +163,9 @@ pub fn related_refusal(
     }
 }
 
-/// [`related_refusal`] with the employee's leaves read from the database (inside the submit lock of the employee).
+/// [`related_refusal`] with the employee's leaves read from the database (inside the submit lock of the employee),
+/// without `except`: the leave that is changed (T-0153).
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn check_related(
     tx: &mut TenantTx,
     employee_id: Uuid,
@@ -172,6 +174,7 @@ pub(crate) async fn check_related(
     start: NaiveDate,
     end: NaiveDate,
     days: i64,
+    except: Option<Uuid>,
 ) -> Result<(), AppError> {
     if !matches!(
         code,
@@ -186,11 +189,12 @@ pub(crate) async fn check_related(
     let rows: Vec<(String, NaiveDate, NaiveDate, NaiveDate, i32)> = sqlx::query_as(
         "SELECT leave_type_code, event_date, start_date, end_date, days FROM leave_requests \
          WHERE tenant_id = $1 AND employee_id = $2 AND status IN ('PENDING', 'APPROVED') \
-           AND event_date IS NOT NULL AND leave_type_code = ANY($3)",
+           AND event_date IS NOT NULL AND leave_type_code = ANY($3) AND id IS DISTINCT FROM $4",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
     .bind(FAMILY)
+    .bind(except)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the leaves of one event"))?;
