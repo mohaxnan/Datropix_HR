@@ -13,7 +13,9 @@
 //! - **Pay**: nothing of pay is written. An open month reads the leave as it is. A LOCKED month is never changed: what it took
 //!   too much or too little of an unpaid leave is listed for HR (T-0294), and the days of a confirmed sheet become
 //!   differences. Sick leave has no such list, so a change of its days in a locked run is refused ([`PAYROLL_LOCKED`]), as
-//!   the direct take-back refuses it.
+//!   the direct take-back refuses it. OPEN (q1176-2): any other paid leave, such as annual leave, in a locked month without a
+//!   confirmed sheet is changed and NO list shows it. Days that were deducted as absence and are leave now are not paid back,
+//!   and days that were paid as leave and are none now are not judged again.
 //!
 //! Locks: the submit lock of the employee, then the leave, then its change.
 

@@ -99,7 +99,8 @@ pub type PayRunsFuture<'a> =
 /// What leave needs to know of payroll (payroll depends on leave, so it comes in through this port;
 /// `payroll::time_locks::LockedMonths` implements it): the runs with a day of `days` that hold a
 /// payslip of the employee or belong to one of his legal entities, oldest first. `hold` keeps them
-/// from moving until the caller's transaction ends; 409 `PAYROLL_BUSY` while one is being processed. It answers the confirmed
+/// from moving until the caller's transaction ends; 409 `PAYROLL_BUSY` while one is being processed, and when one was locked
+/// after the transaction began (what it writes would look older than the lock). It answers the confirmed
 /// attendance sheets too (T-0293).
 pub trait PayRuns: PayrollLocks {
     fn with_days_of<'a>(

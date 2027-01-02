@@ -6,6 +6,8 @@
 //! - [`FIRST_PUNCH_JOB`]: every hour, the first punch after such a leave sends the confirmation of the return for the
 //!   employee, into the same approval. Once per leave: when it is rejected, he or HR sends the right day. An employee
 //!   without a user (nobody to send it for) stays on the list.
+//!
+//! Both leave out a leave that runs into the next one without a work day between them: he comes back from the last one.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -77,6 +79,13 @@ struct Ended {
     next_start: Option<NaiveDate>,
     /// A punch sent a confirmation of it before.
     asked_by_punch: bool,
+}
+
+impl Ended {
+    /// His next leave begins no later than the work day he was `expected` on: he was not expected back from this one.
+    fn runs_on(&self, expected: NaiveDate) -> bool {
+        self.next_start.is_some_and(|next| next <= expected)
+    }
 }
 
 type Row = (
@@ -242,7 +251,7 @@ pub async fn not_back(
     let mut items = Vec::with_capacity(found.len());
     for (one, first_punch) in found.into_iter().zip(punched) {
         let expected = changes::expected_return(&mut tx, &one.employee, one.end).await?;
-        if one.next_start.is_some_and(|next| next <= expected) {
+        if one.runs_on(expected) {
             continue;
         }
         let shown = view
@@ -339,11 +348,23 @@ pub async fn confirm_first_punches(
     loop {
         let mut tx = leave.database.begin_tenant(tenant).await?;
         let (found, last) = ended(&mut tx, None, leave.today(), after, PER_STEP).await?;
-        let waiting: Vec<(Ended, Uuid)> = found
-            .into_iter()
-            .filter(|one| one.open_change.is_none() && !one.asked_by_punch)
-            .filter_map(|one| one.employee.membership_id.map(|member| (one, member)))
-            .collect();
+        let mut waiting: Vec<(Ended, Uuid)> = Vec::new();
+        for one in found {
+            let Some(member) = one.employee.membership_id else {
+                continue;
+            };
+            if one.open_change.is_some() || one.asked_by_punch {
+                continue;
+            }
+            // The same rule as the list: of two leaves in a row only the last one has a return (q1176-3).
+            if one.next_start.is_some() {
+                let expected = changes::expected_return(&mut tx, &one.employee, one.end).await?;
+                if one.runs_on(expected) {
+                    continue;
+                }
+            }
+            waiting.push((one, member));
+        }
         let wanted: Vec<(Uuid, NaiveDate)> = waiting
             .iter()
             .map(|(one, _)| (one.employee.id, one.end))
