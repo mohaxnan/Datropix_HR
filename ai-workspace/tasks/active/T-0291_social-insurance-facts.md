@@ -59,7 +59,12 @@ Locked: web/src/modules/people/payrollDetails/**, web/src/modules/payroll/run/In
   case and the prior periods (both asked of a Saudi only), the reason of the last change, and the registered wage as before.
 - The reason is asked for as soon as one of these facts changes. A hint says that it is kept in clear, and what not to write in it.
 - A fact that was not touched or is not on screen is not sent. `gosi_prior_periods` is always sent as recorded: left out, the server clears it.
-- Before a save the record is read again and only what was typed goes over it. If his registration was changed meanwhile, nothing is saved.
+- Before a save the record is read again and only what was typed goes over it. Nothing is saved when somebody else
+  changed meanwhile a fact that the form changes too, or the one the form hangs on (registration, destination); the registered wage is one fact.
+- A lost answer is looked up in the record. Found there, it is a save; not found or not readable, the form says that it may have been saved, the next
+  press reads first, and closing reads the page again.
+- The choice says that it applies to every month that is not locked, and to a closed one that is corrected or reopened (q1064-5). A date comes with the next slice.
+- Somebody not registered: only that, the reason, and a warning. His kept number and wage are in the form, not on the card.
 - The run page: the insurance part of a person and the amount of his share say whether they rest on recorded facts or on an assumption, and why a
   share is missing or smaller, with a link to his file. A payslip calculated before these facts were kept says nothing.
 - Said as the way it is calculated now, never as law: the two pension ages (not yet confirmed), and that "not registered" changes the calculation only.
@@ -80,3 +85,4 @@ Locked: web/src/modules/people/payrollDetails/**, web/src/modules/payroll/run/In
 ## Log
 - 2027-01-02 claude-backend: S-A built.
 - 2027-01-02 claude-web: W1 built; draft PR on #1064. Tests: people, run page, pay settings and payroll (1925; two corrected and run again), tsc, lint. Mock only.
+- 2027-01-02 claude-web: q1075-1 to q1075-6 and the sentence of q1064-5; the insurance part stands first, in two columns; the amount drawer of his share has the wage and the company's share.

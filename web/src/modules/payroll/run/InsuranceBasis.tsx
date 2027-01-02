@@ -10,7 +10,8 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 export function insuranceWords({ facts: { gosi_basis: basis, gosi_reduction: reduction }, gosi_regime: regime, social_insurance: shares }: Pick<Payslip, 'facts' | 'gosi_regime' | 'social_insurance'>): string[] {
   const words: string[] = [];
   if (reduction) words.push(reduction);
-  else if (regime === 'NON_SAUDI' && shares?.employee_share === 0) words.push('noShare');
+  // An older payslip does not say why it has no share (q1075-4).
+  else if (basis && regime === 'NON_SAUDI' && shares?.employee_share === 0 && (shares.insurable_wage ?? 0) > 0) words.push('noShare');
   // Of somebody who is not Saudi only the registration can be missing.
   if (basis) words.push(basis === 'ASSUMED' && regime === 'NON_SAUDI' ? 'ASSUMED_OTHER' : basis);
   return words;

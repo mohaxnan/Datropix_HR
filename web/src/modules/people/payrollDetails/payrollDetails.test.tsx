@@ -12,11 +12,16 @@ import { PayrollDetailsSection } from './PayrollDetailsSection';
 import {
   type DetailsValues,
   type PayrollDetails,
+  type PayrollDetailsInput,
   accountGap,
   detailsServerErrors,
   detailsValues,
   droppedNumber,
   gosiParts,
+  isOnFile,
+  isOvertaken,
+  lastFour,
+  overFresh,
   toDetailsInput,
   validateDetails,
 } from './payrollDetailsModel';
@@ -424,6 +429,9 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
   });
 });
 
+/** A wage on file with its parts. */
+const WAGE = { gosi_registered_basic: 500000, gosi_registered_housing: 80000, gosi_registered_wage: 580000, gosi_registered_wage_on: '2026-01-01' };
+
 describe('his facts at the social insurance (T-0291)', () => {
   const edit = async (user: ReturnType<typeof renderScreen>['user']) => {
     await user.click(await screen.findByRole('button', { name: 'تعديل بيانات التأمينات' }));
@@ -494,7 +502,7 @@ describe('his facts at the social insurance (T-0291)', () => {
     const dialog = await edit(user);
     const choice = dialog.getByLabelText(/^التسجيل في التأمينات/);
     await user.selectOptions(choice, 'NO');
-    expect(choice).toHaveAccessibleDescription(/ولا يقول هل يجب تسجيله/);
+    expect(choice).toHaveAccessibleDescription(/ولا يقول هل يجب تسجيله.*يسري على كل شهر لم يُقفل/);
     expect(dialog.queryByLabelText(/^رقمه في التأمينات/)).toBeNull();
     expect(dialog.queryByLabelText(/^حالته في التأمينات/)).toBeNull();
     await user.type(dialog.getByLabelText(/^سبب التغيير/), 'لم يُسجَّل بعد');
@@ -548,6 +556,144 @@ describe('his facts at the social insurance (T-0291)', () => {
     await user.click(save(dialog));
     expect(await dialog.findByText(/^لم يُحفظ شيء: غيّر شخص آخر/)).toBeInTheDocument();
     expect(api.puts).toHaveLength(1);
+  });
+
+  it.each([
+    // part, typed here, opened, on file now, refused
+    ['registration: his own change', 'insurance', { gosi_registered: 'YES' }, {}, { gosi_registered: true }, false],
+    ['registration: another one', 'insurance', { gosi_registered: 'YES' }, {}, { gosi_registered: false }, true],
+    ['prior periods: another answer', 'insurance', { gosi_prior_periods: 'YES' }, {}, { gosi_prior_periods: false }, true],
+    ['prior periods: not touched here', 'insurance', { gosi_case: 'ACTIVE' }, {}, { gosi_prior_periods: false }, false],
+    ['a removed number that is a new one', 'insurance', { gosi_registered: 'YES', clear_gosi_number: true }, { gosi_registered: true, gosi_number_masked: '**1111' }, { gosi_registered: true, gosi_number_masked: '**2222' }, true],
+    ['a wage part: another wage', 'insurance', { gosi_registered_housing: '900' }, WAGE, { ...WAGE, gosi_registered_basic: 600000 }, true],
+    ['a wage part: only its day moved', 'insurance', { gosi_registered_housing: '900' }, WAGE, { ...WAGE, gosi_registered_wage_on: '2026-05-01' }, true],
+    ['the wage not touched here', 'insurance', { gosi_case: 'ACTIVE' }, WAGE, { ...WAGE, gosi_registered_basic: 600000 }, false],
+    ['a card number, and the destination moved', 'destination', { payroll_card_number: CARD }, { salary_destination: 'PAYROLL_CARD' }, { salary_destination: 'CASH' }, true],
+    ['the same destination with another number', 'destination', { salary_destination: 'PAYROLL_CARD', payroll_card_number: CARD }, {}, { salary_destination: 'PAYROLL_CARD', payroll_card_number_masked: `${'*'.repeat(16)}1111` }, true],
+  ] as const)('%s', (_, part, typed, opened, now, refused) => {
+    const before = { ...READ, ...opened } as PayrollDetails;
+    const fresh = { ...READ, ...now } as PayrollDetails;
+    expect(isOvertaken({ ...detailsValues(before), ...typed } as DetailsValues, before, fresh, part)).toBe(refused);
+  });
+
+  it('the registered wage is taken whole: a wage nobody entered is never saved', () => {
+    const opened = { ...READ, ...WAGE };
+    const now = { ...opened, gosi_registered_basic: 600000, gosi_registered_wage_on: '2026-05-01', gosi_case: 'PENSIONER' as const };
+    expect(overFresh({ ...detailsValues(opened), gosi_registered_housing: '900' }, opened, now)).toMatchObject({ gosi_registered_basic: '5000', gosi_registered_housing: '900', gosi_registered_wage_on: '2026-01-01', gosi_case: 'PENSIONER' });
+    expect(overFresh(detailsValues(opened), opened, now)).toMatchObject({ gosi_registered_basic: '6000', gosi_registered_wage_on: '2026-05-01' });
+  });
+
+  it('a number that looks like the one before does not prove that it was saved; its reason does', () => {
+    const card = { ...READ, salary_destination: 'PAYROLL_CARD' as const, payroll_card_number_masked: `${'*'.repeat(16)}7890` };
+    expect(isOnFile({ ...detailsValues(card), payroll_card_number: CARD }, card, card, 'destination')).toBe(false);
+    const gosi = { ...READ, gosi_registered: true, gosi_number_masked: '***' };
+    const typed = { ...detailsValues(gosi), gosi_number: '123', gosi_change_reason: 'صُحّح' };
+    expect(isOnFile(typed, gosi, gosi, 'insurance')).toBe(false);
+    expect(isOnFile(typed, gosi, { ...gosi, gosi_change_reason: 'صُحّح' }, 'insurance')).toBe(true);
+  });
+
+  it('of a short number no digit is named', async () => {
+    expect([lastFour('***'), lastFour('*6789')]).toEqual([null, '6789']);
+    const api = setup();
+    setDetails(api.db, ID, { gosi_registered: true, gosi_number: '123' });
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} saudi />, { client: api.client, permissions: WRITER });
+    expect(await screen.findByText('رقم مخفي')).toBeInTheDocument();
+    const dialog = await edit(user);
+    expect(dialog.getByLabelText(/^رقمه في التأمينات/)).toHaveAccessibleDescription('اتركه فارغًا ليبقى الرقم المسجّل.');
+    expect(dialog.getByLabelText('احذف رقمه المسجّل في التأمينات عند الحفظ')).toBeInTheDocument();
+    expect(dialog.queryByText(/ينتهي بـ/)).toBeNull();
+  });
+
+  /** The server saves, or not, and the answer never comes; `reads` = how many reads after it fail as well. */
+  function losing(saves: boolean, reads = 0) {
+    const api = setup();
+    let lose = true;
+    let failing = 0;
+    const handlers = createPeopleHandlers(api.db);
+    const client = createMockApiClient([
+      http.put('*/v1/people/employees/:id/payroll-details', async ({ request }) => {
+        api.puts.push(await request.clone().json());
+        if (!lose) return undefined;
+        lose = false;
+        failing = reads;
+        if (saves) await createMockApiClient(handlers).PUT('/v1/people/employees/{employee_id}/payroll-details', { params: { path: { employee_id: ID } }, body: (await request.clone().json()) as PayrollDetailsInput });
+        return HttpResponse.error();
+      }),
+      http.get('*/v1/people/employees/:id/payroll-details', () => (failing-- > 0 ? HttpResponse.error() : undefined)),
+      ...handlers,
+    ]);
+    return { ...api, client };
+  }
+  const notRegistered = async (api: { client: ReturnType<typeof setup>['client'] }) => {
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} saudi />, { client: api.client, permissions: WRITER });
+    const dialog = await edit(user);
+    await user.selectOptions(dialog.getByLabelText(/^التسجيل في التأمينات/), 'NO');
+    await user.type(dialog.getByLabelText(/^سبب التغيير/), 'لم يُسجَّل');
+    await user.click(save(dialog));
+    return { user, dialog };
+  };
+
+  it('a lost answer of a save that is on file: says that it was saved', async () => {
+    const api = losing(true);
+    await notRegistered(api);
+    expect(await screen.findByText(/^حُفظت بيانات التأمينات/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.puts).toHaveLength(1);
+  });
+
+  it('a lost answer that cannot be looked up: may have been saved; the next press finds his own save and sends nothing', async () => {
+    const api = losing(true, 1);
+    const { user, dialog } = await notRegistered(api);
+    expect(await dialog.findByText(/^لم يصل رد، وقد تكون بياناته حُفظت/)).toBeInTheDocument();
+    await user.click(save(dialog));
+    expect(await screen.findByText(/^حُفظت بيانات التأمينات/)).toBeInTheDocument();
+    expect(api.puts).toHaveLength(1);
+  });
+
+  it('after a lost answer something else typed goes over his own save', async () => {
+    const api = losing(true, 1);
+    const { user, dialog } = await notRegistered(api);
+    await dialog.findByText(/^لم يصل رد/);
+    await user.selectOptions(dialog.getByLabelText(/^التسجيل في التأمينات/), 'UNKNOWN');
+    await user.click(save(dialog));
+    expect(await screen.findByText(/^حُفظت بيانات التأمينات/)).toBeInTheDocument();
+    expect(api.puts).toHaveLength(2);
+    expect(storedDetails(api.db, ID).gosi_registered).toBeNull();
+  });
+
+  it('a lost save that did not arrive is sent again; closed instead, the page reads what is on file', async () => {
+    const api = losing(false);
+    const { user, dialog } = await notRegistered(api);
+    await dialog.findByText(/^لم يصل رد/);
+    setDetails(api.db, ID, { gosi_registered: true });
+    await user.click(save(dialog));
+    expect(await dialog.findByText(/^لم يُحفظ شيء الآن، ولا نعرف هل حُفظت محاولتك السابقة/)).toBeInTheDocument();
+    expect(api.puts).toHaveLength(1);
+    await user.click(dialog.getAllByRole('button', { name: 'إلغاء' })[0]!);
+    expect(await screen.findByText('مسجل')).toBeInTheDocument();
+  });
+
+  it('a card number typed while somebody moved his salary elsewhere is not dropped in silence', async () => {
+    const api = setup();
+    setDetails(api.db, ID, { salary_destination: 'PAYROLL_CARD', payroll_card_number: '11112222333344445555' });
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} saudi />, { client: api.client, permissions: WRITER });
+    await user.click(await screen.findByRole('button', { name: 'تعديل جهة الصرف' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText(/^رقم بطاقة الراتب/), CARD);
+    setDetails(api.db, ID, { salary_destination: 'BANK_ACCOUNT_KSA', payroll_card_number: null });
+    await user.click(save(dialog));
+    expect(await dialog.findByText(/^لم يُحفظ شيء: غيّر شخص آخر/)).toBeInTheDocument();
+    expect(api.puts).toHaveLength(0);
+  });
+
+  it('not registered: what is kept of him is not listed as if it counted', async () => {
+    const api = setup();
+    setDetails(api.db, ID, { gosi_registered: false, gosi_number: '123456789', gosi_change_reason: 'لم يُسجَّل' });
+    renderScreen(<PayrollDetailsSection employeeId={ID} saudi />, { client: api.client, permissions: READER });
+    expect(await screen.findByText('غير مسجل')).toBeInTheDocument();
+    expect(screen.queryByText('رقمه في التأمينات')).toBeNull();
+    expect(screen.getByText('لم يُسجَّل')).toBeInTheDocument();
+    expect(screen.getByText(/قد يؤخر نقص التسجيل صرف راتبه/)).toBeInTheDocument();
   });
 
   it('while a run that pays him is worked on: says that nothing was saved', async () => {

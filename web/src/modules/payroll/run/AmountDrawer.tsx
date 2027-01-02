@@ -129,6 +129,12 @@ export function AmountDrawer({
         ]
       : []),
     ...(quantity?.rate_bp != null ? [{ label: t('drawer.rate'), value: <bdi dir="ltr">{(quantity.rate_bp / 100).toFixed(2)}%</bdi> }] : []),
+    ...(line.code === 'GOSI_EMPLOYEE' && !withheld && payslip.social_insurance
+      ? [
+          ...(payslip.social_insurance.insurable_wage === null ? [] : [{ label: t('person.insurance.wage'), value: <Sar halalas={payslip.social_insurance.insurable_wage} unit /> }]),
+          { label: t('person.insurance.employer'), value: <Sar halalas={payslip.social_insurance.employer_share} unit /> },
+        ]
+      : []),
     ...(stopped || sourceless || withheld ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
   ];
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;

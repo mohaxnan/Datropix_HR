@@ -94,11 +94,8 @@ const MASKED = { payroll_card_number: 'payroll_card_number_masked', foreign_acco
 /** The masked number on file (`*` for all but the last 4), or null when there is none. */
 export const maskedNumber = (details: PayrollDetails, field: SealedField): string | null => details[MASKED[field]];
 
-/** The last 4 characters of a number on file, or null when there is none. */
-export function lastFour(details: PayrollDetails, field: SealedField): string | null {
-  const value = maskedNumber(details, field);
-  return value ? value.slice(-4) : null;
-}
+/** The last 4 characters of a masked number; null when it shows none, as of one of 4 characters or fewer. */
+export const lastFour = (masked: string): string | null => (masked.endsWith('*') ? null : masked.slice(-4));
 
 /** The number the saved destination holds that a change to `next` would remove on save (u822-4). */
 export function droppedNumber(details: PayrollDetails, next: SalaryDestination): SealedField | null {
@@ -294,13 +291,105 @@ export function toDetailsInput(values: DetailsValues, details: PayrollDetails): 
   return input;
 }
 
+const WAGE_FIELDS = [...PARTS, 'legacy_total', 'gosi_registered_wage_on'] as const;
+
+/** The registered wage is one fact: its parts mean nothing without each other and without the day they were confirmed. */
+const wageFact = (total: number | null, parts: ReadonlyArray<number | null> | null, on: string | null) => (parts ? JSON.stringify([parts, on]) : on ? JSON.stringify([total, on]) : null);
+
+/** As the server masks a number (`people::payroll_details::mask`): all of one of 4 characters or fewer. */
+const maskOf = (value: string) => (value.length > 4 ? '*'.repeat(value.length - 4) + value.slice(-4) : '*'.repeat(value.length));
+
+type Facts = Record<string, string | null>;
+
+/** What is on file, each fact so that two readings can be compared. */
+function factsOf(details: PayrollDetails): Facts {
+  const basic = details.gosi_registered_basic;
+  return {
+    salary_destination: details.salary_destination,
+    payroll_card_number: details.payroll_card_number_masked,
+    foreign_account: details.foreign_account_masked,
+    foreign_bank_bic: details.foreign_bank_bic,
+    foreign_bank_name: details.foreign_bank_name,
+    gosi_registered: registeredOf(details.gosi_registered),
+    gosi_prior_periods: priorOf(details.gosi_prior_periods),
+    gosi_number: details.gosi_number_masked ?? null,
+    gosi_registered_on: details.gosi_registered_on ?? null,
+    gosi_case: details.gosi_case ?? null,
+    gosi_registered_wage: wageFact(details.gosi_registered_wage, basic === null ? null : [basic, details.gosi_registered_housing, details.gosi_registered_commission], details.gosi_registered_wage_on),
+  };
+}
+
+const wageTyped = (values: DetailsValues) => {
+  const { basic, housing, commission, total } = gosiParts(values);
+  return wageFact(values.legacy_total, total === null ? null : [basic, housing, commission], toLatinDigits(values.gosi_registered_wage_on.trim()) || null);
+};
+
+/**
+ * What the form asks for, fact by fact. The fact the whole part hangs on (the destination, the registration) is always in it:
+ * everything else was typed for that one. `typed` = a new number, which its mask alone does not tell from the one before.
+ */
+function askedFor(values: DetailsValues, opened: PayrollDetails, part: DetailsPart): { asked: Facts; typed: readonly string[] } {
+  const was = factsOf(opened);
+  const asked: Facts = {};
+  const typed: string[] = [];
+  const ask = (field: string, value: string | null) => {
+    if (value !== was[field]) asked[field] = value;
+  };
+  const number = (field: SealedField | 'gosi_number', cleared: boolean) => {
+    const text = compact(values[field]);
+    if (!text) return ask(field, cleared ? null : was[field]!);
+    asked[field] = maskOf(text);
+    typed.push(field);
+  };
+  if (part === 'destination') {
+    const own = DESTINATION_FIELDS[values.salary_destination];
+    asked.salary_destination = values.salary_destination;
+    for (const field of SEALED_FIELDS) {
+      if (own.includes(field)) number(field, values.clear_number);
+      else ask(field, null);
+    }
+    const abroad = own.includes('foreign_bank_bic');
+    ask('foreign_bank_bic', (abroad && compact(values.foreign_bank_bic)) || null);
+    ask('foreign_bank_name', (abroad && values.foreign_bank_name.trim()) || null);
+  } else {
+    asked.gosi_registered = values.gosi_registered;
+    ask('gosi_prior_periods', values.gosi_prior_periods);
+    ask('gosi_registered_wage', wageTyped(values));
+    if (values.gosi_registered === 'YES') {
+      number('gosi_number', values.clear_gosi_number);
+      ask('gosi_registered_on', toLatinDigits(values.gosi_registered_on.trim()) || null);
+    }
+    if (values.gosi_registered !== 'NO') ask('gosi_case', values.gosi_case || null);
+  }
+  return { asked, typed };
+}
+
+/** Somebody else changed a fact that this form changes too, to something else than it asks for (q1075-1 to q1075-3). */
+export function isOvertaken(values: DetailsValues, opened: PayrollDetails, now: PayrollDetails, part: DetailsPart): boolean {
+  const was = factsOf(opened);
+  const is = factsOf(now);
+  return Object.entries(askedFor(values, opened, part).asked).some(([field, value]) => is[field] !== was[field] && is[field] !== value);
+}
+
+/** After a lost answer: everything that was asked for is on file. A number that looks like the one before proves nothing by itself. */
+export function isOnFile(values: DetailsValues, opened: PayrollDetails, now: PayrollDetails, part: DetailsPart): boolean {
+  const was = factsOf(opened);
+  const is = factsOf(now);
+  const { asked, typed } = askedFor(values, opened, part);
+  const reason = part === 'insurance' && needsReason(values, opened) ? values.gosi_change_reason.trim() : null;
+  if (reason !== null && now.gosi_change_reason !== reason) return false;
+  const proven = reason !== null && opened.gosi_change_reason !== reason;
+  return Object.entries(asked).every(([field, value]) => is[field] === value && (proven || !typed.includes(field) || value !== was[field]));
+}
+
 /**
  * A save replaces the whole record: what was typed here, over what is on file now. What another person changed meanwhile,
- * also in the other part, stays.
+ * also in the other part, stays; the registered wage is taken whole from one of the two, never mixed.
  */
 export function overFresh(values: DetailsValues, opened: PayrollDetails, now: PayrollDetails): DetailsValues {
   const before = detailsValues(opened);
-  const typed = Object.entries(values).filter(([field, value]) => value !== before[field as keyof DetailsValues]);
+  const ownWage = wageTyped(values) !== factsOf(opened).gosi_registered_wage;
+  const typed = Object.entries(values).filter(([field, value]) => (WAGE_FIELDS.some((one) => one === field) ? ownWage : value !== before[field as keyof DetailsValues]));
   return { ...detailsValues(now), ...Object.fromEntries(typed) };
 }
 

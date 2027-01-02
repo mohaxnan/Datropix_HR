@@ -6,7 +6,7 @@ import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { type ApiFailure, callApi, isUnsure, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useMoney } from '../ContractDialog';
@@ -36,7 +36,10 @@ import {
   droppedNumber,
   gosiParts,
   isAssumed,
+  isOnFile,
+  isOvertaken,
   lastFour,
+  maskedNumber,
   needsReason,
   overFresh,
   priorOf,
@@ -80,15 +83,15 @@ export function PayrollDetailsSection({ employeeId, saudi }: { employeeId: strin
 
   return (
     <>
-      <Part part="destination" {...head}>
+      {/* One read for both: while it runs or fails, the first part says so. */}
+      <Part part="insurance" {...head}>
         {details.state.status === 'loading' ? <LoadingState lines={3} label={t('payrollDetails.loading')} /> : null}
         {details.state.status === 'failed' ? <ApiFailureState failure={details.state.failure} onRetry={details.reload} headingLevel={3} /> : null}
-        {ready ? <DestinationView key={revision} details={ready} employeeId={employeeId} mayWrite={mayWrite} mayReveal={mayReveal} /> : null}
+        {ready ? <InsuranceView key={revision} details={ready} employeeId={employeeId} saudi={saudi} mayReveal={mayReveal} /> : null}
       </Part>
-      {/* One read for both: while it runs or fails, the first part says so. */}
       {ready ? (
-        <Part part="insurance" {...head}>
-          <InsuranceView key={revision} details={ready} employeeId={employeeId} saudi={saudi} mayReveal={mayReveal} />
+        <Part part="destination" {...head}>
+          <DestinationView key={revision} details={ready} employeeId={employeeId} mayWrite={mayWrite} mayReveal={mayReveal} />
         </Part>
       ) : null}
       {editing && ready ? (
@@ -97,7 +100,10 @@ export function PayrollDetailsSection({ employeeId, saudi }: { employeeId: strin
           employeeId={employeeId}
           saudi={saudi}
           details={ready}
-          onClose={() => setEditing(null)}
+          onClose={(outdated) => {
+            setEditing(null);
+            if (outdated) details.reload();
+          }}
           onSaved={(saved, recalculates) => {
             details.setData(saved);
             setRevision((value) => value + 1);
@@ -271,29 +277,45 @@ function InsuranceView({ details, employeeId, saudi, mayReveal }: { details: Pay
     const value = details[field];
     return { label: t(`payrollDetails.field.${field}`), value: value === null ? null : money(value) };
   };
+  const reason = details.gosi_change_reason ? [{ label: t('payrollDetails.field.gosi_last_reason'), value: details.gosi_change_reason }] : [];
   return (
     <div className="flex flex-col gap-4">
+      {/* The answer everything below hangs on, on a row of its own. What is kept of somebody not registered is in the form. */}
+      <DetailList columns={2} items={[{ label: t('payrollDetails.field.gosi_registered'), value: t(`payrollDetails.registered.${registeredOf(details.gosi_registered)}`) }]} />
       <DetailList
-        items={[
-          { label: t('payrollDetails.field.gosi_registered'), value: t(`payrollDetails.registered.${registeredOf(details.gosi_registered)}`) },
-          { label: t('payrollDetails.field.gosi_number'), value: details.gosi_number_masked ? <RevealNumber employeeId={employeeId} field="GOSI_NUMBER" value={details.gosi_number_masked} mayReveal={mayReveal} /> : null },
-          { label: t('payrollDetails.field.gosi_registered_on'), value: details.gosi_registered_on ? dates.civil(details.gosi_registered_on) : null },
-          ...(saudi || details.gosi_case ? [{ label: t('payrollDetails.field.gosi_case'), value: t(`payrollDetails.case.${details.gosi_case ?? 'UNKNOWN'}`) }] : []),
-          // Which law he is under is a question about a Saudi only.
-          ...(saudi ? [{ label: t('payrollDetails.field.gosi_prior_periods'), value: t(`payrollDetails.prior.${priorOf(details.gosi_prior_periods)}`) }] : []),
-          ...(details.gosi_change_reason ? [{ label: t('payrollDetails.field.gosi_last_reason'), value: details.gosi_change_reason }] : []),
-          ...(details.gosi_registered_basic !== null ? [wage('gosi_registered_basic'), wage('gosi_registered_housing'), wage('gosi_registered_commission')] : []),
-          wage('gosi_registered_wage'),
-          { label: t('payrollDetails.field.gosi_registered_wage_on'), value: details.gosi_registered_wage_on ? dates.civil(details.gosi_registered_wage_on) : null },
-        ]}
+        columns={2}
+        items={
+          details.gosi_registered === false
+            ? reason
+            : [
+                { label: t('payrollDetails.field.gosi_number'), value: details.gosi_number_masked ? <RevealNumber employeeId={employeeId} field="GOSI_NUMBER" value={details.gosi_number_masked} mayReveal={mayReveal} /> : null },
+                { label: t('payrollDetails.field.gosi_registered_on'), value: details.gosi_registered_on ? dates.civil(details.gosi_registered_on) : null },
+                ...(saudi || details.gosi_case ? [{ label: t('payrollDetails.field.gosi_case'), value: t(`payrollDetails.case.${details.gosi_case ?? 'UNKNOWN'}`) }] : []),
+                // Which law he is under is a question about a Saudi only.
+                ...(saudi ? [{ label: t('payrollDetails.field.gosi_prior_periods'), value: t(`payrollDetails.prior.${priorOf(details.gosi_prior_periods)}`) }] : []),
+                ...(details.gosi_registered_basic !== null ? [wage('gosi_registered_basic'), wage('gosi_registered_housing'), wage('gosi_registered_commission')] : []),
+                wage('gosi_registered_wage'),
+                { label: t('payrollDetails.field.gosi_registered_wage_on'), value: details.gosi_registered_wage_on ? dates.civil(details.gosi_registered_wage_on) : null },
+                ...reason,
+              ]
+        }
       />
       {details.gosi_registered === false ? (
-        <InlineMessage tone="info">{t('payrollDetails.insurance.noShare')}</InlineMessage>
+        <InlineMessage tone="warning">{t('payrollDetails.insurance.noShare')}</InlineMessage>
       ) : isAssumed(details, saudi) ? (
         <InlineMessage tone="info">{t(details.gosi_registered == null ? 'payrollDetails.insurance.assumed' : 'payrollDetails.insurance.assumedLaw')}</InlineMessage>
       ) : null}
     </div>
   );
+}
+
+/** A sentence about a number on file; of a short one no digit is shown, so none is named (q1075-5). */
+function useNumberWords() {
+  const { t } = usePeopleTranslation();
+  return (key: 'hint.keepNumber' | 'clearCard' | 'clearForeign' | 'clearGosi', masked: string) => {
+    const last4 = lastFour(masked);
+    return last4 ? t(`payrollDetails.${key}`, { last4 }) : t(`payrollDetails.${key}Short`);
+  };
 }
 
 interface TextOptions {
@@ -308,7 +330,7 @@ function DetailsDialog({
   part,
   employeeId,
   saudi,
-  details,
+  details: shownDetails,
   onClose,
   onSaved,
 }: {
@@ -316,25 +338,30 @@ function DetailsDialog({
   employeeId: string;
   saudi: boolean;
   details: PayrollDetails;
-  onClose: () => void;
+  /** `outdated`: what is on file may be another than what the page shows. */
+  onClose: (outdated: boolean) => void;
   /** `recalculates`: a fact the insurance shares follow was changed. */
   onSaved: (saved: PayrollDetails, recalculates: boolean) => void;
 }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
+  /** What was typed here was typed over this; after a lost answer that turns out to be saved, over what it left. */
+  const [details, setDetails] = useState(shownDetails);
   const [values, setValues] = useState<DetailsValues>(() => detailsValues(details));
+  /** What was sent and got no answer: nobody knows yet whether it was saved. */
+  const [lost, setLost] = useState<DetailsValues | null>(null);
   const [errors, setErrors] = useState<DetailsErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
-  /** Why nothing was saved, where the failure alone does not say it. */
-  const [refused, setRefused] = useState<'unread' | 'changed' | 'busy' | null>(null);
+  /** What happened to the save, where the failure alone does not say it. */
+  const [refused, setRefused] = useState<'unread' | 'changed' | 'changedAfterLost' | 'busy' | 'unknown' | null>(null);
   const destination = values.salary_destination;
   const shown = DESTINATION_FIELDS[destination];
   const money = useMoney();
   const dropped = droppedNumber(details, destination);
   // The sealed number of the chosen destination still on file (same destination as saved): keep it, or remove it.
   const sealedHere = destination === 'PAYROLL_CARD' ? 'payroll_card_number' : destination === 'FOREIGN_BANK_ACCOUNT' ? 'foreign_account' : null;
-  const onFile = sealedHere && details.salary_destination === destination ? lastFour(details, sealedHere) : null;
+  const onFile = sealedHere && details.salary_destination === destination ? maskedNumber(details, sealedHere) : null;
   const parts = gosiParts(values);
   const anyPart = Boolean(values.gosi_registered_basic.trim() || values.gosi_registered_housing.trim() || values.gosi_registered_commission.trim());
   const wageHint = useId();
@@ -357,17 +384,45 @@ function DetailsDialog({
     const now = await callApi(() => load(client, employeeId));
     if (!now.ok) {
       setSaving(false);
-      setRefused('unread');
+      setRefused(lost ? 'unknown' : 'unread');
       return false;
     }
-    // His registration was changed by somebody else meanwhile: what was typed here was typed for another case.
-    if (part === 'insurance' && registeredOf(now.data.gosi_registered) !== registeredOf(details.gosi_registered)) {
+    let opened = details;
+    if (lost && isOnFile(lost, details, now.data, part)) {
+      // The earlier try was saved after all: what was typed since then goes over it.
+      setLost(null);
+      if (lost === values) {
+        setSaving(false);
+        onSaved(now.data, changesShares(values, details));
+        return false;
+      }
+      opened = now.data;
+      setDetails(opened);
+      const left = validateDetails(values, opened);
+      if (Object.keys(left).length > 0) {
+        setSaving(false);
+        setErrors(left);
+        return true;
+      }
+    }
+    if (isOvertaken(values, opened, now.data, part)) {
       setSaving(false);
-      setRefused('changed');
+      setRefused(lost && opened === details ? 'changedAfterLost' : 'changed');
       return false;
     }
-    const next = overFresh(values, details, now.data);
+    const next = overFresh(values, opened, now.data);
     const outcome = await callApi(() => save(client, employeeId, toDetailsInput(next, now.data)));
+    if (!outcome.ok && isUnsure(outcome.failure)) {
+      const seen = await callApi(() => load(client, employeeId));
+      setSaving(false);
+      if (seen.ok && isOnFile(values, opened, seen.data, part)) {
+        onSaved(seen.data, changesShares(next, now.data));
+        return false;
+      }
+      setLost(values);
+      setRefused('unknown');
+      return false;
+    }
     setSaving(false);
     if (outcome.ok) {
       onSaved(outcome.data, changesShares(next, now.data));
@@ -383,7 +438,8 @@ function DetailsDialog({
     return Object.keys(fieldErrors).length > 0;
   }
 
-  const withKeep = (hint: string) => (onFile ? `${hint} ${t('payrollDetails.hint.keepNumber', { last4: onFile })}` : hint);
+  const numberWords = useNumberWords();
+  const withKeep = (hint: string) => (onFile ? `${hint} ${numberWords('hint.keepNumber', onFile)}` : hint);
 
   const text = (
     field: ValueField,
@@ -414,11 +470,12 @@ function DetailsDialog({
       saving={saving}
       failure={failure}
       hasErrors={Object.values(errors).some(Boolean)}
-      onClose={onClose}
+      // After «changed» too: the next form opens over what is on file.
+      onClose={() => onClose(lost !== null || details !== shownDetails || refused === 'changed')}
       onSubmit={submit}
     >
       {refused ? (
-        <InlineMessage tone="danger" role="alert">
+        <InlineMessage tone={refused === 'unknown' ? 'warning' : 'danger'} role="alert">
           {t(`payrollDetails.refused.${refused}`)}
         </InlineMessage>
       ) : null}
@@ -467,7 +524,7 @@ function DetailsDialog({
                   setValues((prev) => ({ ...prev, clear_number: checked }));
                 }}
               />
-              {t(sealedHere === 'payroll_card_number' ? 'payrollDetails.clearCard' : 'payrollDetails.clearForeign', { last4: onFile })}
+              {numberWords(sealedHere === 'payroll_card_number' ? 'clearCard' : 'clearForeign', onFile)}
             </label>
           ) : null}
           {clearing ? <p className="text-sm text-muted-foreground">{t('payrollDetails.clearNumberEffect')}</p> : null}
@@ -526,7 +583,8 @@ function InsuranceFacts({
   onClear: (clear: boolean) => void;
 }) {
   const { t } = usePeopleTranslation();
-  const onFile = details.gosi_number_masked?.slice(-4);
+  const numberWords = useNumberWords();
+  const onFile = details.gosi_number_masked;
   const registered = values.gosi_registered;
   const choice = <Value extends string>(field: 'gosi_registered' | 'gosi_case' | 'gosi_prior_periods', options: ReadonlyArray<readonly [Value, string]>, hint: string) => (
     <Field label={t(`payrollDetails.field.${field}`)} hint={hint} error={errors[field] ? t(errors[field]!) : undefined}>
@@ -543,11 +601,11 @@ function InsuranceFacts({
   );
   return (
     <>
-      {choice('gosi_registered', REGISTERED.map((one) => [one, t(`payrollDetails.registered.${one}`)] as const), t(`payrollDetails.registeredHint.${registered}`))}
+      {choice('gosi_registered', REGISTERED.map((one) => [one, t(`payrollDetails.registered.${one}`)] as const), `${t(`payrollDetails.registeredHint.${registered}`)} ${t('payrollDetails.insurance.whichMonths')}`)}
       {registered === 'YES' ? (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {text('gosi_number', { hint: onFile ? t('payrollDetails.hint.keepNumber', { last4: onFile }) : t('payrollDetails.hint.gosiNumber'), inputMode: 'numeric' })}
+            {text('gosi_number', { hint: onFile ? numberWords('hint.keepNumber', onFile) : t('payrollDetails.hint.gosiNumber'), inputMode: 'numeric' })}
             {text('gosi_registered_on', { type: 'date', max: todayCivilDate(), hint: t('payrollDetails.hint.registeredOn') })}
           </div>
           {onFile ? (
@@ -560,7 +618,7 @@ function InsuranceFacts({
                 disabled={Boolean(values.gosi_number.trim())}
                 onChange={(event) => onClear(event.target.checked)}
               />
-              {t('payrollDetails.clearGosi', { last4: onFile })}
+              {numberWords('clearGosi', onFile)}
             </label>
           ) : null}
         </>

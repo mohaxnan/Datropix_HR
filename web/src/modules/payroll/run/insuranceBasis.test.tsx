@@ -13,6 +13,8 @@ const nothing = { insurable_wage: 500000, employee_share: 0, employer_share: 100
 describe('what his insurance rests on, in the run page (T-0291)', () => {
   it.each([
     ['older payslip: nothing is said', slip({}), []],
+    ['older payslip of a non-Saudi: nothing is said', slip({}, { gosi_regime: 'NON_SAUDI', social_insurance: nothing }), []],
+    ['not Saudi, without an insurable wage', slip({ gosi_basis: 'RECORDED' }, { gosi_regime: 'NON_SAUDI', social_insurance: { ...nothing, insurable_wage: 0 } }), ['RECORDED']],
     ['recorded', slip({ gosi_basis: 'RECORDED' }), ['RECORDED']],
     ['assumed, Saudi', slip({ gosi_basis: 'ASSUMED' }), ['ASSUMED']],
     ['assumed, not Saudi', slip({ gosi_basis: 'ASSUMED' }, { gosi_regime: 'NON_SAUDI', social_insurance: nothing }), ['noShare', 'ASSUMED_OTHER']],

@@ -2619,7 +2619,8 @@
       "commission": "Leave empty if he has none.",
       "gosiNumber": "Digits only, up to 15.",
       "registeredOn": "For the record only; it changes no amount.",
-      "reason": "Shown in his file and kept in the change log. Do not write an ID, GOSI or account number here, or anything about his health."
+      "reason": "Shown in his file and kept in the change log. Do not write an ID, GOSI or account number here, or anything about his health.",
+      "keepNumberShort": "Leave empty to keep the number on file."
     },
     "prior": {
       "DERIVE": "Decide from the hire date",
@@ -2691,23 +2692,29 @@
     },
     "clearGosi": "Remove his GOSI number on file (ends in {{last4}}) when saving",
     "insurance": {
-      "title": "Social insurance (GOSI)",
+      "title": "Social insurance (GOSI) details",
       "about": "What is taken from his pay for GOSI, and what the company pays for him, is calculated from this.",
       "edit": "Edit GOSI details",
       "editAbout": "Record it as it is at GOSI. Leave what you do not know as “Not recorded”.",
       "saved": "GOSI details saved.",
-      "savedShares": "GOSI details saved. If his pay is already calculated in an open run, calculate that run again. Locked runs do not change.",
-      "effect": "Saving calculates nothing. If his pay is already calculated in an open run, that run will ask to be calculated again. Locked runs do not change.",
+      "savedShares": "GOSI details saved. If his pay is already calculated in an open run, calculate that run again. A locked run does not change unless it is corrected or reopened.",
+      "effect": "Saving calculates nothing. If his pay is already calculated in an open run, that run will ask to be calculated again. A locked run does not change unless it is corrected or reopened.",
       "kept": "The number and date recorded here stay on file and are not used in the calculation.",
-      "noShare": "No share is calculated, neither his nor the company’s, because he is recorded here as not registered at GOSI.",
+      "noShare": "No share is calculated, neither his nor the company’s, because he is recorded here as not registered at GOSI. If he has to be registered, register him at GOSI and then change his details here: a missing registration may delay his salary and affect the company’s compliance.",
       "assumed": "Whether he is registered at GOSI is not recorded, so his insurance is calculated as if he were.",
-      "assumedLaw": "Whether he had periods before 3 July 2024 is not recorded, so his GOSI scheme is chosen by his hire date."
+      "assumedLaw": "Whether he had periods before 3 July 2024 is not recorded, so his GOSI scheme is chosen by his hire date.",
+      "whichMonths": "It applies to every month that is not locked, and to a closed month if it is corrected or reopened."
     },
     "refused": {
       "unread": "Nothing was saved: the details on file could not be read before saving. Press save again.",
       "busy": "Nothing was saved: a run that pays him is being processed now. Try again in a moment.",
-      "changed": "Nothing was saved: somebody else changed his registration at GOSI after you opened this window. Close it, refresh the page and open it again."
-    }
+      "changed": "Nothing was saved: after you opened this window, somebody else changed details that you are changing here. Close it to see what is on file now, then open it again.",
+      "unknown": "No answer came, and his details may have been saved. Press save again: what is on file is read first, and the change is never saved twice. Or close this window to see what is on file now.",
+      "changedAfterLost": "Nothing was saved just now, and we do not know whether your earlier try was: what is on file is neither what it was when you opened this window nor what you entered. Close it to see what is on file, then open it again."
+    },
+    "clearCardShort": "Remove the payroll card number on file when saving",
+    "clearForeignShort": "Remove the account abroad on file when saving",
+    "clearGosiShort": "Remove his GOSI number on file when saving"
   },
   "maskedNumber": "Hidden number ending in {{last4}}",
   "fileUpdate": {
@@ -2877,5 +2884,6 @@
       "clearedPay_other": "{{count}} of them say where the salary goes.",
       "submit": "Yes, save"
     }
-  }
+  },
+  "maskedNumberShort": "Hidden number"
 }
