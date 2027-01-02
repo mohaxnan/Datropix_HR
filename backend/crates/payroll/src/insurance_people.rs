@@ -10,7 +10,8 @@
 //!   (`people.employee.read`), as on the payslip; the number is audited. A month after the next run of a group only for who knows who
 //!   moves ([`knows_leavers`]).
 //! - **A run that was sent or approved** takes what its payslips say, so their figures stand here and not those of today's record.
-//! - An employee who starts after that month is not in it, as he is not in that run.
+//! - An employee who starts after that month is not in it, as he is not in that run; only when another group of his legal entity runs a
+//!   later month next, he stands with the first month his group owes him.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -240,8 +241,6 @@ async fn listed(
     }
     let mut all = Vec::new();
     for (entity, months) in months {
-        // The first and last day of whom no next run pays so far.
-        let mut unpaid: HashMap<Uuid, (NaiveDate, Option<NaiveDate>)> = HashMap::new();
         let mut paid: HashSet<Uuid> = HashSet::new();
         for from in &months {
             let month = days_of(*from)?;
@@ -250,23 +249,17 @@ async fn listed(
             let places = crate::pay_groups::employee_groups_at(tx, entity, *from, &ids).await?;
             for (person, commission) in people {
                 let group = places.get(&person.id).filter(|id| running.contains(*id));
-                match group.filter(|group| next.month(**group) == *from) {
-                    Some(group) => {
-                        paid.insert(person.id);
-                        all.push(Listed {
-                            person,
-                            group: *group,
-                            month,
-                            commission,
-                        });
-                    }
-                    None => {
-                        unpaid.insert(person.id, (person.hire_date, person.end_date));
-                    }
+                if let Some(group) = group.filter(|group| next.month(**group) == *from) {
+                    paid.insert(person.id);
+                    all.push(Listed {
+                        person,
+                        group: *group,
+                        month,
+                        commission,
+                    });
                 }
             }
         }
-        unpaid.retain(|id, _| !paid.contains(id));
         if !knows_moves {
             continue;
         }
@@ -274,14 +267,14 @@ async fn listed(
             continue;
         };
         let mut from = *first;
-        while from <= *last && !unpaid.is_empty() {
+        while from <= *last {
             let month = days_of(from)?;
-            let ids: Vec<Uuid> = unpaid
-                .iter()
-                .filter(|(_, (hired, end))| {
-                    *hired <= month.1 && end.is_none_or(|end| end >= month.0)
-                })
-                .map(|(id, _)| *id)
+            let of_month =
+                people::payroll::employed_in_period(tx, Some(entity), month.0, month.1).await?;
+            let ids: Vec<Uuid> = of_month
+                .into_iter()
+                .map(|(id, _)| id)
+                .filter(|id| !paid.contains(id))
                 .collect();
             let mut places = crate::pay_groups::employee_groups_at(tx, entity, from, &ids).await?;
             places.retain(|_, group| running.contains(group) && next.month(*group) < from);
@@ -290,7 +283,7 @@ async fn listed(
                     let Some(group) = places.get(&person.id) else {
                         continue;
                     };
-                    unpaid.remove(&person.id);
+                    paid.insert(person.id);
                     all.push(Listed {
                         person,
                         group: *group,

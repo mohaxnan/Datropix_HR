@@ -570,6 +570,10 @@ async fn who_is_in_no_next_run_stands_with_the_first_month_owed() {
     let (main, other) = (w.default_group().await, group(&w, "أ").await);
     place(&w, other, w.people[2], JANUARY).await;
     place(&w, other, w.people[1], FEBRUARY).await;
+    // Here only between the two next months (q1091-5).
+    let short = ("2027-02-10", Some("2027-02-20"));
+    let gone = hire(&w, ("E4", "SAU"), short, Some((300_000, 0))).await;
+    place(&w, other, gone, FEBRUARY).await;
     w.open(other, JANUARY).await;
     for month in [JANUARY, FEBRUARY, "2027-03"] {
         let run = w.open(main, month).await;
@@ -582,7 +586,8 @@ async fn who_is_in_no_next_run_stands_with_the_first_month_owed() {
         [
             ("E1", main, "2027-04"),
             ("E2", other, FEBRUARY),
-            ("E3", other, JANUARY)
+            ("E3", other, JANUARY),
+            ("E4", other, FEBRUARY)
         ]
     );
     let viewer = viewer_of(&w, other).await;

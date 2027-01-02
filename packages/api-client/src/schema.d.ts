@@ -42131,7 +42131,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The employees and what social insurance takes of each in the month his pay group runs next, by the rule of that run. Needs payroll.run.read, or a role in a pay group for the employees it pays. 404 unknown `legal_entity_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Audited when identity numbers are shown. */
+            /** @description The employees and what social insurance takes of each in the month his pay group runs next, by the rule of that run. Needs payroll.run.read, or a role in a pay group for the employees it pays. Who is in no next run stands with the first month his group still owes him, only for readers with payroll.run.manage or people.employee.read for the whole company; to others he is not shown. 404 unknown `legal_entity_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Audited when identity numbers are shown. */
             200: {
                 headers: {
                     [name: string]: unknown;

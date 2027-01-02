@@ -125,7 +125,8 @@ group, so it tells nobody about a later leaver.
 Review of #1091, repaired on the branch of S-E: (q1091-4) the age only for a reader of every employee file, like the identity number.
 (q1091-3) a run that was sent or approved: the figures of its payslips, and the row says so (`from_payslip`); registered, case and remarks
 stay those of today. (q1091-1) one row per employee and group, when two next runs pay him. (q1091-2) in no next run: the first month his
-group still owes him, and only for who moves people or reads their files.
+group still owes him, and only for who moves people or reads their files
+(q1091-5: also somebody who was employed only between two next runs). The file says where the figures of a row come from (q1091-6).
 
 What the page still does not have after S-B, so the web must not name it:
 1. A policy: no column, no filter, no chooser (S-C).

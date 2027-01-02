@@ -130,6 +130,11 @@ fn sheet(rows: &[InsurancePerson], legal_entities: &HashMap<Uuid, (String, Strin
                 money(row.employee_share),
                 money(row.employer_share),
                 Cell::text(issues.join("، ")),
+                Cell::text(if row.from_payslip {
+                    "قسيمة المسير المرسل للاعتماد"
+                } else {
+                    "بيانات الموظف اليوم"
+                }),
             ]
         })
         .collect();
@@ -157,6 +162,7 @@ fn sheet(rows: &[InsurancePerson], legal_entities: &HashMap<Uuid, (String, Strin
             column("حصة الموظف", 14.0),
             column("حصة المنشأة", 14.0),
             column("ملاحظات", 60.0),
+            column("مصدر الأرقام", 28.0),
         ],
         rows,
     }
