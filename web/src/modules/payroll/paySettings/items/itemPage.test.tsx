@@ -207,7 +207,8 @@ describe.each([
     const { api } = at(ready);
     await description();
     await act(() => new Promise((done) => setTimeout(done, 100)));
-    expect(api.reads.filter((path) => /\/(setting|formula-variables)$/.test(path))).toEqual([]);
+    // An addition has its own setting: how it is paid. A deduction has none.
+    expect(api.reads.filter((path) => /\/(setting|formula-variables)$/.test(path))).toEqual(tab === 'additions' ? [`/v1/payroll/pay-items/ADDITION/${ready}/setting`] : []);
   });
 
   it('says so when there is none at the address', async () => {

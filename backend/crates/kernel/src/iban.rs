@@ -38,6 +38,8 @@ pub fn is_saudi_with_checksum(value: &str) -> bool {
 /// What a bank in the Kingdom is called today.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SaudiBank {
+    /// Its two digits in an IBAN: one value for a bank that has two, so that it can be filtered by.
+    pub code: &'static str,
     /// `None` where no source for the Arabic name was good enough.
     pub name_ar: Option<&'static str>,
     pub name_en: &'static str,
@@ -51,28 +53,45 @@ pub fn saudi_bank(iban: &str) -> Option<SaudiBank> {
     if !is_saudi_with_checksum(iban) {
         return None;
     }
-    let (name_ar, name_en) = match &iban[4..6] {
-        "05" => (Some("مصرف الإنماء"), "Alinma Bank"),
+    let (code, name_ar, name_en) = match &iban[4..6] {
+        "05" => ("05", Some("مصرف الإنماء"), "Alinma Bank"),
         // 40 was Samba Financial Group, which is part of this bank since 2021.
-        "10" | "40" => (Some("البنك الأهلي السعودي"), "Saudi National Bank (SNB)"),
-        "15" => (Some("بنك البلاد"), "Bank Albilad"),
-        "20" => (Some("بنك الرياض"), "Riyad Bank"),
-        "30" => (Some("البنك العربي الوطني"), "Arab National Bank (ANB)"),
-        "45" => (Some("البنك السعودي الأول"), "Saudi Awwal Bank (SAB)"),
-        "55" => (Some("البنك السعودي الفرنسي"), "Banque Saudi Fransi (BSF)"),
-        "60" => (Some("بنك الجزيرة"), "Bank Aljazira"),
+        "10" | "40" => (
+            "10",
+            Some("البنك الأهلي السعودي"),
+            "Saudi National Bank (SNB)",
+        ),
+        "15" => ("15", Some("بنك البلاد"), "Bank Albilad"),
+        "20" => ("20", Some("بنك الرياض"), "Riyad Bank"),
+        "30" => (
+            "30",
+            Some("البنك العربي الوطني"),
+            "Arab National Bank (ANB)",
+        ),
+        "45" => ("45", Some("البنك السعودي الأول"), "Saudi Awwal Bank (SAB)"),
+        "55" => (
+            "55",
+            Some("البنك السعودي الفرنسي"),
+            "Banque Saudi Fransi (BSF)",
+        ),
+        "60" => ("60", Some("بنك الجزيرة"), "Bank Aljazira"),
         "65" => (
+            "65",
             Some("البنك السعودي للاستثمار"),
             "The Saudi Investment Bank (SAIB)",
         ),
-        "78" => (Some("بنك إس تي سي"), "STC Bank"),
-        "80" => (Some("مصرف الراجحي"), "Al Rajhi Bank"),
+        "78" => ("78", Some("بنك إس تي سي"), "STC Bank"),
+        "80" => ("80", Some("مصرف الراجحي"), "Al Rajhi Bank"),
         // Branches of foreign banks: their Arabic names are not confirmed.
-        "86" => (None, "JPMorgan Chase Bank"),
-        "95" => (None, "Emirates NBD"),
+        "86" => ("86", None, "JPMorgan Chase Bank"),
+        "95" => ("95", None, "Emirates NBD"),
         _ => return None,
     };
-    Some(SaudiBank { name_ar, name_en })
+    Some(SaudiBank {
+        code,
+        name_ar,
+        name_en,
+    })
 }
 
 #[cfg(test)]

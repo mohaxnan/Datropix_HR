@@ -551,9 +551,9 @@ describe('the model', () => {
   it('a total cell is an amount the server sent, or two of its sums together', () => {
     const sums = { fixed_pay: 7, additions: 3, gross: 10, deductions: 4, net: 6, employer: 1 };
     const slip = { gross_amount: 99, deduction_amount: 98, lines: [{ code: 'BASIC', kind: 'EARNING', amount: 5 }, { code: 'HOUSING', kind: 'EARNING', amount: 2 }] as PayLine[] };
-    expect(TOTAL_COLUMNS.map((id) => totalAmount(id, slip, sums))).toEqual([7, 3, 10, 4, 1, 2, 7, undefined, 0]);
+    expect(TOTAL_COLUMNS.map((id) => totalAmount(id, slip, sums))).toEqual([7, 3, 10, 4, 1, 2, 7, undefined, 0, 0]);
     // Without the groups only the payslip's own figures are known.
-    expect(TOTAL_COLUMNS.map((id) => totalAmount(id, slip, undefined))).toEqual([undefined, undefined, 99, 98, undefined, undefined, undefined, undefined, 0]);
+    expect(TOTAL_COLUMNS.map((id) => totalAmount(id, slip, undefined))).toEqual([undefined, undefined, 99, 98, undefined, undefined, undefined, undefined, 0, 0]);
     expect(TOTAL_COLUMNS.filter((id) => !isOfPayslip(id)).map((id) => groupTotal(id, sums))).toEqual([7, 3, 10, 4, 1, undefined, 7]);
     // The server's own, when it sends them (T-0278 S11).
     expect([groupTotal('allowanceTotal', { ...sums, allowances: 2, cost: 9 }, []), groupTotal('cost', { ...sums, allowances: 2, cost: 9 })]).toEqual([2, 9]);

@@ -865,7 +865,10 @@ async fn a_run_executor_works_on_his_group_and_on_no_other() {
         payroll::payslips::list(m, &me, other, &page).await,
         "payslips",
     );
-    forbidden(payroll::summary::summary(m, &me, other).await, "summary");
+    forbidden(
+        payroll::summary::summary(m, &me, other, &Default::default()).await,
+        "summary",
+    );
     forbidden(
         payroll::runs::add_entry(m, &me, &meta(), other, &bonus(w.people[1])).await,
         "add",

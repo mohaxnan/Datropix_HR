@@ -21,6 +21,8 @@ import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
 import { warningKey } from './payrollModel';
 import type { EntryKind, PayHistory, PayHistoryMonth, PayrollRun, RunEntry } from './payrollTypes';
 import { EntryValue, RecalculateNotice, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities, useLineLabel } from './payrollUi';
+import { isOutside } from './EntryWayField';
+import { OutsideMark } from './OutsideRun';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { TrialBadge } from './trial/TrialUi';
 
@@ -107,9 +109,9 @@ export function EmployeePaySections({ employee, noContract }: { employee: PayEmp
   const shownYear = data?.year ?? year ?? thisYear;
   const refresh = () => setVersion((n) => n + 1);
 
-  function saved(_entry: RunEntry, run: PayrollRun) {
+  function saved(entry: RunEntry, run: PayrollRun) {
     setAdding(null);
-    setNotice(t(run.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
+    setNotice(t(isOutside(entry) ? 'saved.outside' : run.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
     // Show the year the item landed in, so the new row is in the list.
     const landed = Number(run.month.slice(0, 4));
     if (landed !== shownYear) setYear(landed);
@@ -325,7 +327,7 @@ function EnteredItems({
                 <li key={entry.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm">
                   <span className="min-w-0 flex-1 break-words">
                     <span className="text-muted-foreground">{t(`kind.${entry.kind}`)}</span>{' '}
-                    {entry.kind === 'OVERTIME' ? null : <span className="font-medium">{lineLabel(entry)}</span>}
+                    {entry.kind === 'OVERTIME' ? null : <span className="font-medium">{lineLabel(entry)}</span>} <OutsideMark entry={entry} />
                     {entry.note ? <span className="block text-xs text-muted-foreground">{t('list.note', { note: entry.note })}</span> : null}
                   </span>
                   <span className="font-medium">

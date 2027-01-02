@@ -255,7 +255,7 @@ async fn slips(w: &World, run: Uuid) -> Vec<Payslip> {
 }
 
 async fn summary(w: &World, who: &Principal, run: Uuid) -> Result<RunSummary, kernel::AppError> {
-    payroll::summary::summary(&w.module, &caller(who), run).await
+    payroll::summary::summary(&w.module, &caller(who), run, &Default::default()).await
 }
 
 fn sum(slips: &[Payslip], pick: fn(&Payslip) -> Money) -> i64 {
@@ -488,6 +488,17 @@ async fn without_the_payroll_right_only_a_party_to_the_approval_reads_it() {
     assert!(party.by_payment_method.is_empty());
     assert_eq!(party.previous, None);
     assert_eq!(party.change, None);
+
+    // The party asks for a few people: their totals are their pay.
+    let few = payroll::run_people::RunPeopleText {
+        nationality: Some("SAU".into()),
+        ..Default::default()
+    };
+    let few = payroll::run_people::RunPeople::read(&few).unwrap();
+    let error = payroll::summary::summary(&w.module, &caller(&w.manager), run, &few)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
 
     // Anyone else still not.
     let error = summary(&w, &w.employee, run).await.unwrap_err();
