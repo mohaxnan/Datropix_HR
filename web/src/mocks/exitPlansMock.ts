@@ -1,3 +1,4 @@
+import { addDays, todayCivilDate } from '@datropix/date-utils';
 import type { Schemas } from '@datropix/api-client';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { LoansDb } from './loansHandlers';
@@ -228,10 +229,24 @@ export function confirmMockExit(db: ExitPlansDb, rules: TaskRulesDb, tasks: Task
     internal_reason: null,
     warnings: [],
     events: [],
+    updated_at: '2026-12-22T09:00:00Z',
   } as unknown as ExitCase;
   db.cases.unshift(exitCase);
   runMockExitPlan(db, rules, tasks, exitCase.id, employeeId, settlementId);
   return exitCase;
+}
+
+/** How many cases are in each group of the list; the week starts on Sunday, as in a new company. */
+export function countExitCases(cases: readonly ExitCase[], today: string): Schemas['ExitCaseCounts'] {
+  const sunday = addDays(today, -new Date(`${today}T00:00:00Z`).getUTCDay());
+  const of = (status: ExitCase['status']) => cases.filter((one) => one.status === status).length;
+  return {
+    last_day_this_week: cases.filter((one) => one.status !== 'CANCELLED' && one.last_working_day >= sunday && one.last_working_day <= addDays(sunday, 6)).length,
+    waiting_to_start: of('DRAFT'),
+    under_way: of('IN_PROGRESS'),
+    completed: of('COMPLETED'),
+    cancelled: of('CANCELLED'),
+  };
 }
 
 /** The one plan that fits runs for the case: a run with the case as its source, and one task for each line. */
@@ -361,7 +376,7 @@ export function createExitPlansHandlers(db: ExitPlansDb): RequestHandler[] {
       if (!db.mayReadExit) return error(403, 'FORBIDDEN');
       const employeeId = new URL(request.url).searchParams.get('employee_id');
       const items = db.cases.filter((item) => !employeeId || item.employee_id === employeeId);
-      return HttpResponse.json({ items, page: { has_more: false, next_cursor: null } } satisfies Schemas['ExitCasePage']);
+      return HttpResponse.json({ items, total: items.length, counts: countExitCases(items, todayCivilDate()), page: { has_more: false, next_cursor: null } } satisfies Schemas['ExitCasePage']);
     }),
   ];
 }
