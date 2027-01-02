@@ -166,6 +166,12 @@ export function PayoutFacts({ loan, run, change, onChangeWay, onCorrect }: { loa
     loan.payout_way && (paid || waits) ? (
       <>
         <Fact label={t('payout.way.label')}>{t(`payout.way.${loan.payout_way}`)}</Fact>
+        {loan.payout_due_on ? (
+          <Fact label={t('payout.due')}>
+            {dates.civil(loan.payout_due_on)}
+            {paid ? null : <span className="block text-sm text-muted-foreground">{t('payout.notPaid')}</span>}
+          </Fact>
+        ) : null}
         {loan.payout_way === 'IN_RUN' && loan.stage !== 'AWAITING_APPROVAL' ? (
           <Fact label={t('payout.way.run')}>
             <PayoutRunText loan={loan} run={run} />

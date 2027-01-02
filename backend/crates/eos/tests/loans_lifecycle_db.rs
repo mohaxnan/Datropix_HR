@@ -43,6 +43,7 @@ use payroll::runs::{PayrollRunInput, RunStatus};
 use uuid::Uuid;
 
 mod loan_entity;
+mod loan_file;
 mod loan_months;
 mod loan_payout;
 mod loan_types;
@@ -304,10 +305,15 @@ fn input(employee: Option<Uuid>, principal: i64, count: i32, first: &str) -> Loa
         kind: LoanKind::Loan,
         loan_type_id: None,
         principal: Money::from_halalas(principal),
-        installment_count: count,
+        installment_count: Some(count),
+        monthly_amount: None,
         first_month: first.to_owned(),
         note: None,
+        guarantor_names: None,
         consent: None,
+        payout_way: None,
+        payout_due_on: None,
+        file_ids: Vec::new(),
     }
 }
 

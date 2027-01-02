@@ -3571,6 +3571,20 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/loans/{loan_id}/settlements",
+            format!("/v1/loans/{loan}/settlements"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/additions",
+            format!("/v1/loans/{loan}/additions"),
+            Some(json!({"guarantor_names": "Synthetic Guarantor"})),
+            ADMINS,
+        ),
+        case(
+            "GET",
             "/v1/loans/{loan_id}/statement/pdf",
             format!("/v1/loans/{loan}/statement/pdf"),
             None,

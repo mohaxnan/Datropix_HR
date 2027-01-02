@@ -4,13 +4,16 @@
 //! change requests).
 //! Oldest first. Needs `loans.loan.read` on the employee.
 
+use std::collections::BTreeSet;
+
 use access::Caller;
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, EmployeeRef, Money, Timestamp};
+use kernel::{AppError, CivilDate, EmployeeRef, Money, Timestamp};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::additions::LoanAdditionField;
 use crate::loans::{InstallmentStatus, LoanStatus, format_month, load};
 use crate::{LOAN_READ, Loans, query_failed, require_on_employee};
 
@@ -45,6 +48,11 @@ pub enum LoanEventKind {
     PayoutSetOutside,
     /// The payment of the salary it was paid with was taken back: it waits again.
     PayoutUndone,
+    /// Another due date of the payout by hand (T-0279 S3): `due_before`, `due_after`.
+    PayoutDueChanged,
+    /// More guarantors after the request (T-0279 S3).
+    GuarantorsAdded,
+    DescriptionAdded,
 }
 
 impl LoanEventKind {
@@ -66,6 +74,7 @@ impl LoanEventKind {
             "PAYOUT_SET_IN_RUN" => Some(LoanEventKind::PayoutSetInRun),
             "PAYOUT_SET_OUTSIDE" => Some(LoanEventKind::PayoutSetOutside),
             "PAYOUT_UNDONE" => Some(LoanEventKind::PayoutUndone),
+            "PAYOUT_DUE_CHANGED" => Some(LoanEventKind::PayoutDueChanged),
             _ => None,
         }
     }
@@ -96,10 +105,28 @@ pub struct LoanTimelineEntry {
     /// AMOUNT_CHANGED: the amount before.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub amount_before: Option<Money>,
-    /// Who skipped the month, took the skip back or changed the amount (those three kinds only). Left out in the
-    /// employee's view of his own loan, and for a user without an employee record.
+    /// Who did it: every step somebody takes on the loan itself (payout and its correction, way of payout, postpone, reschedule,
+    /// skipped month and its undo, changed amount, settlement, cancel, additions). Not for the request, its decision and the change
+    /// requests: their people are in the approval. Left out in the employee's view of his own loan, and for a user without an
+    /// employee record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actor: Option<EmployeeRef>,
+    /// RESCHEDULED and SETTLED_EARLY: what a month took before (`monthly_amount` of the loan). Left out for an event from before
+    /// T-0279 S3.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installment_before: Option<Money>,
+    /// The same after it. Left out when no open installment is left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installment_after: Option<Money>,
+    /// PAYOUT_DUE_CHANGED: the due date before. Left out when there was none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due_before: Option<CivilDate>,
+    /// PAYOUT_DUE_CHANGED: the due date after. Left out when there is none any more, also because the loan is now paid with the run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due_after: Option<CivilDate>,
+    /// GUARANTORS_ADDED and DESCRIPTION_ADDED: what was added.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -120,6 +147,11 @@ fn entry(at: DateTime<Utc>, kind: LoanEventKind) -> LoanTimelineEntry {
         change_request_id: None,
         amount_before: None,
         actor: None,
+        installment_before: None,
+        installment_after: None,
+        due_before: None,
+        due_after: None,
+        text: None,
     }
 }
 
@@ -200,10 +232,15 @@ async fn events_of(
         Option<Uuid>,
         Option<i64>,
         Option<Uuid>,
+        Option<i64>,
+        Option<i64>,
+        Option<NaiveDate>,
+        Option<NaiveDate>,
     );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT at, kind, month, to_month, amount, count, reason, change_request_id, amount_before, \
-           CASE WHEN kind IN ('MONTH_SKIPPED', 'SKIP_UNDONE', 'AMOUNT_CHANGED') AND NOT $3 THEN actor_membership_id END \
+           CASE WHEN kind NOT IN ('CHANGE_REQUESTED', 'CHANGE_DECIDED', 'CHANGE_CLOSED') AND NOT $3 \
+             THEN actor_membership_id END, installment_before, installment_after, due_before, due_after \
          FROM loan_events \
          WHERE tenant_id = $1 AND loan_id = $2 ORDER BY at, id",
     )
@@ -213,11 +250,40 @@ async fn events_of(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list loan events"))?;
-    let actors: Vec<Uuid> = rows.iter().filter_map(|row| row.9).collect();
+    let added = crate::additions::rows_of(tx, &[loan_id]).await?;
+    let writers = added.iter().filter(|_| !own).map(|row| row.by);
+    let actors: BTreeSet<Uuid> = rows.iter().filter_map(|row| row.9).chain(writers).collect();
+    let actors: Vec<Uuid> = actors.into_iter().collect();
     let people = people::insights::refs_by_employee_or_membership(tx, &actors).await?;
+    let added = added.into_iter().map(|row| {
+        let kind = match row.field {
+            LoanAdditionField::Guarantors => LoanEventKind::GuarantorsAdded,
+            LoanAdditionField::Description => LoanEventKind::DescriptionAdded,
+        };
+        Ok(LoanTimelineEntry {
+            text: Some(row.text),
+            actor: people.get(&row.by).cloned(),
+            ..entry(row.at, kind)
+        })
+    });
     rows.into_iter()
         .map(
-            |(at, kind, month, to_month, amount, count, reason, change, before, actor)| {
+            |(
+                at,
+                kind,
+                month,
+                to_month,
+                amount,
+                count,
+                reason,
+                change,
+                before,
+                actor,
+                was,
+                is,
+                due,
+                moved,
+            )| {
                 Ok(LoanTimelineEntry {
                     at: Timestamp::from_datetime(at),
                     kind: LoanEventKind::from_db(&kind).ok_or_else(AppError::internal)?,
@@ -229,8 +295,14 @@ async fn events_of(
                     change_request_id: change,
                     amount_before: before.map(Money::from_halalas),
                     actor: actor.and_then(|id| people.get(&id).cloned()),
+                    installment_before: was.map(Money::from_halalas),
+                    installment_after: is.map(Money::from_halalas),
+                    due_before: due.map(CivilDate::from_naive),
+                    due_after: moved.map(CivilDate::from_naive),
+                    text: None,
                 })
             },
         )
+        .chain(added)
         .collect()
 }

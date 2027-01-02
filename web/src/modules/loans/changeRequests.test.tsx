@@ -173,7 +173,7 @@ describe('HR records the payment of an approved request', () => {
     await user.type(dialog.getByLabelText(/^Payment date/), api.db.today);
     await user.selectOptions(dialog.getByLabelText(/^Payment method/), 'CASH');
     await user.click(dialog.getByRole('button', { name: 'Record payment' }));
-    expect(await screen.findByText('A payment of 2,500.00 SAR is recorded. 3,500.00 SAR is left, as the schedule below shows.')).toBeInTheDocument();
+    expect(await screen.findByText('A payment of 2,500.00 SAR is recorded. 3,500.00 SAR is left, as the loan schedule shows.')).toBeInTheDocument();
     expect(change.status).toBe('APPLIED');
     expect(await within(await requests()).findByText('Applied')).toBeInTheDocument();
   });
@@ -277,7 +277,7 @@ describe('HR records the payment of an approved request', () => {
     broken = true;
     await pay(api, user, dialog);
     // Refused as out of date; the requests cannot be read again, so nothing can be sent.
-    const again = await dialog.findByRole('button', { name: 'Read the requests again' });
+    const again = await dialog.findByRole('button', { name: 'Read them again' });
     expect(loan.stage).toBe('REPAYING');
     broken = false;
     await user.click(again);

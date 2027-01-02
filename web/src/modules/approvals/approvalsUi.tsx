@@ -215,12 +215,12 @@ export function Ltr({ children }: { children: ReactNode }) {
   );
 }
 
-/** A polite live region for "saved" / "decided" confirmations. */
-export function Notice({ text }: { text: string | null }) {
+/** A polite live region for "saved" / "decided" confirmations; `warning`: saved, and something of it still has to be done. */
+export function Notice({ text, tone = 'success' }: { text: string | null; tone?: 'success' | 'warning' }) {
   return (
     <div role="status" aria-live="polite">
       {text ? (
-        <InlineMessage tone="success" className="mb-4">
+        <InlineMessage tone={tone} className="mb-4">
           {text}
         </InlineMessage>
       ) : null}

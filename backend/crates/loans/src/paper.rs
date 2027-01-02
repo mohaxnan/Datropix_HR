@@ -7,6 +7,7 @@
 //! `loans.loan.manage` removes a wrong one, never on his own loan. The papers of a closed loan stay.
 
 use access::{AccessDenied, Caller, Permission};
+use audit::RequestMeta;
 use db::TenantTx;
 use files::{FileAction, FileOwner, OwnerFuture};
 use kernel::{AppError, ErrorCode};
@@ -14,14 +15,46 @@ use uuid::Uuid;
 
 use crate::loans::{Loan, LoanStatus};
 use crate::{
-    LOAN_DISBURSE, LOAN_MANAGE, LOAN_READ, LOAN_REQUEST_ON_BEHALF, conflict, query_failed,
-    require_on_employee,
+    LOAN_DISBURSE, LOAN_MANAGE, LOAN_READ, LOAN_REQUEST_ON_BEHALF, conflict, field_error,
+    query_failed, require_on_employee,
 };
 
 /// The `owner_type` of these files. Stored with every file: never changes.
 pub const PAPER_OWNER_TYPE: &str = "loan_paper";
+/// The `owner_type` of the files that came with the request (T-0279 S3), such as an invoice; the `owner_id` is the loan. They are
+/// never the signed paper, so they are no consent ([`crate::consent`]). Stored with every file: never changes.
+pub const REQUEST_FILE_OWNER_TYPE: &str = "loan_request_file";
 /// 409 detail code: the loan is repaid, was refused or cancelled.
 pub const LOAN_CLOSED: &str = "LOAN_CLOSED";
+
+/// The new loan takes over the files its sender sent before it (T-0279 S3). 400 `file_ids[i]` with `NOT_FOUND`,
+/// `NOT_UPLOADED`, `HARMFUL` or `CHECK_FAILED` for a file that cannot go with it.
+pub(crate) async fn take(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    loan_id: Uuid,
+    file_ids: &[Uuid],
+) -> Result<(), AppError> {
+    if file_ids.is_empty() {
+        return Ok(());
+    }
+    let by = &caller.principal;
+    let refused =
+        files::lifecycle::set_of_record(tx, by, meta, REQUEST_FILE_OWNER_TYPE, loan_id, file_ids)
+            .await?;
+    let mut problems = Vec::new();
+    for (index, id) in file_ids.iter().enumerate() {
+        if let Some(file) = refused.iter().find(|file| file.file_id == *id) {
+            problems.push(field_error(format!("file_ids[{index}]"), file.reason));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
 
 /// Registered in `api::file_owners()`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -30,6 +63,26 @@ pub struct LoanPapers;
 impl FileOwner for LoanPapers {
     fn owner_type(&self) -> &'static str {
         PAPER_OWNER_TYPE
+    }
+
+    fn authorize<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        caller: &'a Caller<'a>,
+        owner_id: Uuid,
+        action: FileAction,
+    ) -> OwnerFuture<'a> {
+        Box::pin(authorize(tx, caller, owner_id, action))
+    }
+}
+
+/// The files of the request ([`REQUEST_FILE_OWNER_TYPE`]), by the rules of [`LoanPapers`]. Registered in `api::file_owners()`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LoanRequestFiles;
+
+impl FileOwner for LoanRequestFiles {
+    fn owner_type(&self) -> &'static str {
+        REQUEST_FILE_OWNER_TYPE
     }
 
     fn authorize<'a>(
@@ -59,19 +112,7 @@ async fn authorize(
             .await
             .map_err(query_failed("find the loan of a paper"))?
             .ok_or_else(AppError::not_found)?;
-    let me = caller.principal.membership_id;
-    let own = people::directory::employee_of_membership(tx, me).await? == Some(employee_id);
-    let mut hr = false;
-    for right in [LOAN_REQUEST_ON_BEHALF, LOAN_DISBURSE, LOAN_MANAGE] {
-        hr = hr || holds_on(tx, caller, right, employee_id).await?;
-    }
-    if !own && !hr {
-        return Err(if holds_on(tx, caller, LOAN_READ, employee_id).await? {
-            AccessDenied.into()
-        } else {
-            AppError::not_found()
-        });
-    }
+    let own = opens(tx, caller, employee_id).await?;
     match action {
         FileAction::Open | FileAction::CheckAgain => return Ok(()),
         FileAction::Attach => {}
@@ -99,8 +140,31 @@ async fn authorize(
     }
 }
 
+/// Who opens the papers of this employee's loans: he himself (`true`) and HR (`false`). 403 for anybody else who sees the loans,
+/// 404 for the rest.
+pub(crate) async fn opens(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employee_id: Uuid,
+) -> Result<bool, AppError> {
+    let me = caller.principal.membership_id;
+    if people::directory::employee_of_membership(tx, me).await? == Some(employee_id) {
+        return Ok(true);
+    }
+    for right in [LOAN_REQUEST_ON_BEHALF, LOAN_DISBURSE, LOAN_MANAGE] {
+        if holds_on(tx, caller, right, employee_id).await? {
+            return Ok(false);
+        }
+    }
+    Err(if holds_on(tx, caller, LOAN_READ, employee_id).await? {
+        AccessDenied.into()
+    } else {
+        AppError::not_found()
+    })
+}
+
 /// Does the caller hold `permission` with this employee in scope?
-async fn holds_on(
+pub(crate) async fn holds_on(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     permission: Permission,
@@ -113,14 +177,18 @@ async fn holds_on(
     }
 }
 
-/// Fills [`Loan::file_count`] and [`Loan::unusable_file_count`].
+/// Fills the file counts of [`Loan`]: its signed papers and the files of its request.
 pub(crate) async fn count_files(tx: &mut TenantTx, loans: &mut [Loan]) -> Result<(), AppError> {
     if loans.is_empty() {
         return Ok(());
     }
     let ids: Vec<Uuid> = loans.iter().map(|loan| loan.id).collect();
     let counts = files::lifecycle::count_of_records(tx, PAPER_OWNER_TYPE, &ids).await?;
+    let sent = files::lifecycle::count_of_records(tx, REQUEST_FILE_OWNER_TYPE, &ids).await?;
     for loan in loans {
+        let with_request = sent.get(&loan.id).copied().unwrap_or_default();
+        loan.request_file_count = with_request.usable;
+        loan.unusable_request_file_count = with_request.unusable;
         let count = counts.get(&loan.id).copied().unwrap_or_default();
         loan.file_count = count.usable;
         loan.unusable_file_count = count.unusable;
