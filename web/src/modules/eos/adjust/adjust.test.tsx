@@ -179,7 +179,7 @@ describe('the award and the leave balance, set by hand (T-0290 S-G)', () => {
 
   it.each([
     ['en', /^Dues calculated under the Saudi Labour Law/, /^The calculated amounts follow the Saudi Labour Law .*set by hand.*were set by the company/],
-    ['ar', /^حُسبت المستحقات وفق نظام العمل/, /^المبالغ المحسوبة وفق نظام العمل السعودي .*يدويًا.*حددتها الشركة/],
+    ['ar', /^حُسبت المستحقات وفق نظام العمل/, /^المبالغ المحسوبة وفق نظام العمل السعودي .*بتعديل يدوي.*حددتها الشركة/],
   ] as const)('the paper never says that an amount set by hand follows the law (q1092-1, %s)', async (locale, byLaw, byHand) => {
     const { open, settlement: s, server } = await draft({ locale });
     const first = open();
