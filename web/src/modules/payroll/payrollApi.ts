@@ -37,6 +37,9 @@ import type {
   RunTableInput,
   TicketCostInput,
   TicketPolicyInput,
+  HourPolicyEmployeeQuery,
+  HourPolicyInput,
+  HourPolicyUpdate,
   TripCandidateQuery,
   TripPolicyInput,
   TripPolicyUpdate,
@@ -270,6 +273,15 @@ export const payrollApi = {
   setTicketPolicy: (client: ApiClient, body: TicketPolicyInput) => client.PUT('/v1/payroll/ticket-policy', { body }),
   setTicketCost: (client: ApiClient, nationality: string, body: TicketCostInput) =>
     client.PUT('/v1/payroll/ticket-policy/costs/{nationality}', { params: { path: { nationality } }, body }),
+  /** The hour rate policies by hours (T-0285). */
+  hourPolicies: (client: ApiClient) => client.GET('/v1/payroll/hour-policies'),
+  addHourPolicy: (client: ApiClient, body: HourPolicyInput) => client.POST('/v1/payroll/hour-policies', { body }),
+  replaceHourPolicy: (client: ApiClient, policyId: string, body: HourPolicyUpdate) =>
+    client.PUT('/v1/payroll/hour-policies/{policy_id}', { params: { path: { policy_id: policyId } }, body }),
+  deleteHourPolicy: (client: ApiClient, policyId: string, expectedVersion: number) =>
+    client.DELETE('/v1/payroll/hour-policies/{policy_id}', { params: { path: { policy_id: policyId }, query: { expected_version: expectedVersion } } }),
+  /** Everybody active with the policy he was placed in, or with `policy_id` who was placed in that one. */
+  hourPolicyEmployees: (client: ApiClient, query: HourPolicyEmployeeQuery) => client.GET('/v1/payroll/hour-policies/employees', { params: { query } }),
   /** The business trip policies with their destinations and how many employees each has (T-0283). */
   tripPolicies: (client: ApiClient) => client.GET('/v1/payroll/trip-policies'),
   /** One of them, with the names of its employees. */

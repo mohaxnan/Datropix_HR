@@ -3,7 +3,7 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { isAllowance } from '@/modules/payroll/groupedTable';
-import { ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode } from '@/modules/payroll/payrollModel';
+import { comparedCode, ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode } from '@/modules/payroll/payrollModel';
 import type {
   CarriedLine,
   ComparisonItem,
@@ -56,6 +56,7 @@ import type { RunLoans } from './runLoans';
 import { mask, storedDetails } from './payrollDetailsMock';
 import { type PayItemsMock, allowanceNamed, allowanceStopped, createPayItemsMock, hasAllowanceCode, hasOwnInstead, itemsNobodyHas, payItemHandlers, readyStopped } from './payItemHandlers';
 import { type TicketsMock, createTicketsMock, ticketPolicyHandlers } from './ticketPolicyHandlers';
+import { type HoursMock, createHoursMock, hourPolicyHandlers } from './hourPolicyHandlers';
 import { type TripsMock, createTripsMock, tripPeople, tripPolicyHandlers } from './tripPolicyHandlers';
 import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
@@ -84,6 +85,8 @@ export type HeldByRun = Partial<Record<'loan_installments' | 'loan_payouts' | 'p
 export interface PayrollDb {
   /** Who was moved into the group of his run this month, and from which (T-0280 S5). */
   movedFrom?: Map<string, NonNullable<PayslipEmployee['moved_from_group']>>;
+  /** Who is on annual leave in the month, in hundredths of a day (T-0280 S7). Shown apart only when the run's rules say so. */
+  annualLeave?: Map<string, number>;
   /** The uploaded files (`filesHandlers`), when the screen shows the files of the entries. */
   files: FilesDb | null;
   people: PeopleDb;
@@ -100,6 +103,7 @@ export interface PayrollDb {
   payItems: PayItemsMock;
   tickets: TicketsMock;
   trips: TripsMock;
+  hours: HoursMock;
   /** false: nobody has a punch in any month, so every payslip carries NO_ATTENDANCE_RECORDED (T-0182). */
   attendanceRecorded: boolean;
   /** Where the runs take attendance from, and what the sheet pays (T-0149). */
@@ -208,7 +212,7 @@ export function createPayrollDb({
   withRuns = true,
   files = null,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
-  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], payItems: createPayItemsMock(), tickets: createTicketsMock(), trips: createTripsMock(), attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock(), outside: createOutsideMock() };
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], payItems: createPayItemsMock(), tickets: createTicketsMock(), trips: createTripsMock(), hours: createHoursMock(), attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock(), outside: createOutsideMock(), annualLeave: new Map(people.employees.slice(2, 3).map(({ id }) => [id, 350])) };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -348,6 +352,20 @@ function payHistory(db: PayrollDb, employeeId: string, wanted: number | null): P
   };
 }
 
+/** The days of annual leave out of each fixed item, on lines of their own after them (`leave_lines` in calc.rs). What a formula gives stays one line. */
+function showLeave(lines: PayLine[], run: PayrollRun, x100: number) {
+  if (run.day_rules?.paid_leave_difference !== 'OWN_LINES' || x100 === 0) return;
+  const days = { quantity: Math.floor(x100 / 100), unit: 'DAYS' as const, ...(x100 % 100 === 0 ? {} : { quantity_x100: x100 }) };
+  const apart = lines.flatMap((line): PayLine[] => {
+    if (line.formula) return [];
+    const amount = Math.min(line.amount, Math.round((line.amount * x100) / 3000));
+    const { code } = line;
+    line.amount -= amount;
+    return [{ code: code === 'BASIC' ? 'PAID_LEAVE_BASIC' : 'PAID_LEAVE_ALLOWANCE', kind: 'EARNING', of_code: code, amount, rate_bp: null, ...days }];
+  });
+  lines.push(...apart);
+}
+
 export function calculate(db: PayrollDb, run: PayrollRun) {
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);
@@ -372,6 +390,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     for (const one of paid) if (one.code === 'HOUSING') pay(one);
     earn('OTHER', contract.other_allowances);
     for (const one of paid) if (one.code !== 'HOUSING') pay(one);
+    showLeave(lines, run, db.annualLeave?.get(employee.id) ?? 0);
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
     /** Of these, entered to be paid by hand. */
@@ -672,7 +691,7 @@ function runColumns(db: PayrollDb, slips: readonly Payslip[]): RunColumn[] {
 function groupOf(db: PayrollDb, { code, kind }: Pick<RunColumn, 'code' | 'kind'>): RunColumnGroup {
   if (kind === 'DEDUCTION') return 'DEDUCTION';
   if (kind === 'EMPLOYER') return 'EMPLOYER';
-  return ['BASIC', 'HOUSING', 'OTHER'].includes(code) || db.components.some((component) => component.code === code) ? 'FIXED_PAY' : 'ADDITION';
+  return ['BASIC', 'HOUSING', 'OTHER', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE'].includes(code) || db.components.some((component) => component.code === code) ? 'FIXED_PAY' : 'ADDITION';
 }
 
 /** The sums of the groups of one payslip, from its stored totals and its lines, as the server adds them. */
@@ -1326,6 +1345,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...payItemHandlers(db),
     ...ticketPolicyHandlers(db.tickets, () => db.people.employees),
     ...tripPolicyHandlers(db.trips, () => tripPeople(db.people)),
+    ...hourPolicyHandlers(db.hours, () => tripPeople(db.people)),
     http.get('*/v1/payroll/entry-names', ({ request }) => {
       const query = new URL(request.url).searchParams;
       const kind = query.get('kind');
@@ -1455,7 +1475,12 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const items: ComparisonItem[] = [...ids].map((id) => {
         const a = before.find((slip) => slip.employee_id === id);
         const b = now.find((slip) => slip.employee_id === id);
-        const codes = (slip?: Payslip) => new Map(slip?.lines.map((line) => [line.code, line.amount]) ?? []);
+        // As `changed_codes` in payslips.rs.
+        const codes = (slip?: Payslip) => {
+          const sums = new Map<string, number>();
+          for (const line of slip?.lines ?? []) sums.set(comparedCode(line), (sums.get(comparedCode(line)) ?? 0) + line.amount);
+          return sums;
+        };
         const [ca, cb] = [codes(a), codes(b)];
         const changed = [...new Set([...ca.keys(), ...cb.keys()])].filter((code) => ca.get(code) !== cb.get(code)).sort();
         return {

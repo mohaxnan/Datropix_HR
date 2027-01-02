@@ -42,6 +42,9 @@ const PLACE: Readonly<Record<string, PayPlace>> = { BASIC: 'BASIC', HOUSING: 'HO
 export const payPlaceOf = ({ code, name_ar: ar, name_en: en }: Pick<RunColumn, 'code' | 'name_ar' | 'name_en'>): PayPlace =>
   PLACE[code] ?? (/نقل|مواصلات/.test(ar) || /transport/i.test(en) ? 'TRANSPORT' : /اتصال|جوال|هاتف/.test(ar) || /phone|mobile|communication/i.test(en) ? 'PHONE' : 'OWN');
 
+/** Where the days shown apart stand among the places of a look, which are whole numbers from the basic pay (0) on: those of the basic pay beside it, those of the allowances after them all. */
+export const apartPlace = (code: string): number | undefined => ({ PAID_LEAVE_BASIC: 0.3, JOINER_DIFFERENCE_BASIC: 0.5, PAID_LEAVE_ALLOWANCE: 8, JOINER_DIFFERENCE_ALLOWANCE: 9 })[code];
+
 /**
  * The columns with the salary items as people read them: basic, housing, transport, phone, the company's own, and "other"
  * last. The server sends the contract's items first and the rest in payslip order; it has no order of its own to follow.
@@ -49,7 +52,8 @@ export const payPlaceOf = ({ code, name_ar: ar, name_en: en }: Pick<RunColumn, '
  */
 export function inPayOrder(columns: readonly RunColumn[]): RunColumn[] {
   const isPay = ({ group }: RunColumn) => group === 'FIXED_PAY';
-  const pay = columns.filter(isPay).sort((a, b) => PAY_ORDER.indexOf(payPlaceOf(a)) - PAY_ORDER.indexOf(payPlaceOf(b)));
+  const at = (column: RunColumn) => apartPlace(column.code) ?? PAY_ORDER.indexOf(payPlaceOf(column));
+  const pay = columns.filter(isPay).sort((a, b) => at(a) - at(b));
   return columns.map((column) => (isPay(column) ? pay.shift()! : column));
 }
 

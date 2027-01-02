@@ -407,6 +407,13 @@ const TRIP_POLICIES_ELSEWHERE: [(&str, &str); 5] = [
     ("POST", "/v1/payroll/trip-cities"),
 ];
 
+/// T-0285: as the trip policies. In crates/payroll tests/hour_policies_db.rs.
+const HOUR_POLICIES_ELSEWHERE: [(&str, &str); 3] = [
+    ("POST", "/v1/payroll/hour-policies"),
+    ("PUT", "/v1/payroll/hour-policies/{policy_id}"),
+    ("DELETE", "/v1/payroll/hour-policies/{policy_id}"),
+];
+
 /// T-0279 S4: a name exists once, and a deleted type is gone, so one request fits one caller only. Who may (owner, hr_admin;
 /// hr_officer, employee 403) and another company (404) are in crates/eos tests/loan_types.
 const LOAN_TYPES_ELSEWHERE: [(&str, &str); 2] = [
@@ -2648,6 +2655,20 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/trip-policies/candidates".to_owned(),
             None,
             ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/hour-policies",
+            "/v1/payroll/hour-policies".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/hour-policies/employees",
+            "/v1/payroll/hour-policies/employees".to_owned(),
+            None,
+            HR,
         ),
         case(
             "GET",
@@ -7207,6 +7228,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(PAY_ITEMS_ELSEWHERE.iter())
         .chain(TICKET_POLICY_ELSEWHERE.iter())
         .chain(TRIP_POLICIES_ELSEWHERE.iter())
+        .chain(HOUR_POLICIES_ELSEWHERE.iter())
         .chain(LOAN_TYPES_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
         .chain(FILE_UPDATE_OWNED.iter())

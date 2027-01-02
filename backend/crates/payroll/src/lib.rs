@@ -95,6 +95,7 @@ pub mod gosi;
 pub mod group_rights;
 pub mod history;
 pub mod holds;
+pub mod hour_policies;
 mod inputs;
 pub mod item_base;
 pub mod item_rules;

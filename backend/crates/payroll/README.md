@@ -502,6 +502,18 @@ cost per nationality (`payroll_ticket_costs`).
 - `PUT` saves the policy, `PUT …/costs/{nationality}` one cost. A cost can come before the policy: `pays` is null until it is chosen.
 - One version for both (409 STALE_VERSION); 0 = nothing was ever saved. Without family 0 members are stored.
 
+## The hour rate policies (src/hour_policies.rs, T-0285, migration 0150)
+`/v1/payroll/hour-policies` (read `payroll.run.read`, change `payroll.component.manage`): how many hours (3 to 12, whole) the day of a group of employees has when an hour is priced.
+- **No policy = the contract**, weekly hours over work days, as before: no amount changes until a company chooses. At most one policy is the default, for whoever was not placed; taking the
+  default off it goes back to the contract. The default is not deleted (409 DEFAULT_POLICY). Each number of hours once (HOURS_TAKEN).
+- One policy per employee. Placing him in another takes him out of the first, and `moved` says out of which. `PUT` names who is added and removed, not everybody.
+- **Overtime:** ÷ 30 ÷ the hours of the policy, at most 8, whatever `payroll.overtime_day_hours` says; below `calc::least_overtime` the line is raised (`OvertimeBasis::raised_to`, or `LineFormula::raised_to` with a base).
+- **Late, early leave, short hours:** ÷ the longer of the policy and his real day (`EmployeeMonth::hours_taken_off`), so an hour never costs more than he earns in one. His real day is the contract's, not the schedule's. The
+  minutes of one day still count up to the contract's day.
+- **Formulas:** `HOURS_IN_DAY` is the policy's hours; on a line taken off, the hours it was divided by.
+- **Kept:** `payroll_runs.hour_policies` (employee id → hours) for a run that was sent or ever locked, `facts.attendance.rates.policy_hours` for later differences; a correction reads the run's. A change marks the calculated runs
+  that were never locked.
+
 ## The business trip policies (src/trip_policies.rs, T-0283, migration 0136)
 `/v1/payroll/trip-policies` and `/v1/payroll/trip-cities` (read `payroll.run.read`, change and list of candidates `payroll.component.manage`).
 - **Stored only**, as the ticket policy. T-0270 is the large model of trips. PER_DAY / PER_NIGHT says how days of stay will be counted; no total changes by it.
@@ -574,8 +586,23 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
 - `calc::days_of_thirty` is the only place with the rule of DAYS_BEFORE_JOINING: joined = 30 less the days before joining; left = the
   days employed, at most 30; joined and left in one month = the lower of the two; never under 1 and never over 30; the whole month =
   the full amount. The insurance wage of a part month always follows the days of the calendar.
-- Run table and Excel: BASIC and ALLOWANCES are the full month's pay, the two differences are items of group FIXED_PAY; a file with a full
-  column and without its difference says so in a note.
+- Run table and Excel: the group columns BASIC and ALLOWANCES hold the lines that carry a part of them (days before joining,
+  annual leave), so the short table adds up to gross. A line that is asked for as an item too stays in its group, as an allowance does. The column of one
+  component (item BASIC, HOUSING) is without those lines; a file that shows it and not the line says so in a note.
+
+## The days of annual leave (src/calc.rs, T-0280 S7)
+- `day_rules.paid_leave_difference`, company and pay group; the run takes it at its opening and keeps it, the same way as `joiner_difference`. `IN_PAY` (built in): the leave is
+  inside each fixed component. `OWN_LINES`: each component is without those days, and after the fixed lines come `PAID_LEAVE_BASIC` and one
+  `PAID_LEAVE_ALLOWANCE` per allowance, above zero; `of_code` names the component. Lines only: no total moves by a halala.
+- Which days: approved requests of the type `annual` at full pay, calendar days, inside the month and the employment
+  (`leave::payroll::annual_paid_days_x100`); a half-day request counts half (`quantity_x100`). Sick, unpaid and other paid leave never.
+- How much: the monthly amount x days / the day divisor, the wage of a day that an absent day costs, never more than what the month
+  pays of the component; all of it when he was on leave every day of his employment in the month. The rest stays with the component.
+- A component worked out by a formula keeps its one line, as for a joiner.
+- The split is no pay: a leave approved after the calculation is not read as a change of the run (`inputs::pay`), so a run that was sent or
+  approved can be locked, and its payslips show the leave as it was known when they were calculated. A correction of a closed payslip
+  keeps its split, and drops days that were taken back since.
+- Readers of lines: as for the days before joining, `PayLine::component()`; `calc::is_part_of_component` is true for both.
 
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
@@ -775,6 +802,8 @@ numbers and is never logged (the audit row holds counts only).
 - Third setting (T-0278 S7, migration 0126): `joiner_difference`, how a payslip shows the days before joining (next section). It
   changes no net. The third `proration`, DAYS_BEFORE_JOINING, is known and calculated but not offered (ADR-0018);
   `proration_choices[]` of the answer says for each value in which months it pays less than the days of the calendar.
+- Fourth setting (T-0280 S7, migration 0149): `paid_leave_difference`, the days of annual leave on lines of their own (section "The days of
+  annual leave"). It changes no net either.
 - `PUT` replaces every value of the scope: a client sends all the values that were stated, else the missing one is inherited again.
 - Scopes: the company default (`pay_group_id` NULL) and one pay group, one row each in `payroll_calculation_settings`. A
   value not stated is inherited: group -> company -> built in. `GET` / `PUT /v1/payroll/calculation-settings` and

@@ -156,6 +156,37 @@ impl JoinerDifference {
     }
 }
 
+/// How the payslip shows what somebody is paid for the days of his annual leave (T-0280 S7). It never changes what he is paid,
+/// only the lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PaidLeaveDifference {
+    /// The leave is inside each fixed component (the built-in value).
+    #[default]
+    InPay,
+    /// Each fixed component is shown without those days, and they are a line of their own beside it: PAID_LEAVE_BASIC, and
+    /// PAID_LEAVE_ALLOWANCE for each allowance. The two lines add up to the component to the halala.
+    OwnLines,
+}
+
+impl PaidLeaveDifference {
+    pub const fn as_db(self) -> &'static str {
+        match self {
+            PaidLeaveDifference::InPay => "IN_PAY",
+            PaidLeaveDifference::OwnLines => "OWN_LINES",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "IN_PAY" => Some(PaidLeaveDifference::InPay),
+            "OWN_LINES" => Some(PaidLeaveDifference::OwnLines),
+            _ => None,
+        }
+    }
+}
+
 /// A month worked in part, counted as 30 days ([`Proration::DaysBeforeJoining`]). The three add up to 30.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -218,6 +249,10 @@ pub struct DayRules {
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub joiner_difference: JoinerDifference,
+    /// Always sent (T-0280 S7).
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub paid_leave_difference: PaidLeaveDifference,
 }
 
 impl DayRules {
@@ -306,6 +341,7 @@ pub enum LineUnit {
 pub struct PayLine {
     /// Stable English code: BASIC, HOUSING, OTHER, a recurring component code, JOINER_DIFFERENCE_BASIC and
     /// JOINER_DIFFERENCE_ALLOWANCE (the days before joining, one line per component, see `of_code`; T-0278 S7),
+    /// PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE (the days of annual leave, in the same way; T-0280 S7),
     /// OVERTIME, ABSENCE,
     /// UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
     /// that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
@@ -323,8 +359,9 @@ pub struct PayLine {
     /// day too, `quantity_x100` has the exact figure and this one is rounded down.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub quantity: Option<i64>,
-    /// Only with ABSENCE and UNPAID_LEAVE of a month with a half-day leave (T-0253 S2): the days in hundredths,
-    /// 50 = half a day, 150 = a day and a half. Not sent for whole days and for any other line.
+    /// Only in a month with a half-day leave, with ABSENCE and UNPAID_LEAVE (T-0253 S2), with PAID_LEAVE_BASIC and
+    /// PAID_LEAVE_ALLOWANCE and the components they belong to (T-0280 S7): the days in hundredths, 50 = half a day, 150 = a day
+    /// and a half. Not sent for whole days and for any other line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quantity_x100: Option<i64>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -348,8 +385,9 @@ pub struct PayLine {
     /// other line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correction: Option<CorrectedPayslip>,
-    /// Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE: the code of the earning the difference belongs to
-    /// (T-0278 S7). That line and this one together are what is paid of it. Not sent for any other line.
+    /// Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE (T-0278 S7), PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE
+    /// (T-0280 S7): the code of the earning the line belongs to. All lines of one earning together are what is paid of it. Not
+    /// sent for any other line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of_code: Option<String>,
     /// Only with an allowance that a formula works out, and with overtime, absence, unpaid leave, sick days and minutes taken
@@ -402,6 +440,14 @@ pub struct OvertimeBasis {
     /// What one hour of overtime pays. With `whole_formula` an average: the amount of the line over its hours. The formula can pay
     /// one hour more than another.
     pub hour_amount: i64,
+    /// The hours of his hour policy when the run was calculated, 3 to 12 (T-0285); `day_minutes` counts at most 8 of them, and
+    /// `day_rule` did not matter. Not sent when he had none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_hours: Option<i64>,
+    /// Halalas: the hours of the policy gave less than the law, so the line is this amount (T-0285). Not sent otherwise; with
+    /// `formula` on the line, its `raised_to` says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raised_to: Option<i64>,
     /// The company wrote the whole formula (T-0280): `formula` on the line says how the hours were priced, and the wages here
     /// are those of the full and the basic wage, which it may use or not. Not sent otherwise.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -444,6 +490,9 @@ pub struct EmployeeMonth {
     pub bases: BTreeMap<String, ItemBase>,
     pub weekly_hours: i64,
     pub work_days_per_week: i64,
+    /// Hours of a day of his hour policy (T-0285); None = he has none, and the contract decides everywhere, as in the two
+    /// fields above. See [`EmployeeMonth::overtime_day_of_his`] and [`EmployeeMonth::hours_taken_off`].
+    pub policy_hours: Option<i64>,
     /// Whole days; see `days_x100`.
     pub absent_days: i64,
     /// Whole days with a missing punch that somebody settled as not worked, where the company or the pay group takes them
@@ -456,6 +505,9 @@ pub struct EmployeeMonth {
     /// whole number of days; `absent_days` and `unpaid_leave_days` are then those figures rounded down. None =
     /// whole days, as in the two fields.
     pub days_x100: Option<DaysX100>,
+    /// Days of approved annual leave at full pay inside the employment, in hundredths: they are in the pay already and only
+    /// move to lines of their own when `rules` say so (T-0280 S7).
+    pub paid_leave_x100: i64,
     /// Sick days paid below the full wage (Art. 117), one entry per tier; never also in
     /// `absent_days` or `unpaid_leave_days`.
     pub sick_reduced: Vec<SickReduction>,
@@ -587,6 +639,36 @@ pub const JOINER_DIFFERENCE_ALLOWANCE: &str = "JOINER_DIFFERENCE_ALLOWANCE";
 /// A line of the days before joining: part of the fixed pay, below zero.
 pub fn is_joiner_difference(code: &str) -> bool {
     code == JOINER_DIFFERENCE_BASIC || code == JOINER_DIFFERENCE_ALLOWANCE
+}
+
+/// The line codes of the days of annual leave (T-0280 S7), of the basic salary and of an allowance.
+pub const PAID_LEAVE_BASIC: &str = "PAID_LEAVE_BASIC";
+pub const PAID_LEAVE_ALLOWANCE: &str = "PAID_LEAVE_ALLOWANCE";
+
+/// A line of the days of annual leave: part of the fixed pay.
+pub fn is_paid_leave(code: &str) -> bool {
+    code == PAID_LEAVE_BASIC || code == PAID_LEAVE_ALLOWANCE
+}
+
+/// A line that is a part of the fixed component in its `of_code`: no pay of its own.
+pub fn is_part_of_component(code: &str) -> bool {
+    is_joiner_difference(code) || is_paid_leave(code)
+}
+
+/// The days of annual leave a payslip shows on lines of their own, in hundredths; 0 = none. Every component has the same days.
+pub(crate) fn shown_leave_x100(lines: &[PayLine]) -> i64 {
+    lines
+        .iter()
+        .filter(|line| is_paid_leave(&line.code))
+        .filter_map(days_x100_of)
+        .max()
+        .unwrap_or(0)
+}
+
+/// The quantity of a line counted in days, in hundredths.
+pub(crate) fn days_x100_of(line: &PayLine) -> Option<i64> {
+    line.quantity_x100
+        .or_else(|| line.quantity.map(|days| days * DAY_X100))
 }
 
 /// The line codes of a corrected earlier payslip (T-0203): what was paid too little, what is taken back.
@@ -913,9 +995,30 @@ impl EmployeeMonth {
         i128::from(self.rules.day_divisor(self.days_in_period))
     }
 
-    /// Hours of his day. A contract without hours or days counts as one, as in [`day_minutes`].
+    /// Hours of his day, as a formula reads them: of his hour policy, else of the contract. A contract without hours or days
+    /// counts as one, as in [`day_minutes`].
     pub(crate) fn hours_in_day(&self) -> Exact {
-        item_base::hours_in_day(self.weekly_hours, self.work_days_per_week)
+        match self.policy_hours {
+            Some(hours) => Exact::whole(hours.max(1)),
+            None => item_base::hours_in_day(self.weekly_hours, self.work_days_per_week),
+        }
+    }
+
+    /// Hours of the day that a minute taken off is priced from: of his hour policy or of his real day, whichever is longer. A
+    /// shorter policy would take more for an hour than he earns in one (ADR-0018, T-0285).
+    pub(crate) fn hours_taken_off(&self) -> Exact {
+        let (day, days) = self.day_taken_off();
+        Exact::new(day, days * 60).unwrap_or(Exact::ZERO)
+    }
+
+    /// [`Self::hours_taken_off`] in minutes, as a fraction (numerator, denominator).
+    fn day_taken_off(&self) -> (i128, i128) {
+        let week = i128::from(self.weekly_hours.max(1)) * 60;
+        let days = i128::from(self.work_days_per_week.max(1));
+        match self.policy_hours.map(|hours| i128::from(hours) * 60) {
+            Some(day) if day * days > week => (day, 1),
+            _ => (week, days),
+        }
     }
 
     /// `days` taken off by hand.
@@ -973,6 +1076,26 @@ impl EmployeeMonth {
             self.employed_days,
         )
     }
+    /// What of `paid`, this month's pay of a fixed component of `amount` a month, is for the days of annual leave (T-0280 S7):
+    /// those days at the wage of a day, as an absent or an unpaid day is priced, never more than `paid`; all of it when he
+    /// was on leave all the days of his employment in the month.
+    fn paid_leave_of(&self, amount: i64, paid: i64) -> i64 {
+        if self.rules.paid_leave_difference == PaidLeaveDifference::InPay
+            || self.paid_leave_x100 <= 0
+        {
+            return 0;
+        }
+        if self.paid_leave_x100 >= self.employed_days * DAY_X100 {
+            return paid;
+        }
+        mul_div(
+            i128::from(amount),
+            i128::from(self.paid_leave_x100),
+            self.day_divisor() * i128::from(DAY_X100),
+        )
+        .clamp(0, paid.max(0))
+    }
+
     /// The lines of the fixed components. What is paid of each is rounded once and is the same whichever way it is shown;
     /// the difference of a joiner is the rest of what is shown, so the two lines add up to it to the halala.
     fn fixed_lines(&self) -> Vec<PayLine> {
@@ -993,7 +1116,7 @@ impl EmployeeMonth {
             ("OTHER", self.other),
         ];
         let recurring = self.recurring.iter().map(|(c, a)| (c.as_str(), *a));
-        let (mut lines, mut differences) = (Vec::new(), Vec::new());
+        let (mut lines, mut leave_lines, mut differences) = (Vec::new(), Vec::new(), Vec::new());
         for (code, amount) in fixed.into_iter().chain(recurring) {
             match self.by_formula.get(code) {
                 // The formula says itself what a month worked in part pays.
@@ -1021,7 +1144,27 @@ impl EmployeeMonth {
             } else {
                 (paid, part.paid_days)
             };
-            if shown > 0 || code == "BASIC" {
+            let leave = self.paid_leave_of(amount, paid);
+            if leave > 0 {
+                let leave_days = self.paid_leave_x100.min(part.paid_days * DAY_X100);
+                let of_days = |line: PayLine, x100: i64| PayLine {
+                    quantity: Some(x100 / DAY_X100),
+                    quantity_x100: (x100 % DAY_X100 != 0).then_some(x100),
+                    unit: Some(LineUnit::Days),
+                    ..line
+                };
+                let without = line(code, LineKind::Earning, shown - leave);
+                lines.push(of_days(without, days * DAY_X100 - leave_days));
+                let name = if code == "BASIC" {
+                    PAID_LEAVE_BASIC
+                } else {
+                    PAID_LEAVE_ALLOWANCE
+                };
+                leave_lines.push(PayLine {
+                    of_code: Some(code.to_owned()),
+                    ..of_days(line(name, LineKind::Earning, leave), leave_days)
+                });
+            } else if shown > 0 || code == "BASIC" {
                 lines.push(counted(
                     code,
                     LineKind::Earning,
@@ -1048,6 +1191,7 @@ impl EmployeeMonth {
                 });
             }
         }
+        lines.extend(leave_lines);
         lines.extend(differences);
         lines
     }
@@ -1066,13 +1210,6 @@ impl EmployeeMonth {
         }
     }
 
-    /// The month in minutes (× work days): contract weekly hours spread over his work days.
-    fn minutes_per_month_basis(&self) -> i128 {
-        // 30 days × daily minutes = 30 × weekly_hours × 60 / work_days  → kept as a fraction. The days of the
-        // month instead of 30 when the run's day basis says so (T-0251).
-        self.day_divisor() * i128::from(self.weekly_hours.max(1)) * 60
-    }
-
     /// Minutes of the day an overtime hour is priced with, as a fraction (numerator, denominator).
     fn overtime_day(&self, rule: OvertimeDayRule) -> (i128, i128) {
         let week = i128::from(self.weekly_hours.max(1)) * 60;
@@ -1083,13 +1220,22 @@ impl EmployeeMonth {
         }
     }
 
+    /// Minutes of the day his overtime hour is priced with, as a fraction: the hours of his policy, at most 8 (T-0285), else
+    /// what the company chose for the contract's day.
+    fn overtime_day_of_his(&self) -> (i128, i128) {
+        match self.policy_hours {
+            Some(hours) => ((i128::from(hours.max(1)) * 60).min(EIGHT_HOURS), 1),
+            None => self.overtime_day(self.overtime_day),
+        }
+    }
+
     /// The OVERTIME line. Art. 107: the hourly wage + at least 50 % of the hourly basic wage; the policy may
     /// give more (T-0237).
     fn overtime_line(&self) -> PayLine {
         let wage = i128::from(self.monthly_wage());
         let basic = i128::from(self.basic);
         let premium = self.overtime_premium_bp.max(LEGAL_OVERTIME_PREMIUM_BP);
-        let (day, days) = self.overtime_day(self.overtime_day);
+        let (day, days) = self.overtime_day_of_his();
         // A monthly amount in basis points for `minutes`: one exact fraction, one rounding.
         let priced = |amount_bp: i128, minutes: i64| {
             mul_div(
@@ -1109,31 +1255,46 @@ impl EmployeeMonth {
             hourly_basic: priced(basic * WHOLE_BP, 60),
             premium_bp: premium,
             hour_amount: priced(with_premium, 60),
+            policy_hours: self.policy_hours,
+            raised_to: None,
             whole_formula: false,
         };
+        let amount = priced(with_premium, self.overtime_minutes);
         let line = PayLine {
             overtime: Some(basis),
             ..counted(
                 OVERTIME,
                 LineKind::Earning,
-                priced(with_premium, self.overtime_minutes),
+                amount,
                 self.overtime_minutes,
                 LineUnit::Minutes,
             )
         };
-        match self.bases.get(OVERTIME) {
-            Some(base) => match &base.own {
+        if let Some(base) = self.bases.get(OVERTIME) {
+            return match &base.own {
                 Some(own) => self.overtime_by(line, base, own),
                 None => self.overtime_at(line, base),
-            },
-            None => line,
+            };
+        }
+        // A policy longer than his real day may give less than the law.
+        let least = self.least_overtime(self.overtime_minutes);
+        if self.policy_hours.is_none() || amount >= least {
+            return line;
+        }
+        PayLine {
+            amount: least,
+            overtime: line.overtime.map(|basis| OvertimeBasis {
+                raised_to: Some(least),
+                ..basis
+            }),
+            ..line
         }
     }
 
     /// What a formula of overtime may ask about the hour, beside the wages.
     fn overtime_values(&self, minutes: i64) -> [(Variable, Exact); 4] {
         let exact = |over: i128, under: i128| Exact::new(over, under).unwrap_or(Exact::ZERO);
-        let (day, days) = self.overtime_day(self.overtime_day);
+        let (day, days) = self.overtime_day_of_his();
         let premium = self.overtime_premium_bp.max(LEGAL_OVERTIME_PREMIUM_BP);
         [
             (Variable::HoursInDay, exact(day, days * 60)),
@@ -1258,7 +1419,7 @@ impl EmployeeMonth {
     /// `line` priced from the base the company or the pay group chose, never below [`Self::least_overtime`] (T-0280 S3h). The
     /// basis says how the base prices the hour; `raised_to` of the rule says when the law gave more.
     fn overtime_at(&self, line: PayLine, base: &ItemBase) -> PayLine {
-        let (day, days) = self.overtime_day(self.overtime_day);
+        let (day, days) = self.overtime_day_of_his();
         let premium = self.overtime_premium_bp.max(LEGAL_OVERTIME_PREMIUM_BP);
         let least = self.least_overtime(self.overtime_minutes);
         let exact = |over: i128, under: i128| Exact::new(over, under).unwrap_or(Exact::ZERO);
@@ -1309,11 +1470,10 @@ impl EmployeeMonth {
 
     /// The amount of `minutes` at the minute wage of `wage` (exact fraction, one rounding).
     fn minutes_at(&self, wage: i128, minutes: i64) -> i64 {
-        mul_div(
-            wage,
-            i128::from(minutes) * i128::from(self.work_days_per_week.max(1)),
-            self.minutes_per_month_basis(),
-        )
+        // 30 days × the minutes of the day, which are a fraction; the days of the month instead of 30 when the run's day
+        // basis says so (T-0251).
+        let (day, days) = self.day_taken_off();
+        mul_div(wage, i128::from(minutes) * days, self.day_divisor() * day)
     }
 }
 
@@ -1419,7 +1579,7 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
                 line,
                 base,
                 input.rules.day_divisor(input.days_in_period),
-                input.hours_in_day(),
+                input.hours_taken_off(),
             ),
             _ => line,
         })
@@ -1482,6 +1642,7 @@ pub(crate) fn joiner_lines(joiner_difference: JoinerDifference) -> Vec<PayLine> 
         days_in_period: 31,
         employed_days: 16,
         days_before_joining: 15,
+        paid_leave_x100: 0,
         basic: 1_000_000,
         housing: 250_000,
         other: 0,
@@ -1491,6 +1652,7 @@ pub(crate) fn joiner_lines(joiner_difference: JoinerDifference) -> Vec<PayLine> 
         days_wage: None,
         weekly_hours: 48,
         work_days_per_week: 6,
+        policy_hours: None,
         absent_days: 0,
         not_worked_days: 0,
         late_minutes: 0,
@@ -1515,6 +1677,49 @@ pub(crate) fn joiner_lines(joiner_difference: JoinerDifference) -> Vec<PayLine> 
     .lines
 }
 
+/// The lines of somebody with ten days of annual leave in a month of 30 days, on lines of their own: basic 10 000.00, housing
+/// 2 500.00, transport 600.00. For the tests of everything that reads lines (T-0280 S7).
+#[cfg(test)]
+pub(crate) fn leave_lines(paid_leave_difference: PaidLeaveDifference) -> Vec<PayLine> {
+    calculate(&EmployeeMonth {
+        days_in_period: 30,
+        employed_days: 30,
+        days_before_joining: 0,
+        basic: 1_000_000,
+        housing: 250_000,
+        other: 0,
+        recurring: vec![("TRANSPORT".to_owned(), 60_000)],
+        by_formula: Default::default(),
+        bases: Default::default(),
+        days_wage: None,
+        weekly_hours: 48,
+        work_days_per_week: 6,
+        policy_hours: None,
+        absent_days: 0,
+        not_worked_days: 0,
+        late_minutes: 0,
+        unpaid_leave_days: 0,
+        days_x100: None,
+        sick_reduced: vec![],
+        overtime_minutes: 0,
+        days_added: 0,
+        days_deducted: 0,
+        additions: vec![("BONUS".to_owned(), 10_000)],
+        deductions: vec![],
+        gosi: None,
+        late_rule: LateRule::default(),
+        overtime_day: OvertimeDayRule::default(),
+        overtime_premium_bp: LEGAL_OVERTIME_PREMIUM_BP,
+        minutes: AttendanceMinutes::default(),
+        paid_leave_x100: 10 * DAY_X100,
+        rules: DayRules {
+            paid_leave_difference,
+            ..DayRules::default()
+        },
+    })
+    .lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1525,6 +1730,7 @@ mod tests {
             days_in_period: 31,
             employed_days: 31,
             days_before_joining: 0,
+            paid_leave_x100: 0,
             basic: 1_000_000,
             housing: 250_000,
             other: 50_000,
@@ -1534,6 +1740,7 @@ mod tests {
             days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
+            policy_hours: None,
             absent_days: 0,
             not_worked_days: 0,
             late_minutes: 0,
@@ -1796,6 +2003,8 @@ mod tests {
                 hourly_basic: 5_000,
                 premium_bp: 5_000,
                 hour_amount: 9_521,
+                policy_hours: None,
+                raised_to: None,
                 whole_formula: false,
             })
         );
@@ -1826,6 +2035,7 @@ mod tests {
             housing: 200_000,
             other: 0,
             work_days_per_week: 6,
+            policy_hours: None,
             overtime_minutes: 180,
             ..month()
         };
@@ -1848,6 +2058,93 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// T-0285: 7 200.00 a month, all of it basic salary, so an hour of a day of 8 hours is 30.00. Worked out by hand.
+    #[test]
+    fn the_hours_of_a_policy_price_overtime_and_lateness_within_the_law() {
+        let priced = |policy_hours, (weekly_hours, work_days_per_week)| {
+            let input = EmployeeMonth {
+                basic: 720_000,
+                housing: 0,
+                other: 0,
+                weekly_hours,
+                work_days_per_week,
+                policy_hours,
+                overtime_minutes: 120,
+                late_minutes: 60,
+                late_rule: LateRule {
+                    by_minute: true,
+                    allowance_minutes: 0,
+                },
+                ..month()
+            };
+            let result = calculate(&input);
+            let of = |code: &str| result.lines.iter().find(|l| l.code == code).unwrap();
+            let basis = of("OVERTIME").overtime.clone().unwrap();
+            assert_eq!(basis.policy_hours, policy_hours);
+            (
+                of("OVERTIME").amount,
+                of("LATE").amount,
+                basis.day_minutes,
+                basis.raised_to,
+            )
+        };
+        let eight = (48, 6);
+        // Two hours at 30.00 + 50 %; one hour late 30.00.
+        assert_eq!(priced(None, eight), (9_000, 3_000, 480, None));
+        assert_eq!(priced(Some(8), eight), (9_000, 3_000, 480, None));
+        // 7 200 / 30 / 6 = 40.00 an hour. Lateness keeps his real day of 8 hours.
+        assert_eq!(priced(Some(6), eight), (12_000, 3_000, 360, None));
+        // Overtime counts 8 of the 12 hours; lateness 7 200 / 30 / 12 = 20.00.
+        assert_eq!(priced(Some(12), eight), (9_000, 2_000, 480, None));
+        // His real day is 6 hours: the law gives 40.00 + 50 % whatever the policy says.
+        let six = (36, 6);
+        assert_eq!(priced(None, six), (12_000, 4_000, 360, None));
+        assert_eq!(priced(Some(12), six), (12_000, 2_000, 480, Some(12_000)));
+        // A day of 9.6 hours: 25.00 an hour late without a policy, and with one of 9 hours no more than that.
+        let long = (48, 5);
+        assert_eq!(priced(None, long), (9_000, 2_500, 480, None));
+        assert_eq!(priced(Some(9), long), (9_000, 2_500, 480, None));
+    }
+
+    /// T-0285: a base of its own is priced with the same hours, overtime never below the law and lateness never above it.
+    #[test]
+    fn a_base_is_priced_with_the_hours_of_the_policy() {
+        let base = ItemBase {
+            own: None,
+            monthly: Exact::whole(3_600),
+            rule: crate::item_rules::LineFormula {
+                sentence: crate::formula::Sentence {
+                    ar: String::new(),
+                    en: String::new(),
+                },
+                values: Vec::new(),
+                raised_to: None,
+                lowered_to: None,
+            },
+            problem: None,
+        };
+        let mut input = EmployeeMonth {
+            basic: 720_000,
+            housing: 0,
+            other: 0,
+            weekly_hours: 48,
+            work_days_per_week: 6,
+            policy_hours: Some(12),
+            late_minutes: 60,
+            late_rule: LateRule {
+                by_minute: true,
+                allowance_minutes: 0,
+            },
+            ..month()
+        };
+        input.bases.insert("LATE".to_owned(), base);
+        // 3 600 / 30 / 12.
+        assert_eq!(amount(&calculate(&input), "LATE"), Some(1_000));
+        // 3 600 / 30 / 8: the policy is shorter than his real day.
+        input.policy_hours = Some(6);
+        assert_eq!(amount(&calculate(&input), "LATE"), Some(1_500));
     }
 
     #[test]
@@ -2443,21 +2740,25 @@ mod tests {
         day_basis: DayBasis::Days30,
         proration: Proration::CalendarDays,
         joiner_difference: JoinerDifference::InPay,
+        paid_leave_difference: PaidLeaveDifference::InPay,
     };
     const THIRTY_BY_THE_DAY: DayRules = DayRules {
         day_basis: DayBasis::Days30,
         proration: Proration::DayBasis,
         joiner_difference: JoinerDifference::InPay,
+        paid_leave_difference: PaidLeaveDifference::InPay,
     };
     const CALENDAR: DayRules = DayRules {
         day_basis: DayBasis::CalendarDays,
         proration: Proration::CalendarDays,
         joiner_difference: JoinerDifference::InPay,
+        paid_leave_difference: PaidLeaveDifference::InPay,
     };
     const CALENDAR_BY_THE_DAY: DayRules = DayRules {
         day_basis: DayBasis::CalendarDays,
         proration: Proration::DayBasis,
         joiner_difference: JoinerDifference::InPay,
+        paid_leave_difference: PaidLeaveDifference::InPay,
     };
 
     /// The fixture in a month of `days` days with `employed` of them inside the employment.
@@ -2646,6 +2947,7 @@ mod tests {
         day_basis: DayBasis::Days30,
         proration: Proration::DaysBeforeJoining,
         joiner_difference: JoinerDifference::InPay,
+        paid_leave_difference: PaidLeaveDifference::InPay,
     };
 
     /// What `calculate` paid of a fixed component before this change (main at 340303dff), written out again: the pay of the
@@ -2772,6 +3074,132 @@ mod tests {
             }
         }
         assert!(with_difference > 10_000);
+    }
+
+    /// T-0280 S7, generated months: with annual leave on lines of its own nothing that is paid, deducted or measured moves, and
+    /// the lines of each component add up to what it paid before, each of them at or above zero.
+    #[test]
+    fn generated_months_with_annual_leave_pay_the_same_to_the_halala() {
+        let mut dice = Dice(11);
+        let mut with_leave = 0;
+        for round in 0..20_000 {
+            let days = 28 + dice.below(4);
+            let before = dice.below(2) * dice.below(days);
+            let after = dice.below(2) * dice.below(days - before);
+            let base = [
+                THIRTY,
+                THIRTY_BY_THE_DAY,
+                CALENDAR,
+                CALENDAR_BY_THE_DAY,
+                BEFORE_JOINING,
+            ][usize::try_from(dice.below(5)).unwrap()];
+            let base = if dice.below(2) == 0 {
+                base
+            } else {
+                own_lines(base)
+            };
+            let mut input = joiner(days, before, after, base);
+            input.basic = dice.below(3_000_000);
+            input.housing = dice.below(2) * dice.below(900_000);
+            input.other = dice.below(2) * dice.below(90_000);
+            input.recurring = vec![("PAY_X".to_owned(), dice.below(3))];
+            input.absent_days = dice.below(3);
+            input.overtime_minutes = dice.below(300);
+            input.deductions = vec![("ADVANCE".to_owned(), dice.below(100_000))];
+            let employed = input.employed_days;
+            input.paid_leave_x100 = dice.below(2 * employed + 1) * 50;
+            let in_pay = calculate(&input);
+            input.rules.paid_leave_difference = PaidLeaveDifference::OwnLines;
+            let own = calculate(&input);
+            assert_eq!(
+                (own.net, own.gross, own.deductions, own.employer),
+                (in_pay.net, in_pay.gross, in_pay.deductions, in_pay.employer),
+                "{round} {input:?}"
+            );
+            assert_eq!(own.warnings, in_pay.warnings);
+            assert_eq!(wage_due(&own), wage_due(&in_pay));
+            assert_eq!(deduction_budget(&own), deduction_budget(&in_pay));
+            let all_leave = input.paid_leave_x100 == employed * DAY_X100;
+            for code in ["BASIC", "HOUSING", "OTHER", "PAY_X"] {
+                let of = |result: &Calculated| -> Vec<PayLine> {
+                    let lines = result.lines.iter().filter(|l| l.component() == code);
+                    lines.cloned().collect()
+                };
+                let (own, in_pay) = (of(&own), of(&in_pay));
+                let sum = |lines: &[PayLine]| lines.iter().map(|l| l.amount).sum::<i64>();
+                assert_eq!(sum(&own), sum(&in_pay), "{round} {code}");
+                let days = |lines: &[PayLine]| -> i64 {
+                    let counted = lines.iter().filter(|l| !is_joiner_difference(&l.code));
+                    counted.filter_map(days_x100_of).sum()
+                };
+                assert_eq!(days(&own), days(&in_pay), "{round} {code}");
+                let leave = own.iter().find(|l| is_paid_leave(&l.code));
+                assert_eq!(own.len(), in_pay.len() + usize::from(leave.is_some()));
+                if let Some(leave) = leave {
+                    with_leave += 1;
+                    assert!(leave.amount > 0 && own[0].amount >= 0, "{round} {own:?}");
+                    assert_eq!(leave.code == PAID_LEAVE_BASIC, code == "BASIC");
+                    if all_leave {
+                        assert_eq!(leave.amount, sum(&in_pay), "{round} {code}");
+                    }
+                }
+            }
+        }
+        assert!(with_leave > 10_000);
+    }
+
+    /// Ten days of annual leave in a month of 31 days, half a day, a whole month, and a formula, which keeps its one line.
+    #[test]
+    fn annual_leave_stands_beside_each_component() {
+        let lines = |result: &Calculated| -> Vec<(String, String, i64, Option<i64>)> {
+            let of = result.lines.iter();
+            of.map(|l| {
+                (
+                    l.code.clone(),
+                    l.component().to_owned(),
+                    l.amount,
+                    days_x100_of(l),
+                )
+            })
+            .collect()
+        };
+        let is = |code: &str, of: &str, amount: i64, days: i64| {
+            (code.to_owned(), of.to_owned(), amount, Some(days))
+        };
+        let mut input = month_of(31, 31, THIRTY);
+        input.rules.paid_leave_difference = PaidLeaveDifference::OwnLines;
+        assert_eq!(calculate(&input), calculate(&month_of(31, 31, THIRTY)));
+        input.paid_leave_x100 = 1_000;
+        // 1 000 000 x 10 / 30, as ten absent days would cost; the rest stays.
+        assert_eq!(
+            lines(&calculate(&input)),
+            [
+                is("BASIC", "BASIC", 666_667, 2_100),
+                is("HOUSING", "HOUSING", 166_667, 2_100),
+                is("OTHER", "OTHER", 33_333, 2_100),
+                is(PAID_LEAVE_BASIC, "BASIC", 333_333, 1_000),
+                is(PAID_LEAVE_ALLOWANCE, "HOUSING", 83_333, 1_000),
+                is(PAID_LEAVE_ALLOWANCE, "OTHER", 16_667, 1_000),
+            ]
+        );
+        input.paid_leave_x100 = 50;
+        let half = calculate(&input);
+        let line = line_of(&half, PAID_LEAVE_BASIC);
+        assert_eq!(
+            (line.amount, line.quantity, line.quantity_x100),
+            (16_667, Some(0), Some(50))
+        );
+        let line = line_of(&half, "BASIC");
+        assert_eq!((line.quantity, line.quantity_x100), (Some(30), Some(3_050)));
+        // The whole month, also one of 28 days.
+        for days in [28, 31] {
+            let mut input = month_of(days, days, THIRTY);
+            input.rules.paid_leave_difference = PaidLeaveDifference::OwnLines;
+            input.paid_leave_x100 = days * DAY_X100;
+            let result = calculate(&input);
+            assert_eq!(amount_of(&result, "BASIC"), 0);
+            assert_eq!(amount_of(&result, PAID_LEAVE_BASIC), 1_000_000);
+        }
     }
 
     /// The payslip of a joiner on the 16th of a month of 31 days.

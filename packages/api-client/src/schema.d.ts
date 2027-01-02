@@ -4408,6 +4408,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/hour-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listHourPolicies"];
+        put?: never;
+        post: operations["createHourPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/hour-policies/{policy_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["replaceHourPolicy"];
+        post?: never;
+        delete: operations["deleteHourPolicy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/hour-policies/employees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listHourPolicyEmployees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/months/check": {
         parameters: {
             query?: never;
@@ -11001,8 +11049,8 @@ export interface components {
             formula?: components["schemas"]["FormulaPart"][] | null;
         };
         /**
-         * @description What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` stays as it
-         *     is when it is left out.
+         * @description What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` and `description` stay as they
+         *     are when they are left out.
          */
         AttendanceItemInput: {
             /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force. */
@@ -11043,13 +11091,17 @@ export interface components {
         };
         /** @description The wages of a full month and the length of the day, as the calculation used them. */
         AttendanceRates: {
-            /** @description What a day or an hour of an item is priced from when it is not `days_wage` or `monthly_wage`, by the code of its line: ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH (T-0280). Not sent when there is none. */
+            /**
+             * @description What a day or an hour of an item is priced from when it is not `days_wage` or `monthly_wage`, by the code of its line:
+             *     ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH (T-0280). Not sent when there is none.
+             */
             bases?: {
                 [key: string]: components["schemas"]["ItemBase"];
             };
             /**
              * Format: int64
-             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
+             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from. Only in a month worked in part in which the
+             *     formula of an allowance pays less for a day than in a full month (T-0280); otherwise it is `monthly_wage`.
              */
             days_wage?: number | null;
             /**
@@ -11067,10 +11119,20 @@ export interface components {
             overtime_day: components["schemas"]["OvertimeDayRule"];
             /**
              * Format: int32
-             * @description The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %, also for payslips calculated before policies existed.
+             * @description The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %,
+             *     also for payslips calculated before policies existed.
              */
             overtime_premium_bp?: number;
-            /** @description ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet (T-0280). Of a sheet that kept what his pay group stated, that. Not sent when it states nothing. */
+            /**
+             * Format: int64
+             * @description Hours of a day of his hour policy (T-0285): a later difference and a correction of the month price with them. Not sent when
+             *     he had none.
+             */
+            policy_hours?: number | null;
+            /**
+             * @description ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet
+             *     (T-0280). Of a sheet that kept what his pay group stated, that. Not sent when it states nothing.
+             */
             switches?: {
                 [key: string]: boolean;
             };
@@ -11385,8 +11447,14 @@ export interface components {
             offered_day_bases: components["schemas"]["DayBasis"][];
             /** @description The values of `joiner_difference` that can be chosen; every other value is refused (400 `joiner_difference` NOT_OFFERED). Always sent. */
             offered_joiner_differences?: components["schemas"]["JoinerDifference"][];
+            /** @description The values of `paid_leave_difference` that can be chosen; every other value is refused (400 `paid_leave_difference` NOT_OFFERED). Always sent. */
+            offered_paid_leave_differences?: components["schemas"]["PaidLeaveDifference"][];
             /** @description The prorations that can be chosen; every other value is refused (400 `proration` NOT_OFFERED). */
             offered_prorations: components["schemas"]["Proration"][];
+            /** @description How the payslips of the runs opened from now on show the days of annual leave (T-0280 S7). It changes no net. Always sent. */
+            paid_leave_difference?: components["schemas"]["PaidLeaveDifference"];
+            /** @description `paid_leave_difference` is not stated here, as `proration_inherited`. Always sent. */
+            paid_leave_difference_inherited?: boolean;
             /**
              * Format: uuid
              * @description The pay group these are the settings of; null = the company default.
@@ -11407,6 +11475,8 @@ export interface components {
             day_basis?: null | components["schemas"]["DayBasis"];
             /** @description One of `offered_joiner_differences`, or null (T-0278 S7). */
             joiner_difference?: null | components["schemas"]["JoinerDifference"];
+            /** @description One of `offered_paid_leave_differences`, or null (T-0280 S7). */
+            paid_leave_difference?: null | components["schemas"]["PaidLeaveDifference"];
             /** @description One of `offered_prorations`, or null. */
             proration?: null | components["schemas"]["Proration"];
         };
@@ -11679,7 +11749,8 @@ export interface components {
             change: components["schemas"]["ComparisonChange"];
             /**
              * @description The line codes whose amount differs, sorted. A name that was joined into another one counts as that one, also
-             *     in a month that still carries it.
+             *     in a month that still carries it. PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE count as the component they are a part
+             *     of, so leave shown apart changes nothing (T-0280 S7).
              */
             changed_codes: string[];
             current_gross: components["schemas"]["Money"] | null;
@@ -12684,6 +12755,8 @@ export interface components {
             day_basis: components["schemas"]["DayBasis"];
             /** @description How the payslips of the run show the days before joining (T-0278 S7). Always sent. */
             joiner_difference?: components["schemas"]["JoinerDifference"];
+            /** @description How the payslips of the run show the days of annual leave (T-0280 S7). Always sent. */
+            paid_leave_difference?: components["schemas"]["PaidLeaveDifference"];
             proration: components["schemas"]["Proration"];
         };
         /** @description A month worked in part counted as 30 days (T-0278 S7); the three add up to 30. */
@@ -16235,6 +16308,118 @@ export interface components {
             city?: string | null;
             /** @description ISO 3166-1 alpha-3. */
             country: string;
+        };
+        /** @description An hour rate policy (T-0285). */
+        HourPolicy: {
+            /**
+             * Format: int32
+             * @description Hours of a day, 3 to 12.
+             */
+            hours: number;
+            /** Format: uuid */
+            id: string;
+            /** @description It holds for everybody who was not placed in another policy. No policy is the default = their contract decides. */
+            is_default: boolean;
+            /**
+             * Format: int64
+             * @description Who was placed in it; whoever has it only because it is the default is not counted.
+             */
+            member_count: number;
+            name_ar: string;
+            name_en: string | null;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`.
+             */
+            version: number;
+        };
+        /** @description An employee and the policy he was placed in. */
+        HourPolicyEmployee: {
+            /** @description false: he left the company, and is listed because the policy has him. */
+            active: boolean;
+            employee: components["schemas"]["EmployeeRef"];
+            job_title_ar: string | null;
+            job_title_en: string | null;
+            policy: components["schemas"]["HourPolicyRef"] | null;
+        };
+        HourPolicyEmployeePage: {
+            /** @description By employee number. */
+            items: components["schemas"]["HourPolicyEmployee"][];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many match, on all pages.
+             */
+            total: number;
+        };
+        HourPolicyInput: {
+            /** @description Everybody who is active now, in place of `employee_ids`. Who joins later is not placed: that is what the default is for. */
+            all_employees?: boolean;
+            /** @description Who is placed in it, at most 10,000; they leave the policy they were in. */
+            employee_ids?: string[];
+            /**
+             * Format: int32
+             * @description 3 to 12, and of no other policy.
+             */
+            hours: number;
+            /** @description true takes the default off the policy that has it. */
+            is_default: boolean;
+            /** @description 1 to 100 characters; once per company, in any spelling. */
+            name_ar: string;
+            /** @description The same rule; null = none. */
+            name_en?: string | null;
+        };
+        HourPolicyList: {
+            /** @description By hours. */
+            items: components["schemas"]["HourPolicy"][];
+            /** @description The caller may add, change and delete them. */
+            may_change: boolean;
+        };
+        /** @description Somebody who left another policy because he was placed in this one. */
+        HourPolicyMove: {
+            employee: components["schemas"]["EmployeeRef"];
+            from: components["schemas"]["HourPolicyRef"];
+        };
+        /** @description The name of an hour policy. */
+        HourPolicyRef: {
+            /** Format: int32 */
+            hours: number;
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string | null;
+        };
+        HourPolicySaved: {
+            /** @description Who was in another policy before, by employee number. */
+            moved: components["schemas"]["HourPolicyMove"][];
+            policy: components["schemas"]["HourPolicy"];
+        };
+        HourPolicyUpdate: {
+            /** @description Who is placed in it beside those who are, at most 10,000; they leave the policy they were in. */
+            add_employee_ids?: string[];
+            /** @description Everybody who is active now, in place of `add_employee_ids` and `remove_employee_ids`. */
+            all_employees?: boolean;
+            /**
+             * Format: int32
+             * @description The `version` the caller read.
+             */
+            expected_version: number;
+            /**
+             * Format: int32
+             * @description 3 to 12, and of no other policy.
+             */
+            hours: number;
+            /**
+             * @description true takes the default off the policy that has it; false on the default: nobody has it any more unless he is placed in it,
+             *     and the contract decides for the others.
+             */
+            is_default: boolean;
+            /** @description 1 to 100 characters; once per company, in any spelling. */
+            name_ar: string;
+            /** @description The same rule; null = none. */
+            name_en?: string | null;
+            /** @description Who is taken out, at most 10,000: the default policy holds for them, else their contract. Whoever is not in it is passed over. */
+            remove_employee_ids?: string[];
         };
         /**
          * @description The hours of a contract do not look like its declared kind (only a warning).
@@ -19925,9 +20110,9 @@ export interface components {
         /**
          * @description How the amount of an OVERTIME line was calculated (T-0218). All money in halalas:
          *     `hourly_wage = monthly_wage / month_days / day hours`, `hourly_basic` the same from the basic wage,
-         *     `hour_amount = hourly_wage + hourly_basic × premium_bp / 10000`, and the line = hours (the line's
-         *     minutes / 60) × the hour amount. Every figure here is rounded for reading; the line itself is rounded
-         *     once, at the end, so it can differ by a few halalas from the product of the rounded figures.
+         *     `hour_amount = hourly_wage + hourly_basic × premium_bp / 10000`, and the line = hours × the hour
+         *     amount. Every figure here is rounded for reading; the line itself is rounded once, at the end, so
+         *     it can differ by a few halalas from the product of the rounded figures.
          */
         OvertimeBasis: {
             /**
@@ -19935,21 +20120,17 @@ export interface components {
              * @description Minutes of the day the hour was priced with: 480 for 8 hours, 576 for 9.6.
              */
             day_minutes: number;
+            /** @description The company's rule when the run was calculated. */
             day_rule: components["schemas"]["OvertimeDayRule"];
             /**
              * Format: int64
-             * @description What one hour of overtime pays. With `whole_formula` an average: the amount of the line over its hours. The formula can pay one hour more than another.
+             * @description What one hour of overtime pays. With `whole_formula` an average: the amount of the line over its hours. The formula can pay
+             *     one hour more than another.
              */
             hour_amount: number;
-            /**
-             * Format: int64
-             * @description The hour of the basic wage.
-             */
+            /** Format: int64 */
             hourly_basic: number;
-            /**
-             * Format: int64
-             * @description The hour of the full wage.
-             */
+            /** Format: int64 */
             hourly_wage: number;
             /**
              * Format: int64
@@ -19967,10 +20148,22 @@ export interface components {
              */
             monthly_wage: number;
             /**
+             * Format: int64
+             * @description The hours of his hour policy when the run was calculated, 3 to 12 (T-0285); `day_minutes` counts at most 8 of them, and
+             *     `day_rule` did not matter. Not sent when he had none.
+             */
+            policy_hours?: number | null;
+            /**
              * Format: int32
              * @description The part of the hourly basic wage paid on top, in basis points: 5000 = 50 %.
              */
             premium_bp: number;
+            /**
+             * Format: int64
+             * @description Halalas: the hours of the policy gave less than the law, so the line is this amount (T-0285). Not sent otherwise; with
+             *     `formula` on the line, its `raised_to` says it.
+             */
+            raised_to?: number | null;
             /**
              * @description The company wrote the whole formula (T-0280): `formula` on the line says how the hours were priced, and the wages here
              *     are those of the full and the basic wage, which it may use or not. Not sent otherwise.
@@ -20340,6 +20533,15 @@ export interface components {
              */
             sheet_id: string;
         };
+        /**
+         * @description How a payslip shows what somebody is paid for the days of his approved annual leave (T-0280 S7).
+         *     IN_PAY = the leave is inside each fixed component (the built-in value); OWN_LINES = each component is without those
+         *     days, and lines of their own (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE) carry them, each day at the wage of a day, and all
+         *     of the component when he was on leave the whole month. An allowance that a formula works out keeps its one line.
+         *     The gross, the deductions and the net are the same.
+         * @enum {string}
+         */
+        PaidLeaveDifference: "IN_PAY" | "OWN_LINES";
         /**
          * @description FIXED = clock-time periods; OPEN = hours only (no lateness, only missing hours).
          * @enum {string}
@@ -21002,6 +21204,8 @@ export interface components {
              * @description Stable English code: BASIC, HOUSING, OTHER, a recurring component code, JOINER_DIFFERENCE_BASIC,
              *     JOINER_DIFFERENCE_ALLOWANCE (the days before joining, one line for the basic salary and one for each
              *     allowance, `of_code` says which; only in a run whose `day_rules.joiner_difference` is OWN_LINES, T-0278 S7),
+             *     PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE (the days of annual leave in the same way, above zero; only in a run whose
+             *     `day_rules.paid_leave_difference` is OWN_LINES, T-0280 S7),
              *     OVERTIME, ABSENCE,
              *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
              *     that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
@@ -21025,8 +21229,10 @@ export interface components {
             /** @description The English name of `name_ar`. Not sent when there is none. */
             name_en?: string | null;
             /**
-             * @description Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE: the code of the component whose days before
-             *     joining these are (T-0278 S7). `quantity` is then those days. Not sent for any other line.
+             * @description Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE (the days before joining, T-0278 S7), and with
+             *     PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE (the days of annual leave, T-0280 S7). It is the code of the component whose
+             *     days these are, and `quantity` is those days. All lines of one component together are what is paid of it. Not sent
+             *     for any other line.
              */
             of_code?: string | null;
             overtime?: components["schemas"]["OvertimeBasis"] | null;
@@ -21037,9 +21243,9 @@ export interface components {
             quantity: number | null;
             /**
              * Format: int64
-             * @description Only with ABSENCE and UNPAID_LEAVE of a month with a half-day leave (T-0253 S2): the days in hundredths,
-             *     50 = half a day, 150 = a day and a half; `quantity` is then rounded down. Not sent for whole days and for
-             *     any other line.
+             * @description Only in a month with a half-day leave, with ABSENCE and UNPAID_LEAVE (T-0253 S2), with PAID_LEAVE_BASIC and
+             *     PAID_LEAVE_ALLOWANCE and the components they belong to (T-0280 S7). The days in hundredths, 50 = half a day,
+             *     150 = a day and a half; `quantity` is then rounded down. Not sent for whole days and for any other line.
              */
             quantity_x100?: number | null;
             /**
@@ -21343,9 +21549,10 @@ export interface components {
              * Format: int64
              * @description The people employed in the month whom the group pays in it, as they stand now: whom a calculation would make a
              *     payslip for. Known without a run. `run.employee_count` is the number of the last calculation; the two differ
-             *     when somebody joined or left since.
+             *     when somebody joined or left since. Null for a month after the one the group runs next, for a reader with neither
+             *     payroll.run.manage nor people.employee.read: the number would tell that somebody leaves (q1048-3).
              */
-            people_count: number;
+            people_count: number | null;
             run: components["schemas"]["PayrollRun"] | null;
         };
         /** @description Every active pay group in one month. */
@@ -24523,7 +24730,8 @@ export interface components {
          * @description Where an item of a run stands on the run page and in its Excel file (T-0235).
          *     FIXED_PAY = an earning of the contract (BASIC, HOUSING, OTHER) or of a recurring pay component of the
          *     employee, and what the days before joining take off them (JOINER_DIFFERENCE_BASIC, JOINER_DIFFERENCE_ALLOWANCE,
-         *     last in the group and below zero, so that the total of the group is what is paid; T-0278 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
+         *     last in the group and below zero, so that the total of the group is what is paid; T-0278 S7), and the days of annual
+         *     leave shown apart from them (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE; T-0280 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
          *     months, corrections, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
          *     PAYMENT = net and how it is paid, never the group of an item.
          * @enum {string}
@@ -24860,7 +25068,7 @@ export interface components {
         RunGroupTotals: {
             /** @description The items of group ADDITION: the total additions. */
             additions: components["schemas"]["Money"];
-            /** @description `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent. */
+            /** @description `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent. */
             allowances?: components["schemas"]["Money"];
             /**
              * @description What the month costs the company (T-0278 S10, T-0280): earnings + additions without `loan_payouts` − deductions without
@@ -25199,10 +25407,11 @@ export interface components {
         };
         /**
          * @description A column of the salary table. The employee (number and name) always comes first and is not named.
-         *     WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage, overtime and the two JOINER_DIFFERENCE
-         *     items (T-0278 S7: BASIC and ALLOWANCES are the full month's pay of a run that shows the days before joining on
-         *     lines of their own; ask for the items as columns of their own, else the file says that they are not
-         *     in it); DEDUCTIONS = every
+         *     WORK_DAYS = days paid; BASIC = the basic wage; ALLOWANCES = every earning but the basic wage and overtime. Both hold the
+         *     lines that carry a part of them (JOINER_DIFFERENCE_BASIC and PAID_LEAVE_BASIC in BASIC, JOINER_DIFFERENCE_ALLOWANCE and
+         *     PAID_LEAVE_ALLOWANCE in ALLOWANCES), so BASIC, ALLOWANCES and OVERTIME add up to GROSS. Such a line that is asked for
+         *     as an ITEM too is still counted in its group, as an allowance is. An ITEM of one component (BASIC, HOUSING)
+         *     is without those lines, and the file says so when they have no column in it; DEDUCTIONS = every
          *     deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
          *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
          *     FIXED_PAY_TOTAL / ADDITIONS_TOTAL = the earnings of group FIXED_PAY / ADDITION (T-0235); GROSS = every
@@ -39120,7 +39329,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` / `joiner_difference` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences`. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences` / `offered_paid_leave_differences`. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39777,6 +39986,173 @@ export interface operations {
             };
         };
     };
+    listHourPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The hour rate policies of the company: how many hours a day has when an hour is priced (T-0285). Empty, or none of them the default: the contract decides for everybody who was not placed, weekly hours over work days, as before. Overtime: the wage over 30 and over the hours of the policy, at most 8, and never below what the law gives. Lateness, early leave and short hours: over the hours of the policy or of his day by the contract, whichever is longer. The formula of an allowance that uses the hours of a day takes those of the policy too, so an allowance can change with it. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HourPolicyList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createHourPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HourPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The new policy, and who left another one for it. Calculated runs are marked for a new calculation; a run that was sent or ever locked keeps its hours. There is no date: whoever is placed has the hours for the whole of every month that was not sent yet, its days before the change included. 400 `name_ar`, `name_en` REQUIRED, TOO_LONG, INVALID_VALUE; `hours` OUT_OF_RANGE; `employee_ids` TOO_MANY; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company); `all_employees` INVALID_VALUE (together with `employee_ids`). 409 `name_ar`, `name_en` NAME_TAKEN; `hours` HOURS_TAKEN. Needs payroll.component.manage. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HourPolicySaved"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replaceHourPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HourPolicyUpdate"];
+            };
+        };
+        responses: {
+            /** @description The policy after the change, and who left another one for it. Its people stay but for those who are added and removed. As with createHourPolicy, a move counts for the whole of every month that was not sent yet. 404 unknown policy; 400 `add_employee_ids`, `remove_employee_ids` TOO_MANY, `[n]` DUPLICATE; `add_employee_ids[n]` NOT_FOUND; `remove_employee_ids` INVALID_VALUE (somebody is in both); 409 `expected_version` STALE_VERSION; else as createHourPolicy. Needs payroll.component.manage. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HourPolicySaved"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteHourPolicy: {
+        parameters: {
+            query: {
+                /** @description The `version` that was read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. The default policy holds for its employees from then on, else their contract. 404 unknown policy; 409 `expected_version` STALE_VERSION, `policy_id` DEFAULT_POLICY (make another one the default, or none, first). Needs payroll.component.manage. Audited. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listHourPolicyEmployees: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Items per page (1-200, default 50). */
+                limit?: number;
+                /** @description Only whoever was placed in this policy, also those who left. Left out: every active employee with the policy he has. */
+                policy_id?: string;
+                /** @description Part of the name or the employee number, at most 100 characters. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who can be placed: the active employees by name, number and job title, each with the policy he was placed in; or with `policy_id` the employees of that policy. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HourPolicyEmployeePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getPayrollMonthCheck: {
         parameters: {
             query: {
@@ -40202,7 +40578,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;

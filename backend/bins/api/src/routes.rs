@@ -35,6 +35,7 @@ pub mod payroll_attendance_items;
 pub mod payroll_calculation_settings;
 pub mod payroll_corrections;
 pub mod payroll_holds;
+pub mod payroll_hour_policies;
 pub mod payroll_limits;
 pub mod payroll_month;
 pub mod payroll_month_order;
@@ -651,6 +652,15 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_trip_policies::create_trip_policy
         ))
         .routes(routes!(payroll_trip_policies::list_trip_policy_candidates))
+        .routes(routes!(
+            payroll_hour_policies::list_hour_policies,
+            payroll_hour_policies::create_hour_policy
+        ))
+        .routes(routes!(payroll_hour_policies::list_hour_policy_employees))
+        .routes(routes!(
+            payroll_hour_policies::replace_hour_policy,
+            payroll_hour_policies::delete_hour_policy
+        ))
         .routes(routes!(
             payroll_trip_policies::get_trip_policy,
             payroll_trip_policies::replace_trip_policy,

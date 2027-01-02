@@ -39,12 +39,14 @@ use payroll::corrections::{
     self, PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionInput,
     PayslipCorrectionPreview,
 };
+use payroll::hour_policies::HourPolicyInput;
 use payroll::open_differences::{
     self, OpenAttendanceDifference, OpenAttendanceDifferencePage, OpenDifferenceFilter,
     OpenDifferenceState,
 };
 use payroll::payslips::{CarryReason, Payslip};
 use payroll::run_attendance::{RunAttendance, RunAttendanceState};
+use payroll::run_operations::{self, OperationStatus, RunAction, RunActionHandler};
 use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunStatus};
 use payroll::time_locks::LockedMonths;
 use uuid::Uuid;
@@ -389,7 +391,7 @@ async fn send(w: &World, run: Uuid) -> Result<PayrollRun, AppError> {
     payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run).await
 }
 
-async fn approve_and_lock(w: &World, run: Uuid) -> Result<PayrollRun, AppError> {
+async fn approve(w: &World, run: Uuid) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query("UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE id = $1")
         .bind(run)
@@ -397,6 +399,10 @@ async fn approve_and_lock(w: &World, run: Uuid) -> Result<PayrollRun, AppError> 
         .await
         .unwrap();
     tx.commit().await.unwrap();
+}
+
+async fn approve_and_lock(w: &World, run: Uuid) -> Result<PayrollRun, AppError> {
+    approve(w, run).await;
     payroll::runs::lock(&w.module, &caller(&w.hr), &meta(), run).await
 }
 
@@ -2044,6 +2050,154 @@ async fn a_rule_over_hours_per_week_changes_the_whole_last_week() {
             .await
             .unwrap();
         assert_eq!(run.needs_recalculation, changed);
+    }
+    w.db.drop_database().await;
+}
+
+/// q1032-6: Saturday 2 January holds the minutes of the week in which a rule ends, and January is locked. With fixed hours the
+/// change stays in December.
+#[tokio::test]
+async fn a_rule_over_hours_per_week_stops_at_a_locked_next_month() {
+    let w = world().await;
+    let weekly = weekly_hours(&w).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let by_week = employee(&mut tx, w.entity, "E6", &[]).await;
+    works_by(&mut tx, by_week, weekly).await;
+    tx.commit().await.unwrap();
+    let december = |day| NaiveDate::from_ymd_opt(2026, 12, day).map(CivilDate::from_naive);
+    let until = |day| EmployeeRuleDetails {
+        punch_exempt: false,
+        deduction_exempt: Some(true),
+        ramadan_reduced: false,
+        effective_from: CivilDate::from_naive(nov(1)),
+        effective_to: december(day),
+        reason_code: RuleReason::Field,
+        reason_text: None,
+    };
+    let owner = caller(&w.owner);
+    let mut rules = Vec::new();
+    for employee_id in [w.late, by_week] {
+        let input = EmployeeRuleBatchInput {
+            employee_ids: vec![employee_id],
+            rule: until(30),
+        };
+        let made = attendance::rules::create_many(&w.time, &owner, &meta(), &input)
+            .await
+            .unwrap();
+        rules.push(made.results[0].rule.clone().unwrap().id);
+    }
+    let january = run_of(&w, "2027-01").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for step in [
+        "UPDATE payroll_runs SET status = 'REVIEWED' WHERE id = $1",
+        "UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE id = $1",
+        "UPDATE payroll_runs SET status = 'LOCKED', locked_at = now() WHERE id = $1",
+    ] {
+        sqlx::query(step)
+            .bind(january)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let change =
+        async |rule| attendance::rules::update(&w.time, &owner, &meta(), rule, &until(31)).await;
+    change(rules[0]).await.unwrap();
+    let error = change(rules[1]).await.unwrap_err();
+    assert_eq!(refusal(&error), [("from", "PAYROLL_LOCKED")]);
+    w.db.drop_database().await;
+}
+
+/// q1032-7: an exemption entered after the approval, while the lock waits in the queue. The worker, in its own database role,
+/// reads it, refuses the lock and asks for a new calculation; the run that was calculated with it is locked from the queue.
+#[tokio::test]
+async fn an_exemption_after_the_approval_stops_a_queued_lock() {
+    let w = world().await;
+    source(&w, "LIVE").await;
+    let clock = FakeClock::new(Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap());
+    let handler = RunActionHandler {
+        module: Payroll::new(
+            w.db.app_worker().clone(),
+            Arc::new(clock),
+            Arc::new(leave::calendar::LeaveCalendar),
+            None,
+        ),
+        access: Arc::new(RoleAccess),
+    };
+    let mut registry = jobs::Registry::new();
+    registry
+        .register_job(RunAction::Lock.kind(), handler, jobs::JobOptions::default())
+        .unwrap();
+    let config = jobs::WorkerConfig::new("queued-lock-test");
+    let worker = jobs::Worker::new(w.db.app_worker().clone(), registry, config).unwrap();
+    let hr = caller(&w.hr);
+
+    let run = run_of(&w, MONTH).await;
+    for exempted in [true, false] {
+        send(&w, run).await.unwrap();
+        approve(&w, run).await;
+        let key = Uuid::now_v7();
+        let lock = run_operations::start(&w.module, &hr, &meta(), RunAction::Lock, run, key, None)
+            .await
+            .unwrap();
+        if exempted {
+            exempt(&w, w.late, false, (1, 30)).await.unwrap();
+        }
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+        let done = run_operations::read(&w.module, &hr, lock.id).await.unwrap();
+        let after = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+        if exempted {
+            assert_eq!(done.status, OperationStatus::Failed);
+            let codes: Vec<&str> = done.error_details.iter().map(|d| d.code.as_str()).collect();
+            assert_eq!(codes, ["INPUTS_CHANGED", "ATTENDANCE_CHANGED"]);
+            assert_eq!(after.status, RunStatus::Calculated);
+            assert!(after.needs_recalculation);
+            calculate(&w, run).await;
+        } else {
+            let why = done.error_details;
+            assert_eq!(done.status, OperationStatus::Succeeded, "{why:?}");
+            assert_eq!(after.status, RunStatus::Locked);
+        }
+    }
+    assert_eq!(moved(&payslip(&w, run, w.late).await), []);
+    w.db.drop_database().await;
+}
+
+/// q1060-4: lateness and overtime of the sheet by his hour policy, through the run. 5 000 basic + 1 000 housing, a contract day of
+/// 8 hours; 40 minutes late, an hour early out, two hours over.
+#[tokio::test]
+async fn an_hour_policy_prices_the_minutes_of_the_sheet() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let he = employee(&mut tx, w.entity, "E6", &EVERYTHING).await;
+    tx.commit().await.unwrap();
+    confirm(&w).await;
+    let run = run_of(&w, MONTH).await;
+    let of = |early: i64, late: i64, overtime: i64| {
+        [
+            ("ABSENCE", 20_000),
+            ("EARLY_LEAVE", early),
+            ("LATE", late),
+            ("OVERTIME", overtime),
+        ]
+    };
+    assert_eq!(moved(&payslip(&w, run, he).await), of(2_500, 1_667, 7_083));
+    // 12 hours: 6 000 / 30 / 12 = 16.67 an hour late, overtime counts 8 of them. 6 hours: an hour late stays one of his 8 hours,
+    // overtime is (6 000 + half of 5 000) / 30 / 6 an hour.
+    for (hours, expected) in [(12, of(1_667, 1_111, 7_083)), (6, of(2_500, 1_667, 9_444))] {
+        let input = HourPolicyInput {
+            name_ar: format!("سياسة {hours}"),
+            name_en: None,
+            hours,
+            is_default: false,
+            employee_ids: vec![he],
+            all_employees: false,
+        };
+        payroll::hour_policies::create(&w.module, &caller(&w.owner), &meta(), &input)
+            .await
+            .unwrap();
+        calculate(&w, run).await;
+        assert_eq!(moved(&payslip(&w, run, he).await), expected, "{hours}");
     }
     w.db.drop_database().await;
 }

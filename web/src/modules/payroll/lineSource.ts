@@ -29,6 +29,10 @@ const BY_CODE: Readonly<Record<string, LineSource>> = {
   GOSI_EMPLOYER: 'gosi',
 };
 
+/** A part of a component that the run shows on a line of its own: the days before joining, and those of annual leave. */
+const PARTS: ReadonlySet<string> = new Set(['JOINER_DIFFERENCE_BASIC', 'JOINER_DIFFERENCE_ALLOWANCE', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE']);
+export const isPartOfComponent = (code: string): boolean => PARTS.has(code);
+
 /** Codes only an entry of the month can have, also after that entry was deleted. */
 const ENTERED: ReadonlySet<string> = new Set([
   // Hours entered in the run, unless the facts say that the attendance sheet pays some (T-0149).
@@ -41,7 +45,7 @@ const ENTERED: ReadonlySet<string> = new Set([
   ...ENTRY_TYPES.DEDUCTION.filter((code) => code !== 'ADVANCE_RECOVERY'),
 ]);
 
-type Line = Pick<PayLine, 'code' | 'kind' | 'name_ar'> & Partial<Pick<PayLine, 'formula'>>;
+type Line = Pick<PayLine, 'code' | 'kind' | 'name_ar'> & Partial<Pick<PayLine, 'formula' | 'of_code'>>;
 
 /** The employee's entries behind a line. `entries` = those that were in the calculation. What is paid outside the run is in no line. */
 export function entriesOfLine(line: Pick<PayLine, 'code' | 'kind'>, entries: readonly RunEntry[]): RunEntry[] {
@@ -60,7 +64,7 @@ export function lineSource(line: Line, entries: readonly RunEntry[], facts?: Pay
   if (line.code === 'LOAN_PAYOUT') return 'loan';
   // First: an advance taken back by hand has the code of the loans module.
   if (entriesOfLine(line, entries).length > 0 || ENTERED.has(line.code) || line.name_ar) return 'entered';
-  const source = BY_CODE[line.code] ?? 'component';
+  const source = BY_CODE[(isPartOfComponent(line.code) && line.of_code) || line.code] ?? 'component';
   // Housing by a formula; raised to the contract, the amount is the contract's (ADR-0018, amendment 2).
   return source === 'contract' && line.formula && line.formula.raised_to == null ? 'formula' : source;
 }

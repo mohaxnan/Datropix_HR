@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::calc::{
     JOINER_DIFFERENCE_ALLOWANCE, JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, OvertimeBasis,
-    PayLine,
+    PAID_LEAVE_ALLOWANCE, PAID_LEAVE_BASIC, PayLine,
 };
 use crate::entry_ways::OutsideRunAmount;
 use crate::payments::PayslipEarlierSalary;
@@ -138,6 +138,14 @@ fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) 
                 PayslipLanguage::En => format!("{JOINER_EN}: {of}"),
             }
         }
+        // The days of annual leave, of which allowance (T-0280 S7).
+        (None, _, _) if line.code == PAID_LEAVE_ALLOWANCE => {
+            let of = label_of(line.component(), header, language);
+            match language {
+                PayslipLanguage::Ar => format!("{LEAVE_AR}: {of}"),
+                PayslipLanguage::En => format!("{LEAVE_EN}: {of}"),
+            }
+        }
         (None, _, _) => label_of(&line.code, header, language),
     }
 }
@@ -145,6 +153,9 @@ fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) 
 /// What the lines of the days before joining are called; the names in [`SYSTEM_LABELS`] start with it.
 const JOINER_AR: &str = "فرق الأيام قبل المباشرة";
 const JOINER_EN: &str = "Days before joining";
+/// The same of the lines of the days of annual leave.
+const LEAVE_AR: &str = "الإجازة السنوية";
+const LEAVE_EN: &str = "Annual leave";
 
 /// [`label_of`] with the company's component names given (also the payroll report, T-0168).
 pub(crate) fn label_with(
@@ -264,6 +275,17 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ("BASIC", "الراتب الأساسي", "Basic Salary"),
     ("HOUSING", "بدل سكن", "Housing"),
     ("OTHER", "بدلات أخرى", "Other allowances"),
+    // The days of annual leave, when the company shows them on lines of their own (T-0280 S7).
+    (
+        PAID_LEAVE_BASIC,
+        "الإجازة السنوية: الراتب الأساسي",
+        "Annual leave: basic salary",
+    ),
+    (
+        PAID_LEAVE_ALLOWANCE,
+        "الإجازة السنوية: البدلات",
+        "Annual leave: allowances",
+    ),
     // What a joiner is not paid of the full month, when the company shows it on lines of its own (T-0278 S7).
     (
         JOINER_DIFFERENCE_BASIC,
@@ -438,7 +460,8 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
             pick("من", "of")
         ),
     ];
-    let raised = line.formula.as_ref().and_then(|rule| rule.raised_to);
+    let by_rule = line.formula.as_ref().and_then(|rule| rule.raised_to);
+    let raised = by_rule.or(basis.raised_to);
     if let Some(amount) = raised {
         steps.push(format!(
             "{} = {}",
@@ -456,6 +479,10 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
     // The result stays beside its "=" when the line breaks.
     let steps: Vec<String> = steps.iter().map(|s| s.replace("= ", "=\u{a0}")).collect();
     let rule = match basis.day_rule {
+        _ if basis.policy_hours.is_some() => pick(
+            "ساعات اليوم في سياسة أجر الساعة للموظف، على ألا تزيد على 8",
+            "the hours of the employee's hour policy, at most 8",
+        ),
         OvertimeDayRule::EightOrContract => pick(
             "8 ساعات، أو ساعات يوم العقد إن كانت أقل",
             "8 hours, or the contract's day when it is shorter",
@@ -1235,6 +1262,8 @@ mod tests {
             hourly_basic: 5_000,
             premium_bp: 5_000,
             hour_amount: 9_521,
+            policy_hours: None,
+            raised_to: None,
             whole_formula: false,
         });
         overtime
@@ -1910,5 +1939,41 @@ mod tests {
         assert!(crate::entry_names::is_reserved_code(
             JOINER_DIFFERENCE_ALLOWANCE
         ));
+    }
+
+    /// T-0280 S7: the days of annual leave in both languages, each allowance by its name.
+    #[test]
+    fn the_days_of_annual_leave_are_named_on_the_payslip() {
+        use crate::calc::{PaidLeaveDifference, leave_lines};
+        let mut slip = payslip();
+        slip.lines = leave_lines(PaidLeaveDifference::OwnLines);
+        slip.facts.carried_forward.clear();
+        slip.gross_amount = Money::from_halalas(1_320_000);
+        slip.deduction_amount = Money::from_halalas(0);
+        slip.net_amount = Money::from_halalas(1_320_000);
+        let today = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        for (language, basic, housing, counted) in [
+            (
+                PayslipLanguage::Ar,
+                "الإجازة السنوية: الراتب الأساسي",
+                "الإجازة السنوية: بدل سكن",
+                "10 يوم",
+            ),
+            (
+                PayslipLanguage::En,
+                "Annual leave: basic salary",
+                "Annual leave: Housing",
+                "10 days",
+            ),
+        ] {
+            let inputs = layout_inputs(&slip, &run(RunStatus::Locked), &header(), language, today);
+            let rows = &inputs["sections"][0]["rows"];
+            assert_eq!(rows[3], json!([basic, counted, "3,333.33"]));
+            assert_eq!(rows[4], json!([housing, counted, "833.33"]));
+            assert_eq!(inputs["sections"][0]["total"], "13,200.00");
+        }
+        for code in [PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE] {
+            assert!(crate::entry_names::is_reserved_code(code));
+        }
     }
 }

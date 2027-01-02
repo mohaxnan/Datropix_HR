@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::calc::{LineKind, PayLine, is_joiner_difference};
+use crate::calc::{LineKind, PayLine, is_joiner_difference, is_paid_leave, is_part_of_component};
 use crate::columns::{Groups, RunColumnGroup, outside_run_of};
 use crate::group_rights::{GroupRight, on_run};
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
@@ -55,11 +55,11 @@ pub enum RunTableColumnName {
     PaymentMethod,
     /// Days paid.
     WorkDays,
-    /// The line BASIC. In a run that shows the days before joining on lines of their own (T-0278 S7) it is the pay of the
-    /// full month; the difference is the ITEM JOINER_DIFFERENCE_BASIC.
+    /// The line BASIC with the lines that carry a part of it (`is_part_of_component`: JOINER_DIFFERENCE_BASIC,
+    /// PAID_LEAVE_BASIC). One of those that is asked for as an ITEM too is still counted here, as an allowance is in ALLOWANCES.
     Basic,
-    /// Every earning but the basic wage, overtime and the days before joining (the ITEMs JOINER_DIFFERENCE_BASIC and
-    /// JOINER_DIFFERENCE_ALLOWANCE).
+    /// Every earning that is neither in BASIC nor overtime, with the lines that carry a part of an allowance
+    /// (JOINER_DIFFERENCE_ALLOWANCE, PAID_LEAVE_ALLOWANCE) under the rule of BASIC.
     Allowances,
     Overtime,
     /// Every deduction but the GOSI share.
@@ -312,6 +312,7 @@ async fn prepare(
         notes: {
             let mut notes = notes(&run, &entity, shown.len(), payslips.len(), language);
             notes.extend(joiner_note(&shown, &input.columns, ar));
+            notes.extend(leave_note(&shown, &input.columns, ar));
             notes.extend(outside_note(&shown, ar));
             notes
         },
@@ -421,16 +422,17 @@ fn check_columns(payslips: &[Payslip], columns: &[RunTableColumn]) -> Result<(),
 }
 
 /// The line is counted in this column (the same rule as web `payrollModel.payslipColumns`; the totals of the
-/// groups as `/columns` counts them).
+/// groups as `/columns` counts them). BASIC and ALLOWANCES hold the lines that carry a part of them, also when
+/// such a line has a column of its own beside them, as an allowance has.
 fn counts_in(line: &PayLine, column: &RunTableColumn, groups: &Groups) -> bool {
     let code = line.code.as_str();
     let earning = line.kind == LineKind::Earning;
     let deduction = line.kind == LineKind::Deduction;
     match column.column {
-        RunTableColumnName::Basic => earning && code == "BASIC",
+        RunTableColumnName::Basic => earning && line.component() == "BASIC",
         RunTableColumnName::Overtime => earning && code == "OVERTIME",
         RunTableColumnName::Allowances => {
-            earning && code != "BASIC" && code != "OVERTIME" && !is_joiner_difference(code)
+            earning && line.component() != "BASIC" && code != "OVERTIME"
         }
         RunTableColumnName::Gosi => deduction && code == "GOSI_EMPLOYEE",
         RunTableColumnName::Deductions => deduction && code != "GOSI_EMPLOYEE",
@@ -689,7 +691,7 @@ fn headers(
         columns
             .iter()
             .filter(|column| column.column == RunTableColumnName::Item)
-            .filter(|column| !is_joiner_difference(column.code.as_deref().unwrap_or_default()))
+            .filter(|column| !is_part_of_component(column.code.as_deref().unwrap_or_default()))
             .filter(|column| (column.kind == Some(LineKind::Deduction)) == deductions)
             .map(|column| name_of(column, items))
             .collect()
@@ -710,11 +712,14 @@ fn headers(
                 let name = name_of(column, items);
                 let of = match column.kind {
                     Some(LineKind::Deduction) => pick("من الخصومات:", "Of deductions:"),
+                    _ if is_part_of_component(code) && code.ends_with("_BASIC") => {
+                        pick("من الراتب الأساسي:", "Of basic salary:")
+                    }
                     _ => pick("من البدلات والإضافات:", "Of allowances and additions:"),
                 };
-                if is_joiner_difference(code) {
-                    // Part of no other column: BASIC and ALLOWANCES are without it.
-                    (name.to_owned(), 24.0)
+                if is_part_of_component(code) {
+                    // A part of BASIC or of ALLOWANCES: it always says of which.
+                    (format!("{of} {name}"), 24.0)
                 } else if (added.contains(name) && deducted.contains(name)) || heads.contains(name)
                 {
                     // Only then the name alone does not say what it is: an addition or a deduction, or a column of its own (q1047-6).
@@ -737,34 +742,43 @@ fn headers(
     headers
 }
 
-/// The basic salary or the allowances of a joiner are shown for the full month, and the column with the days before he
-/// joined was not asked for: without this line the columns would seem not to add up.
+/// An item of a joiner (the basic salary, an allowance) is shown for the full month, and the column with the days before he
+/// joined was not asked for: without this line the item would read as what he was paid. BASIC and ALLOWANCES need no
+/// note, they hold those days.
 fn joiner_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Option<String> {
-    use RunTableColumnName as C;
-    let has = |name: C| columns.iter().any(|column| column.column == name);
+    let text = if ar {
+        "عمود البند المفرد هنا (الراتب الأساسي أو بدل بعينه) لشهر كامل، ولا يظهر في هذا الملف عمود فرق الأيام قبل المباشرة لمن باشر خلال الشهر."
+    } else {
+        "The column of a single item (basic pay or one allowance) is of a full month here; the column with the days before joining is not in this file."
+    };
+    part_is_missing(shown, columns, is_joiner_difference).then(|| text.to_owned())
+}
+
+/// The same of the days of annual leave that a run shows on lines of their own (T-0280 S7).
+fn leave_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Option<String> {
+    let text = if ar {
+        "عمود البند المفرد هنا (الراتب الأساسي أو بدل بعينه) بدون أيام الإجازة السنوية المدفوعة، ولا يظهر عمودها في هذا الملف."
+    } else {
+        "The column of a single item (basic pay or one allowance) is without the paid days of annual leave here; their column is not in this file."
+    };
+    part_is_missing(shown, columns, is_paid_leave).then(|| text.to_owned())
+}
+
+/// Somebody has a line `is_part` of a component whose ITEM is a column here, and that line has none.
+fn part_is_missing(
+    shown: &[&Payslip],
+    columns: &[RunTableColumn],
+    is_part: fn(&str) -> bool,
+) -> bool {
     let item = |code: &str| {
         columns
             .iter()
             .any(|column| column.code.as_deref() == Some(code))
     };
-    let missing = shown.iter().flat_map(|slip| &slip.lines).any(|line| {
-        let of = line.component();
-        let full = item(of)
-            || if of == "BASIC" {
-                has(C::Basic)
-            } else {
-                has(C::Allowances)
-            };
-        is_joiner_difference(&line.code) && full && !item(&line.code)
-    });
-    missing.then(|| {
-        let text = if ar {
-            "الراتب الأساسي والبدلات هنا لشهر كامل، ولا يظهر في هذا الملف عمود فرق الأيام قبل المباشرة لمن باشر خلال الشهر."
-        } else {
-            "Basic pay and allowances are of a full month here; the column with the days before joining is not in this file."
-        };
-        text.to_owned()
-    })
+    shown
+        .iter()
+        .flat_map(|slip| &slip.lines)
+        .any(|line| is_part(&line.code) && item(line.component()) && !item(&line.code))
 }
 
 /// What was recorded in the run and is in none of its figures (T-0280).
@@ -1402,6 +1416,34 @@ mod tests {
         assert_eq!(texts(&columns[..3]), ["الراتب الأساسي", "بدل", "بدل (2)"]);
     }
 
+    /// A line that is a part of BASIC always says so; the other items keep their own rule beside it (q1047-6).
+    #[test]
+    fn a_part_of_basic_says_so_beside_an_item_named_like_a_column() {
+        let items = BTreeMap::from([
+            ("PAID_LEAVE_BASIC".to_owned(), "Annual leave".to_owned()),
+            ("LEAVE_FINE".to_owned(), "Annual leave".to_owned()),
+            ("TOTAL".to_owned(), "Total deductions".to_owned()),
+        ]);
+        let columns = [
+            item("PAID_LEAVE_BASIC", LineKind::Earning),
+            item("LEAVE_FINE", LineKind::Deduction),
+            item("TOTAL", LineKind::Deduction),
+            column(RunTableColumnName::DeductionsTotal),
+        ];
+        let fixed = headers(&columns[3..], &items, false).remove(2);
+        assert_eq!(fixed.0, "Total deductions");
+        assert_eq!(
+            headers(&columns, &items, false)[2..],
+            [
+                ("Of basic salary: Annual leave".to_owned(), 24.0),
+                // The name of a part is no second item of that name.
+                ("Annual leave".to_owned(), 20.0),
+                ("Of deductions: Total deductions".to_owned(), 20.0),
+                fixed,
+            ]
+        );
+    }
+
     #[test]
     fn the_workbook_has_numbers_and_no_formula() {
         let table = Table {
@@ -1472,27 +1514,122 @@ mod tests {
             .collect();
         assert_eq!(
             cells,
-            [1_000_000, 320_000, -483_871, -150_000, 686_129, 676_129]
+            [516_129, 170_000, -483_871, -150_000, 686_129, 676_129]
         );
-        assert_eq!(cells[..4].iter().sum::<i64>(), cells[4]);
+        assert_eq!(cells[0] + cells[1], cells[4]);
         let names = BTreeMap::from([(
             "JOINER_DIFFERENCE_BASIC".to_owned(),
             "Days before joining: basic salary".to_owned(),
         )]);
         assert_eq!(
             headers(std::slice::from_ref(&basic), &names, false)[2].0,
-            "Days before joining: basic salary"
+            "Of basic salary: Days before joining: basic salary"
+        );
+        assert_eq!(
+            headers(std::slice::from_ref(&allowance), &names, false)[2].0,
+            "Of allowances and additions: JOINER_DIFFERENCE_ALLOWANCE"
         );
         let shown: Vec<&Payslip> = slips.iter().collect();
         let said = |columns: &[RunTableColumn]| joiner_note(&shown, columns, true).is_some();
         assert!(!said(&columns));
-        assert!(said(&columns[..3]) && said(&columns[..1]));
+        // The groups hold the days; an item of its own does not.
+        assert!(!said(&columns[..3]) && !said(&columns[..1]));
         assert!(said(&[item("HOUSING", LineKind::Earning)]));
-        assert!(!said(&[basic, column(RunTableColumnName::Basic)]));
+        assert!(said(&[
+            item("BASIC", LineKind::Earning),
+            columns[1].clone()
+        ]));
+        assert!(!said(&[basic, item("BASIC", LineKind::Earning)]));
         assert!(!said(&[column(RunTableColumnName::Net)]));
         // Nobody joined, or the difference is in the pay: nothing to say.
         let in_pay = [slip(1, joiner_lines(JoinerDifference::InPay))];
         let shown: Vec<&Payslip> = in_pay.iter().collect();
-        assert_eq!(joiner_note(&shown, &columns[..2], true), None);
+        let housing = [item("HOUSING", LineKind::Earning)];
+        assert_eq!(joiner_note(&shown, &housing, true), None);
+    }
+
+    /// T-0280 S7: the days of annual leave in columns of their own, and the row still adds up.
+    #[test]
+    fn annual_leave_has_columns_of_its_own() {
+        use crate::calc::{PaidLeaveDifference, leave_lines};
+        let slips = [slip(1, leave_lines(PaidLeaveDifference::OwnLines))];
+        let groups = Groups::of(&slips, &HashSet::new());
+        let columns = [
+            column(RunTableColumnName::Basic),
+            column(RunTableColumnName::Allowances),
+            item("PAID_LEAVE_BASIC", LineKind::Earning),
+            item("PAID_LEAVE_ALLOWANCE", LineKind::Earning),
+            column(RunTableColumnName::Gross),
+            column(RunTableColumnName::FixedPayTotal),
+        ];
+        assert!(check_columns(&slips, &columns).is_ok());
+        let cells: Vec<i64> = columns
+            .iter()
+            .map(|c| amount(&slips[0], c, &groups).unwrap())
+            .collect();
+        // A third of the month; the allowances with the bonus of 100.00.
+        assert_eq!(
+            cells,
+            [1_000_000, 320_000, 333_333, 103_333, 1_320_000, 1_310_000]
+        );
+        assert_eq!(cells[0] + cells[1], cells[4]);
+        let shown: Vec<&Payslip> = slips.iter().collect();
+        assert_eq!(leave_note(&shown, &columns, true), None);
+        assert_eq!(leave_note(&shown, &columns[..3], true), None);
+        let housing = [item("HOUSING", LineKind::Earning)];
+        assert!(leave_note(&shown, &housing, true).is_some());
+        assert_eq!(joiner_note(&shown, &housing, true), None);
+        let in_pay = [slip(1, leave_lines(PaidLeaveDifference::InPay))];
+        let shown: Vec<&Payslip> = in_pay.iter().collect();
+        assert_eq!(leave_note(&shown, &housing, true), None);
+    }
+
+    /// T-0280 S7: the short table. BASIC and ALLOWANCES hold the lines that carry a part of them, so they add up to gross
+    /// without a note. A line that is asked for as an item too changes nothing in its group, as an allowance does not.
+    #[test]
+    fn basic_and_allowances_add_up_to_gross() {
+        use crate::calc::{JoinerDifference, PaidLeaveDifference, joiner_lines, leave_lines};
+        let joiner = joiner_lines(JoinerDifference::OwnLines);
+        let leave = leave_lines(PaidLeaveDifference::OwnLines);
+        // Both in one month: the lines of the joiner with the leave lines of the other beside them.
+        let mut both = joiner.clone();
+        both.extend(
+            leave
+                .iter()
+                .filter(|line| is_paid_leave(&line.code))
+                .cloned(),
+        );
+        let (name, earning) = (column, LineKind::Earning);
+        let short = [
+            name(RunTableColumnName::Basic),
+            name(RunTableColumnName::Allowances),
+        ];
+        for (lines, parts) in [(joiner, 2), (leave, 2), (both, 4)] {
+            let slip = slip(1, lines);
+            let gross = slip.gross_amount.halalas();
+            let slips = [slip];
+            let groups = Groups::of(&slips, &HashSet::new());
+            let of = |column: &RunTableColumn| amount(&slips[0], column, &groups).unwrap();
+            let groups_alone = [of(&short[0]), of(&short[1])];
+            assert_eq!(groups_alone.iter().sum::<i64>(), gross);
+            let shown: Vec<&Payslip> = slips.iter().collect();
+            assert_eq!(joiner_note(&shown, &short, true), None);
+            assert_eq!(leave_note(&shown, &short, true), None);
+
+            let codes: std::collections::BTreeSet<&str> = slips[0]
+                .lines
+                .iter()
+                .map(|line| line.code.as_str())
+                .filter(|code| is_part_of_component(code))
+                .collect();
+            assert_eq!(codes.len(), parts);
+            // With every one of them as an item beside the groups.
+            let mut columns = short.to_vec();
+            columns.extend(codes.into_iter().map(|code| item(code, earning)));
+            assert!(check_columns(&slips, &columns).is_ok());
+            let cells: Vec<i64> = columns.iter().map(of).collect();
+            assert_eq!(cells[..2], groups_alone);
+            assert!(cells[2..].iter().all(|amount| *amount != 0));
+        }
     }
 }
