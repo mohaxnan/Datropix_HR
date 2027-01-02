@@ -499,6 +499,12 @@ SELECT r.tenant_id, r.id, e.id, r.period_start, (r.period_start + interval '1 mo
        (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0294 (migration 0178): a payslip with a late unpaid leave that HR left as it was paid.
+INSERT INTO payroll_late_leave_left (tenant_id, run_id, employee_id, days_x100, amount, facts_digest, reason, left_by_membership_id)
+SELECT r.tenant_id, r.id, e.id, 100, -1000, repeat('a', 64), 'Synthetic reason',
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
+FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
+WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id)
 SELECT r.tenant_id, r.id, e.id, 'BONUS', 1000, DATE '2026-03-31', gen_random_uuid(), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id

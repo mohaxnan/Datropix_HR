@@ -23,6 +23,7 @@ use db::TenantTx;
 use kernel::{AppError, CivilDate, EmployeeRef, Money, PageInfo, Timestamp};
 use loans::loans::PayoutMethod;
 use payroll::late_joiners::OwedEarlierMonth;
+use payroll::late_unpaid_leave::LateUnpaidLeaveSum;
 use payroll::open_differences::OpenDifferenceSum;
 use payroll::settlement_differences::SettlementDifferenceLine;
 use serde::{Deserialize, Serialize};
@@ -398,6 +399,11 @@ pub struct Settlement {
     /// also once it is paid, and in the answer of sending it; null when there is none. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub attendance_differences: Option<OpenDifferenceSum>,
+    /// Locked payslips of his that took another unpaid leave than is right today and that nobody answered (warning LATE_UNPAID_LEAVE,
+    /// T-0294): `/v1/payroll/late-unpaid-leave`. Not in `net_amount`: a correction of the payslip brings it here. Filled where
+    /// `attendance_differences` is; null when there is none. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub late_unpaid_leave: Option<LateUnpaidLeaveSum>,
     /// Monthly sheets that are still open although a run was sent without them (warning PAID_WITHOUT_SHEET), oldest first. What they will say
     /// about him is not known yet. Filled where `attendance_differences` is. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
@@ -442,6 +448,7 @@ pub struct Settlement {
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
     /// ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they are not in
     /// `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
+    /// LATE_UNPAID_LEAVE (`late_unpaid_leave`: an unpaid leave his salaries did not take, or took and should not have; it stops nothing),
     /// ATTENDANCE_CHOICE_OUTDATED (a day changed after somebody chose about its difference: blocks sending until he chooses again, line CHANGED),
     /// ATTENDANCE_OVERTIME_BY_HAND (a TAKEN line has `by_hand`, or a NOT_TAKEN_BACK one has it in his favour: HR settles that part by hand),
     /// ATTENDANCE_DIFFERENCES_CHANGED (one of `attendance_lines` was worth something else when it was approved, so it went back to DRAFT: read
@@ -2366,6 +2373,7 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
         attendance_to_pay: money("attendance_to_pay")?,
         attendance_to_take: money("attendance_to_take")?,
         attendance_differences: None,
+        late_unpaid_leave: None,
         unconfirmed_sheets: Vec::new(),
         additions_total: money("additions_total")?,
         deductions_total: money("deductions_total")?,

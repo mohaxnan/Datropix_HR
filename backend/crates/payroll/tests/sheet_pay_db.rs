@@ -4,6 +4,7 @@
 //! run that was sent by the release before keeps its pay. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod late_leave;
 mod part_month;
 
 use std::sync::Arc;

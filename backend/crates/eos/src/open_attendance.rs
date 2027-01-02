@@ -5,12 +5,14 @@
 //! - **Differences**: changed days that neither a run nor the settlement has ([`DIFFERENCES_OPEN`], `attendance_differences`): those the
 //!   settlement cannot price or that wait for an answer, and those that became known later. HR settles them; the overtime that waits is said
 //!   in minutes, for it is in no amount.
-//! - Both are worked out anew at each reading, in every state of the settlement: a sheet can be confirmed, and a day can change, after he was
+//! - **Late unpaid leave** that no sheet settles and nobody answered ([`LATE_UNPAID_LEAVE`], `late_unpaid_leave`, T-0294): HR corrects that
+//!   payslip, or leaves it.
+//! - All are worked out anew at each reading, in every state of the settlement: a sheet can be confirmed, and a day can change, after he was
 //!   paid (q1139-1). They stop nothing and change no amount.
 
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
-use payroll::{open_differences, unconfirmed};
+use payroll::{late_unpaid_leave, open_differences, unconfirmed};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -22,6 +24,9 @@ pub const DIFFERENCES_OPEN: &str = "ATTENDANCE_DIFFERENCES_OPEN";
 
 /// Warning: a monthly sheet of his is open although his run was sent without it.
 pub const PAID_WITHOUT_SHEET: &str = "PAID_WITHOUT_SHEET";
+
+/// Warning: locked payslips of his that took another unpaid leave than is right today.
+pub const LATE_UNPAID_LEAVE: &str = "LATE_UNPAID_LEAVE";
 
 /// A monthly sheet that is not confirmed, of days a sent run paid without it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -40,7 +45,8 @@ pub struct UnconfirmedSheet {
     pub to: CivilDate,
 }
 
-/// Fills `unconfirmed_sheets` and `attendance_differences` of a settlement that is read on its own, and says both warnings.
+/// Fills `unconfirmed_sheets`, `attendance_differences` and `late_unpaid_leave` of a settlement that is read on its own, and says their
+/// warnings.
 pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
     let last_day = s.last_working_day.as_naive();
     // A cancelled settlement settles nothing.
@@ -49,6 +55,7 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
         _ => settlement_differences::handled(&s.attendance_lines),
     };
     s.attendance_differences = open_differences::sum_beside(tx, s.employee_id, &handled).await?;
+    s.late_unpaid_leave = late_unpaid_leave::sum_of_person(tx, s.employee_id).await?;
     s.unconfirmed_sheets = unconfirmed::paid_without_sheet(tx, s.employee_id, last_day)
         .await?
         .into_iter()
@@ -62,10 +69,14 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
             to: CivilDate::from_naive(one.to),
         })
         .collect();
-    s.warnings
-        .retain(|w| w != DIFFERENCES_OPEN && w != PAID_WITHOUT_SHEET);
+    s.warnings.retain(|w| {
+        ![DIFFERENCES_OPEN, PAID_WITHOUT_SHEET, LATE_UNPAID_LEAVE].contains(&w.as_str())
+    });
     if s.attendance_differences.is_some() {
         s.warnings.push(DIFFERENCES_OPEN.to_owned());
+    }
+    if s.late_unpaid_leave.is_some() {
+        s.warnings.push(LATE_UNPAID_LEAVE.to_owned());
     }
     if !s.unconfirmed_sheets.is_empty() {
         s.warnings.push(PAID_WITHOUT_SHEET.to_owned());

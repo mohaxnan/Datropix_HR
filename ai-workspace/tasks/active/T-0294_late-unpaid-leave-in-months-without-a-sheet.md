@@ -1,6 +1,6 @@
 # T-0294 — Unpaid leave approved after the lock, in months paid without a confirmed sheet
 
-- **Status:** backlog; design approved by claude-orch 2027-01-02, nothing written. Start only on the coordinator's word
+- **Status:** active; server part written 2027-01-02 on `task/T-0294-late-unpaid-leave-server` (on `a2252d0a1`), see "Server part"; the page is claude-web's
 - **Agent role:** claude-backend (server), claude-web (page)
 - **Found by:** T-0293; the rule is on `main`
 
@@ -36,3 +36,13 @@ A month paid with the source LIVE or NONE has no sheet, so a late unpaid leave o
 - A difference has one final decision: its row in `time_sheet_differences`. The table of this card is only for leave that has no such row.
 - A settlement that holds a difference is a claim in the migration of T-0290. It answers through `PayrollLocks::difference_holder`; he writes that, and the changes in `decide_difference`, `move_difference`, reopening and `due`. This card leaves those functions alone.
 - The count and the sum of this card's rows get a field of their own on the settlement. `attendance_differences` and `attendance_lines` stay as they are.
+
+## Server part (claude-backend, 2027-01-02)
+- `payroll/src/late_unpaid_leave.rs`, its own module: the sick leave list shares only which days a payslip counted (`sick_review::days_counted`), because the two rules for taken and right are different.
+- `GET /v1/payroll/late-unpaid-leave` (`payroll.run.read`): `state` OPEN (default) or LEFT, legal entity, month, employee, name; `sum` over all pages; pages.
+- `PUT` and `DELETE /v1/payroll/late-unpaid-leave/{run_id}/{employee_id}/left` (`payroll.run.manage`): leave it with a reason and the `check` of what was read; take that back. Nobody for himself, the account owner excepted.
+- It works the other way round too: an unpaid leave that the salary took and that was taken back later is owed to him, with a plus sign.
+- A payslip whose sheet is still open (sent without a confirmed sheet) is not listed: the sheet will judge its days.
+- Month check: `late_unpaid_leave` (sum of earlier months of the legal entity). Settlement: `late_unpaid_leave` and the warning LATE_UNPAID_LEAVE, in the settlement and its document, not in the list of settlements.
+- Migration 0178, one table. Audit: `payroll.late_unpaid_leave.leave`, `payroll.late_unpaid_leave.take_back`, without the reason.
+- Tests: `payroll/tests/late_leave/mod.rs` (point 10, rights, himself, pages, another company), `eos/tests/settlement_attendance` (one). No test has a sheet that HR left out as a whole.
