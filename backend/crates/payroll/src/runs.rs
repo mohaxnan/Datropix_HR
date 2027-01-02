@@ -428,7 +428,7 @@ pub struct RunEntryInput {
     #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20000))]
     pub overtime_minutes: Option<i32>,
     /// Work days to add (ADDITION) or to take off (DEDUCTION) instead of an amount (T-0198d): whole
-    /// days, 1–31. Each calculation turns them into money at the daily wage (monthly wage / 30). Without
+    /// days, 1–31. Each calculation turns them into money at the daily wage ([`DayRules`]). Without
     /// `amount`, `code` and names; the note is required. Not for OVERTIME.
     #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 31))]
     pub days: Option<i32>,

@@ -62,7 +62,7 @@ amounts for the example employee, and says what the run does about it.
 | Slice | What | Migration | State |
 |---|---|---|---|
 | A | Repairs with nothing offered: the two divisors, overtime, the four places that did not read the run's rules (d868-1), q1056-1, and no part month below its calendar share. Amounts of the built-in rules saved before and compared after | none | built, draft PR; not reviewed, no CI run yet |
-| B | Calendar days, 24 and 26 offered; open runs follow; the cap of all unpaid days of a month for runs with a chosen basis (q953-2 stays its own row for everybody else) | 0164 | waits for T-0288 S1 |
+| B | Calendar days, 24 and 26 offered; open runs follow; the cap of all unpaid days of a month for runs with a chosen basis (q953-2 stays its own row for everybody else) | 0164 | written, not compiled; on T-0288 S1 |
 | Web | The choice, the example, the warning, the question before saving | — | claude-web, after B |
 
 The part month stays by calendar in B; T-0287 adds it. The setting is called complete only after that.
@@ -80,6 +80,7 @@ The part month stays by calendar in B; T-0287 adds it. The setting is called com
 - [ ] Web: the warning appears for 24 and 26 and for calendar days in a February, and not for 30.
 
 ## Open questions
+- **Overtime is not confirmed:** it follows the chosen basis, at most 30 (claude-orch, 2027-01-02). The reference's own figure is not known yet; if it is another, one line changes, `DayPrice::added` where the hour is priced.
 - The lawyer row above.
 - Do 24 and 26 also count for the value of a leave day at the end of service? Proposal: no, the settlement keeps its own rules (Arts. 77, 84, 111).
 
@@ -89,6 +90,7 @@ T-0251 S1, T-0280, T-0287, ADR-0018
 ## Log
 - 2027-01-02 claude-backend: claimed; cut approved by claude-orch; slice A started on `8e629e9f4`.
 - 2027-01-02 claude-backend: slice A built on `task/T-0286-day-basis-server`.
+- 2027-01-02 claude-backend: slice B written on `task/T-0286-day-basis-choices-server`; rows of the review of slice A: q1085-1, -2, -4 and -5 go with it, q1085-3 is a pull request of its own.
 
 ## Evidence (slice A)
 - 674 months saved with the code of `e34a789e4` (`payroll/tests/saved_amounts/built_in_rules.txt`), compared after the change: equal to the halala.

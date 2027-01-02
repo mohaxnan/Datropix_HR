@@ -872,10 +872,10 @@ numbers and is never logged (the audit row holds counts only).
   never `company_source` alone. A run opened while its group states nothing follows the company's setting live, as before 0128.
 - **Pay day** (`pay_date` of a run): the group's day in the run's own month, the last day in a shorter month. Display, and what the web
   proposes as the date of the bank file; `wps` still takes today when no date is sent. No amount reads it.
-- **Day bases: only DAYS_30 is offered** (`OFFERED_DAY_BASES`). What CALENDAR_DAYS lacks: card T-0280, S1.
+- **Day bases:** DAYS_30, CALENDAR_DAYS, DAYS_24 and DAYS_26 (`OFFERED_DAY_BASES`, T-0286).
 
 ## Calculation settings per pay group (src/calculation_settings.rs, T-0251 S1, migration 0114)
-- Two settings, the day rules of a run (`calc::DayRules`): `day_basis` (DAYS_30 built in / CALENDAR_DAYS: what the
+- Two settings, the day rules of a run (`calc::DayRules`): `day_basis` (DAYS_30 built in / CALENDAR_DAYS / DAYS_24 / DAYS_26: what the
   monthly wage is divided by for the wage of a day) and `proration` (CALENDAR_DAYS built in / DAY_BASIS: how a month
   worked in part is paid). The built-in values are the behaviour before the settings, so nothing changes for a company
   that never opens them.
@@ -893,10 +893,11 @@ numbers and is never logged (the audit row holds counts only).
   `/v1/payroll/pay-groups/{pay_group_id}/calculation-settings` (`payroll.run.read` / `payroll.component.manage`); the
   answer marks what is inherited and lists the values that can be chosen. Audited `payroll.calculation_setting.update`
   with the old and the new value.
-- A run takes the values of its group when it is opened and keeps them (`payroll_runs.day_basis`, `.proration`, triggers
-  `payroll_runs_take_settings` / `_keep_settings`; shown as `PayrollRun.day_rules`). A change reaches the runs opened
-  after it; an open month and a closed month keep theirs. To calculate an open month with new values, delete the run and
-  open it again.
+- A run takes the values of its group when it is opened (triggers `payroll_runs_take_settings` / `_keep_settings`; shown as
+  `PayrollRun.day_rules`). **Day basis and part month follow a change while the run is DRAFT or CALCULATED and was never locked**
+  (T-0286, migration 0164): `set` gives them to a draft at once and marks a calculated run, and the calculation takes what is in
+  force (`runs::months_of`) and writes it. A run sent, approved, locked or reopened keeps its own, and every run keeps the other three
+  settings. `open_runs` of the answer names the runs a change reaches; `expected_version` refuses a change of a page that is behind.
 - What follows the day basis (`calc::DayPrice`, T-0286), for the full wage: a day taken off (absence, unpaid leave, the unpaid share
   of sick days, days taken off by hand) and the minute wage (late, early leave, short hours) divide by the basis, **at least 30**; a
   day added and the hour of overtime divide by the basis, **at most 30**. A base of an item's own divides by the basis itself, and
@@ -905,6 +906,9 @@ numbers and is never logged (the audit row holds counts only).
 - The places outside `calculate` read the rules of their run too: `corrections` (`DayWages`), `sick_review::right_amount`,
   `attendance_difference` (`Taken::month`) and the payslip's `work_days.day_divisor`.
 - **The built-in rules never move:** `src/saved_amounts.rs` holds some 700 months calculated with the code before T-0286.
-- Offered today: the built-in values only (`OFFERED_DAY_BASES`, `OFFERED_PRORATIONS`; another value = 400 NOT_OFFERED).
-  More is offered by the next slices of T-0286 and T-0287. A basis of the working days of the month is not built: it needs the law
-  check and a source for the work days of a month.
+- A run with another basis than 30 (`DayRules::chosen`) never takes more for the unpaid days of a month together than its days are
+  paid; for everybody else that is the open row q953-2.
+- Overtime follows the basis by our own reading; the reference's figure is not confirmed. The one line to change: `DayPrice::added`
+  where the hour of overtime is priced.
+- Offered today: every day basis, and the part month by the calendar only (`OFFERED_PRORATIONS`, T-0287; another value = 400
+  NOT_OFFERED). A basis of the real working days of the month is not built: it needs the law check and a source for those days.

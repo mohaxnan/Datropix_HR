@@ -100,13 +100,13 @@ pub struct WorkDays {
     /// joins on the 16th of a month of 31 days has 15 paid days.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub month_counted_as: Option<i64>,
-    /// What a day of absence, leave or a manual difference divides the monthly wage by. Days outside
+    /// What a day taken off (absence, leave, days taken off by hand) divides the monthly wage by, at least 30. Days outside
     /// the employment (JOINED, LEFT) use `days_in_month` instead.
     pub day_divisor: i64,
-    /// Only where the law lowers what a day taken off costs (T-0286): the smaller number of days the company divides its months by
-    /// (24, 26, or 28 and 29 in a February by calendar days). A day added is divided by it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub day_divisor_chosen: Option<i64>,
+    /// What a day added divides the monthly wage by (T-0286): the days the company divides its months by, at most 30, where
+    /// `day_divisor` is at least 30. Below 30, the law lowers what a day taken off would cost by the same number. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub day_divisor_added: i64,
     /// Days paid, the manual differences included. A sick day paid in part counts as paid. More than
     /// the month or below zero when the manual differences say so. With half a day not paid (`days_not_paid_x100`)
     /// the half is paid: this figure then counts that day as paid.
@@ -168,7 +168,7 @@ pub fn work_days(
         days_in_month,
         month_counted_as,
         day_divisor: price.taken_off(),
-        day_divisor_chosen: Some(price.chosen()).filter(|days| *days < price.taken_off()),
+        day_divisor_added: price.added(),
         days_paid: month_counted_as.unwrap_or(days_in_month) - days_not_paid + days_added
             - days_deducted,
         days_not_paid,

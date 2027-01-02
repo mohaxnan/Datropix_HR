@@ -555,6 +555,55 @@ async fn a_request_approved_after_the_salary_is_paid_once_in_the_next_one() {
     w.db.drop_database().await;
 }
 
+/// T-0286, q1085-4: a later difference is priced as the run of its month priced an hour, by 24 days, also when the company is back at
+/// 30 days: two hours are 2 x (6 000 / 24 / 8 + 5 000 / 24 / 8 / 2) = 88.54. His payslip of November says both divisors.
+#[tokio::test]
+async fn a_later_difference_keeps_the_day_basis_of_its_month() {
+    const BY_24_DAYS: i64 = 8_854;
+    let w = world().await;
+    let basis = async |value: &str| {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        sqlx::query(
+            "INSERT INTO payroll_calculation_settings (tenant_id, day_basis) VALUES ($1, $2) \
+             ON CONFLICT ON CONSTRAINT payroll_calculation_settings_scope DO UPDATE SET day_basis = EXCLUDED.day_basis",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(value)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    };
+    basis("DAYS_24").await;
+    answer(&w, w.first, true).await;
+    answer(&w, w.second, false).await;
+    confirm(&w).await;
+    let november = run_of(&w, MONTH).await;
+    assert_eq!(paid(&w, november, w.first, "OVERTIME").await, BY_24_DAYS);
+    let days = payslip(&w, november, w.first).await.work_days;
+    assert_eq!((days.day_divisor, days.day_divisor_added), (30, 24));
+    pay(&w, november).await;
+
+    basis("DAYS_30").await;
+    approved(&w, w.second, 120).await;
+    let found = waiting(&w).await;
+    let add = SheetDifferenceInput {
+        action: SheetDifferenceAction::Add,
+        accepted_minutes: Some(120),
+        reason: None,
+        facts_key: found[0].facts_key.clone(),
+        salary_month: None,
+    };
+    sheet::decide_difference(&w.time, &caller(&w.owner), &meta(), found[0].id, &add)
+        .await
+        .unwrap();
+    let december = run_of(&w, "2026-12").await;
+    assert_eq!(paid(&w, december, w.second, DIFFERENCE).await, BY_24_DAYS);
+    let days = payslip(&w, december, w.second).await.work_days;
+    assert_eq!((days.day_divisor, days.day_divisor_added), (30, 30));
+    w.db.drop_database().await;
+}
+
 /// HR is the manager of `employee`, so that the request of the account owner has somebody to answer it. HR's own
 /// record stands in another legal entity: it is in no run here.
 async fn hr_manages(w: &World, employee: Uuid) {

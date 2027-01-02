@@ -1,7 +1,7 @@
 //! T-0251 S1 against a real PostgreSQL: payroll calculation settings of the company and of one pay group (migration
 //! 0114). Nothing stated = the built-in values; a pay group follows the company default unless it states its own;
-//! a run takes the values of its group when it is opened and keeps them, so a change made while a month is open
-//! does not alter that month and a closed month keeps its values; only offered values pass the API; every change is
+//! a run takes the values of its group when it is opened; until it is sent, the day basis and the part month follow a later change
+//! (T-0286), and a sent or closed month keeps its values; only offered values pass the API; every change is
 //! audited; the database keeps the values of a run. Values the API does not offer yet are stated here by SQL, as
 //! the calculation already follows whatever a run carries. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -364,7 +364,16 @@ async fn settings_are_built_in_until_stated_and_a_group_follows_the_company() {
         (BUILT_IN.day_basis, BUILT_IN.proration)
     );
     assert!(company.day_basis_inherited && company.proration_inherited);
-    assert_eq!(company.offered_day_bases, [DayBasis::Days30]);
+    assert_eq!(
+        company.offered_day_bases,
+        [
+            DayBasis::Days30,
+            DayBasis::CalendarDays,
+            DayBasis::Days24,
+            DayBasis::Days26
+        ]
+    );
+    assert_eq!((company.version, company.open_runs.len()), (0, 0));
     assert_eq!(company.offered_prorations, [Proration::CalendarDays]);
     let of_group = settings(&w, Some(branch)).await;
     assert_eq!(of_group.pay_group_id, Some(branch));
@@ -410,15 +419,6 @@ async fn settings_are_built_in_until_stated_and_a_group_follows_the_company() {
     assert!(!settings(&w, None).await.day_basis_inherited);
 
     // Values that are not offered yet are refused, and nothing is written.
-    let basis = set(&w, &w.hr, None, Some(DayBasis::CalendarDays), None)
-        .await
-        .unwrap_err();
-    refused(
-        &basis,
-        ErrorCode::ValidationFailed,
-        "day_basis",
-        "NOT_OFFERED",
-    );
     let by_the_day = set(&w, &w.hr, Some(branch), None, Some(Proration::DayBasis))
         .await
         .unwrap_err();
@@ -455,7 +455,7 @@ async fn settings_are_built_in_until_stated_and_a_group_follows_the_company() {
 }
 
 #[tokio::test]
-async fn a_run_takes_the_settings_of_its_group_when_opened_and_keeps_them() {
+async fn a_run_takes_the_settings_of_its_group_until_it_is_sent_and_then_keeps_them() {
     let w = world().await;
     let [j1, j2] = w.joiners;
     let branch = group(&w, "مجموعة الفرع").await;
@@ -492,24 +492,21 @@ async fn a_run_takes_the_settings_of_its_group_when_opened_and_keeps_them() {
     let of_branch = settings(&w, Some(branch)).await;
     assert_eq!(of_branch.day_basis, DayBasis::CalendarDays);
     assert!(of_branch.day_basis_inherited && !of_branch.proration_inherited);
-    // The open month is not altered, calculated again or not.
-    assert_eq!(calculate(&w, main.id).await.day_rules, BUILT_IN);
-    assert_eq!(calculate(&w, other.id).await.day_rules, by_the_day);
-    assert_eq!(gross(&w, main.id, j1).await, 309_677);
-    assert_eq!(gross(&w, other.id, j2).await, 320_000);
-
-    // Both close with the values they were opened with.
-    let closed = close(&w, main.id).await;
-    assert_eq!(closed.status, RunStatus::Locked);
-    assert_eq!(closed.day_rules, BUILT_IN);
-    assert_eq!(close(&w, other.id).await.day_rules, by_the_day);
-
-    // February 2027 (28 days) opens with the new values: the group follows the company's day basis.
+    // The open month takes them at its next calculation (T-0286), and closes with them.
     let by_calendar = DayRules {
         day_basis: DayBasis::CalendarDays,
         proration: Proration::CalendarDays,
         ..BUILT_IN
     };
+    assert_eq!(calculate(&w, main.id).await.day_rules, by_calendar);
+    assert_eq!(calculate(&w, other.id).await.day_rules, by_calendar);
+    assert_eq!(gross(&w, main.id, j1).await, 309_677);
+    assert_eq!(gross(&w, other.id, j2).await, 309_677);
+    let closed = close(&w, main.id).await;
+    assert_eq!(closed.status, RunStatus::Locked);
+    assert_eq!(close(&w, other.id).await.day_rules, by_calendar);
+
+    // February 2027 (28 days) opens with the same: the group follows the company's day basis.
     let february = default_run(&w, "2027-02").await;
     assert_eq!(february.day_rules, by_calendar);
     assert_eq!(
@@ -549,6 +546,167 @@ async fn a_run_takes_the_settings_of_its_group_when_opened_and_keeps_them() {
     w.db.drop_database().await;
 }
 
+/// T-0286: a change of the day basis reaches the runs that were never sent and no other: a calculated one is marked, one that was not
+/// calculated has it at once, a sent one and a locked one keep theirs, also when the locked one is opened again. The page names the
+/// runs before, and a change that did not see the last one is refused.
+#[tokio::test]
+async fn a_change_of_the_day_basis_reaches_the_runs_that_were_never_sent() {
+    let w = world().await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    place(&w, branch, w.joiners[1], "2027-01").await;
+    let january = default_run(&w, "2027-01").await;
+    close(&w, january.id).await;
+    let february = default_run(&w, "2027-02").await;
+    calculate(&w, february.id).await;
+    let of_branch = group_run(&w, branch, "2027-01").await;
+    let named = |settings: &CalculationSettings| -> Vec<(Uuid, RunStatus, bool)> {
+        let runs = settings.open_runs.iter();
+        runs.map(|run| (run.run_id, run.status, run.follows_day_basis))
+            .collect()
+    };
+    let company = settings(&w, None).await;
+    assert_eq!(
+        named(&company),
+        [
+            (february.id, RunStatus::Calculated, true),
+            (of_branch.id, RunStatus::Draft, true),
+        ]
+    );
+    assert_eq!(company.open_runs[0].month, "2027-02");
+
+    let change = async |basis: DayBasis, read: Option<i32>| {
+        let input = CalculationSettingsInput {
+            day_basis: Some(basis),
+            expected_version: read,
+            ..CalculationSettingsInput::default()
+        };
+        calculation_settings::set(&w.module, &caller(&w.hr), &meta(), None, &input).await
+    };
+    let first = change(DayBasis::Days24, Some(0)).await.unwrap();
+    assert_eq!((first.day_basis, first.version), (DayBasis::Days24, 1));
+    let run = async |id: Uuid| {
+        payroll::runs::get(&w.module, &caller(&w.hr), id)
+            .await
+            .unwrap()
+    };
+    let marked = run(february.id).await;
+    assert!(marked.needs_recalculation);
+    assert_eq!(
+        marked.day_rules, BUILT_IN,
+        "what its payslips were priced with"
+    );
+    let draft = run(of_branch.id).await;
+    assert!(!draft.needs_recalculation);
+    assert_eq!(draft.day_rules.day_basis, DayBasis::Days24);
+    assert_eq!(run(january.id).await.day_rules, BUILT_IN);
+    let again = calculate(&w, february.id).await;
+    assert!(!again.needs_recalculation);
+    assert_eq!(again.day_rules.day_basis, DayBasis::Days24);
+
+    // Somebody else changed it since.
+    let stale = change(DayBasis::Days26, Some(0)).await.unwrap_err();
+    refused(
+        &stale,
+        ErrorCode::Conflict,
+        "expected_version",
+        "STALE_VERSION",
+    );
+    // A group that states its own is not reached by the company.
+    set(&w, &w.hr, Some(branch), Some(DayBasis::Days30), None)
+        .await
+        .unwrap();
+    assert_eq!(run(of_branch.id).await.day_rules, BUILT_IN);
+    let second = change(DayBasis::Days26, Some(1)).await.unwrap();
+    assert_eq!(second.version, 2);
+    assert_eq!(run(of_branch.id).await.day_rules, BUILT_IN);
+    assert!(run(february.id).await.needs_recalculation);
+    assert_eq!(
+        named(&second),
+        [
+            (february.id, RunStatus::Calculated, true),
+            (of_branch.id, RunStatus::Draft, false),
+        ]
+    );
+
+    // Sent: it keeps what it was sent with.
+    calculate(&w, february.id).await;
+    payroll::runs::review(&w.module, &caller(&w.hr), &meta(), february.id)
+        .await
+        .unwrap();
+    change(DayBasis::CalendarDays, None).await.unwrap();
+    let sent = run(february.id).await;
+    assert!(!sent.needs_recalculation);
+    assert_eq!(sent.day_rules.day_basis, DayBasis::Days26);
+    w.db.drop_database().await;
+}
+
+/// T-0286, acceptance: all days of a month absent never cost more than the month, whatever it is divided by, and the day is held to
+/// 1 / 30.
+#[tokio::test]
+async fn a_month_of_absence_never_costs_more_than_the_month() {
+    let w = world().await;
+    for basis in [DayBasis::CalendarDays, DayBasis::Days24, DayBasis::Days26] {
+        state(&w, None, Some(basis), None).await;
+        let run = match sqlx_open_run(&w).await {
+            Some(run) => run,
+            None => default_run(&w, "2027-01").await.id,
+        };
+        calculate(&w, run).await;
+        for entry in [1, 31] {
+            let added = days_off(&w, run, entry).await;
+            calculate(&w, run).await;
+            let taken = line(&w, run, w.old_hand, "WORK_DAYS_DEDUCTED").await;
+            let one = match basis {
+                DayBasis::CalendarDays => 19_355,
+                _ => 20_000,
+            };
+            assert_eq!(taken, if entry == 1 { one } else { 600_000 }, "{basis:?}");
+            remove(&w, run, added).await;
+        }
+    }
+    w.db.drop_database().await;
+}
+
+/// The open run of January, if there is one.
+async fn sqlx_open_run(w: &World) -> Option<Uuid> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let run = sqlx::query_scalar("SELECT id FROM payroll_runs WHERE status <> 'LOCKED'")
+        .fetch_optional(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    run
+}
+
+/// Days taken off by hand: the entry and its version.
+async fn days_off(w: &World, run: Uuid, days: i32) -> (Uuid, i32) {
+    let input = RunEntryInput {
+        employee_id: w.old_hand,
+        kind: EntryKind::Deduction,
+        code: None,
+        name_ar: None,
+        name_en: None,
+        amount: None,
+        overtime_minutes: None,
+        days: Some(days),
+        note: Some("synthetic".to_owned()),
+        idempotency_key: None,
+        consent_on: None,
+        reason: None,
+        payment_way: None,
+    };
+    let entry = payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, &input)
+        .await
+        .unwrap();
+    (entry.id, entry.version)
+}
+
+async fn remove(w: &World, run: Uuid, (entry, version): (Uuid, i32)) {
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, entry, version)
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn the_database_keeps_the_settings_of_a_run_and_one_row_per_scope() {
     let w = world().await;
@@ -560,17 +718,22 @@ async fn the_database_keeps_the_settings_of_a_run_and_one_row_per_scope() {
             .map(|code| code.into_owned())
     };
 
-    // No runtime role may write the values of a run.
+    // No runtime role may write the values of a run but the two that follow the choice until it is sent (T-0286).
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let denied = sqlx::query("UPDATE payroll_runs SET day_basis = 'CALENDAR_DAYS' WHERE id = $1")
-        .bind(run.id)
-        .execute(&mut *tx)
-        .await
-        .unwrap_err();
+    let denied =
+        sqlx::query("UPDATE payroll_runs SET joiner_difference = 'OWN_LINES' WHERE id = $1")
+            .bind(run.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
     assert_eq!(code(denied).as_deref(), Some("42501"));
     tx.rollback().await.unwrap();
 
-    // Nor does the owner of the table change them.
+    // Nor does the owner of the table change them; the two only while the run was never sent.
+    calculate(&w, run.id).await;
+    payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run.id)
+        .await
+        .unwrap();
     for statement in [
         "UPDATE payroll_runs SET day_basis = 'CALENDAR_DAYS' WHERE id = $1",
         "UPDATE payroll_runs SET proration = 'DAY_BASIS' WHERE id = $1",

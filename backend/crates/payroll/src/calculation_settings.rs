@@ -9,8 +9,8 @@
 //! - A scope states a value or not: a pay group that states nothing follows the company default, and the company
 //!   the built-in value. The answer marks what is inherited.
 //! - A run takes the values of its pay group when it is opened (database triggers of 0114, `PayrollRun::day_rules`). The day basis
-//!   and the part month follow the choice until the run is sent (T-0286, migration 0164): [`set`] marks the calculated runs it
-//!   reaches, and the next calculation takes what is in force. A run that was sent, or was ever locked, keeps its own, and so do the
+//!   and the part month follow the choice while the run is open and was never locked (T-0286, migration 0164): [`set`] marks the calculated runs it
+//!   reaches, and the next calculation takes what is in force. A run that is sent, or was ever locked, keeps its own, and so do the
 //!   other settings in every run. [`CalculationSettings::open_runs`] names the runs a change would reach.
 //! - Day bases: 30 days, the days of the calendar, 24 and 26. The law holds beside each ([`crate::calc::DayPrice`]); [`DayCost`] says
 //!   where it lowers what a day taken off would cost.
@@ -198,7 +198,7 @@ impl DayBasisChoice {
     }
 }
 
-/// A run that was never sent and never locked, which a change of these settings reaches (T-0286).
+/// An open run that was never locked, which a change of these settings reaches (T-0286).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct OpenRunOfSettings {
@@ -556,7 +556,7 @@ async fn open_runs(
         .map_err(query_failed("decode the open runs of calculation settings"))
 }
 
-/// The runs that were never sent and never locked and have another day basis or part month than is in force now: a calculated one
+/// The open runs that were never locked and have another day basis or part month than is in force now: a calculated one
 /// has to be calculated again, which takes them ([`crate::runs::months_of`]); one that was not calculated has them at once.
 async fn reach_open_runs(tx: &mut TenantTx) -> Result<(), AppError> {
     sqlx::query(

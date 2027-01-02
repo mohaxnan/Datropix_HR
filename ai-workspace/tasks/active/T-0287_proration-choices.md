@@ -63,6 +63,7 @@ It replaces the single `proration` of the calculation settings; `CALENDAR_DAYS` 
 - [ ] Tenant isolation and rights; the switch off gives today's amounts to the halala.
 
 ## Open questions
+- A day basis of 24 or 26 with somebody who joins on the 16th: how the reference counts his days is not known. That pair stays not offered until it is.
 - ADR-0018, row "part month": may ÷ 30 alone be offered? Waits for the lawyer.
 - Is the third part (leave days) needed at all, when leave has its own rules? Decide before the contract is fixed.
 

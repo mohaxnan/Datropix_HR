@@ -11507,6 +11507,8 @@ export interface components {
         /** @description The payroll calculation settings of the company or of one pay group, as the next run opened will take them (T-0251 S1). */
         CalculationSettings: {
             day_basis: components["schemas"]["DayBasis"];
+            /** @description Every day basis that can be chosen, with what a day costs and gives under it (T-0286): say it beside the choice. Always sent. */
+            day_basis_choices?: components["schemas"]["DayBasisChoice"][];
             /** @description `day_basis` is not stated here: a pay group follows the company default, the company the built-in value. */
             day_basis_inherited: boolean;
             /** @description How the payslips of the runs opened from now on show the days before joining (T-0278 S7). It changes no net. Always sent. */
@@ -11523,6 +11525,11 @@ export interface components {
             offered_prorations: components["schemas"]["Proration"][];
             /** @description The values of `salary_change_in_month` that can be chosen; every other value is refused (400 `salary_change_in_month` NOT_OFFERED). Always sent. */
             offered_salary_changes_in_month?: components["schemas"]["SalaryChangeInMonth"][];
+            /**
+             * @description The runs a change of `day_basis` or `proration` here reaches, the latest month first (T-0286): those that are open (DRAFT or
+             *     CALCULATED) and were never locked. A calculated one has to be calculated again after it. Always sent.
+             */
+            open_runs?: components["schemas"]["OpenRunOfSettings"][];
             /** @description How the payslips of the runs opened from now on show the days of annual leave (T-0280 S7). It changes no net. Always sent. */
             paid_leave_difference?: components["schemas"]["PaidLeaveDifference"];
             /** @description `paid_leave_difference` is not stated here, as `proration_inherited`. Always sent. */
@@ -11541,6 +11548,11 @@ export interface components {
             salary_change_in_month?: components["schemas"]["SalaryChangeInMonth"];
             /** @description `salary_change_in_month` is not stated here, as `proration_inherited`. Always sent. */
             salary_change_in_month_inherited?: boolean;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version` (T-0286); 0 while nothing was ever stated here. Always sent.
+             */
+            version?: number;
         };
         /**
          * @description What the company or a pay group states from now on. It replaces what was stated: a value that is null or left
@@ -11549,6 +11561,12 @@ export interface components {
         CalculationSettingsInput: {
             /** @description One of `offered_day_bases`, or null. */
             day_basis?: null | components["schemas"]["DayBasis"];
+            /**
+             * Format: int32
+             * @description The `version` that was read: 409 `expected_version` STALE_VERSION when somebody changed the settings since (T-0286). Left
+             *     out = not checked.
+             */
+            expected_version?: number | null;
             /** @description One of `offered_joiner_differences`, or null (T-0278 S7). */
             joiner_difference?: null | components["schemas"]["JoinerDifference"];
             /** @description One of `offered_paid_leave_differences`, or null (T-0280 S7). */
@@ -12780,10 +12798,31 @@ export interface components {
          * @description What the monthly wage is divided by for the wage of a day (T-0251 S1): of absence, unpaid leave, the unpaid
          *     share of sick days, days added or taken off by hand, and the minute wage of late, early-leave and short
          *     minutes. DAYS_30 = 30 days, whatever the month (the built-in value); CALENDAR_DAYS = the days of the month,
-         *     28 to 31. Overtime always divides by 30.
+         *     28 to 31; DAYS_24 and DAYS_26 = the working days of a month (T-0286).
+         *     The law holds beside the choice (ADR-0018): a day or a minute taken off is divided by at least 30, so it never costs more than
+         *     1 / 30 of the full wage, and all unpaid days of a month together never cost more than what its days are paid; a day added and
+         *     an hour of overtime are divided by at most 30. Overtime follows the day basis within that limit: this is our reading, the
+         *     reference's own figure for overtime is not confirmed yet.
          * @enum {string}
          */
-        DayBasis: "DAYS_30" | "CALENDAR_DAYS";
+        DayBasis: "DAYS_30" | "CALENDAR_DAYS" | "DAYS_24" | "DAYS_26";
+        /** @description A day basis that can be chosen, with what it means for the price of a day (T-0286). */
+        DayBasisChoice: {
+            day_basis: components["schemas"]["DayBasis"];
+            day_cost: components["schemas"]["DayCost"];
+        };
+        /** @description What a day costs and gives under a day basis (T-0286), worked out by the calculation itself. */
+        DayCost: {
+            /** @description Each length of month, 28 to 31 days. */
+            by_month: components["schemas"]["DayDivisors"][];
+            /**
+             * @description Divided by the basis alone, a day taken off would cost more than 1 / 30 of the full wage in some month. The run lowers it
+             *     to 1 / 30: an employee never loses more than the wage of the day.
+             */
+            deducted_above_thirtieth: boolean;
+            /** @description The lengths of month (28 to 31 days) in which it would; empty = never. */
+            months: number[];
+        };
         /**
          * @description Which days of a leave count.
          * @enum {string}
@@ -12822,6 +12861,26 @@ export interface components {
             /** Format: int64 */
             working_days: number;
         };
+        /** @description What the full monthly wage is divided by in a month of one length (T-0286). */
+        DayDivisors: {
+            /**
+             * Format: int64
+             * @description In the run, for a day added and for the day of an overtime hour: at most 30.
+             */
+            added: number;
+            /**
+             * Format: int64
+             * @description By the basis alone.
+             */
+            chosen: number;
+            /** Format: int64 */
+            days_in_month: number;
+            /**
+             * Format: int64
+             * @description In the run, for a day taken off and for the day of a minute taken off: at least 30.
+             */
+            taken_off: number;
+        };
         /**
          * @description Which half of the work day a half-day leave takes (T-0253).
          * @enum {string}
@@ -12829,7 +12888,7 @@ export interface components {
         DayPart: "FIRST_HALF" | "SECOND_HALF";
         /**
          * @description The day rules a run is calculated with (T-0251 S1): taken from the payroll calculation settings when the run
-         *     was opened, and kept.
+         *     was opened; `day_basis` and `proration` again at each calculation while it is open and was never locked (T-0286).
          */
         DayRules: {
             day_basis: components["schemas"]["DayBasis"];
@@ -19900,6 +19959,24 @@ export interface components {
         };
         /** @enum {string} */
         OpenMode: "DAILY" | "WEEKLY";
+        /** @description An open run that was never locked, which a change of these settings reaches (T-0286). */
+        OpenRunOfSettings: {
+            /** @description A change of `day_basis` here reaches it: false for a run of a group that states its own. */
+            follows_day_basis: boolean;
+            /** @description The same for `proration`. */
+            follows_proration: boolean;
+            is_trial: boolean;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            pay_group_id: string;
+            pay_group_name_ar: string;
+            pay_group_name_en: string | null;
+            /** Format: uuid */
+            run_id: string;
+            /** @description DRAFT or CALCULATED. */
+            status: components["schemas"]["RunStatus"];
+        };
         /** @description The net pay of one locked payslip that the employee does not have yet. */
         OpenSalary: {
             /** @description The whole net pay. */
@@ -21903,8 +21980,8 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
             /**
              * @description What the wage of a day is divided by and how a month worked in part is paid in this run (T-0251 S1): taken
-             *     from the payroll calculation settings (`/v1/payroll/calculation-settings`) when the run was opened, and kept:
-             *     a later change of the settings reaches the runs opened after it. Always sent.
+             *     from the payroll calculation settings (`/v1/payroll/calculation-settings`) when the run was opened. While the run is
+             *     open and was never locked, its day basis and part month follow the settings at each calculation (T-0286). Always sent.
              */
             day_rules?: components["schemas"]["DayRules"];
             deduction_total: components["schemas"]["Money"];
@@ -23494,6 +23571,8 @@ export interface components {
          *     days, 16 employed days pay 16 / 30 in every month); DAYS_BEFORE_JOINING = the full amount less 1 / 30 for each
          *     day before joining, in every month (joined on the 16th: 15 / 30, also in a month of 31 days), somebody who left is
          *     paid by 30 days as with DAY_BASIS; never less than one day of 30 and never more than the full amount (T-0278 S7).
+         *     Whatever the value, a month worked in part is never paid less than its days of the calendar (ADR-0018, T-0286): where the
+         *     count gives less, the run pays employed days over the days of the month.
          *     Not every value can be chosen (`CalculationSettings.offered_prorations`).
          * @enum {string}
          */
@@ -25244,7 +25323,7 @@ export interface components {
             /**
              * Format: int32
              * @description Work days to add (ADDITION) or to take off (DEDUCTION) instead of an amount (T-0198d): whole
-             *     days, 1–31. Each calculation turns them into money at the daily wage (monthly wage / 30). Without
+             *     days, 1–31. Each calculation turns them into money at the daily wage (`DayBasis`). Without
              *     `amount`, `code` and names; the note is required. Not for OVERTIME.
              */
             days?: number | null;
@@ -29633,11 +29712,17 @@ export interface components {
         WorkDays: {
             /**
              * Format: int64
-             * @description What a day of absence, leave or a manual difference divides the monthly wage by. Days outside
+             * @description What a day taken off (absence, leave, days taken off by hand) divides the monthly wage by, at least 30. Days outside
              *     the employment (JOINED, LEFT) use `days_in_month` instead, or the proration of the run
              *     (`PayrollRun.day_rules`).
              */
             day_divisor: number;
+            /**
+             * Format: int64
+             * @description What a day added divides the monthly wage by (T-0286): the days the company divides its months by, at most 30, where
+             *     `day_divisor` is at least 30. Below 30, the law lowers what a day taken off would cost by the same number. Always sent.
+             */
+            day_divisor_added?: number;
             /**
              * Format: int64
              * @description Days HR added by hand (entries with `days`), as counted by the last calculation.
@@ -39679,7 +39764,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences` / `offered_paid_leave_differences` / `offered_salary_changes_in_month`. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it. A run that is open (DRAFT or CALCULATED) and was never locked takes the new `day_basis` and `proration` too (T-0286): one not calculated yet has them at once, a calculated one is marked `needs_recalculation` and takes them when it is calculated again; `open_runs` names them, so say them before saving. Every other run keeps the values of its own (`PayrollRun.day_rules`), and so does every run for the other settings. 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences` / `offered_paid_leave_differences` / `offered_salary_changes_in_month`; 409 `expected_version` STALE_VERSION when somebody changed the settings since they were read: read them again. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -40963,7 +41048,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it, and the open ones never locked take the new `day_basis` and `proration` as in `/v1/payroll/calculation-settings` (T-0286); every other run keeps the values of its own, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED; 409 `expected_version` STALE_VERSION when somebody changed the settings since they were read: read them again. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;
