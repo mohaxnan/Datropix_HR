@@ -193,8 +193,10 @@ async fn mark_recalculation(
     let open: Vec<Uuid> = runs_of_person(tx, false, employee, month, &[])
         .await?
         .into_iter()
-        .filter(|(.., status, _, _, first)| {
-            to.is_none_or(|to| *first <= to) && matches!(status.as_str(), "DRAFT" | "CALCULATED")
+        .filter(|(.., status, _, _, first, last)| {
+            to.is_none_or(|to| *first <= to)
+                && *last >= from
+                && matches!(status.as_str(), "DRAFT" | "CALCULATED")
         })
         .map(|(id, ..)| id)
         .collect();
@@ -331,7 +333,7 @@ macro_rules! runs_of_person {
     () => {
         concat!(
             "SELECT r.id, r.period_start, r.status, r.is_trial, r.wps_exported_at IS NOT NULL, \
-               COALESCE(r.counted_from, r.window_from, r.period_start) FROM payroll_runs r \
+               COALESCE(r.counted_from, r.window_from, r.period_start), COALESCE(r.window_to, r.period_end) FROM payroll_runs r \
                WHERE r.tenant_id = $1 \
                AND (r.id = ANY($4) OR (r.period_start >= $3 AND NOT r.is_trial AND ( \
                     EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id \
@@ -376,20 +378,23 @@ async fn runs_of_loan(
     let rows = runs_of_person(tx, hold, employee, from, holders).await?;
     Ok(rows
         .into_iter()
-        .map(|(id, month, status, trial, bank_file, _)| {
+        .map(|(id, month, status, trial, bank_file, ..)| {
             loan_run(id, month, &status, (trial, bank_file))
         })
         .collect())
 }
 
-/// (id, first day of the month, status, trial, bank file exported, first day whose attendance it counts) of [`RUNS_OF_PERSON`].
+/// (id, first day of the month, status, trial, bank file exported, first and last day whose attendance it counts) of
+/// [`RUNS_OF_PERSON`].
+type RunOfPerson = (Uuid, NaiveDate, String, bool, bool, NaiveDate, NaiveDate);
+
 async fn runs_of_person(
     tx: &mut TenantTx,
     hold: bool,
     employee: Uuid,
     from: NaiveDate,
     holders: &[Uuid],
-) -> Result<Vec<(Uuid, NaiveDate, String, bool, bool, NaiveDate)>, AppError> {
+) -> Result<Vec<RunOfPerson>, AppError> {
     let read = if hold {
         sqlx::query_as(HOLD_RUNS_OF_PERSON)
     } else {

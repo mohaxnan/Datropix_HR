@@ -3070,7 +3070,7 @@ async fn the_database_changes_an_added_difference_in_two_ways_only() {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(
         "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) VALUES ($1, $2, DATE '2027-01-01') \
-         ON CONFLICT (tenant_id, legal_entity_id, month) DO NOTHING",
+         ON CONFLICT DO NOTHING",
     )
     .bind(w.tenant.tenant_id.as_uuid())
     .bind(w.entity)
@@ -3983,9 +3983,9 @@ async fn a_raise_names_the_days_that_were_settled_outside_payroll() {
     .unwrap();
     let today = PayslipCorrectionDraft::default();
     let named = async || {
-        let preview =
-            corrections::preview(&w.module, &caller(&w.owner), november, w.absent, &today);
-        preview.await.unwrap().attendance.days_settled_outside
+        let owner = caller(&w.owner);
+        let preview = corrections::preview(&w.module, &owner, november, w.absent, &today).await;
+        preview.unwrap().attendance.days_settled_outside
     };
     assert_eq!(named().await, days);
     correct(&w, november, today.clone()).await;

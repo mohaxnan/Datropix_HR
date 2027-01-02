@@ -44,6 +44,7 @@
         "last_day": "2027-03-31",
         "monthly_wage": 600000
       },
+      "gosi_basis": "ASSUMED",
       "insurable_wage": 541935,
       "late_minutes": 0,
       "missing_punch_days": 0,
@@ -170,6 +171,7 @@
         "last_day": "2027-03-31",
         "monthly_wage": 500000
       },
+      "gosi_basis": "ASSUMED",
       "insurable_wage": 500000,
       "late_minutes": 40,
       "missing_punch_days": 0,
@@ -317,6 +319,7 @@
         "last_day": "2027-03-31",
         "monthly_wage": 450000
       },
+      "gosi_basis": "ASSUMED",
       "insurable_wage": 450000,
       "late_minutes": 0,
       "missing_punch_days": 0,

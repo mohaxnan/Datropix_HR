@@ -10,6 +10,7 @@ use attendance::PayrollLocks;
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use group_world::{World, caller, forbidden, group, locked, member, meta, refused, world};
 use kernel::{AppError, CivilDate, ErrorCode};
+use payroll::month_order::{self, PayrollRunSkipInput};
 use payroll::pay_group_settings::{PayGroupSettings, PayGroupSettingsInput, get, set};
 use payroll::pay_groups::{PayGroupMemberInput, PayGroupRunInput, create_run, place};
 use payroll::payslips::Payslip;
@@ -390,7 +391,7 @@ async fn days_that_no_run_counts_yet_are_said() {
     }
     locked(&w, w.open(cut, "2027-02").await).await;
     // E1 leaves after the cut-off of March.
-    let leaves = "UPDATE employees SET end_date = '2027-03-30' WHERE tenant_id = $1 AND id = $2";
+    let leaves = "UPDATE employees SET status = 'INACTIVE', end_date = '2027-03-30' WHERE tenant_id = $1 AND id = $2";
     sql(&w, leaves, w.people[0]).await.unwrap();
     let march = w.calculate(w.open(cut, "2027-03").await).await;
     let leaver = slip(&w, march.id, 0).await;
@@ -403,6 +404,74 @@ async fn days_that_no_run_counts_yet_are_said() {
     let mover = slip(&w, march.id, 1).await;
     assert_eq!(not_counted(&mover), [span(day(2, 26), day(2, 28))]);
     assert_eq!(not_counted(&slip(&w, march.id, 2).await), []);
+    w.db.drop_database().await;
+}
+
+async fn skipped(w: &World, run: Uuid) {
+    let input = PayrollRunSkipInput {
+        reason: "Nobody was paid here".into(),
+        wages_paid_outside: true,
+    };
+    month_order::skip(&w.module, &caller(&w.owner), &meta(), run, &input)
+        .await
+        .unwrap();
+}
+
+/// A month without a run, or with a skipped one: its days are in no window, and the next run names them and the people.
+#[tokio::test]
+async fn the_days_of_a_month_without_a_run_are_said_and_not_counted() {
+    for skip in [false, true] {
+        let w = world().await;
+        let main = w.default_group().await;
+        punches(&w, &[(0, day(1, 28)), (0, day(2, 24)), (0, day(3, 24))]).await;
+        choose(&w, main, Some(25), Some(Live)).await.unwrap();
+        locked(&w, w.open(main, "2027-01").await).await;
+        if skip {
+            skipped(&w, w.open(main, "2027-02").await).await;
+        }
+        // E2 joins in the month that is missing, E3 after it.
+        let joins =
+            "UPDATE employees SET hire_date = '2027-02-10' WHERE tenant_id = $1 AND id = $2";
+        sql(&w, joins, w.people[1]).await.unwrap();
+        let joins =
+            "UPDATE employees SET hire_date = '2027-03-02' WHERE tenant_id = $1 AND id = $2";
+        sql(&w, joins, w.people[2]).await.unwrap();
+
+        // After a skipped month the run begins the day after its cut-off, else on the first of its month.
+        let (first, last) = if skip {
+            (day(2, 26), day(2, 25))
+        } else {
+            (day(3, 1), day(2, 28))
+        };
+        let march = w.calculate(w.open(main, "2027-03").await).await;
+        assert_eq!(march.attendance_window, span(first, day(3, 25)));
+        let one = slip(&w, march.id, 0).await;
+        assert_eq!(not_counted(&one), [span(day(1, 26), last)]);
+        assert_eq!(days(&one), (1, 0));
+        let joined = slip(&w, march.id, 1).await;
+        assert_eq!(not_counted(&joined), [span(day(2, 10), last)]);
+        assert_eq!(not_counted(&slip(&w, march.id, 2).await), []);
+
+        // Whoever approves reads the same, and the lock finds nothing changed.
+        locked(&w, march.id).await;
+        let paid = payroll::payslips::get(&w.module, &caller(&w.owner), march.id, w.people[0])
+            .await
+            .unwrap();
+        assert_eq!(not_counted(&paid), [span(day(1, 26), last)]);
+        w.db.drop_database().await;
+    }
+}
+
+/// Without a cut-off day a missing month says nothing, as before.
+#[tokio::test]
+async fn a_missing_calendar_month_says_nothing_new() {
+    let w = world().await;
+    let main = w.default_group().await;
+    punches(&w, &[]).await;
+    locked(&w, w.open(main, "2027-01").await).await;
+    let march = w.calculate(w.open(main, "2027-03").await).await;
+    assert_eq!(not_counted(&slip(&w, march.id, 0).await), []);
+    assert_eq!(counted(&slip(&w, march.id, 0).await), None);
     w.db.drop_database().await;
 }
 
