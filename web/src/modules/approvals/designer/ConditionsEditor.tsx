@@ -9,7 +9,7 @@ import { type ConditionModel, type ConditionOp, type ConditionRow, type Conditio
 import type { FormField } from '../approvalsTypes';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
 import { ConditionValueInput, allowedOps } from './conditionInputs';
-import { type ConditionFact, offeredFacts, offeredOps, rowOn } from './conditionFacts';
+import { type ConditionFact, isWritten, offeredFacts, offeredOps, rowOn } from './conditionFacts';
 import { type ConditionCatalogue, type ConditionNames, rowsOfModel, useConditionNames, useConditionWords } from './conditionNames';
 
 const OTHER = '__other';
@@ -206,7 +206,7 @@ function Row({
             )}
           </Field>
           {opTakesValue(row.op) ? (
-            <ValueInput n={n} row={row} fact={fact} formField={formField} names={names} error={error(errors?.value)} onChange={(value) => onChange({ ...row, value })} />
+            <ValueInput n={n} row={row} fact={fact} formField={formField} names={names} error={error(errors?.value)} onChange={(value) => onChange({ ...row, value, ...(fact && isWritten(fact) ? { text: true as const } : {}) })} />
           ) : null}
           {fact?.source === 'EMPLOYEE' && (row.op === 'ne' || row.op === 'not_in') ? (
             <p className="text-xs text-muted-foreground sm:col-span-3">{t('rd.cond.missing_note')}</p>
@@ -371,7 +371,7 @@ function ValueInput({
   }
   const type = fact && !several ? TYPED_INPUT[fact.value_type] : undefined;
   return (
-    <Field label={label} hint={type ? undefined : t('chains.conditionValueHint')} error={error}>
+    <Field label={label} hint={type ? undefined : t(fact?.value_type === 'AMOUNT' ? 'rd.cond.halalas' : 'chains.conditionValueHint')} error={error}>
       {(control) => <Input {...control} type={type} name={name} autoComplete="off" value={row.value} onChange={(e) => onChange(e.target.value)} />}
     </Field>
   );

@@ -1110,9 +1110,11 @@
         "FULL_PACKAGE": "the full wage",
         "BASIC_SALARY": "the basic wage"
       },
-      "whole": "The company wrote its own formula for overtime: it is used instead of the one above.",
+      "whole": "The company wrote its own formula for overtime: it is used instead of the one above, and never pays less than that minimum.",
       "groups": "A pay group can have a setting of its own.",
-      "open": "Open the setting in a new tab"
+      "open": "Open the setting in a new tab",
+      "least": "It never pays less than the law: an hour of the full wage and 50% of an hour of the basic wage, on a day of at most 8 hours. When your setting gives less, this minimum is paid.",
+      "exampleBasic": "For an employee with {{full}} an hour by the full wage and {{basic}} by the basic wage, at the rate {{rate}}, your setting gives {{own}} and {{hour}} is paid."
     }
   }
 }

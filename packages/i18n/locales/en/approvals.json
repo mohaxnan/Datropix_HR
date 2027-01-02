@@ -1207,7 +1207,7 @@
       },
       "other_fact": "Another detail of the request",
       "name_hidden": "A name that can't be shown here",
-      "gone": "An item that no longer exists",
+      "gone": "An item that no longer exists, or that you may not see",
       "or_value": " or ",
       "separator": "; ",
       "join": {
@@ -1231,7 +1231,8 @@
         "op": "This operator doesn’t fit the field. Choose another one.",
         "value": "This value doesn’t fit the field. Choose it again.",
         "group": "One of the chosen groups no longer exists. Remove it, then save."
-      }
+      },
+      "halalas": "In halalas: 100 is one riyal."
     }
   },
   "fact": {

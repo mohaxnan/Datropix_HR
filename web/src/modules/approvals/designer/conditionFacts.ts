@@ -108,9 +108,12 @@ export function offeredOps(fact: ConditionFact, formField: FormField | null): Co
 
 const WRITTEN = new Set<ConditionFact['value_type']>(['CODE', 'REFERENCE', 'REFERENCE_LIST', 'DATE', 'MONTH', 'TIME']);
 
+/** A value of `fact` is text, also when it looks like a number. */
+export const isWritten = (fact: ConditionFact): boolean => WRITTEN.has(fact.value_type);
+
 /** A new row on `fact`: the operator stays when it fits. */
 export function rowOn(fact: ConditionFact, ops: readonly ConditionOp[], op: ConditionOp): ConditionRow {
-  return { field: fact.field, op: ops.includes(op) ? op : ops[0]!, value: '', ...(WRITTEN.has(fact.value_type) ? { text: true as const } : {}) };
+  return { field: fact.field, op: ops.includes(op) ? op : ops[0]!, value: '', ...(isWritten(fact) ? { text: true as const } : {}) };
 }
 
 /** The form fields as facts: what is known when the catalogue cannot be read. */
