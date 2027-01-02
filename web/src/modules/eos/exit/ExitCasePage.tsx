@@ -1,27 +1,29 @@
-import { CircleCheckIcon, CircleXIcon, FileXIcon, PencilIcon } from 'lucide-react';
-import { useState } from 'react';
+import { CircleCheckIcon, CircleXIcon, FileXIcon, HistoryIcon, PencilIcon } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, DeniedState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ClientResult, useApiLoad } from '@/lib/apiResult';
+import { type ClientResult, type LoadState, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { Notice } from '@/modules/approvals/approvalsUi';
+import { Notice, usePick } from '@/modules/approvals/approvalsUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { ExitCasePlan } from '@/modules/tasks/exitPlans/ExitCasePlan';
-import { useMyEmployee, usePersonName } from '@/modules/time/timeUi';
+import { useEmployeeDirectory, useMyEmployee, usePersonName } from '@/modules/time/timeUi';
 import { eosApi } from '../eosApi';
-import { SettlementStatusBadge } from '../eosUi';
+import type { Settlement } from '../eosTypes';
+import { Money, SettlementStatusBadge } from '../eosUi';
 import { EOS_PATHS } from '../paths';
+import { PaymentBadge } from '../payment/PaymentSection';
 import { useEosTranslation } from '../useEosTranslation';
 import { CancelDialog, ConfirmDialog } from './CaseDialogs';
-import { CaseHistory, CaseSteps } from './CaseParts';
+import { CaseHistory, CaseProgress } from './CaseParts';
 import { exitApi } from './exitApi';
-import { type ExitCase, MISSING_TO_CONFIRM, cancelBlock, dueState, isOpen } from './exitModel';
+import { type ExitCase, MISSING_TO_CONFIRM, cancelBlock, dueState, editBlock, isOpen, stagesOf } from './exitModel';
 import { ExitStatusBadge, Fact, FactCard } from './exitUi';
 
 /** `/eos/exits/<id>`: one exit case: why, when, the notice, what follows, its history, and confirming, changing or cancelling it. */
@@ -47,6 +49,12 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
   const me = useMyEmployee();
   const client = useApiClient();
   const today = useTodayCivilDate();
+  const pick = usePick();
+  const summary = useEmployeeDirectory().byId.get(c.employee_id);
+  const [history, setHistory] = useState(false);
+  const cancelled = c.status === 'CANCELLED';
+  const level = cancelled ? 2 : 3;
+  const maySettlements = can(PERMISSION.eosRead);
   const asked = new URLSearchParams(useLocationSearch());
   const first = asked.get('new') === '1' && c.status === 'DRAFT' ? 'exit.case.saved' : asked.get('saved') === '1' ? 'exit.edit.done' : null;
   const [said, setSaid] = useState<{ text: string; tone: 'success' | 'warning' } | null>(first ? { text: t(first), tone: 'success' } : null);
@@ -63,11 +71,17 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
   const open = isOpen(c.status);
   const mayChange = handles && !own && open;
   const blocked = mayChange ? cancelBlock(c, today) : null;
-  const locked = c.settlement_status === 'PENDING_APPROVAL' || c.settlement_status === 'CONFIRMED';
-  const settled = can(PERMISSION.eosRead) ? c.settlement_id : null;
+  const locked = mayChange ? editBlock(c) : null;
+  // One sentence covers both when the settlement holds up both.
+  const held = [...(locked && locked !== blocked ? [`exit.edit.blocked.${locked}`] : []), ...(blocked ? [`exit.cancel.blocked.${blocked}`] : [])];
+  const settled = maySettlements ? c.settlement_id : null;
   const settlement = useApiLoad(() => (settled ? eosApi.get(client, settled) : Promise.resolve(NOTHING)), [client, settled, c.version]);
   const paid = settlement.state.status === 'ready' && settlement.state.data ? !!settlement.state.data.payment : undefined;
   const file = useApiLoad(() => peopleApi.getEmployee(client, c.employee_id), [client, c.employee_id]);
+  const active = file.state.status === 'ready' ? file.state.data.status === 'ACTIVE' : undefined;
+  const stages = stagesOf(c, settled ? paid : maySettlements ? false : undefined, active);
+  // No number is shown that changes a moment later.
+  const known = file.state.status !== 'loading' && settlement.state.status !== 'loading';
   const requestId = c.resignation_request_id ?? null;
   const request = useApiLoad(() => (requestId ? exitApi.resignation(client, requestId) : Promise.resolve(NOTHING)), [client, requestId]);
   const resignation = request.state.status === 'ready' ? request.state.data : null;
@@ -103,7 +117,12 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
         title={t('exit.case.title', { name })}
         subtitle={<ExitStatusBadge status={c.status} />}
         actions={
-          mayChange ? (
+          <>
+            <Button type="button" variant="outline" className="max-md:h-11" onClick={() => setHistory(true)}>
+              <HistoryIcon aria-hidden="true" />
+              {t('exit.history.title')}
+            </Button>
+            {mayChange ? (
             <>
               {mayConfirm ? (
                 <Button type="button" className="max-md:h-11" disabled={missing.length > 0} onClick={() => start('confirm')}>
@@ -111,14 +130,6 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
                   {t('exit.confirm.open')}
                 </Button>
               ) : null}
-              {locked ? null : (
-                <Button asChild variant="outline" className="max-md:h-11">
-                  <Link href={EOS_PATHS.editExitCase(c.id)}>
-                    <PencilIcon aria-hidden="true" />
-                    {t('exit.edit.open')}
-                  </Link>
-                </Button>
-              )}
               {blocked ? null : (
                 <Button type="button" variant="outline" className="max-md:h-11" onClick={() => start('cancel')}>
                   <CircleXIcon aria-hidden="true" />
@@ -126,26 +137,23 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
                 </Button>
               )}
             </>
-          ) : undefined
+            ) : null}
+          </>
         }
       />
       {said ? <Notice text={said.text} tone={said.tone} /> : null}
-      <div className="flex flex-col gap-4">
-        {c.status === 'CANCELLED' ? null : (
-          <CaseSteps
-            steps={[
-              { key: 'opened', done: true },
-              { key: 'confirmed', done: c.status !== 'DRAFT' },
-              { key: 'settlement', done: c.settlement_status === 'CONFIRMED' },
-              { key: 'payment', done: settled ? paid : can(PERMISSION.eosRead) ? false : undefined },
-              { key: 'fileClosed', done: file.state.status === 'ready' ? file.state.data.status !== 'ACTIVE' : undefined },
-            ]}
-          />
-        )}
+      <div className="flex max-w-4xl flex-col gap-4">
+        {cancelled ? null : known ? <CaseProgress stages={stages} /> : <LoadingState lines={2} />}
         {handles && own && open ? <InlineMessage tone="info">{t('exit.form.own')}</InlineMessage> : null}
         {c.status === 'DRAFT' ? <InlineMessage tone="info">{t('exit.case.draft')}</InlineMessage> : null}
-        {c.status === 'IN_PROGRESS' && !(file.state.status === 'ready' && file.state.data.status !== 'ACTIVE') ? <InlineMessage tone="info">{t('exit.case.inProgress')}</InlineMessage> : null}
-        {blocked ? <InlineMessage tone="info">{t(`exit.cancel.blocked.${blocked}`)}</InlineMessage> : null}
+        {c.status === 'IN_PROGRESS' && active !== false ? <InlineMessage tone="info">{t('exit.case.inProgress')}</InlineMessage> : null}
+        {held.length > 0 ? (
+          <InlineMessage tone="info">
+            {held.map((key) => (
+              <p key={key}>{t(key)}</p>
+            ))}
+          </InlineMessage>
+        ) : null}
         {c.status === 'CANCELLED' ? (
           <InlineMessage tone="warning">
             <p>{t('exit.case.cancelled')}</p>
@@ -166,69 +174,158 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
           </section>
         ) : null}
 
-        <FactCard title={t('exit.case.reason')}>
-          <Fact label={label('initiated_by')}>{t(`exit.by.${c.initiated_by}`)}</Fact>
-          <Fact label={label('legal_reason')}>
-            {t(`exit.reason.${c.legal_reason}`)}
-            <span className="block font-normal text-muted-foreground">{t(`exit.articles.${c.legal_reason}`)}</span>
-          </Fact>
-          <Fact label={label('art87_case')}>{c.art87_case ? t(`exit.art87.${c.art87_case}`) : null}</Fact>
-          <Fact label={label('art87_date')}>{day(c.art87_date)}</Fact>
-          <Fact label={label('objection_heard_on')}>{day(c.objection_heard_on)}</Fact>
-          <Fact label={label('consent_on')}>{day(c.consent_on)}</Fact>
-          <Fact label={label('internal_reason')}>{c.internal_reason}</Fact>
-        </FactCard>
-
-        {c.resignation_submitted_on ? (
-          <FactCard title={t('exit.case.resignation')}>
-            <Fact label={label('resignation_submitted_on')}>{day(c.resignation_submitted_on)}</Fact>
-            <Fact label={t('exit.case.acceptedOn')}>{day(c.resignation_accepted_on)}</Fact>
-            {c.resignation_accepted_on || c.status !== 'DRAFT' ? null : <Fact label={t('exit.case.deemedOn')}>{day(c.deemed_accepted_on)}</Fact>}
-            {c.resignation_accepted_on || c.status !== 'DRAFT' ? null : <Fact label={t('exit.case.withdrawUntil')}>{day(c.withdrawal_open_until)}</Fact>}
-            <Fact label={label('deferred_until')}>{day(c.deferred_until)}</Fact>
-            <Fact label={label('deferral_reason')}>{c.deferral_reason}</Fact>
-            <Fact label={t('exit.case.ownReason')}>{resignation ? t(`exit.requests.reason.${resignation.reason_code}`) : null}</Fact>
-            <Fact label={t('exit.case.ownWords')}>{resignation?.reason_note}</Fact>
-            {request.state.status === 'failed' ? <Fact label={t('exit.case.ownReason')}>{t('exit.case.ownReasonFailed')}</Fact> : null}
-          </FactCard>
-        ) : null}
-
-        <FactCard title={t('exit.form.days')}>
-          <Fact label={label('notice_date')}>{day(c.notice_date)}</Fact>
-          <Fact label={label('last_working_day')}>{day(c.last_working_day)}</Fact>
-          <Fact label={t('exit.case.dueBy')}>{c.status === 'CANCELLED' ? null : day(c.due_by)}</Fact>
-          <Fact label={t('exit.case.given')}>{days(c.notice_given_days)}</Fact>
-          <Fact label={t('exit.case.required')}>{c.notice_owed_by ? days(c.notice_required_days) : t('exit.case.noNotice')}</Fact>
-          {c.notice_owed_by && c.notice_shortfall_days > 0 ? (
-            <Fact label={t('exit.case.shortfall')}>
-              {days(c.notice_shortfall_days)}
-              <span className="block font-normal text-muted-foreground">{t(`exit.case.owedBy.${c.notice_owed_by}`)}</span>
+        <Part title={cancelled ? undefined : t('exit.case.checklist')} text={t('exit.case.checklistText')}>
+          <FactCard
+            level={level}
+            title={t('exit.case.details')}
+            action={
+              mayChange && !locked ? (
+                <Button asChild variant="outline" size="sm" className="max-md:h-11">
+                  <Link href={EOS_PATHS.editExitCase(c.id)}>
+                    <PencilIcon aria-hidden="true" />
+                    {t('exit.edit.open')}
+                  </Link>
+                </Button>
+              ) : undefined
+            }
+          >
+            <Fact label={label('initiated_by')}>{t(`exit.by.${c.initiated_by}`)}</Fact>
+            <Fact label={label('legal_reason')}>
+              {t(`exit.reason.${c.legal_reason}`)}
+              <span className="block font-normal text-muted-foreground">{t(`exit.articles.${c.legal_reason}`)}</span>
             </Fact>
+            <Fact label={label('internal_reason')}>{c.internal_reason}</Fact>
+            <Fact label={label('art87_case')}>{c.art87_case ? t(`exit.art87.${c.art87_case}`) : null}</Fact>
+            <Fact label={label('art87_date')}>{day(c.art87_date)}</Fact>
+            <Fact label={label('objection_heard_on')}>{day(c.objection_heard_on)}</Fact>
+            <Fact label={label('consent_on')}>{day(c.consent_on)}</Fact>
+            <Fact label={label('notice_date')}>{day(c.notice_date)}</Fact>
+            <Fact label={label('last_working_day')}>{day(c.last_working_day)}</Fact>
+            <Fact label={t('exit.case.dueBy')}>{cancelled ? null : day(c.due_by)}</Fact>
+            <Fact label={t('exit.case.given')}>{days(c.notice_given_days)}</Fact>
+            <Fact label={t('exit.case.required')}>{c.notice_owed_by ? days(c.notice_required_days) : t('exit.case.noNotice')}</Fact>
+            {c.notice_owed_by && c.notice_shortfall_days > 0 ? (
+              <Fact label={t('exit.case.shortfall')}>
+                {days(c.notice_shortfall_days)}
+                <span className="block font-normal text-muted-foreground">{t(`exit.case.owedBy.${c.notice_owed_by}`)}</span>
+              </Fact>
+            ) : null}
+            <Fact label={label('access_ends')}>{t(`exit.access.${c.access_ends}`)}</Fact>
+            <Fact label={label('takeover_employee_id')}>{c.takeover_employee_id ? takeover.name || t('common.unknownEmployee') : t('exit.form.takeoverNone')}</Fact>
+            <Fact label={label('rehire_eligible')}>{t(`exit.rehire.${c.rehire_eligible === null ? 'unsaid' : c.rehire_eligible ? 'yes' : 'no'}`)}</Fact>
+          </FactCard>
+          {c.settlement_id ? <ExitCasePlan key={c.version} settlementId={c.settlement_id} employeeId={c.employee_id} /> : null}
+          {maySettlements ? <SettlementCard exitCase={c} level={level} state={settlement.state} onRetry={settlement.reload} /> : null}
+        </Part>
+
+        <Part title={t('exit.case.about')} text={t('exit.case.aboutText')}>
+          <FactCard
+            level={3}
+            title={t('exit.case.employee')}
+            action={
+              <Link href={PEOPLE_PATHS.employee(c.employee_id)} className="inline-flex items-center text-sm text-primary underline-offset-4 hover:underline max-md:min-h-11">
+                {t('exit.case.openFile')}
+              </Link>
+            }
+          >
+            <Fact label={t('exit.list.col.employee')}>{name}</Fact>
+            <Fact label={t('exit.case.code')}>{summary ? <bdi dir="ltr">{summary.employee_code}</bdi> : null}</Fact>
+            <Fact label={t('exit.case.position')}>{pick(summary?.position_title_ar ?? '', summary?.position_title_en ?? '')}</Fact>
+            <Fact label={t('exit.case.unit')}>{pick(summary?.org_unit_name_ar ?? '', summary?.org_unit_name_en ?? '')}</Fact>
+            <Fact label={t('exit.case.manager')}>{pick(summary?.manager_name_ar ?? '', summary?.manager_name_en ?? '')}</Fact>
+            <Fact label={t('exit.case.hired')}>{day(summary?.hire_date)}</Fact>
+            <Fact label={t('exit.case.contract')}>{summary?.contract_type ? t(`exit.contract.${summary.contract_type}`) : null}</Fact>
+            <Fact label={t('exit.case.contractEnd')}>{day(summary?.contract_end_date)}</Fact>
+          </FactCard>
+          {c.resignation_submitted_on ? (
+            <FactCard level={3} title={t('exit.case.resignation')}>
+              <Fact label={label('resignation_submitted_on')}>{day(c.resignation_submitted_on)}</Fact>
+              <Fact label={t('exit.case.acceptedOn')}>{day(c.resignation_accepted_on)}</Fact>
+              {c.resignation_accepted_on || c.status !== 'DRAFT' ? null : <Fact label={t('exit.case.deemedOn')}>{day(c.deemed_accepted_on)}</Fact>}
+              {c.resignation_accepted_on || c.status !== 'DRAFT' ? null : <Fact label={t('exit.case.withdrawUntil')}>{day(c.withdrawal_open_until)}</Fact>}
+              <Fact label={label('deferred_until')}>{day(c.deferred_until)}</Fact>
+              <Fact label={label('deferral_reason')}>{c.deferral_reason}</Fact>
+              <Fact label={t('exit.case.ownReason')}>{resignation ? t(`exit.requests.reason.${resignation.reason_code}`) : null}</Fact>
+              <Fact label={t('exit.case.ownWords')}>{resignation?.reason_note}</Fact>
+              {request.state.status === 'failed' ? <Fact label={t('exit.case.ownReason')}>{t('exit.case.ownReasonFailed')}</Fact> : null}
+            </FactCard>
           ) : null}
-        </FactCard>
-
-        <FactCard title={t('exit.form.company')}>
-          <Fact label={label('access_ends')}>{t(`exit.access.${c.access_ends}`)}</Fact>
-          <Fact label={label('takeover_employee_id')}>{c.takeover_employee_id ? takeover.name || t('common.unknownEmployee') : t('exit.form.takeoverNone')}</Fact>
-          <Fact label={label('rehire_eligible')}>{t(`exit.rehire.${c.rehire_eligible === null ? 'unsaid' : c.rehire_eligible ? 'yes' : 'no'}`)}</Fact>
-        </FactCard>
-
-        {c.settlement_id && can(PERMISSION.eosRead) ? (
-          <section className="flex flex-wrap items-center gap-3 rounded-card border border-border bg-card p-4 text-sm">
-            <h2 className="text-base font-semibold">{t('exit.case.settlement')}</h2>
-            {c.settlement_status ? <SettlementStatusBadge status={c.settlement_status} /> : null}
-            <Link href={EOS_PATHS.settlement(c.settlement_id)} className="inline-flex min-h-11 items-center text-primary underline-offset-4 hover:underline">
-              {t('exit.case.openSettlement')}
-            </Link>
-          </section>
-        ) : null}
+        </Part>
       </div>
-      {c.settlement_id ? <ExitCasePlan key={c.version} settlementId={c.settlement_id} employeeId={c.employee_id} /> : null}
-      <div className="mt-4">
-        <CaseHistory exitCase={c} />
-      </div>
-      {dialog === 'confirm' ? <ConfirmDialog {...shown} onClose={close} onDone={(now) => finish(now, 'exit.confirm.done', 'success')} onMoved={(now) => finish(now, 'exit.confirm.changed', 'warning')} /> : null}
-      {dialog === 'cancel' ? <CancelDialog {...shown} onClose={close} onDone={(now) => finish(now, 'exit.cancel.done', 'success')} onMoved={(now) => finish(now, 'exit.cancel.changed', 'warning')} /> : null}
+      {history ? <CaseHistory exitCase={c} onClose={() => setHistory(false)} /> : null}
+      {dialog === 'confirm' ? <ConfirmDialog {...shown} onClose={close} onDone={(now) => finish(now, 'exit.confirm.done', 'success')} onMoved={(now, maybeMine) => finish(now, maybeMine ? 'exit.case.movedMaybe' : 'exit.confirm.changed', 'warning')} /> : null}
+      {dialog === 'cancel' ? <CancelDialog {...shown} onClose={close} onDone={(now) => finish(now, 'exit.cancel.done', 'success')} onMoved={(now, maybeMine) => finish(now, maybeMine ? 'exit.case.movedMaybe' : 'exit.cancel.changed', 'warning')} /> : null}
     </>
+  );
+}
+
+/** Without a title the cards stand alone. */
+function Part({ title, text, children }: { title?: string; text: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-4 [&>section]:mt-0">
+      {title ? (
+        <div className="mt-4">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          <p className="text-sm text-muted-foreground">{text}</p>
+        </div>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+/** What the settlement comes to. Its own page explains every amount. */
+function SettlementCard({ exitCase: c, level, state, onRetry }: { exitCase: ExitCase; level: 2 | 3; state: LoadState<Settlement | null>; onRetry: () => void }) {
+  const { t } = useEosTranslation();
+  const title = t('exit.case.settlement');
+  if (!c.settlement_id) return c.status === 'DRAFT' ? <FactCard level={level} title={title} note={<p className="text-sm text-muted-foreground">{t('exit.case.settlementLater')}</p>} /> : null;
+  const s = state.status === 'ready' ? state.data : null;
+  const money = (amount: number | null | undefined, negative = false) => (amount ? <Money halalas={amount} unit negative={negative} /> : null);
+  const sum = (key: string) => t(`exit.case.sum.${key}`);
+  return (
+    <FactCard
+      level={level}
+      title={title}
+      action={
+        <Link href={EOS_PATHS.settlement(c.settlement_id)} className="inline-flex items-center text-sm text-primary underline-offset-4 hover:underline max-md:min-h-11">
+          {t('exit.case.openSettlement')}
+        </Link>
+      }
+      note={
+        state.status === 'loading' ? (
+          <LoadingState lines={2} />
+        ) : state.status === 'failed' ? (
+          <InlineMessage tone="warning" className="flex flex-wrap items-center gap-3">
+            <p>{t('exit.case.settlementFailed')}</p>
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+              {t('exit.list.retry')}
+            </Button>
+          </InlineMessage>
+        ) : undefined
+      }
+    >
+      <Fact label={t('exit.list.col.status')}>
+        <span className="flex flex-wrap gap-2">
+          {c.settlement_status ? <SettlementStatusBadge status={c.settlement_status} /> : null}
+          {s ? <PaymentBadge settlement={s} /> : null}
+        </span>
+      </Fact>
+      {s ? (
+        <>
+          <Fact label={sum('award')}>
+            <Money halalas={s.award_amount} unit />
+          </Fact>
+          <Fact label={sum('leave')}>{money(s.leave_encashment)}</Fact>
+          <Fact label={sum('notice')}>{money(s.notice_pay)}</Fact>
+          <Fact label={sum('compensation')}>{money(s.compensation)}</Fact>
+          <Fact label={sum('loans')}>{money(s.loan_deduction, true)}</Fact>
+          <Fact label={sum('custody')}>{money(s.custody_deduction, true)}</Fact>
+          <Fact label={sum('noticeOwed')}>{money(s.notice_owed, true)}</Fact>
+          <Fact label={sum('net')}>
+            <Money halalas={s.net_amount} unit />
+          </Fact>
+        </>
+      ) : null}
+    </FactCard>
   );
 }

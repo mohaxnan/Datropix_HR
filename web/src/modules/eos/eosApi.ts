@@ -11,7 +11,7 @@ function compact<T extends object>(query: T): T {
 
 /** Every end-of-service call (PROTOCOL §4: the generated client only). */
 export const eosApi = {
-  list: (client: ApiClient, query: { status?: SettlementStatus; employee_id?: string; cursor?: string } = {}) =>
+  list: (client: ApiClient, query: { status?: SettlementStatus; employee_id?: string; cursor?: string; limit?: number } = {}) =>
     client.GET('/v1/eos/settlements', { params: { query: compact({ limit: EOS_PAGE_SIZE, ...query }) } }),
   /** Calculates and saves a DRAFT (the calculator's "Calculate"). 409 OPEN_SETTLEMENT: one open per employee. */
   create: (client: ApiClient, body: SettlementInput) => client.POST('/v1/eos/settlements', { body }),

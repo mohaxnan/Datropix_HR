@@ -14,7 +14,8 @@ interface DialogProps {
   /** `unsure`: it is not known whether it was done, so the page is read anew. */
   onClose: (unsure: boolean) => void;
   onDone: (now: ExitCase) => void;
-  onMoved: (now: ExitCase) => void;
+  /** `maybeMine`: an earlier try of his may be what changed it. */
+  onMoved: (now: ExitCase, maybeMine: boolean) => void;
 }
 
 /** DRAFT → IN_PROGRESS. */
@@ -23,7 +24,7 @@ export function ConfirmDialog({ exitCase: c, name, onClose, onDone, onMoved }: D
   const client = useApiClient();
   const dates = useDateFormatters();
   const [refused, setRefused] = useState<string | null>(null);
-  const { saving, failure, doubt, run } = useCaseAction(c, { onDone, onMoved });
+  const { saving, failure, doubt, unsure, run } = useCaseAction(c, { onDone, onMoved });
 
   async function submit() {
     setRefused(null);
@@ -40,7 +41,7 @@ export function ConfirmDialog({ exitCase: c, name, onClose, onDone, onMoved }: D
   }
 
   return (
-    <FormDialog title={t('exit.confirm.title', { name })} description={t('exit.confirm.text', { date: dates.civil(c.last_working_day) })} saving={saving} failure={failure} denied={t('exit.form.denied')} hasErrors={false} onClose={() => onClose(doubt !== null)} onSubmit={submit} submitLabel={t('exit.confirm.submit')}>
+    <FormDialog title={t('exit.confirm.title', { name })} description={t('exit.confirm.text', { date: dates.civil(c.last_working_day) })} saving={saving} failure={failure} denied={t('exit.form.denied')} hasErrors={false} onClose={() => onClose(unsure)} onSubmit={submit} submitLabel={t('exit.confirm.submit')}>
       <ul className="flex list-disc flex-col gap-1.5 ps-5 text-sm">
         {(['settlement', 'plan', 'loans', ...(c.resignation_submitted_on ? (['accept'] as const) : [])] as const).map((key) => (
           <li key={key}>{t(`exit.confirm.does.${key}`)}</li>
@@ -63,7 +64,7 @@ export function CancelDialog({ exitCase: c, name, onClose, onDone, onMoved }: Di
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<{ reason?: string; note?: string }>({});
   const [refused, setRefused] = useState<string | null>(null);
-  const { saving, failure, doubt, run } = useCaseAction(c, { onDone, onMoved });
+  const { saving, failure, doubt, unsure, run } = useCaseAction(c, { onDone, onMoved });
 
   async function submit() {
     const text = note.trim();
@@ -101,7 +102,7 @@ export function CancelDialog({ exitCase: c, name, onClose, onDone, onMoved }: Di
       failure={failure}
       denied={t('exit.form.denied')}
       hasErrors={Object.keys(errors).length > 0}
-      onClose={() => onClose(doubt !== null)}
+      onClose={() => onClose(unsure)}
       onSubmit={submit}
       submitLabel={t('exit.cancel.submit')}
       submitVariant="destructive"

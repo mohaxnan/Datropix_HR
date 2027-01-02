@@ -61,14 +61,14 @@ function EditForm({ exitCase: c, mine }: { exitCase: ExitCase; mine: string | nu
   const [values, setValues] = useState<ExitValues>(() => valuesOf(c));
   const [errors, setErrors] = useState<ExitErrors>({});
   const [refused, setRefused] = useState<string | null>(null);
-  const [moved, setMoved] = useState(false);
+  const [moved, setMoved] = useState<'moved' | 'movedMaybe' | null>(null);
   const [tried, setTried] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
   const page = EOS_PATHS.exitCase(c.id);
   const patch = toPatch(c, values);
   const reason = values.legal_reason;
   const guard = useLeaveGuard(patch !== null || !reason, page);
-  const { saving, failure, doubt, run } = useCaseAction(c, { onDone: () => guard.goTo(`${page}?saved=1`, { replace: true }), onMoved: () => setMoved(true) });
+  const { saving, failure, doubt, run } = useCaseAction(c, { onDone: () => guard.goTo(`${page}?saved=1`, { replace: true }), onMoved: (_, maybeMine) => setMoved(maybeMine ? 'movedMaybe' : 'moved') });
 
   useEffect(() => {
     if (tried > 0) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
@@ -128,11 +128,11 @@ function EditForm({ exitCase: c, mine }: { exitCase: ExitCase; mine: string | nu
         ) : null}
         {moved ? (
           <InlineMessage tone="danger" role="alert">
-            {t('exit.edit.moved')}
+            {t(`exit.edit.${moved}`)}
           </InlineMessage>
         ) : null}
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
-          <Button type="submit" className="max-md:h-11" aria-disabled={saving || undefined} aria-busy={saving || undefined} disabled={moved}>
+          <Button type="submit" className="max-md:h-11" aria-disabled={saving || undefined} aria-busy={saving || undefined} disabled={moved !== null}>
             {t(saving ? 'exit.form.saving' : 'exit.edit.save')}
           </Button>
           <Button asChild variant="outline" className="max-md:h-11">

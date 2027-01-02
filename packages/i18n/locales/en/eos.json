@@ -614,7 +614,6 @@
       "saved": "The case was saved as a draft.",
       "notFoundTitle": "Case not found",
       "notFound": "This exit case was not found. The link may be wrong.",
-      "reason": "Reason",
       "resignation": "Resignation",
       "acceptedOn": "Accepted on",
       "deemedOn": "Counts as accepted without a reply on",
@@ -639,7 +638,34 @@
       "backToList": "All exit cases",
       "ownReason": "Employee's reason",
       "ownWords": "In the employee's words",
-      "ownReasonFailed": "It could not be loaded. Refresh the page."
+      "ownReasonFailed": "It could not be loaded. Refresh the page.",
+      "movedMaybe": "The case changed after you opened it; it may be your earlier try, whose answer did not arrive. This is how it stands now, so check it.",
+      "checklist": "Offboarding checklist",
+      "checklistText": "What it takes to complete the exit.",
+      "details": "Exit details",
+      "about": "About this case",
+      "aboutText": "The employee, and what led to this case.",
+      "employee": "Employee details",
+      "openFile": "View the file",
+      "code": "Employee number",
+      "position": "Job title",
+      "unit": "Department",
+      "manager": "Line manager",
+      "hired": "Start date",
+      "contract": "Contract type",
+      "contractEnd": "Contract end",
+      "settlementLater": "The draft settlement is made when the case is confirmed.",
+      "settlementFailed": "The settlement amounts could not be loaded.",
+      "sum": {
+        "award": "End-of-service award",
+        "leave": "Leave balance",
+        "notice": "Pay for missing notice",
+        "compensation": "Article 77 compensation",
+        "loans": "Loans deducted",
+        "custody": "Custody deducted",
+        "noticeOwed": "Notice owed by the employee",
+        "net": "Net"
+      }
     },
     "cancelReason": {
       "WITHDRAWN": "Reason: the employee withdrew the resignation.",
@@ -687,24 +713,10 @@
       "LOAN_PAYOUT_IN_PAYROLL": "A payroll run that is not paid yet pays this employee a loan. Send the run back, or record the payment of that salary, before the settlement is sent."
     },
     "list": {
-      "title": "Exit cases",
-      "subtitle": "Who is leaving, when, and what is late.",
-      "new": "End an employment",
-      "view": "Which cases",
-      "views": {
-        "open": "Open",
-        "cancelled": "Cancelled",
-        "all": "All"
-      },
-      "quick": "Filter the open cases",
-      "quicks": {
-        "all": "All open",
-        "draft": "Drafts",
-        "underWay": "Under way",
-        "thisMonth": "Last day this month",
-        "late": "Past the day to pay"
-      },
-      "truncated": "There are too many open cases to show them all. The counts cover only what is shown.",
+      "title": "Offboarding",
+      "subtitle": "Plan what happens when somebody leaves, and follow each case until the dues are paid.",
+      "new": "Start an exit",
+      "truncated": "There are too many cases to show them all. The counts cover only what is shown.",
       "caption": "Exit cases",
       "col": {
         "employee": "Employee",
@@ -712,18 +724,41 @@
         "lastDay": "Last working day",
         "dueBy": "Last day to pay",
         "status": "Status",
-        "settlement": "Settlement"
+        "settlement": "Settlement status",
+        "progress": "Progress",
+        "amount": "Settlement amount (SAR)",
+        "details": "View details"
       },
       "due": {
         "late": "Late",
         "check": "Check the payment"
       },
       "none": "None",
-      "emptyOpen": "No open cases",
       "emptyText": "Every exit case shows here from the day it is opened.",
       "emptyFiltered": "No cases match this filter",
-      "emptyCancelled": "No cancelled cases",
-      "emptyAll": "No cases yet"
+      "wayIn": "Exit cases",
+      "addPlan": "Add a plan",
+      "parts": "Parts of offboarding",
+      "follow": "Cases",
+      "plans": "Plans",
+      "cardsLabel": "Filter the cases by state",
+      "cards": {
+        "week": "Last working day this week",
+        "DRAFT": "Waiting to be confirmed",
+        "IN_PROGRESS": "Under way",
+        "COMPLETED": "Completed",
+        "CANCELLED": "Cancelled"
+      },
+      "search": "Search by employee name or number",
+      "moneyFailed": "The settlement amounts and payments could not be loaded.",
+      "retry": "Try again",
+      "detailsOf": "View details of the case of {{name}}",
+      "near": {
+        "today": "Today",
+        "left": "Left: {{days}}",
+        "past": "Passed: {{days}}"
+      },
+      "empty": "No cases yet"
     },
     "requests": {
       "title": "Resignation requests from employees",
@@ -766,7 +801,9 @@
       "confirmed": "Confirm the case",
       "settlement": "Settlement approval",
       "payment": "Record the payment",
-      "fileClosed": "Close the employee's file"
+      "fileClosed": "Close the employee's file",
+      "title": "Progress",
+      "done": "{{done}} of {{all}} done"
     },
     "history": {
       "title": "History",
@@ -779,7 +816,10 @@
         "CANCELLED": "Cancelled"
       },
       "change": "{{field}}: from \"{{from}}\" to \"{{to}}\"",
-      "textChanged": "{{field}}: the text was changed"
+      "textChanged": "{{field}}: the text was changed",
+      "text": "Everything that happened to this case, newest first.",
+      "none": "Nothing is recorded yet.",
+      "close": "Close"
     },
     "edit": {
       "open": "Edit",
@@ -798,6 +838,11 @@
         "SETTLEMENT_PENDING": "Not saved: the settlement of this case is waiting for approval. Take its request back first.",
         "SETTLEMENT_CONFIRMED": "Not saved: the settlement of this case is confirmed.",
         "SELF_EXIT_CASE": "Not saved: this is your own case, so somebody else changes it."
+      },
+      "movedMaybe": "The case changed after you opened it; it may be your earlier save, whose answer did not arrive. Go back, check it, and edit what is still missing.",
+      "blocked": {
+        "SETTLEMENT_PENDING": "To change the case, take back the approval request of its settlement first.",
+        "SETTLEMENT_CONFIRMED": "The case can no longer be changed: its settlement is confirmed."
       }
     },
     "cancel": {
@@ -836,6 +881,31 @@
         "ALREADY_ACCEPTED": "Not cancelled: the resignation was accepted, so its withdrawal cannot be recorded. Choose another reason.",
         "WITHDRAWAL_CLOSED": "Not cancelled: the time to withdraw the resignation has passed. Choose another reason."
       }
+    },
+    "filter": {
+      "title": "Filters",
+      "text": "All choices apply together.",
+      "active": "Filters ({{number}})",
+      "all": "All",
+      "from": "Last working day from",
+      "to": "To",
+      "toBeforeFrom": "This date is before the start.",
+      "reason": "Legal reason",
+      "by": "Who ended it",
+      "settlement": "Settlement status",
+      "paid": "Paid",
+      "source": "Where the case came from",
+      "sources": {
+        "request": "A resignation request",
+        "direct": "Without a resignation request"
+      },
+      "late": "The last day to pay has passed",
+      "clear": "Clear the filters",
+      "apply": "Apply"
+    },
+    "contract": {
+      "FIXED": "Fixed term",
+      "INDEFINITE": "No end date"
     }
   }
 }

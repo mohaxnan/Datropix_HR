@@ -1,26 +1,34 @@
 import { CheckIcon } from 'lucide-react';
+import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/components/ui/dialog';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { useEosTranslation } from '../useEosTranslation';
-import type { ExitCase } from './exitModel';
+import { type ExitCase, type Stage, percentOf } from './exitModel';
+import { ProgressBar } from './exitUi';
 
-/** How far the exit has come. A step that is not known is left out, never shown as open. */
-export function CaseSteps({ steps }: { steps: ReadonlyArray<{ key: 'opened' | 'confirmed' | 'settlement' | 'payment' | 'fileClosed'; done: boolean | undefined }> }) {
+/** How far the exit has come, in per cent and stage by stage. */
+export function CaseProgress({ stages }: { stages: readonly Stage[] }) {
   const { t } = useEosTranslation();
-  const known = steps.filter(({ done }) => done !== undefined);
+  const done = stages.filter((stage) => stage.done).length;
   return (
-    <ol aria-label={t('exit.path.label')} className="flex flex-wrap gap-x-6 gap-y-3 rounded-card border border-border bg-card p-4">
-      {known.map(({ key, done }, index) => (
-        <li key={key} className="flex items-center gap-2 text-sm">
-          <span aria-hidden="true" className={cn('inline-flex size-6.5 shrink-0 items-center justify-center rounded-badge text-xs', done ? 'bg-primary text-primary-foreground' : 'bg-muted')}>
-            {done ? <CheckIcon className="size-3.5" /> : index + 1}
-          </span>
-          <span className={done ? 'font-medium' : 'text-muted-foreground'}>{t(`exit.path.${key}`)}</span>
-          <span className="sr-only">({t(done ? 'exit.step.done' : 'exit.path.open')})</span>
-        </li>
-      ))}
-    </ol>
+    <section aria-labelledby="exit-progress" className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
+      <h2 id="exit-progress" className="text-base font-semibold">
+        {t('exit.path.title')}
+      </h2>
+      <ProgressBar percent={percentOf(stages)} label={`${percentOf(stages)}% · ${t('exit.path.done', { done, all: stages.length })}`} />
+      <ol aria-label={t('exit.path.label')} className="flex flex-wrap gap-x-6 gap-y-3">
+        {stages.map((stage, index) => (
+          <li key={stage.key} className="flex items-center gap-2 text-sm">
+            <span aria-hidden="true" className={cn('inline-flex size-6.5 shrink-0 items-center justify-center rounded-badge text-xs', stage.done ? 'bg-primary text-primary-foreground' : 'bg-muted')}>
+              {stage.done ? <CheckIcon className="size-3.5" /> : index + 1}
+            </span>
+            <span className={stage.done ? 'font-medium' : 'text-muted-foreground'}>{t(`exit.path.${stage.key}`)}</span>
+            <span className="sr-only">({t(stage.done ? 'exit.step.done' : 'exit.path.open')})</span>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -30,7 +38,7 @@ const WORDS: Record<string, string> = { initiated_by: 'by', legal_reason: 'reaso
 const FIELDS = [...Object.keys(WORDS), ...DATES, 'notice_days', 'rehire_eligible', 'takeover_employee_id', 'internal_reason', 'deferral_reason'];
 
 /** What happened to the case, newest first. The server keeps who did it by a number without a name, so it is not shown. */
-export function CaseHistory({ exitCase: c }: { exitCase: ExitCase }) {
+export function CaseHistory({ exitCase: c, onClose }: { exitCase: ExitCase; onClose: () => void }) {
   const { t } = useEosTranslation();
   const dates = useDateFormatters();
   const directory = useEmployeeDirectory();
@@ -41,13 +49,15 @@ export function CaseHistory({ exitCase: c }: { exitCase: ExitCase }) {
     if (field === 'notice_days') return t('exit.days', { count: Number(value) });
     return WORDS[field] ? t(`exit.${WORDS[field]}.${String(value)}`) : dates.civil(String(value));
   };
-  if (c.events.length === 0) return null;
   const events = [...c.events].sort((a, b) => b.created_at.localeCompare(a.created_at));
   return (
-    <section aria-labelledby="exit-history" className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 text-sm">
-      <h2 id="exit-history" className="text-base font-semibold">
-        {t('exit.history.title')}
-      </h2>
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DrawerContent closeLabel={t('exit.history.close')} className="gap-4 overflow-y-auto p-6 text-sm">
+        <div>
+          <DialogTitle>{t('exit.history.title')}</DialogTitle>
+          <DialogDescription>{t('exit.history.text')}</DialogDescription>
+        </div>
+        {events.length === 0 ? <p>{t('exit.history.none')}</p> : null}
       <ol className="flex flex-col gap-3">
         {events.map((event) => (
           <li key={event.id} className="border-s-2 border-border ps-3">
@@ -71,6 +81,7 @@ export function CaseHistory({ exitCase: c }: { exitCase: ExitCase }) {
           </li>
         ))}
       </ol>
-    </section>
+      </DrawerContent>
+    </Dialog>
   );
 }

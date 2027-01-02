@@ -46,7 +46,7 @@ export function EosSettlementsPage() {
           <>
             {permissions.can(PERMISSION.eosExitRead) ? (
               <Button asChild variant="outline">
-                <Link href={EOS_PATHS.exits}>{t('exit.list.title')}</Link>
+                <Link href={EOS_PATHS.exits}>{t('exit.list.wayIn')}</Link>
               </Button>
             ) : null}
             {newButton('default')}

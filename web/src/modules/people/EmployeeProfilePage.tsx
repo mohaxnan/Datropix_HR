@@ -13,6 +13,7 @@ import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { EOS_PATHS } from '@/modules/eos/paths';
+import { ExitCasesLink } from '@/modules/eos/exit/ExitCasesLink';
 import { ExitFileAction } from '@/modules/eos/exit/ExitFileAction';
 import { HirePapers } from '@/modules/prehire/HirePapers';
 import { useMyEmployee } from '@/modules/time/timeUi';
@@ -185,6 +186,7 @@ export function EmployeeProfilePage({ id }: { id: string }) {
               active={employee.status === 'ACTIVE'}
               self={self}
             />
+            <ExitCasesLink missing />
           </>
         }
       />

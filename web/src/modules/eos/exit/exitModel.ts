@@ -1,4 +1,4 @@
-import { daysBetween, isCivilDate } from '@datropix/date-utils';
+import { addDays, daysBetween, isCivilDate } from '@datropix/date-utils';
 import type { Schemas } from '@datropix/api-client';
 import type { ApiFailure } from '@/lib/apiResult';
 
@@ -240,11 +240,19 @@ export function cancelReasons(c: ExitCase, today: string, approved: boolean): Ex
   return [...(mayWithdraw ? (['WITHDRAWN'] as const) : []), 'DECIDED_OTHERWISE', 'ENTERED_IN_ERROR'];
 }
 
-/** Why an open case cannot be cancelled now; null when it can. */
-export function cancelBlock(c: ExitCase, today: string): 'AFTER_LAST_DAY' | 'SETTLEMENT_PENDING' | 'SETTLEMENT_CONFIRMED' | null {
-  if (c.status === 'IN_PROGRESS' && today > c.last_working_day) return 'AFTER_LAST_DAY';
+type SettlementBlock = 'SETTLEMENT_PENDING' | 'SETTLEMENT_CONFIRMED';
+/** Why an open case cannot be changed now; null when it can. */
+export function editBlock(c: ExitCase): SettlementBlock | null {
   if (c.settlement_status === 'PENDING_APPROVAL') return 'SETTLEMENT_PENDING';
   return c.settlement_status === 'CONFIRMED' ? 'SETTLEMENT_CONFIRMED' : null;
+}
+/**
+ * Why an open case cannot be cancelled now; null when it can. A confirmed settlement comes first. After the last day,
+ * taking back a request for approval would not help, so the day is the reason then.
+ */
+export function cancelBlock(c: ExitCase, today: string): SettlementBlock | 'AFTER_LAST_DAY' | null {
+  const settlement = editBlock(c);
+  return settlement !== 'SETTLEMENT_CONFIRMED' && c.status === 'IN_PROGRESS' && today > c.last_working_day ? 'AFTER_LAST_DAY' : settlement;
 }
 
 /** True when the case is what was sent. What only HR may read is left out: the server may hide it. */
@@ -299,6 +307,29 @@ export const CANCEL_NOTE_MAX = 500;
 export function dueState(c: ExitCase, paid: boolean | undefined): 'late' | 'check' | null {
   if (!isOpen(c.status) || !c.warnings.includes('PAYMENT_OVERDUE') || paid) return null;
   return paid === false || c.settlement_status !== 'CONFIRMED' ? 'late' : 'check';
+}
+
+export type Stage = { key: 'opened' | 'confirmed' | 'settlement' | 'payment' | 'fileClosed'; done: boolean };
+/**
+ * How far an exit has come. `paid`: undefined = not known to this reader. `active`: whether the employee's file is still
+ * open, undefined = not known. A stage that is not known is left out, never counted as open.
+ */
+export function stagesOf(c: ExitCase, paid: boolean | undefined, active: boolean | undefined): Stage[] {
+  const all: Array<{ key: Stage['key']; done: boolean | undefined }> = [
+    { key: 'opened', done: true },
+    { key: 'confirmed', done: c.status !== 'DRAFT' },
+    { key: 'settlement', done: c.settlement_status === 'CONFIRMED' },
+    { key: 'payment', done: paid },
+    { key: 'fileClosed', done: active === undefined ? undefined : !active },
+  ];
+  return all.filter((stage): stage is Stage => stage.done !== undefined);
+}
+export const percentOf = (stages: readonly Stage[]) => Math.round((100 * stages.filter(({ done }) => done).length) / Math.max(1, stages.length));
+
+/** The last day is in the week of today (Sunday to Saturday), and the case is still open. */
+export function leavesThisWeek(c: ExitCase, today: string): boolean {
+  const sunday = addDays(today, -new Date(`${today}T00:00:00Z`).getUTCDay());
+  return isOpen(c.status) && c.last_working_day >= sunday && c.last_working_day <= addDays(sunday, 6);
 }
 
 export const isOpen = (status: ExitCaseStatus) => status === 'DRAFT' || status === 'IN_PROGRESS';
