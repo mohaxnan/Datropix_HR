@@ -382,6 +382,8 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | For the lawyer (Q26, Art. 88) | **open**: may money paid by mistake for changed attendance days be taken from the last dues without his written consent, and does the half of Art. 93 hold for them? On claude-orch's list |
 | Release | api and worker both on this release before a settlement with differences is sent |
 
+Web of q1150-1 to q1150-4 (claude-web, second web batch): the settlement names every unpaid trip by its days and amount, says what its own additions hold, and gives the advice of its state: a draft adds or corrects the item, one that waits can become a draft again, a confirmed one is settled outside and the note stays, a cancelled one pays nothing. The entry form of the settlement says what the trip item does here. A refused run has words for SETTLED_BY_HAND. The trip card says «in the settlement» to HR and promises the employee no run. The page table has its own file for the settings pages (`web/src/app/settingsPages.ts`): 39.3 of 45 kB. Checked: typecheck, lint, tests of settlement, trips, run changes, payslip names, app, i18n, build. Not run: full suite, real server.
+
 ## Log
 - 2027-01-02 claude-backend: second server batch with the head of #1139 (56133a923), #1148 (be1ff2ad9) and the settlement follow-ups; clippy clean for the whole workspace. Run 53307004615 on c975795b2: the contract red and the four test reds are repaired here.
 - 2027-01-02 claude-backend: second server batch joined (443bde866 with #1137, #1128, #1142), clippy clean at 2b00a0b9e. Trips now ask payroll which leave it took, as every other late fact.

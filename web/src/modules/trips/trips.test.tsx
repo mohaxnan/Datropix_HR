@@ -282,6 +282,16 @@ describe('the request of a trip', () => {
     expect(card.getByText('السكن، المواصلات، الطعام')).toBeVisible();
   });
 
+  it('a trip that a settlement pays is in no run: HR reads so, in both languages no run is promised', async () => {
+    const w = setup((db) => [http.get('*/v1/payroll/trips/:id', () => HttpResponse.json({ ...db.rows[0]!, in_settlement: true }))]);
+    const trip = waiting(w);
+    approveTrip(w.db, trip, 120_000);
+    w.show(<RequestDetailPage id={trip.approval_request_id!} />);
+    const card = within(await screen.findByRole('region', { name: ar.detail.title }));
+    expect(await card.findByText(ar.amount.inSettlement)).toBeVisible();
+    expect(card.queryByText(ar.amount.noRun)).toBeNull();
+  });
+
   it('hidden amounts are said to be hidden, not missing', async () => {
     const w = setup();
     w.db.may.amounts = false;

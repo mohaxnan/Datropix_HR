@@ -13,6 +13,7 @@ export const LATE_REASONS = [
   'PENALTY_CHANGED',
   'CUSTODY_DAMAGE_CHANGED',
   'GOSI_CHANGED',
+  'SETTLED_BY_HAND',
   'PAY_CHANGED',
 ] as const;
 export type LateReason = (typeof LATE_REASONS)[number];

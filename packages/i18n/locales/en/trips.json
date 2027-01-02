@@ -90,7 +90,8 @@
     "later": "Set at the approval",
     "expected": "Expected if it is approved now",
     "none": "No amount",
-    "noRun": "In no payroll run yet",
+    "noRun": "In no payroll run",
+    "inSettlement": "Paid in the settlement of the employee, not in a payroll run",
     "withdrawn": "Not paid, because the trip was cancelled",
     "way": {
       "IN_RUN": "In the run of {{month}}, with the salary",
