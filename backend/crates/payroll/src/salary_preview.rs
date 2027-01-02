@@ -1033,7 +1033,7 @@ fn moved(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::calc::{DayRules, days_line};
+    use crate::calc::{DayPrice, DayRules, days_line};
 
     fn item(code: &str, kind: LineKind, difference: i64) -> SalaryDifferenceItem {
         SalaryDifferenceItem {
@@ -1116,16 +1116,34 @@ mod tests {
             PayLine {
                 quantity: None,
                 unit: None,
-                ..days_line("BASIC", LineKind::Earning, 300_000, 30)
+                ..days_line("BASIC", LineKind::Earning, 300_000, 30, DayPrice::default())
             },
             PayLine {
                 quantity_x100: Some(150),
-                ..days_line(ABSENCE, LineKind::Deduction, 300_000, 1)
+                ..days_line(
+                    ABSENCE,
+                    LineKind::Deduction,
+                    300_000,
+                    1,
+                    DayPrice::default(),
+                )
             },
-            days_line(WORK_DAYS_ADDED, LineKind::Earning, 300_000, 2),
+            days_line(
+                WORK_DAYS_ADDED,
+                LineKind::Earning,
+                300_000,
+                2,
+                DayPrice::default(),
+            ),
             PayLine {
                 rate_bp: Some(2_500),
-                ..days_line(SICK_LEAVE_REDUCED, LineKind::Deduction, 300_000, 4)
+                ..days_line(
+                    SICK_LEAVE_REDUCED,
+                    LineKind::Deduction,
+                    300_000,
+                    4,
+                    DayPrice::default(),
+                )
             },
         ];
         let month = as_paid(full_month(300_000), &paid, 0, &[]);
@@ -1152,7 +1170,13 @@ mod tests {
     /// Two hours by hand and none in the run: the hour is priced as the payslip priced it, not by the rule of today.
     #[test]
     fn overtime_paid_by_hand_follows_the_wage() {
-        let paid = [days_line("BASIC", LineKind::Earning, 600_000, 30)];
+        let paid = [days_line(
+            "BASIC",
+            LineKind::Earning,
+            600_000,
+            30,
+            DayPrice::default(),
+        )];
         let mut then = full_month(600_000);
         then.overtime_minutes = 0;
         let outside = [OutsideRunAmount::of_overtime(

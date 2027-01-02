@@ -1,10 +1,13 @@
 //! `/v1/payroll/months/*` (T-0202): what stops or spoils a salary before the run, and the step the month
-//! is at; every pay group of a month (T-0278); and where a run takes attendance from (T-0149). Thin HTTP layer over `payroll::month` and
+//! is at; every pay group of a month (T-0278); the months of an employee, who came to a run and what was done with it (T-0280); and where a run takes attendance from (T-0149). Thin HTTP layer over `payroll::month` and
 //! `payroll::run_attendance`.
 
 use axum::extract::State;
+use payroll::employee_months::PayrollEmployeeMonths;
 use payroll::month::{PayrollMonthCheck, PayrollMonthState};
 use payroll::month_overview::PayrollMonthOverview;
+use payroll::run_activity::PayrollRunActivity;
+use payroll::run_added_people::PayrollRunAddedPeople;
 use payroll::run_attendance::{RunAttendance, RunAttendanceReminder};
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -70,7 +73,7 @@ pub struct PayrollMonthOverviewQuery {
     operation_id = "getPayrollMonthOverview",
     params(PayrollMonthOverviewQuery),
     responses(
-        (status = 200, description = "Every active pay group in one month, on one page (T-0278): its people, its run, how many people the last calculation left out, the step to do now and the earlier open month a new run would be refused with. Of every legal entity, or of one; an unknown legal entity has no groups. Calculates nothing. 400 `month` INVALID_FORMAT. Needs payroll.run.read.", body = PayrollMonthOverview),
+        (status = 200, description = "Every active pay group in one month, on one page (T-0278): its people, its run, how many people the last calculation left out, the step to do now and the earlier open month a new run would be refused with. With the six steps and whom each waits for, every month the group never ran, and how many salaries of the last calculation are in order (T-0280). Of every legal entity, or of one; an unknown legal entity has no groups. Calculates nothing. 400 `month` INVALID_FORMAT. Needs payroll.run.read.", body = PayrollMonthOverview),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -166,5 +169,105 @@ pub async fn remind_payroll_run_attendance(
     let module = module(&state);
     Ok(ApiJson(
         payroll::run_attendance::remind(&module, &caller, &meta, path.run_id).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PayrollEmployeeMonthsQuery {
+    pub employee_id: Uuid,
+    /// The first month, `YYYY-MM`.
+    #[param(pattern = r"^\d{4}-\d{2}$")]
+    pub from: String,
+    /// The last month, `YYYY-MM`; at most 24 months in all.
+    #[param(pattern = r"^\d{4}-\d{2}$")]
+    pub to: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/months/of-employee",
+    tag = "payroll",
+    operation_id = "getPayrollMonthsOfEmployee",
+    description = "Which pay group pays an employee in each month, and in which run he is (T-0280). A month with a payslip is that of its run; any other month follows where he is placed. Calculates nothing.\nNeeds `payroll.run.read`; a payroll manager of a group sees the months his groups pay. 400 `from`, `to` INVALID_FORMAT, `to` BEFORE_FROM, TOO_LONG (more than 24 months). 404 unknown employee, also of another company.",
+    params(PayrollEmployeeMonthsQuery),
+    responses(
+        (status = 200, description = "The months somebody pays him in, oldest first.", body = PayrollEmployeeMonths),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_payroll_months_of_employee(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<PayrollEmployeeMonthsQuery>,
+) -> Result<ApiJson<PayrollEmployeeMonths>, ApiError> {
+    let caller = access::Caller {
+        principal,
+        access: state.access.as_ref(),
+    };
+    let module = module(&state);
+    Ok(ApiJson(
+        payroll::employee_months::of_employee(
+            &module,
+            &caller,
+            query.employee_id,
+            (&query.from, &query.to),
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/added-people",
+    tag = "payroll",
+    operation_id = "listPayrollRunAddedPeople",
+    description = "Whom the next calculation of an open run pays and the last one did not (T-0280); for a run that was never calculated, who was added or placed in its group since it was opened. Calculates nothing.\nNeeds `payroll.run.read`, or a role in the run's pay group. 404 unknown run, also of another company.",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "Who came since, by employee code.", body = PayrollRunAddedPeople),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_payroll_run_added_people(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<PayrollRunAddedPeople>, ApiError> {
+    let caller = access::Caller {
+        principal,
+        access: state.access.as_ref(),
+    };
+    let module = module(&state);
+    Ok(ApiJson(
+        payroll::run_added_people::of_run(&module, &caller, path.run_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/activity",
+    tag = "payroll",
+    operation_id = "listPayrollRunActivity",
+    description = "What was done with the run, by whom and when (T-0280), newest first: opened, calculated, sent, decided, locked, reopened, skipped, and the files that left. Changes of amounts are in the history of each person's entries.\nNeeds `payroll.run.read`, or a role in the run's pay group. A reason or comment is null with `reason_withheld` true for a reader who may not read it. 404 unknown run, also of another company.",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "The activity log, newest first.", body = PayrollRunActivity),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_payroll_run_activity(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<PayrollRunActivity>, ApiError> {
+    let caller = access::Caller {
+        principal,
+        access: state.access.as_ref(),
+    };
+    let module = module(&state);
+    Ok(ApiJson(
+        payroll::run_activity::of_run(&module, &caller, path.run_id).await?,
     ))
 }

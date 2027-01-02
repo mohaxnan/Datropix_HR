@@ -1342,7 +1342,7 @@ mod tests {
         let mut gosi_employer = line("GOSI_EMPLOYER", LineKind::Employer, 147_500);
         gosi_employer.rate_bp = Some(1175);
         Payslip {
-            work_days: crate::work_days::work_days(30, 30, true, &[], None),
+            work_days: crate::work_days::work_days(30, 30, true, &[], None, Default::default()),
             id: Uuid::from_u128(0xabcdef12_0000_0000_0000_000000000000),
             run_id: Uuid::from_u128(1),
             employee_id: Uuid::from_u128(3),
@@ -1809,7 +1809,8 @@ mod tests {
         let mut slip = payslip();
         slip.days_in_period = 31;
         slip.employed_days = 31;
-        slip.work_days = crate::work_days::work_days(31, 31, true, &slip.lines, None);
+        slip.work_days =
+            crate::work_days::work_days(31, 31, true, &slip.lines, None, Default::default());
         let plain = inputs(&slip, PayslipLanguage::Ar);
         assert_eq!(
             plain["facts"][5],
