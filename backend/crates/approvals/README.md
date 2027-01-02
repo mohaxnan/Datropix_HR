@@ -72,10 +72,15 @@ day for a request; the notices already written are the record for that limit. Ea
 step that waits (T-0236 slice 6 A3): who pressed, or nobody for the scan. It is no part in the request: readers of the history that ask
 "who took part" or "since when does it wait" leave REMIND out.
 
-**What the reader may do** (`requests::get`): `can_decide`, `can_return`, `can_cancel`, `can_resubmit`, `can_remind`, `can_act_for`. They
-ask the same questions as the services, so what is not offered is refused; a module's rule on an approval (balance, statement window,
-consent) is still judged when the decision is sent, with its reason. There is no comment on its own: a comment goes with a decision, a
+**What the reader may do** (`requests::get`): `can_decide`, `can_approve`, `can_return`, `can_cancel`, `can_resubmit`, `can_remind`,
+`can_act_for`. They ask the same questions as the services, so what is not offered is refused; a module's rule on an approval (balance,
+statement window, consent) is judged again when the decision is sent. There is no comment on its own: a comment goes with a decision, a
 cancel or a resubmit.
+
+**Who may decide and not approve** (q1092-3). `can_decide`: the step is his. `can_approve`: he may also approve it. When not,
+`request.approve_refusal` says why and how it goes on, and he may still reject it or send it back. The same guards answer the decision,
+the request and the reminders. The list of what waits for somebody asks only guards that judge people (`DecideGuard::judges_people`).
+A reminder goes to those who can approve; when nobody can, to all of them.
 
 **The approver is away** (`stand_in`, T-0206): `hand_over` gives the waiting step to another person, `decide_for` decides it in the
 approver's place, both with a reason and the right `approvals.request.act_for` (owner, HR admin). Never on one's own request, never a

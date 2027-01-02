@@ -305,7 +305,8 @@ fn registry(
     // Today board (T-0119): the daily alert run of each company (schedule `today.alerts.daily`).
     registry.register_job(
         today::generate::GENERATE_JOB,
-        today::generate::GenerateHandler::new(Arc::new(kernel::SystemClock)),
+        today::generate::GenerateHandler::new(Arc::new(kernel::SystemClock))
+            .with_decide_guard(Arc::new(eos::settlement_makers::MakersGuard)),
         JobOptions::default(),
     )?;
     // Tasks (T-0148): the rule engine + proof matcher on approvals decisions and record state

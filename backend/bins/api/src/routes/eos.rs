@@ -733,7 +733,7 @@ pub async fn get_eos_settlement_amount_history(
     params(SettlementPath),
     request_body = SettlementAmountInput,
     responses(
-        (status = 200, description = "The DRAFT recalculated with the amount set for the award or the leave balance, or with the calculated one again (`amount` null). It may be below the calculated legal amount: say so before sending it, with the difference, and send `accept_below_calculated`. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `reason` LENGTH (10 to 500), `amount` OUT_OF_RANGE / NOTHING_TO_UNDO, `part` NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT, `seen_calculated` AMOUNTS_CHANGED, `amount` BELOW_CALCULATED (nothing is stored).", body = Settlement),
+        (status = 200, description = "The DRAFT recalculated with the amount set for the award or the leave balance, or with the calculated one again (`amount` null). It may be below the calculated amount: say so before sending it, with the difference, and send `accept_below_calculated`. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `reason` LENGTH (10 to 500), `amount` OUT_OF_RANGE / NOTHING_TO_UNDO, `part` NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT, `seen_calculated` AMOUNTS_CHANGED, `expected_edit_id` STALE_VERSION (somebody else saved an amount here or took it back: read the settlement again and show his first), `amount` BELOW_CALCULATED (nothing is stored).", body = Settlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -10,6 +10,7 @@
 //! of its history on the step that waits, with whoever pressed (nobody: the scan) (T-0236).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use access::{Caller, Subject};
 use alerts::{EntityType, Notice, NotificationKind, NotificationParams};
@@ -25,8 +26,8 @@ use crate::engine::{self, Assignee, History, RequestRow, request_columns};
 use crate::org::OrgDirectory;
 use crate::requests::{HistoryEvent, RequestStatus, subject_target};
 use crate::{
-    Approvals, REQUEST_READ, day_start, field_error, query_failed, require_module_access,
-    saudi_date,
+    Approvals, DecideGuard, REQUEST_READ, day_start, field_error, query_failed,
+    require_module_access, saudi_date,
 };
 
 pub const REQUEST_REMINDED: Action = Action::new("approvals.request.remind");
@@ -155,7 +156,8 @@ async fn press_on(
     {
         return Ok(Pressed::AlreadyToday);
     }
-    let mut recipients = deciders(tx, engine.org.as_ref(), request, assignee, now).await?;
+    let (guards, org) = (&engine.decide_guards, engine.org.as_ref());
+    let mut recipients = able(guards, tx, org, request, assignee, now).await?;
     recipients.retain(|recipient| *recipient != member);
     if recipients.is_empty() {
         return Ok(Pressed::Nobody);
@@ -180,7 +182,10 @@ pub async fn who_decides(
         return Ok(Vec::new());
     };
     match waiting_for(&request) {
-        Some(assignee) => deciders(tx, engine.org.as_ref(), &request, assignee, engine.now()).await,
+        Some(assignee) => {
+            let (guards, org) = (&engine.decide_guards, engine.org.as_ref());
+            able(guards, tx, org, &request, assignee, engine.now()).await
+        }
         None => Ok(Vec::new()),
     }
 }
@@ -195,10 +200,12 @@ pub struct Reminded {
 
 /// Reminds about every request whose step reaches its time limit within `days` days (Saudi days, today
 /// counts as 0). Not on the day the step reached its approver, not twice for one approver, not when a
-/// reminder was sent today. For the daily scan: no permission check, the caller commits.
+/// reminder was sent today. For the daily scan: no permission check, the caller commits. `guards`: of the modules that let some
+/// people approve and not others.
 pub async fn before_limit(
     tx: &mut TenantTx,
     org: &dyn OrgDirectory,
+    guards: &[Arc<dyn DecideGuard>],
     now: DateTime<Utc>,
     days: u16,
 ) -> Result<Reminded, AppError> {
@@ -241,7 +248,7 @@ pub async fn before_limit(
         let Some(assignee) = waiting_for(request).filter(|_| !told_today) else {
             continue;
         };
-        let recipients = deciders(tx, org, request, assignee, now).await?;
+        let recipients = able(guards, tx, org, request, assignee, now).await?;
         let key = format!("limit.{}", request.activation);
         let notices = tell(tx, request, now, key, &recipients).await?;
         if notices > 0 {
@@ -294,6 +301,21 @@ fn already_sent() -> AppError {
         "ALREADY_SENT_TODAY",
         "A reminder about this request was already sent today.",
     )
+}
+
+/// Whom to remind: those of [`deciders`] whom the owning module lets approve it (q1092-3). Everybody when it lets none of them: they can
+/// still reject it or send it back, and a request without anybody to remind would wait for ever.
+async fn able(
+    guards: &[Arc<dyn DecideGuard>],
+    tx: &mut TenantTx,
+    org: &dyn OrgDirectory,
+    request: &RequestRow,
+    assignee: &Assignee,
+    now: DateTime<Utc>,
+) -> Result<Vec<Uuid>, AppError> {
+    let all = deciders(tx, org, request, assignee, now).await?;
+    let free = crate::stand_in::free_to_approve(guards, tx, request, &all).await?;
+    Ok(if free.is_empty() { all } else { free })
 }
 
 /// Everybody who may decide `request` now, as `requests::decide` judges it: the assigned person and his

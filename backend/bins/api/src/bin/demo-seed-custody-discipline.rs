@@ -51,7 +51,7 @@ async fn main() -> ExitCode {
         let violations = discipline::demo::seed(&mut tx, today).await?
             + discipline::demo::seed_employee_side(&mut tx, today).await?;
         // Idempotent like the job itself (one notification per recipient and alert).
-        let scanned = ::today::notify::scan(&mut tx, now).await?;
+        let scanned = ::today::notify::scan(&mut tx, &[], now).await?;
         tx.commit().await?;
         Ok::<_, kernel::AppError>((custody, violations, scanned))
     }

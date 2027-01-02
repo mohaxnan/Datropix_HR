@@ -259,7 +259,7 @@ impl World {
             .await
             .unwrap();
         let now = self.engine().clock.now();
-        let done = approvals::remind::before_limit(&mut tx, &PeopleDirectory, now, days)
+        let done = approvals::remind::before_limit(&mut tx, &PeopleDirectory, &[], now, days)
             .await
             .unwrap();
         tx.commit().await.unwrap();

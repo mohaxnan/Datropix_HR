@@ -1,7 +1,9 @@
 //! T-0290 S-G (migration 0158): additions, deductions, edited amounts, remarks and files of a draft settlement.
 
 use approvals::requests::{Decision, DecisionInput};
-use approvals::stand_in::{DecideForInput, HandOverInput, decide_for, hand_over};
+use approvals::stand_in::{
+    ApproveNext, ApproveRefusal, DecideForInput, HandOverInput, decide_for, hand_over,
+};
 use eos::settlement_amounts::{
     self as amounts, SettlementAmountInput, SettlementAmountPart, SettlementEntryInput,
     SettlementEntryUpdate,
@@ -46,8 +48,17 @@ fn set(part: SettlementAmountPart, amount: Option<i64>, seen: Money) -> Settleme
         amount: amount.map(sar),
         reason: "synthetic agreed reason".to_owned(),
         seen_calculated: seen,
+        expected_edit_id: None,
         accept_below_calculated: false,
     }
+}
+
+/// What the list of what waits for `who` says about `request`, which is in it.
+async fn refusal_in_list(w: &World, who: &Principal, request: Uuid) -> Option<ApproveRefusal> {
+    let page = kernel::PageRequest::new(None, None).unwrap();
+    let list = approvals::requests::inbox(&w.eos.approvals, &caller(who), &page).await;
+    let mut items = list.unwrap().items.into_iter();
+    items.find(|one| one.id == request).unwrap().approve_refusal
 }
 
 /// The lines and the entries together are the net.
@@ -359,6 +370,25 @@ async fn an_edited_amount_stands_beside_the_calculated_one() {
         .await
         .unwrap();
 
+    // Somebody else opened it before that: his amount does not replace this one in silence, nor does his way back (q1092-6).
+    for amount in [Some(less + 1), None] {
+        let blind = SettlementAmountInput {
+            amount: amount.map(sar),
+            ..input.clone()
+        };
+        let error = amounts::set_amount(&w.eos, &hr, &meta(), draft.id, &blind)
+            .await
+            .unwrap_err();
+        refused(
+            &error,
+            ErrorCode::Conflict,
+            "expected_edit_id",
+            "STALE_VERSION",
+        );
+    }
+    let seen = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(seen.award_edit.unwrap().id, edit.id);
+
     // More than the calculated leave pay needs no confirmation.
     let more = draft.leave_calculated.halalas() + 10_000;
     let leave = set(
@@ -417,6 +447,11 @@ async fn an_edited_amount_stands_beside_the_calculated_one() {
     ] {
         let mut input = set(part, amount, seen);
         input.accept_below_calculated = true;
+        let standing = match part {
+            SettlementAmountPart::Leave => moved.leave_edit.as_ref(),
+            _ => moved.award_edit.as_ref(),
+        };
+        input.expected_edit_id = standing.map(|edit| edit.id);
         amounts::set_amount(&w.eos, &hr, &meta(), draft.id, &input)
             .await
             .unwrap();
@@ -699,11 +734,15 @@ async fn whoever_touched_the_amounts_does_not_approve_them() {
             calculated,
         )
     };
-    amounts::set_amount(&w.eos, &caller(&edited), &meta(), draft.id, &more(100))
+    let first = amounts::set_amount(&w.eos, &caller(&edited), &meta(), draft.id, &more(100))
         .await
         .unwrap();
+    let over = SettlementAmountInput {
+        expected_edit_id: first.award_edit.map(|edit| edit.id),
+        ..more(200)
+    };
     // Somebody else's amount stands now: who set the first one had a hand in it all the same.
-    amounts::set_amount(&w.eos, &caller(&w.owner), &meta(), draft.id, &more(200))
+    amounts::set_amount(&w.eos, &caller(&w.owner), &meta(), draft.id, &over)
         .await
         .unwrap();
     let bonus = entry(&w, draft.id, EntryKind::Addition, 1_000).await;
@@ -792,6 +831,30 @@ async fn whoever_touched_the_amounts_does_not_approve_them() {
     let seen = approvals::requests::get(engine, &caller(&other), request)
         .await
         .unwrap();
+    assert!(seen.can_decide && seen.can_approve && seen.request.approve_refusal.is_none());
+    // q1092-3: who had a hand in it reads why before he presses, in the request and in the list of what waits for him.
+    let his = approvals::requests::get(engine, &caller(&edited), request)
+        .await
+        .unwrap();
+    assert!(his.can_decide && his.can_return && !his.can_approve);
+    let why = his.request.approve_refusal.unwrap();
+    assert_eq!(
+        (why.field.as_str(), why.code.as_str(), why.next),
+        (
+            "member",
+            "PREPARED_THE_SETTLEMENT",
+            ApproveNext::AnotherApprover
+        )
+    );
+    assert_eq!(refusal_in_list(&w, &edited, request).await, Some(why));
+    assert_eq!(refusal_in_list(&w, &other, request).await, None);
+    // The reminder goes to those who can approve it.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let told = approvals::remind::who_decides(engine, &mut tx, request)
+        .await
+        .unwrap();
+    drop(tx);
+    assert!(told.contains(&other.membership_id) && !told.contains(&edited.membership_id));
     let input = approve(seen.request.activation);
     let error = approvals::requests::decide(engine, &caller(&edited), &meta(), request, &input)
         .await
@@ -819,6 +882,15 @@ async fn whoever_touched_the_amounts_does_not_approve_them() {
             .unwrap();
         assert!(warned(&sent, "NO_FREE_APPROVER"));
         let request = sent.approval_request_id.unwrap();
+        let why = refusal_in_list(&w, &edited, request).await.unwrap();
+        assert_eq!(why.next, ApproveNext::HandOver);
+        // Nobody of them can: all of them are reminded, so the request is never without anybody.
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let told = approvals::remind::who_decides(engine, &mut tx, request)
+            .await
+            .unwrap();
+        drop(tx);
+        assert!(told.contains(&edited.membership_id) && told.contains(&other.membership_id));
         let owner = caller(&w.owner);
         let seen = approvals::requests::get(engine, &owner, request)
             .await

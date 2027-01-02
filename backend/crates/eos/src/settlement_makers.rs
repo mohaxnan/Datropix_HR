@@ -37,6 +37,10 @@ impl DecideGuard for MakersGuard {
             }
         })
     }
+
+    fn judges_people(&self) -> bool {
+        true
+    }
 }
 
 impl StandInGuard for MakersGuard {

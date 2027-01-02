@@ -197,6 +197,17 @@ Open rows:
 6. Waits for T-0152 S4: a filter by the state of his access, because no case closes the access yet.
 
 ## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; built in two parts, see the end of this section)
+## Rows of the settlement web for the server (from the review of #1092; claude-backend, 2027-01-02)
+
+Branch `task/T-0290-settlement-rows-server`, on the joined tree, no migration.
+
+| Row | What | State |
+|---|---|---|
+| q1092-2 | The approver's labels say "below the calculated amount", no longer "legal": the company's rules can give more than the law | written |
+| q1092-3 | A request says before the click that somebody may not approve it, why, and how it goes on: `can_approve`, `approve_refusal`. He may still reject it or send it back. List, request and reminders ask the same guard; when nobody can approve, everybody is reminded | written |
+| q1092-6 | An amount names the one it replaces (`expected_edit_id`): 409 `STALE_VERSION` when somebody saved or took one back meanwhile | written |
+
+## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; after S-G, not started)
 - Per pay group the company writes the WHOLE formula of the award, of the leave balance and of the Art. 77 compensation, years and
   fractions included, with the formula engine of the pay items.
 - **Law, twice.** At saving: refused when sample cases already show less than the law, with field and article. At calculation: nobody
