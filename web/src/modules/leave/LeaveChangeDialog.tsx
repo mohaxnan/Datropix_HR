@@ -87,7 +87,7 @@ export function LeaveChangeDialog({
             setEffect({ status: 'ready', data: outcome.data });
             return;
           }
-          const said = changeRefusal(kind, outcome.failure.details);
+          const said = changeRefusal(kind, outcome.failure.details, own);
           if (said.whole) setRefused(said.whole);
           if (said.date) setErrors((prev) => ({ ...prev, date: said.date }));
           setEffect(said.whole || said.date ? { status: 'idle' } : { status: 'failed', failure: outcome.failure });
@@ -99,7 +99,7 @@ export function LeaveChangeDialog({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [client, leave.id, kind, date, askable, again]);
+  }, [client, leave.id, kind, own, date, askable, again]);
 
   const short = errors.date === 'leave:error.INSUFFICIENT_BALANCE';
   useEffect(() => {
@@ -130,7 +130,7 @@ export function LeaveChangeDialog({
       onSent(t(`change.sent.${kind}`));
       return false;
     }
-    const said = changeRefusal(kind, outcome.failure.details);
+    const said = changeRefusal(kind, outcome.failure.details, own);
     setRefused(said.whole);
     setErrors({ date: said.date, reason: said.reason });
     if (!said.whole && !said.date && !said.reason) setFailure(outcome.failure);

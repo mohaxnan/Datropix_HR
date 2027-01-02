@@ -143,7 +143,8 @@ function Refused({ code }: { code: CancelRefusal }) {
   const { t } = useLeaveTranslation();
   return (
     <InlineMessage tone="warning" role="alert">
-      {t(`takeBack.refused.${code}`)}
+      {/* Nobody takes his own leave back, so this is always said to HR. */}
+      {t(code === 'SETTLED' ? 'settled.hr' : `takeBack.refused.${code}`)}
     </InlineMessage>
   );
 }

@@ -203,6 +203,17 @@ describe('when the leave cannot be cancelled', () => {
     expect(within(dialog).queryByText('الرصيد المتاح بعد الإلغاء')).not.toBeInTheDocument();
   });
 
+  it('a final settlement that counted the leave is said, with what to do', async () => {
+    const api = mockApi([
+      http.get('*/v1/leave/requests/:id/cancellation', () =>
+        HttpResponse.json({ error: { code: 'CONFLICT', message: '', details: [{ field: 'settlement', code: 'SETTLED', message: '' }] } }, { status: 409 }),
+      ),
+    ]);
+    const { dialog } = await openDialog(api);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/it has to be returned first\. If it is confirmed, the difference is settled by hand\./);
+    expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
   it('a month locked meanwhile replaces the form', async () => {
     const api = mockApi();
     const { user, dialog } = await openDialog(api);

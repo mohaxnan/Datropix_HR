@@ -503,6 +503,14 @@ export function validateAdjust(values: AdjustValues): Errors<'leave_type_code' |
   return errors;
 }
 
+// --- days a final settlement counted (T-0153) ------------------------------------------------------
+
+/** The sentence when a final settlement that was sent or confirmed holds these days already, else null. The employee is only sent to HR. */
+export function settledRefusal(details: ReadonlyArray<{ field: string; code: string }>, own: boolean): 'leave:settled.mine' | 'leave:settled.hr' | null {
+  if (!details.some(({ field, code }) => field === 'settlement' && code === 'SETTLED')) return null;
+  return own ? 'leave:settled.mine' : 'leave:settled.hr';
+}
+
 // --- taking back an approved leave (T-0221) --------------------------------------------------------
 
 export const CANCEL_REASON_MIN = 10;
@@ -518,6 +526,7 @@ export function cancelReasonError(reason: string): string | null {
 const REFUSALS = {
   'leave_request_id.OWN_LEAVE': 'OWN_LEAVE',
   'status.NOT_APPROVED': 'NOT_APPROVED',
+  'settlement.SETTLED': 'SETTLED',
   'pay_run.PAYROLL_LOCKED': 'PAYROLL_LOCKED',
   'month.PAYROLL_BUSY': 'PAYROLL_BUSY',
   'balance.DAYS_NOT_COUNTED': 'DAYS_NOT_COUNTED',
