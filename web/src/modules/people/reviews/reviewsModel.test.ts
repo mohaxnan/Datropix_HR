@@ -199,6 +199,7 @@ describe('decision form', () => {
 
   it('puts every server refusal into a field or one sentence', () => {
     expect(decisionRefusal(failure('CONFLICT', [{ field: 'decision', code: 'ALREADY_DECIDED' }]))).toEqual({ errors: {}, message: 'review.error.ALREADY_DECIDED', reread: true });
+    for (const field of ['housing_allowance', 'renewal.housing_allowance']) expect(decisionRefusal(failure('CONFLICT', [{ field, code: 'ITEM_OFF' }])).errors).toEqual({ housing_allowance: 'contractForm.error.housingOff' });
     expect(decisionRefusal(failure('CONFLICT', [{ field: 'subject', code: 'NOT_DUE' }])).message).toBe('review.error.NOT_DUE');
     expect(decisionRefusal(failure('CONFLICT', [{ field: 'employee_id', code: 'OWN_RECORD' }]))).toMatchObject({ message: 'review.error.OWN_RECORD', reread: false });
     expect(decisionRefusal(failure('CONFLICT', [{ field: 'employee_id', code: 'OPEN_CASE' }])).message).toBe('review.error.OPEN_CASE');

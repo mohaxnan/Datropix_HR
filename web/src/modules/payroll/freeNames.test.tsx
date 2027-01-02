@@ -141,7 +141,7 @@ describe('the name of an addition or a deduction', () => {
       expect(type).toBeInvalid();
       expect(amount).toHaveValue('50');
     };
-    await refusedWith('', /هذا الحقل مطلوب/);
+    await refusedWith('', /الحقل مطلوب/);
     await refusedWith('--', /لا رموزًا فقط/);
     await refusedWith('س'.repeat(61), /60 حرفًا كحد أقصى/);
     await refusedWith('التأخير', /بند يحسبه النظام بنفسه، مثل التأخير وقسط السلفة/);
@@ -154,7 +154,7 @@ describe('the name of an addition or a deduction', () => {
     await user.type(type, 'خصم جزائي');
     expect(await within(dialog).findByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
     await user.clear(type);
-    await user.type(type, 'تسوية يدوية');
+    await user.type(type, 'تعديل استثنائي');
     await waitFor(() => expect(within(dialog).queryByText(/^قد يخصم النظام/)).toBeNull());
   });
 

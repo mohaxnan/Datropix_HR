@@ -2,9 +2,9 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
+import { Switch } from '@/components/ui/switch';
 import { useApiClient } from '@/lib/api';
 import type { ApiFailure } from '@/lib/apiResult';
-import { CheckboxField } from '@/modules/approvals/approvalsUi';
 import { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
 import type { TicketPayment, TicketPolicy } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
@@ -121,7 +121,10 @@ function PolicyForm({ policy, onPolicy, onTyped }: PartProps) {
 
   return (
     <form ref={form} noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
-      <CheckboxField name="family" label={label('family')} checked={shown.family} disabled={saving} onChange={(family) => change({ family })} />
+      <label className="flex items-center gap-3 self-start text-sm max-md:min-h-11">
+        <Switch name="family" checked={shown.family} disabled={saving} onCheckedChange={(family) => change({ family })} />
+        {label('family')}
+      </label>
       <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
         {shown.family ? (
           <Field label={label('members')} hint={t('paySettings.expenses.ticket.membersHint', { max: MAX_MEMBERS })} required error={error('members')}>

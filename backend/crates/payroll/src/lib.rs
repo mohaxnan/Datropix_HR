@@ -100,6 +100,7 @@ pub mod holds;
 pub mod hour_policies;
 mod inputs;
 pub mod item_base;
+pub mod item_example;
 pub mod item_rules;
 pub mod item_settings;
 pub(crate) mod item_switches;

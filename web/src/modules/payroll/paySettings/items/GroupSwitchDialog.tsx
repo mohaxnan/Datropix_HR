@@ -8,9 +8,10 @@ import type { PayItem, PayItemSetting } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type GroupState, type GroupSwitch, changeGroupSwitch } from './groupSwitch';
 import { Alert, useTrouble } from './itemTrouble';
+import { useAtOnce } from './useAtOnce';
 
-/** Asks before an addition or a deduction is turned on or off for one pay group, or follows the company again (`to` null). */
-export function GroupSwitchDialog({ item: listed, read, state: opened, to, name, group, onClose, onSaved, onGone }: { item: PayItem; /** The list of the company, read again. */ read: () => Promise<readonly PayItem[] | null>; /** How it stands in the list. */ state: GroupState; to: GroupSwitch; name: string; group: { id: string; name: string }; onClose: () => void; onSaved: (setting: PayItemSetting) => void; onGone: () => void }) {
+/** Turns an addition or a deduction on or off for one pay group, or follows the company again (`to` null). */
+export function GroupSwitchDialog({ item: listed, atOnce, read, state: opened, to, name, group, onClose, onSaved, onGone }: { item: PayItem; /** Without the question. */ atOnce: boolean; /** The list of the company, read again. */ read: () => Promise<readonly PayItem[] | null>; /** How it stands in the list. */ state: GroupState; to: GroupSwitch; name: string; group: { id: string; name: string }; onClose: () => void; onSaved: (setting: PayItemSetting) => void; onGone: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const monthLabel = useMonthLabel();
@@ -18,7 +19,7 @@ export function GroupSwitchDialog({ item: listed, read, state: opened, to, name,
   const [state, setState] = useState(opened);
   const [saving, setSaving] = useState(false);
   const [runs, setRuns] = useState<ReadonlyArray<{ id: string; month: string }> | null>(null);
-  const trouble = useTrouble({});
+  const trouble = useTrouble({ SWITCH_LOCKED: 'paySettings.items.refused.locked' });
   const company = item.stopped_at === null;
   const on = to ?? company;
 
@@ -42,6 +43,9 @@ export function GroupSwitchDialog({ item: listed, read, state: opened, to, name,
     else trouble.lost(outcome.kind);
     return false;
   }
+
+  const hidden = useAtOnce(atOnce, submit);
+  if (hidden) return null;
 
   const effects = [
     to === null ? t(company ? 'paySettings.items.turn.asCompanyOn' : 'paySettings.items.turn.asCompanyOff', { group: group.name }) : t('paySettings.items.turn.onlyGroup', { group: group.name }),

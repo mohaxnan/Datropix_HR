@@ -7,7 +7,8 @@
 //        makes sure one HR letter is ISSUED (the seeds create none): requests it as employee.demo and approves
 //        every open step with the demo users until the worker has rendered it.
 //   node api-bench.mjs run --base URL --tokens tokens.json --runs 50 --label release --out release.json
-//        3 warm-up calls, then <runs> sequential calls per endpoint; wall time incl. the whole body.
+//        3 warm-up calls, then <runs> sequential calls per endpoint; wall time incl. the whole body. An endpoint with a
+//        request limit (LIMITS) gets the same calls in rounds within the limit, with an unmeasured pause between them.
 //   node api-bench.mjs compare --before debug.json --after release.json   → Markdown (job summary)
 //
 // tokens.json: { "admin": "<43-char token>", "employee": "…", "hr": "…", "payroll": "…", "manager": "…" }
@@ -107,6 +108,14 @@ export const ENDPOINTS = [
   ['admin', '/v1/reports/payroll/xlsx?run_id={run_locked}'],
 ];
 
+// Endpoints with a request limit of our own api: calls per minute and member (T-0292). api-bench.test.mjs compares the
+// number with the api's source, so a changed limit cannot go unnoticed.
+export const LIMITS = new Map([
+  ['/v1/letters/{letter}/pdf', 30], // PDF_REQUESTS_PER_MINUTE, backend/bins/api/src/routes/letters.rs
+]);
+const WARM_UP = 3;
+const LIMIT_PAUSE_MS = 61_000; // the whole budget is back after one minute
+
 const csrfFor = (token) => createHash('sha256').update(CSRF_LABEL + token).digest('base64url');
 const items = (body) => (Array.isArray(body) ? body : Array.isArray(body?.items) ? body.items : []);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -169,7 +178,7 @@ function fill(path, values) {
 
 const quantile = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))];
 
-async function run({ base, tokens, origin, runs, label }) {
+export async function run({ base, tokens, origin, runs, label, limitPauseMs = LIMIT_PAUSE_MS }) {
   const api = client(base, tokens, origin);
   const values = await discover(api);
   const results = [];
@@ -177,18 +186,27 @@ async function run({ base, tokens, origin, runs, label }) {
     const name = `${role === 'admin' ? '' : `${role}: `}GET ${template}`;
     const { path, missing } = fill(template, values);
     if (missing.length) { results.push({ name, skipped: `no ${missing.join(', ')} in the seeded data` }); continue; }
-    let warm;
-    for (let i = 0; i < 3; i += 1) warm = await api.get(role, path);
+    const warmUp = async () => {
+      let last;
+      for (let i = 0; i < WARM_UP; i += 1) last = await api.get(role, path);
+      return last;
+    };
+    const perRound = (LIMITS.get(template) ?? Infinity) - WARM_UP;
+    const warm = await warmUp();
     if (warm.status < 200 || warm.status > 299) { results.push({ name, skipped: `HTTP ${warm.status}` }); continue; }
     const ms = [];
     for (let i = 0; i < runs; i += 1) {
+      if (i > 0 && i % perRound === 0) {
+        await sleep(limitPauseMs);
+        await warmUp();
+      }
       const start = performance.now();
       const r = await api.get(role, path);
       ms.push(performance.now() - start);
       if (r.status !== warm.status) throw new Error(`${name}: HTTP ${r.status} on call ${i + 1}`);
     }
     ms.sort((a, b) => a - b);
-    results.push({ name, n: runs, bytes: warm.bytes, median: quantile(ms, 0.5), p95: quantile(ms, 0.95), min: ms[0], max: ms.at(-1) });
+    results.push({ name, n: runs, limit: LIMITS.get(template), bytes: warm.bytes, median: quantile(ms, 0.5), p95: quantile(ms, 0.95), min: ms[0], max: ms.at(-1) });
   }
   return { label, base, runs, at: new Date().toISOString(), results };
 }
@@ -235,6 +253,11 @@ function compare(before, after) {
   });
   lines.push('');
   lines.push(`Sum of medians: ${before.label} ${fmt(total('median', 'b'))} ms, ${after.label} ${fmt(total('median', 'a'))} ms over ${measured.length} endpoints.`);
+  const limited = measured.filter(({ b }) => b.limit);
+  if (limited.length) {
+    lines.push('');
+    for (const { b } of limited) lines.push(`\`${b.name}\` allows ${b.limit} calls a minute: measured in rounds within that limit, pauses not counted.`);
+  }
   const skipped = rows.filter(({ b, a }) => b.skipped || a?.skipped);
   if (skipped.length) {
     lines.push('');

@@ -385,12 +385,13 @@ const SALARY_CHANGE_ELSEWHERE: [(&str, &str); 2] = [
     ),
 ];
 
-/// T-0280 S2: a name exists once, and a deleted item is gone, so one request fits one caller only. Every default role (owner,
+/// T-0280 S2: a name exists once, and a deleted item is gone or waits to be put back once, so one request fits one caller only. Every default role (owner,
 /// hr_admin allowed through `payroll.component.manage`; hr_officer, manager, employee 403) and another company (404) are in
 /// crates/payroll tests/pay_items_db.rs.
-const PAY_ITEMS_ELSEWHERE: [(&str, &str); 2] = [
+const PAY_ITEMS_ELSEWHERE: [(&str, &str); 3] = [
     ("POST", "/v1/payroll/pay-items"),
     ("DELETE", "/v1/payroll/pay-items/{kind}/{code}"),
+    ("POST", "/v1/payroll/pay-items/{kind}/{code}/restore"),
 ];
 
 /// T-0282: the version that was read fits one change only. Every default role (owner, hr_admin allowed through
@@ -2316,7 +2317,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "PUT",
             "/v1/payroll/pay-groups/{pay_group_id}/windows/{month}",
             format!("/v1/payroll/pay-groups/{pay_group}/windows/2000-01"),
-            Some(json!({"to": null, "expected_version": 0})),
+            Some(json!({"to": null, "expected_version": 1})),
             ADMINS,
         ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.

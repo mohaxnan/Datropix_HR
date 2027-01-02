@@ -132,7 +132,7 @@ describe('adding from the row of an employee', () => {
     ]);
     await api.calculate();
     const { user } = api.show();
-    await user.click(within(await rowOf(api)).getByRole('button', { name: /^أضف: العمل الإضافي/ }));
+    await user.click(within(await rowOf(api)).getByRole('button', { name: /^أضف: وقت إضافي/ }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText(/ساعات العمل الإضافي/), '2');
     await confirmWith(user, within(dialog), 'إضافة إلى المسير');
