@@ -1437,6 +1437,16 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     TenantTable {
+        name: "public.loan_additions",
+        insert: with_params!(
+            employee_cte!(),
+            ", n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    SELECT tenant_id, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM e RETURNING tenant_id, id) \
+             INSERT INTO loan_additions (tenant_id, loan_id, field, body, added_by_membership_id) \
+             SELECT n.tenant_id, n.id, 'GUARANTORS', p.marker, p.membership_id FROM n, p"
+        ),
+    },
+    TenantTable {
         name: "public.loan_payments",
         insert: with_params!(
             employee_cte!(),
@@ -3759,6 +3769,20 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "UPDATE loan_skipped_months SET undone_at = now(), undone_by_membership_id = $1::uuid \
                     WHERE tenant_id = $2 AND id = (SELECT id FROM loan_skipped_months WHERE tenant_id = $2 \
                     AND undone_at IS NULL ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.loan_additions.loan_additions_loan_fk",
+        target: FkTarget::Loan,
+        statement: "INSERT INTO loan_additions (tenant_id, loan_id, field, body, added_by_membership_id) \
+                    SELECT $2, $1::uuid, 'GUARANTORS', 'Synthetic', id FROM user_memberships WHERE tenant_id = $2 \
+                    ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.loan_additions.loan_additions_added_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO loan_additions (tenant_id, loan_id, field, body, added_by_membership_id) \
+                    SELECT $2, id, 'DESCRIPTION', 'Synthetic', $1::uuid FROM loans WHERE tenant_id = $2 \
+                    ORDER BY id LIMIT 1",
     },
     FkProbe {
         constraint: "public.loan_payments.loan_payments_loan_fk",

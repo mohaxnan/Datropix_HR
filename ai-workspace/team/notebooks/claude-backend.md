@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2027-01-02 (T-0279 S3 server, PR #1030: guarantors and description only added to, settlements with files; traps: what he agreed to is read from the installments of schedule version 1, never worked out again from principal and count; a new column on `loans` also goes into the fingerprint of `eos/tests/loan_types`)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-29 (T-0279 S1 built, PR #951: loan months skip / undo / amount; traps: a company skip moves ONE installment (`loans::payroll::move_to_the_end`), runs are locked before loans through `PayrollMonths::hold_runs`, a trial run holds no installment; `tests/isolation` is its own cargo workspace and its static scan wants SQL as literal, concat! or CONST)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0250 group correctness, q852-1/-4/-5/-6)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0251 S1 #868: main with 0112 + 0113 merged, local checks green)
@@ -47,6 +48,10 @@
   the scratchpad folder is shared by parallel agents, so logs go in a subfolder; look at `df` before each cargo run.
   Days and minutes are priced from `EmployeeMonth::wage_of_days`, never from `monthly_wage`; a variable is offered only when a run has a real value for it; a code
   of an allowance is random and only the server gives it (tests that need a fixed code insert the item by SQL).
+- 2027-01-02 T-0280 S5 lesson: a setting with two levels that writes the company's value through a shared helper must ask first which level it is for;
+  only the test found that a group's switch moved the company's. A matrix row needs a record that exists (2xx), a 404 fails it.
+- 2027-01-02 T-0279 S3 payout in the request: what a request states about the payout follows the rights of the later change (`start_of`), so a
+  client shows the fields by `LoanPreview.payout`; `require_on_employee` answers 403 out of scope, 404 only for another company.
 - 2027-01-01 T-0279 S4 own types of loan, server (branch `task/T-0279-s4-loan-types-server`, migration 0130). Traps: the rule of a loan is its `kind`,
   never its type's name or id; a raw `INSERT INTO loans` needs no type (trigger `loans_give_type`); the payout ways are stored and read by nobody
   until S5; the policy of loans is one row per key in `tenant_settings`, so "per legal entity" is its own slice (S4b in the card).

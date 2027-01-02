@@ -17355,6 +17355,9 @@ paths:
         `loan_type_id` NOT_FOUND, `kind` OTHER_KIND (not the kind of the type); 409 `loan_type_id` TYPE_STOPPED. The
         company's loan policy: 400 `principal` BELOW_MIN / ABOVE_MAX, `installment_count` ABOVE_MAX; 409 `eligibility`
         with one code for each rule that is not met (an ADVANCE while `loans.advance_enabled` is off: ADVANCE_DISABLED).
+        The payout (T-0279 S3), only from who holds `loans.loan.disburse` or `loans.loan.manage` on the employee (403), never for
+        oneself (400 OWN_LOAN): 400 `payout_way` NOT_ALLOWED; `payout_due_on` REQUIRED, NOT_ALLOWED, OUT_OF_RANGE. A loan is never
+        paid by its request: the payment is recorded after the approval.
         Audited.
       requestBody:
         content:
@@ -17629,7 +17632,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The loan with the way it is paid out (T-0279): IN_RUN = with the employee's next payroll run, as an addition on that payslip; OUTSIDE = by hand, recorded with disburseLoan. Until it is paid. Needs `loans.loan.disburse` or `loans.loan.manage` on the employee; never one's own loan. The way it has already changes nothing. A run that is only calculated lets the loan go and asks for a new calculation. 400 `payout_way` NOT_ALLOWED (the type does not allow it; OUTSIDE is always allowed for an employee who is known to leave); 409 `status` NOT_AWAITING_PAYOUT / IN_PAYROLL (a run that was sent, approved or locked pays it) / BANK_FILE_EXPORTED (that run was reopened after its bank file was exported, so the bank may have paid it), `month` PAYROLL_BUSY (try again). Confirming an exit case of the employee or sending his settlement sets the way to OUTSIDE; while he leaves, no run pays a loan out. Audited."
+          description: "The loan with the way it is paid out (T-0279): IN_RUN = with the employee's next payroll run, as an addition on that payslip; OUTSIDE = by hand, recorded with disburseLoan. Until it is paid. Needs `loans.loan.disburse` or `loans.loan.manage` on the employee; never one's own loan. The way it has already with the same `payout_due_on` changes nothing. A run that is only calculated lets the loan go and asks for a new calculation. 400 `payout_way` NOT_ALLOWED (the type does not allow it; OUTSIDE is always allowed for an employee who is known to leave); 409 `status` NOT_AWAITING_PAYOUT / IN_PAYROLL (a run that was sent, approved or locked pays it) / BANK_FILE_EXPORTED (that run was reopened after its bank file was exported, so the bank may have paid it), `month` PAYROLL_BUSY (try again). Confirming an exit case of the employee or sending his settlement sets the way to OUTSIDE; while he leaves, no run pays a loan out. Audited."
           content:
             application/json:
               schema:
@@ -18066,6 +18069,62 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LoanChangeRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/additions:
+    post:
+      tags:
+        - loans
+      operationId: addToLoan
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanAdditionInput"
+        required: true
+      responses:
+        "200":
+          description: "The loan with what was added to its guarantors or its description (T-0279 S3). What was sent with the request stays as it is; an addition is never changed or taken away, and it says who added it and when. Needs `loans.loan.manage` on the employee; never one's own loan. 400 `guarantor_names` / `note` TOO_LONG, `guarantor_names` REQUIRED when both are left out; 409 `loan_id` LOAN_CLOSED (repaid, refused or cancelled), ALREADY_ADDED (the same text is there), TOO_MANY (50). Audited without the text."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/settlements:
+    get:
+      tags:
+        - loans
+      operationId: listLoanSettlements
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The early payments recorded for the loan, with their notes, their files and who recorded them (T-0279 S3). Needs `loans.loan.read` on the employee."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanSettlements"
         default:
           description: Any error, in the standard error format.
           content:
@@ -50048,6 +50107,11 @@ components:
         payout_way:
           $ref: "#/components/schemas/LoanPayoutWay"
           description: One of the loan's `payout_ways`.
+        payout_due_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "Only with OUTSIDE: the day it is to be paid by hand, at most two years before or after today, so it may be past (T-0279 S3). Left out: stays as it is; null: none. 400 NOT_ALLOWED with IN_RUN, OUT_OF_RANGE."
       additionalProperties: false
     LoanTypeRef:
       type: object
@@ -50435,6 +50499,11 @@ components:
             - "null"
           format: uuid
           description: "Only with `payout_way` IN_RUN: the payroll run whose payslip pays it out. Without `disbursement` that salary is not paid yet. Null while no calculated run has it. Always sent."
+        payout_due_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "Only with `payout_way` OUTSIDE: the day it is to be paid by hand, as stated with `changeLoanPayoutWay` (T-0279 S3). It stays after the payment. Null when nobody stated one. Always sent."
         awaiting_payout_amount:
           oneOf:
             - type: "null"
@@ -50511,6 +50580,14 @@ components:
           type: integer
           format: int64
           description: "Papers nobody can open: harmful, or the check could not be done."
+        request_file_count:
+          type: integer
+          format: int64
+          description: "Files that came with the request and can be opened or are still being checked (`/v1/files`, owner type `loan_request_file`, `owner_id` the loan). Opened, added and removed by the rules of the signed papers. They are never the signed consent."
+        unusable_request_file_count:
+          type: integer
+          format: int64
+          description: Files of the request nobody can open.
         first_month:
           type: string
           description: "`YYYY-MM` of the first installment."
@@ -50530,6 +50607,32 @@ components:
           type:
             - string
             - "null"
+          description: The description given with the request. It never changes afterwards; what is added later is in `additions`.
+        guarantor_names:
+          type:
+            - string
+            - "null"
+          description: "The names of the guarantors given with the request (T-0279 S3). They never change afterwards; what is added later is in `additions`. Always sent."
+        additions:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanAddition"
+          description: "What was added to the guarantors and the description after the request was sent, oldest first. Always sent."
+        monthly_amount:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "What a month takes, for a list: the amount most open installments have, of two equally frequent ones the larger; of a loan with no open installment, the same over the ones it had. Null without a schedule. Always sent."
+        first_deduction_month:
+          type:
+            - string
+            - "null"
+          description: "`YYYY-MM` of the first installment in the schedule as it is now (`first_month` is the one requested). An early payment is no month. Null without a schedule. Always sent."
+        last_deduction_month:
+          type:
+            - string
+            - "null"
+          description: "`YYYY-MM` of the last one. Null without a schedule. Always sent."
         outstanding:
           $ref: "#/components/schemas/Money"
           description: "Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193)."
@@ -50789,7 +50892,6 @@ components:
       required:
         - kind
         - principal
-        - installment_count
         - first_month
       properties:
         consent:
@@ -50808,11 +50910,18 @@ components:
           description: "`YYYY-MM` of the first installment: this month or later."
           pattern: ^\d{4}-\d{2}$
         installment_count:
-          type: integer
+          type:
+            - integer
+            - "null"
           format: int32
-          description: 1–120 monthly installments.
+          description: 1–120 monthly installments. Exactly one of this and `monthly_amount`.
           maximum: 120
           minimum: 1
+        monthly_amount:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "What a month takes (T-0279 S3): as many months as needed, at most 120, and the last one takes what is left. 400 TOO_SMALL above 120 months or the company's limit."
         kind:
           $ref: "#/components/schemas/LoanKind"
           description: The `kind` of the chosen type.
@@ -50826,10 +50935,31 @@ components:
           type:
             - string
             - "null"
-          description: Up to 500 characters.
+          description: "The description, up to 500 characters. Never changed after the request is sent: `addToLoan`."
+        guarantor_names:
+          type:
+            - string
+            - "null"
+          description: "The names of the guarantors, separated by commas, up to 500 characters (T-0279 S3). Plain text, not linked to employees. Never changed after the request is sent: `addToLoan`."
         principal:
           $ref: "#/components/schemas/Money"
           description: Halalas, 100 … 1 000 000 000.
+        payout_way:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LoanPayoutWay"
+          description: "How it is to be paid out (T-0279 S3): one of the preview's `payout.payout_ways`. Left out: the default of the type. Only from who may change it later (`changeLoanPayoutWay`), never for oneself."
+        payout_due_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "The day it is to be paid by hand, at most two years before or after today. Needed when the request states `payout_way` OUTSIDE, not allowed when it is paid with the run. The same senders as `payout_way`. The payment itself is recorded after the approval (`disburseLoan`)."
+        file_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "Files with the request, such as an invoice: at most 10, sent before as `unsent` files (registerFile). They become files of the loan of owner type `loan_request_file` and never count as the signed consent: that is a file of owner type `loan_paper`, added to the loan. 400 `file_ids` TOO_MANY; 400 `file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along. The preview does not look at them."
       additionalProperties: false
     LoanInstallment:
       type: object
@@ -51329,6 +51459,9 @@ components:
         - PAYOUT_SET_IN_RUN
         - PAYOUT_SET_OUTSIDE
         - PAYOUT_UNDONE
+        - PAYOUT_DUE_CHANGED
+        - GUARANTORS_ADDED
+        - DESCRIPTION_ADDED
     LoanNextInstallment:
       type: object
       required:
@@ -51421,6 +51554,26 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PlannedInstallment"
+        payout:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LoanPayoutChoice"
+          description: "What the sender may say about the payout (T-0279 S3). Left out for who may not: the employee for himself, and who may neither pay out nor manage his loans."
+    LoanPayoutChoice:
+      type: object
+      description: What the sender of a request may say about the payout.
+      required:
+        - payout_ways
+        - default_payout
+      properties:
+        payout_ways:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanPayoutWay"
+          description: "What `payout_way` takes: the ways of the type, and OUTSIDE for an employee who is known to leave."
+        default_payout:
+          $ref: "#/components/schemas/LoanPayoutWay"
+          description: The way when the request states none.
     LoanStage:
       type: string
       description: "The one vocabulary of a loan's life (spec 13 §1): AWAITING_APPROVAL, AWAITING_PAYOUT (approved, payment not recorded), REPAYING, REPAID, REJECTED, CANCELLED."
@@ -51492,6 +51645,113 @@ components:
             - "null"
           description: Up to 300 characters.
       additionalProperties: false
+    LoanAdditionField:
+      type: string
+      enum:
+        - GUARANTORS
+        - DESCRIPTION
+    LoanAddition:
+      type: object
+      description: One text added to a loan after the request was sent. It is never changed or taken away.
+      required:
+        - id
+        - field
+        - text
+        - added_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        field:
+          $ref: "#/components/schemas/LoanAdditionField"
+        text:
+          type: string
+        added_at:
+          $ref: "#/components/schemas/Timestamp"
+        added_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: Left out in the employee's view of his own loan, and for a user without an employee record.
+    LoanAdditionInput:
+      type: object
+      description: At least one of the two. Blank text counts as left out.
+      properties:
+        guarantor_names:
+          type:
+            - string
+            - "null"
+          description: "More names, separated by commas, up to 500 characters."
+        note:
+          type:
+            - string
+            - "null"
+          description: "More description, up to 500 characters."
+      additionalProperties: false
+    LoanSettlement:
+      type: object
+      description: "One early payment as it was recorded (`settleLoanEarly` with a body). Its files: `/v1/files` with `owner_type` `loan_settlement` and `owner_id` this id."
+      required:
+        - id
+        - amount
+        - paid_on
+        - method
+        - reference
+        - effect
+        - note
+        - recorded_at
+        - file_count
+        - unusable_file_count
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The `payment_id` of the answer to `settleLoanEarly`.
+        amount:
+          $ref: "#/components/schemas/Money"
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        reference:
+          type:
+            - string
+            - "null"
+        effect:
+          oneOf:
+            - $ref: "#/components/schemas/SettleEffect"
+            - type: "null"
+          description: How a part of the balance was spread; null when everything open was paid.
+        note:
+          type:
+            - string
+            - "null"
+          description: "The notes of the settlement, as written."
+        recorded_at:
+          $ref: "#/components/schemas/Timestamp"
+        recorded_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: Left out in the employee's view of his own loan, and for a user without an employee record.
+        file_count:
+          type: integer
+          format: int64
+          description: "Files that can be opened or are still being checked. Opened by the employee and by whoever may request, pay out or change loans for him. Added and removed with `loans.loan.manage`, never on one's own loan; also after the settlement closed the loan."
+        unusable_file_count:
+          type: integer
+          format: int64
+          description: "Files nobody can open: harmful, or the check could not be done."
+    LoanSettlements:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanSettlement"
+          description: Oldest first.
     LoanTimelineEntry:
       type: object
       description: One thing that happened to a loan.
@@ -51547,7 +51807,32 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/EmployeeRef"
-          description: Who skipped the month, took the skip back or changed the amount (those three kinds only). Left out in the employee's view of his own loan, and for a user without an employee record.
+          description: "Who did it: every step somebody takes on the loan itself (payout and its correction, way of payout, postpone, reschedule, skipped month and its undo, changed amount, settlement, cancel, additions). Not for the request, its decision and the change requests: their people are in the approval. Left out in the employee's view of his own loan, and for a user without an employee record."
+        installment_before:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "RESCHEDULED and SETTLED_EARLY: what a month took before (`monthly_amount` of the loan). Left out for an event from before T-0279 S3."
+        installment_after:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "The same after it. Left out when no open installment is left."
+        due_before:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "PAYOUT_DUE_CHANGED: the due date before. Left out when there was none."
+        due_after:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "PAYOUT_DUE_CHANGED: the due date after. Left out when there is none any more, also because the loan is now paid with the run."
+        text:
+          type:
+            - string
+            - "null"
+          description: "GUARANTORS_ADDED and DESCRIPTION_ADDED: what was added."
     OtherActiveLoan:
       type: object
       required:

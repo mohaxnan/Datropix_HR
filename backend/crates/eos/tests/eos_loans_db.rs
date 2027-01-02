@@ -325,10 +325,15 @@ fn loan_input(employee: Option<Uuid>, kind: LoanKind, principal: i64, count: i32
         kind,
         loan_type_id: None,
         principal: Money::from_halalas(principal),
-        installment_count: count,
+        installment_count: Some(count),
+        monthly_amount: None,
         first_month: "2026-12".to_owned(),
         note: Some("synthetic".to_owned()),
+        guarantor_names: None,
         consent: None,
+        payout_way: None,
+        payout_due_on: None,
+        file_ids: Vec::new(),
     }
 }
 

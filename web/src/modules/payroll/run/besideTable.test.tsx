@@ -135,7 +135,7 @@ it('an amount closes in the new view and leads back in the old one', async () =>
   await table();
   const last = async () => {
     await user.click(within(cellOf(id, 'BASIC')).getAllByRole('button')[0]!);
-    return within(await screen.findByRole('dialog', { name: /الأساسي/ })).getAllByRole('button').map((button) => button.textContent);
+    return within(await screen.findByRole('dialog')).getAllByRole('button').map((button) => button.textContent);
   };
   expect(await last()).toContain('إغلاق');
   await user.keyboard('{Escape}');

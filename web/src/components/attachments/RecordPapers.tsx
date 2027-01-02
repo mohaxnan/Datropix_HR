@@ -19,6 +19,7 @@ export function RecordPapers({
   title,
   description,
   field,
+  label,
   addLabel,
   onClosed,
 }: {
@@ -34,6 +35,8 @@ export function RecordPapers({
   title: string;
   description: string;
   field: string;
+  /** What the papers are: it stands on the button, before their number. */
+  label?: string;
   /** The button while there is no paper; "Add a paper" without it. */
   addLabel?: string;
   /** The dialog closed: the counts may have changed. */
@@ -44,7 +47,7 @@ export function RecordPapers({
   const some = count + unusable > 0;
   const said = (
     <>
-      {count > 0 ? t('record.count', { n: count }) : null}{' '}
+      {count === 0 ? label : label ? `${label}: ${count}` : t('record.count', { n: count })}{' '}
       {unusable > 0 ? (
         <span className="inline-flex items-center gap-1 text-warning-fg">
           <TriangleAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -59,7 +62,7 @@ export function RecordPapers({
     <>
       <Button type="button" size="sm" variant="outline" className="self-start max-sm:h-11" onClick={() => setOpen(true)}>
         <PaperclipIcon aria-hidden="true" />
-        {some ? said : (addLabel ?? t('record.add'))} <span className="sr-only">{title}</span>
+        {some ? said : (label ?? addLabel ?? t('record.add'))} <span className="sr-only">{title}</span>
       </Button>
       {open ? (
         <AttachmentsDialog

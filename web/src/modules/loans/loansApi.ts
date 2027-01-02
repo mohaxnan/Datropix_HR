@@ -1,5 +1,5 @@
 import type { ApiClient } from '@datropix/api-client';
-import type { CancelLoanInput, ChangeLoanMonthAmountInput, CorrectDisbursementInput, DisburseInput, LoanChangeInput, LoanConsentInput, LoanEntityPolicyInput, LoanInput, LoanPayoutWayInput, LoanStage, LoanTypeEntityInput, LoanTypeInput, LoanTypePatch, PlanInput, PostponeInput, RescheduleInput, SettleInput, SkipLoanMonthInput, UndoLoanSkipInput } from './loanTypes';
+import type { CancelLoanInput, ChangeLoanMonthAmountInput, CorrectDisbursementInput, DisburseInput, LoanAdditionInput, LoanChangeInput, LoanConsentInput, LoanEntityPolicyInput, LoanInput, LoanPayoutWayInput, LoanStage, LoanTypeEntityInput, LoanTypeInput, LoanTypePatch, PlanInput, PostponeInput, RescheduleInput, SettleInput, SkipLoanMonthInput, UndoLoanSkipInput } from './loanTypes';
 
 const one = (id: string) => ({ path: { loan_id: id } });
 const oneRequest = (id: string, requestId: string) => ({ path: { loan_id: id, request_id: requestId } });
@@ -85,5 +85,9 @@ export const loansApi = {
     client.POST('/v1/loans/{loan_id}/skipped-months/{skip_id}/undo', { params: { path: { loan_id: id, skip_id: skipId } }, body }),
   /** Another amount for one month; the last one takes the difference. */
   changeAmount: (client: ApiClient, id: string, body: ChangeLoanMonthAmountInput) => client.POST('/v1/loans/{loan_id}/change-amount', { params: one(id), body }),
+  /** More guarantors or more description: what the request said stays as it is (T-0279 S3). Answers the loan. */
+  add: (client: ApiClient, id: string, body: LoanAdditionInput) => client.POST('/v1/loans/{loan_id}/additions', { params: one(id), body }),
+  /** His early payments, oldest first. */
+  settlements: (client: ApiClient, id: string) => client.GET('/v1/loans/{loan_id}/settlements', { params: one(id) }),
   timeline: (client: ApiClient, id: string) => client.GET('/v1/loans/{loan_id}/timeline', { params: one(id) }),
 };

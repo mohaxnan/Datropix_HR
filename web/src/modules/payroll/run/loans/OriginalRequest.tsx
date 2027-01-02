@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { approvalsApi } from '@/modules/approvals/approvalsApi';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
-import { LOAN_PAPER_OWNER_TYPE, mayOpenPapers } from '@/modules/loans/LoanPapers';
+import { LOAN_PAPER_OWNER_TYPE, LOAN_REQUEST_FILE_OWNER_TYPE, mayOpenPapers } from '@/modules/loans/LoanPapers';
 import type { Loan } from '@/modules/loans/loanTypes';
 import { useLoansTranslation } from '@/modules/loans/useLoansTranslation';
 import { Sar } from '../../payrollUi';
@@ -78,41 +78,52 @@ function Again({ text, onRetry }: { text: string; onRetry: () => void }) {
   );
 }
 
-/** The papers of the loan: opened by name for who may, only their number for the others. */
+/** The files that came with the request, and the signed papers, each under its own name. */
 function Papers({ loan, own }: { loan: Loan; own: boolean }) {
   const { t } = usePayrollTranslation();
   const { t: tLoans } = useLoansTranslation();
   const { can } = usePermissions();
-  const count = loan.file_count ?? 0;
-  if (count + (loan.unusable_file_count ?? 0) === 0) return <p className="text-muted-foreground">{t('runLoans.files.none')}</p>;
-  if (own || mayOpenPapers(can)) return <PaperList loanId={loan.id} />;
-  return (
-    <p className="text-muted-foreground">
-      {t('runLoans.files.count', { count })} {tLoans('paper.noAccess')}
-    </p>
-  );
+  const groups = [
+    { ownerType: LOAN_REQUEST_FILE_OWNER_TYPE, title: tLoans('request.files.field'), count: loan.request_file_count ?? 0, unusable: loan.unusable_request_file_count ?? 0 },
+    { ownerType: LOAN_PAPER_OWNER_TYPE, title: tLoans('paper.title'), count: loan.file_count ?? 0, unusable: loan.unusable_file_count ?? 0 },
+  ].filter(({ count, unusable }) => count + unusable > 0);
+  if (groups.length === 0) return <p className="text-muted-foreground">{t('runLoans.files.none')}</p>;
+  const mayOpen = own || mayOpenPapers(can);
+  return groups.map(({ ownerType, title, count }) => (
+    <div key={ownerType} className="flex flex-col gap-1.5">
+      <p className="font-medium">{title}</p>
+      {mayOpen ? (
+        <FileNames ownerType={ownerType} ownerId={loan.id} count={count} title={title} />
+      ) : (
+        <p className="text-muted-foreground">
+          {t('runLoans.files.count', { count })} {tLoans('paper.noAccess')}
+        </p>
+      )}
+    </div>
+  ));
 }
 
-function PaperList({ loanId }: { loanId: string }) {
+/** The files of a record, each opened from its name. `count`: read again when there are more or fewer. */
+export function FileNames({ ownerType, ownerId, count, title }: { ownerType: string; ownerId: string; count: number; title?: string }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const [opening, setOpening] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const { state, reload } = useApiLoad(() => client.GET('/v1/files', { params: { query: { owner_type: LOAN_PAPER_OWNER_TYPE, owner_id: loanId } } }), [client, loanId]);
+  const { state, reload } = useApiLoad(() => client.GET('/v1/files', { params: { query: { owner_type: ownerType, owner_id: ownerId } } }), [client, ownerType, ownerId, count]);
   if (state.status === 'loading') return <LoadingState lines={1} label={t('runLoans.files.loading')} />;
   if (state.status === 'failed') return <Again text={t('runLoans.files.failed')} onRetry={reload} />;
   const files = state.data.items.filter((file) => file.status !== 'REMOVED' && file.status !== 'AWAITING_UPLOAD');
   async function open(file: FileRecord) {
     setOpening(file.id);
     setFailed(null);
-    const outcome = await createFilesApi(client, LOAN_PAPER_OWNER_TYPE).open(file.id);
+    const outcome = await createFilesApi(client, ownerType).open(file.id);
     setOpening(null);
     if (outcome.ok) saveBlob(outcome.data, file.file_name);
     else setFailed(file.file_name);
   }
   return (
     <>
-      <ul className="flex flex-col gap-1.5" aria-label={t('runLoans.files.title')}>
+      <ul className="flex flex-col gap-1.5" aria-label={title ?? t('runLoans.files.title')}>
         {files.map((file) => (
           <li key={file.id} className="flex items-center gap-2">
             {file.status === 'CLEAN' ? (
