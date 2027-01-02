@@ -1,0 +1,20 @@
+{
+  "joiner": {
+    "total": "Total new joiner proration",
+    "ofColumn": "Of this in the column you opened:",
+    "joined": "Start date",
+    "days": "Days before the start date",
+    "month": "Month",
+    "monthly": "Full monthly pay",
+    "table": "What is not paid of each item for the days before the start date",
+    "item": "Item",
+    "amount": "Amount",
+    "sum": "Total",
+    "how": "How it is calculated",
+    "stepMonthly": "Full monthly pay, the basic salary with the monthly allowances: {{monthly}}",
+    "stepDay_one": "The pay of a day is the full monthly pay ÷ {{count}} day.",
+    "stepDay_other": "The pay of a day is the full monthly pay ÷ {{count}} days.",
+    "stepAmount": "Not paid = the pay of a day × the days before the start date: {{monthly}} ÷ {{of}} × {{days}} = {{amount}}",
+    "split": "Each item is worked out by itself in the same way, then rounded to the halala."
+  }
+}

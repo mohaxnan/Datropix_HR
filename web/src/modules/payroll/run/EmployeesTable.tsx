@@ -469,7 +469,7 @@ export function EmployeesTable({
   const loansPlace = loans ? withLoans.indexOf(loans) : -1;
   const amountSlip = amount ? all.find((payslip) => payslip.employee_id === amount.id) : undefined;
   /** The people of the table who have the open item, in its order, whatever page they are on. */
-  const withItem = amount ? rows.filter((row) => (row.amounts.get(amount.item) ?? 0) > 0).map(({ payslip }) => payslip.employee_id) : [];
+  const withItem = amount ? rows.filter((row) => (row.amounts.get(amount.item) ?? 0) !== 0).map(({ payslip }) => payslip.employee_id) : [];
   const place = amount ? withItem.indexOf(amount.id) : -1;
   /** The next of the table in this direction; whom the run does not pay is passed by, except in his own tab. */
   const neighbour = (id: string | undefined, by: 1 | -1): string | null => {

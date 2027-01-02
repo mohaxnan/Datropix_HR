@@ -28,6 +28,7 @@ import { scheduleResources } from '../src/schedule.ts';
 import { sheetResources } from '../src/sheet.ts';
 import { tasksResources } from '../src/tasks.ts';
 import { timeResources } from '../src/time.ts';
+import { payrunResources } from '../src/payrun.ts';
 import { tripsResources } from '../src/trips.ts';
 import { todayResources } from '../src/today.ts';
 
@@ -83,6 +84,7 @@ describe('resources', () => {
     time: timeResources,
     today: todayResources,
     trips: tripsResources,
+    payrun: payrunResources,
     admin: adminResources,
     payroll: payrollResources,
     eos: eosResources,
