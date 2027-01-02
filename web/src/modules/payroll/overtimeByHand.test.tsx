@@ -117,8 +117,16 @@ describe('the way in the form of hours', () => {
     expect(api.sent[0]).toMatchObject({ kind: 'OVERTIME', overtime_minutes: 120, payment_way: 'OUTSIDE_RUN' });
   });
 
+  it('somebody with rights in one pay group only chooses too: the items of the company are not asked for (s3o-9)', async () => {
+    const api = setup({ extra: [http.get('*/v1/payroll/attendance-items', () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: 'r', details: [] } }, { status: 403 }))] });
+    await api.ways({ payment_way: 'BOTH', default_payment_way: 'OUTSIDE_RUN' });
+    const { form } = await openHours(api);
+    expect(await form.findByRole('radio', { name: OUT })).toBeChecked();
+    expect(form.queryByText(/بطريقة الدفع الافتراضية/)).toBeNull();
+  });
+
   it('while the ways cannot be read no way is sent, and nothing is promised of the salary', async () => {
-    const api = setup({ extra: [http.get('*/v1/payroll/attendance-items', down)] });
+    const api = setup({ extra: [http.get('*/v1/payroll/entry-names', down)] });
     const { user, form } = await openHours(api);
     expect(await form.findByText(/بطريقة الدفع الافتراضية للعمل الإضافي/)).toBeInTheDocument();
     await user.type(form.getByLabelText(/^السبب/), 'طلب الإدارة');
@@ -128,7 +136,7 @@ describe('the way in the form of hours', () => {
   });
 
   it('the drawer of the table says it as well (q1063-1)', async () => {
-    const api = setup({ extra: [http.get('*/v1/payroll/attendance-items', down)] });
+    const api = setup({ extra: [http.get('*/v1/payroll/entry-names', down)] });
     const entry = await api.add(120);
     const { user } = renderScreen(
       <EntryDialog drawer item={{ code: 'OVERTIME', label: 'العمل الإضافي', whose: null }} run={api.run} employeeId={api.person.id} existing={[]} editing={entry} fixedKind source="TABLE_CELL" name="x" title={() => 'تعديل'} submitLabel={() => 'احفظ'} onClose={() => {}} />,
@@ -142,7 +150,7 @@ describe('the way in the form of hours', () => {
 
   it('while the ways are on their way nothing is said of the net (q1063-5)', async () => {
     let answer: (() => void) | undefined;
-    const api = setup({ extra: [http.get('*/v1/payroll/attendance-items', () => new Promise<undefined>((done) => (answer = () => done(undefined))))] });
+    const api = setup({ extra: [http.get('*/v1/payroll/entry-names', () => new Promise<undefined>((done) => (answer = () => done(undefined))))] });
     const { form } = await openHours(api);
     await waitFor(() => expect(answer).toBeDefined());
     expect(screen.getByRole('dialog').textContent).not.toMatch(/صافي|إلى راتب/);
