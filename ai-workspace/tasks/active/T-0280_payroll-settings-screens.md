@@ -1478,7 +1478,7 @@ Branch `task/T-0280-s7g-joiner-web`, on part 3 (#1107), with the server of #1093
 - Not here: the same months in the final settlement (#1111), and who changed the salary (#1093).
 - Tests: `lateJoiners/lateJoiners.test.tsx`, one case in `run/salary/fromFile.test.tsx`.
 - Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
-<<<<<<< HEAD
+- After the review of #1123: q1123-1 to -4. Overtime and additions are entered in this run only while it is open and the month can be paid; a leaver is pointed to his final settlement. The words no longer promise this run. A month that left the list is not taken for a decision that was taken back. A reader is told of a decision, not of his decision. The pictures are from before these words.
 
 ### S7 web, part 5: who changed the salary inside the month (claude-web, 2027-01-02)
 
@@ -1489,7 +1489,16 @@ Branch `task/T-0280-s7h-who-changed-web`, on part 4 (#1123). Draft PR, waits for
 - The author comes only with the one payslip, so it is read when the drawer opens. If that fails the amounts stay, and it can be read again. If the payslip was calculated again meanwhile with other amounts, its author is not put beside the old ones.
 - A payslip that does not name its changes shows the salary of each part of the month, as before.
 - Tests: `run/raiseInMonth.test.tsx`. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
-||||||| 53b90d116
-=======
-- After the review of #1123: q1123-1 to -4. Overtime and additions are entered in this run only while it is open and the month can be paid; a leaver is pointed to his final settlement. The words no longer promise this run. A month that left the list is not taken for a decision that was taken back. A reader is told of a decision, not of his decision. The pictures are from before these words.
->>>>>>> task/T-0280-s7g-joiner-web
+
+### S7 web, part 6: a raise or a correction, closed months left unpaid, telling people (claude-web, 2027-01-02)
+
+Branch `task/T-0280-s7j-kind-and-tell-web`, on part 5 (#1126), with the server of #1108 and #1119. Draft PR, waits for CI and one reviewer.
+
+- "Edit salary" asks for the kind: a raise, a correction, or not said (the default; nobody has to choose). A correction starts in the open payroll month only; the form says so before anything is sent.
+- A date in closed months gives a choice: their differences are paid (as before, shown before saving), or they are not paid, with a reason of 10 to 300 characters. Then the raise starts on the first open day, and the day it was agreed from goes with it. The form says who reads the reason. If a month is closed meanwhile, nothing is saved and the new first day is shown.
+- The run page says how many raises it pays first without their closed months. The panel shows who, both dates, old and new amounts, the reason, and what became of each month between. A month that a later change pays in part shows both amounts and is never called paid. Months without a run of his in the system are not listed, and the panel says that.
+- The form and this list ship together (q1108-4).
+- The history says the kind and that closed months are not paid. From there HR tells chosen people that the pay changed: the day only. The dialog says that everybody chosen learns of the change, and afterwards who was told, who has no user, and who may open the paper. After a lost answer it can be sent again, nobody is told twice.
+- The notice opens the history for HR; about his own pay it has no link, because no page of his shows it.
+- Small gap: the list gives an allowance only as `allowance:<code>`. One that is in no payslip of the run shows its code.
+- Tests: `run/salary/changeKind.test.tsx`, `people/job/decisionPapers.test.tsx`, `notifications.test.tsx`, `salaryModel.test.ts`. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.

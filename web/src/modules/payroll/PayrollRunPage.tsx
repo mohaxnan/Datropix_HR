@@ -214,6 +214,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   /** Entries changed, or the run closed meanwhile: its status and recalculation flag come from the server. */
   async function reread(message: string | null) {
     if (message) say(message);
+    // A raise saved from here is in the list before the run is calculated again.
+    unpaidRaises.reload();
     const fresh = await callApi(() => payrollApi.getRun(client, run.id));
     if (fresh.ok) onRun(fresh.data);
     // After a change the old recalculation flag must not stay on screen; after a refusal the open form must.

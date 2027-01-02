@@ -2419,3 +2419,4 @@
 - Amounts by hand: `byHandSums` (`overtimeHours.ts`) gives what is to be paid and the excess; never add them with their signs.
 - A choice in a list is kept with the state it was made for (`stateOfItem`), or a list read again turns it into another action.
 - Tests that fail only when the machine is loaded (load above 60) pass with `--maxWorkers=3`; run them again alone before looking for a fault.
+- 2027-01-02: kind of a salary change and telling people (`task/T-0280-s7j-kind-and-tell-web`). In `EditSalary.tsx` `day` is what is in the field and `target` the day the pay changes on: they differ while closed months are left unpaid. The list of the approver (`payroll/unpaidRaises/`) does not depend on the calculation, so `reread` of the run page reads it again. The mock keeps refused bodies in `sent` too.
