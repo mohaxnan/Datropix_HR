@@ -67,6 +67,8 @@ pub struct PayDays {
     /// HR left him or the whole sheet out, the confirmed sheet does not know him (recorded after the confirmation), or his run was sent
     /// before it was confirmed (S2d).
     pub left_out: bool,
+    /// The last of these.
+    pub paid_without: bool,
 }
 
 /// The sheets of a month and the people asked about.
@@ -161,6 +163,7 @@ pub async fn pay_month(
                 days,
                 switches,
                 left_out,
+                paid_without: unpaid.contains(&person.id),
             });
         }
         // Recorded after the sheet of his pay group was confirmed: it has to be opened again to count him.
@@ -175,6 +178,7 @@ pub async fn pay_month(
                         days: Vec::new(),
                         switches: None,
                         left_out: true,
+                        paid_without: false,
                     }],
                 );
             }
@@ -262,7 +266,10 @@ pub async fn left_out_punches(
         }
         let facts = people::directory::employee_facts_of(tx, people).await?;
         let histories = entity_histories(tx, &facts).await?;
-        let days = (scope.from, scope.last);
+        // After an early closing day the rest of the month reaches pay no more either: counted once it is over (q1105-3).
+        let end = last_day(key.month);
+        let over = key.of.group.is_none() && end < module.today();
+        let days = (scope.from, if over { end } else { scope.last });
         let computed = crate::report::compute_days(calendar, tx, &facts, days, None).await?;
         let mut punches = LeftOutPunches::default();
         for (employee, days) in &computed {
@@ -476,6 +483,9 @@ pub struct CorrectedMonth {
     /// The version knows what his pay group stated; false before 0140.
     pub switches_kept: bool,
     pub confirmed_at: DateTime<Utc>,
+    /// His run was sent before the sheet was confirmed (T-0288 S2d): `before` has settled differences only, and the caller adds the leave
+    /// that run counted.
+    pub paid_without: bool,
     /// A day that is missing was paid in full, without any effect of attendance.
     pub before: HashMap<NaiveDate, SheetDayValue>,
     pub after: HashMap<NaiveDate, SheetDayValue>,
@@ -508,7 +518,8 @@ pub async fn corrected_month(
     let policy: SheetPolicy = serde_json::from_value(policy).map_err(read)?;
     let own: Option<SheetSwitches> = own.map(switches::read).transpose()?;
     // Paid before the sheet was confirmed: in full, whatever HR found on it later (S2d).
-    let known = if unpaid::people_of(tx, version).await?.contains(&employee) {
+    let paid_without = unpaid::people_of(tx, version).await?.contains(&employee);
+    let known = if paid_without {
         HashMap::new()
     } else {
         reconcile::confirmed_days(tx, version, employee).await?
@@ -541,6 +552,7 @@ pub async fn corrected_month(
         policy: own.unwrap_or_default().over(policy),
         switches_kept,
         confirmed_at,
+        paid_without,
         before,
         after,
     }))

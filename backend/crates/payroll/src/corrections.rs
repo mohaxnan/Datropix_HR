@@ -1612,7 +1612,8 @@ async fn build(
         .flat_map(|attendance| &attendance.sheets)
         .filter_map(|sheet| sheet.version_id)
         .collect();
-    let from_sheet = !versions.is_empty();
+    // Also of a sheet that was not confirmed when the run was sent: what it says comes as differences (T-0288 S2d).
+    let from_sheet = used.is_some_and(|attendance| !attendance.sheets.is_empty());
     let (typed, mut by_hand) = read_draft(draft, base, from_sheet)?;
     // All his overtime is paid by hand: an hour typed here would be paid again, with the salary.
     let hand = overtime_by_hand(&payslip.facts.outside_run);

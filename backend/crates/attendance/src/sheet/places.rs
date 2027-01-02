@@ -319,9 +319,17 @@ impl Places {
                     let employee = one.facts.id;
                     let days = self.days((entity, month), &one.facts, &one.history, end);
                     let here = days.and_then(|days| own(employee, days));
+                    // Only his hire date is later than the month: when it is corrected, the new days stand here too (q1096-8).
+                    let joined = days.is_some_and(|(first, _)| first == one.facts.hire_date);
+                    let whole = here == days && joined && !self.early.contains_key(&employee);
                     // Everybody whose days are not simply those of the month, without one that stands elsewhere (q1096-2).
                     if here != days || self.early.contains_key(&employee) || silent(employee) {
-                        add(employee, here);
+                        add(
+                            employee,
+                            here.map(|(first, last)| {
+                                (if whole { first.min(month) } else { first }, last)
+                            }),
+                        );
                     }
                 }
             }

@@ -2,7 +2,7 @@
 //!
 //! A run may be sent while its sheet is open: then attendance takes and pays nothing for the people on it. When the sheet takes force,
 //! with the confirmation or with the approval of its review, each of them is written beside the version ([`settle`]): the version keeps
-//! his days as HR confirmed them, and what they would have changed becomes a difference against "paid in full". HR settles it with a later
+//! his days as HR confirmed them, and what they would have changed becomes a difference against what was paid: the day in full, or the leave the run counted on it. HR settles it with a later
 //! month as every difference.
 //!
 //! - His days never count in the salary of their own month any more, also when that run is opened and calculated again. Who wants them
@@ -10,27 +10,35 @@
 
 use std::collections::HashSet;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::AppError;
 use uuid::Uuid;
 
-use super::value::Effect;
-use super::{SheetDifferenceCause, SheetOf, Version, reconcile, switches};
-use crate::{PayrollLocks, query_failed};
+use super::{SheetOf, Version, reconcile, switches};
+use crate::{AbsenceCalendar, PayrollLocks, query_failed};
+
+/// Somebody whose run was sent without the sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaidPerson {
+    pub employee: Uuid,
+    /// The run was locked: it counted the leave of that time. None: it was sent and is not locked yet, and the lock refuses a run that does
+    /// not count the leave of today.
+    pub locked_at: Option<DateTime<Utc>>,
+}
 
 /// Who was paid without the attendance of a sheet.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PaidWithout {
-    pub people: Vec<Uuid>,
+    pub people: Vec<PaidPerson>,
     /// No run that was sent took anything from the sheet: it can be opened again.
     pub nothing_taken: bool,
 }
 
-/// Writes who was paid without `version`, now that it takes force, and opens the differences of his days. The caller holds the lock of the
-/// legal entity.
+/// Writes who was paid without `version`, now that it takes force, and opens the differences of his days: against a day paid in full, or
+/// against the leave his run counted on it. The caller holds the lock of the legal entity.
 pub(super) async fn settle(
-    locks: &dyn PayrollLocks,
+    (calendar, locks): (&dyn AbsenceCalendar, &dyn PayrollLocks),
     tx: &mut TenantTx,
     (of, month): (SheetOf, NaiveDate),
     version: &Version,
@@ -47,11 +55,12 @@ pub(super) async fn settle(
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(version.id)
-    .bind(&paid)
+    .bind(paid.iter().map(|one| one.employee).collect::<Vec<_>>())
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("store who was paid without a sheet"))?;
     let stated = switches::kept(tx, version.id).await?.unwrap_or_default();
+    let waiting = reconcile::waiting_days(tx, version.id, &people).await?;
     for employee in people {
         let policy = stated
             .get(&employee)
@@ -63,16 +72,38 @@ pub(super) async fn settle(
             .into_iter()
             .collect();
         days.sort_by_key(|(date, _)| *date);
-        for (date, day) in days {
-            let effect = day.effect(&policy);
-            // The leave module took its leave from the salary already.
-            let in_full = Effect {
-                leave: effect.leave.clone(),
-                ..Effect::default()
-            };
-            if effect != in_full {
-                let cause = SheetDifferenceCause::PaidBefore;
-                reconcile::open(tx, version.id, (employee, date), &day, cause).await?;
+        let (Some((first, _)), Some((last, _))) = (days.first(), days.last()) else {
+            continue;
+        };
+        let span = (*first, *last);
+        let run = paid.iter().find(|one| one.employee == employee);
+        let counted = match run.and_then(|run| run.locked_at) {
+            Some(at) => calendar.leave_in_force(tx, &[employee], span, at).await?,
+            None => {
+                calendar
+                    .approved_leave(tx, &[employee], span.0, span.1)
+                    .await?
+            }
+        };
+        for (date, confirmed) in days {
+            // A fact that came while the sheet was in review waits already: this difference takes its place.
+            let waits = waiting.get(&(employee, date));
+            let day = waits.map_or(&confirmed, |(_, day)| day);
+            let paid = day.leave_alone(date, &counted);
+            let was = paid.as_ref().map(|day| day.effect(&policy));
+            let moved = day.effect(&policy) != was.unwrap_or_default();
+            if let Some((id, _)) = waits {
+                reconcile::end(tx, *id).await?;
+            }
+            if moved || waits.is_some() {
+                reconcile::paid_before(
+                    tx,
+                    version.id,
+                    (employee, date),
+                    (paid.as_ref(), day),
+                    !moved,
+                )
+                .await?;
             }
         }
     }
@@ -89,5 +120,21 @@ pub(super) async fn people_of(tx: &mut TenantTx, version: Uuid) -> Result<HashSe
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read who was paid without a sheet"))?;
+    Ok(people.into_iter().collect())
+}
+
+/// The people written beside each of `versions`.
+pub async fn paid_without_of(
+    tx: &mut TenantTx,
+    versions: &[Uuid],
+) -> Result<HashSet<(Uuid, Uuid)>, AppError> {
+    let people: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT version_id, employee_id FROM time_sheet_unpaid_people WHERE tenant_id = $1 AND version_id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(versions)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read who was paid without some sheets"))?;
     Ok(people.into_iter().collect())
 }

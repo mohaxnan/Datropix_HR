@@ -90,45 +90,17 @@ impl AbsenceCalendar for LeaveCalendar {
         from: NaiveDate,
         to: NaiveDate,
     ) -> CalendarFuture<'a, Vec<LeaveSpan>> {
-        Box::pin(async move {
-            // The half of a half-day leave with its stored window (T-0253 S2); the id makes the order of two
-            // halves of one date the same in every read.
-            type Row = (
-                Uuid,
-                NaiveDate,
-                NaiveDate,
-                String,
-                Option<String>,
-                Option<i32>,
-                Option<i32>,
-            );
-            let rows: Vec<Row> = sqlx::query_as(
-                "SELECT employee_id, start_date, end_date, leave_type_code, day_part, part_start_minute, \
-                 part_end_minute FROM leave_requests \
-                 WHERE tenant_id = $1 AND employee_id = ANY($2) AND status = 'APPROVED' \
-                   AND start_date <= $4 AND end_date >= $3 \
-                 ORDER BY employee_id, start_date, part_start_minute NULLS FIRST, id",
-            )
-            .bind(tx.tenant().tenant_id.as_uuid())
-            .bind(employees)
-            .bind(from)
-            .bind(to)
-            .fetch_all(&mut **tx)
-            .await
-            .map_err(query_failed("read approved leave"))?;
-            Ok(rows
-                .into_iter()
-                .map(
-                    |(employee_id, start, end, leave_type_code, part, from, to)| LeaveSpan {
-                        employee_id,
-                        start,
-                        end,
-                        leave_type_code,
-                        half: half_of(part.as_deref(), from, to),
-                    },
-                )
-                .collect())
-        })
+        Box::pin(leave_spans(tx, employees, (from, to), None))
+    }
+
+    fn leave_in_force<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+        days: (NaiveDate, NaiveDate),
+        at: DateTime<Utc>,
+    ) -> CalendarFuture<'a, Vec<LeaveSpan>> {
+        Box::pin(leave_spans(tx, employees, days, Some(at)))
     }
 
     fn pending_leave<'a>(
@@ -189,4 +161,54 @@ impl AbsenceCalendar for LeaveCalendar {
     ) -> CalendarFuture<'a, LeaveMask> {
         Box::pin(async move { PrivateLeave::load(tx).await?.mask(tx, caller, leaves).await })
     }
+}
+
+/// The leave of `employees` that overlaps `from..=to`: approved today, or in force at `at`.
+pub(crate) async fn leave_spans(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    (from, to): (NaiveDate, NaiveDate),
+    at: Option<DateTime<Utc>>,
+) -> Result<Vec<LeaveSpan>, AppError> {
+    // The half of a half-day leave with its stored window (T-0253 S2); the id makes the order of two
+    // halves of one date the same in every read.
+    type Row = (
+        Uuid,
+        NaiveDate,
+        NaiveDate,
+        String,
+        Option<String>,
+        Option<i32>,
+        Option<i32>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+                "SELECT employee_id, start_date, end_date, leave_type_code, day_part, part_start_minute, \
+                 part_end_minute FROM leave_requests \
+                 WHERE tenant_id = $1 AND employee_id = ANY($2) \
+                   AND CASE WHEN $5::timestamptz IS NULL THEN status = 'APPROVED' \
+                            ELSE (status = 'APPROVED' OR cancelled_at IS NOT NULL) AND decided_at <= $5 \
+                                 AND (cancelled_at IS NULL OR cancelled_at > $5) END \
+                   AND start_date <= $4 AND end_date >= $3 \
+                 ORDER BY employee_id, start_date, part_start_minute NULLS FIRST, id",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(employees)
+            .bind(from)
+            .bind(to)
+            .bind(at)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("read approved leave"))?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(employee_id, start, end, leave_type_code, part, from, to)| LeaveSpan {
+                employee_id,
+                start,
+                end,
+                leave_type_code,
+                half: half_of(part.as_deref(), from, to),
+            },
+        )
+        .collect())
 }

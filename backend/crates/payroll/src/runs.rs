@@ -3211,9 +3211,12 @@ async fn review_once(
         facts["attendance_left_out_days"] = json!(days);
     }
     // People of sheets nobody confirmed are paid without attendance (T-0288 S2d).
-    if let Some(unconfirmed) = &unconfirmed {
-        facts["attendance_unconfirmed_people"] = json!(unconfirmed.people.len());
-        facts["attendance_unconfirmed_sheets"] = json!(unconfirmed.sheets);
+    let without =
+        crate::unconfirmed::told_to_approver(&mut tx, &payslips, unconfirmed.as_ref()).await?;
+    if let Some((people, sheets, overtime)) = without {
+        facts["attendance_unconfirmed_people"] = json!(people);
+        facts["attendance_unconfirmed_sheets"] = json!(sheets);
+        facts["attendance_unconfirmed_overtime_minutes"] = json!(overtime);
     }
     let engine = &module.attendance.approvals;
     let request = SubmitInput {

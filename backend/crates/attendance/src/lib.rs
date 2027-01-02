@@ -425,6 +425,18 @@ pub trait AbsenceCalendar: Send + Sync {
         to: NaiveDate,
     ) -> CalendarFuture<'a, Vec<LeaveSpan>>;
 
+    /// [`Self::approved_leave`] as it was in force at `at`: also what was taken back since, without what was approved since. Today's leave
+    /// unless the implementation knows the past.
+    fn leave_in_force<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+        (from, to): (NaiveDate, NaiveDate),
+        _at: chrono::DateTime<chrono::Utc>,
+    ) -> CalendarFuture<'a, Vec<LeaveSpan>> {
+        self.approved_leave(tx, employees, from, to)
+    }
+
     /// The leave requests of `employees` that wait for approval and overlap `from..=to` (none
     /// unless the implementation knows them).
     fn pending_leave<'a>(
