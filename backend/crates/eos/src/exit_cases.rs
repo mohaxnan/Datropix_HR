@@ -710,10 +710,12 @@ pub(crate) async fn view(
         warnings.push(crate::decision::LOAN_PAYOUT_IN_PAYROLL.to_owned());
     }
     let settlement = settlements::of_exit_case(tx, stored.id).await?;
+    if settlement.is_some_and(|s| s.nothing_to_pay()) {
+        // As `overdue` of the list: no payment of the company is late.
+        warnings.retain(|warning| warning != "PAYMENT_OVERDUE");
+    }
     let employee_owes = settlement.and_then(|s| s.owed_by_employee());
     if employee_owes.is_some() && stored.status.is_open() {
-        // The company owes him nothing, so no payment of it is late.
-        warnings.retain(|warning| warning != "PAYMENT_OVERDUE");
         warnings.push("EMPLOYEE_OWES".to_owned());
     }
     let (resignation_request_id, resignation_accepted_on) =

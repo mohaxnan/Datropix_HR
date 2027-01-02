@@ -1455,9 +1455,16 @@ pub(crate) struct OfCase {
     pub id: Uuid,
     pub status: SettlementStatus,
     net: i64,
+    /// A payment of it was recorded and not undone.
+    paid: bool,
 }
 
 impl OfCase {
+    /// The company owes nothing by it any more: confirmed, and paid, with nothing to pay, or he owes. `exit_list` says the same in SQL.
+    pub(crate) fn nothing_to_pay(&self) -> bool {
+        self.status == SettlementStatus::Confirmed && (self.paid || self.net <= 0)
+    }
+
     /// What the employee owes the company by a CONFIRMED settlement whose net is below 0, as a positive amount.
     pub(crate) fn owed_by_employee(&self) -> Option<Money> {
         (self.status == SettlementStatus::Confirmed && self.net < 0)
@@ -1470,18 +1477,25 @@ pub(crate) async fn of_exit_case(
     tx: &mut TenantTx,
     case_id: Uuid,
 ) -> Result<Option<OfCase>, AppError> {
-    let row: Option<(Uuid, String, i64)> = sqlx::query_as(
-        "SELECT id, status, net_amount FROM eos_settlements WHERE tenant_id = $1 AND exit_case_id = $2 \
-         ORDER BY (status <> 'CANCELLED') DESC, created_at DESC, id DESC LIMIT 1",
-    )
+    let row: Option<(Uuid, String, i64, bool)> = sqlx::query_as(concat!(
+        "SELECT s.id, s.status, s.net_amount, ",
+        crate::settlement_list::paid!(),
+        " FROM eos_settlements AS s WHERE s.tenant_id = $1 AND s.exit_case_id = $2 \
+         ORDER BY (s.status <> 'CANCELLED') DESC, s.created_at DESC, s.id DESC LIMIT 1"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(case_id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read settlement of exit case"))?;
-    row.map(|(id, status, net)| {
+    row.map(|(id, status, net, paid)| {
         SettlementStatus::from_db(&status)
-            .map(|status| OfCase { id, status, net })
+            .map(|status| OfCase {
+                id,
+                status,
+                net,
+                paid,
+            })
             .ok_or_else(AppError::internal)
     })
     .transpose()

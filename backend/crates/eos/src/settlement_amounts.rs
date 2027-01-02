@@ -543,17 +543,17 @@ pub async fn offered(
     Ok(found)
 }
 
+/// By his legal entity of the last working day, as the list of exit cases.
 async fn pay_group_of(tx: &mut TenantTx, settlement: &Settlement) -> Result<Uuid, AppError> {
     let facts = people::directory::employee_facts(tx, settlement.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;
-    for_settlement::pay_group_on(
-        tx,
-        settlement.employee_id,
-        facts.legal_entity_id,
-        settlement.last_working_day.as_naive(),
-    )
-    .await
+    let day = settlement.last_working_day.as_naive();
+    let entity = people::entities::entity_histories(tx, std::slice::from_ref(&facts))
+        .await?
+        .get(&facts.id)
+        .map_or(facts.legal_entity_id, |history| history.on(day));
+    for_settlement::pay_group_on(tx, settlement.employee_id, entity, day).await
 }
 
 // --- who may -------------------------------------------------------------------------------------
