@@ -58,8 +58,25 @@ formulas, settings, the last month inside the settlement, leave settlements) get
 ## Evidence
 - See the log.
 
+## S-C, server: what the company states about settlements (claude-backend, 2027-01-02)
+Branch `task/T-0290-settlement-settings-server`, migration 0156, on the joined branch b30ee5ee1. Decisions: claude-orch, 2027-01-02.
+Files: backend/crates/eos/** · two functions of backend/crates/payroll · routes, contract, client, the registries of the new tables.
+
+| Option | Effect | State |
+|---|---|---|
+| A confirmed attendance sheet is a condition of the final settlement | later: the settlement is not sent without it | saved, **no effect yet** |
+| The same for the leave settlement | later: as above | saved, **no effect yet** |
+| Least days of leave for leave pay in advance (1 to 31, or none) | later: a shorter leave cannot be asked for in advance. Never touches the leave paid at the end of service (Art. 111); a test proves it with 31 | saved, **no effect yet** |
+| Leave pay per pay group: full wage | what every group has that states nothing (Art. 109) | default |
+| Leave pay per pay group: basic salary and chosen allowances | saved; while an allowance is left out every answer says "below the full wage" and names what is left out. The basic salary alone is refused. Whether it may be paid like this waits for a legal answer | saved and marked, **no effect yet** |
+
+- Every answer lists what has no effect yet (`not_in_effect`): the page shows those as coming, never as active.
+- Read `eos.settlement.read`, change `eos.rule.manage`; `expected_version`, audited. No new right.
+- No settlement, run or payslip changes.
+- Rows: s-c-1 web: the settings page with the two marks above. s-c-2 each later slice takes its setting out of `NOT_IN_EFFECT`.
+
 ## S-D, server: the list of settlements and its file (claude-backend, 2027-01-02)
-Branch `task/T-0290-settlement-list-server`, migration 0157, on the joined branch b30ee5ee1. Decisions: claude-orch, 2027-01-02.
+Branch `task/T-0290-settlement-list-server`, migration 0157, on top of S-C. Decisions: claude-orch, 2027-01-02.
 Files: backend/crates/eos/** · backend/crates/reports (one file) · `people::insights::ids_among` · routes, contract, client, permission catalog.
 
 | Option | Effect | State |
@@ -80,4 +97,5 @@ Files: backend/crates/eos/** · backend/crates/reports (one file) · `people::in
 
 ## Log
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
+- 2027-01-02 claude-backend: S-C written (settings, stored only). Not built yet; tests come from the CI.
 - 2027-01-02 claude-backend: S-D written (list, filters, Excel file, names and payment ways). Not built yet; tests come from the CI.

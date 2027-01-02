@@ -3621,6 +3621,34 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"effective_from": "2031-01-01", "rules": rules})),
             ADMINS,
         ),
+        // T-0290 S-C: nothing is stated, so nothing changes.
+        case(
+            "GET",
+            "/v1/eos/settlement-settings",
+            "/v1/eos/settlement-settings".into(),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/eos/settlement-settings",
+            "/v1/eos/settlement-settings".into(),
+            Some(
+                json!({"final_needs_sheet": false, "leave_needs_sheet": false, "advance_min_days": null,
+                        "expected_version": 0}),
+            ),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/eos/settlement-settings/groups/{pay_group_id}",
+            format!(
+                "/v1/eos/settlement-settings/groups/{}",
+                fixture.payroll.pay_group
+            ),
+            Some(json!({"basis": "FULL", "allowance_codes": [], "expected_version": 0})),
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/eos/settlements",

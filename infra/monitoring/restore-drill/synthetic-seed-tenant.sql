@@ -781,6 +781,14 @@ SELECT g.tenant_id, g.id, m.id, 'RUN_VIEWER', m.id
 FROM payroll_pay_groups AS g
 CROSS JOIN LATERAL (SELECT u.id FROM user_memberships AS u WHERE u.tenant_id = g.tenant_id ORDER BY u.id LIMIT 1) AS m
 WHERE g.tenant_id = :'tenant'::uuid AND NOT g.is_default;
+-- T-0290 S-C (migration 0156): what the company states about settlements, and that group about leave pay.
+INSERT INTO eos_settlement_settings (tenant_id, final_needs_sheet, advance_min_days, updated_by_membership_id)
+SELECT tenant_id, true, 5, id FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
+INSERT INTO eos_group_leave_pay (tenant_id, pay_group_id, basis, allowance_codes, updated_by_membership_id)
+SELECT g.tenant_id, g.id, 'BASIC_PLUS', '{HOUSING}', m.id
+FROM payroll_pay_groups AS g
+CROSS JOIN LATERAL (SELECT u.id FROM user_memberships AS u WHERE u.tenant_id = g.tenant_id ORDER BY u.id LIMIT 1) AS m
+WHERE g.tenant_id = :'tenant'::uuid AND NOT g.is_default;
 -- T-0251 S1 (migrations 0114, 0126): the company states its payroll day basis (the built-in value) and lines of their own for
 -- the days before joining, and the second pay group its proration. The runs below take them when they are inserted.
 INSERT INTO payroll_calculation_settings (tenant_id, day_basis, joiner_difference)

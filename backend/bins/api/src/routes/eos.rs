@@ -17,6 +17,7 @@ use eos::exit_cases::{
 };
 use eos::settlement_list::{SettlementFilter, SettlementOrder, SettlementSort, parse_statuses};
 use eos::settlement_payments::{SettlementPaymentInput, SettlementPaymentReversalInput};
+use eos::settlement_settings::{GroupLeavePayInput, SettlementSettings, SettlementSettingsInput};
 use eos::settlements::{
     EosRulesInput, EosRulesList, EosRulesVersion, RecalculateInput, Settlement,
     SettlementCustodyInput, SettlementDocument, SettlementExitLinesInput, SettlementInput,
@@ -189,6 +190,87 @@ pub async fn create_eos_rules_version(
     let created =
         eos::settlements::create_rules_version(&module(&state), &caller, &meta, &input).await?;
     Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/eos/settlement-settings",
+    tag = "eos",
+    operation_id = "getSettlementSettings",
+    responses(
+        (status = 200, description = "What the company states about settlements, and what leave pay is counted on in each pay group. Needs `eos.settlement.read`. `not_in_effect` names what is saved without an effect yet.", body = SettlementSettings),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_settlement_settings(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<SettlementSettings>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_settings::get(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/eos/settlement-settings",
+    tag = "eos",
+    operation_id = "setSettlementSettings",
+    request_body = SettlementSettingsInput,
+    responses(
+        (status = 200, description = "Saved; everything as it is now. Needs `eos.rule.manage`. No settlement changes by it: see `not_in_effect`.", body = SettlementSettings),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_settlement_settings(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<SettlementSettingsInput>,
+) -> Result<ApiJson<SettlementSettings>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_settings::set(&module(&state), &caller, &meta, &input).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct GroupLeavePayPath {
+    pub pay_group_id: Uuid,
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/eos/settlement-settings/groups/{pay_group_id}",
+    tag = "eos",
+    operation_id = "setGroupLeavePay",
+    params(GroupLeavePayPath),
+    request_body = GroupLeavePayInput,
+    responses(
+        (status = 200, description = "Saved; everything as it is now. Needs `eos.rule.manage`. A choice below the full wage is saved and marked (`below_full_wage`). Nobody's pay changes by it: see `not_in_effect`.", body = SettlementSettings),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_group_leave_pay(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<GroupLeavePayPath>,
+    ApiJson(input): ApiJson<GroupLeavePayInput>,
+) -> Result<ApiJson<SettlementSettings>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_settings::set_group(
+            &module(&state),
+            &caller,
+            &meta,
+            path.pay_group_id,
+            &input,
+        )
+        .await?,
+    ))
 }
 
 #[utoipa::path(

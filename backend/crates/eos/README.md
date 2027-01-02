@@ -65,6 +65,20 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 - Not yet: the screen, a request sent by HR for somebody else, papers, a company list of reasons, telling HR that a
   case was opened.
 
+## What the company states about settlements (T-0290 S-C, migration 0156)
+
+- `settlement_settings` (`GET/PUT /v1/eos/settlement-settings`, `PUT …/groups/{pay_group_id}`; read `eos.settlement.read`,
+  change `eos.rule.manage`, audited, `expected_version`): two switches (a confirmed attendance sheet is a condition of the
+  final / the leave settlement), the least days of leave for leave pay in advance, and per pay group what leave pay is
+  counted on.
+- **Stored only.** Nothing calculates or refuses by them yet; `not_in_effect` in every answer says which. The slice that
+  gives a setting its effect takes it out of `NOT_IN_EFFECT`.
+- The least days never decide what is paid at the end of service: unused leave is owed whatever its length (Art. 111;
+  `tests/settlement_settings_db.rs` proves it with the largest minimum).
+- Leave pay is counted on the full wage unless a group states otherwise (Art. 109). The basic salary alone is refused. A
+  choice that leaves out an allowance is saved and marked (`below_full_wage`, `left_out`) until a lawyer answered whether it
+  may be paid. Allowances are named by item code: HOUSING and OTHER of the contract have no row of their own.
+
 ## The list and its file (T-0290 S-D, migration 0157)
 
 - `settlement_list` (`GET /v1/eos/settlements`, `eos.settlement.read`): search, filters, order, `total`. Who matches comes from

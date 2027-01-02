@@ -16873,6 +16873,78 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlement-settings:
+    get:
+      tags:
+        - eos
+      operationId: getSettlementSettings
+      responses:
+        "200":
+          description: "What the company states about settlements, and what leave pay is counted on in each pay group. Needs `eos.settlement.read`. `not_in_effect` names what is saved without an effect yet."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - eos
+      operationId: setSettlementSettings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementSettingsInput"
+        required: true
+      responses:
+        "200":
+          description: "Saved; everything as it is now. Needs `eos.rule.manage`. No settlement changes by it: see `not_in_effect`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlement-settings/groups/{pay_group_id}:
+    put:
+      tags:
+        - eos
+      operationId: setGroupLeavePay
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroupLeavePayInput"
+        required: true
+      responses:
+        "200":
+          description: "Saved; everything as it is now. Needs `eos.rule.manage`. A choice below the full wage is saved and marked (`below_full_wage`). Nobody's pay changes by it: see `not_in_effect`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/eos/settlements:
     get:
       tags:
@@ -53588,6 +53660,186 @@ components:
           type: integer
           format: int64
           description: How many settlements the filter finds, on every page.
+    GroupLeavePay:
+      type: object
+      description: What leave pay is counted on in one pay group.
+      required:
+        - pay_group_id
+        - legal_entity_id
+        - name_ar
+        - name_en
+        - is_default
+        - active
+        - basis
+        - allowances
+        - left_out
+        - below_full_wage
+        - version
+      properties:
+        active:
+          type: boolean
+          description: The pay group is on.
+        allowances:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeavePayAllowance"
+          description: "BASIC_PLUS: what counts beside the basic salary. Empty with FULL."
+        basis:
+          $ref: "#/components/schemas/LeavePayBasis"
+          description: FULL while the group states nothing.
+        below_full_wage:
+          type: boolean
+          description: |-
+            True when `left_out` is not empty: leave pay would be below the full wage that the law asks for. Say it wherever the choice is
+            shown. Whether it may be paid like this has no legal answer yet.
+        is_default:
+          type: boolean
+        left_out:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeavePayAllowance"
+          description: "BASIC_PLUS: the allowances that are in use, or that somebody has, and do not count."
+        legal_entity_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+        pay_group_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int32
+          description: "Sent back as `expected_version`. 0: the group states nothing."
+    GroupLeavePayInput:
+      type: object
+      description: What leave pay is counted on in the group from now on.
+      required:
+        - basis
+        - allowance_codes
+        - expected_version
+      properties:
+        allowance_codes:
+          type: array
+          items:
+            type: string
+          description: |-
+            BASIC_PLUS: 1-200 item codes of allowances (REQUIRED: the basic salary alone is never leave pay; TOO_MANY). `[n]` NOT_FOUND,
+            DUPLICATE, or STOPPED for one that is off and was not chosen before. FULL: none (NOT_ALLOWED).
+        basis:
+          $ref: "#/components/schemas/LeavePayBasis"
+        expected_version:
+          type: integer
+          format: int32
+          description: "The `version` that was read: 409 STALE_VERSION when somebody saved meanwhile."
+      additionalProperties: false
+    LeavePayAllowance:
+      type: object
+      description: An allowance by its item code.
+      required:
+        - code
+        - name_ar
+        - name_en
+      properties:
+        code:
+          type: string
+          description: HOUSING and OTHER are the two of the contract.
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+          description: "Null: no English name, the Arabic one is shown."
+    LeavePayBasis:
+      type: string
+      description: |-
+        What the pay of a leave is counted on. FULL: the basic salary and every allowance, what the law asks for. BASIC_PLUS: the
+        basic salary and the allowances named.
+      enum:
+        - FULL
+        - BASIC_PLUS
+    SettlementSettingName:
+      type: string
+      description: A setting of this module.
+      enum:
+        - FINAL_NEEDS_SHEET
+        - LEAVE_NEEDS_SHEET
+        - ADVANCE_MIN_DAYS
+        - LEAVE_PAY_BASIS
+    SettlementSettings:
+      type: object
+      description: What the company states about settlements.
+      required:
+        - final_needs_sheet
+        - leave_needs_sheet
+        - advance_min_days
+        - version
+        - groups
+        - not_in_effect
+        - may_change
+      properties:
+        advance_min_days:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: |-
+            From how many days of leave on an employee may ask for his leave pay in advance, 1-31; null = no minimum. Never a condition of
+            what is paid at the end of service.
+        final_needs_sheet:
+          type: boolean
+          description: A confirmed attendance sheet is a condition of the final settlement.
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupLeavePay"
+          description: Every pay group, by legal entity, the default one first; also those turned off.
+        leave_needs_sheet:
+          type: boolean
+          description: A confirmed attendance sheet is a condition of the leave settlement.
+        may_change:
+          type: boolean
+          description: The caller may change them.
+        not_in_effect:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettlementSettingName"
+          description: "The settings that are saved and have NO EFFECT yet: show each of them as coming, never as active."
+        version:
+          type: integer
+          format: int32
+          description: "Of the three above, sent back as `expected_version`. 0: nothing was stated yet."
+    SettlementSettingsInput:
+      type: object
+      description: The three company-wide settings from now on.
+      required:
+        - final_needs_sheet
+        - leave_needs_sheet
+        - advance_min_days
+        - expected_version
+      properties:
+        advance_min_days:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: 1-31 (OUT_OF_RANGE), or null for no minimum.
+          maximum: 31
+          minimum: 1
+        expected_version:
+          type: integer
+          format: int32
+          description: "The `version` that was read: 409 STALE_VERSION when somebody saved meanwhile."
+        final_needs_sheet:
+          type: boolean
+        leave_needs_sheet:
+          type: boolean
+      additionalProperties: false
     SettlementStatus:
       type: string
       enum:

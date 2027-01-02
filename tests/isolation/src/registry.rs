@@ -1310,6 +1310,27 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT e.tenant_id, e.id, 'RESIGNATION', DATE '2026-12-31', 365, 100, 0, 0, 0, 0, '{}', p.marker FROM e, p"
         ),
     },
+    // T-0290 S-C (0156): the company's one row of settlement settings, and what leave pay is counted on in a new pay
+    // group of a new legal entity.
+    TenantTable {
+        name: "public.eos_settlement_settings",
+        insert: with_params!(
+            " INSERT INTO eos_settlement_settings (tenant_id, advance_min_days, updated_by_membership_id) \
+             SELECT tenant_id, 1 + length(tag) % 10, membership_id FROM p \
+             ON CONFLICT (tenant_id) DO UPDATE SET advance_min_days = EXCLUDED.advance_min_days"
+        ),
+    },
+    TenantTable {
+        name: "public.eos_group_leave_pay",
+        insert: with_params!(
+            employee_cte!(),
+            ", g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                    SELECT l.tenant_id, l.id, left('Synthetic ' || p.marker, 100) FROM l, p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO eos_group_leave_pay (tenant_id, pay_group_id, basis, allowance_codes, updated_by_membership_id) \
+             SELECT g.tenant_id, g.id, 'BASIC_PLUS', '{HOUSING}', p.membership_id FROM g, p"
+        ),
+    },
     // T-0152 S2 (0118): the payment of a CONFIRMED settlement that has none yet. An INSERT fixture cannot confirm a
     // settlement: it takes one of the fixture tenant's (`Tenant::eos_settlement` and its siblings). Without one (no
     // or another tenant context) `f` is all null and the row is still written: the refusal is then RLS.
@@ -3991,6 +4012,23 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::ExitCase,
         statement: "UPDATE eos_settlements SET exit_case_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM eos_settlements WHERE tenant_id = $2 AND status = 'DRAFT' ORDER BY id LIMIT 1)",
+    },
+    // T-0290 S-C (0156): the group and the person who stated it are of the same company.
+    FkProbe {
+        constraint: "public.eos_settlement_settings.eos_settlement_settings_updated_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE eos_settlement_settings SET updated_by_membership_id = $1::uuid WHERE tenant_id = $2",
+    },
+    FkProbe {
+        constraint: "public.eos_group_leave_pay.eos_group_leave_pay_group_fk",
+        target: FkTarget::PayGroup,
+        statement: "INSERT INTO eos_group_leave_pay (tenant_id, pay_group_id, basis, updated_by_membership_id) \
+                    SELECT $2, $1::uuid, 'FULL', $3",
+    },
+    FkProbe {
+        constraint: "public.eos_group_leave_pay.eos_group_leave_pay_updated_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE eos_group_leave_pay SET updated_by_membership_id = $1::uuid WHERE tenant_id = $2",
     },
     // T-0152 S2 (0118): a payment belongs to a settlement and a recorder of the same company. The second probe
     // pays one of A's CONFIRMED settlements that has no payment yet.

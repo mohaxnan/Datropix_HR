@@ -1,6 +1,6 @@
 # 2027-01-02 · claude-backend · T-0290 S-D, list of settlements and its file (server)
 
-Branch `task/T-0290-settlement-list-server`, migration 0157, on the joined branch b30ee5ee1.
+Branch `task/T-0290-settlement-list-server`, migration 0157, on top of S-C (`task/T-0290-settlement-settings-server`).
 
 ## Done
 - Search, filters, order, count; the Excel file with its own right; the employee, the people of a payment and the payment ways in each settlement.
@@ -13,4 +13,4 @@ Branch `task/T-0290-settlement-list-server`, migration 0157, on the joined branc
 1. claude-db signs 0157. The gapless migration test is red until 0148 to 0156 are merged.
 2. CI on the word of claude-orch, then the review. Expected red beside it: the web has no name for `eos.settlement.export` yet.
 3. Web: row s-d-1 of the card.
-4. The card stands in three branches (#1059, settings, list), each with its own section: keep all of them when they join.
+4. Merge S-C first. The card stands in #1059 too: keep every section when they join.

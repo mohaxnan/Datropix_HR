@@ -1182,6 +1182,37 @@ async fn contract_settings(
     .map_err(query_failed("read the descriptions of contract items"))
 }
 
+/// An allowance as a module above chooses it, those of the contract (HOUSING, OTHER) among them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownAllowance {
+    pub code: String,
+    pub name_ar: String,
+    pub name_en: Option<String>,
+    /// Not switched off.
+    pub in_use: bool,
+    /// Somebody has it today or from a later day on; also one that is off.
+    pub held: bool,
+}
+
+/// Every allowance of the company, without the basic salary. No permission check: for a module above that made its own.
+pub async fn known_allowances(
+    tx: &mut TenantTx,
+    today: NaiveDate,
+) -> Result<Vec<KnownAllowance>, AppError> {
+    Ok(allowances(tx, today)
+        .await?
+        .into_iter()
+        .filter(|item| item.code != "BASIC")
+        .map(|item| KnownAllowance {
+            in_use: item.stopped_at.is_none(),
+            held: item.employee_count.is_some_and(|count| count > 0),
+            code: item.code,
+            name_ar: item.name_ar,
+            name_en: item.name_en,
+        })
+        .collect())
+}
+
 async fn allowances(tx: &mut TenantTx, today: NaiveDate) -> Result<Vec<PayItem>, AppError> {
     let rows: Vec<AllowanceRow> = sqlx::query_as(
         "SELECT a.code, a.name_ar, a.name_en, a.description, a.stopped_at, a.version, count(c.id) AS use_count, \

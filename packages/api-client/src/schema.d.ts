@@ -2042,6 +2042,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlement-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSettlementSettings"];
+        put: operations["setSettlementSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlement-settings/groups/{pay_group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setGroupLeavePay"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements": {
         parameters: {
             query?: never;
@@ -15818,6 +15850,48 @@ export interface components {
          * @enum {string}
          */
         GroupKind: "DYNAMIC" | "STATIC";
+        /** @description What leave pay is counted on in one pay group. */
+        GroupLeavePay: {
+            /** @description The pay group is on. */
+            active: boolean;
+            /** @description BASIC_PLUS: what counts beside the basic salary. Empty with FULL. */
+            allowances: components["schemas"]["LeavePayAllowance"][];
+            /** @description FULL while the group states nothing. */
+            basis: components["schemas"]["LeavePayBasis"];
+            /**
+             * @description True when `left_out` is not empty: leave pay would be below the full wage that the law asks for. Say it wherever the choice is
+             *     shown. Whether it may be paid like this has no legal answer yet.
+             */
+            below_full_wage: boolean;
+            is_default: boolean;
+            /** @description BASIC_PLUS: the allowances that are in use, or that somebody has, and do not count. */
+            left_out: components["schemas"]["LeavePayAllowance"][];
+            /** Format: uuid */
+            legal_entity_id: string;
+            name_ar: string;
+            name_en: string | null;
+            /** Format: uuid */
+            pay_group_id: string;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`. 0: the group states nothing.
+             */
+            version: number;
+        };
+        /** @description What leave pay is counted on in the group from now on. */
+        GroupLeavePayInput: {
+            /**
+             * @description BASIC_PLUS: 1-200 item codes of allowances (REQUIRED: the basic salary alone is never leave pay; TOO_MANY). `[n]` NOT_FOUND,
+             *     DUPLICATE, or STOPPED for one that is off and was not chosen before. FULL: none (NOT_ALLOWED).
+             */
+            allowance_codes: string[];
+            basis: components["schemas"]["LeavePayBasis"];
+            /**
+             * Format: int32
+             * @description The `version` that was read: 409 STALE_VERSION when somebody saved meanwhile.
+             */
+            expected_version: number;
+        };
         /** @description Every group of the company, by Arabic name. */
         GroupList: {
             items: components["schemas"]["GroupSummary"][];
@@ -16877,6 +16951,20 @@ export interface components {
          * @enum {string}
          */
         LeavePaper: "ATTACHED" | "BEING_CHECKED" | "UNUSABLE";
+        /** @description An allowance by its item code. */
+        LeavePayAllowance: {
+            /** @description HOUSING and OTHER are the two of the contract. */
+            code: string;
+            name_ar: string;
+            /** @description Null: no English name, the Arabic one is shown. */
+            name_en: string | null;
+        };
+        /**
+         * @description What the pay of a leave is counted on. FULL: the basic salary and every allowance, what the law asks for. BASIC_PLUS: the
+         *     basic salary and the allowances named.
+         * @enum {string}
+         */
+        LeavePayBasis: "FULL" | "BASIC_PLUS";
         /** @description A pay run with a day of the leave. */
         LeavePayRun: {
             /** Format: uuid */
@@ -25992,6 +26080,50 @@ export interface components {
             /** @description Why the record is wrong, 10–300 characters (REQUIRED, LENGTH). */
             reason: string;
         };
+        /**
+         * @description A setting of this module.
+         * @enum {string}
+         */
+        SettlementSettingName: "FINAL_NEEDS_SHEET" | "LEAVE_NEEDS_SHEET" | "ADVANCE_MIN_DAYS" | "LEAVE_PAY_BASIS";
+        /** @description What the company states about settlements. */
+        SettlementSettings: {
+            /**
+             * Format: int32
+             * @description From how many days of leave on an employee may ask for his leave pay in advance, 1-31; null = no minimum. Never a condition of
+             *     what is paid at the end of service.
+             */
+            advance_min_days: number | null;
+            /** @description A confirmed attendance sheet is a condition of the final settlement. */
+            final_needs_sheet: boolean;
+            /** @description Every pay group, by legal entity, the default one first; also those turned off. */
+            groups: components["schemas"]["GroupLeavePay"][];
+            /** @description A confirmed attendance sheet is a condition of the leave settlement. */
+            leave_needs_sheet: boolean;
+            /** @description The caller may change them. */
+            may_change: boolean;
+            /** @description The settings that are saved and have NO EFFECT yet: show each of them as coming, never as active. */
+            not_in_effect: components["schemas"]["SettlementSettingName"][];
+            /**
+             * Format: int32
+             * @description Of the three above, sent back as `expected_version`. 0: nothing was stated yet.
+             */
+            version: number;
+        };
+        /** @description The three company-wide settings from now on. */
+        SettlementSettingsInput: {
+            /**
+             * Format: int32
+             * @description 1-31 (OUT_OF_RANGE), or null for no minimum.
+             */
+            advance_min_days: number | null;
+            /**
+             * Format: int32
+             * @description The `version` that was read: 409 STALE_VERSION when somebody saved meanwhile.
+             */
+            expected_version: number;
+            final_needs_sheet: boolean;
+            leave_needs_sheet: boolean;
+        };
         /** @enum {string} */
         SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
         /** @description One part of the monthly wage on the last working day, as calculated. */
@@ -34059,6 +34191,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EosRulesVersion"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSettlementSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the company states about settlements, and what leave pay is counted on in each pay group. Needs `eos.settlement.read`. `not_in_effect` names what is saved without an effect yet. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setSettlementSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Saved; everything as it is now. Needs `eos.rule.manage`. No settlement changes by it: see `not_in_effect`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setGroupLeavePay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupLeavePayInput"];
+            };
+        };
+        responses: {
+            /** @description Saved; everything as it is now. Needs `eos.rule.manage`. A choice below the full wage is saved and marked (`below_full_wage`). Nobody's pay changes by it: see `not_in_effect`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementSettings"];
                 };
             };
             /** @description Any error, in the standard error format. */
