@@ -2557,3 +2557,4 @@
 - Limits stand in one place: `web/src/test/until.ts` (`WAIT_LIMIT`, used by `setup.ts`) and `testTimeout` in `web/vite.config.ts`. `vi.waitFor` keeps its own 1000 ms: use `until` instead.
 - After a `findBy` for one part, another part may still be missing (who reads, the run, a `lazy()` part): wait for it too, no `getBy`. To find such places, answer one request late in `mockApiClient.ts` and run the folder.
 - With `/v1/leave/me` late, up to 38 tests in `payroll/run/loans` still press «تعديل السلفة» or «تخطّي قسط هذا الشهر» at once (`loanDrawer.test.tsx`, `loansAndTools.test.tsx`); the kit is repaired.
+- Is a test only green because an answer came fast? Delay that answer in its mock for one run (`/v1/leave/me` by 700 ms, not committed): whatever presses a button at once goes red, and `findBy` repairs it.

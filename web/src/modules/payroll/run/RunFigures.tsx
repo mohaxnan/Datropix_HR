@@ -182,7 +182,7 @@ function Figures({
   const monthLabel = useMonthLabel();
   const { t: words } = usePayrunTranslation();
   const [wanted, setWanted] = useState<'cost' | 'net'>('cost');
-  const moved = useMovedPay(columns.status === 'ready' ? columns.data : null, summary?.previous?.run_id);
+  const moved = useMovedPay(columns, summary?.previous?.run_id);
   if (!run.calculated_at) {
     return (
       <InlineMessage tone="info" role="status" className="mb-6">
@@ -234,12 +234,14 @@ function Figures({
         { key: 'deductions', amount: run.deduction_total, before: previous?.totals.deductions },
         { key: 'net', amount: run.net_total, before: previous?.totals.net },
       ];
-  const shownFigures = (showsCost ? costFigures(cost) : figures).map((figure) => (moved !== 'no' && MOVED.has(figure.key) && totals ? { ...figure, before: undefined } : figure));
+  const shownFigures = (showsCost ? costFigures(cost) : figures).map((figure) => (moved !== 'no' && MOVED.has(figure.key) && (totals || showsCost) ? { ...figure, before: undefined } : figure));
   const labelOf = (part: Part) => (part === 'cost' || part === 'employer' ? t(`runPage.figures.${part}`) : part === 'earnings' && !totals && !showsCost ? t('runPage.figures.gross') : part === 'net' ? t('runPage.figures.net') : t(`runPage.figures.${part}${old ? 'Old' : ''}`));
   const againstOf = (key: Part, before: number | undefined) => {
     if (!previous) return t('runPage.figures.noBefore');
     const month = monthLabel(previous.month);
     if (moved === 'yes' && MOVED.has(key)) return words('figures.moved', { month });
+    // The one figure of everything earned holds that pay in both runs.
+    if (moved === 'unread' && MOVED.has(key) && showsCost) return words('figures.unread', { month });
     return before === undefined ? t('runPage.figures.unknownBefore', { month }) : t('runPage.figures.beforeAmount', { month, amount: formatSar(before) });
   };
   return (
@@ -303,11 +305,13 @@ function Figures({
 }
 
 /** Earnings + additions − deductions + the employer's share = the cost, all of the people the run pays and without the loans. */
-/** Whether the pay of earlier months stands in another figure of the last run than in this one. That run is read only where it can be so; until it is, and when it cannot be, that is not known. */
-function useMovedPay(now: RunColumns | null, previousId: string | undefined): 'no' | 'yes' | 'unknown' {
+/** Whether the pay of earlier months stands in another figure of the last run than in this one. That run is read only where it can be so; until it is, and when it cannot be, that is not known. Nor is it without the items of this run (`unread`, q1196-2). */
+function useMovedPay(columns: LoadState<RunColumns | null>, previousId: string | undefined): 'no' | 'yes' | 'unknown' | 'unread' {
   const client = useApiClient();
+  const now = columns.status === 'ready' ? columns.data : null;
   const asked = now && previousId && hasParts(now.columns) ? previousId : null;
   const { state } = useApiLoad<RunColumns | null>(() => (asked ? payrollApi.columns(client, asked) : Promise.resolve({ data: null, response: new Response() })), [client, asked]);
+  if (!now) return 'unread';
   if (!asked) return 'no';
   return state.status !== 'ready' || state.data?.run_id !== asked ? 'unknown' : keepsThemInAdditions(state.data.columns) ? 'yes' : 'no';
 }

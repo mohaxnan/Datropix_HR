@@ -6190,9 +6190,10 @@
     "allowance": {
       "full": "The monthly amount of the item, as on the last paid day of the month.",
       "ownColumn": "For somebody who joined in the month the allowance stands here as if he had been there from the first day. What he is not paid for the days before joining has a column of its own.",
-      "leaveColumn": "The paid days of annual leave are not in this column. They have a column of their own.",
+      "leaveColumn": "The paid days of annual leave are not in this amount. They have a column of their own.",
       "formula": "The amount is what the formula of this item gives for each employee.",
-      "changeColumn": "For somebody whose allowance changed in the month: the difference of the days before the change is not in this column. It has a column of its own."
+      "changeColumn": "For somebody whose allowance changed in the month: the difference of the days before the change is not in this amount. It has a column of its own.",
+      "unpaidDays": "Absence and unpaid leave do not lower this amount. They are among the deductions."
     },
     "total": {
       "allowances": "All monthly allowances together, with what is taken off for the days before joining and the difference of the days before a salary change in the month.",

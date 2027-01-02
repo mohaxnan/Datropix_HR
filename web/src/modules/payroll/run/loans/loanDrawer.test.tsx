@@ -122,7 +122,7 @@ describe('the loans of a person', () => {
     const { user } = api.show();
     await openLoans(api, user);
     expect(card(api).getByText('تم تخطيها')).toBeInTheDocument();
-    await user.click(card(api).getByRole('button', { name: 'إلغاء تخطّي هذا الشهر' }));
+    await user.click(await card(api).findByRole('button', { name: 'إلغاء تخطّي هذا الشهر' }));
     const panel = await drawer('تعديل السلفة');
     expect(read(NOW)[0]).toBe('500.00');
     await user.click(panel.getByRole('button', { name: 'حفظ التغيير' }));
@@ -282,7 +282,7 @@ describe('the schedule while the run is open', () => {
     const api = await setup();
     const { user } = api.show();
     await openLoans(api, user);
-    await user.click(card(api).getByRole('button', { name: 'تخطّي قسط هذا الشهر' }));
+    await user.click(await card(api).findByRole('button', { name: 'تخطّي قسط هذا الشهر' }));
     const panel = await drawer('تعديل السلفة');
     expect(read(NOW)[3]).toBe('تم تخطيهالم يُحفظ بعد');
     await user.click(panel.getByRole('button', { name: 'عودة' }));

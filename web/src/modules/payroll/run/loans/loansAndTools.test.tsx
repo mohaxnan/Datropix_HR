@@ -41,7 +41,7 @@ const recalculate = async (user: User) => user.click(screen.getByRole('button', 
 
 /** Skips this month from his card, saves, and goes back to the table. */
 async function skipAndSave(api: Api, user: User) {
-  await user.click(card(api).getByRole('button', { name: 'تخطّي قسط هذا الشهر' }));
+  await user.click(await card(api).findByRole('button', { name: 'تخطّي قسط هذا الشهر' }));
   const panel = await drawer('تعديل السلفة');
   await user.click(panel.getByRole('button', { name: 'حفظ التغيير' }));
   await waitFor(() => expect(api.long.skipped_months).toHaveLength(1));
