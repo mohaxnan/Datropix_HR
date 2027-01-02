@@ -33,7 +33,7 @@ async fn create(w: &World, input: &PayItemInput) -> Result<PayItem, AppError> {
 }
 
 async fn items(w: &World, kind: PayItemKind) -> Vec<PayItem> {
-    pay_items::list(&w.module, &caller(&w.hr), Some(kind))
+    pay_items::list(&w.module, &caller(&w.hr), Some(kind), None)
         .await
         .unwrap()
         .items
@@ -155,7 +155,7 @@ async fn a_new_company_finds_the_contract_and_the_ready_items() {
             ("PAY_READY_COST_OF_LIVING".to_owned(), ready, remaining, 0),
         ]
     );
-    for (kind, count) in [(Addition, 15), (Deduction, 6)] {
+    for (kind, count) in [(Addition, 15), (Deduction, 8)] {
         let found = items(&w, kind).await;
         assert_eq!(found.len(), count);
         assert!(
@@ -173,7 +173,7 @@ async fn a_new_company_finds_the_contract_and_the_ready_items() {
     for item in items(&w, Allowance).await {
         let off = item.code == "COMMISSION_ALLOWANCE";
         assert_eq!(item.stopped_at.is_some(), off, "{}", item.code);
-        let described = !["BASIC", "OTHER"].contains(&item.code.as_str());
+        let described = item.code != "BASIC";
         assert_eq!(item.ready_description_ar.is_some(), described);
         assert_eq!(item.ready_description_en.is_some(), described);
         assert_eq!(item.description, None);
@@ -455,7 +455,7 @@ async fn what_a_new_item_must_say() {
             "REQUIRED",
         );
         refused(
-            create(&w, &new_item(kind, "غياب")).await,
+            create(&w, &new_item(kind, "تأخير")).await,
             bad,
             "name_ar",
             "RESERVED_NAME",
@@ -942,7 +942,7 @@ async fn two_people_rights_audit_and_another_company() {
 
     // An HR officer reads, without the note, and changes nothing; an employee reads nothing.
     let officer = member(&w, DefaultRole::HrOfficer).await;
-    let read = pay_items::list(&w.module, &caller(&officer), None)
+    let read = pay_items::list(&w.module, &caller(&officer), None, None)
         .await
         .unwrap();
     assert!(!read.may_change);
@@ -975,7 +975,7 @@ async fn two_people_rights_audit_and_another_company() {
     forbidden(answer, "delete");
     let employee = member(&w, DefaultRole::Employee).await;
     forbidden(
-        pay_items::list(&w.module, &caller(&employee), None).await,
+        pay_items::list(&w.module, &caller(&employee), None, None).await,
         "list",
     );
 
@@ -1020,7 +1020,7 @@ async fn two_people_rights_audit_and_another_company() {
     )
     .await;
     let stranger = caller(&stranger);
-    let theirs = pay_items::list(&w.module, &stranger, None)
+    let theirs = pay_items::list(&w.module, &stranger, None, None)
         .await
         .unwrap()
         .items;
@@ -1041,5 +1041,256 @@ async fn two_people_rights_audit_and_another_company() {
     )
     .await;
     assert_eq!(answer.unwrap_err().code, ErrorCode::NotFound);
+    w.db.drop_database().await;
+}
+
+/// T-0280 S3l: the other allowances of the contract are described here, and nothing else of them is changed.
+#[tokio::test]
+async fn the_other_allowances_have_a_description_of_the_company() {
+    let w = world().await;
+    let other = read(&w, Allowance, "OTHER").await;
+    let text = |text: &str| PayItemPatch {
+        description: Some(text.into()),
+        ..Default::default()
+    };
+    let now = change(&w, &other, text("synthetic words")).await.unwrap();
+    assert_eq!(now.description.as_deref(), Some("synthetic words"));
+    assert_eq!(now.version, 1);
+    assert_eq!(read(&w, Allowance, "HOUSING").await.description, None);
+    let conflict = ErrorCode::Conflict;
+    for patch in [off(true), rename("بدل آخر")] {
+        refused(
+            change(&w, &other, patch).await,
+            conflict,
+            "code",
+            "CONTRACT_ITEM",
+        );
+    }
+    refused(delete(&w, &now).await, conflict, "code", "CONTRACT_ITEM");
+    assert_eq!(
+        change(&w, &other, text("")).await.unwrap().description,
+        None
+    );
+    w.db.drop_database().await;
+}
+
+/// T-0280 S3l: absence and social insurance are names a company may give a deduction of its own. Nothing is refused and nothing is
+/// silent: every answer says that the system takes it too, and the run takes the entry on a line of its own.
+#[tokio::test]
+async fn a_deduction_with_the_name_of_what_the_system_takes_says_so() {
+    let w = world().await;
+    let insurance = create(&w, &new_item(Deduction, "تأمينات اجتماعية"))
+        .await
+        .unwrap();
+    assert_eq!(
+        insurance.also_taken_by_system.as_deref(),
+        Some("GOSI_EMPLOYEE")
+    );
+    let plain = create(&w, &new_item(Deduction, "بند تجريبي"))
+        .await
+        .unwrap();
+    assert_eq!(plain.also_taken_by_system, None);
+    let renamed = change(&w, &plain, rename("الغياب")).await.unwrap();
+    assert_eq!(renamed.also_taken_by_system.as_deref(), Some("ABSENCE"));
+    let bad = ErrorCode::ValidationFailed;
+    for kind in [Allowance, Addition] {
+        let answer = create(&w, &new_item(kind, "غياب")).await;
+        refused(answer, bad, "name_ar", "RESERVED_NAME");
+    }
+
+    let run = w.open(w.default_group().await, "2027-01").await;
+    let (deduction, by) = (EntryKind::Deduction, caller(&w.hr));
+    let absence = enter(&w, run, deduction, None, Some("الغياب"))
+        .await
+        .unwrap();
+    assert_eq!(absence.code, renamed.code);
+    assert_eq!(absence.also_taken_by_system.as_deref(), Some("ABSENCE"));
+    // Typed in the run for the first time, in English.
+    let other = enter(&w, run, deduction, None, Some("GOSI")).await.unwrap();
+    assert_eq!(other.also_taken_by_system.as_deref(), Some("GOSI_EMPLOYEE"));
+    let fine = enter(&w, run, deduction, Some("TRAFFIC_FINE"), None)
+        .await
+        .unwrap();
+    assert_eq!(fine.also_taken_by_system, None);
+    let listed = payroll::runs::list_entries(&w.module, &by, run)
+        .await
+        .unwrap();
+    assert_eq!(listed.items, [absence, other.clone(), fine]);
+    let offered = payroll::entry_names::suggest(&w.module, &by, deduction, Some("غياب"), None)
+        .await
+        .unwrap();
+    assert_eq!(offered.items.len(), 1);
+    assert_eq!(
+        offered.items[0].also_taken_by_system.as_deref(),
+        Some("ABSENCE")
+    );
+    w.calculate(run).await;
+    let slip = payroll::payslips::get(&w.module, &by, run, w.people[0])
+        .await
+        .unwrap();
+    // The printed name is not the one of the system's line.
+    for (code, name) in [
+        (&renamed.code, "الغياب (يدوي)"),
+        (&other.code, "GOSI (يدوي)"),
+    ] {
+        let line = slip.lines.iter().find(|line| line.code == *code).unwrap();
+        assert_eq!((line.amount, line.name_ar.as_deref()), (10_000, Some(name)));
+    }
+    w.db.drop_database().await;
+}
+
+/// T-0280 S3l: the two ready deductions, and a company that has one of its own under the name, with either word for a deduction.
+#[tokio::test]
+async fn the_ready_deductions_and_an_own_one_of_the_same_name() {
+    let w = world().await;
+    let conflict = ErrorCode::Conflict;
+    for (code, name_ar, name_en, system) in [
+        (
+            "DED_READY_PENALTY",
+            "خصم جزائي",
+            "Penalty deduction",
+            Some("DISCIPLINARY_DEDUCTION"),
+        ),
+        (
+            "DED_READY_ADJUSTMENT",
+            "تسوية يدوية",
+            "Manual adjustment",
+            None,
+        ),
+    ] {
+        let item = read(&w, Deduction, code).await;
+        assert_eq!(
+            (item.name_ar.as_str(), item.name_en.as_deref()),
+            (name_ar, Some(name_en))
+        );
+        assert!(item.ready_description_ar.is_some() && item.ready_description_en.is_some());
+        assert_eq!(item.also_taken_by_system.as_deref(), system);
+        refused(
+            create(&w, &new_item(Deduction, name_ar)).await,
+            conflict,
+            "name_ar",
+            "LISTED_NAME",
+        );
+    }
+    let run = w.open(w.default_group().await, "2027-01").await;
+    for name in ["خصم جزائي", "حسم جزائي", "penalty deduction"] {
+        let entry = enter(&w, run, EntryKind::Deduction, None, Some(name))
+            .await
+            .unwrap();
+        assert_eq!(entry.code, "DED_READY_PENALTY");
+        assert_eq!(
+            entry.also_taken_by_system.as_deref(),
+            Some("DISCIPLINARY_DEDUCTION")
+        );
+    }
+
+    // Another company, with its own from before this release and the older word.
+    let b = world().await;
+    let mut tx = b.db.app_user().begin_tenant(&b.tenant).await.unwrap();
+    let own: String = sqlx::query_scalar(
+        "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key) VALUES ($1, 'DEDUCTION', $2, $3) \
+         RETURNING code",
+    )
+    .bind(b.tenant.tenant_id.as_uuid())
+    .bind("حسم جزائي")
+    .bind(payroll::entry_names::match_key("حسم جزائي"))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let theirs = items(&b, Deduction).await;
+    assert_eq!(theirs.len(), 8);
+    assert!(theirs.iter().any(|item| item.code == own));
+    assert!(theirs.iter().all(|item| item.code != "DED_READY_PENALTY"));
+    let run = b.open(b.default_group().await, "2027-01").await;
+    for name in ["حسم جزائي", "خصم جزائي"] {
+        let entry = enter(&b, run, EntryKind::Deduction, None, Some(name))
+            .await
+            .unwrap();
+        assert_eq!(entry.code, own, "{name}");
+    }
+    refused(
+        create(&b, &new_item(Deduction, "خصم جزائي")).await,
+        conflict,
+        "name_ar",
+        "NAME_TAKEN",
+    );
+    // q1035-5: their own item may take today's word, and nobody else's may.
+    let item = read(&b, Deduction, &own).await;
+    let renamed = change(&b, &item, rename("خصم جزائي")).await.unwrap();
+    assert_eq!(
+        (&renamed.code, renamed.name_ar.as_str()),
+        (&own, "خصم جزائي")
+    );
+    let plain = create(&b, &new_item(Deduction, "بند تجريبي"))
+        .await
+        .unwrap();
+    for name in ["خصم آخر", "تسوية يدوية"] {
+        refused(
+            change(&b, &plain, rename(name)).await,
+            conflict,
+            "name_ar",
+            "LISTED_NAME",
+        );
+    }
+    b.db.drop_database().await;
+    w.db.drop_database().await;
+}
+
+/// s3k-1 and s3k-2: the list says how each item stands for a pay group, and whose run stands in the way.
+#[tokio::test]
+async fn the_list_says_the_state_for_a_pay_group_and_names_the_group_of_a_run() {
+    let w = world().await;
+    let default = w.default_group().await;
+    let a = group_world::group(&w, "مجموعة أ").await;
+    let run = w.open(default, "2027-01").await;
+    enter(&w, run, EntryKind::Addition, Some("BONUS"), None)
+        .await
+        .unwrap();
+    let fine = read(&w, Deduction, "TRAFFIC_FINE").await;
+    change(&w, &fine, off(true)).await.unwrap();
+    // What a group states, as the release with the group's switch stores it.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, enabled) \
+         VALUES ($1, $2, 'DEDUCTION', 'TRAFFIC_FINE', true), ($1, $2, 'ADDITION', 'BONUS', false)",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .bind(a)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let by = caller(&w.hr);
+    let of = async |group: Uuid, code: &str| {
+        let list = pay_items::list(&w.module, &by, None, Some(group))
+            .await
+            .unwrap();
+        assert!(
+            list.items
+                .iter()
+                .all(|item| item.pay_group_setting.is_some())
+        );
+        let item = list
+            .items
+            .into_iter()
+            .find(|item| item.code == code)
+            .unwrap();
+        let state = item.pay_group_setting.unwrap();
+        (state.enabled, state.enabled_inherited, state.version)
+    };
+    assert_eq!(of(a, "TRAFFIC_FINE").await, (true, false, 1));
+    assert_eq!(of(a, "BONUS").await, (false, false, 1));
+    assert_eq!(of(default, "TRAFFIC_FINE").await, (false, true, 0));
+    assert_eq!(of(default, "BONUS").await, (true, true, 0));
+    let bonus = read(&w, Addition, "BONUS").await;
+    assert!(bonus.pay_group_setting.is_none());
+    assert_eq!(
+        (bonus.open_runs[0].run_id, bonus.open_runs[0].pay_group_id),
+        (run, default)
+    );
+    assert!(!bonus.open_runs[0].pay_group_name_ar.is_empty());
+    let unknown = pay_items::list(&w.module, &by, None, Some(Uuid::now_v7())).await;
+    assert_eq!(unknown.unwrap_err().code, ErrorCode::NotFound);
     w.db.drop_database().await;
 }

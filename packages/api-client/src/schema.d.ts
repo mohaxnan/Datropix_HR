@@ -4086,7 +4086,7 @@ export interface paths {
         /**
          * @description What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
          *     the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
-         *     NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+         *     NOT_OFFERED; `description` TOO_LONG, INVALID_VALUE or NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
          *     reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
          *     Audited.
          */
@@ -4673,14 +4673,15 @@ export interface paths {
          * @description The pay items of the company in one list (T-0280 S2): allowances, then additions, then deductions; in each
          *     those of the contract, the ready ones every company has, then the company's own by Arabic name. The ones
          *     that are off and joined ones are in it too. Needs `payroll.run.read`; `may_change` says whether the caller
-         *     may change them (`payroll.component.manage`).
+         *     may change them (`payroll.component.manage`). 404 for a pay group the company does not have.
          */
         get: operations["listPayItems"];
         put?: never;
         /**
          * @description Adds an item, before anybody has it. An entry typed with its name, or an allowance given with it, finds it.
          *     Needs `payroll.component.manage`. 400 `name_ar` / `name_en` REQUIRED, INVALID_VALUE, TOO_LONG, RESERVED_NAME
-         *     (a line the calculation writes); `description`, `legal_basis_note` TOO_LONG; `legal_basis` REQUIRED for a
+         *     (a line the calculation writes; a DEDUCTION may be called absence or social insurance, and its answer has
+         *     `also_taken_by_system`); `description`, `legal_basis_note` TOO_LONG; `legal_basis` REQUIRED for a
          *     DEDUCTION, NOT_ALLOWED for the others. 409 `name_ar` NAME_TAKEN (the company has the name in this kind, in any
          *     spelling, maybe switched off) or LISTED_NAME (a ready type has it). Audited.
          */
@@ -4723,7 +4724,7 @@ export interface paths {
          *
          *     404 unknown item; 400 as createPayItem, `name_ar` NOT_ALLOWED for a new name of a READY item and
          *     `legal_basis` NOT_ALLOWED for a ready type of addition or deduction; 409 `code` CONTRACT_ITEM (changed in the
-         *     contract; of HOUSING the description can be changed here) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
+         *     contract; of HOUSING and OTHER the description can be changed here) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
          */
         patch: operations["updatePayItem"];
         trace?: never;
@@ -10853,6 +10854,8 @@ export interface components {
              *     money: its base is read when a violation is recorded, and a recorded one keeps its amount.
              */
             code: string;
+            /** @description What the company says about it; of a pay group the company's too. Null: nothing. Always sent. */
+            description?: string | null;
             /** @description It is deducted. False: what attendance finds stays on the sheet, and no line takes it. */
             enabled: boolean;
             /** @description Not stated here: a pay group follows the company, the company the built-in value. */
@@ -10904,6 +10907,11 @@ export interface components {
         AttendanceItemInput: {
             /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force. */
             base?: components["schemas"]["FormulaPart"][] | null;
+            /**
+             * @description The company's words about the item, up to 500 characters; an empty text removes them. Null or left out: they stay as they
+             *     are. NOT_OFFERED for a pay group.
+             */
+            description?: string | null;
             /** @description Null or left out: not stated here. NOT_OFFERED where `may_switch` is false. */
             enabled?: boolean | null;
             /**
@@ -14211,6 +14219,11 @@ export interface components {
         };
         /** @description One filled row of the file. Rows of the template where nothing was typed are left out. */
         EntryFileRow: {
+            /**
+             * @description A deduction that the system may also take by itself: the code of that line, as in EntryName (T-0280). A warning. Not sent
+             *     for any other row.
+             */
+            also_taken_by_system?: string | null;
             amount: components["schemas"]["Money"] | null;
             /** @description As typed in the file. */
             employee_code: string;
@@ -14281,6 +14294,11 @@ export interface components {
         };
         /** @description A name an addition or a deduction can be saved with. */
         EntryName: {
+            /**
+             * @description A deduction that the system may also take by itself: the code of that line (ABSENCE, GOSI_EMPLOYEE or
+             *     DISCIPLINARY_DEDUCTION). A warning (T-0280). Not sent for any other name.
+             */
+            also_taken_by_system?: string | null;
             /** @description Send it as `code` of the entry. */
             code: string;
             /** @description The way it takes when none is sent. Always sent. */
@@ -19477,17 +19495,17 @@ export interface components {
         };
         /** @description One item that one person gets outside the run. */
         OutsidePaymentItem: {
-            /** @description Empty for a reader, for his own amount and when there is nothing to do. */
+            /** @description Empty for a reader, for his own amount (the account owner excepted) and when there is nothing to do. */
             allowed_actions: components["schemas"]["OutsidePaymentAction"][];
-            /** @description The sum of this item for him in this run, in halalas. */
+            /** @description The sum of this item for him in this run, in halalas. 0 when only records that were taken back are left of it. */
             amount: components["schemas"]["Money"];
             /** @description As in `facts.outside_run` of his payslip. */
             code: string;
             /** @description As in the payslip list of the run. */
             employee: components["schemas"]["PayslipEmployee"];
-            /** @description The caller's own amount: somebody else records it. */
+            /** @description The caller's own amount: somebody else records it, unless he is the account owner. */
             is_own: boolean;
-            /** @description Its name when the run was calculated. */
+            /** @description Its name when the run was calculated; as it is now for an item that is no longer in the payslip. */
             name_ar: string;
             name_en: string;
             /** @description PAID only. */
@@ -20433,6 +20451,11 @@ export interface components {
         };
         /** @description One pay item of the company (T-0280 S2). */
         PayItem: {
+            /**
+             * @description A DEDUCTION that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION.
+             *     A warning: when it does, an entry of this item is taken as well, each on its own line. Not sent for other items.
+             */
+            also_taken_by_system?: string | null;
             /** @description For the company. A pay group may have its own: getPayItemSetting. */
             calculation: components["schemas"]["PayItemCalculation"];
             /** @description Its line code, unique within its kind; never changes, also when the name does. */
@@ -20457,7 +20480,8 @@ export interface components {
             name_en: string | null;
             /** @description The runs that are not sent yet and have an amount of it, by month: while there is one, it cannot be switched off. */
             open_runs: components["schemas"]["PayItemOpenRun"][];
-            /** @description What a ready allowance, housing or a ready addition is for, in our words: shown while `description` is null. Not sent for other items. */
+            pay_group_setting?: components["schemas"]["PayItemGroupSetting"] | null;
+            /** @description What a ready allowance, housing, the other allowances, a ready addition or one of the newer ready deductions is for, in our words: shown while `description` is null. Not sent for other items. */
             ready_description_ar?: string | null;
             ready_description_en?: string | null;
             section: components["schemas"]["PayItemSection"];
@@ -20470,7 +20494,7 @@ export interface components {
             use_count: number;
             /**
              * Format: int32
-             * @description Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for BASIC and OTHER, always). HOUSING has the version of its setting.
+             * @description Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for BASIC, always). HOUSING and OTHER have the version of their setting.
              */
             version: number;
         };
@@ -20480,6 +20504,19 @@ export interface components {
          * @enum {string}
          */
         PayItemCalculation: "FIXED_AMOUNT" | "FORMULA";
+        /** @description How the item stands for the pay group that was asked for. */
+        PayItemGroupSetting: {
+            /** @description The item is in use there. */
+            enabled: boolean;
+            /** @description The pay group states no switch of its own and follows the company. */
+            enabled_inherited: boolean;
+            /**
+             * Format: int32
+             * @description Of its setting (`/v1/payroll/pay-items/{kind}/{code}/setting`), sent back there as `expected_version`. 0: the group states
+             *     nothing yet.
+             */
+            version: number;
+        };
         /** @description A new pay item. */
         PayItemInput: {
             /** @description Up to 500 characters. */
@@ -20488,7 +20525,7 @@ export interface components {
             legal_basis?: components["schemas"]["DeductionBasis"] | null;
             /** @description Up to 500 characters, only with a legal basis. For HR only. */
             legal_basis_note?: string | null;
-            /** @description ALLOWANCE 1–100 characters, the others 1–60; not the name of a line the calculation writes (RESERVED_NAME). */
+            /** @description ALLOWANCE 1–100 characters, the others 1–60; not the name of a line the calculation writes (RESERVED_NAME). A DEDUCTION may be called absence or social insurance: see `also_taken_by_system`. */
             name_ar: string;
             /** @description Optional, same limits. */
             name_en?: string | null;
@@ -20514,6 +20551,14 @@ export interface components {
             employee_count: number;
             /** @description `YYYY-MM`. */
             month: string;
+            /**
+             * Format: uuid
+             * @description The pay group of the run. Always sent, as its names.
+             */
+            pay_group_id?: string;
+            pay_group_name_ar?: string;
+            /** @description Null: no English name, the Arabic one is shown. */
+            pay_group_name_en?: string | null;
             /** Format: uuid */
             run_id: string;
             status: components["schemas"]["RunStatus"];
@@ -20641,7 +20686,8 @@ export interface components {
             kind: components["schemas"]["LineKind"];
             /**
              * @description The free name of a one-off entry when the run was calculated (T-0180): it stays when the name
-             *     changes later. Not sent for any other line.
+             *     changes later. With «(يدوي)» / "(manual)" behind it when a line of the system has that name (T-0280). Not sent for any
+             *     other line.
              */
             name_ar?: string | null;
             /** @description The English name of `name_ar`. Not sent when there is none. */
@@ -24229,6 +24275,11 @@ export interface components {
         };
         /** @description A one-off entry of an employee in a run. */
         RunEntry: {
+            /**
+             * @description A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
+             *     (T-0280). A warning: when it does, both are taken, each on its own line. Not sent for any other entry.
+             */
+            also_taken_by_system?: string | null;
             amount: components["schemas"]["Money"] | null;
             code: string;
             consent_on?: components["schemas"]["CivilDate"] | null;
@@ -24321,8 +24372,8 @@ export interface components {
              *     printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
              *     (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
              *     listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
-             *     writes itself (absence, lateness, loan, insurance, …); with NAME_STOPPED: a name the company stopped
-             *     using. Not for OVERTIME.
+             *     writes itself (lateness, loan, sick leave, …; absence and social insurance are allowed for a DEDUCTION, see
+             *     `also_taken_by_system`); with NAME_STOPPED: a name the company stopped using. Not for OVERTIME.
              */
             name_ar?: string | null;
             /**
@@ -40007,6 +40058,8 @@ export interface operations {
             query?: {
                 /** @description Only the items of this kind. */
                 kind?: "ALLOWANCE" | "ADDITION" | "DEDUCTION";
+                /** @description Adds to each item how it stands for this pay group (`pay_group_setting`). */
+                pay_group_id?: string;
             };
             header?: never;
             path?: never;
@@ -41552,7 +41605,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Records that these amounts were paid by hand: the whole list as it is now. All of them or none. The system sends no money, and no run, payslip or total changes. While a record stands the run is not reopened. Needs payroll.run.pay_outside; nobody records an amount of his own. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentInput. Audited. */
+            /** @description Records that these amounts were paid by hand: the whole list as it is now. All of them or none. The system sends no money, and no run, payslip or total changes. While a record stands the run is not reopened. Needs payroll.run.pay_outside; nobody records an amount of his own, the account owner excepted. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentInput. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -41587,7 +41640,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Takes records back, with a reason: the whole list as it is now, these amounts due again, the records in `taken_back`. All of them or none. Needs payroll.run.pay_outside; nobody takes back a record of his own amount. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentTakeBackInput. Audited. */
+            /** @description Takes records back, with a reason: the whole list as it is now, these amounts due again, the records in `taken_back`. All of them or none. Needs payroll.run.pay_outside; nobody takes back a record of his own amount, the account owner excepted. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentTakeBackInput. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

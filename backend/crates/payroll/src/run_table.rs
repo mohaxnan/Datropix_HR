@@ -643,6 +643,20 @@ fn headers(
         (pick("الرقم الوظيفي", "Employee number"), 16.0),
         (pick("الموظف", "Employee"), 30.0),
     ];
+    fn name_of<'a>(column: &'a RunTableColumn, items: &'a BTreeMap<String, String>) -> &'a str {
+        let code = column.code.as_deref().unwrap_or_default();
+        items.get(code).map_or(code, String::as_str)
+    }
+    let names = |deductions: bool| -> HashSet<&str> {
+        columns
+            .iter()
+            .filter(|column| column.column == RunTableColumnName::Item)
+            .filter(|column| !is_joiner_difference(column.code.as_deref().unwrap_or_default()))
+            .filter(|column| (column.kind == Some(LineKind::Deduction)) == deductions)
+            .map(|column| name_of(column, items))
+            .collect()
+    };
+    let (added, deducted) = (names(false), names(true));
     let mut seen: HashMap<String, usize> = HashMap::new();
     for column in columns {
         let (text, width) = match column.column {
@@ -680,7 +694,7 @@ fn headers(
             ),
             RunTableColumnName::Item => {
                 let code = column.code.as_deref().unwrap_or_default();
-                let name = items.get(code).map_or(code, String::as_str);
+                let name = name_of(column, items);
                 let of = match column.kind {
                     Some(LineKind::Deduction) => pick("من الخصومات:", "Of deductions:"),
                     _ => pick("من البدلات والإضافات:", "Of allowances and additions:"),
@@ -688,8 +702,11 @@ fn headers(
                 if is_joiner_difference(code) {
                     // Part of no other column: BASIC and ALLOWANCES are without it.
                     (name.to_owned(), 24.0)
-                } else {
+                } else if added.contains(name) && deducted.contains(name) {
+                    // Only then the name alone does not say which of the two it is.
                     (format!("{of} {name}"), 20.0)
+                } else {
+                    (name.to_owned(), 20.0)
                 }
             }
         };
@@ -1328,25 +1345,35 @@ mod tests {
         let items = BTreeMap::from([
             ("A".to_owned(), "بدل".to_owned()),
             ("B".to_owned(), "بدل".to_owned()),
+            ("BASIC".to_owned(), "الراتب الأساسي".to_owned()),
+            ("FINE".to_owned(), "مخالفة مرورية".to_owned()),
         ]);
         let columns = [
+            item("BASIC", LineKind::Earning),
             item("A", LineKind::Earning),
             item("B", LineKind::Earning),
             item("A", LineKind::Deduction),
+            item("FINE", LineKind::Deduction),
         ];
-        let texts: Vec<String> = headers(&columns, &items, true)
-            .into_iter()
-            .skip(2)
-            .map(|(text, _)| text)
-            .collect();
+        let texts = |columns: &[RunTableColumn]| -> Vec<String> {
+            headers(columns, &items, true)
+                .into_iter()
+                .skip(2)
+                .map(|(text, _)| text)
+                .collect()
+        };
+        // Where it belongs is said only for a name that is an addition and a deduction in the same file.
         assert_eq!(
-            texts,
+            texts(&columns),
             [
+                "الراتب الأساسي",
                 "من البدلات والإضافات: بدل",
                 "من البدلات والإضافات: بدل (2)",
                 "من الخصومات: بدل",
+                "مخالفة مرورية",
             ]
         );
+        assert_eq!(texts(&columns[..3]), ["الراتب الأساسي", "بدل", "بدل (2)"]);
     }
 
     #[test]

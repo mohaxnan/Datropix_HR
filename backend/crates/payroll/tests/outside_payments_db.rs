@@ -406,6 +406,113 @@ async fn the_account_owner_records_and_takes_back_his_own_amount() {
     w.db.drop_database().await;
 }
 
+/// Taken back, the run reopened, the items removed and the run locked again: what was recorded is still told (q1047-2).
+#[tokio::test]
+async fn a_record_that_was_taken_back_stays_listed_without_its_item_and_without_a_payslip() {
+    let w = world().await;
+    let by = caller(&w.hr);
+    let run = w.open(w.default_group().await, MONTH).await;
+    add(&w, run, 0, TRIP, 50_000, None).await.unwrap();
+    // An addition of the company, without an English name; its first entry is paid in the run and stays.
+    let named = RunEntryInput {
+        employee_id: w.people[1],
+        kind: EntryKind::Addition,
+        code: None,
+        name_ar: Some("بند تجريبي".into()),
+        name_en: None,
+        amount: Some(Money::from_halalas(1_000)),
+        overtime_minutes: None,
+        days: None,
+        note: None,
+        idempotency_key: None,
+        consent_on: None,
+        payment_way: None,
+        reason: None,
+    };
+    let own = payroll::runs::add_entry(&w.module, &by, &meta(), run, &named)
+        .await
+        .unwrap()
+        .code;
+    let outside = PayItemSettingInput {
+        expected_version: 0,
+        enabled: Some(Some(true)),
+        payment_way: Some(PaymentWay::OutsideRun),
+        ..Default::default()
+    };
+    let key = (PayItemKind::Addition, own.as_str());
+    item_settings::set(&w.module, &by, &meta(), key, None, &outside)
+        .await
+        .unwrap();
+    add(&w, run, 1, &own, 5_000, None).await.unwrap();
+    locked(&w, run).await;
+
+    let both = form(&w, &[(0, TRIP, 50_000), (1, &own, 5_000)]);
+    let paid = record(&w, &w.hr, run, &both).await.unwrap();
+    assert_eq!(sums(&paid), [(0, 0), (2, 55_000)]);
+    let ids: Vec<Uuid> = paid
+        .items
+        .iter()
+        .map(|item| item.payment.as_ref().unwrap().id)
+        .collect();
+    take_back(&w, &w.hr, run, &ids, WHY).await.unwrap();
+    let reopen = PayrollRunReopenInput {
+        reason: WHY.into(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: false,
+    };
+    payroll::reopen::reopen(&w.module, &caller(&w.owner), &meta(), run, &reopen)
+        .await
+        .unwrap();
+    for entry in payroll::runs::list_entries(&w.module, &by, run)
+        .await
+        .unwrap()
+        .items
+    {
+        if entry.payment_way == OutsideRun {
+            let (id, version) = (entry.id, entry.version);
+            payroll::runs::delete_entry(&w.module, &by, &meta(), run, id, version)
+                .await
+                .unwrap();
+        }
+    }
+    // E1 was hired after the month, as it turns out: he has no payslip in this run any more.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET hire_date = DATE '2027-02-01' WHERE id = $1")
+        .bind(w.people[0])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(locked(&w, run).await.employee_count, 2);
+
+    let left = list(&w, &w.hr, run).await;
+    assert_eq!(sums(&left), [(0, 0), (0, 0)]);
+    assert_eq!(left.items.len(), 2);
+    for (person, code, amount, name_ar, name_en) in [
+        (0, TRIP, 50_000, "رحلة عمل", "Business trip"),
+        (1, own.as_str(), 5_000, "بند تجريبي", "بند تجريبي"),
+    ] {
+        let item = of(&left, w.people[person], code);
+        assert_eq!(item.status, OutsidePaymentStatus::NothingToPay);
+        assert_eq!(item.amount, Money::ZERO);
+        assert!(item.payment.is_none() && item.allowed_actions.is_empty());
+        assert_eq!(
+            (item.name_ar.as_str(), item.name_en.as_str()),
+            (name_ar, name_en)
+        );
+        assert_eq!(item.taken_back.len(), 1);
+        assert_eq!(item.taken_back[0].amount.halalas(), amount);
+    }
+    // Nothing is left that could be recorded again.
+    refused(
+        record(&w, &w.hr, run, &form(&w, &[(0, TRIP, 50_000)])).await,
+        ErrorCode::ValidationFailed,
+        "items[0]",
+        "NOT_IN_RUN",
+    );
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn two_at_once_record_one_payment() {
     let w = world().await;

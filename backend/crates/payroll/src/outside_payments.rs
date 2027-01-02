@@ -24,6 +24,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::entry_names;
 use crate::group_rights::{GroupRight, may_on_run, on_run};
 use crate::payments::{MAX_PAYMENTS, REASON, key_reused, names_of, trimmed};
 use crate::payslips::{Payslip, PayslipEmployee, payslips_of};
@@ -100,10 +101,10 @@ pub struct OutsidePaymentItem {
     pub employee: PayslipEmployee,
     /// As in `facts.outside_run` of his payslip.
     pub code: String,
-    /// Its name when the run was calculated.
+    /// Its name when the run was calculated; as it is now for an item that is no longer in the payslip.
     pub name_ar: String,
     pub name_en: String,
-    /// The sum of this item for him in this run, in halalas.
+    /// The sum of this item for him in this run, in halalas. 0 when only records that were taken back are left of it.
     pub amount: Money,
     pub status: OutsidePaymentStatus,
     /// PAID only.
@@ -312,13 +313,53 @@ async fn barred_from(
     Ok(own.filter(|_| !owner.is_some_and(|role| roles.contains(&role.id))))
 }
 
+/// The items that the payslips no longer have, because the run was reopened and changed after the records were taken back: with
+/// amount 0 and the name as it is now, so that the history stays readable.
+async fn add_gone(
+    tx: &mut TenantTx,
+    amounts: &mut BTreeMap<Key, Amount>,
+    stored: &[Stored],
+) -> Result<(), AppError> {
+    let gone: BTreeSet<Key> = stored
+        .iter()
+        .map(|one| (one.employee_id, one.code.clone()))
+        .filter(|key| !amounts.contains_key(key))
+        .collect();
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let own: HashMap<String, (String, Option<String>)> = entry_names::all_remembered(tx)
+        .await?
+        .into_iter()
+        .map(|known| (known.name.0, (known.name.1, known.name.2)))
+        .collect();
+    for key in gone {
+        let (name_ar, name_en) = match (entry_names::label(&key.1), own.get(&key.1)) {
+            (Some((ar, en)), _) => (ar.to_owned(), en.to_owned()),
+            (None, Some((ar, en))) => (ar.clone(), en.clone().unwrap_or_else(|| ar.clone())),
+            (None, None) => (key.1.clone(), key.1.clone()),
+        };
+        amounts.insert(
+            key,
+            Amount {
+                name_ar,
+                name_en,
+                amount: 0,
+            },
+        );
+    }
+    Ok(())
+}
+
 /// The run as it is now. The caller is allowed to see it and the run is LOCKED.
 async fn now(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     run: PayrollRun,
 ) -> Result<OutsidePayments, AppError> {
-    let amounts = amounts_of(&payslips_of(tx, run.id, None).await?);
+    let mut amounts = amounts_of(&payslips_of(tx, run.id, None).await?);
+    let stored = stored_of(tx, run.id).await?;
+    add_gone(tx, &mut amounts, &stored).await?;
     let mut answer = OutsidePayments {
         run_id: run.id,
         month: run.month,
@@ -333,7 +374,6 @@ async fn now(
     let own = people::directory::employee_of_membership(tx, member).await?;
     let barred = barred_from(tx, member, own).await?;
     let records = may_on_run(tx, caller, GroupRight::PayOutside, run.id).await?;
-    let stored = stored_of(tx, run.id).await?;
     let members: BTreeSet<Uuid> = stored
         .iter()
         .flat_map(|one| {

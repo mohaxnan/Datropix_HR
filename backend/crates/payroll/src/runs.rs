@@ -361,6 +361,10 @@ pub struct RunEntry {
     /// OUTSIDE_RUN: recorded here and paid by hand (T-0280); in no payslip amount, total or bank file. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub payment_way: EntryPaymentWay,
+    /// A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
+    /// (T-0280). A warning: when it does, both are taken, each on its own line. Not sent for any other entry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub also_taken_by_system: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -401,8 +405,8 @@ pub struct RunEntryInput {
     /// printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
     /// (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
     /// listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
-    /// writes itself (absence, lateness, loan, insurance, …); with NAME_STOPPED: a name the company stopped
-    /// using. Not for OVERTIME.
+    /// writes itself (lateness, loan, sick leave, …; absence and social insurance are allowed for a DEDUCTION, see
+    /// `also_taken_by_system`); with NAME_STOPPED: a name the company stopped using. Not for OVERTIME.
     pub name_ar: Option<String>,
     /// The English name that goes with `name_ar`, same limits. Optional: without it the Arabic name is
     /// shown everywhere. A name remembered with an English name keeps that one.
@@ -1881,6 +1885,7 @@ pub(crate) async fn use_current_names(
         if let Some(KnownName { name, .. }) = joined.or(known) {
             entry.name_ar = Some(name.1.clone());
             entry.name_en.clone_from(&name.2);
+            entry.also_taken_by_system = taken_by_system(entry);
         }
     }
     Ok(())
@@ -1916,7 +1921,7 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
     let created: DateTime<Utc> = row.try_get("created_at")?;
     let consent_on: Option<NaiveDate> = row.try_get("consent_on")?;
     let way: String = row.try_get("payment_way")?;
-    Ok(RunEntry {
+    let mut entry = RunEntry {
         id: row.try_get("id")?,
         run_id: row.try_get("run_id")?,
         employee_id: row.try_get("employee_id")?,
@@ -1937,7 +1942,19 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
         file_count: 0,
         unusable_file_count: 0,
         created_at: Timestamp::from_datetime(created),
-    })
+        also_taken_by_system: None,
+    };
+    entry.also_taken_by_system = taken_by_system(&entry);
+    Ok(entry)
+}
+
+fn taken_by_system(entry: &RunEntry) -> Option<String> {
+    entry_names::taken_by_system(
+        entry.kind,
+        &entry.code,
+        entry.name_ar.as_deref(),
+        entry.name_en.as_deref(),
+    )
 }
 
 // --- calculate ----------------------------------------------------------------------------------
@@ -2783,12 +2800,13 @@ pub(crate) fn free_names_of(entries: &[RunEntry]) -> HashMap<&str, (&str, Option
     names
 }
 
-/// Freezes the free names on the payslip lines: a later change of a name never changes them.
+/// Freezes the free names on the payslip lines: a later change of a name never changes them. One that reads like a line of the
+/// system says that it was typed by hand ([`entry_names::on_a_line`]).
 pub(crate) fn name_lines(lines: &mut [PayLine], names: &HashMap<&str, (&str, Option<&str>)>) {
     for line in lines {
         if let Some((name_ar, name_en)) = names.get(line.code.as_str()) {
-            line.name_ar = Some((*name_ar).to_owned());
-            line.name_en = name_en.map(str::to_owned);
+            line.name_ar = Some(entry_names::on_a_line(name_ar, true));
+            line.name_en = name_en.map(|name| entry_names::on_a_line(name, false));
         }
     }
 }
@@ -3319,6 +3337,7 @@ mod tests {
             version: 1,
             consent_on: Some(day),
             payment_way: EntryPaymentWay::InRun,
+            also_taken_by_system: None,
         };
         let note = RunEntryUpdate {
             note: Some("Signed on paper".to_owned()),
@@ -3378,7 +3397,7 @@ mod tests {
     fn every_problem_of_an_entry_is_reported_at_once() {
         let mut input = entry(EntryKind::Deduction);
         input.code = None;
-        input.name_ar = Some("غياب".to_owned());
+        input.name_ar = Some("تأخير".to_owned());
         input.amount = None;
         let error = check_entry(&input).unwrap_err();
         let found: Vec<_> = error
@@ -3412,15 +3431,20 @@ mod tests {
             version: 1,
             consent_on: None,
             payment_way: EntryPaymentWay::InRun,
+            also_taken_by_system: None,
         };
         let entries = [
             named("NAME_1", Some(("عجز الصندوق", None))),
             named("NAME_1", Some(("عجز الصندوق", Some("Till shortage")))),
             named("TRAFFIC_FINE", None),
+            named("NAME_2", Some(("الغياب", Some("Absence")))),
+            named("NAME_3", Some(("GOSI", None))),
         ];
         let mut lines: Vec<PayLine> = serde_json::from_value(json!([
             { "code": "NAME_1", "kind": "DEDUCTION", "amount": 100, "quantity": null, "unit": null, "rate_bp": null },
             { "code": "TRAFFIC_FINE", "kind": "DEDUCTION", "amount": 100, "quantity": null, "unit": null, "rate_bp": null },
+            { "code": "NAME_2", "kind": "DEDUCTION", "amount": 100, "quantity": null, "unit": null, "rate_bp": null },
+            { "code": "NAME_3", "kind": "DEDUCTION", "amount": 100, "quantity": null, "unit": null, "rate_bp": null },
         ]))
         .unwrap();
         let unnamed = serde_json::to_value(&lines[1]).unwrap();
@@ -3430,6 +3454,11 @@ mod tests {
         // A line without a free name is stored exactly as before T-0180.
         assert_eq!(serde_json::to_value(&lines[1]).unwrap(), unnamed);
         assert!(unnamed.get("name_ar").is_none());
+        // T-0280 S3l: never the same words as the line of the system.
+        assert_eq!(lines[2].name_ar.as_deref(), Some("الغياب (يدوي)"));
+        assert_eq!(lines[2].name_en.as_deref(), Some("Absence (manual)"));
+        assert_eq!(lines[3].name_ar.as_deref(), Some("GOSI (يدوي)"));
+        assert_eq!(lines[3].name_en, None);
     }
 
     #[test]

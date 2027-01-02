@@ -1,5 +1,6 @@
 import { ChevronLeftIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { usePageTitle } from '@/app/pageTitle';
 import { Link } from '@/app/router';
 import { focusRingClasses } from '@/components/ui/field';
 import { useCurrentInView } from '@/lib/useCurrentInView';
@@ -37,6 +38,7 @@ export function SettingsHead({
   tab?: string;
 }) {
   const { t } = usePayrollTranslation();
+  usePageTitle(tabs.find(({ key }) => key === tab)?.label, title, above?.title);
   const strip = useCurrentInView<HTMLElement>(tab);
   return (
     <header className={cn('-mx-4 mb-6 border-b border-border bg-card px-4 md:-mx-8 md:-mt-5 md:px-8', pinned && 'md:sticky md:top-0 md:z-10')}>

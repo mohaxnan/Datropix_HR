@@ -280,6 +280,8 @@ pub(crate) struct Stated {
     ways: Option<ItemWays>,
     calculation: Option<PayItemCalculation>,
     pub formula: Option<Vec<Part>>,
+    /// Of the company's row only: what it says about an item without a row of its own.
+    pub description: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -291,6 +293,7 @@ struct Row {
     default_way: Option<String>,
     calculation: Option<String>,
     formula: Option<Json>,
+    description: Option<String>,
 }
 
 impl Stated {
@@ -302,6 +305,7 @@ impl Stated {
         Ok(Stated {
             version: row.version,
             enabled: row.enabled,
+            description: row.description,
             ways: row
                 .payment_way
                 .map(|way| PaymentWay::from_db(&way).ok_or_else(AppError::internal))
@@ -328,7 +332,8 @@ pub(crate) async fn read(
     pay_group_id: Option<Uuid>,
 ) -> Result<(Stated, Stated), AppError> {
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT pay_group_id, version, enabled, payment_way, default_way, calculation, formula FROM payroll_item_settings \
+        "SELECT pay_group_id, version, enabled, payment_way, default_way, calculation, formula, description \
+         FROM payroll_item_settings \
          WHERE tenant_id = $1 AND item_kind = $2 AND item_code = $3 AND (pay_group_id IS NULL OR pay_group_id = $4)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())

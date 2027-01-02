@@ -1,4 +1,4 @@
-import { InboxIcon, LockIcon, RefreshCwIcon, TriangleAlertIcon, type LucideIcon } from 'lucide-react';
+import { InboxIcon, LoaderCircleIcon, LockIcon, RefreshCwIcon, TriangleAlertIcon, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -39,6 +39,17 @@ export function LoadingState({ lines = 3, label, className }: LoadingStateProps)
           />
         ))}
       </div>
+    </div>
+  );
+}
+
+/** A turning sign with a word, in the middle: for a page that says so while it loads (the pay components, as in the approved design). */
+export function LoadingSpinner({ className }: { className?: string }) {
+  const { t } = useTranslation();
+  return (
+    <div role="status" aria-live="polite" aria-busy="true" className={cn('flex flex-col items-center gap-2 py-10 text-sm text-muted-foreground', className)}>
+      <LoaderCircleIcon aria-hidden="true" className="size-6 animate-spin text-primary motion-reduce:animate-none" />
+      <span>{t('state.loadingShort')}</span>
     </div>
   );
 }

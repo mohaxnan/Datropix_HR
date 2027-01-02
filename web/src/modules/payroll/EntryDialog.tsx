@@ -9,7 +9,7 @@ import { useTodayCivilDate } from '@/lib/date';
 import { toLatinDigits } from '@/lib/digits';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { EmployeeSelect, useMonthLabel } from '@/modules/time/timeUi';
-import { sameName } from './entryName';
+import { sameName, takenAlready, takenLine } from './entryName';
 import { EntryFilesField, hasFiles } from './EntryFiles';
 import { EntryNameField } from './EntryNameField';
 import { EntryNamesLink } from './EntryNamesLink';
@@ -249,6 +249,8 @@ export function EntryDialog({
   const inDays = !overtime && values.unit === 'DAYS';
   /** What the attendance sheet pays by itself (T-0149): an entry for the same hours would be paid on top. */
   const fromSheet = useSheetOvertime(overtime ? (run?.id ?? null) : null);
+  /** The calculation takes this by itself: written here as well, it is taken twice. */
+  const double = values.kind === 'DEDUCTION' ? (takenLine(names.items.find((one) => one.code === code)?.also_taken_by_system) ?? takenAlready(values.name)) : null;
   const isNew = !overtime && !inDays && !code && names.settled && values.name.trim() !== '';
   // How an addition is paid (T-0280 S3f): the ways of the item in this pay group, and the one this entry has already.
   const asksWay = values.kind === 'ADDITION' && !inDays;
@@ -692,9 +694,11 @@ export function EntryDialog({
                 ) : isNew && !errors.name ? (
                   <p className="text-xs text-muted-foreground">{t('entries.newName')}</p>
                 ) : null}
+                {double && !errors.name ? <InlineMessage tone="warning">{t(`names.twice.${double}`)}</InlineMessage> : null}
               </div>
             </>
           ) : null}
+          {item && double ? <InlineMessage tone="warning">{t(`names.twice.${double}`)}</InlineMessage> : null}
           {code === 'PRIOR_UNDERPAYMENT' && !people && values.employee_id && mayHistory ? <UnpaidSalaryHint employeeId={values.employee_id} /> : null}
           {overtime ? (
             <Field label={t('entries.hoursLabel')} hint={t('entries.hoursHint')} required error={errors.hours ? t(errors.hours) : undefined}>

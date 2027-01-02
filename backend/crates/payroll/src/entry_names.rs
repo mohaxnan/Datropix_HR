@@ -4,7 +4,8 @@
 //! - [`match_key`] decides when two spellings are the same name;
 //! - the codes and names of lines the calculation writes itself are refused, for entries and for
 //!   company components: a deduction coded ABSENCE would count as pay not earned and escape the
-//!   Art. 93 limit (`calc::wage_due`);
+//!   Art. 93 limit (`calc::wage_due`). Absence and social insurance are names a deduction may have: it keeps a code of its own, stays
+//!   under that limit, and every answer says that the system takes it too ([`taken_by_system`], T-0280 S3l);
 //! - names are never logged: the audit row of an entry carries the code only.
 
 use std::collections::HashSet;
@@ -37,9 +38,10 @@ const RESERVED_NAME: &str = "RESERVED_NAME";
 /// The codes of remembered names; no other code may start like this.
 const REMEMBERED_PREFIX: &str = "NAME_";
 
-/// A ready addition of T-0280 S3f. Its code is one no company can have for an allowance or an entry of its own: until S3a a code
-/// could be sent by hand, so EID_BONUS may stand for an item of a company.
-pub(crate) struct ReadyAddition {
+/// A ready addition (T-0280 S3f) or deduction (S3l) that is younger than the names of the companies. Its code is one no company can
+/// have for an allowance or an entry of its own: until S3a a code could be sent by hand, so EID_BONUS may stand for an item of a
+/// company.
+pub(crate) struct ReadyType {
     pub code: &'static str,
     pub name_ar: &'static str,
     pub name_en: &'static str,
@@ -47,8 +49,8 @@ pub(crate) struct ReadyAddition {
     pub way: PaymentWay,
 }
 
-const fn ready(code: &'static str, name_ar: &'static str, name_en: &'static str) -> ReadyAddition {
-    ReadyAddition {
+const fn ready(code: &'static str, name_ar: &'static str, name_en: &'static str) -> ReadyType {
+    ReadyType {
         code,
         name_ar,
         name_en,
@@ -58,7 +60,7 @@ const fn ready(code: &'static str, name_ar: &'static str, name_en: &'static str)
 
 /// In the order of the list. The trip and the expense claim have no amount of their own yet: it is entered by hand until the
 /// approved request brings it (T-0270, T-0177).
-const READY_ADDITIONS: [ReadyAddition; 10] = [
+const READY_ADDITIONS: [ReadyType; 10] = [
     ready(
         "ADD_READY_SPECIAL_ALLOWANCE",
         "بدل خاص",
@@ -83,22 +85,35 @@ const READY_ADDITIONS: [ReadyAddition; 10] = [
         "مصاريف رحلة عمل",
         "Business trip expenses",
     ),
-    ReadyAddition {
+    ReadyType {
         way: PaymentWay::OutsideRun,
         ..ready("ADD_READY_BUSINESS_TRIP", "رحلة عمل", "Business trip")
     },
-    ReadyAddition {
+    ReadyType {
         way: PaymentWay::OutsideRun,
         ..ready("ADD_READY_EXPENSE_CLAIM", "مطالبة مالية", "Expense claim")
     },
 ];
 
-pub(crate) fn ready_addition(code: &str) -> Option<&'static ReadyAddition> {
-    READY_ADDITIONS.iter().find(|ready| ready.code == code)
+/// A penalty typed by hand. One that was recorded as a violation is taken by the discipline module, on a line of its own.
+pub(crate) const PENALTY_BY_HAND: &str = "DED_READY_PENALTY";
+
+/// As [`READY_ADDITIONS`], for deductions.
+const READY_DEDUCTIONS: [ReadyType; 2] = [
+    ready(PENALTY_BY_HAND, "خصم جزائي", "Penalty deduction"),
+    ready("DED_READY_ADJUSTMENT", "تسوية يدوية", "Manual adjustment"),
+];
+
+pub(crate) fn ready_type(code: &str) -> Option<&'static ReadyType> {
+    READY_ADDITIONS
+        .iter()
+        .chain(&READY_DEDUCTIONS)
+        .find(|ready| ready.code == code)
 }
 
-/// What an addition every company has is for, in our words (Arabic, English), until the company writes its own.
-pub(crate) fn about_addition(code: &str) -> Option<(&'static str, &'static str)> {
+/// What an addition every company has, or one of [`READY_DEDUCTIONS`], is for, in our words (Arabic, English), until the company
+/// writes its own.
+pub(crate) fn about_type(code: &str) -> Option<(&'static str, &'static str)> {
     Some(match code {
         "BONUS" => (
             "مبلغ يُصرف مرة واحدة تقديرًا للموظف",
@@ -157,6 +172,14 @@ pub(crate) fn about_addition(code: &str) -> Option<(&'static str, &'static str)>
             "إضافة لا تناسبها الأنواع الأخرى، وتُكتب معها ملاحظة توضحها",
             "An addition that fits no other type; a note says what it is",
         ),
+        PENALTY_BY_HAND => (
+            "جزاء يُكتب باليد ولم يُسجَّل في المخالفات. المخالفة المسجّلة يخصمها المسير تلقائيًا في بند «جزاء تأديبي»، فلا تُكتب هنا مرة ثانية",
+            "A penalty typed by hand that was not recorded as a violation. The run takes a recorded one by itself on the line \"Disciplinary deduction\": do not enter it here again",
+        ),
+        "DED_READY_ADJUSTMENT" => (
+            "خصم لتصحيح مبلغ في هذا الشهر لا يناسبه نوع آخر، مثل فرق في الحساب. لا يُستخدم لمبلغ صُرف بالزيادة في شهر سابق، فله نوع خاص: «استرداد مبلغ صُرف بالزيادة سابقًا»",
+            "A deduction that corrects an amount of this month and fits no other type, such as a difference in the calculation. Not for an amount overpaid in an earlier month: use the type \"Overpaid in an earlier month\"",
+        ),
         _ => return None,
     })
 }
@@ -181,20 +204,37 @@ const LISTED_ADDITIONS: [&str; 15] = [
 ];
 /// `ADVANCE_RECOVERY` is the loans module's line code too: a manual one reads the same on the payslip
 /// and counts as a deduction like any other (it does not escape the Art. 93 limit).
-const LISTED_DEDUCTIONS: [&str; 6] = [
+const LISTED_DEDUCTIONS: [&str; 8] = [
     "ADVANCE_RECOVERY",
     "DAMAGE_OR_LOSS",
     "TRAFFIC_FINE",
     "PHONE_BILL",
     "PRIOR_OVERPAYMENT",
+    PENALTY_BY_HAND,
+    "DED_READY_ADJUSTMENT",
     OTHER_DEDUCTION,
 ];
 
-/// Everyday names of the calculation's lines, beside the printed ones ([`SYSTEM_LABELS`]).
-const RESERVED_ALIASES: [&str; 23] = [
+/// What a company may deduct by hand under the system's own name (T-0280 S3l): the code of the system's line with its everyday
+/// names. The two stay two lines, and every answer says it ([`taken_by_system`]).
+const ALSO_BY_HAND: [(&str, &[&str]); 2] = [
+    ("ABSENCE", &["غياب", "absent"]),
+    (
+        "GOSI_EMPLOYEE",
+        &[
+            "تأمينات",
+            "تأمينات اجتماعية",
+            "gosi",
+            "social insurance",
+            "insurance",
+        ],
+    ),
+];
+
+/// Everyday names of the calculation's lines, beside the printed ones ([`SYSTEM_LABELS`]) and those of [`ALSO_BY_HAND`].
+const RESERVED_ALIASES: [&str; 16] = [
     // What housing was called until T-0280 S3c.
     "Housing allowance",
-    "غياب",
     "تأخير",
     "تأخر",
     "إجازة مرضية",
@@ -203,18 +243,12 @@ const RESERVED_ALIASES: [&str; 23] = [
     "سلفة",
     "قرض",
     "قسط قرض",
-    "تأمينات",
-    "تأمينات اجتماعية",
     "إيقاف عن العمل",
-    "absent",
     "late",
     "lateness",
     "sick leave",
     "sick pay",
     "loan",
-    "gosi",
-    "social insurance",
-    "insurance",
     "suspension",
 ];
 
@@ -247,7 +281,56 @@ pub fn is_reserved_name(name: &str) -> bool {
             .filter(|(code, _, _)| is_reserved_code(code))
             .flat_map(|(_, ar, en)| [*ar, *en])
             .chain(RESERVED_ALIASES)
+            .chain(
+                ALSO_BY_HAND
+                    .iter()
+                    .flat_map(|(_, names)| names.iter().copied()),
+            )
             .any(|reserved| plain_words(reserved) == name)
+}
+
+/// The line of [`ALSO_BY_HAND`] with this name.
+fn by_hand_too(name: &str) -> Option<&'static str> {
+    let name = plain_words(name);
+    ALSO_BY_HAND
+        .iter()
+        .find(|(code, names)| {
+            let printed = SYSTEM_LABELS.iter().filter(|(c, _, _)| c == code);
+            printed
+                .flat_map(|(_, ar, en)| [*ar, *en])
+                .chain(names.iter().copied())
+                .any(|known| plain_words(known) == name)
+        })
+        .map(|(code, _)| *code)
+}
+
+/// The code of the line with which the system may take by itself what this deduction takes by hand: absence, the employee's social
+/// insurance, or a penalty. A warning: nothing is refused, and the run shows both lines.
+pub(crate) fn taken_by_system(
+    kind: EntryKind,
+    code: &str,
+    name_ar: Option<&str>,
+    name_en: Option<&str>,
+) -> Option<String> {
+    if kind != EntryKind::Deduction {
+        return None;
+    }
+    if code == PENALTY_BY_HAND {
+        return Some("DISCIPLINARY_DEDUCTION".to_owned());
+    }
+    let named = name_ar.and_then(by_hand_too);
+    named
+        .or_else(|| name_en.and_then(by_hand_too))
+        .map(str::to_owned)
+}
+
+/// `name` of an item of the company as a line of a payslip, a run or a file shows it: when a line of the system reads the same, it
+/// says that this one was typed by hand.
+pub(crate) fn on_a_line(name: &str, arabic: bool) -> String {
+    if !is_reserved_name(name) {
+        return name.to_owned();
+    }
+    format!("{name} ({})", if arabic { "يدوي" } else { "manual" })
 }
 
 /// Characters that are not seen and only change how the text around them is shown.
@@ -429,10 +512,11 @@ pub(crate) fn item_of(
     }
     let mut problems: Vec<FieldError> = Vec::new();
     problems.extend(
-        name_problem("name_ar", &name_ar).filter(|problem| !own || problem.code != RESERVED_NAME),
+        name_problem(kind, "name_ar", &name_ar)
+            .filter(|problem| !own || problem.code != RESERVED_NAME),
     );
     if let Some(name) = &name_en {
-        problems.extend(name_problem("name_en", name));
+        problems.extend(name_problem(kind, "name_en", name));
     }
     if problems.is_empty() {
         Ok(EntryItem::Name { name_ar, name_en })
@@ -469,14 +553,16 @@ pub(crate) fn days_item(
     }
 }
 
-fn name_problem(field: &str, name: &str) -> Option<FieldError> {
+fn name_problem(kind: EntryKind, field: &str, name: &str) -> Option<FieldError> {
     let code = if name.is_empty() {
         "REQUIRED"
     } else if name.chars().count() > MAX_NAME {
         "TOO_LONG"
     } else if !match_key(name).chars().any(char::is_alphanumeric) {
         "INVALID_VALUE"
-    } else if is_reserved_name(name) {
+    } else if is_reserved_name(name)
+        && (kind != EntryKind::Deduction || by_hand_too(name).is_none())
+    {
         RESERVED_NAME
     } else {
         return None;
@@ -491,7 +577,7 @@ pub(crate) fn label(code: &str) -> Option<(&'static str, &'static str)> {
         .chain(SYSTEM_LABELS)
         .find(|(c, _, _)| *c == code)
         .map(|(_, ar, en)| (*ar, *en))
-        .or_else(|| ready_addition(code).map(|ready| (ready.name_ar, ready.name_en)))
+        .or_else(|| ready_type(code).map(|ready| (ready.name_ar, ready.name_en)))
 }
 
 /// The listed type of `kind` with this Arabic or English name, with either word for a deduction.
@@ -522,6 +608,10 @@ pub struct EntryName {
     /// The way it takes when none is sent. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub default_payment_way: EntryPaymentWay,
+    /// A deduction that the system may also take by itself: the code of that line (ABSENCE, GOSI_EMPLOYEE or
+    /// DISCIPLINARY_DEDUCTION). A warning (T-0280). Not sent for any other name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub also_taken_by_system: Option<String>,
 }
 
 impl EntryName {
@@ -556,11 +646,13 @@ fn listed_entry(kind: EntryKind, code: &str) -> Option<EntryName> {
         listed: true,
         payment_way: PaymentWay::InRun,
         default_payment_way: EntryPaymentWay::InRun,
+        also_taken_by_system: taken_by_system(kind, code, None, None),
     })
 }
 
 fn remembered_entry(kind: EntryKind, (code, name_ar, name_en): Remembered) -> EntryName {
     EntryName {
+        also_taken_by_system: taken_by_system(kind, &code, Some(&name_ar), name_en.as_deref()),
         code,
         kind,
         name_ar,
@@ -696,13 +788,12 @@ pub(crate) async fn stopped_types(
     Ok(rows.into_iter().collect())
 }
 
-/// The ready additions of S3f whose name an addition of the company already has, in Arabic or English and in any spelling, also
+/// The ready types of S3f and S3l whose name an addition or a deduction of the company already has, in Arabic or English and in any spelling, also
 /// one that is off or joined: the company has its own item instead, and is not offered the ready one beside it.
 pub(crate) async fn own_instead(tx: &mut TenantTx) -> Result<HashSet<&'static str>, AppError> {
     Ok(all_remembered(tx)
         .await?
         .into_iter()
-        .filter(|known| known.kind == EntryKind::Addition)
         .flat_map(|known| {
             [Some(known.name.1), known.name.2]
                 .into_iter()
@@ -713,13 +804,13 @@ pub(crate) async fn own_instead(tx: &mut TenantTx) -> Result<HashSet<&'static st
         .collect())
 }
 
-/// The ready addition of S3f with this name, in either language. Such a name can be older than the ready type: then the item of
+/// The ready type of S3f or S3l with this name, in either language. Such a name can be older than the ready type: then the item of
 /// the company that has it, also as its English name, comes first. The older listed types were always found before that.
 pub(crate) fn ready_named(kind: EntryKind, name: &str) -> Option<&'static str> {
-    listed_named(kind, name).filter(|code| ready_addition(code).is_some())
+    listed_named(kind, name).filter(|code| ready_type(code).is_some())
 }
 
-/// The company's own addition whose English name is typed, when a ready one of S3f has that name too ([`ready_named`]); a joined
+/// The company's own item whose English name is typed, when a ready type of S3f or S3l has that name too ([`ready_named`]); a joined
 /// one gives the one it was joined into, a living one comes first.
 pub(crate) async fn own_by_english(
     tx: &mut TenantTx,
@@ -740,7 +831,7 @@ pub(crate) async fn own_by_english(
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed(
-        "find the company's own addition by its English name",
+        "find the company's own item by its English name",
     ))
 }
 
@@ -828,24 +919,35 @@ pub(crate) async fn all_remembered(tx: &mut TenantTx) -> Result<Vec<KnownName>, 
         .collect())
 }
 
-/// The company has a name with exactly this key, stopped and joined ones too: it is looked for before the listed types.
+/// The company has a name with exactly this key, stopped and joined ones too: it is looked for before the listed types. Of a name
+/// that is also a ready type of S3l («خصم جزائي»), the company's own can be written with the other word for a deduction.
 pub(crate) async fn has_own(
     tx: &mut TenantTx,
     kind: EntryKind,
     name_ar: Option<&str>,
 ) -> Result<bool, AppError> {
-    let Some(key) = name_ar.map(match_key).filter(|key| !key.is_empty()) else {
+    let Some(name) = name_ar.filter(|name| !match_key(name).is_empty()) else {
         return Ok(false);
     };
+    let keys = own_keys(kind, name);
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM payroll_entry_names WHERE tenant_id = $1 AND kind = $2 AND match_key = $3)",
+        "SELECT EXISTS (SELECT 1 FROM payroll_entry_names WHERE tenant_id = $1 AND kind = $2 AND match_key = ANY($3))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(kind.db_value())
-    .bind(key)
+    .bind(keys)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("find the company's own name"))
+}
+
+/// The keys under which a name of the company counts as `name` before the listed types ([`has_own`]).
+pub(crate) fn own_keys(kind: EntryKind, name: &str) -> Vec<String> {
+    if ready_named(kind, name).is_some() {
+        spellings(name)
+    } else {
+        vec![match_key(name)]
+    }
 }
 
 /// The key a new name is saved under: that of the name the company has with the other word for a deduction, held until the
@@ -985,7 +1087,7 @@ mod tests {
             };
             assert_eq!(item, Ok(expected));
         }
-        let error = item_of(Deduction, None, Some("خصم آخر"), Some("Absence"), true).unwrap_err();
+        let error = item_of(Deduction, None, Some("خصم آخر"), Some("Late"), true).unwrap_err();
         assert_eq!(
             (error[0].field.as_str(), error[0].code.as_str()),
             ("name_en", RESERVED_NAME)
@@ -1179,7 +1281,16 @@ mod tests {
                 "name_ar:TOO_LONG",
             ),
             (
-                refused(Deduction, None, Some("Absence"), None),
+                refused(Addition, None, Some("Absence"), None),
+                "name_ar:RESERVED_NAME",
+            ),
+            (
+                refused(
+                    Deduction,
+                    None,
+                    Some("التأمينات الاجتماعية (حصة المنشأة)"),
+                    None,
+                ),
                 "name_ar:RESERVED_NAME",
             ),
             (
@@ -1215,6 +1326,42 @@ mod tests {
         }
     }
 
+    /// T-0280 S3l: absence and social insurance by hand are names of the company, and say that the system takes them too.
+    #[test]
+    fn a_deduction_may_have_the_name_of_what_the_system_takes() {
+        let of = |kind, ar: &str, en: Option<&str>| taken_by_system(kind, "NAME_1", Some(ar), en);
+        for (line, names) in [
+            (
+                "ABSENCE",
+                ["غياب", "خصم الغياب", "Absence deduction", "absent"],
+            ),
+            (
+                "GOSI_EMPLOYEE",
+                ["التأمينات الاجتماعية", "تأمينات", "GOSI", "Social insurance"],
+            ),
+        ] {
+            for name in names {
+                let item = item_of(Deduction, None, Some(name), None, false);
+                assert!(matches!(item, Ok(EntryItem::Name { .. })), "{name}");
+                assert_eq!(of(Deduction, name, None).as_deref(), Some(line), "{name}");
+                assert_eq!(of(Deduction, "بند", Some(name)).as_deref(), Some(line));
+                assert_eq!(of(Addition, name, None), None);
+                assert!(
+                    is_reserved_name(name)
+                        && item_of(Addition, None, Some(name), None, false).is_err()
+                );
+            }
+        }
+        assert_eq!(of(Deduction, "غياب مستند", None), None);
+        let penalty = taken_by_system(Deduction, PENALTY_BY_HAND, None, None);
+        assert_eq!(penalty.as_deref(), Some("DISCIPLINARY_DEDUCTION"));
+        assert!(about_type(PENALTY_BY_HAND).is_some());
+        // The text names the other type as the list does.
+        let (ar, en) = about_type("DED_READY_ADJUSTMENT").unwrap();
+        let (other_ar, other_en) = label("PRIOR_OVERPAYMENT").unwrap();
+        assert!(ar.contains(other_ar) && en.contains(other_en));
+    }
+
     #[test]
     fn every_listed_type_has_a_name_that_finds_it() {
         for kind in [Addition, Deduction] {
@@ -1226,7 +1373,7 @@ mod tests {
         }
         // The types with a printed name are exactly the listed ones (the advance is a system line).
         assert_eq!(
-            ENTRY_LABELS.len() + READY_ADDITIONS.len() + 1,
+            ENTRY_LABELS.len() + READY_ADDITIONS.len() + READY_DEDUCTIONS.len() + 1,
             LISTED_ADDITIONS.len() + LISTED_DEDUCTIONS.len()
         );
     }

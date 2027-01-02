@@ -431,6 +431,11 @@ way HOUSING is worked out is set here (next section).
 - **Business trip and expense claim** (S3m-3) start outside the run; the company may choose another way. Their amount is entered by hand until the approved
   request brings it (T-0270, T-0177).
 - **Ready additions** (`entry_names::READY_ADDITIONS`): codes `ADD_READY_…`, which no company can have. A company that has one of these names as its own keeps it, and is not offered the ready one.
+- **Ready deductions of S3l** (`READY_DEDUCTIONS`, same rule): `DED_READY_PENALTY` for a penalty that was not recorded as a violation (a recorded one is taken by the discipline module, line
+  `DISCIPLINARY_DEDUCTION`), and `DED_READY_ADJUSTMENT`. The penalty, and an own deduction called absence or social insurance, answer `also_taken_by_system`: a warning, the system may take it too, and then both lines are taken.
+  On a payslip, in the columns of a run and in its file such an own name has «(يدوي)» / "(manual)" behind it (`entry_names::on_a_line`), from the next calculation on.
+- **Own descriptions without a row of the item**: housing and OTHER of the contract (`PATCH`, description only), and what attendance works out (`AttendanceItemInput.description`); in
+  `payroll_item_settings.description` of the company's row (0134).
 
 ## What was paid by hand outside a run (src/outside_payments.rs, T-0280 S3m-3, migration 0148)
 `GET /v1/payroll/runs/{id}/outside-payments`, `POST …/record`, `POST …/take-back`.
@@ -438,7 +443,7 @@ way HOUSING is worked out is set here (next section).
   outside the run is covered as soon as it stands there, with a code of its own. People the run leaves out are included.
 - **No record = due.** Only of a LOCKED run; the day of payment may be earlier. No run, payslip or total changes, and the system sends no money.
 - **Taken back** with a reason: due again, the record stays in the history. A standing record keeps the run locked (409 RUN_PAID_BY_HAND, and a trigger).
-- The right is its own: `payroll.run.pay_outside`, or the role of a pay group with PAY_OUTSIDE. Nobody does it for himself.
+- The right is its own: `payroll.run.pay_outside`, or the role of a pay group with PAY_OUTSIDE. Nobody does it for himself, the account owner excepted.
 - Not built: a list over all months, the employee's own view and the payslip PDF (it says "to be paid by hand", also after it was).
 
 ## What a day or an hour taken off is priced from (src/attendance_items.rs, src/item_base.rs, T-0280 S3d, migration 0135)

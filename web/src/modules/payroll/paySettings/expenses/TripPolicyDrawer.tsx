@@ -199,7 +199,7 @@ export function TripPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
       >
         <form ref={form} noValidate onSubmit={(event) => void submit(event)} className="flex min-h-0 grow flex-col">
           <div className="flex min-h-0 grow flex-col gap-5 overflow-y-auto px-5.5 py-4.5 *:shrink-0">
-            <DialogTitle className="text-xl">{t(from ? 'paySettings.expenses.trip.editTitle' : 'paySettings.expenses.trip.addTitle')}</DialogTitle>
+            <DialogTitle className="text-xl">{t('paySettings.expenses.trip.formTitle')}</DialogTitle>
             <div ref={top} tabIndex={-1} className="flex flex-col gap-3 outline-none empty:hidden">
               {notice ? (
                 <InlineMessage tone="warning" role="alert">

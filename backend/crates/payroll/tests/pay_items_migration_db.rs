@@ -431,6 +431,7 @@ async fn the_same_run_pays_the_same_before_and_after_the_migration() {
         &w.module,
         &group_world::caller(&w.hr),
         Some(PayItemKind::Allowance),
+        None,
     )
     .await
     .unwrap();

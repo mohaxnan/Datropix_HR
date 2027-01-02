@@ -291,6 +291,48 @@ describe('what is paid outside, beside the run', () => {
     expect(within(await screen.findByRole('dialog')).getByText('خارج المسير')).toBeInTheDocument();
   });
 
+  it('newly entered outside: the amount here is not said to change when the run is calculated again', async () => {
+    const api = setup();
+    const other = api.paid[1]!;
+    await api.ways({ payment_way: 'BOTH' });
+    await api.add({ employee_id: other.id, payment_way: 'IN_RUN' });
+    await api.calculate();
+    await api.add({ payment_way: 'OUTSIDE_RUN' });
+    const { user } = api.show();
+    await screen.findByRole('columnheader', { name: 'مكافأة' });
+    const at = [...document.querySelectorAll('[data-column]')].findIndex((head) => head.getAttribute('data-column') === 'EARNING:BONUS');
+    await user.click(within(document.querySelector(`tr[data-employee="${api.person.id}"]`)!.children[at + 1] as HTMLElement).getByRole('button', { name: /^0\.00/ }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'مكافأة' }));
+    expect(await drawer.findByText(/^له بالاسم نفسه/)).toHaveTextContent('500.00');
+    expect(drawer.queryByText(/^تغيّر ما أُدخل بعد آخر حساب/)).toBeNull();
+  });
+
+  it('moved out of the run after the calculation: the amount here is the old one, and that is said', async () => {
+    const api = setup();
+    await api.ways({ payment_way: 'BOTH' });
+    const entry = await api.add({ payment_way: 'IN_RUN' });
+    await api.calculate();
+    const moved = await payrollApi.updateEntry(api.client, api.run.id, entry.id, { amount: 50_000, payment_way: 'OUTSIDE_RUN', expected_version: entry.version!, reason: 'طلب الإدارة' });
+    expect(moved.data?.payment_way).toBe('OUTSIDE_RUN');
+    const { user } = api.show();
+    await screen.findByRole('columnheader', { name: 'مكافأة' });
+    await user.click(row(api).getByRole('button', { name: /500\.00.*مكافأة/ }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'مكافأة' }));
+    expect(await drawer.findByText(/^تغيّر ما أُدخل بعد آخر حساب/)).toBeVisible();
+  });
+
+  it('stands in the payslip beside the table, under the net', async () => {
+    const api = await calculated();
+    const { user } = api.show();
+    await screen.findByRole('columnheader', { name: 'يُصرف يدويًا خارج المسير' });
+    await user.click(row(api).getByRole('button', { name: 'عرض' }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'قسيمة الراتب' }));
+    const outside = drawer.getByRole('region', { name: 'يُصرف يدويًا خارج المسير' });
+    expect(outside).toHaveTextContent(/مكافأة\s*500\.00/);
+    const net = document.querySelector('[data-payslip-net]')!;
+    expect(net.compareDocumentPosition(outside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('the sum stays on the run page when the amounts of the table cannot be read', async () => {
     const api = await calculated([http.get('*/v1/payroll/runs/:id/columns', () => HttpResponse.json({ error: { code: 'INTERNAL', message: '' } }, { status: 500 }))]);
     api.show();
@@ -414,7 +456,7 @@ describe('the column of a table somebody set up before', () => {
   it('comes once, and stays away when it was taken out', () => {
     window.localStorage.setItem(viewKey('m'), JSON.stringify({ since: 11, design: 'new', layout: 'grouped', columns: [], extra: ['payment'], extraOld: [], sort: null }));
     const view = loadView('m');
-    expect(view.extra).toEqual(['outsideRun', 'payment']);
+    expect(view.extra).toEqual(['outsideRun', 'notes', 'payment']);
     saveView('m', { ...view, extra: ['payment'] });
     expect(loadView('m').extra).toEqual(['payment']);
     expect(DEFAULT_VIEW.extra).toContain('outsideRun');

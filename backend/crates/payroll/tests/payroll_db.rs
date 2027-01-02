@@ -3422,7 +3422,7 @@ async fn names_are_remembered_and_suggested_per_kind() {
         ["كسر الزجاج", "عجز الصندوق"],
         "newest first"
     );
-    assert_eq!(all.items.iter().filter(|n| n.listed).count(), 6);
+    assert_eq!(all.items.iter().filter(|n| n.listed).count(), 8);
     assert_eq!(all.items[0].code, "ADVANCE_RECOVERY");
     let fine = suggested(&w, &w.hr, EntryKind::Deduction, "مخالفه").await;
     assert_eq!(fine.items.len(), 1);
@@ -3631,12 +3631,12 @@ async fn calculated_lines_cannot_be_entered_by_hand() {
             "NOT_FOUND",
         ),
         (
-            named(w.saudi, EntryKind::Deduction, "Absence", 100),
+            named(w.saudi, EntryKind::Deduction, "Lateness", 100),
             "name_ar",
             "RESERVED_NAME",
         ),
         (
-            named(w.saudi, EntryKind::Deduction, "حسم الغياب", 100),
+            named(w.saudi, EntryKind::Deduction, "حسم التأخير", 100),
             "name_ar",
             "RESERVED_NAME",
         ),
@@ -4306,7 +4306,7 @@ async fn a_new_name_follows_the_rules_of_a_typed_one() {
             (ErrorCode::Conflict, "name_ar:LISTED_NAME"),
         ),
         (
-            "الغياب",
+            "التأخير",
             (ErrorCode::ValidationFailed, "name_ar:RESERVED_NAME"),
         ),
         (" ", (ErrorCode::ValidationFailed, "name_ar:REQUIRED")),
@@ -5204,6 +5204,146 @@ async fn the_payslips_of_a_run_print_in_one_file_for_everyone_or_a_selection() {
     w.db.drop_database().await;
 }
 
+// --- T-0280 S3l: a deduction of the company with the name of a line of the system --------------------
+
+/// Typed by hand, absence is taken from the wage due and never makes it smaller, as the real one does; social insurance typed by hand
+/// is not the employee's share. On the payslip, the run, the file and a correction the two lines have two names.
+#[tokio::test]
+async fn absence_and_insurance_by_hand_stay_apart_from_the_ones_of_the_system() {
+    use payroll::corrections::{
+        PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionStart,
+    };
+
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    // One day of real absence. Half of the wage due is the room for everything else.
+    let before = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(amount(&before, "ABSENCE"), Some(43_333));
+    let limit = before.facts.deduction_limit.unwrap();
+    assert_eq!((limit.taken, limit.statutory), (121_875, 121_875));
+
+    let typed = |name: &str, amount| named(w.saudi, EntryKind::Deduction, name, amount);
+    let insurance = add(&w, run, &typed("التأمينات الاجتماعية", 1_001)).await;
+    let room = limit.half - limit.taken - 1_001;
+    let absence = add(&w, run, &typed("الغياب", room)).await;
+    calculate(&w, run).await;
+    let stops = async || {
+        payroll::sending::of_run(&w.module, &caller(&w.officer), run)
+            .await
+            .unwrap()
+            .items
+    };
+    let slip = payslip_of(&w, run, w.saudi).await;
+    let now = slip.facts.deduction_limit.unwrap();
+    assert_eq!((now.wage_due, now.half), (limit.wage_due, limit.half));
+    assert_eq!((now.taken, now.statutory), (limit.half, 121_875));
+    assert!(stops().await.is_empty());
+    let change = |amount, version| payroll::runs::RunEntryUpdate {
+        expected_version: version,
+        amount: Some(Money::from_halalas(amount)),
+        ..Default::default()
+    };
+    let more = payroll::runs::update_entry(
+        &w.module,
+        &hr,
+        &meta(),
+        run,
+        absence.id,
+        &change(room + 1, absence.version),
+    )
+    .await
+    .unwrap();
+    calculate(&w, run).await;
+    let found = stops().await;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].over_by, Some(Money::from_halalas(1)));
+    assert!(found[0].entries.iter().any(|e| e.entry_id == absence.id));
+
+    // Back to a small amount. Two lines each, two names.
+    payroll::runs::update_entry(
+        &w.module,
+        &hr,
+        &meta(),
+        run,
+        absence.id,
+        &change(5_000, more.version),
+    )
+    .await
+    .unwrap();
+    calculate(&w, run).await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    assert_eq!(amount(&slip, "ABSENCE"), Some(43_333));
+    assert_eq!(amount(&slip, &absence.code), Some(5_000));
+    assert_eq!(
+        slip.social_insurance.unwrap().employee_share.halalas(),
+        121_875
+    );
+    let columns = payroll::columns::run_columns(&w.module, &hr, run)
+        .await
+        .unwrap()
+        .columns;
+    let name = |code: &str| {
+        let column = columns.iter().find(|column| column.code == code).unwrap();
+        column.name_ar.clone()
+    };
+    assert_eq!(name("ABSENCE"), "خصم الغياب");
+    assert_eq!(name(&absence.code), "الغياب (يدوي)");
+    assert_eq!(name(&insurance.code), "التأمينات الاجتماعية (يدوي)");
+
+    // The file: the column of social insurance and its total have the share alone.
+    let asked = serde_json::json!([
+        { "column": "GOSI" },
+        { "column": "DEDUCTIONS" },
+        { "column": "ITEM", "code": insurance.code, "kind": "DEDUCTION" },
+    ]);
+    let rows = table_file(&w, &w.officer, run, vec![w.saudi], asked)
+        .await
+        .unwrap();
+    let riyals = |halalas: i64| calamine::Data::Float(halalas as f64 / 100.0);
+    let head = rows
+        .iter()
+        .position(|row| row[0] == calamine::Data::String("Employee number".to_owned()))
+        .unwrap();
+    assert!(
+        rows[head][4]
+            .to_string()
+            .ends_with("التأمينات الاجتماعية (يدوي)")
+    );
+    for row in [&rows[head + 1], &rows[head + 2]] {
+        assert_eq!(row[2], riyals(121_875));
+        assert_eq!(row[3], riyals(slip.deduction_amount.halalas() - 121_875));
+        assert_eq!(row[4], riyals(1_001));
+    }
+
+    // The absence of the system was wrong: the correction gives it back and leaves the one typed by hand.
+    approve(&w, run).await;
+    lock(&w, run).await;
+    let draft = PayslipCorrectionDraft {
+        start_from: Some(PayslipCorrectionStart::Data),
+        keep: None,
+        lines: Some(vec![PayslipCorrectedLine {
+            code: "ABSENCE".to_owned(),
+            days: Some(0),
+            minutes: None,
+            amount: None,
+        }]),
+    };
+    let figures = payroll::corrections::preview(&w.module, &hr, run, w.saudi, &draft)
+        .await
+        .unwrap()
+        .figures;
+    let line = |code: &str| {
+        let line = figures.lines.iter().find(|line| line.code == code).unwrap();
+        (line.name_ar.as_str(), line.difference.halalas())
+    };
+    assert_eq!(line("ABSENCE"), ("خصم الغياب", 43_333));
+    assert_eq!(line(&absence.code), ("الغياب (يدوي)", 0));
+    assert_eq!(line(&insurance.code), ("التأمينات الاجتماعية (يدوي)", 0));
+    assert_eq!(figures.net_difference.halalas(), 43_333);
+    w.db.drop_database().await;
+}
+
 // --- T-0201: the salary table as Excel -------------------------------------------------------------
 
 async fn table_file(
@@ -5288,10 +5428,7 @@ async fn the_salary_table_downloads_as_it_was_asked_for() {
     let above = format!("{:?}", &rows[..head]);
     assert!(above.contains(&format!("2 of {} in the run", slips.len())));
     assert!(above.contains("not approved yet"));
-    assert_eq!(
-        rows[head][4],
-        Data::String("Of deductions: =1+1".to_owned())
-    );
+    assert_eq!(rows[head][4], Data::String("=1+1".to_owned()));
     assert_eq!(rows[head + 1][0], Data::String("EGY01".to_owned()));
     assert_eq!(rows[head + 1][2], riyals(expat));
     assert_eq!(rows[head + 1][3], Data::String("Egypt".to_owned()));
@@ -5344,7 +5481,7 @@ async fn the_salary_table_downloads_as_it_was_asked_for() {
             text("Total fixed pay"),
             text("Total additions"),
             text("Gross pay"),
-            text("Of deductions: =1+1"),
+            text("=1+1"),
             text("Total deductions"),
         ]
     );

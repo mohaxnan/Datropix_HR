@@ -16,7 +16,7 @@ use loans::types::{WayProblem, chosen_ways};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::entry_names::ready_addition;
+use crate::entry_names::ready_type;
 use crate::item_settings::PaymentWay;
 use crate::payslip_pdf::{PayslipLanguage, line_label};
 use crate::runs::{EntryKind, RunEntry};
@@ -80,7 +80,7 @@ impl ItemWays {
 
     /// What an item has until somebody states something: a ready addition can start outside the run.
     pub(crate) fn built_in(kind: EntryKind, code: &str) -> Self {
-        let ready = ready_addition(code).filter(|_| kind == EntryKind::Addition);
+        let ready = ready_type(code).filter(|_| kind == EntryKind::Addition);
         ready.map_or(ItemWays::BUILT_IN, |ready| {
             ItemWays::stored(ready.way, None)
         })
