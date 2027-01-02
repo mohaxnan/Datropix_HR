@@ -37,8 +37,12 @@ in `backend/migrations/AREA.md`.
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
 - Current state: on top of #1169. Web: 307 approvals tests passed, eslint clean, tsc only with the errors above. Contract tool tests 21
-  passed, rustfmt clean. Not run: compiler, clippy, any Rust test (also the one of 0188), the contract job.
+  passed, rustfmt clean. Not run on what came after 8fec82cc0: compiler, clippy, any Rust test (also the one of 0188), the contract job.
 - CI run 53323001369 covers 8fec82cc0 only, not what was added after it.
+  It failed in six Rust tests: two on gaps in the migration numbers (until the fourth batch), one on trips (changed on main) and three
+  tests repaired here, product code unchanged: the matrix named a person whose employment an earlier case ends, a colleague
+  without the right to send for others, a printed row without its actor.
+- `tsc` is red in six mock files until #1185 is joined: its `approvalsHandlers.ts` needs the other files of that branch.
 - Next concrete step: review of the additions, then a CI run on the head of #1180. The company tasks page (#1172) needs a text for
   409 `task` WAITING_REQUESTS.
 - Run / open first: AREA.md of approvals, rules 17 and 40.

@@ -6612,13 +6612,14 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // Nobody is named: an earlier case ends the employment of `target`.
         case(
             "POST",
             "/v1/company-tasks",
             "/v1/company-tasks".into(),
             Some(json!({
                 "module": "GENERAL", "name_ar": "مهمة تجريبية", "name_en": "Synthetic task",
-                "assignee": {"kind": "PERSON", "membership_id": target}
+                "assignee": null
             })),
             ADMINS,
         ),
