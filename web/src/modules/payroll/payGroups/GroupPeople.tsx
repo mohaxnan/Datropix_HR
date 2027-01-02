@@ -319,7 +319,7 @@ function MembersTable({
 }
 
 /** Out of the group from a month on, into the one of `targets` that is chosen; the default group alone means they are removed from this one. */
-function LeaveDialog({ people, listed, targets, from, groups, after, onClose, onPlaced }: { people: readonly GroupPerson[]; /** The month they were seen in. */ listed: string; targets: readonly PayGroup[]; from: PayGroup; groups: readonly PayGroup[]; /** The first month this group has no run of; '' = it has none. */ after: string; onClose: () => void; onPlaced: (message: string, complete: boolean) => void }) {
+export function LeaveDialog({ people, listed, targets, from, groups, after, onClose, onPlaced }: { people: readonly GroupPerson[]; /** The month they were seen in. */ listed: string; targets: readonly PayGroup[]; from: PayGroup; groups: readonly PayGroup[]; /** The first month this group has no run of; '' = it has none. */ after: string; onClose: () => void; onPlaced: (message: string, complete: boolean) => void }) {
   const { t } = usePayrollTranslation();
   const groupName = useGroupName();
   const monthLabel = useMonthLabel();

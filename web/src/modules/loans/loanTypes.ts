@@ -53,4 +53,10 @@ export type LoanChangeStatus = Schemas['LoanChangeStatus'];
 export type LoanChangeInput = Schemas['LoanChangeInput'];
 export type LoanChangeRequest = Schemas['LoanChangeRequest'];
 export type LoanChangeRequestList = Schemas['LoanChangeRequestList'];
+export type LoanAddition = Schemas['LoanAddition'];
+export type LoanAdditionInput = Schemas['LoanAdditionInput'];
+/** One early payment as it was recorded (T-0279 S3). */
+export type LoanSettlement = Schemas['LoanSettlement'];
 export type LoanTimelineEntry = Schemas['LoanTimelineEntry'];
+/** What the sender of a request may say about its payout. */
+export type LoanPayoutChoice = Schemas['LoanPayoutChoice'];

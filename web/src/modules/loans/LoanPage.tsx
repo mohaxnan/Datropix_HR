@@ -12,7 +12,6 @@ import { useTellMenuPlace } from '@/lib/menuPlace';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Notice } from '@/modules/approvals/approvalsUi';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
-import { formatSar } from '@/modules/payroll/payrollModel';
 import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
 import { CancelLoanDialog, PostponeDialog, RescheduleDialog } from './ChangeDialogs';
 import { ChangeRequestDialog } from './ChangeRequestDialog';
@@ -23,16 +22,18 @@ import { CorrectPayoutDialog } from './CorrectPayoutDialog';
 import { EndRequestDialog } from './EndRequestDialog';
 import { LoanConsentNote, goToPapers } from './LoanConsent';
 import { loansApi } from './loansApi';
-import { LoanPapers, mayOpenPapers } from './LoanPapers';
+import { LoanPapers, RequestFiles, mayOpenPapers } from './LoanPapers';
 import { LoanFacts, PayoutFacts, Schedule, StageNote } from './LoanSections';
 import { LoanTimeline } from './LoanTimeline';
-import { freeInstallments, loanActions, payoutWayChange, recordActions } from './loansModel';
+import { loanActions, payoutWayChange, recordActions } from './loansModel';
 import { useMonthLabel } from './loansUi';
 import type { EarlySettlement, Loan, LoanChangeRequest } from './loanTypes';
 import { LOANS_PATHS, readConsentPath, readLoanPath } from './paths';
 import { PayoutDialog } from './PayoutDialog';
 import { PayoutWayDialog } from './PayoutWay';
 import { SettleDialog } from './SettleDialog';
+import type { FileResult } from './settlementFiles';
+import { useDoneText } from './useDoneText';
 import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
 import { usePayoutRun } from './usePayoutRun';
@@ -76,7 +77,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   const directory = useEmployeeDirectory();
   const me = useMyEmployee();
   const [dialog, setDialog] = useState<Action | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'warning' } | null>(null);
   /** Grows with every change made here: the requests and the history are read again. */
   const [revision, setRevision] = useState(0);
   const changes = useApiLoad(() => loansApi.changeRequests(client, loan.id), [client, loan.id, revision]);
@@ -87,6 +88,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   const [correcting, setCorrecting] = useState(false);
   const [changingWay, setChangingWay] = useState(false);
   const payoutRun = usePayoutRun(loan, revision);
+  const doneText = useDoneText();
   /** The approved early payment that is being closed or withdrawn. */
   const [ending, setEnding] = useState<LoanChangeRequest | null>(null);
 
@@ -126,36 +128,20 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
     setDialog(action);
   }
 
-  function saved(next: Loan, text: string) {
+  function saved(next: Loan, text: string, tone?: 'warning') {
     onChange(next);
-    done(text);
+    done(text, tone);
   }
 
-  function done(text: string) {
+  function done(text: string, tone: 'success' | 'warning' = 'success') {
     close();
-    setNotice(text);
+    setNotice({ text, tone });
     setRevision((current) => current + 1);
   }
 
-  function settled({ loan: next, settled_amount }: EarlySettlement) {
-    const inRun = formatSar(next.in_payroll);
-    if (next.stage === 'REPAID') saved(next, t('settle.done'));
-    else if (next.in_payroll === next.outstanding) saved(next, t('settle.donePartial', { remaining: inRun }));
-    else saved(next, t('settle.donePart', { amount: formatSar(settled_amount), remaining: formatSar(next.outstanding) }));
-  }
-
-  function paidOut(next: Loan) {
-    const before = freeInstallments(loan)[0]?.due_month;
-    const first = freeInstallments(next)[0]?.due_month;
-    const moved = before && first && before !== first;
-    saved(next, moved ? t('payout.doneMoved', { from: monthLabel(before), to: monthLabel(first) }) : t('payout.done'));
-  }
-
-  function wayChanged(next: Loan) {
-    const left = loan.payout_run_id && !next.payout_run_id && next.payout_way === 'OUTSIDE';
-    if (next.stage === 'AWAITING_APPROVAL' && next.payout_way) return saved(next, t(`payout.way.doneOnApproval.${next.payout_way}`));
-    saved(next, t(left ? 'payout.way.doneLeft' : `payout.way.done${next.payout_way}`));
-  }
+  const settled = (result: EarlySettlement, problem: FileResult | null) => saved(result.loan, doneText.settled(result, problem, 'inFile'), problem ? 'warning' : undefined);
+  const paidOut = (next: Loan) => saved(next, doneText.paidOut(loan, next));
+  const wayChanged = (next: Loan) => saved(next, doneText.wayChanged(loan, next));
 
   /** The months the server moved them to. */
   function postponed(next: Loan, seqs: readonly number[]) {
@@ -193,7 +179,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
             : null
         }
       />
-      <Notice text={notice} />
+      <Notice text={notice?.text ?? null} tone={notice?.tone} />
       {me.state.status === 'failed' && mightAct ? (
         <InlineMessage tone="warning" className="mb-4">
           {t('detail.ownerUnknown')}{' '}
@@ -221,6 +207,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
       <LoanFacts loan={loan} />
       <PayoutFacts loan={loan} run={payoutRun} change={change} onChangeWay={() => setChangingWay(true)} onCorrect={known && correctPayout ? () => setCorrecting(true) : null} />
       {known ? <LoanPapers loan={loan} name={name} own={own} onClosed={() => void readAgain()} /> : null}
+      {known ? <RequestFiles loan={loan} name={name} own={own} onClosed={() => void readAgain()} /> : null}
       <Schedule loan={loan} run={payoutRun} />
       {known && (loan.stage === 'REPAYING' || requests.length > 0) ? (
         <ChangeRequests
