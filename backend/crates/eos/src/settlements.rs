@@ -29,7 +29,7 @@ use uuid::Uuid;
 use crate::decision::LOAN_PAYOUT_IN_PAYROLL;
 use crate::exit_lines::{self, CompensationBasis, CompensationTerm, SettlementExit};
 use crate::rules::{
-    EosInput, EosLine, EosLineKind, EosRules, QuantityUnit, TerminationType,
+    EosInput, EosLine, EosLineKind, EosRuleBelowLaw, EosRules, QuantityUnit, TerminationType,
     calculate as calculate_award,
 };
 use crate::settlement_payments::{self, SettlementPayment, SettlementPaymentReversal};
@@ -79,6 +79,9 @@ pub const WAGE_CHANGED: &str = "WAGE_CHANGED";
 pub const FORMULA_STOPPED: &str = "FORMULA_STOPPED";
 /// No contract covers the last working day: the wage is not known, and the settlement is not sent.
 pub const NO_CONTRACT: &str = "NO_CONTRACT";
+/// Warning, and 409 `rules` at the sending: the rules version of his last working day, saved before versions were checked, gives
+/// less than the Labour Law ([`Settlement::rules_below_law`], T-0290).
+pub const RULES_BELOW_LAW: &str = "RULES_BELOW_LAW";
 
 macro_rules! settlement_columns {
     () => {
@@ -148,6 +151,9 @@ struct Calculation {
     leave_days_exact: Option<i64>,
     loans_in_payroll: i64,
     rules_effective_from: NaiveDate,
+    /// What of that version is below the law (T-0290). Absent when nothing is, and in rows calculated before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rules_below_law: Vec<EosRuleBelowLaw>,
     service: ServicePeriod,
     /// The un-returned custody when calculated (T-0125; absent in older rows).
     #[serde(default)]
@@ -300,8 +306,13 @@ pub struct Settlement {
     pub lines: Vec<EosLine>,
     /// The rules version used.
     pub rules_effective_from: CivilDate,
+    /// What of that version gives less than the Labour Law, each with its article, as calculated (warning RULES_BELOW_LAW,
+    /// T-0290). Not sent when nothing does; a draft from before gets it with its next calculation.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules_below_law: Vec<EosRuleBelowLaw>,
     /// LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
-    /// NO_CONTRACT (blocks sending), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+    /// NO_CONTRACT (blocks sending), RULES_BELOW_LAW (`rules_below_law`: blocks sending until a lawful rules version starts on
+    /// or before the last working day and after the one used, then recalculate), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
     /// ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: `GET /v1/payroll/open-differences`;
     /// they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's
@@ -467,6 +478,9 @@ pub struct EosRulesVersion {
     pub rules: EosRules,
     /// Seeded values: verify with counsel before production use.
     pub needs_verification: bool,
+    /// What in `rules` gives the employee less than the Labour Law; empty = nothing. Only a version saved before these
+    /// limits were checked has any: it stays as it was saved and in force, and a new version puts it right.
+    pub below_law: Vec<EosRuleBelowLaw>,
     pub created_at: Timestamp,
 }
 
@@ -621,7 +635,11 @@ async fn compute(
     }
     ensure_setup(tx).await?;
     let (rules_from, rules, needs_verification) = rules_on(tx, last_day).await?;
+    let rules_below_law = rules.below_legal_minimum();
     let mut warnings = Vec::new();
+    if !rules_below_law.is_empty() {
+        warnings.push(RULES_BELOW_LAW);
+    }
     let last = last_wages(tx, facts.legal_entity_id, last_day, Some(employee_id))
         .await?
         .remove(&employee_id);
@@ -805,6 +823,7 @@ async fn compute(
             leave_days_exact: leave.map(|days| days.exact.max(0)),
             loans_in_payroll: owed.in_payroll,
             rules_effective_from: rules_from,
+            rules_below_law,
             service: service_period(facts.hire_date, last_day),
             custody,
             exit: notice.map(|n| n.exit),
@@ -1351,6 +1370,16 @@ pub async fn submit(
             "wage",
             FORMULA_STOPPED,
         ));
+    }
+    if !fresh.rules_below_law.is_empty() {
+        return Err(AppError {
+            message: format!(
+                "{} Add a rules version that starts after {} and on or before his last working day, then recalculate.",
+                below_the_law_text(&fresh.rules_below_law),
+                fresh.rules_effective_from.as_naive(),
+            ),
+            ..conflict("", "rules", RULES_BELOW_LAW)
+        });
     }
     if fresh.warnings.iter().any(|w| w == LOAN_PAYOUT_IN_PAYROLL) {
         return Err(conflict(
@@ -1929,6 +1958,7 @@ fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error>
         exit_case_id: row.try_get("exit_case_id")?,
         lines: calculation.lines,
         rules_effective_from: CivilDate::from_naive(calculation.rules_effective_from),
+        rules_below_law: calculation.rules_below_law,
         warnings: row.try_get("warnings")?,
         approval_request_id: row.try_get("approval_request_id")?,
         note: row.try_get("note")?,
@@ -1982,18 +2012,44 @@ async fn rule_versions(tx: &mut TenantTx) -> Result<Vec<EosRulesVersion>, AppErr
                 serde_json::from_value(rules).map_err(|_| AppError::internal())?;
             // T-0152: a version written before a termination type existed reads with the law's policy.
             let completed = !rules.complete_awards().is_empty();
+            let below_law = rules.below_legal_minimum();
             Ok(EosRulesVersion {
                 id,
                 effective_from: CivilDate::from_naive(from),
                 rules,
                 needs_verification: verify || completed,
+                below_law,
                 created_at: Timestamp::from_datetime(created),
             })
         })
         .collect()
 }
 
-/// Needs `eos.rule.manage`. 400 invalid rules; 409 DUPLICATE when a version already starts on
+/// Every value of `below` with its article.
+fn below_the_law_text(below: &[EosRuleBelowLaw]) -> String {
+    let named: Vec<String> = below
+        .iter()
+        .map(|b| format!("rules.{} (Art. {})", b.field, b.article))
+        .collect();
+    format!(
+        "Below the minimum of the Saudi Labour Law: {}.",
+        named.join(", ")
+    )
+}
+
+/// 400 BELOW_LEGAL_MINIMUM at every value of `below`, its article in the text (T-0290).
+fn below_the_law(below: &[EosRuleBelowLaw]) -> AppError {
+    let details = below
+        .iter()
+        .map(|b| field_error(format!("rules.{}", b.field), "BELOW_LEGAL_MINIMUM"))
+        .collect();
+    AppError {
+        message: below_the_law_text(below),
+        ..AppError::validation(details)
+    }
+}
+
+/// Needs `eos.rule.manage`. 400 invalid rules, or BELOW_LEGAL_MINIMUM when they give less than the law; 409 DUPLICATE when a version already starts on
 /// that date. A version written by a person is not flagged for verification, unless it left out a
 /// termination type (completed with the law's policy, T-0152). Audited.
 pub async fn create_rules_version(
@@ -2014,6 +2070,10 @@ pub async fn create_rules_version(
                 .map(|(field, code)| field_error(field, code))
                 .collect(),
         ));
+    }
+    let below = rules.below_legal_minimum();
+    if !below.is_empty() {
+        return Err(below_the_law(&below));
     }
     let mut tx = module
         .database

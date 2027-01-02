@@ -508,6 +508,8 @@ async fn another_company_sees_no_rule() {
             .await
             .unwrap();
     assert_eq!(changed.rows_affected(), 0);
+    // Else closing the pool waits for it for ever.
+    drop(tx);
     w.db.drop_database().await;
 }
 

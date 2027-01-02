@@ -327,7 +327,7 @@ describe('the run page', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await waitFor(() => expect(heads().filter((head) => head.startsWith('من الخصومات:'))).toEqual([`من الخصومات: ${TILL}`, 'من الخصومات: بطاقة دخول']));
+    await waitFor(() => expect(heads().filter((head) => [TILL, 'بطاقة دخول'].includes(head))).toEqual([TILL, 'بطاقة دخول']));
     // The calculated amount of a cell, without the button below it that opens what was entered.
     const cells = (row: HTMLElement) =>
       within(row).getAllByRole('cell').map((cell) => (cell.querySelector('bdi') ?? cell).textContent!.trim());
@@ -340,11 +340,30 @@ describe('the run page', () => {
     expect(total.slice(3, 6)).toEqual(['85.00', '60.00', '25.00']);
 
     await user.click(within(table).getByRole('button', { name: 'البدلات والإضافات بندًا بندًا' }));
-    const added = heads().filter((head) => head.startsWith('من البدلات والإضافات:')).map((head) => head.split(': ')[1]);
+    const added = heads();
     // The company's own component by its name, not PHONE.
     expect(added).toEqual(expect.arrayContaining(['بدل سكن', 'بدل مواصلات', 'بدل الاتصال', 'مكافأة']));
     await user.click(toggle);
-    expect(heads().some((head) => head.startsWith('من الخصومات:'))).toBe(false);
+    expect(heads()).not.toContain(TILL);
+    expect(heads().some((head) => /^من (الخصومات|البدلات)/.test(head))).toBe(false);
+  });
+
+  it('a name that is both an addition and a deduction says in its head which of the two it is', async () => {
+    setWidth(true);
+    const api = setup();
+    await api.add({ name_ar: TILL });
+    await api.add({ kind: 'ADDITION', name_ar: TILL }, 1);
+    await api.add({ name_ar: 'بطاقة دخول' });
+    await api.calculate();
+    const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: READER });
+    await screen.findByRole('table', tableName);
+    await customise(user);
+    await user.click(screen.getByRole('radio', { name: 'المجاميع فقط' }));
+    await saveView(user);
+    const table = within(screen.getByRole('table', tableName));
+    for (const name of ['الخصومات بندًا بندًا', 'البدلات والإضافات بندًا بندًا']) await user.click(table.getByRole('button', { name }));
+    const heads = () => table.getAllByRole('columnheader').map((head) => head.textContent!.trim());
+    await waitFor(() => expect(heads()).toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`^من الخصومات: ${TILL}`)), expect.stringMatching(new RegExp(`^من البدلات والإضافات: ${TILL}`)), 'بطاقة دخول'])));
   });
 
   it('a phone shows the totals only', async () => {

@@ -63,6 +63,8 @@ interface ExitSaid {
 }
 
 export interface EosDb {
+  /** The rules version in use: its first day, and what of it is below the legal minimum (T-0290). */
+  rules: { from: string; below: NonNullable<Settlement['rules_below_law']> };
   loans: LoansDb;
   /** Where the un-returned custody comes from (none without it). */
   custody: CustodyDb | null;
@@ -92,7 +94,7 @@ export interface EosDb {
 }
 
 export function createEosDb({ loans = createLoansDb(), custody = null }: { loans?: LoansDb; custody?: CustodyDb | null } = {}): EosDb {
-  return { loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, cashExempt: false, me: null, paymentKeys: new Map(), seq: 0 };
+  return { rules: { from: '2005-01-01', below: [] }, loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, cashExempt: false, me: null, paymentKeys: new Map(), seq: 0 };
 }
 
 /** The OPEN custody assignments of an employee, oldest first (`custody::clearance::outstanding_of`). */
@@ -193,6 +195,7 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
     other_in_award: db.otherInAward,
   });
   if (!contract) result.warnings.unshift('NO_CONTRACT');
+  if (db.rules.below.length > 0) result.warnings.unshift('RULES_BELOW_LAW');
   if (parts.some((part) => part.formula_stopped)) result.warnings.push('FORMULA_STOPPED');
   // Custody: charges of items returned since drop out; the rest is deducted; uncharged items need a waiver.
   const resolution = (settlementId ? db.resolutions.get(settlementId) : undefined) ?? { charges: [], reason: null };
@@ -222,6 +225,8 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
   return {
     ...result,
     ...exit.fields,
+    rules_effective_from: db.rules.from,
+    rules_below_law: db.rules.below.length > 0 ? db.rules.below : undefined,
     wage_parts: parts,
     loan_covered: result.loan_deduction - uncovered,
     loan_uncovered: uncovered,
@@ -299,7 +304,6 @@ function stored(db: EosDb, input: SettlementInput, calculated: ReturnType<typeof
     last_working_day: input.last_working_day,
     status: 'DRAFT',
     ...calculated,
-    rules_effective_from: '2005-01-01',
     approval_request_id: null,
     note: input.note ?? null,
     calculated_at: now,
@@ -454,6 +458,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       if (!fresh.warnings.includes('CUSTODY_OUTSTANDING')) {
         const wage = ['NO_CONTRACT', 'FORMULA_STOPPED'].find((code) => fresh.warnings.includes(code));
         if (wage) return error(409, 'CONFLICT', [{ field: 'wage', code: wage }]);
+        if (fresh.warnings.includes('RULES_BELOW_LAW')) return error(409, 'CONFLICT', [{ field: 'rules', code: 'RULES_BELOW_LAW' }]);
         if (takenBack) return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'CONFIRMATION_OUTDATED' }]);
         if (fresh.warnings.includes('NOTICE_AND_COMPENSATION_BOTH') && !fresh.notice_and_compensation_confirmed) {
           return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'NOTICE_AND_COMPENSATION_BOTH' }]);

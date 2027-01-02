@@ -4,15 +4,17 @@
 //  3. the start-up JS (entry + every chunk index.html modulepreloads) exceeds START_UP_BUDGET_BYTES;
 //  4. mock code (MSW) reached the production build.
 // Budgets 2 + 3 = measured size + ~10 %, so a gain stays (T-0134, 2026-12-12: entry 161.0 kB, start-up 494.8 kB;
-// re-set 2026-12-27, PR #785, after the top-bar menus left the start-up JS: entry 91.6 kB, start-up 447.9 kB).
+// re-set 2026-12-27, PR #785, after the top-bar menus left the start-up JS: entry 91.6 kB, start-up 447.9 kB;
+// lowered 2027-01-02, after the page table got its own chunk: entry 53.1 kB, start-up 402.0 kB. That chunk, `pages-*.js`
+// (46 kB), is fetched beside the session request, so it is not in these numbers).
 // Remedy when it fails: lazy-load the page or the heavy dependency (web/README.md "Bundle budget").
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const CHUNK_BUDGET_BYTES = 500 * 1000;
-export const ENTRY_BUDGET_BYTES = 101 * 1000;
-export const START_UP_BUDGET_BYTES = 495 * 1000;
+export const ENTRY_BUDGET_BYTES = 60 * 1000;
+export const START_UP_BUDGET_BYTES = 445 * 1000;
 
 /** Strings only MSW's browser runtime contains; the mock client is `vite --mode mock` only. */
 const MOCK_MARKERS = ['mockServiceWorker', '[MSW]'];

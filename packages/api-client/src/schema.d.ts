@@ -2035,6 +2035,14 @@ export interface paths {
         };
         get: operations["listEosRules"];
         put?: never;
+        /**
+         * @description A version may give more than the Saudi Labour Law, never less: each value below it is refused with 400
+         *     BELOW_LEGAL_MINIMUM at its field, and the message names the article. The limits: `days_per_year` 365 at most; the award
+         *     half a month for each of the first five years and a month for each later one at least (Art. 84), on a wage with every
+         *     part of the contract; on resignation nothing / 1/3 / 2/3 / all from 0 / 2 / over 5 / 10 years at least (Art. 85); no
+         *     other reason is reduced, and only ART_80_DISMISSAL and PROBATION may have no award; the leave balance at the full wage,
+         *     a day = a month / 30 at most (Art. 111).
+         */
         post: operations["createEosRulesVersion"];
         delete?: never;
         options?: never;
@@ -14670,6 +14678,13 @@ export interface components {
          * @enum {string}
          */
         EosLineKind: "EARNING" | "DEDUCTION";
+        /** @description One value of a rules version that gives the employee less than the Labour Law (T-0290). */
+        EosRuleBelowLaw: {
+            /** @description The article of the Labour Law it goes below, e.g. "84". */
+            article: string;
+            /** @description The value inside `rules`: `first_rate_bp`, `resignation_tiers`, `awards.RETIREMENT` … */
+            field: string;
+        };
         /** @description The rules (one version). */
         EosRules: {
             /**
@@ -14683,7 +14698,7 @@ export interface components {
             };
             /**
              * Format: int64
-             * @description Days of a service year (pro rata of partial years), 360–366.
+             * @description Days of a service year (pro rata of partial years), 360–366; a new version 365 at most.
              */
             days_per_year: number;
             /**
@@ -14698,18 +14713,18 @@ export interface components {
             first_years: number;
             /**
              * Format: int64
-             * @description The day wage of the leave encashment = monthly wage / this (default 30).
+             * @description The day wage of the leave encashment = monthly wage / this (default 30, the most a new version may have).
              */
             leave_days_per_month: number;
             /**
-             * @description The wage the unused annual leave is paid at (default basic + housing + other). Recurring allowances beyond
+             * @description The wage the unused annual leave is paid at (default basic + housing + other; a new version names all three). Recurring allowances beyond
              *     the contract always count as well.
              */
             leave_wage_components: components["schemas"]["WageComponent"][];
             /** @description Art. 85, ascending by `min_years`; the first tier must start at 0. */
             resignation_tiers: components["schemas"]["ResignationTier"][];
             /**
-             * @description The wage base of the award (default the last actual wage: basic + housing + other). Recurring allowances beyond the
+             * @description The wage base of the award (default the last actual wage: basic + housing + other; a new version names all three). Recurring allowances beyond the
              *     contract always count as well.
              */
             wage_components: components["schemas"]["WageComponent"][];
@@ -14725,6 +14740,11 @@ export interface components {
         };
         /** @description One rules version. */
         EosRulesVersion: {
+            /**
+             * @description What in `rules` gives the employee less than the Labour Law; empty = nothing. Only a version saved before these
+             *     limits were checked has any: it stays as it was saved and in force, and a new version puts it right.
+             */
+            below_law: components["schemas"]["EosRuleBelowLaw"][];
             created_at: components["schemas"]["Timestamp"];
             effective_from: components["schemas"]["CivilDate"];
             /** Format: uuid */
@@ -25755,6 +25775,11 @@ export interface components {
              *     counts as paid. Always sent.
              */
             payment_reversals?: components["schemas"]["SettlementPaymentReversal"][];
+            /**
+             * @description What of that version gives less than the Labour Law, each with its article, as calculated (warning RULES_BELOW_LAW,
+             *     T-0290). Not sent when nothing does; a draft from before gets it with its next calculation.
+             */
+            rules_below_law?: components["schemas"]["EosRuleBelowLaw"][];
             /** @description The rules version used. */
             rules_effective_from: components["schemas"]["CivilDate"];
             service: components["schemas"]["ServicePeriod"];
@@ -25778,7 +25803,8 @@ export interface components {
             wage_parts?: components["schemas"]["SettlementWagePart"][] | null;
             /**
              * @description LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
-             *     NO_CONTRACT (blocks sending), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+             *     NO_CONTRACT (blocks sending), RULES_BELOW_LAW (`rules_below_law`: blocks sending until a lawful rules version starts on
+             *     or before the last working day and after the one used, then recalculate), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
              *     they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
@@ -34388,7 +34414,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (the rules version of his last working day gives less than the Labour Law, the articles in the message, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
             200: {
                 headers: {
                     [name: string]: unknown;

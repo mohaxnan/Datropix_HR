@@ -95,7 +95,7 @@ import { onRowKeys } from './rowKeys';
 import { useTablePeople } from './tableAddress';
 import { DEFAULT_PAGE_SIZE, type PageSize, type PeopleTab, inTab, pageCount, pageOfRow, pageRows } from './runPageModel';
 import { useRunDirectory } from './runDirectory';
-import { useRecordRights } from '../groupRights';
+import { useRecordRights, useRunRights } from '../groupRights';
 
 /** Only once somebody opens the loans of a person (T-0279 S2): its own chunk. */
 const LoanDrawer = lazy(() => import('./loans/LoanDrawer').then((module) => ({ default: module.LoanDrawer })));
@@ -141,6 +141,7 @@ export function EmployeesTable({
   onShow,
   onAdd,
   onUpload,
+  onSaid,
   onReport,
   onBankFile,
   picking: choosing,
@@ -157,6 +158,8 @@ export function EmployeesTable({
   onAdd: AddFor;
   /** Opens the upload of an Excel file; null = nothing can be entered. */
   onUpload: (() => void) | null;
+  /** What was saved here, for the page to say. */
+  onSaid: (message: string) => void;
   /** Opens the report to print it or save it as PDF; null = not for this reader. */
   onReport: (() => void) | null;
   onBankFile: () => void;
@@ -168,6 +171,7 @@ export function EmployeesTable({
   const { run, items: entered, changed } = month;
   const [panel, setPanel] = useState<Person | null>(null);
   const pick = usePick();
+  const mayInRun = useRunRights(month.run);
   const directory = useRunDirectory();
   const dates = useDateFormatters();
   const today = useTodayCivilDate();
@@ -349,6 +353,10 @@ export function EmployeesTable({
   // An allowance nobody has never takes the plain name from an item people work with.
   const isSpare = (item: (typeof listed)[number]) => !withLine.has(itemKey(item)) && !!everyItem.split?.fixedPay.includes(item);
   const inNameOrder = [...listed.filter((item) => !isSpare(item)), ...listed.filter(isSpare)];
+  /** An addition and a deduction may carry one name: only then does the head of its column say which of the two it is. */
+  const namesOf = (deductions: boolean) => new Set(inNameOrder.filter(({ kind }) => (kind === 'DEDUCTION') === deductions).map((item) => lineLabel(item)));
+  const [earned, deducted] = [namesOf(false), namesOf(true)];
+  const onBothSides = new Set(inNameOrder.filter((item) => earned.has(lineLabel(item)) && deducted.has(lineLabel(item))).map((item) => itemKey(item)));
   const itemLabels = new Map(distinctLabels(inNameOrder.map((item) => lineLabel(item))).map((label, index) => [itemKey(inNameOrder[index]!), label]));
   // The grouped table of a wide screen: every item a column, under its band (T-0235). A phone shows the standard columns.
   const grouped = wide && view.layout === 'grouped';
@@ -571,7 +579,8 @@ export function EmployeesTable({
     if (isItemColumn(id)) {
       return (
         <th key={id} scope="col" aria-sort={ariaSort(sort, id)} className={itemClasses}>
-          <span className="block text-xs">{t(`table.itemOf.${id.startsWith('EARNING') ? 'allowances' : 'deductions'}`)}</span> {explained(id, sortable(id, labelOf(id)))}
+          {onBothSides.has(id) ? <><span className="block text-xs">{t(`table.itemOf.${id.startsWith('EARNING') ? 'allowances' : 'deductions'}`)}</span> </> : null}
+          {explained(id, sortable(id, labelOf(id)))}
         </th>
       );
     }
@@ -602,7 +611,8 @@ export function EmployeesTable({
         </th>
         {open[id].map((item) => (
           <th key={item.key} scope="col" className={itemClasses}>
-            <span className="sr-only">{t(`table.itemOf.${id}`)}</span> {item.label}
+            {onBothSides.has(item.key) ? <><span className="block text-xs">{t(`table.itemOf.${id}`)}</span> </> : null}
+            {item.label}
           </th>
         ))}
       </Fragment>
@@ -1211,7 +1221,7 @@ export function EmployeesTable({
         <PrintResult print={print} scope="chosen" run={run} outdated={changed} nameOf={nameOf} />
       </PickBar>
       {tool === 'customise' ? (
-        <CustomiseDrawer view={{ ...view, sort }} offered={offeredIds} extraOffered={extras} itemBands={itemBands} labelOf={labelOf} onView={setView} onClose={() => setTool(null)} />
+        <CustomiseDrawer view={{ ...view, sort }} offered={offeredIds} extraOffered={extras} itemBands={itemBands} labelOf={labelOf} splitOf={mayInRun('CHANGE_SETTINGS') ? (run.pay_group_id ?? null) : null} onView={setView} onSaid={onSaid} onClose={() => setTool(null)} />
       ) : null}
       {tool === 'differences' ? (
         <DifferencesDrawer

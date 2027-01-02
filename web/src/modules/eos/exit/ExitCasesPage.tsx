@@ -1,4 +1,4 @@
-import { AlarmClockIcon, AlertTriangleIcon, CheckIcon, FilterIcon, LoaderIcon, type LucideIcon, PlusIcon, SearchIcon, UserRoundMinusIcon, XIcon } from 'lucide-react';
+import { AlarmClockIcon, AlertTriangleIcon, CheckIcon, EyeIcon, FilterIcon, LoaderIcon, type LucideIcon, PlusIcon, SearchIcon, UserRoundMinusIcon, XIcon } from 'lucide-react';
 import { useState } from 'react';
 import { daysBetween } from '@datropix/date-utils';
 import { Link } from '@/app/router';
@@ -145,7 +145,7 @@ function Cases() {
       </div>
       {shown.length > 0 ? (
         <>
-          <CasesTable items={shown.slice(0, count)} settlements={settlements} today={today} amounts={settlements !== null} />
+          <CasesTable items={shown.slice(0, count)} settlements={settlements} directory={directory} today={today} amounts={settlements !== null} />
           <LoadMore hasMore={shown.length > count} loading={false} failure={null} onClick={() => setCount((now) => now + STEP)} />
         </>
       ) : items.length === 0 ? (
@@ -201,7 +201,7 @@ function Cards({ items, today, filters, onChange }: { items: readonly ExitCase[]
               </span>
               <span className="min-w-0 flex-1 self-center text-sm text-muted-foreground">{t(`exit.list.cards.${key}`)}</span>
               <input type="checkbox" className="mt-1 size-4 shrink-0 accent-primary" checked={on} onChange={toggle} />
-            </span>
+            </span>{' '}
             <span className="text-2xl font-semibold tabular-nums">{number}</span>
           </label>
         );
@@ -210,10 +210,10 @@ function Cards({ items, today, filters, onChange }: { items: readonly ExitCase[]
   );
 }
 
-function CasesTable({ items, settlements, today, amounts }: { items: readonly ExitCase[]; settlements: Settlements; today: string; amounts: boolean }) {
+/** `directory`: the one the page waited for. Its own would still be loading at first, and the progress wrong. */
+function CasesTable({ items, settlements, directory, today, amounts }: { items: readonly ExitCase[]; settlements: Settlements; directory: ReturnType<typeof useEmployeeDirectory>; today: string; amounts: boolean }) {
   const { t } = useEosTranslation();
   const dates = useDateFormatters();
-  const directory = useEmployeeDirectory();
   const caption = t('exit.list.caption');
   const columns = ['employee', 'status', 'reason', 'lastDay', 'dueBy', 'progress', 'settlement', ...(amounts ? (['amount'] as const) : []), 'details'] as const;
   return (
@@ -252,7 +252,7 @@ function CasesTable({ items, settlements, today, amounts }: { items: readonly Ex
                 <td className={tdClasses}>
                   <ExitStatusBadge status={c.status} />
                 </td>
-                <td className={cn(tdClasses, 'min-w-36')}>{t(`exit.reason.${c.legal_reason}`)}</td>
+                <td className={cn(tdClasses, 'min-w-28')}>{t(`exit.reason.${c.legal_reason}`)}</td>
                 <td className={cn(tdClasses, 'whitespace-nowrap')}>
                   {dates.civil(c.last_working_day)}
                   <Nearness exitCase={c} today={today} />
@@ -271,8 +271,8 @@ function CasesTable({ items, settlements, today, amounts }: { items: readonly Ex
                 <td className={tdClasses}>{settlement?.payment ? <PaymentBadge settlement={settlement} /> : c.settlement_status ? <SettlementStatusBadge status={c.settlement_status} /> : <NoneYet />}</td>
                 {amounts ? <td className={moneyClasses}>{settlement ? <Money halalas={settlement.net_amount} /> : <NoneYet />}</td> : null}
                 <td className={cn(tdClasses, 'whitespace-nowrap')}>
-                  <Link href={EOS_PATHS.exitCase(c.id)} aria-label={t('exit.list.detailsOf', { name })} className="text-primary underline-offset-4 hover:underline">
-                    {t('exit.list.col.details')}
+                  <Link href={EOS_PATHS.exitCase(c.id)} aria-label={t('exit.list.detailsOf', { name })} title={t('exit.list.col.details')} className="inline-flex size-6 items-center justify-center text-primary">
+                    <EyeIcon className="size-4" aria-hidden="true" />
                   </Link>
                 </td>
               </tr>

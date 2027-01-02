@@ -7,7 +7,7 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { calculate, createPayrollDb, createPayrollHandlers, runSummaryOf } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
-import { runNotesOf } from '@/mocks/runNotesMock';
+import { NOTE_WRITER, runNotesOf } from '@/mocks/runNotesMock';
 import { leaveOut } from '@/mocks/salaryHoldsMock';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
@@ -37,6 +37,7 @@ function setup(first: RequestHandler[] = []) {
       return undefined;
     }),
     ...first,
+    http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: NOTE_WRITER.id })),
     ...createPeopleHandlers(people),
     ...createPayrollHandlers(db),
   ]);
@@ -380,7 +381,7 @@ describe('a note that is being written is never lost (q1041)', () => {
     const { text } = (await request.clone().json()) as { text: string };
     const old = list.get(key) ?? [];
     if (request.method === 'PATCH') Object.assign(old[0]!, { text, version: old[0]!.version + 1 });
-    else list.set(key, [{ id: 'b0000000-0000-4000-8000-0000000000f9', text, created_by: null, created_at: '2026-12-20T09:00:00Z', updated_by: null, updated_at: null, version: 1, may_change: true }, ...old]);
+    else list.set(key, [{ id: 'b0000000-0000-4000-8000-0000000000f9', text, created_by: NOTE_WRITER, created_at: '2026-12-20T09:00:00Z', updated_by: null, updated_at: null, version: 1, may_change: true }, ...old]);
   };
 
   it('a lost answer is said, and saving again makes no second note (q1041-2)', async () => {
@@ -433,6 +434,26 @@ describe('a note that is being written is never lost (q1041)', () => {
       expect(await drawer.findByText('أُضيفت الملاحظة.')).toBeVisible();
       expect(stored(api)).toEqual(['أ ب ج']);
     });
+  });
+
+  it('the same words of a colleague are not taken for the note that was sent (q1049-8)', async () => {
+    let tries = 0;
+    const api: ReturnType<typeof setup> = setup([
+      http.post(NOTES, () => {
+        tries += 1;
+        if (tries > 1) return undefined;
+        // The first try never arrives, and a colleague writes the same meanwhile.
+        runNotesOf(api.db).notes.set(`${api.run.id} ${api.slips()[0]!.employee_id}`, [{ id: 'b0000000-0000-4000-8000-0000000000f7', text: 'راجعته', created_by: { ...NOTE_WRITER, id: 'colleague' }, created_at: '2026-12-20T09:00:00Z', updated_by: null, updated_at: null, version: 1, may_change: true }]);
+        return HttpResponse.error();
+      }),
+    ]);
+    const { user, form, save, drawer } = await startNote(api, 'راجعته');
+    await save();
+    await form.findByRole('alert');
+    await user.type(form.getByRole('textbox', { name: /الملاحظة/ }), ' أمس');
+    await save();
+    expect(await drawer.findByText('أُضيفت الملاحظة.')).toBeVisible();
+    expect(stored(api)).toEqual(['راجعته أمس', 'راجعته']);
   });
 
   it('a change whose answer was lost is not called the change of somebody else', async () => {

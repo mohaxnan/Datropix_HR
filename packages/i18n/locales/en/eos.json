@@ -907,5 +907,30 @@
       "FIXED": "Fixed term",
       "INDEFINITE": "No end date"
     }
+  },
+  "rulesBelowLaw": {
+    "title": "The version of the end-of-service rules in force from {{from}} has a value below the legal minimum:",
+    "item": "{{value}}: below the minimum of Article {{article}}",
+    "field": {
+      "days_per_year": "Days of a service year",
+      "first_years": "Number of first years",
+      "first_rate_bp": "Share for the first years",
+      "after_rate_bp": "Share for the later years",
+      "wage_components": "Award wage",
+      "leave_wage_components": "Wage of the leave balance",
+      "leave_days_per_month": "Divisor of a leave day",
+      "resignation_tiers": "Resignation tiers"
+    },
+    "award": "Award for: {{type}}",
+    "other": "Another value",
+    "next": {
+      "between": "The settlement cannot be sent for approval until the rule is corrected: a new version of the rules is added that starts after {{from}} and no later than {{last}}, and then you recalculate the settlement.",
+      "before": "The settlement cannot be sent for approval until the rule is corrected: a new version of the rules is added that starts on {{last}} or earlier, and then you recalculate the settlement.",
+      "stuck": "This settlement cannot be sent for approval at the moment. This version starts on the last working day itself. The system does not take two versions that start on the same day, and an earlier one does not count for this day. There is currently no way to correct this in the system."
+    },
+    "who": "Versions of the rules are added by whoever has the permission “Manage end-of-service rules”.",
+    "open": "Open the end-of-service rules",
+    "refused": "The settlement was not sent: the rules version it was calculated with has a value below the legal minimum. The notes under the amounts say which value and what to do.",
+    "refusedRecalculate": "The settlement was not sent: the rules version it is calculated with has a value below the legal minimum. Recalculate to see which value it is and what to do."
   }
 }

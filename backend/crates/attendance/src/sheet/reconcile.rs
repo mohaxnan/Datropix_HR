@@ -815,6 +815,7 @@ mod tests {
             excused_minutes: 0,
             overtime_requested_minutes: None,
             deduction_exempt: false,
+            punch_exempt: false,
         }
     }
 

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
@@ -235,6 +235,39 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
     expect(await screen.findByText(/تم التنازل عن بعض العهد/)).toBeInTheDocument();
     for (const todo of [/راجعها قبل الاعتماد/, /أعد الحساب وراجع المبالغ/, /لا تُرسل التسوية للاعتماد/]) expect(screen.queryByText(todo)).toBeNull();
+  });
+
+  it('a value of the rules below the legal minimum: which one, what to do, and it is not sent (T-0290)', async () => {
+    const { client, db, people } = mockApi();
+    db.rules = { from: '2026-01-01', below: [{ field: 'first_rate_bp', article: '84' }, { field: 'awards.RETIREMENT', article: '84' }] };
+    const draft = await draftFor(client, people.employees[0]!.id);
+    const shown = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
+    expect(await screen.findByText('Share for the first years: below the minimum of Article 84')).toBeInTheDocument();
+    expect(screen.getByText('Award for: Retirement: below the minimum of Article 84')).toBeInTheDocument();
+    expect(screen.getByText(/starts after .* and no later than/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open the end-of-service rules' })).toBeNull();
+    await shown.user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    await confirmSending(shown.user);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/The notes under the amounts/);
+    expect(db.settlements[0]!.status).toBe('DRAFT');
+    shown.unmount();
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.eosRead, PERMISSION.eosRuleManage]), locale: 'en' });
+    expect(await screen.findByRole('link', { name: 'Open the end-of-service rules' })).toHaveAttribute('href', '/admin/settings/eos');
+  });
+
+  it('rules below the minimum: a draft from before is recalculated first; a version that starts on the last day cannot be corrected', async () => {
+    const { client, db, people } = mockApi();
+    const draft = await draftFor(client, people.employees[0]!.id);
+    db.rules = { from: '2026-06-30', below: [{ field: 'resignation_tiers', article: '85' }] };
+    const { user } = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Send for approval' }));
+    await confirmSending(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Recalculate to see which value it is/);
+    await eosApi.recalculate(client, draft.id);
+    cleanup();
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
+    expect(await screen.findByText(/There is currently no way to correct this/)).toBeInTheDocument();
+    expect(screen.queryByText(/until the rule is corrected/)).toBeNull();
   });
 
   it('the wage of the leave balance is said when it is another one', async () => {

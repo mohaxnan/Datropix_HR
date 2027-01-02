@@ -18,6 +18,7 @@ import {
   type CalculatorErrors,
   exitLinesOf,
   isBothLinesUnconfirmed, isLoanPayoutInPayroll,
+  isRulesBelowLaw,
   isConfirmationOutdated,
   isCustodyOutstanding,
   settlementActions,
@@ -82,6 +83,7 @@ function SettlementView({
   const [custodyBlocked, setCustodyBlocked] = useState(false);
   const [confirmationOutdated, setConfirmationOutdated] = useState(false);
   const [loanBlocked, setLoanBlocked] = useState(false);
+  const [rulesBlocked, setRulesBlocked] = useState(false);
   const [wageBlocked, setWageBlocked] = useState<ReturnType<typeof wageRefusal>>(null);
   const custodyHeading = useRef<HTMLHeadingElement | null>(null);
   // The exit lines (T-0152 S2): why sending stopped, a change not saved yet, and what the last save changed.
@@ -138,6 +140,7 @@ function SettlementView({
     setCustodyBlocked(false);
     setConfirmationOutdated(false);
     setLoanBlocked(false);
+    setRulesBlocked(false);
     setWageBlocked(null);
     const outcome = await callApi(() => eosApi.submit(client, s.id));
     if (outcome.ok) {
@@ -163,6 +166,10 @@ function SettlementView({
     const wage = wageRefusal(outcome.failure);
     if (wage) {
       setWageBlocked(wage);
+      return;
+    }
+    if (isRulesBelowLaw(outcome.failure)) {
+      setRulesBlocked(true);
       return;
     }
     if (isLoanPayoutInPayroll(outcome.failure)) {
@@ -230,6 +237,12 @@ function SettlementView({
         {wageBlocked ? (
           <InlineMessage tone="danger" role="alert">
             {t(`detail.wageRefused.${wageBlocked}`)}
+          </InlineMessage>
+        ) : null}
+        {rulesBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            {/* A draft from before says which value only once it is calculated again. */}
+            {t(s.warnings.includes('RULES_BELOW_LAW') ? 'rulesBelowLaw.refused' : 'rulesBelowLaw.refusedRecalculate')}
           </InlineMessage>
         ) : null}
         {loanBlocked ? (

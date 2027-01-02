@@ -275,11 +275,16 @@ struct Records {
 }
 
 impl Records {
-    /// The decision on this row while the day is as it was then.
+    /// The decision on this row while the day is as it was then. A confirmed day without the row was exempt from punching: its
+    /// decision is kept and counts for nothing.
     fn decision(&self, employee: Uuid, day: &SheetDay, item: Decidable) -> Option<&StoredDecision> {
-        self.decisions
-            .get(&(employee, day.date, item))
-            .filter(|d| self.frozen || d.facts == day.facts(item))
+        self.decisions.get(&(employee, day.date, item)).filter(|d| {
+            if self.frozen {
+                day.has(item)
+            } else {
+                d.facts == day.facts(item)
+            }
+        })
     }
 
     /// A decision was made on this row and the day changed since.
@@ -780,6 +785,7 @@ async fn confirmed_records(
             excused_minutes: value.excused_minutes,
             overtime_requested_minutes: value.overtime_requested_minutes,
             deduction_exempt: value.deduction_exempt,
+            punch_exempt: false,
         });
     }
     records.count_this_month();
@@ -921,7 +927,7 @@ async fn pending_corrections(
 }
 
 /// The overtime minutes accepted by decisions in force on days of the year of `scope`, without those
-/// of this sheet itself ([`Records::count_this_month`] knows which of them still count).
+/// of this sheet itself ([`Records::count_this_month`] knows which of them still count) and those on a day he is exempt from punching.
 async fn accepted_in_year(
     tx: &mut TenantTx,
     employees: &[Uuid],
@@ -931,10 +937,13 @@ async fn accepted_in_year(
     let first = NaiveDate::from_ymd_opt(year, 1, 1).ok_or_else(AppError::internal)?;
     let last = NaiveDate::from_ymd_opt(year, 12, 31).ok_or_else(AppError::internal)?;
     let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-        "SELECT employee_id, COALESCE(SUM(accepted_minutes), 0)::bigint FROM time_sheet_decisions \
+        "SELECT employee_id, COALESCE(SUM(accepted_minutes), 0)::bigint FROM time_sheet_decisions d \
          WHERE tenant_id = $1 AND employee_id = ANY($2) AND work_date BETWEEN $3 AND $4 \
            AND sheet_id IS DISTINCT FROM $5 \
-           AND item = 'OVERTIME' AND decision = 'ACCEPTED' AND ended_at IS NULL GROUP BY employee_id",
+           AND item = 'OVERTIME' AND decision = 'ACCEPTED' AND ended_at IS NULL \
+           AND NOT EXISTS (SELECT 1 FROM time_employee_rules r WHERE r.tenant_id = d.tenant_id \
+             AND r.employee_id = d.employee_id AND r.punch_exempt AND r.effective_from <= d.work_date \
+             AND (r.effective_to IS NULL OR r.effective_to >= d.work_date)) GROUP BY employee_id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employees)
