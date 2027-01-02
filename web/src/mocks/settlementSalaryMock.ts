@@ -25,6 +25,7 @@ export function salaryIn(db: EosDb, id: string | undefined) {
     ...(months.some(({ state }) => state === 'RUN_NOT_LOCKED') ? ['SALARY_IN_SENT_RUN'] : []),
     ...(isStuck(fields as Settlement) ? ['SALARY_NOT_CALCULATED'] : []),
     ...(months.some(({ state }) => state === 'PAID_TOO_LONG') ? ['SALARY_PAID_TOO_LONG'] : []),
+    ...(months.some(({ state }) => state === 'SENT_RUN_TOO_LONG') ? ['SALARY_SENT_RUN_TOO_LONG'] : []),
     ...(months.some((one) => one.counts && one.outside_amount > 0) ? ['SALARY_PART_BY_HAND'] : []),
     ...(months.some((one) => one.counts && one.kept_back > 0) ? ['SALARY_DEDUCTIONS_LEFT'] : []),
     ...(months.some((one) => one.bank_file_exported) ? ['SALARY_BANK_FILE_EXPORTED'] : []),

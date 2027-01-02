@@ -312,7 +312,17 @@
     },
     "signature": "Signature and date",
     "footer": "Dues calculated under the Saudi Labour Law (Articles 84, 85 and 87) with the rules in force from {{date}}. Amounts in Saudi riyals.",
-    "footerSet": "The calculated amounts follow the Saudi Labour Law (Articles 84, 85 and 87) and the rules in force from {{date}}. Amounts marked as set by hand were set by the company. Amounts in Saudi riyals."
+    "footerSet": "The calculated amounts follow the Saudi Labour Law (Articles 84, 85 and 87) and the rules in force from {{date}}. Amounts marked as set by hand were set by the company. Amounts in Saudi riyals.",
+    "ackMonth": {
+      "run": "{{month}} (paid in the payroll run)",
+      "leftOut": "{{month}} (left out of this settlement)",
+      "not": "{{month}} (not in this settlement)"
+    },
+    "ackListed": "I, {{name}}, confirm that I received the dues listed in this settlement.",
+    "ackMonths": "This does not cover the salary of these months, because it is not in this settlement: {{months}}.",
+    "ackNoSalary": "This does not cover any salary, because no month of the salary is in this settlement.",
+    "ackByHand": "It does not cover overtime and additions that are paid by hand outside its amount: {{months}}.",
+    "ackHandMonth": "{{month}} ({{amount}} SAR)"
   },
   "exitLines": {
     "title": "Exit amounts",
@@ -1234,7 +1244,7 @@
       "ATTENDANCE_SHEET_CHANGED": "The settlement was not sent: the last days or their attendance changed after the review. Ask for the review again."
     },
     "about": "About this review",
-    "noPay": "These days are in no confirmed monthly sheet and in no locked payroll run. The salary in this settlement counts with them while the monthly sheet is not confirmed; they confirm no day for a payroll run.",
+    "noPay": "These days are in no confirmed monthly sheet and in no locked payroll run. If the pay group is paid by the monthly sheet and that sheet is not confirmed, the salary in this settlement counts with these days once they are reviewed. The review confirms no day for a payroll run.",
     "employee": "Employee",
     "lastDay": "Last working day",
     "condition": "Before the settlement is sent",
@@ -1617,7 +1627,7 @@
     "title": "Salary up to the last working day",
     "hint": "Each month that no payroll run has paid, calculated as a run does it. The last day to pay (Article 88) applies to the salary too, whether it is paid here or in a run.",
     "none": "No month of the salary is in this settlement.",
-    "noneDraft": "No month of the salary is in this settlement: payroll runs paid the salary up to the last working day, or the pay group has no run at all, or the settlement was calculated before the salary was part of it. Recalculate to be sure, and if salary is left, pay it in time.",
+    "noneDraft": "No month of the salary is in this settlement: payroll runs paid the salary up to the last working day, or the pay group has no run at all, or the month was locked without the employee and stands under \"Earlier months\", or the settlement was calculated before the salary was part of it. Recalculate to be sure, and if salary is left, pay it in time.",
     "changed": "One of these months was worth another amount at the final approval, so the settlement went back to draft. Recalculate, check the months, then send it again.",
     "stuck": "The settlement is not sent while a month in it cannot be calculated. Repair the cause and recalculate, or leave the month out with a reason.",
     "paidDays": "Days paid: {{paid}} of {{of}}",
@@ -1633,13 +1643,15 @@
       "LEFT_OUT": "Left out of the settlement",
       "SKIPPED": "Skipped month",
       "RUN": "Paid by a run",
-      "TOO_LONG": "Days paid after the last one"
+      "TOO_LONG": "Days paid after the last one",
+      "SENT_TOO_LONG": "Sent run has days after the last one"
     },
     "why": {
-      "LEFT_OUT": "This settlement does not pay it; a payroll run with this employee does. Make sure that a run pays it.",
+      "LEFT_OUT": "This settlement does not pay it. It is paid only if a payroll run includes the employee, so make sure that one does.",
       "SKIPPED": "The run of this month was skipped. The settlement pays it only if you choose so.",
       "RUN": "The run of this month was sent with this employee in it, so the run pays it and this settlement does not.",
-      "TOO_LONG": "A run paid these days, and they are after the last working day. Nothing is taken back by itself. If it must be, add it as a deduction under \"Additions and deductions\"."
+      "TOO_LONG": "A locked run paid these days, and they are after the last working day. Nothing is taken back by itself. If they must be taken back, add them as a deduction under \"Additions and deductions\".",
+      "SENT_TOO_LONG": "This run has days after the last working day; it was sent and is not locked. Nothing is paid yet, so deduct nothing: return the run and calculate it again."
     },
     "problem": {
       "NO_CONTRACT": "No contract covers this month. Add the contract, then recalculate.",

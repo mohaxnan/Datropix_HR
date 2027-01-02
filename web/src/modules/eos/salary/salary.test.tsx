@@ -69,7 +69,8 @@ describe('the last salary in the settlement (T-0290 S-F1)', () => {
     expect(paper.getByText(/^Absence.*:/)).toHaveTextContent('-150.00');
     expect(screen.queryByText(/999\.00/)).toBeNull();
     expect(paper.queryByText(/^Salary of March 2026$/)).toBeNull();
-    expect(screen.queryByText(/is not part of this settlement/)).toBeNull();
+    expect(paper.getByText(/as all my dues for my time with the company/)).toBeInTheDocument();
+    expect(paper.queryByText(/This does not cover/)).toBeNull();
   });
 
   it('deductions above the salary are taken, in words and with a minus', async () => {
@@ -97,9 +98,12 @@ describe('the last salary in the settlement (T-0290 S-F1)', () => {
     expect(w.settlement.net_amount).toBe(w.before);
     const section = await card();
     expect(section.getByText('Left out of the settlement')).toBeInTheDocument();
-    expect(section.getByText(/Make sure that a run pays it/)).toBeInTheDocument();
+    expect(section.getByText(/It is paid only if a payroll run includes the employee/)).toBeInTheDocument();
     expect(section.getByText(`Reason: ${REASON}`)).toBeInTheDocument();
-    expect(within(screen.getByRole('article')).getByText('Salary of March 2026')).toBeInTheDocument();
+    const paper = within(screen.getByRole('article'));
+    expect(paper.getByText('Salary of March 2026')).toBeInTheDocument();
+    expect(paper.getByText(/received the dues listed in this settlement\. This does not cover .*: March 2026 \(left out of this settlement\)\.$/)).toBeInTheDocument();
+    expect(paper.queryByText(/all my dues/)).toBeNull();
   });
 
   it('a skipped month is paid only when it is chosen, and stops nothing until then', async () => {
@@ -129,6 +133,18 @@ describe('the last salary in the settlement (T-0290 S-F1)', () => {
     const paper = within(screen.getByRole('article'));
     expect(paper.getByText('Salary of February 2026').parentElement).toHaveTextContent('Paid in the payroll run');
     expect(paper.queryByText('Salary of March 2026')).toBeNull();
+    // Days paid too long are no month that is missing.
+    expect(paper.getByText(/This does not cover .*: February 2026 \(paid in the payroll run\)\.$/)).toBeInTheDocument();
+  });
+
+  it('a sent run that goes past the last day is to be returned, not deducted; it also pays the month he leaves', async () => {
+    const sent: Partial<SalaryMonth> = { state: 'SENT_RUN_TOO_LONG', lines: [], amount: 0, paid_days: 0, month_days: 0, run_id: 'a7000000-0000-4000-8000-000000000003' };
+    world([salaryMonth('2026-03', { ...sent, from: '2026-03-21', to: '2026-03-31' }), salaryMonth('2026-04', { ...sent, to: '2026-04-30' })]).show();
+    const section = await card();
+    expect(section.getAllByText(/Nothing is paid yet.*return the run and calculate it again/)).toHaveLength(2);
+    expect(section.queryByText(/add them as a deduction/)).toBeNull();
+    expect(section.queryByRole('button')).toBeNull();
+    expect(within(screen.getByRole('article')).getByText(/This does not cover .*: March 2026 \(paid in the payroll run\)\.$/)).toBeInTheDocument();
   });
 
   it('a month that cannot be calculated says why and how to repair it, and stops the sending', async () => {
@@ -180,6 +196,23 @@ describe('the last salary in the settlement (T-0290 S-F1)', () => {
     expect(section.getByText(/Make sure the bank did not pay the employee/)).toBeInTheDocument();
     expect(section.getByText(/^Nobody confirmed the attendance/)).toBeInTheDocument();
     expect(screen.queryByText(/SALARY_/)).toBeNull();
+  });
+
+  it('what he signs leaves out what is paid by hand, and every salary when no month is here', async () => {
+    const first = world([salaryMonth('2026-03', { outside_amount: 12_000 })]).show();
+    expect(await screen.findByText(/^I, .*, confirm that I received the dues listed in this settlement\. It does not cover overtime and additions .*: March 2026 \(120\.00 SAR\)\.$/)).toBeInTheDocument();
+    first.unmount();
+    world([]).show();
+    expect(await screen.findByText(/This does not cover any salary, because no month of the salary is in this settlement\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/as all my dues/)).toBeNull();
+  });
+
+  it('a month with nothing left of it stands on the paper with its lines', async () => {
+    const all = { code: 'UNPAID_LEAVE', kind: 'DEDUCTION', amount: 400_000, quantity: 30, unit: 'DAYS', rate_bp: null } as const;
+    world([salaryMonth('2026-03', { amount: 0, lines: [salaryMonth('2026-03').lines[0]!, all] })]).show();
+    const row = (await within(await screen.findByRole('article')).findByText('Salary of March 2026')).parentElement!;
+    expect(row).toHaveTextContent(/-4,000\.00.*0\.00$/);
+    expect(screen.getByText(/as all my dues/)).toBeInTheDocument();
   });
 
   it('without a month it does not promise that the salary is paid; who only reads has no button', async () => {

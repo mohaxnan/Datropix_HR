@@ -40,6 +40,7 @@ import { sheetRefusal } from './attendance/attendanceModel';
 import { DifferencesSection } from './differences/DifferencesSection';
 import { differenceStop, linesOf } from './differences/differencesModel';
 import { EarlierMonthsSection } from './months/EarlierMonthsSection';
+import { Receipt } from './salary/SalaryLines';
 import { SalarySection } from './salary/SalarySection';
 import { isPayrollBusy, isStuck, salaryStop } from './salary/salaryModel';
 import { additionsOf, monthStop, paidBy, stoppedByMonth } from './months/monthsModel';
@@ -582,7 +583,7 @@ function SettlementView({
 
         <section aria-labelledby="eos-ack" className="break-inside-avoid text-sm">
           <h2 id="eos-ack" className="mb-2 text-base font-semibold">{t('doc.ackTitle')}</h2>
-          <p className="leading-relaxed">{t('doc.ack', { name })}</p>
+          <Receipt settlement={s} name={name} />
           <div className="mt-8 grid grid-cols-3 gap-6">
             {(['employee', 'hr', 'finance'] as const).map((who) => (
               <div key={who} className="flex flex-col gap-8">

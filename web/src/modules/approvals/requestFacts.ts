@@ -194,6 +194,7 @@ export const FACT_LABELS = [
   'salary_to_pay',
   'salary_to_take',
   'salary_months_left_out',
+  'salary_months_skipped',
   'absence_date',
   'absence_hours',
   'absence_minutes',
@@ -367,6 +368,7 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'attendance_left_out_to_pay', label: 'attendance_left_out_to_pay', read: money, line: true, lineLabel: true },
     // And months of his salary that the settlement does not pay.
     { key: 'salary_months_left_out', label: 'salary_months_left_out', read: count, line: true, lineLabel: true },
+    { key: 'salary_months_skipped', label: 'salary_months_skipped', read: count, line: true, lineLabel: true },
     { key: 'award_below_calculated', label: 'award_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'leave_below_calculated', label: 'leave_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'termination_type', label: 'termination_type', read: names('terminationType'), line: true },

@@ -19,7 +19,7 @@ import { DIFFERENCE_WARNINGS, outsideOf, takenOf } from './differences/differenc
 import { useCause } from './differences/useCause';
 import { MONTH_WARNINGS } from './months/monthsModel';
 import { SalaryElsewhere, SalaryPaper } from './salary/SalaryLines';
-import { SALARY_WARNINGS, notHere } from './salary/salaryModel';
+import { SALARY_WARNINGS } from './salary/salaryModel';
 import { RulesBelowLaw } from './RulesBelowLaw';
 import { useEosTranslation } from './useEosTranslation';
 
@@ -273,7 +273,7 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
               </Row>
             ) : null,
           )}
-          {s.status !== 'CANCELLED' && notHere(s).length > 0 ? <SalaryElsewhere settlement={s} /> : null}
+          {s.status !== 'CANCELLED' ? <SalaryElsewhere settlement={s} /> : null}
           {entries.map((entry) => (
             <Row
               key={entry.id}

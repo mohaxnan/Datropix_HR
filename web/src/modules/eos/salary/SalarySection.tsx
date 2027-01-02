@@ -24,6 +24,7 @@ const LOOKS: Record<SalaryStand, { tone: 'success' | 'danger' | 'muted' | 'warni
   LEFT_OUT: { tone: 'muted', icon: CircleMinusIcon },
   SKIPPED: { tone: 'warning', icon: TriangleAlertIcon },
   RUN: { tone: 'info', icon: InfoIcon },
+  SENT_TOO_LONG: { tone: 'warning', icon: TriangleAlertIcon },
   TOO_LONG: { tone: 'warning', icon: TriangleAlertIcon },
 };
 
@@ -96,7 +97,7 @@ function MonthText({ one }: { one: SalaryMonth }) {
   const { tone, icon } = LOOKS[stand];
   const days = t('salary.days', { from: dates.civil(one.from), to: dates.civil(one.to) });
   // Of a month a run pays or that cannot be calculated there is no amount of ours.
-  const counted = stand !== 'RUN' && stand !== 'TOO_LONG' && one.problem === null;
+  const counted = stand !== 'RUN' && stand !== 'TOO_LONG' && stand !== 'SENT_TOO_LONG' && one.problem === null;
   const lines = counted ? all : [];
   return (
     <>

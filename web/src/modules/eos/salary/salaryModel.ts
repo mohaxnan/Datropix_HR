@@ -12,18 +12,20 @@ export type SalaryDecision = Schemas['SettlementSalaryDecision'];
 export const SALARY_REASON_MIN = 10;
 export const SALARY_REASON_MAX = 300;
 /** Each is said on the card of the salary: about one month, or above them. */
-export const SALARY_WARNINGS: readonly string[] = ['SALARY_IN_SENT_RUN', 'SALARY_NOT_CALCULATED', 'SALARY_PAID_TOO_LONG', 'SALARY_CHANGED', 'SALARY_PART_BY_HAND', 'SALARY_DEDUCTIONS_LEFT', 'SALARY_BANK_FILE_EXPORTED'];
+export const SALARY_WARNINGS: readonly string[] = ['SALARY_IN_SENT_RUN', 'SALARY_NOT_CALCULATED', 'SALARY_PAID_TOO_LONG', 'SALARY_SENT_RUN_TOO_LONG', 'SALARY_CHANGED', 'SALARY_PART_BY_HAND', 'SALARY_DEDUCTIONS_LEFT', 'SALARY_BANK_FILE_EXPORTED'];
 
 export const salaryOf = (s: Settlement): SalaryMonth[] => s.salary_months ?? [];
 
 /**
  * What the settlement does with a month. `HERE`: it is in the net. `STUCK`: it should be, and cannot be calculated; the settlement is not sent
- * so. `SKIPPED`: its run was skipped and nobody chose. `RUN` and `TOO_LONG` are only said.
+ * so. `SKIPPED`: its run was skipped and nobody chose. `RUN`, `SENT_TOO_LONG` (a sent run goes past his last day) and `TOO_LONG` (a locked one did)
+ * are only said.
  */
-export type SalaryStand = 'HERE' | 'STUCK' | 'LEFT_OUT' | 'SKIPPED' | 'RUN' | 'TOO_LONG';
+export type SalaryStand = 'HERE' | 'STUCK' | 'LEFT_OUT' | 'SKIPPED' | 'RUN' | 'SENT_TOO_LONG' | 'TOO_LONG';
 export function standOf({ state, decision, counts }: SalaryMonth): SalaryStand {
   if (state === 'RUN_NOT_LOCKED') return 'RUN';
   if (state === 'PAID_TOO_LONG') return 'TOO_LONG';
+  if (state === 'SENT_RUN_TOO_LONG') return 'SENT_TOO_LONG';
   if (decision === 'LEAVE_OUT') return 'LEFT_OUT';
   if (counts) return 'HERE';
   return state === 'SKIPPED' && decision === null ? 'SKIPPED' : 'STUCK';
@@ -33,7 +35,7 @@ export const isStuck = (s: Settlement) => salaryOf(s).some((one) => standOf(one)
 /** A month that cannot be calculated can only be left out; what a run pays or paid is not decided here. */
 export function decisionsFor(one: SalaryMonth): readonly SalaryDecision[] {
   const stand = standOf(one);
-  return stand === 'RUN' || stand === 'TOO_LONG' ? [] : stand === 'STUCK' ? ['LEAVE_OUT'] : ['PAY', 'LEAVE_OUT'];
+  return stand === 'RUN' || stand === 'TOO_LONG' || stand === 'SENT_TOO_LONG' ? [] : stand === 'STUCK' ? ['LEAVE_OUT'] : ['PAY', 'LEAVE_OUT'];
 }
 
 export type SalaryErrors = Partial<Record<'decision' | 'reason', string>>;
@@ -59,5 +61,8 @@ export const isPayrollBusy = (failure: Pick<ApiFailure, 'details'>): boolean => 
 /** The lines that make the amount; what the company pays to the insurance is none. */
 export const linesOfMonth = (one: SalaryMonth) => one.lines.filter(({ kind, amount }) => kind !== 'EMPLOYER' && amount !== 0);
 
+/** Is a sent run to pay this month? One that goes past his last day also has the days before it, in the month he leaves. */
+export const inSentRun = (s: Settlement, one: SalaryMonth): boolean => one.state === 'RUN_NOT_LOCKED' || (one.state === 'SENT_RUN_TOO_LONG' && one.month === s.last_working_day.slice(0, 7));
+
 /** Months the paper he signs must name, because its net is without them: a run pays them, or nobody chose. */
-export const notHere = (s: Settlement): SalaryMonth[] => salaryOf(s).filter((one) => ['RUN', 'LEFT_OUT', 'SKIPPED', 'STUCK'].includes(standOf(one)));
+export const notHere = (s: Settlement): SalaryMonth[] => salaryOf(s).filter((one) => inSentRun(s, one) || ['LEFT_OUT', 'SKIPPED', 'STUCK'].includes(standOf(one)));

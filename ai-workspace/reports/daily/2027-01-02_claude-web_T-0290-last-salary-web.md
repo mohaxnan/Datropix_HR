@@ -4,4 +4,4 @@
 
 ## HANDOFF
 - Next: the web of the amount of a trip and of the tickets in a settlement (contracts of #1151 and #1156).
-- Open row: w-sf1-1, the text of the receipt.
+- Row w-sf1-1: the receipt names the months that are not in the settlement; its wording is for the lawyer.
