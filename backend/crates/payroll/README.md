@@ -499,7 +499,8 @@ way HOUSING is worked out is set here (next section).
   Names, descriptions of ours and `older_names` are in the code; the names stand in the trigger function of 0134 too. «بدل النقل» typed by somebody is TRANSPORT
   (`is_same_allowance`), unless the company gave TRANSPORT a name of its own. Commission `starts_off`: no row = off; 0134 wrote a row, on, for every company before it.
 - **Housing** takes a description of the company (`payroll_item_settings.description`), and its `version` is the one of its setting. Nothing else of it changes here.
-- **What was printed stays:** `PayslipFacts::words` below 2 prints the names BASIC, HOUSING and TRANSPORT had before (`payslip_pdf::OLD_NAMES`).
+- **What was printed stays:** `PayslipFacts::words` below 2 prints the names BASIC, HOUSING and TRANSPORT had before (`payslip_pdf::OLD_NAMES`);
+  below 4 the name ADD_READY_KPI had before ML-1066 (`OLD_KPI_NAME`). A next renaming gets a number of its own.
 - A new deduction needs its `legal_basis` here. A name typed in a run is remembered as before, without one.
 - **Locked switch** (`switch_lock`): EXPENSE_CLAIM stays on while nothing fills it; switching off is refused.
 - **The switch of HOUSING** is refused while a contract that runs, or a planned change of one, has housing, with the number of people. While it is off, every

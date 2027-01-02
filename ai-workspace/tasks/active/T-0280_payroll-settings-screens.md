@@ -1710,3 +1710,12 @@ Branch `task/T-0280-pay-items-live-look-web`, on `task/T-0280-group-settings-who
 - Hours: new words in the drawer, and the example is one sentence with the days of the group; the rest is folded.
 - Not possible now: saving the rules of the company unchanged as an own formula.
 - Tests: payroll settings, settlement settings, formula, calculation settings: 603 passed before the box showed the wage alone; after it, settlement settings, formula and pay items again; i18n 33; tsc and eslint clean. Pictures in Arabic at 1440 and 390 on mock data, not in the repo. Not run: full suite, build, CI, a real server.
+
+### Name of the KPI addition, allowances in the settlement formulas, server (claude-backend, 2027-01-02)
+
+Branch `task/T-0280-pay-items-server2` from main `96ddad4d1`. No migration.
+- ML-1066: ready name of ADD_READY_KPI «حوافز مؤشرات قياس الأداء الرئيسية (KPIs)» (ADD_READY_PERFORMANCE was «حوافز أداء» already). A name a company gave stays. Stored payslips keep the old name (`words` 4 from now on).
+- ML-1206: `words.items` of `GET /v1/eos/settlement-formulas` lists the allowances in use for all four formulas; saving and preview take them; `sample.allowances` in the preview. What counts, 0, switched off, and the legal floor: README of `eos`, last section.
+- The default formulas and every formula without an allowance give what they gave: the tests of before keep their amounts.
+- Open: switching off or deleting an allowance that a settlement formula names is not refused, as it is for the formulas of pay items (payroll does not know the formulas of `eos`).
+- State of the checks: daily report `2027-01-02_claude-backend_T-0280-pay-items-server2.md`.
