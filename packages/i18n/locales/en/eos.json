@@ -108,7 +108,9 @@
     "attendanceToTake": "Attendance differences against the employee",
     "outside": "Days not counted as attendance differences",
     "outsideHint": "Days whose attendance changed in favour of the employee, or whose amount is not calculated. They are not counted here as attendance differences; their amount may have been paid in another way or be among the additions above.",
-    "outsideUnknown": "No amount calculated"
+    "outsideUnknown": "No amount calculated",
+    "salaryToPay": "Salary up to the last working day",
+    "salaryToTake": "Deductions of the last salary above it"
   },
   "col": {
     "tier": "Period",
@@ -282,7 +284,6 @@
     "sendConfirm": "Yes, send for approval",
     "cancelPerson": "Cancelling does not change the employee's status.",
     "cancelExit": "This does not cancel the exit case and does not change the employee's status.",
-    "lastSalary": "The salary of the last month is not part of this settlement: it is calculated in the payroll run. The same last day to pay applies to it (Article 88), so make sure it is paid in time.",
     "unread": "The settlement couldn't be read again after the last change, so warnings may be missing on this page."
   },
   "terms": {
@@ -311,7 +312,17 @@
     },
     "signature": "Signature and date",
     "footer": "Dues calculated under the Saudi Labour Law (Articles 84, 85 and 87) with the rules in force from {{date}}. Amounts in Saudi riyals.",
-    "footerSet": "The calculated amounts follow the Saudi Labour Law (Articles 84, 85 and 87) and the rules in force from {{date}}. Amounts marked as set by hand were set by the company. Amounts in Saudi riyals."
+    "footerSet": "The calculated amounts follow the Saudi Labour Law (Articles 84, 85 and 87) and the rules in force from {{date}}. Amounts marked as set by hand were set by the company. Amounts in Saudi riyals.",
+    "ackMonth": {
+      "run": "{{month}} (paid in the payroll run)",
+      "leftOut": "{{month}} (left out of this settlement)",
+      "not": "{{month}} (not in this settlement)"
+    },
+    "ackListed": "I, {{name}}, confirm that I received the dues listed in this settlement.",
+    "ackMonths": "This does not cover the salary of these months, because it is not in this settlement: {{months}}.",
+    "ackNoSalary": "This does not cover any salary, because no month of the salary is in this settlement.",
+    "ackByHand": "It does not cover overtime and additions that are paid by hand outside its amount: {{months}}.",
+    "ackHandMonth": "{{month}} ({{amount}} SAR)"
   },
   "exitLines": {
     "title": "Exit amounts",
@@ -1206,7 +1217,8 @@
       "NOT_HERE": "Your choice was not saved: this difference is no longer here, because a payroll run has it or it was settled. Close this window and recalculate the settlement.",
       "IN_REVIEW": "Your choice was not saved: the sheet of that month is in review now. Close this window and choose once the sheet is approved.",
       "NOT_TAKEN_BACK": "Your choice was not saved: the company is set not to take back attendance differences, so this one stays out. Close this window.",
-      "PAYROLL_BUSY": "Nothing was saved: a payroll run of this employee is being processed. Close this window and try again in a moment."
+      "PAYROLL_BUSY": "Nothing was saved: a payroll run of this employee is being processed. Close this window and try again in a moment.",
+      "NOT_IN_SETTLEMENT": "Nothing was saved: the settlement no longer decides about this month. Close this window and recalculate the settlement."
     }
   },
   "attendance": {
@@ -1232,7 +1244,7 @@
       "ATTENDANCE_SHEET_CHANGED": "The settlement was not sent: the last days or their attendance changed after the review. Ask for the review again."
     },
     "about": "About this review",
-    "noPay": "These days are in no confirmed monthly sheet and in no locked payroll run. The review is for the settlement only: it confirms no day for pay.",
+    "noPay": "These days are in no confirmed monthly sheet and in no locked payroll run. If the pay group is paid by the monthly sheet and that sheet is not confirmed, the salary in this settlement counts with these days once they are reviewed. The review confirms no day for a payroll run.",
     "employee": "Employee",
     "lastDay": "Last working day",
     "condition": "Before the settlement is sent",
@@ -1284,7 +1296,7 @@
     "confirm": {
       "open": "Confirm the days",
       "title": "Confirm the last days of {{name}}?",
-      "text": "You confirm that you reviewed the days shown, for this settlement. This confirms no day for pay and changes no attendance.",
+      "text": "You confirm that you reviewed the days shown, for this settlement. The salary in it may count with them. This confirms no day for a payroll run and changes no attendance.",
       "submit": "Confirm",
       "done": "The days were confirmed for this settlement."
     },
@@ -1607,8 +1619,85 @@
       "choose": "The settlement was not sent: a day changed after somebody chose what happens with its difference. Choose again, then send it.",
       "ATTENDANCE_CHOICE_OUTDATED": "The settlement was not sent: a day changed after somebody chose what happens with its difference. Recalculate to see which day it is, then choose again.",
       "ATTENDANCE_LINES_CHANGED": "The settlement was not sent: more is now deducted for attendance differences than at the last calculation. Recalculate, check the days, then send it.",
-      "PAYROLL_BUSY": "The settlement was not sent: a payroll run with these days is being processed. Wait a moment, then send it again."
+      "PAYROLL_BUSY": "The settlement was not sent: a payroll run of this employee is being processed. Wait a moment, then send it again."
     },
     "waiting": "Overtime nobody accepted: {{time}}."
+  },
+  "salary": {
+    "title": "Salary up to the last working day",
+    "hint": "Each month that no payroll run has paid, calculated as a run does it. The last day to pay (Article 88) applies to the salary too, whether it is paid here or in a run.",
+    "none": "No month of the salary is in this settlement.",
+    "noneDraft": "No month of the salary is in this settlement: payroll runs paid the salary up to the last working day, or the pay group has no run at all, or the month was locked without the employee and stands under \"Earlier months\", or the settlement was calculated before the salary was part of it. Recalculate to be sure, and if salary is left, pay it in time.",
+    "changed": "One of these months was worth another amount at the final approval, so the settlement went back to draft. Recalculate, check the months, then send it again.",
+    "stuck": "The settlement is not sent while a month in it cannot be calculated. Repair the cause and recalculate, or leave the month out with a reason.",
+    "paidDays": "Days paid: {{paid}} of {{of}}",
+    "toPay": "Amount of the month:",
+    "toTake": "The deductions of the month are more than its salary; the employee owes the rest:",
+    "outside": "Overtime and additions paid by hand, not in this amount:",
+    "keptBack": "Penalties and custody charges above what a month may be deducted, not taken from this month:",
+    "held": "Kept back of this month for a court order, already taken off its amount:",
+    "lines": "Lines of the month",
+    "stand": {
+      "HERE": "In the net",
+      "STUCK": "Cannot be calculated",
+      "LEFT_OUT": "Left out of the settlement",
+      "SKIPPED": "Skipped month",
+      "RUN": "Paid by a run",
+      "TOO_LONG": "Days paid after the last one",
+      "SENT_TOO_LONG": "Sent run has days after the last one"
+    },
+    "why": {
+      "LEFT_OUT": "This settlement does not pay it. It is paid only if a payroll run includes the employee, so make sure that one does.",
+      "SKIPPED": "The run of this month was skipped. The settlement pays it only if you choose so.",
+      "RUN": "The run of this month was sent with this employee in it, so the run pays it and this settlement does not.",
+      "TOO_LONG": "A locked run paid these days, and they are after the last working day. Nothing is taken back by itself. If they must be taken back, add them as a deduction under \"Additions and deductions\".",
+      "SENT_TOO_LONG": "This run has days after the last working day; it was sent and is not locked. Nothing is paid yet, so deduct nothing: return the run and calculate it again."
+    },
+    "problem": {
+      "NO_CONTRACT": "No contract covers this month. Add the contract, then recalculate.",
+      "FORMULA_STOPPED": "A formula in the employee's pay cannot be worked out. Correct it or its data, then recalculate.",
+      "OTHER_LEGAL_ENTITY": "The employee belonged to another legal entity in this month, and that entity owes the salary of the month.",
+      "RUN_CLOSED": "The run of this month was sent or locked without the employee.",
+      "OVER_LIMIT": "The deductions entered for the employee are above what may be taken of a month, or need their consent. Change them as for a run, then recalculate.",
+      "OTHER_AMOUNTS": "An amount waits for the employee in this month that only a run can pay: a payslip correction, an earlier month, a business trip or a penalty given back. If it is a business trip, add its item to this settlement, then recalculate.",
+      "NOT_CALCULATED": "The pay of this month cannot be calculated now; a run of it could not be calculated either."
+    },
+    "attendance": {
+      "MONTHLY_SHEET": "Attendance comes from the confirmed monthly sheet.",
+      "SETTLEMENT_SHEET": "Attendance comes from the review of the last days for this settlement.",
+      "RECORDS": "Attendance as it is recorded: the pay group does not wait for a sheet.",
+      "NOT_REVIEWED": "Nobody confirmed the attendance of these days, so nothing is added or deducted for attendance.",
+      "NOT_USED": "The pay of this pay group does not depend on attendance."
+    },
+    "attendanceTo": "It counts up to {{date}}.",
+    "choose": "Choose",
+    "change": "Change the choice",
+    "leaveOut": "Leave it out",
+    "dialog": "Salary of {{month}}",
+    "dialogText": "The draft is calculated again after saving. Whoever chooses here does not approve the settlement.",
+    "question": "What happens with the salary of this month?",
+    "how": {
+      "PAY": "This settlement pays it",
+      "LEAVE_OUT": "Leave it out with a reason"
+    },
+    "reasonLength": "Write {{min}} to {{max}} characters.",
+    "amountChanged": "Nothing was saved: the amount of this month changed since the last calculation. Close this window and recalculate the settlement, then choose again.",
+    "done": "The choice was saved and the settlement calculated again.",
+    "goTo": "Go to the salary",
+    "notSent": {
+      "repair": "The settlement was not sent: the salary of a month in it cannot be calculated. Repair the cause and recalculate, or leave the month out with a reason.",
+      "SALARY_NOT_CALCULATED": "The settlement was not sent: the salary of a month in it cannot be calculated. Recalculate to see which month and why.",
+      "SALARY_CHANGED": "The settlement was not sent: the salary up to the last working day changed since the last calculation. Recalculate, check the months, then send it."
+    },
+    "busy": "Nothing was saved: a payroll run of this employee is being processed. Try again in a moment.",
+    "paper": {
+      "month": "Salary of {{month}}",
+      "run": "Paid in the payroll run",
+      "not": "Not in this settlement"
+    },
+    "outsideHere": "HR pays it; no payroll run lists it any more.",
+    "keptBackHere": "They stay open, and no later run takes them.",
+    "bankFile": "The run of this month was locked before and its bank file was exported, then the run was reopened. Make sure the bank did not pay the employee, so that nothing is paid twice.",
+    "days": "Days from {{from}} to {{to}}"
   }
 }

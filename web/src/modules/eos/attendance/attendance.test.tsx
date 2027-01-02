@@ -73,7 +73,7 @@ describe('the attendance of the last days before a settlement (T-0290 W9)', () =
     await screen.findByRole('table');
     expect(screen.queryByRole('link', { name: 'Back to the settlement' })).toBeNull();
     await press(user, 'Confirm the days');
-    expect(await screen.findByRole('dialog')).toHaveTextContent('This confirms no day for pay and changes no attendance.');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('This confirms no day for a payroll run and changes no attendance.');
     await inDialog(user, 'Confirm');
     expect(await screen.findByText('The days were confirmed for this settlement.')).toBeInTheDocument();
     expect(screen.getByText(/Days confirmed: 2/)).toBeInTheDocument();

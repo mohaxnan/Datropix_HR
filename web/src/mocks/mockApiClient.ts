@@ -24,6 +24,7 @@ import { seedDrafts } from './draftHandlers';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
 import { differenceLine } from './settlementDifferencesMock';
+import { salaryMonth } from './settlementSalaryMock';
 import { addMockSettlement, createEosDb, createEosHandlers, giveMockExit, recalculateMockSettlement } from './eosHandlers';
 import { addMockExitCase, confirmMockExitCase, createExitCasesDb, createExitCasesHandlers } from './exitCasesMock';
 import { confirmMockExit, createExitPlansDb, createExitPlansHandlers } from './exitPlansMock';
@@ -274,6 +275,13 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     differenceLine(addDays(people.today, -52), { amount: 18_500 }),
     differenceLine(addDays(people.today, -47), { amount: 6_000, state: 'LEFT_OUT', choice: { choice: 'LEAVE_OUT', accepted_minutes: null, reason: 'صُرف له نقدًا الشهر الماضي', chosen_at: rejected.created_at, chosen_by: null } }),
     differenceLine(addDays(people.today, -45), { cause: 'PUNCH', state: 'OVERTIME_OPEN', amount: null, priced: 9_000, overtime_waiting_minutes: 90, overtime_offered_minutes: 60 }),
+  ]);
+  // The last salary: a month whose run was skipped, and the one he left in.
+  const lastMonth = rejected.last_working_day.slice(0, 7);
+  const before = addDays(`${lastMonth}-01`, -1);
+  eos.salary.set(rejected.id, [
+    salaryMonth(before.slice(0, 7), { state: 'SKIPPED', to: before, paid_days: 30, attendance: 'NOT_REVIEWED', attendance_to: null, lines: salaryMonth(lastMonth).lines.slice(0, 1), amount: 400_000 }),
+    salaryMonth(lastMonth, { to: rejected.last_working_day, paid_days: Number(rejected.last_working_day.slice(8)), attendance_to: rejected.last_working_day, outside_amount: 12_000 }),
   ]);
   recalculateMockSettlement(eos, rejected);
   const draftOnly = (ownerId: string, action: string) => {

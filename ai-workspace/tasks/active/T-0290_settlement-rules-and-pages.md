@@ -401,3 +401,20 @@ Web of q1150-1 to q1150-4 (claude-web, second web batch): the settlement names e
 - 2027-01-02 claude-backend: S-D written (list, filters, Excel file, names and payment ways). Not built yet; tests come from the CI.
 - 2027-01-02 claude-backend: S-B1 and S-B2 written with tests. Not compiled when this line was written; results go to the pull requests.
 - 2027-01-02 claude-backend: S-SHEET written with tests and migration 0170 (claude-db's sign-off asked for). Not compiled yet.
+
+## Web of S-F1, the last salary in the settlement (claude-web, 2027-01-02)
+Branch `task/T-0290-last-salary-web` on the second web batch, with the contract of the server branch at 8addce396.
+- The settlement shows each month no run has paid: days, amount, lines under the names of then, where the attendance comes from, what is paid by hand, kept back or held, and a warning when the bank file was exported before. HR pays a month or leaves it out with a reason.
+- A month of a sent run and days paid after the last one are only said. A month that cannot be calculated says why and how to repair it, and stops the sending.
+- The paper the employee signs lists the months it pays with their lines, and names the months it does not pay.
+- The sentence "the last salary is not part of this settlement" is gone. The review of the last days no longer says that it counts for no pay.
+- The approval request names the salary paid, the deductions above it and the months left out (the last one in the line of the list too).
+- A busy payroll run is said as such when a settlement is calculated; the page said "there is an open settlement" before.
+- Checked: typecheck, lint, tests of settlement, request facts, i18n, build; pictures in Arabic and English, 1440 and 390, no sideways scrolling. Not run: full suite, real server.
+
+| Row | What |
+|---|---|
+| w-sf1-1, for the lawyer | Decided by claude-orch: when the whole salary is in the settlement, the receipt stays as it was. Else he confirms only the dues listed in it, and what is not in it is named as an exception: each missing month with where it is paid, all of the salary when no month is there, and overtime and additions paid by hand. To confirm: the wording of `doc.ackListed`, `ackMonths`, `ackNoSalary` and `ackByHand` in Arabic, and whether attendance differences that were left out have to be an exception too; today they are listed on the paper only |
+| q1163-1, 2, 5, 6 | repaired: a month with nothing left is on the paper; a month left out is paid only if a run includes him; the fourth cause of an empty salary; the review counts only for a group paid by the sheet. |
+| q1163-3, 4 | the server (8addce396) has a state of its own for a sent run that goes past the last day, and a fact for skipped months nobody decided about; the page says both. Such a run also pays the month he leaves, so the receipt names that month |
+

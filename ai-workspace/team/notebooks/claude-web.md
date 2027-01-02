@@ -2474,3 +2474,5 @@
 - A pay item that open requests keep on: `OPEN_REQUESTS` and `offRequests` in `paySettings/items/itemTrouble.tsx`.
 - `rolesModel.test.ts` reads the server's catalogue: a self-service right added here fails until the server branch is joined.
 - Taking a whole file from another branch can bring back older words: take the lines that are new.
+||||||| 0d753e337
+- `modules/eos/salary/`: the last salary in the settlement. `standOf` turns state, decision, problem and `counts` into the one word the page shows; lines are named with `useLineLabel(component_names, { words })`, as on a payslip.

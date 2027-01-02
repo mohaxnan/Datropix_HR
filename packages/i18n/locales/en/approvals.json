@@ -1260,6 +1260,10 @@
       "raises_without_past_count": "Raises recorded without paying earlier months",
       "attendance_to_pay": "Attendance differences of closed months paid in the settlement",
       "attendance_to_take": "Attendance differences of closed months deducted in the settlement",
+      "salary_to_pay": "Salary up to the last working day, paid in the settlement",
+      "salary_to_take": "Deductions of the last salary above it, deducted in the settlement",
+      "salary_months_left_out": "Salary months left out of the settlement with a reason",
+      "salary_months_skipped": "Skipped salary months nobody decided about, which the settlement does not pay",
       "attendance_days_left_out": "Days with attendance differences left out of the settlement with a reason",
       "attendance_left_out_to_pay": "Attendance differences in favour of the employee, left out of the settlement",
       "attendance_left_out_to_take": "Attendance differences against the employee, left out of the settlement"

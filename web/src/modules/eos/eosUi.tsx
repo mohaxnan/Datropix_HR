@@ -18,6 +18,8 @@ import { useDuration } from '@/modules/time/timeUi';
 import { DIFFERENCE_WARNINGS, outsideOf, takenOf } from './differences/differencesModel';
 import { useCause } from './differences/useCause';
 import { MONTH_WARNINGS } from './months/monthsModel';
+import { SalaryElsewhere, SalaryPaper } from './salary/SalaryLines';
+import { SALARY_WARNINGS } from './salary/salaryModel';
 import { RulesBelowLaw } from './RulesBelowLaw';
 import { useEosTranslation } from './useEosTranslation';
 
@@ -116,8 +118,8 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
   const negative = s.net_amount < 0;
   const partName = usePartName();
   const wage = wagePartsOf(s);
-  // Those about the last days and about earlier months stand on their own cards.
-  const warnings = shownWarnings(s).filter((code) => !SHEET_WARNINGS.includes(code) && !MONTH_WARNINGS.includes(code) && !DIFFERENCE_WARNINGS.includes(code));
+  // Those about the last days, earlier months and the last salary stand on their own cards.
+  const warnings = shownWarnings(s).filter((code) => !SHEET_WARNINGS.includes(code) && !MONTH_WARNINGS.includes(code) && !DIFFERENCE_WARNINGS.includes(code) && !SALARY_WARNINGS.includes(code));
   const custody = useCustodyTranslation();
   const pick = usePick();
   const cause = useCause();
@@ -256,6 +258,22 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
               <Money halalas={s.notice_owed} negative />
             </Row>
           ) : null}
+          {([['salaryToPay', s.salary_to_pay, 1], ['salaryToTake', s.salary_to_take, -1]] as const).map(([word, sum, sign]) =>
+            sum ? (
+              <Row
+                key={word}
+                label={
+                  <>
+                    {t(`breakdown.${word}`)}
+                    <SalaryPaper settlement={s} sign={sign} />
+                  </>
+                }
+              >
+                <Money halalas={sum} negative={sign < 0} />
+              </Row>
+            ) : null,
+          )}
+          {s.status !== 'CANCELLED' ? <SalaryElsewhere settlement={s} /> : null}
           {entries.map((entry) => (
             <Row
               key={entry.id}
