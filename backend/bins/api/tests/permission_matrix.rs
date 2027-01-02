@@ -8188,7 +8188,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         "leave_change",
         leave_change_record,
         json!({"leave_request_id": approved_leave, "kind": "CANCEL", "leave_type_code": "unpaid", "days": 2,
-            "start_date": "2027-06-07", "end_date_before": "2027-06-08"}),
+            "start_date": "2027-06-07", "end_date_before": "2027-06-08", "pay_may_differ": true}),
     )
     .await;
     // T-0242 S3: a phone binding request and its PENDING phone row (synthetic key hash).

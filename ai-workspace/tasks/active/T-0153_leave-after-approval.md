@@ -90,6 +90,7 @@ Open rows:
 - **q1176-5**: a payslip correction made after the decision job began and before it holds the run has the effect the lock had (q1176-1): in a month without a confirmed sheet the change looks older than the correction, and the list of late differences does not show it. `unconfirmed::leave_taken` has the check for sheets.
 - **q1176-6** (review of `c0c22fcf4`): in a month paid from live attendance a changed paid leave is calculated again at every reading of the list, also after its correction.
 - **q1176-7** (review of `c0c22fcf4`, web texts): the list and `LATE_UNPAID_LEAVE` cover paid leave too, and a null amount is never shown as 0.
+- **q1182-5, built 2027-01-02**: the approval request of a change carries the fact `pay_may_differ` (yes or no), as the preview said it when the change was sent. A run that is locked while the change waits does not alter it.
 - **q1176-2, built 2027-01-02**: paid leave changed in a locked month is on the list `/v1/payroll/late-unpaid-leave` with `paid_days`, in both directions, and the preview says `pay_may_differ`. An amount only in a month paid from live attendance, by the calculation of a correction; in any other month it is null and HR checks the payslip by hand.
   Left out on purpose: a payslip whose correction would move exactly 0, and a day that became leave (not sick leave) in a month without attendance whose payslip has no deduction that can be for days.
 

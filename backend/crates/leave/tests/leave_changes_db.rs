@@ -532,6 +532,7 @@ async fn an_early_return_gives_the_days_back_once() {
     );
     let waiting = seen_by(&w, &w.staff, leave.id).await;
     assert_eq!((waiting.end_date, waiting.days_x100), (dec(17), 1000));
+    assert_eq!(told_to_approver(&w, &sent).await, json!(false));
     assert_eq!(waiting.open_change.map(|one| one.id), Some(sent.id));
     assert!(waiting.follow_ups.is_empty());
     assert_eq!(
@@ -700,6 +701,16 @@ async fn the_employee_cancels_a_leave_that_has_not_begun() {
     w.db.drop_database().await;
 }
 
+/// `pay_may_differ` of the approval request of a change (q1182-5).
+async fn told_to_approver(w: &World, sent: &LeaveChange) -> Value {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query_scalar("SELECT facts -> 'pay_may_differ' FROM approval_requests WHERE id = $1")
+        .bind(sent.approval_request_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+}
+
 /// A locked month: unpaid leave changes and the run is named, because payroll lists the difference; sick leave is refused, because
 /// nothing would show it.
 #[tokio::test]
@@ -714,7 +725,8 @@ async fn a_locked_month_is_named_or_the_change_is_refused() {
     assert_eq!(seen.pay_runs[0].status, LeavePayRunStatus::Locked);
     assert!(seen.pay_may_differ);
     assert!(seen.balance.is_none());
-    send(&w, &w.hr, unpaid, &input).await.unwrap();
+    let sent = send(&w, &w.hr, unpaid, &input).await.unwrap();
+    assert_eq!(told_to_approver(&w, &sent).await, json!(true));
     assert_eq!(
         refusal(send(&w, &w.hr, sick, &because(back_on(dec(10)))).await),
         refused(ErrorCode::Conflict, "pay_run", "PAYROLL_LOCKED")
