@@ -122,22 +122,28 @@ Ordered by claude-orch. Migration 0160. Everything here only while the settlemen
 
 Open: claude-db's sign-off of 0160. Evidence follows with the CI run.
 
-## S-H, server: exit cases that close (gaps found by the exit pages, #1074; after S-G part 1, not started)
+## S-H, server: exit cases that close (claude-backend, 2027-01-02; stands on S-G)
 
-1. **A case closes.** Nothing writes `COMPLETED` today, so somebody who left and was paid stays among the open cases. When his
-   settlement is recorded as fully paid, the case becomes COMPLETED in the same transaction; when that payment is undone, it is
-   IN_PROGRESS again. Both write a history row (with who did it) and an audit row.
-   - **Needs a migration**: 0161, given by claude-orch (next free 0162). The reasons: the trigger `exit_cases_check` of 0074 refuses COMPLETED -> IN_PROGRESS, the history
-     knows no kind for the two moves, and the cases that are already paid have to be closed once.
-   - Undoing is refused while the person has another open case (a later exit after a return): one open case per employee stays.
-   - Who reads the open states has to know the closed one too: `access::roles` does not count a leaving owner as the one who keeps the
-     company owned, only while his case is open; and the profile reads the open case only, so it would show nothing after the payment.
-   - Decided by claude-orch (2027-01-02): a net of 0 closes the case when the settlement is confirmed. Below 0 the employee owes the
-     company and the case is the only place that shows it: it stays open, marked with the amount he owes, until somebody with
-     `eos.exit.manage` closes it with a note (received, waived or other). The migration closes once the cases already paid and those
-     with a net of 0 and a confirmed settlement; those below 0 stay open.
-   - Test: closing and reopening the case of a leaving owner never leaves the company without an owner who can sign in.
-2. **The history names who did it** (`events[]`), as the payments do; null = the system. No migration.
+Gaps found by the exit pages (#1074). Migration 0161. Built, not compiled yet: points 1 and 2. Points 3 and 4 are slice S-H2.
+
+1. **A case closes by itself** in the transaction that settles it: the payment of its settlement is recorded, or the approver's
+   decision confirms a settlement with nothing to pay (net 0). When that payment is undone it is IN_PROGRESS again. Each move writes
+   a history row (COMPLETED, REOPENED) and an audit row.
+   - **Below 0** the employee owes the company: the case stays open and says how much (`employee_owes`, warning `EMPLOYEE_OWES`,
+     no `PAYMENT_OVERDUE`), until somebody with `eos.exit.manage` closes it (`POST /v1/eos/exit-cases/{case_id}/close`) as received,
+     waived or other, with a note of 10 to 500 characters. Nobody closes his own. The note is in no history or audit row.
+   - **Changes what happens today:** somebody who left with a completed case gets no second one until he is hired again (409
+     `CASE_COMPLETED`), and sends no resignation (409 `OPEN_CASE`). Undoing a payment is refused while he has another open case (409
+     `OTHER_OPEN_CASE`).
+   - An owner who left with a completed case does not count as the one who keeps the company owned, as while the case was open.
+   - The profile shows the open case, else the completed one he left with.
+   - Once, by the migration: cases already paid, and those with a confirmed net of 0, are closed. Those below 0 stay open.
+2. **The history names who did it** (`events[].actor`); nobody = the system, or a user without an employee record.
+
+Open: claude-db's sign-off of 0161; the first compile and the tests (CI).
+
+### S-H2, not started
+
 3. **Counts per state** of the cases in the answer of the list, for the filters in force without the state. No migration.
 4. **The list of cases** (asked for by claude-orch, 2027-01-02), cut into S-H2 after 1 to 3:
    - each case: `updated_at` (from its history) and the progress of its tasks (done and total of its plan);

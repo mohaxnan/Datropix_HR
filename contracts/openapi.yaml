@@ -632,7 +632,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, `idempotency_key` KEY_REUSED."
+          description: "The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, OTHER_OPEN_CASE (the exit case closed on this payment cannot open again while the employee has another open one), `idempotency_key` KEY_REUSED. The exit case of the settlement is IN_PROGRESS again."
           content:
             application/json:
               schema:
@@ -24476,6 +24476,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/exit-cases/{case_id}/close:
+    post:
+      tags:
+        - eos
+      operationId: closeExitCase
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExitCloseInput"
+        required: true
+      responses:
+        "200":
+          description: "The case COMPLETED by hand, because the employee owes the company: the net of his confirmed settlement is below 0 (`employee_owes`), so no payment will close it. Every other case closes by itself, when its payment is recorded or when its settlement is confirmed with nothing to pay, and opens again when that payment is undone. 400 `note` LENGTH; 403 `employee_id` SELF_EXIT_CASE; 409 `version` STALE_VERSION, `status` NOT_OPEN, `settlement` NOTHING_OWED. Needs eos.exit.manage."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitCase"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/{employee_id}/exit-case:
     get:
       tags:
@@ -24490,7 +24521,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: The employee's open exit case with its history (404 when there is none).
+          description: "The employee's open exit case, else the completed one he left with, with its history (404 when there is none)."
           content:
             application/json:
               schema:
@@ -60290,14 +60321,35 @@ components:
       enum: [END_OF_LAST_DAY, ON_CONFIRM]
     ExitCaseStatus:
       type: string
+      description: "COMPLETED = closed: its settlement is paid, or there was nothing to pay, or somebody closed it because the employee owed the company (`close_reason`). It is IN_PROGRESS again when that payment is undone."
       enum: [DRAFT, IN_PROGRESS, COMPLETED, CANCELLED]
+    ExitCloseReason:
+      type: string
+      description: "What became of the amount the employee owed: RECEIVED by the company, WAIVED, or OTHER."
+      enum: [RECEIVED, WAIVED, OTHER]
+    ExitCloseInput:
+      type: object
+      description: Close a case whose employee owes the company.
+      required: [version, reason, note]
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: The version read.
+        reason:
+          $ref: "#/components/schemas/ExitCloseReason"
+        note:
+          type: string
+          description: "10–500 characters (LENGTH): what was received, waived or agreed."
+      additionalProperties: false
     ExitCancelReason:
       type: string
       description: Why a case was cancelled; WITHDRAWN = the worker withdrew his resignation within 7 days (Art. 79 bis).
       enum: [WITHDRAWN, DECIDED_OTHERWISE, ENTERED_IN_ERROR]
     ExitCaseEventKind:
       type: string
-      enum: [CREATED, CHANGED, CONFIRMED, CANCELLED]
+      description: COMPLETED = the case closed; REOPENED = the payment it had closed on was undone.
+      enum: [CREATED, CHANGED, CONFIRMED, CANCELLED, COMPLETED, REOPENED]
     ExitCaseEvent:
       type: object
       description: One row of a case's history.
@@ -60315,6 +60367,11 @@ components:
           type: [string, "null"]
           format: uuid
           description: Who did it; null = the system.
+        actor:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: His number and names. Absent for the system and for a user without an employee record.
         created_at:
           $ref: "#/components/schemas/Timestamp"
     ExitCase:
@@ -60466,6 +60523,23 @@ components:
           oneOf:
             - $ref: "#/components/schemas/SettlementStatus"
             - type: "null"
+        employee_owes:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "What the employee owes the company: the net of his CONFIRMED settlement is below 0. Such a case does not close by itself (warning EMPLOYEE_OWES); somebody closes it by hand. Absent when he owes nothing."
+        completed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: When it closed; absent unless it is COMPLETED.
+        close_reason:
+          oneOf:
+            - $ref: "#/components/schemas/ExitCloseReason"
+            - type: "null"
+          description: What became of the amount the employee owed; only for a case closed by hand.
+        close_note:
+          type: [string, "null"]
         resignation_request_id:
           type: [string, "null"]
           format: uuid
@@ -60483,7 +60557,7 @@ components:
           type: [string, "null"]
         warnings:
           type: array
-          description: "NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE, RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING, CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, ONLY_ADMIN, LOAN_PAYOUT_IN_PAYROLL (the case is confirmed, and a payroll run that was sent or locked, or whose bank file was exported, pays him a loan: send the run back, or record the payment of that salary, before his settlement is sent) (more may come: show an unknown code as it is)."
+          description: "NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE, RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING, CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, EMPLOYEE_OWES, ONLY_ADMIN, LOAN_PAYOUT_IN_PAYROLL (the case is confirmed, and a payroll run that was sent or locked, or whose bank file was exported, pays him a loan: send the run back, or record the payment of that salary, before his settlement is sent) (more may come: show an unknown code as it is)."
           items:
             type: string
         confirmed_at:

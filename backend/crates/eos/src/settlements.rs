@@ -1325,13 +1325,29 @@ pub(crate) async fn lock_open_of(
     .transpose()
 }
 
-/// The settlement an exit case made (the open one first, else the latest): id and status.
+/// The settlement of an exit case, as the case reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OfCase {
+    pub id: Uuid,
+    pub status: SettlementStatus,
+    net: i64,
+}
+
+impl OfCase {
+    /// What the employee owes the company by a CONFIRMED settlement whose net is below 0, as a positive amount.
+    pub(crate) fn owed_by_employee(&self) -> Option<Money> {
+        (self.status == SettlementStatus::Confirmed && self.net < 0)
+            .then(|| Money::from_halalas(self.net.saturating_neg()))
+    }
+}
+
+/// The settlement an exit case made (the open one first, else the latest).
 pub(crate) async fn of_exit_case(
     tx: &mut TenantTx,
     case_id: Uuid,
-) -> Result<Option<(Uuid, SettlementStatus)>, AppError> {
-    let row: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, status FROM eos_settlements WHERE tenant_id = $1 AND exit_case_id = $2 \
+) -> Result<Option<OfCase>, AppError> {
+    let row: Option<(Uuid, String, i64)> = sqlx::query_as(
+        "SELECT id, status, net_amount FROM eos_settlements WHERE tenant_id = $1 AND exit_case_id = $2 \
          ORDER BY (status <> 'CANCELLED') DESC, created_at DESC, id DESC LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1339,9 +1355,9 @@ pub(crate) async fn of_exit_case(
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read settlement of exit case"))?;
-    row.map(|(id, status)| {
+    row.map(|(id, status, net)| {
         SettlementStatus::from_db(&status)
-            .map(|status| (id, status))
+            .map(|status| OfCase { id, status, net })
             .ok_or_else(AppError::internal)
     })
     .transpose()

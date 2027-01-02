@@ -890,6 +890,8 @@ struct EosIds {
     exit_employee: Uuid,
     /// T-0152: a DRAFT exit case of another employee: cancel.
     exit_to_cancel: Uuid,
+    /// T-0290 S-H: an exit case under way whose employee owes the company: close.
+    exit_to_close: Uuid,
     /// T-0290 S-G: the calculated award of `draft`, and its entry and remark (version 1).
     award: kernel::Money,
     entry: Uuid,
@@ -3370,6 +3372,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         exit_case,
         exit_employee,
         exit_to_cancel,
+        exit_to_close,
         award,
         entry,
         remark,
@@ -3897,6 +3900,15 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"version": 1, "reason": "DECIDED_OTHERWISE"})),
             ADMINS,
         ),
+        case(
+            "POST",
+            "/v1/eos/exit-cases/{case_id}/close",
+            format!("/v1/eos/exit-cases/{exit_to_close}/close"),
+            Some(
+                json!({"version": 2, "reason": "RECEIVED", "note": "Synthetic note of the matrix"}),
+            ),
+            ADMINS,
+        ),
         // T-0257 S1: resignation requests. The caller's own list needs `approvals.request.submit` (every role; no
         // employee file: an empty list); HR's list and the company's switch need `eos.exit.read` (owner, hr_admin).
         case(
@@ -4390,6 +4402,37 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         .unwrap();
         cases.push(id);
     }
+    // T-0290 S-H: EOS08 owes the company 50.00 by his confirmed settlement, and his case is under way.
+    let owing: Uuid = sqlx::query_scalar(
+        "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+           family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'EOS08', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2022-01-01', $2) \
+         RETURNING id) \
+         INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+           notice_required_days, notice_given_days) \
+         SELECT $1, e.id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 30 FROM e RETURNING id",
+    )
+    .bind(t)
+    .bind(entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for sql in [
+        "UPDATE exit_cases SET status = 'IN_PROGRESS', confirmed_at = now(), version = version + 1 WHERE id = $1",
+        "INSERT INTO eos_settlements (tenant_id, employee_id, exit_case_id, termination_type, last_working_day, \
+           service_days, wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+         SELECT c.tenant_id, c.employee_id, c.id, 'RETIREMENT', DATE '2026-12-31', 1826, 500000, 0, 0, 5000, -5000, \
+           (SELECT s.calculation FROM eos_settlements s WHERE s.tenant_id = c.tenant_id LIMIT 1) \
+         FROM exit_cases c WHERE c.id = $1",
+        "UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE exit_case_id = $1",
+        "UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE exit_case_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(owing)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
     let loan_type: Uuid = sqlx::query_scalar("SELECT loan_type_id FROM loans WHERE id = $1")
         .bind(loan)
         .fetch_one(&mut *tx)
@@ -4415,6 +4458,7 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         exit_case: cases[0],
         exit_employee: employees[3],
         exit_to_cancel: cases[1],
+        exit_to_close: owing,
     }
 }
 

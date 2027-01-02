@@ -5,6 +5,7 @@
 //! and its guards. Synthetic people only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod exit_close;
 mod last_wage;
 mod settlement_by_hand;
 

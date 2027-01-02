@@ -19,13 +19,14 @@ use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use jobs::{DomainEvent, EventType};
-use kernel::{AppError, CivilDate, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, CivilDate, EmployeeRef, Money, PageInfo, PageRequest, Timestamp};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
+use crate::exit_close::ExitCloseReason;
 use crate::exit_rules::{
     self, ExitArt87Case, ExitInitiatedBy, ExitLegalReason, ExitNoticeSide, ExitPerson, ExitTerms,
     MAX_CANCEL_NOTE, MAX_INTERNAL_REASON,
@@ -47,7 +48,7 @@ macro_rules! case_columns {
          last_working_day, notice_days, notice_required_days, notice_given_days, resignation_submitted_on, \
          deferred_until, deferral_reason, objection_heard_on, consent_on, art87_case, art87_date, \
          takeover_employee_id, access_ends, status, version, cancel_reason, cancel_note, confirmed_at, \
-         cancelled_at, created_at"
+         cancelled_at, created_at, completed_at, close_reason, close_note"
     };
 }
 
@@ -86,7 +87,8 @@ pub enum ExitCaseStatus {
     Draft,
     /// Confirmed: the settlement DRAFT exists; the last day is ahead or being closed.
     InProgress,
-    /// Closed after the last day (slice 4).
+    /// Closed: the settlement is paid, or there was nothing to pay, or somebody closed it because the employee owed the company
+    /// (`close_reason`). IN_PROGRESS again when that payment is undone.
     Completed,
     Cancelled,
 }
@@ -157,6 +159,10 @@ pub enum ExitCaseEventKind {
     Changed,
     Confirmed,
     Cancelled,
+    /// The case closed.
+    Completed,
+    /// The payment it had closed on was undone.
+    Reopened,
 }
 
 impl ExitCaseEventKind {
@@ -166,6 +172,8 @@ impl ExitCaseEventKind {
             ExitCaseEventKind::Changed => "CHANGED",
             ExitCaseEventKind::Confirmed => "CONFIRMED",
             ExitCaseEventKind::Cancelled => "CANCELLED",
+            ExitCaseEventKind::Completed => "COMPLETED",
+            ExitCaseEventKind::Reopened => "REOPENED",
         }
     }
 
@@ -175,6 +183,8 @@ impl ExitCaseEventKind {
             Self::Changed,
             Self::Confirmed,
             Self::Cancelled,
+            Self::Completed,
+            Self::Reopened,
         ]
         .into_iter()
         .find(|v| v.db_value() == value)
@@ -194,6 +204,9 @@ pub struct ExitCaseEvent {
     /// Who did it; null = the system.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub actor_membership_id: Option<Uuid>,
+    /// His number and names. Absent for the system and for a user without an employee record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actor: Option<EmployeeRef>,
     pub created_at: Timestamp,
 }
 
@@ -270,6 +283,10 @@ pub struct ExitCase {
     pub settlement_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub settlement_status: Option<SettlementStatus>,
+    /// What the employee owes the company: the net of his CONFIRMED settlement is below 0. Such a case does not close by itself
+    /// (warning EMPLOYEE_OWES); somebody closes it by hand. Absent when he owes nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub employee_owes: Option<Money>,
     /// The employee's own resignation request that opened the case (T-0257); absent when HR opened it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resignation_request_id: Option<Uuid>,
@@ -282,7 +299,7 @@ pub struct ExitCase {
     pub cancel_note: Option<String>,
     /// NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE,
     /// RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING,
-    /// CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, ONLY_ADMIN, LOAN_PAYOUT_IN_PAYROLL (a sent or
+    /// CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, EMPLOYEE_OWES, ONLY_ADMIN, LOAN_PAYOUT_IN_PAYROLL (a sent or
     /// locked run, or one whose bank file was exported, pays him a loan) (more may come: show
     /// an unknown code as it is).
     pub warnings: Vec<String>,
@@ -290,6 +307,14 @@ pub struct ExitCase {
     pub confirmed_at: Option<Timestamp>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub cancelled_at: Option<Timestamp>,
+    /// When it closed; absent unless it is COMPLETED.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<Timestamp>,
+    /// What became of the amount the employee owed; only for a case closed by hand.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub close_reason: Option<ExitCloseReason>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub close_note: Option<String>,
     pub created_at: Timestamp,
     /// The history, oldest first; empty in lists.
     pub events: Vec<ExitCaseEvent>,
@@ -425,9 +450,9 @@ pub struct ExitCaseFilter {
 
 /// A case as stored.
 #[derive(Debug, Clone)]
-struct Stored {
+pub(crate) struct Stored {
     id: Uuid,
-    employee_id: Uuid,
+    pub(crate) employee_id: Uuid,
     terms: ExitTerms,
     internal_reason: Option<String>,
     rehire_eligible: Option<bool>,
@@ -435,13 +460,16 @@ struct Stored {
     notice_given_days: i32,
     takeover_employee_id: Option<Uuid>,
     access_ends: ExitAccessEnds,
-    status: ExitCaseStatus,
+    pub(crate) status: ExitCaseStatus,
     version: i32,
     cancel_reason: Option<ExitCancelReason>,
     cancel_note: Option<String>,
     confirmed_at: Option<DateTime<Utc>>,
     cancelled_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
+    completed_at: Option<DateTime<Utc>>,
+    close_reason: Option<ExitCloseReason>,
+    close_note: Option<String>,
 }
 
 fn decode<T>(value: Option<T>) -> Result<T, sqlx::Error> {
@@ -451,6 +479,7 @@ fn decode<T>(value: Option<T>) -> Result<T, sqlx::Error> {
 fn to_stored(row: &PgRow) -> Result<Stored, sqlx::Error> {
     let art87: Option<String> = row.try_get("art87_case")?;
     let cancel: Option<String> = row.try_get("cancel_reason")?;
+    let closed: Option<String> = row.try_get("close_reason")?;
     Ok(Stored {
         id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
@@ -485,10 +514,19 @@ fn to_stored(row: &PgRow) -> Result<Stored, sqlx::Error> {
         confirmed_at: row.try_get("confirmed_at")?,
         cancelled_at: row.try_get("cancelled_at")?,
         created_at: row.try_get("created_at")?,
+        completed_at: row.try_get("completed_at")?,
+        close_reason: closed
+            .map(|v| decode(ExitCloseReason::from_db(&v)))
+            .transpose()?,
+        close_note: row.try_get("close_note")?,
     })
 }
 
-async fn load(tx: &mut TenantTx, id: Uuid, lock: bool) -> Result<Option<Stored>, AppError> {
+pub(crate) async fn load(
+    tx: &mut TenantTx,
+    id: Uuid,
+    lock: bool,
+) -> Result<Option<Stored>, AppError> {
     const LOAD_LOCKED: &str = concat!(
         "SELECT ",
         case_columns!(),
@@ -529,6 +567,8 @@ async fn events_of(tx: &mut TenantTx, case_id: Uuid) -> Result<Vec<ExitCaseEvent
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read exit case events"))?;
+    let who: Vec<Uuid> = rows.iter().filter_map(|row| row.3).collect();
+    let people = people::insights::refs_by_employee_or_membership(tx, &who).await?;
     rows.into_iter()
         .map(|(id, kind, changes, actor, at)| {
             Ok(ExitCaseEvent {
@@ -536,13 +576,14 @@ async fn events_of(tx: &mut TenantTx, case_id: Uuid) -> Result<Vec<ExitCaseEvent
                 kind: ExitCaseEventKind::from_db(&kind).ok_or_else(AppError::internal)?,
                 changes,
                 actor_membership_id: actor,
+                actor: actor.and_then(|by| people.get(&by).cloned()),
                 created_at: Timestamp::from_datetime(at),
             })
         })
         .collect()
 }
 
-async fn add_event(
+pub(crate) async fn add_event(
     tx: &mut TenantTx,
     case_id: Uuid,
     kind: ExitCaseEventKind,
@@ -566,7 +607,7 @@ async fn add_event(
 
 /// 403 SELF_EXIT_CASE when the employee is the caller himself: nobody opens, changes, confirms or
 /// cancels his own exit case (security review s596-4).
-async fn refuse_self(
+pub(crate) async fn refuse_self(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     employee_id: Uuid,
@@ -647,6 +688,12 @@ async fn view(
         warnings.push(crate::decision::LOAN_PAYOUT_IN_PAYROLL.to_owned());
     }
     let settlement = settlements::of_exit_case(tx, stored.id).await?;
+    let employee_owes = settlement.and_then(|s| s.owed_by_employee());
+    if employee_owes.is_some() && stored.status.is_open() {
+        // The company owes him nothing, so no payment of it is late.
+        warnings.retain(|warning| warning != "PAYMENT_OVERDUE");
+        warnings.push("EMPLOYEE_OWES".to_owned());
+    }
     let (resignation_request_id, resignation_accepted_on) =
         match crate::resignations::of_exit_case(tx, stored.id).await? {
             Some((id, accepted)) => (Some(id), accepted),
@@ -692,8 +739,9 @@ async fn view(
         access_ends: stored.access_ends,
         status: stored.status,
         version: stored.version,
-        settlement_id: settlement.map(|(id, _)| id),
-        settlement_status: settlement.map(|(_, status)| status),
+        settlement_id: settlement.map(|s| s.id),
+        settlement_status: settlement.map(|s| s.status),
+        employee_owes,
         resignation_request_id,
         resignation_accepted_on,
         cancel_reason: stored.cancel_reason,
@@ -701,6 +749,9 @@ async fn view(
         warnings,
         confirmed_at: stored.confirmed_at.map(Timestamp::from_datetime),
         cancelled_at: stored.cancelled_at.map(Timestamp::from_datetime),
+        completed_at: stored.completed_at.map(Timestamp::from_datetime),
+        close_reason: stored.close_reason,
+        close_note: stored.close_note,
         created_at: Timestamp::from_datetime(stored.created_at),
         events,
     })
@@ -709,7 +760,11 @@ async fn view(
 // --- checks --------------------------------------------------------------------------------------
 
 /// A trimmed free text, empty = none, at most `max` characters.
-fn text(value: Option<&str>, field: &str, max: usize) -> Result<Option<String>, AppError> {
+pub(crate) fn text(
+    value: Option<&str>,
+    field: &str,
+    max: usize,
+) -> Result<Option<String>, AppError> {
     let value = value.map(str::trim).filter(|v| !v.is_empty());
     if value.is_some_and(|v| v.chars().count() > max) {
         return Err(invalid(field, "TOO_LONG"));
@@ -768,7 +823,11 @@ fn not_open() -> AppError {
 }
 
 /// The case row-locked, at the version read, still open (404 / 409).
-async fn lock_open(tx: &mut TenantTx, id: Uuid, version: i32) -> Result<Stored, AppError> {
+pub(crate) async fn lock_open(
+    tx: &mut TenantTx,
+    id: Uuid,
+    version: i32,
+) -> Result<Stored, AppError> {
     let stored = load(tx, id, true).await?.ok_or_else(AppError::not_found)?;
     if stored.version != version {
         return Err(stale());
@@ -920,11 +979,14 @@ async fn ensure_settlement(
 /// Opens the DRAFT case of a finally approved resignation request (T-0257, the worker): a
 /// RESIGNATION by the employee, the request day as notice date and submission day, the last working
 /// day he proposed and the notice figures the approver was shown. `None` when the employee already
-/// has an open case (nothing is written). Nobody is the creator: history and audit name the system.
+/// has an open case or left with a completed one (nothing is written). Nobody is the creator: history and audit name the system.
 pub(crate) async fn open_for_resignation(
     tx: &mut TenantTx,
     request: &crate::resignations::ResignationRequest,
 ) -> Result<Option<Uuid>, AppError> {
+    if completed_of(tx, request.employee_id).await?.is_some() {
+        return Ok(None);
+    }
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
          notice_required_days, notice_given_days, resignation_submitted_on) \
@@ -969,8 +1031,8 @@ pub(crate) async fn open_for_resignation(
 // --- services ------------------------------------------------------------------------------------
 
 /// Needs `eos.exit.manage`. 400 every problem of the terms (unknown employee, dates, fields the
-/// reason does not take); 409 OPEN_CASE when the employee already has an open case. The notice
-/// figures are computed and stored. History + audit (no free text).
+/// reason does not take); 409 OPEN_CASE when the employee already has an open case, CASE_COMPLETED
+/// when he left with a completed one. The notice figures are computed and stored. History + audit (no free text).
 pub async fn create(
     module: &Eos,
     caller: &Caller<'_>,
@@ -1017,6 +1079,13 @@ pub async fn create(
         false,
     )
     .await?;
+    if completed_of(&mut tx, input.employee_id).await?.is_some() {
+        return Err(conflict(
+            "The employee has left already: his exit case is completed.",
+            "employee_id",
+            "CASE_COMPLETED",
+        ));
+    }
     let figures = exit_rules::notice(&terms, person.fixed_term.unwrap_or(false));
     let access_ends = input.access_ends.unwrap_or_default();
     let id: Option<Uuid> = sqlx::query_scalar(
@@ -1187,7 +1256,40 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<ExitCase
     Ok(found)
 }
 
-/// Needs `eos.exit.read`. The employee's open case (DRAFT / IN_PROGRESS) with its history; 404
+/// The COMPLETED case the employee left with: none when he was hired again after it.
+pub(crate) async fn completed_of(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    let Some(facts) = people::directory::employee_facts(tx, employee_id).await? else {
+        return Ok(None);
+    };
+    sqlx::query_scalar(
+        "SELECT id FROM exit_cases WHERE tenant_id = $1 AND employee_id = $2 AND status = 'COMPLETED' \
+           AND last_working_day >= $3 ORDER BY completed_at DESC, id DESC LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(facts.hire_date)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the case he left with"))
+}
+
+/// The case as it is now, for its reader, with the history.
+pub(crate) async fn reread(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    id: Uuid,
+    today: NaiveDate,
+) -> Result<ExitCase, AppError> {
+    let stored = load(tx, id, false).await?.ok_or_else(AppError::internal)?;
+    let events = events_of(tx, id).await?;
+    let reader = Some(caller.principal.membership_id);
+    view(tx, stored, today, reader, events).await
+}
+
+/// Needs `eos.exit.read`. The employee's open case (DRAFT / IN_PROGRESS), else the COMPLETED one he left with, with its history; 404
 /// when there is none or the employee is not in the company.
 pub async fn open_of_employee(
     module: &Eos,
@@ -1208,19 +1310,13 @@ pub async fn open_of_employee(
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("find open exit case"))?;
-    let id = id.ok_or_else(AppError::not_found)?;
-    let stored = load(&mut tx, id, false)
-        .await?
-        .ok_or_else(AppError::internal)?;
-    let events = events_of(&mut tx, id).await?;
-    let found = view(
-        &mut tx,
-        stored,
-        today,
-        Some(caller.principal.membership_id),
-        events,
-    )
-    .await?;
+    let id = match id {
+        Some(id) => id,
+        None => completed_of(&mut tx, employee_id)
+            .await?
+            .ok_or_else(AppError::not_found)?,
+    };
+    let found = reread(&mut tx, caller, id, today).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -1608,10 +1704,11 @@ pub async fn cancel(
     // A confirmed case told the task engine to open its exit plan: tell it that the case is off.
     let announced = settlement
         .as_ref()
-        .map(|(settlement_id, _)| *settlement_id)
+        .map(|s| s.id)
         .filter(|_| stored.status == ExitCaseStatus::InProgress);
-    if let Some((settlement_id, status)) = settlement {
-        match status {
+    if let Some(settlement) = settlement {
+        let settlement_id = settlement.id;
+        match settlement.status {
             SettlementStatus::Draft => {
                 settlements::cancel_draft_in(&mut tx, settlement_id).await?;
                 audit::record(

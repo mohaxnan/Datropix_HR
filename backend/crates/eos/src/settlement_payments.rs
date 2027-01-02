@@ -28,6 +28,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::exit_close;
 use crate::settlements::{self, Settlement, SettlementStatus};
 use crate::{Eos, SETTLEMENT_MANAGE, conflict, field_error, invalid, query_failed};
 
@@ -302,6 +303,7 @@ pub async fn record(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
+    exit_close::lock_case_of(&mut tx, settlement_id).await?;
     let settlement = lock(&mut tx, settlement_id).await?;
     if let Some((id, of, stored)) = stored_under(&mut tx, key).await? {
         let live = settlement.payment.as_ref().is_some_and(|p| p.id == id);
@@ -382,6 +384,8 @@ pub async fn record(
     let paid = settlements::load(&mut tx, settlement_id)
         .await?
         .ok_or_else(AppError::internal)?;
+    let actor = Actor::from_principal(&caller.principal);
+    exit_close::settled(&mut tx, (&actor, meta), &paid).await?;
     tx.commit().await?;
     Ok(paid)
 }
@@ -404,8 +408,8 @@ fn check_reason(reason: &str) -> Result<&str, AppError> {
 /// the same content answers with the settlement as it is, and stores nothing again.
 ///
 /// 404 unknown; 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id`
-/// NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, `idempotency_key`
-/// KEY_REUSED. Audited (payment, amount, date, method — never the reason, the reference or the note).
+/// NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED,
+/// OTHER_OPEN_CASE (his exit case cannot open again beside another open one), `idempotency_key` KEY_REUSED. Audited (payment, amount, date, method — never the reason, the reference or the note).
 pub async fn reverse(
     module: &Eos,
     caller: &Caller<'_>,
@@ -419,6 +423,7 @@ pub async fn reverse(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
+    exit_close::lock_case_of(&mut tx, settlement_id).await?;
     let settlement = lock(&mut tx, settlement_id).await?;
     let repeated: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT payment_id, reason FROM eos_settlement_payment_reversals \
@@ -490,6 +495,8 @@ pub async fn reverse(
     let unpaid = settlements::load(&mut tx, settlement_id)
         .await?
         .ok_or_else(AppError::internal)?;
+    let actor = Actor::from_principal(&caller.principal);
+    exit_close::unsettled(&mut tx, (&actor, meta), &unpaid).await?;
     tx.commit().await?;
     Ok(unpaid)
 }

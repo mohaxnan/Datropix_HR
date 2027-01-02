@@ -892,6 +892,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::get_exit_case, eos::update_exit_case))
         .routes(routes!(eos::confirm_exit_case))
         .routes(routes!(eos::cancel_exit_case))
+        .routes(routes!(eos::close_exit_case))
         .routes(routes!(eos::get_employee_exit_case))
         // T-0257 slice 1: resignation requests.
         .routes(routes!(

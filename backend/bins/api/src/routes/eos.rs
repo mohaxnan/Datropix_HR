@@ -15,6 +15,7 @@ use eos::exit_cases::{
     ExitCancelInput, ExitCase, ExitCaseFilter, ExitCaseInput, ExitCasePage, ExitCasePatch,
     ExitCaseStatus, ExitConfirmInput,
 };
+use eos::exit_close::ExitCloseInput;
 use eos::settlement_amounts::{
     SettlementAmountHistory, SettlementAmountInput, SettlementEntryInput, SettlementEntryUpdate,
 };
@@ -801,7 +802,7 @@ pub async fn record_eos_settlement_payment(
     params(SettlementPath),
     request_body = SettlementPaymentReversalInput,
     responses(
-        (status = 200, description = "The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, `idempotency_key` KEY_REUSED.", body = Settlement),
+        (status = 200, description = "The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, OTHER_OPEN_CASE (the exit case closed on this payment cannot open again while the employee has another open one), `idempotency_key` KEY_REUSED. The exit case of the settlement is IN_PROGRESS again.", body = Settlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -1068,13 +1069,38 @@ pub async fn cancel_exit_case(
 }
 
 #[utoipa::path(
+    post,
+    path = "/v1/eos/exit-cases/{case_id}/close",
+    tag = "eos",
+    operation_id = "closeExitCase",
+    params(ExitCasePath),
+    request_body = ExitCloseInput,
+    responses(
+        (status = 200, description = "The case COMPLETED by hand, because the employee owes the company: the net of his confirmed settlement is below 0 (`employee_owes`), so no payment will close it. Every other case closes by itself, when its payment is recorded or when its settlement is confirmed with nothing to pay, and opens again when that payment is undone. 400 `note` LENGTH; 403 `employee_id` SELF_EXIT_CASE; 409 `version` STALE_VERSION, `status` NOT_OPEN, `settlement` NOTHING_OWED. Needs eos.exit.manage.", body = ExitCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn close_exit_case(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ExitCasePath>,
+    ApiJson(input): ApiJson<ExitCloseInput>,
+) -> Result<ApiJson<ExitCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::exit_close::close(&module(&state), &caller, &meta, path.case_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
     get,
     path = "/v1/people/employees/{employee_id}/exit-case",
     tag = "eos",
     operation_id = "getEmployeeExitCase",
     params(ExitEmployeePath),
     responses(
-        (status = 200, description = "The employee's open exit case with its history (404 when there is none).", body = ExitCase),
+        (status = 200, description = "The employee's open exit case, else the completed one he left with, with its history (404 when there is none).", body = ExitCase),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

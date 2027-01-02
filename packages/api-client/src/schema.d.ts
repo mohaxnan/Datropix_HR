@@ -1962,6 +1962,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/exit-cases/{case_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["closeExitCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/exit-cases/{case_id}/confirm": {
         parameters: {
             query?: never;
@@ -15020,6 +15036,11 @@ export interface components {
             cancel_note: string | null;
             cancel_reason: components["schemas"]["ExitCancelReason"] | null;
             cancelled_at: components["schemas"]["Timestamp"] | null;
+            close_note?: string | null;
+            /** @description What became of the amount the employee owed; only for a case closed by hand. */
+            close_reason?: components["schemas"]["ExitCloseReason"] | null;
+            /** @description When it closed; absent unless it is COMPLETED. */
+            completed_at?: components["schemas"]["Timestamp"] | null;
             confirmed_at: components["schemas"]["Timestamp"] | null;
             /** @description The worker's written consent (mutual agreement; an early release from his notice). */
             consent_on: components["schemas"]["CivilDate"] | null;
@@ -15031,6 +15052,8 @@ export interface components {
             due_by: components["schemas"]["CivilDate"];
             /** Format: uuid */
             employee_id: string;
+            /** @description What the employee owes the company: the net of his CONFIRMED settlement is below 0. Such a case does not close by itself (warning EMPLOYEE_OWES); somebody closes it by hand. Absent when he owes nothing. */
+            employee_owes?: components["schemas"]["Money"] | null;
             /** @description The history, oldest first; empty in lists. */
             events: components["schemas"]["ExitCaseEvent"][];
             /** Format: uuid */
@@ -15093,13 +15116,15 @@ export interface components {
              * @description Send it back with every change (409 STALE_VERSION when another change came first).
              */
             version: number;
-            /** @description NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE, RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING, CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, ONLY_ADMIN, LOAN_PAYOUT_IN_PAYROLL (the case is confirmed, and a payroll run that was sent or locked, or whose bank file was exported, pays him a loan: send the run back, or record the payment of that salary, before his settlement is sent) (more may come: show an unknown code as it is). */
+            /** @description NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE, RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING, CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, EMPLOYEE_OWES, ONLY_ADMIN, LOAN_PAYOUT_IN_PAYROLL (the case is confirmed, and a payroll run that was sent or locked, or whose bank file was exported, pays him a loan: send the run back, or record the payment of that salary, before his settlement is sent) (more may come: show an unknown code as it is). */
             warnings: string[];
             /** @description Art. 79 bis: the last day the worker may withdraw (unless accepted before). Null unless a resignation. */
             withdrawal_open_until: components["schemas"]["CivilDate"] | null;
         };
         /** @description One row of a case's history. */
         ExitCaseEvent: {
+            /** @description His number and names. Absent for the system and for a user without an employee record. */
+            actor?: components["schemas"]["EmployeeRef"] | null;
             /**
              * Format: uuid
              * @description Who did it; null = the system.
@@ -15112,8 +15137,11 @@ export interface components {
             id: string;
             kind: components["schemas"]["ExitCaseEventKind"];
         };
-        /** @enum {string} */
-        ExitCaseEventKind: "CREATED" | "CHANGED" | "CONFIRMED" | "CANCELLED";
+        /**
+         * @description COMPLETED = the case closed; REOPENED = the payment it had closed on was undone.
+         * @enum {string}
+         */
+        ExitCaseEventKind: "CREATED" | "CHANGED" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "REOPENED";
         /** @description A new exit case. */
         ExitCaseInput: {
             /** @description Default END_OF_LAST_DAY. */
@@ -15177,8 +15205,27 @@ export interface components {
              */
             version: number;
         };
-        /** @enum {string} */
+        /**
+         * @description COMPLETED = closed: its settlement is paid, or there was nothing to pay, or somebody closed it because the employee owed the company (`close_reason`). It is IN_PROGRESS again when that payment is undone.
+         * @enum {string}
+         */
         ExitCaseStatus: "DRAFT" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+        /** @description Close a case whose employee owes the company. */
+        ExitCloseInput: {
+            /** @description 10–500 characters (LENGTH): what was received, waived or agreed. */
+            note: string;
+            reason: components["schemas"]["ExitCloseReason"];
+            /**
+             * Format: int32
+             * @description The version read.
+             */
+            version: number;
+        };
+        /**
+         * @description What became of the amount the employee owed: RECEIVED by the company, WAIVED, or OTHER.
+         * @enum {string}
+         */
+        ExitCloseReason: "RECEIVED" | "WAIVED" | "OTHER";
         /** @description Confirm a DRAFT case. */
         ExitConfirmInput: {
             /** Format: int32 */
@@ -34312,6 +34359,41 @@ export interface operations {
             };
         };
     };
+    closeExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitCloseInput"];
+            };
+        };
+        responses: {
+            /** @description The case COMPLETED by hand, because the employee owes the company: the net of his confirmed settlement is below 0 (`employee_owes`), so no payment will close it. Every other case closes by itself, when its payment is recorded or when its settlement is confirmed with nothing to pay, and opens again when that payment is undone. 400 `note` LENGTH; 403 `employee_id` SELF_EXIT_CASE; 409 `version` STALE_VERSION, `status` NOT_OPEN, `settlement` NOTHING_OWED. Needs eos.exit.manage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     confirmExitCase: {
         parameters: {
             query?: never;
@@ -35117,7 +35199,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, `idempotency_key` KEY_REUSED. */
+            /** @description The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, OTHER_OPEN_CASE (the exit case closed on this payment cannot open again while the employee has another open one), `idempotency_key` KEY_REUSED. The exit case of the settlement is IN_PROGRESS again. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -46639,7 +46721,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The employee's open exit case with its history (404 when there is none). */
+            /** @description The employee's open exit case, else the completed one he left with, with its history (404 when there is none). */
             200: {
                 headers: {
                     [name: string]: unknown;
