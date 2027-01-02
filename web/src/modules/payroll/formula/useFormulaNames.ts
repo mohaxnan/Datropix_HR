@@ -43,7 +43,7 @@ export function useFormulaNames({ words, own, items }: Vocabulary) {
     nameOf: (part: FormulaPart) => partText(part, comma, named),
     /** What a screen reader says: a sign is called by its name. */
     spoken: (part: FormulaPart) =>
-      part.type === 'OPERATOR' ? t(`formula.sign.${part.name}`) : part.type === 'OPEN' || part.type === 'CLOSE' ? t(`formula.sign.${part.type}`) : partText(part, comma, named),
+      part.type === 'OPERATOR' ? t(`formula.sign.${part.name}`) : part.type === 'OPEN' || part.type === 'CLOSE' || part.type === 'COMMA' ? t(`formula.sign.${part.type}`) : partText(part, comma, named),
     sentence: (parts: readonly FormulaPart[]) => sentenceOf(parts, (part) => partText(part, comma, (one) => isolated(named(one)))),
   };
 }

@@ -29,7 +29,7 @@ export function AttendanceSwitchDialog({ item: opened, name, effects, formHref, 
     setDoubt(outcome.kind === 'unknown');
     if (outcome.kind === 'saved') onSaved(outcome.item);
     else if (outcome.kind === 'gone') onGone();
-    else if (outcome.kind === 'stale') {
+    else if (outcome.kind === 'stale' || outcome.kind === 'closed') {
       setItem(outcome.item);
       trouble.setNotice(t('paySettings.items.refused.stale'));
     } else if (outcome.kind === 'refused') trouble.setFailure(outcome.failure);

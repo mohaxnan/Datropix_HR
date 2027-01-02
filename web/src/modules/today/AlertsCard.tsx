@@ -43,7 +43,9 @@ export function AlertsCard({ refreshKey, className }: { refreshKey: number; clas
       setFailure(outcome.failure);
       return;
     }
-    setData({ ...state.data, items: state.data.items.map((item) => (item.id === n.id ? { ...item, read: true } : item)) });
+    const taken = setData({ ...state.data, items: state.data.items.map((item) => (item.id === n.id ? { ...item, read: true } : item)) });
+    // The board was refreshed meanwhile: what it read may be from before this save.
+    if (!taken) reload();
     announceNotificationsChanged();
   }
 

@@ -54,7 +54,10 @@ export const VARIABLES: Variable[] = [
 const variable = (key: Variable['key'], name_ar: string, name_en: string): Variable => ({ key, name_ar, name_en, description_ar: null, description_en: null, texts: [] });
 export const FULL_WAGE = variable('FULL_PACKAGE', 'كامل الراتب', 'Full wage');
 const OF_ATTENDANCE = [FULL_WAGE, variable('RATE', 'معدل الساعة', 'Rate of the hour'), variable('DAYS', 'عدد الأيام', 'Number of days'), variable('HOURS', 'عدد الساعات', 'Number of hours'), variable('VALUE', 'القيمة', 'Value'), variable('MULTIPLIER', 'المضاعف', 'Multiplier')];
-const SIGNS: Record<string, string> = { PLUS: '+', MINUS: '−', TIMES: '×', DIVIDED_BY: '÷', EQUAL: '=' };
+const named = (key: string) => [...VARIABLES, ...OF_ATTENDANCE].find((one) => one.key === key)!;
+/** What the whole formula of overtime may name beside the allowances. */
+export const OVERTIME_WORDS: Variable[] = ['FULL_PACKAGE', 'BASIC_SALARY', 'DAYS_IN_MONTH', 'HOURS_IN_DAY', 'RATE', 'HOURS'].map(named);
+const SIGNS: Record<string, string> = { PLUS: '+', MINUS: '−', TIMES: '×', DIVIDED_BY: '÷', EQUAL: '=', LESS: '<', LESS_OR_EQUAL: '≤', MORE: '>', MORE_OR_EQUAL: '≥' };
 type Detail = { field: string; code: string };
 export const refused = (status: 400 | 404 | 409, ...details: Detail[]) =>
   HttpResponse.json({ error: { code: { 400: 'VALIDATION_FAILED', 404: 'NOT_FOUND', 409: 'CONFLICT' }[status], message: 'mock', request_id: 'mock-request', details } }, { status });
@@ -93,7 +96,7 @@ const takesFormula = ({ kind, source, code }: PayItem) => kind === 'ALLOWANCE' &
 
 /** The items whose formula names this one, as the details of IN_FORMULA. */
 export function usersOf(db: PayrollDb, code: string): Detail[] {
-  const attendance = new Map([...db.payItems.attendance].map(([one, scopes]) => [one, new Map([...scopes].map(([group, { base }]) => [group, { formula: base }]))]));
+  const attendance = new Map([...db.payItems.attendance].map(([one, scopes]) => [one, new Map([...scopes].map(([group, { base, formula }]) => [group, { formula: formula ?? base }]))]));
   return [...db.payItems.settings, ...attendance].flatMap(([user, scopes]) =>
     user === code ? [] : [...scopes].flatMap(([group, { formula }]) => (formula?.some((part) => part.type === 'ITEM' && part.code === code) ? [{ field: `formula_of:${user}`, code: group || 'COMPANY' }] : [])),
   );
@@ -134,6 +137,90 @@ const STOPPED = {
   USES_STOPPED_ITEM: ['المعادلة تستخدم بندًا توقف حسابه لهذا الموظف.', 'The formula uses a pay item that could not be worked out for this employee.'],
 } as const;
 
+type Stopped = keyof typeof STOPPED;
+const COMPARE: Record<string, (a: number, b: number) => boolean> = { EQUAL: (a, b) => a === b, LESS: (a, b) => a < b, LESS_OR_EQUAL: (a, b) => a <= b, MORE: (a, b) => a > b, MORE_OR_EQUAL: (a, b) => a >= b };
+const rounded = (by: (value: number) => number, value: number, places = 0) => by(Number((value * 10 ** places).toFixed(6))) / 10 ** places;
+/** As `formula::work`; a condition is 1 or 0, and both branches of IF are worked out. */
+const WORK: Record<string, (...values: number[]) => number> = {
+  IF: (condition, yes, no) => (condition ? yes! : no!),
+  AND: (...all) => Number(all.every(Boolean)),
+  OR: (...all) => Number(all.some(Boolean)),
+  NOT: (one) => Number(!one),
+  MIN: Math.min,
+  MAX: Math.max,
+  ROUND: (value, places) => rounded(Math.round, value!, places),
+  ROUNDDOWN: (value, places) => rounded(Math.trunc, value!, places),
+  ROUNDUP: (value, places) => rounded((one) => Math.sign(one) * Math.ceil(Math.abs(one)), value!, places),
+  FLOOR: Math.floor,
+  CEIL: Math.ceil,
+  ABS: Math.abs,
+  MOD: (a, b) => a! % b!,
+  SQRT: Math.sqrt,
+};
+
+/** The result of a formula without problems; `read` gives the value of a variable or an item, or why there is none. */
+export function evaluate(parts: readonly FormulaPart[], read: (part: FormulaPart) => number | Stopped): { value: number; stop: Stopped | null } {
+  let next = 0;
+  let stop: Stopped | null = null;
+  const sign = (...names: string[]) => {
+    const part = parts[next];
+    return part?.type === 'OPERATOR' && names.includes(part.name) ? part.name : null;
+  };
+  const single = (): number => {
+    if (sign('MINUS')) {
+      next += 1;
+      return -single();
+    }
+    const part = parts[next++]!;
+    if (part.type === 'OPEN') {
+      const value = compared();
+      next += 1;
+      return value;
+    }
+    if (part.type === 'NUMBER') return Number(part.value);
+    if (part.type === 'BOOLEAN') return Number(part.value);
+    if (part.type === 'FUNCTION') {
+      const values: number[] = [];
+      do {
+        next += 1;
+        values.push(compared());
+      } while (parts[next]?.type === 'COMMA');
+      next += 1;
+      return WORK[part.name]!(...values);
+    }
+    const value = read(part);
+    if (typeof value === 'number') return value;
+    stop ??= value;
+    return 0;
+  };
+  const product = (): number => {
+    let value = single();
+    for (let name = sign('TIMES', 'DIVIDED_BY'); name; name = sign('TIMES', 'DIVIDED_BY')) {
+      next += 1;
+      const right = single();
+      if (name === 'DIVIDED_BY' && right === 0) stop ??= 'DIVIDED_BY_ZERO';
+      value = name === 'TIMES' ? value * right : right === 0 ? 0 : value / right;
+    }
+    return value;
+  };
+  const sum = (): number => {
+    let value = product();
+    for (let name = sign('PLUS', 'MINUS'); name; name = sign('PLUS', 'MINUS')) {
+      next += 1;
+      value += name === 'PLUS' ? product() : -product();
+    }
+    return value;
+  };
+  const compared = (): number => {
+    const left = sum();
+    const name = sign(...Object.keys(COMPARE));
+    if (!name) return left;
+    next += 1;
+    return Number(COMPARE[name]!(left, sum()));
+  };
+  return { value: compared(), stop };
+}
+
 /** Housing and the allowances of one person in a month: each by its amount or its formula, and those that could not be worked out. */
 export function paidAllowances(db: PayrollDb, run: Pick<PayrollRun, 'pay_group_id' | 'period_end'>, contract: { basic_salary: number; housing_allowance: number; other_allowances: number }, entered: ReadonlyMap<string, number>, nameOf: (code: string) => { name_ar: string; name_en: string }) {
   const group = run.pay_group_id ?? '';
@@ -161,49 +248,14 @@ export function paidAllowances(db: PayrollDb, run: Pick<PayrollRun, 'pay_group_i
       if (!values.some(({ name_ar }) => name_ar === names.name_ar)) values.push({ name_ar: names.name_ar, name_en: names.name_en, value: NUMBER(value) });
       return value;
     };
-    let next = 0;
-    let stop: keyof typeof STOPPED | null = null;
-    const sign = (...names: string[]) => {
-      const part = parts[next];
-      return part?.type === 'OPERATOR' && names.includes(part.name) ? part.name : null;
-    };
-    const single = (): number => {
-      if (sign('MINUS')) {
-        next += 1;
-        return -single();
-      }
-      const part = parts[next++]!;
-      if (part.type === 'OPEN') {
-        const value = sum();
-        next += 1;
-        return value;
-      }
-      if (part.type === 'NUMBER') return Number(part.value);
+    const { value, stop } = evaluate(parts, (part) => {
       const key = part.type === 'ITEM' && part.code === code ? 'FIXED_AMOUNT' : part.type === 'VARIABLE' ? part.key : null;
       if (key) return taken(VARIABLES.find((one) => one.key === key)!, variables[key] ?? 0);
       const other = part.type === 'ITEM' ? work(part.code) : null;
-      if (typeof other === 'string') stop ??= 'USES_STOPPED_ITEM';
-      return part.type === 'ITEM' ? taken(nameOf(part.code), other && typeof other !== 'string' ? other.halalas / 100 : 0) : 0;
-    };
-    const product = (): number => {
-      let value = single();
-      for (let name = sign('TIMES', 'DIVIDED_BY'); name; name = sign('TIMES', 'DIVIDED_BY')) {
-        next += 1;
-        const right = single();
-        if (name === 'DIVIDED_BY' && right === 0) stop ??= 'DIVIDED_BY_ZERO';
-        value = name === 'TIMES' ? value * right : right === 0 ? 0 : value / right;
-      }
-      return value;
-    };
-    const sum = (): number => {
-      let value = product();
-      for (let name = sign('PLUS', 'MINUS'); name; name = sign('PLUS', 'MINUS')) {
-        next += 1;
-        value += name === 'PLUS' ? product() : -product();
-      }
-      return value;
-    };
-    const halalas = Math.round(sum() * 100);
+      if (typeof other === 'string') return 'USES_STOPPED_ITEM';
+      return part.type === 'ITEM' ? taken(nameOf(part.code), other ? other.halalas / 100 : 0) : 0;
+    });
+    const halalas = Math.round(value * 100);
     if (stop) return stop;
     return halalas < 0 ? 'BELOW_ZERO' : { halalas, formula: { sentence: sentence(db, code, parts, nameOf), values } };
   }
@@ -218,6 +270,24 @@ export function paidAllowances(db: PayrollDb, run: Pick<PayrollRun, 'pay_group_i
   return { paid, stops };
 }
 
+/**
+ * The OVERTIME line of a run where the company or the group states a formula, never below `least` (`calc::overtime_at`, `overtime_by`);
+ * null: the built-in way. One that cannot be worked out pays the least here, and the mock does not stop the run for it.
+ */
+export function overtimeByFormula(db: PayrollDb, parts: readonly FormulaPart[], { wage, basic, minutes, least, amountOf, nameOf }: { wage: number; basic: number; minutes: number; least: number; amountOf: (code: string) => number; nameOf: (code: string) => { name_ar: string; name_en: string } }): { amount: number; formula: NonNullable<PayLine['formula']> } {
+  const values: NonNullable<PayLine['formula']>['values'] = [];
+  const of: Record<string, number> = { FULL_PACKAGE: wage / 100, BASIC_SALARY: basic / 100, DAYS_IN_MONTH: 30, HOURS_IN_DAY: 8, RATE: 1.5, HOURS: minutes / 60 };
+  const { value, stop } = evaluate(parts, (part) => {
+    const key = part.type === 'VARIABLE' ? part.key : '';
+    const names = part.type === 'ITEM' ? nameOf(part.code) : named(key);
+    const found = part.type === 'ITEM' ? amountOf(part.code) / 100 : (of[key] ?? 0);
+    if (!values.some(({ name_ar }) => name_ar === names.name_ar)) values.push({ name_ar: names.name_ar, name_en: names.name_en, value: NUMBER(found) });
+    return found;
+  });
+  const result = stop ? least : Math.round(value * 100);
+  return { amount: Math.max(result, least), formula: { sentence: sentence(db, 'OVERTIME', parts, nameOf), values, ...(result < least ? { raised_to: least } : {}) } };
+}
+
 export function sentence(_db: PayrollDb, own: string, parts: readonly FormulaPart[], nameOf: (code: string) => { name_ar: string; name_en: string }) {
   const text = (language: 'name_ar' | 'name_en') =>
     parts.reduce((before, part, at) => {
@@ -228,6 +298,7 @@ export function sentence(_db: PayrollDb, own: string, parts: readonly FormulaPar
         : part.type === 'VARIABLE' ? ([...VARIABLES, ...OF_ATTENDANCE].find(({ key }) => key === part.key)?.[language] ?? part.key)
         : part.type === 'ITEM' ? (part.code === own ? VARIABLES[0]![language] : nameOf(part.code)[language])
         : part.type === 'FUNCTION' ? (part.name === 'IF' && language === 'name_ar' ? 'إذا' : part.name)
+        : part.type === 'BOOLEAN' ? (part.value ? { name_ar: 'صحيح', name_en: 'TRUE' } : { name_ar: 'خطأ', name_en: 'FALSE' })[language]
         : part.type === 'TEXT' ? (VARIABLES.flatMap(({ texts }) => texts).find(({ value }) => value === part.value)?.[language] ?? part.value)
         : 'value' in part ? String(part.value)
         : language === 'name_ar' ? '،' : ',';

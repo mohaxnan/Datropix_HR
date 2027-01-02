@@ -8,7 +8,7 @@ import { AttendanceFacts } from './AttendanceFacts';
 import { CarriedForwardSection, DamageLineNote } from './CarriedForward';
 import { EntryList, type EntryListProps } from './EntryList';
 import { entriesOfLine, lineSource } from './lineSource';
-import { OvertimeRow } from './OvertimeExplanation';
+import { OvertimeRow, byUsualHour } from './OvertimeExplanation';
 import { LineFormulaRow, WarningDetail } from './formula/LineFormula';
 import { OutsideRunSection } from './OutsideRun';
 import { PAYROLL_PATHS } from './paths';
@@ -156,7 +156,7 @@ export function PayDetails({ employeeId, name, payslip, onAdd, items, ...list }:
         <Section title={t('panel.entered')}>
           {fromSheet > 0 ? <p className="mb-2 text-sm">{t('runAttendance.inPanel', { h: t('payslip.hours', { h: formatHours(fromSheet) }) })}</p> : null}
           {mine.length === 0 ? <p className="text-sm text-muted-foreground">{t('panel.nothingEntered')}</p> : null}
-          {mine.some((entry) => entry.kind === 'OVERTIME') ? <p className="text-sm text-muted-foreground">{t('cell.overtimeRate')}</p> : null}
+          {mine.some((entry) => entry.kind === 'OVERTIME') && byUsualHour(payslip) ? <p className="text-sm text-muted-foreground">{t('cell.overtimeRate')}</p> : null}
           <EntryList {...list} name={name} items={items} entries={mine} kinds onEmptied={() => entered.current?.focus()} />
           {onAdd ? (
             <div className="mt-2 flex flex-wrap gap-2">

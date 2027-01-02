@@ -952,6 +952,37 @@ Checks (2027-01-02, on 849df5a0e): whole web suite 4977 passed, i18n 32 passed, 
 
 Merge order: together with #1035. `payrollModel.test.ts` compares the ready types of the page with those of `entry_names.rs`. Its version on main expects 8 of them, so #1035 alone fails it; the version here passes before and after #1035. This branch first and #1035 directly after it keeps both green; until #1035 is there the server refuses the new names and descriptions.
 
+## S3n web (claude-web, 2027-01-02): the editor of the whole overtime formula
+
+Branch `task/T-0280-s3n-overtime-editor-web` on #1036, on the contract of #1039 (27714d761; only its contract and the generated client are here, not its server code). The two contract texts that #1035 and #1039 both change are joined here; whoever merges the server branches has the same place to join.
+
+| # | What | State |
+|---|---|---|
+| 1 | Company switch `payroll.overtime_whole_formula`, off at the start, beside "How an hour is counted" on the page of attendance-linked pay policies; its text says that it changes nobody's pay and that written formulas stay | built |
+| 2 | Switch on: the form of overtime offers two ways, for the company and each pay group: only what the hour is worked out from (as before), or the whole formula. The second starts from the formula in force | built. Two ways and not one: going back to the usual formula would otherwise mean writing its fixed part again. Ours, the source form has one |
+| 3 | The formula field for it: variables and allowances in use, and a third list with the 14 functions and true/false, each with what it does. Names of functions, commas and signs can be typed; the name of a variable cannot | built |
+| 4 | Comparison signs `= < ≤ > ≥` are offered | decided here: a condition cannot be written without them, and the server takes them. Not in the source form |
+| 5 | The line that the law sets the least an hour pays, and that the payslip says so; on the payslip and in the drawer of the amount the line "raised to" stands under the formula. The steps of the usual hour are not shown for a whole formula | built |
+| 6 | Switch off again: the written formula is shown, read only, with the line that it stays in force and a link to the setting; the same in the list and for a pay group that follows the company. It can be replaced by what the hour is worked out from | built |
+| 7 | Switched off while somebody writes: nothing is saved, and it is said | built |
+| 8 | The payment way of overtime | not here: s3n-1, next slice |
+| q1036-10 | Today board: refreshed while "mark as read" is being saved, the alerts are read again, so the row does not stay unread | built, with a test that fails without it |
+| q1036-11 | Turning an attendance item on or off for a pay group: the message names the group | built |
+| q1046-1 | Half a word in the formula when "save" is pressed: nothing is saved, the field says what was dropped, and the next press saves what stands there | built, with a test of these steps that fails without it |
+| q1046-2 | While the company's list cannot be read, the form of a group says nothing of the company's formula | built |
+| q1046-3 | A sure refusal (NOT_OFFERED) stays sure when the read after it fails | built |
+| q1046-4 | What may be written comes from the fresh read after somebody else's change | built |
+| q1046-5 | The sentence on the usual price of an hour stands only when his calculated overtime is of the usual formula; before the first calculation it is left out | built |
+| q1046-6 | Letters dropped and then followed by a choice from a list: the first press on save saves | built |
+
+- The form of overtime always says `formula`, null to take a whole one back (left out, the server refuses it: REQUIRED). The average in `hour_amount` is never shown as the price of an hour.
+- The run table worked out the same average itself (amount over hours, "× price"), and two lists said what the usual hour is worth. Found after the first push: under a whole formula the table has the hours alone, and the sentence is left out.
+- Of letters that are no function nothing is kept, and the field says so.
+- Checks (2027-01-02): whole web suite 4996 passed (277 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean. Mock only, no real server.
+- A wrong number of values in a function is found by the server (asked while typing rests, and at saving), not by the page.
+- The mock works out a whole formula in the run, with functions; a base it still does not use. It does not stop the run where a formula cannot be worked out.
+- Pictures (ar 1440 and 390, en 1440): `2027-01-02_overtime-editor` in the evidence folder. The source form with its switch on was never seen, so there is no picture to put beside them but the usual form.
+
 ### S3k web: the switch of entered additions and deductions per pay group, and the check of the whole page (claude-web, 2027-01-02)
 
 | # | What | State |

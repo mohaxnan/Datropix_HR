@@ -10,12 +10,13 @@ import { callApi } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
+import { OVERTIME_WHOLE_KEY } from '@/modules/settings/settingsModel';
 import { sectionDef } from '@/modules/settings/settingsSections';
 import { TIME_PATHS } from '@/modules/time/paths';
 import { FormulaField, FormulaSentence } from '../../formula/FormulaField';
 import { type FormulaPart, type FormulaProblem, type Vocabulary, frameAround, problemsOf, sameParts, withNamesApart } from '../../formula/formulaModel';
 import { payrollApi } from '../../payrollApi';
-import type { AttendanceItem } from '../../payrollTypes';
+import type { AttendanceItem, FormulaCheck } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
 import { BackLink, FORM_ID, FormHead, isFormAddress } from './ItemFormPage';
@@ -23,7 +24,7 @@ import type { SettableGroups } from './ItemValueFields';
 import type { Said } from './ItemsCard';
 import { LeaveQuestion } from './LeaveQuestion';
 import { switchEffects } from './attendanceEffects';
-import { type Stated, changeAttendanceItem, statedOf, useAttendanceItems, useGroupSource } from './attendanceItemChanges';
+import { type Stated, type Words, changeAttendanceItem, statedOf, useAttendanceItems, useGroupSource } from './attendanceItemChanges';
 import { type AttendanceCode, attendanceKind, groupItemsHref } from './itemPaths';
 import { useTrouble } from './itemTrouble';
 import { MAX_DESCRIPTION } from './useItemForm';
@@ -31,10 +32,14 @@ import { lineNames } from './lineNames';
 import { type Switched, ruleKeyOf } from './attendanceRules';
 
 // The form of what attendance, leave or a violation works out (T-0280 S3d, S3h): what a day or an hour of it is priced from, for the
-// company or one pay group, and the company's words about it. The fixed part around it belongs to the server and is only shown.
+// company or one pay group, and the company's words about it. The fixed part around it belongs to the server and is only shown; of
+// overtime it can be written too, while the company's setting `payroll.overtime_whole_formula` is on (T-0280 S3n).
 
 const CHECK_AFTER_MS = 600;
-type Way = 'AS_COMPANY' | 'FORMULA';
+/** What a base starts from where a whole formula stands: the one that is built in for overtime. */
+const START_BASE: readonly FormulaPart[] = [{ type: 'VARIABLE', key: 'FULL_PACKAGE' }];
+/** FORMULA: the base alone is written. WHOLE: overtime, all of its formula (T-0280 S3n). */
+type Way = 'AS_COMPANY' | 'FORMULA' | 'WHOLE';
 type Take = 'AS_COMPANY' | 'ON' | 'OFF';
 
 interface Props {
@@ -66,7 +71,7 @@ export function AttendanceItemPage(props: Props) {
   const waits = group !== '' && (groups.loading || company.state.status === 'loading');
   if (mayChange && list.state.status === 'ready' && item && !waits) {
     const ofCompany = company.state.status === 'ready' ? company.state.data.items.find((one) => one.code === code) : undefined;
-    return <AttendanceForm {...props} title={title} opened={item} company={group ? ofCompany : undefined} words={list.state.data.base_words} />;
+    return <AttendanceForm {...props} title={title} opened={item} company={group ? ofCompany : undefined} openedWords={{ base: list.state.data.base_words, whole: list.state.data.formula_words ?? null }} />;
   }
   return (
     <>
@@ -87,16 +92,20 @@ export function AttendanceItemPage(props: Props) {
 
 const takeOf = ({ enabled }: Stated): Take => (enabled === null ? 'AS_COMPANY' : enabled ? 'ON' : 'OFF');
 
-function AttendanceForm({ code, group, groups, onSaid, title, opened, company, words }: Props & { title: string; opened: AttendanceItem; company?: AttendanceItem; words: Vocabulary['words'] }) {
+function AttendanceForm({ code, group, groups, onSaid, title, opened, company, openedWords }: Props & { title: string; opened: AttendanceItem; company?: AttendanceItem; openedWords: Words }) {
   const { t } = usePayrollTranslation();
   const kind = attendanceKind(code);
   const client = useApiClient();
   const { can } = usePermissions();
   const sentenceOf = useServerSentence();
+  const language = currentLocale(usePayrollTranslation().i18n) === 'en' ? 'en' : 'ar';
   const [item, setItem] = useState(opened);
-  const wayOf = (one: AttendanceItem): Way => (group && one.base_inherited ? 'AS_COMPANY' : 'FORMULA');
+  const [{ base: words, whole: wholeWords }, setWords] = useState(openedWords);
+  const wayOf = (one: AttendanceItem): Way => (group && one.base_inherited ? 'AS_COMPANY' : one.whole_formula ? 'WHOLE' : 'FORMULA');
+  const baseOf = (one: AttendanceItem) => (one.whole_formula ? START_BASE : one.base);
   const [way, setWay] = useState<Way>(() => wayOf(opened));
-  const [parts, setParts] = useState<readonly FormulaPart[]>(opened.base);
+  const [parts, setParts] = useState<readonly FormulaPart[]>(() => baseOf(opened));
+  const [whole, setWhole] = useState<readonly FormulaPart[]>(opened.formula.parts);
   const [take, setTake] = useState<Take>(() => takeOf(statedOf(opened)));
   const [description, setDescription] = useState(opened.description ?? '');
   /** The server refused the text. */
@@ -105,9 +114,11 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
   const [asked, setAsked] = useState(false);
   const [doubt, setDoubt] = useState(false);
   /** What the server said about exactly these parts. */
-  const [answer, setAnswer] = useState<{ key: string; problems: FormulaProblem[]; failed?: boolean } | null>(null);
+  const [answer, setAnswer] = useState<{ key: string; problems: FormulaProblem[]; sentence?: FormulaCheck['sentence']; failed?: boolean } | null>(null);
   /** What tries without an answer have sent: it may be saved, so the screen alone says what is wanted. */
   const tried = useRef({ base: false, take: false, text: false });
+  /** Letters were dropped from the formula, perhaps by the very press on "save": what would be saved is not what he typed. */
+  const dropped = useRef(false);
   const source = useGroupSource(group);
   const trouble = useTrouble({});
   const formRef = useRef<HTMLFormElement>(null);
@@ -116,9 +127,13 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
 
   /** For a group the switch is here; that of the company stands in the list. */
   const switches = group !== '' && item.may_switch;
-  const known: Vocabulary = { words, own: null, items: new Map() };
+  const mayWrite = item.may_write_formula === true && wholeWords !== null;
+  /** A whole formula is written, or stands here although none can be written now. */
+  const offersWhole = mayWrite || (item.whole_formula === true && (!item.base_inherited || group === ''));
+  const writes = way === 'FORMULA' || (way === 'WHOLE' && mayWrite);
+  const known: Vocabulary = { words: way === 'WHOLE' && wholeWords ? wholeWords : words, own: null, items: new Map() };
   const [frame] = useState(() => frameAround(opened.formula.parts, opened.base));
-  const baseChanged = way !== wayOf(item) || (way === 'FORMULA' && !sameParts(parts, item.base));
+  const baseChanged = way !== wayOf(item) || (way === 'FORMULA' && !sameParts(parts, baseOf(item))) || (way === 'WHOLE' && !sameParts(whole, item.formula.parts));
   const takeChanged = switches && take !== takeOf(statedOf(item));
   const text = description.trim();
   const textChanged = group === '' && text !== (item.description ?? '');
@@ -127,18 +142,19 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
   const home = groupItemsHref(kind, group);
   const guard = useLeaveGuard(unsaved || saving, home);
 
-  const key = JSON.stringify(parts);
-  const local = way === 'FORMULA' ? problemsOf(parts, known) : [];
+  const written = way === 'WHOLE' ? whole : parts;
+  const key = JSON.stringify(way === 'WHOLE' ? { formula: whole } : { base: parts });
+  const local = writes ? problemsOf(written, known) : [];
   const said = answer?.key === key ? answer : null;
-  const problems = way === 'FORMULA' ? (local.length > 0 ? local : (said?.problems ?? [])) : [];
-  const toCheck = way === 'FORMULA' && baseChanged && local.length === 0 && !said;
+  const problems = writes ? (local.length > 0 ? local : (said?.problems ?? [])) : [];
+  const toCheck = writes && baseChanged && local.length === 0 && !said;
   // The server has the last word; asked once the typing rests.
   useEffect(() => {
     if (!toCheck) return;
     let current = true;
     const timer = setTimeout(() => {
-      void callApi(() => payrollApi.checkAttendanceBase(client, code, JSON.parse(key) as FormulaPart[])).then((outcome) => {
-        if (current) setAnswer(outcome.ok ? { key, problems: outcome.data.problems.map((one) => ({ code: one.code, at: one.at })) } : { key, problems: [], failed: true });
+      void callApi(() => payrollApi.checkAttendanceBase(client, code, JSON.parse(key) as { base: FormulaPart[] } | { formula: FormulaPart[] })).then((outcome) => {
+        if (current) setAnswer(outcome.ok ? { key, problems: outcome.data.problems.map((one) => ({ code: one.code, at: one.at })), sentence: outcome.data.sentence } : { key, problems: [], failed: true });
       });
     }, CHECK_AFTER_MS);
     return () => {
@@ -164,22 +180,27 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
   }
 
   /** It is saved otherwise now: that is shown where nothing was changed here, and the rest stays. After a try without an answer it may be this very form. */
-  function rebase(now: AttendanceItem) {
-    if (!baseChanged && !tried.current.base) {
+  function rebase(now: AttendanceItem, words?: Words) {
+    if (words) setWords(words);
+    // A whole formula that can be written no longer cannot stay in the field.
+    const closed = way === 'WHOLE' && baseChanged && now.may_write_formula !== true;
+    if (closed || (!baseChanged && !tried.current.base)) {
       setWay(wayOf(now));
-      setParts(now.base);
+      setParts(baseOf(now));
+      setWhole(now.formula.parts);
     }
     if (!takeChanged && !tried.current.take) setTake(takeOf(statedOf(now)));
     if (!textChanged && !tried.current.text) setDescription(now.description ?? '');
     setItem(now);
     const state = now.may_switch ? ` (${t(now.enabled ? 'paySettings.items.amount.takes.ON' : 'paySettings.items.amount.takes.OFF')})` : '';
-    trouble.setNotice(t(doubt ? 'paySettings.items.amount.staleOwn' : `paySettings.items.amount.stale.${kind}`, { now: `${sentenceOf(now)}${state}` }));
+    trouble.setNotice(closed ? t('paySettings.items.amount.whole.closed', { now: sentenceOf(now) }) : t(doubt ? 'paySettings.items.amount.staleOwn' : `paySettings.items.amount.stale.${kind}`, { now: `${sentenceOf(now)}${state}` }));
   }
 
   async function save(): Promise<'atField' | 'message' | 'closed'> {
     const before = statedOf(item);
     const wanted: Stated = {
       base: !baseChanged ? before.base : way === 'FORMULA' ? parts : null,
+      formula: !baseChanged ? before.formula : way === 'WHOLE' ? whole : null,
       enabled: !switches ? before.enabled : take === 'AS_COMPANY' ? null : take === 'ON',
       ...(textChanged || tried.current.text ? { description: text } : {}),
     };
@@ -200,8 +221,8 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
       groups.reload();
       return 'closed';
     }
-    if (outcome.kind === 'stale') {
-      rebase(outcome.item);
+    if (outcome.kind === 'stale' || outcome.kind === 'closed') {
+      rebase(outcome.item, outcome.words);
       tried.current = { base: false, take: false, text: false };
     } else if (outcome.kind === 'refused' && outcome.failure.details.some(({ field }) => field === 'description')) {
       setRefusedText(true);
@@ -216,6 +237,12 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
     if (saving || ended.current) return;
     trouble.clear();
     setAsked(true);
+    if (writes && dropped.current) {
+      // Said under the field; the next press saves what stands there.
+      dropped.current = false;
+      formRef.current?.querySelector<HTMLElement>('[data-formula] input')?.focus();
+      return;
+    }
     let result: Awaited<ReturnType<typeof save>> = 'atField';
     // A stored base nobody touched does not stand in the way.
     if (!tooLong && (!baseChanged || problems.length === 0)) {
@@ -236,11 +263,17 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
   const groupName = groups.nameOf(group) ?? t('paySettings.items.amount.unknownGroup');
   const rule = ruleKeyOf(code);
   const attendance = sectionDef('ATTENDANCE');
+  const payroll = sectionDef('PAYROLL');
   const names = lineNames(code);
   const family = code === 'OVERTIME' ? 'OVERTIME' : code === 'DISCIPLINARY_DEDUCTION' ? 'PENALTY' : 'TAKEN';
   // The built-in full wage follows the company's day for overtime; the legal least is worked out for every other base (`calc.rs`, overtime_line).
-  const inForce = way === 'FORMULA' ? parts : (company ?? item).base;
-  const ofFullWage = sameParts(inForce, [{ type: 'VARIABLE', key: 'FULL_PACKAGE' }]);
+  /** What the group would follow; undefined: the company's could not be read. */
+  const followed = company ?? (item.base_inherited ? item : undefined);
+  const inForce = way === 'FORMULA' ? parts : way === 'WHOLE' ? [] : followed?.base;
+  const byWhole = way === 'WHOLE' || (way === 'AS_COMPANY' && followed?.whole_formula === true);
+  /** A whole formula is in force, and the company switched the writing of such formulas off. */
+  const kept = byWhole && !mayWrite;
+  const ofFullWage = inForce !== undefined && sameParts(inForce, [{ type: 'VARIABLE', key: 'FULL_PACKAGE' }]);
   const rules = code === 'OVERTIME' && can(PERMISSION.timeAttendanceRead) ? { href: TIME_PATHS.policies, text: t('paySettings.items.openPolicy') } : code === 'DISCIPLINARY_DEDUCTION' && can(PERMISSION.disciplineRuleManage) ? { href: '/discipline/table', text: t('paySettings.items.basis.DISCIPLINARY_DEDUCTION') } : rule && attendance?.readCodes.some(can) ? { href: `${attendance.href}?focus=${rule}`, text: t('paySettings.items.amount.rulesLink') } : null;
   return (
     <>
@@ -296,7 +329,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
             )}
           </Field>
         </SettingsCard>
-        <SettingsCard id="item-amount" title={t(`paySettings.items.amount.title.${kind}`)} about={t(`paySettings.items.amount.about.${family}`)}>
+        <SettingsCard id="item-amount" title={t(`paySettings.items.amount.title.${kind}`)} about={t(`paySettings.items.amount.about.${offersWhole ? 'OVERTIME_WHOLE' : family}`)}>
           <p className="text-sm font-medium">{group ? t('paySettings.items.amount.forGroup', { name: groupName }) : t('paySettings.items.amount.forCompany')}</p>
           {switches ? (
             <Field label={t('paySettings.items.amount.take')}>
@@ -323,22 +356,52 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
           ) : null}
           <Field label={t('paySettings.items.value.way')} required>
             {(control) => (
-              <Select {...control} disabled={saving} className="max-md:h-11" value={way} onChange={({ target }) => setWay(target.value as Way)}>
-                {(group ? (['AS_COMPANY', 'FORMULA'] as const) : (['FORMULA'] as const)).map((one) => (
+              <Select {...control} disabled={saving} className="max-md:h-11" value={way} onChange={({ target }) => {
+                  dropped.current = false;
+                  setWay(target.value as Way);
+                }}>
+                {[...(group ? (['AS_COMPANY'] as const) : []), 'FORMULA' as const, ...(offersWhole ? (['WHOLE'] as const) : [])].map((one) => (
                   <option key={one} value={one}>
-                    {t(`paySettings.items.value.ways.${one}`)}
+                    {t(`paySettings.items.value.ways.${one === 'FORMULA' && offersWhole ? 'BASE' : one}`)}
                   </option>
                 ))}
               </Select>
             )}
           </Field>
-          {way === 'FORMULA' ? (
-            <FormulaField label={t('formula.label')} known={known} value={parts} problems={problems} checking={said?.failed ? t('formula.unchecked') : null} shown={asked} disabled={saving} frame={frame} onChange={setParts} />
-          ) : company || item.base_inherited ? (
-            <FormulaSentence title={t('paySettings.items.value.companyFormula')} text={sentenceOf(company ?? item)} />
+          {writes ? (
+            <FormulaField
+              key={way}
+              label={t('formula.label')}
+              known={known}
+              value={written}
+              problems={problems}
+              checking={said?.failed ? t('formula.unchecked') : null}
+              shown={asked}
+              disabled={saving}
+              whole={way === 'WHOLE'}
+              frame={way === 'WHOLE' ? null : frame}
+              // In place of a whole formula the fixed part is not known here: the server says the sentence.
+              sentence={way === 'FORMULA' && !frame ? (said?.sentence ? withNamesApart(said.sentence[language], language) : null) : undefined}
+              onDropped={(now) => (dropped.current = now)}
+              onChange={way === 'WHOLE' ? setWhole : setParts}
+            />
+          ) : way === 'WHOLE' ? (
+            <FormulaSentence title={t('paySettings.items.amount.whole.inForce')} text={sentenceOf(item)} />
+          ) : followed ? (
+            <FormulaSentence title={t('paySettings.items.value.companyFormula')} text={sentenceOf(followed)} />
+          ) : null}
+          {kept ? (
+            <InlineMessage>
+              <p>{t(way === 'WHOLE' ? 'paySettings.items.amount.whole.kept' : 'paySettings.items.amount.whole.keptCompany')}</p>
+              {payroll?.readCodes.some(can) ? (
+                <Link href={`${payroll.href}?focus=${OVERTIME_WHOLE_KEY}`} className="inline-flex items-center underline underline-offset-4 hover:no-underline max-md:min-h-11">
+                  {t('paySettings.items.amount.whole.setting')}
+                </Link>
+              ) : null}
+            </InlineMessage>
           ) : null}
           {baseChanged && !takeChanged && family !== 'PENALTY' ? <p role="status" className="text-sm">{t('paySettings.items.turn.reach.runs')}</p> : null}
-          <InlineMessage>{t(`paySettings.items.amount.limit.${family === 'OVERTIME' && ofFullWage ? 'OVERTIME_FULL' : family}`)}</InlineMessage>
+          {family === 'OVERTIME' && way === 'AS_COMPANY' && !followed ? null : <InlineMessage>{t(`paySettings.items.amount.limit.${family !== 'OVERTIME' ? family : byWhole ? 'OVERTIME_WHOLE' : ofFullWage ? 'OVERTIME_FULL' : 'OVERTIME'}`)}</InlineMessage>}
         </SettingsCard>
         {rules ? (
           <SettingsCard id="item-rules" title={t(`paySettings.items.amount.rules.${family}`)} about={t(`paySettings.items.amount.rulesAbout.${family}`)}>

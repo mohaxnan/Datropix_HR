@@ -52,6 +52,7 @@ function defaults(): SettingView[] {
     row('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'MINUTE_RATE', 'NONE'),
     row('payroll.late_allowance_minutes', 'ATTENDANCE', 'INTEGER', 0),
     row('payroll.overtime_day_hours', 'PAYROLL', 'STRING', 'EIGHT_OR_CONTRACT'),
+    row('payroll.overtime_whole_formula', 'PAYROLL', 'BOOLEAN', false),
     row('payroll.receipt_reminder_days', 'PAYROLL', 'INTEGER', 3),
     row('payroll.attendance_source', 'ATTENDANCE', 'STRING', 'CONFIRMED_SHEET'),
     row('payroll.early_leave_deduction', 'ATTENDANCE', 'STRING', 'UNSET'),
@@ -140,11 +141,12 @@ const WINDOW_KEYS = new Set(['leave.request_max_past_days', 'leave.request_max_f
 const HALF_DAY_ATTENDANCE_READY: boolean = false;
 
 /** Settings hub, setup checklist, company settings, GOSI rates and EOS rules (T-0146w). */
-export function createSettingsHandlers({ loans }: { /** Reads the loan policy of these settings. */ loans?: { advanceEnabled: boolean; entities: LoanEntitiesMock } } = {}): RequestHandler[] {
+export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan policy of these settings. */ loans?: { advanceEnabled: boolean; entities: LoanEntitiesMock }; /** Told whether whole formulas of overtime can be written. */ payItems?: { wholeFormula: boolean } } = {}): RequestHandler[] {
   let settings = defaults();
-  const tellLoans = () => {
-    if (!loans) return;
+  const tellOthers = () => {
     const value = (key: string) => settings.find((s) => s.key === key)?.value;
+    if (payItems) payItems.wholeFormula = value('payroll.overtime_whole_formula') === true;
+    if (!loans) return;
     loans.advanceEnabled = value('loans.advance_enabled') === true;
     Object.assign(loans.entities.company, {
       max_wage_multiple: value('loans.max_wage_multiple'),
@@ -152,7 +154,7 @@ export function createSettingsHandlers({ loans }: { /** Reads the loan policy of
       one_active: value('loans.one_active'),
     });
   };
-  tellLoans();
+  tellOthers();
   let gosiRates: Schemas['GosiRate'][] = (
     [
       ['SAUDI_LEGACY', 975, 1175],
@@ -201,7 +203,7 @@ export function createSettingsHandlers({ loans }: { /** Reads the loan policy of
           changed_at: new Date().toISOString(),
         };
       });
-      tellLoans();
+      tellOthers();
       return HttpResponse.json({ settings });
     }),
     http.get('*/v1/settings/hub', () => {

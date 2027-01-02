@@ -2379,3 +2379,11 @@
 
 - 2027-01-02, stop for the weekly balance: #1037 answered and pushed; part 4 of the run table is a work-in-progress branch (`task/T-0280-s5-run-table-web-4`), the order of what is left stands in the handoff at the end of card T-0280.
 - 2027-01-02: run table part 4 is built (`task/T-0280-s5-run-table-web-4`). A dialog hides the table from `getByRole`: read its cells with `hidden: true`. A new standard column needs a new `SINCE` in `tableView.ts` and its own step in `loadView`.
+
+## 2027-01-02 — T-0280 S3n: whole overtime formula (branch `task/T-0280-s3n-overtime-editor-web`)
+- `FormulaField whole`: functions, commas and comparisons; `type(draft, text, true)` in `formulaModel.ts`. Letters are taken only while they can still become a function name.
+- With `whole_formula` the answer has an empty `base` and no frame: the sentence of a base written in its place comes from the base check.
+- `formula: NOT_OFFERED` at saving means that the company switched the writing off meanwhile, not a mistake in the formula.
+- `useApiLoad`: a `setData` belongs to the inputs it was made for and does nothing after they change. Keep it in the dependencies of a callback.
+- Pictures with the keyboard: after a choice in a list wait until the field has the focus again, or the first keys are lost.
+- zsh: `$C:refs/...` applies the modifier `:r`; write `${C}:refs/...`.

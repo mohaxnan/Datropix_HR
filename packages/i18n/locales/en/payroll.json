@@ -4707,7 +4707,9 @@
         "ways": {
           "AS_COMPANY": "As the company",
           "FIXED_AMOUNT": "Fixed value",
-          "FORMULA": "Custom formula"
+          "FORMULA": "Custom formula",
+          "BASE": "Change only what the hour is worked out from",
+          "WHOLE": "Write the whole formula"
         },
         "fixedAbout": "The amount written in the pay details of each employee is paid.",
         "companyFixed": "The company pays a fixed value per employee.",
@@ -4743,13 +4745,15 @@
         "about": {
           "TAKEN": "Choose what a day or an hour is worked out from. Only that is written here; the rest of the formula is fixed and shown in the final sentence.",
           "OVERTIME": "Choose what an overtime hour is worked out from. Only that is written here; the rest of the formula is fixed and shown in the final sentence. What is added on the basic hour comes from the employee's overtime policy.",
-          "PENALTY": "Choose what a penalty day is worked out from. Only that is written here; the rest of the formula is fixed and shown in the final sentence."
+          "PENALTY": "Choose what a penalty day is worked out from. Only that is written here; the rest of the formula is fixed and shown in the final sentence.",
+          "OVERTIME_WHOLE": "Choose how overtime is worked out: change only what the hour is worked out from, with the rest of the formula fixed, or write the whole formula."
         },
         "limit": {
           "TAKEN": "Never more is deducted than the same days or minutes at the full wage. When the formula gives more, that limit is deducted.",
           "OVERTIME": "When the overtime hour is worked out from something other than the full wage, the law sets the least it pays: the hour of the full wage and 50% of the hour of the basic salary, on a day of at most 8 hours. When the formula gives less, this is paid.",
           "PENALTY": "It holds for violations recorded after it is saved. Penalties recorded before keep their amount. A penalty day is never more than a day of the full wage.",
-          "OVERTIME_FULL": "The hour is worked out from the full wage now, so the hours of its day follow the setting “How an hour is counted”."
+          "OVERTIME_FULL": "The hour is worked out from the full wage now, so the hours of its day follow the setting “How an hour is counted”.",
+          "OVERTIME_WHOLE": "Whatever the formula is, the law sets the least an overtime hour pays: the hour of the full wage and 50% of the hour of the basic salary, on a day of at most 8 hours. When the formula gives less, this is paid, and the payslip says so. When it cannot be worked out for an employee, the run cannot be sent until that is corrected."
         },
         "group": "Pay group",
         "groupHint": "Choose a group to see what holds for it and to change it for that group alone. What is not set for the group follows the company.",
@@ -4791,7 +4795,15 @@
         "groupsLoading": "Loading the pay groups…",
         "badBase": "The change was not saved, because the stored formula of this deduction is no longer accepted. Correct it in its form, then try again.",
         "openForm": "Open the form of “{{name}}”",
-        "fixedDescription": "The description is not changed here, because it is the same for every pay group. Change it in the setting of the company."
+        "fixedDescription": "The description is not changed here, because it is the same for every pay group. Change it in the setting of the company.",
+        "whole": {
+          "inForce": "The formula in force now",
+          "kept": "Writing the whole formula is switched off in the company settings. This formula stays in force as it is and is not changed here. You can choose “Change only what the hour is worked out from” in place of it.",
+          "keptCompany": "Writing the whole formula is switched off in the company settings. The formula of the company stays in force as it is.",
+          "keptShort": "This formula stays in force. Writing it as a whole is switched off in the settings.",
+          "setting": "The setting for writing the overtime formula",
+          "closed": "Nothing was saved, because writing the whole formula was switched off in the company settings while you worked. Saved now: {{now}}."
+        }
       },
       "pay": {
         "title": "Payment way",
@@ -5410,7 +5422,8 @@
       "MORE": "more than",
       "MORE_OR_EQUAL": "more than or equal to",
       "OPEN": "open bracket",
-      "CLOSE": "close bracket"
+      "CLOSE": "close bracket",
+      "COMMA": "Comma between values"
     },
     "line": {
       "title": "Worked out by the formula",
@@ -5493,6 +5506,28 @@
         "USES_STOPPED_ITEM": "The formula uses an item that could not be worked out for him."
       },
       "locked": "If one of these changes in his attendance of this month, the change is not priced, and you settle it by hand."
+    },
+    "addFunction": "Add a function",
+    "searchFunction": "Search for a function",
+    "noFunction": "There is no function of this name.",
+    "hintWhole": "Type digits and the signs + - * / ( ) = < > here, and add variables and functions from the lists. Names of functions can be typed too, such as IF and ROUND, and a comma stands between the values of a function. Enter sets the number, the arrows move the cursor, Backspace deletes what stands before it.",
+    "onlyWhole": "Only digits, signs and the names of functions are typed here. Add variables from the list.",
+    "dropped": "{{word}} was removed, because it is not the name of a function.",
+    "functionAbout": {
+      "IF": "IF (condition, value when it holds, value when it does not)",
+      "AND": "A condition that holds when all conditions in the brackets hold",
+      "OR": "A condition that holds when one of the conditions in the brackets holds",
+      "NOT": "The opposite of a condition",
+      "MIN": "The lowest of the values in the brackets",
+      "MAX": "The highest of the values in the brackets",
+      "ROUND": "ROUND (value, decimals)",
+      "ROUNDDOWN": "Rounds to the lower one (value, decimals)",
+      "ROUNDUP": "Rounds to the higher one (value, decimals)",
+      "FLOOR": "The nearest whole number that is not above the value",
+      "CEIL": "The nearest whole number that is not below the value",
+      "ABS": "The value without a minus",
+      "MOD": "What is left when the first value is divided by the second",
+      "SQRT": "The square root of the value"
     }
   },
   "oldLine": {
