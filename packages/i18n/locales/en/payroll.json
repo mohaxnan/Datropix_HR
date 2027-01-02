@@ -6682,13 +6682,13 @@
     "sinceSent": "The run was sent for approval. It covers them only if it comes back and is calculated again. The last calculation did not have them: {{at}}."
   },
   "lateLeave": {
-    "title": "Unpaid leave that changed after the run was locked",
-    "subtitle": "Locked salaries that took another unpaid leave than is right now: leave approved after the run was locked, or leave that was taken off and cancelled afterwards.",
+    "title": "Leave that changed after the run was locked",
+    "subtitle": "Locked salaries whose leave changed after the lock: leave that was added, cancelled or became another kind, unpaid, paid or sick leave.",
     "todo": "Nothing is taken or paid by itself. For each salary: correct the payslip, or leave it as it was paid and write the reason.",
-    "amountAbout": "The amount is what the correction changes. That can be nothing, as for a day the salary took as an absence before unpaid leave was approved for it. You see the final amount before you save the correction.",
-    "line_one": "1 locked salary took another unpaid leave than is right now",
-    "line_other": "{{count}} locked salaries took another unpaid leave than is right now",
-    "lineUnknown": "Locked salaries may have taken another unpaid leave than is right now: they could not be counted",
+    "amountAbout": "The amount is what the correction changes. That can be nothing, as for a day the salary took as an absence before unpaid leave was approved for it. Where the amount is not known, check the payslip by hand. You see the final amount before you save the correction.",
+    "line_one": "1 locked salary whose leave changed after the lock",
+    "line_other": "{{count}} locked salaries whose leave changed after the lock",
+    "lineUnknown": "The leave of locked salaries may have changed after the lock: they could not be counted",
     "monthHint": "From earlier months. They do not stop this run, and are not in it before their payslips are corrected.",
     "all": "Show these salaries",
     "ofPerson": "Only the salaries of {{name}} are shown.",
@@ -6709,7 +6709,7 @@
     },
     "dayWas": "The salary took for unpaid leave: {{taken}}. Right is: {{due}}.",
     "daysWere": "The salary took for unpaid leave on each of them: {{taken}}. Right is: {{due}}.",
-    "noAmount": "Amount not known: the daily wage of this payslip could not be worked out.",
+    "noAmount": "Amount not known: check the payslip by hand.",
     "waits": {
       "NEXT_RUN": "Once the payslip is corrected, the difference goes into a coming run.",
       "FINAL_SETTLEMENT": "The employee has left: once the payslip is corrected, the difference goes into the final settlement.",
@@ -6718,7 +6718,7 @@
     "leftBy": "Left by {{name}}, {{at}}",
     "own": "This is your own salary, so a colleague decides about it.",
     "emptyTitle": "No salary waits for a decision",
-    "empty": "Every locked salary took the unpaid leave that is right now, or was decided on.",
+    "empty": "No salary on this list waits for a look.",
     "emptyLeftTitle": "No salary was left",
     "emptyLeft": "Salaries that were left as they were paid are listed here, with the reason.",
     "noneFoundTitle": "Nothing found",
@@ -6747,6 +6747,14 @@
       "already": "Somebody else left this salary before you, so your reason was not saved. It is under “Left as paid”.",
       "gone": "This salary is not here as it was: its payslip was corrected, the leave changed, or it was decided on. The list is up to date now."
     },
-    "noEffect": "No difference in the amount: nothing is owed on either side"
+    "noEffect": "No difference in the amount: nothing is owed on either side",
+    "byHand": "To check by hand",
+    "paidWas": "Paid or sick leave. At the lock: {{then}}. Now: {{now}}.",
+    "paidWere": "Paid or sick leave, on each of these days. At the lock: {{then}}. Now: {{now}}.",
+    "paidWay": {
+      "added": "If the salary took this as an absence, pay may still be owed to the employee. If it is sick leave at reduced pay, the salary may have paid too much.",
+      "takenBack": "If the employee did not work then, the salary may have paid too much. If he worked and the salary had reduced the day for sick leave, pay may still be owed.",
+      "kind": "The kind of leave changed, so its pay may be lower or higher."
+    }
   }
 }

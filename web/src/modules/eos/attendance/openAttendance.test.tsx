@@ -66,12 +66,12 @@ describe('what attendance still holds about a leaver (#1127)', () => {
     const first = show(patch, { permissions: [P.eosRead, P.payrollRunRead] });
     expect(await screen.findByText('In favour of the employee:')).toHaveTextContent('200.00');
     expect(screen.getByText('Against the employee:')).toHaveTextContent('500.00');
-    expect(screen.getByText('Salaries without an amount, so in none of the amounts here: 1.')).toBeInTheDocument();
+    expect(screen.getByText('Salaries whose amount is not known, to check by hand: 1. They are in none of the amounts here.')).toBeInTheDocument();
     expect(screen.getByText('Salaries without a difference, because the correction changes no amount: 2.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Show these salaries' }).getAttribute('href')).toMatch(/^\/payroll\/late-unpaid-leave\?employee=/);
     first.unmount();
     show(patch);
-    expect(await screen.findByText(/^Correct the payslip to settle the difference/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Check the payslip: correct it to settle the difference/)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Show these salaries' })).toBeNull();
   });
 

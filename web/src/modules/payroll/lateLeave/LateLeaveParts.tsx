@@ -36,7 +36,7 @@ export function MonthLateLeave({ sum, entity }: { sum: LateLeaveSum | undefined;
         {t('lateLeave.title')}
       </h3>
       <p className="mb-3 text-sm text-muted-foreground">{t('lateLeave.monthHint')}</p>
-      <DifferenceSums sum={sum} />
+      <DifferenceSums sum={sum} byHand={t('lateLeave.byHand')} />
       <p className="text-sm">
         <Link href={PAYROLL_PATHS.lateUnpaidLeave({ entity })} className="text-primary underline-offset-4 hover:underline">
           {t('lateLeave.all')}

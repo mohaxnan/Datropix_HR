@@ -9,22 +9,25 @@ const refuse = (status: number, code: string, field?: string, why?: string) =>
 /** The sums of these rows; those with the amount 0 are counted apart. */
 export const lateLeaveSum = (rows: readonly LateLeave[]): LateLeaveSum => ({ ...sumOf(rows), without_effect: rows.filter(({ amount }) => amount === 0).length });
 
-/** Four payslips of the last locked run, synthetic amounts: too little taken, too much taken of somebody who left, one whose wage is not known, and one whose day was taken as an absence already. */
+/** Six payslips of the last locked run, synthetic amounts: too little taken, too much taken of somebody who left, one whose wage is not known, one whose day was taken as an absence already, and two of paid leave: with an amount, and to be looked at by hand. */
 export function exampleLateLeave(db: PayrollDb): LateLeave[] {
   const run = db.runs.findLast((one) => one.status === 'LOCKED');
   if (!run) return [];
   const day = (n: number, taken_x100: number, right_x100: number) => ({ date: `${run.month}-${String(n).padStart(2, '0')}`, taken_x100, right_x100 });
-  const examples = [
+  const paid = (n: number, then_x100: number, now_x100: number) => ({ date: `${run.month}-${String(n).padStart(2, '0')}`, then_x100, now_x100 });
+  const examples: Array<{ days: LateLeave['days']; paid_days?: LateLeave['paid_days']; amount: number | null }> = [
     { days: [day(10, 0, 100), day(11, 0, 100), day(13, 0, 50)], amount: -50_000 },
     { days: [day(20, 100, 0)], amount: 20_000 },
     { days: [day(5, 0, 100)], amount: null },
     { days: [day(7, 0, 100)], amount: 0 },
+    { days: [], paid_days: [paid(15, 0, 100), paid(16, 0, 100)], amount: 40_000 },
+    { days: [], paid_days: [paid(22, 100, 0), paid(24, 100, 100)], amount: null },
   ];
   return (db.payslips.get(run.id) ?? []).slice(0, examples.length).flatMap((slip, index): LateLeave[] => {
     const employee = db.people.employees.find((one) => one.id === slip.employee_id);
     if (!employee) return [];
     const { id, employee_code, full_name_ar, full_name_en } = employee;
-    const { days, amount } = examples[index]!;
+    const { days, paid_days = [], amount } = examples[index]!;
     return [
       {
         run_id: run.id,
@@ -33,6 +36,7 @@ export function exampleLateLeave(db: PayrollDb): LateLeave[] {
         employee: { id, employee_code, full_name_ar, full_name_en },
         state: 'OPEN',
         days,
+        paid_days,
         taken_days_x100: days.reduce((sum, one) => sum + one.taken_x100, 0),
         right_days_x100: days.reduce((sum, one) => sum + one.right_x100, 0),
         amount,

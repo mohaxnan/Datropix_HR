@@ -2502,3 +2502,4 @@
 - A page of a list may be shorter than its limit: show "empty" only when `has_more` is false.
 - A setting that lists leave types: `LEAVE_TYPES_KEY` with `useLeaveTypeNames`; a key that means nothing without another goes in `SHOWN_WHEN`.
 - The mock's leave codes are upper case (`ANNUAL`), the server's lower case: never compare with a code in a screen.
+- 2027-01-02: late leave page holds unpaid and paid leave (T-0153). `days` can be empty; `amount` null means "check by hand"; the way of a paid day comes from `paidWay` (`lateLeaveModel.ts`).

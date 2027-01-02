@@ -27,7 +27,7 @@ const refusal = (status: number, code: string, details: Array<{ field: string; c
 beforeEach(() => window.history.replaceState(null, '', PAYROLL_PATHS.lateUnpaidLeave()));
 
 function setup({ rows, extra = [] }: { rows?: (all: LateLeave[]) => LateLeave[]; extra?: RequestHandler[] } = {}) {
-  const people = createPeopleDb({ count: 8 });
+  const people = createPeopleDb({ count: 16 });
   const db = createPayrollDb({ people });
   db.runs[0]!.status = 'LOCKED';
   const all = exampleLateLeave(db);
@@ -54,7 +54,7 @@ describe('the list', () => {
     const second = await rowOf(back);
     expect(second.getByText(/^للموظف/)).toHaveTextContent('200.00');
     expect(second.getByText(/مخالصته النهائية/)).toBeInTheDocument();
-    expect((await rowOf(unknown)).getByText(/^المبلغ غير معروف/)).toBeInTheDocument();
+    expect((await rowOf(unknown)).getByText('المبلغ غير معروف: راجع القسيمة يدويًا.')).toBeInTheDocument();
     // A reader opens the payslip and answers nothing.
     expect(first.getByRole('link', { name: /^افتح القسيمة/ })).toHaveAttribute('href', PAYROLL_PATHS.payslip(taken.run_id, taken.employee.id));
     expect(screen.queryByRole('link', { name: /^صحّح القسيمة/ })).toBeNull();
@@ -73,6 +73,38 @@ describe('the list', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText('لا يتغيّر أي مبلغ بتركه ولا بتصحيحه.')).toBeInTheDocument();
     expect(dialog.queryByText(/0\.00/)).toBeNull();
+  });
+
+  it('changed paid or sick leave: both ways it can be wrong, with or without an amount (T-0153)', async () => {
+    const api = setup();
+    open(api);
+    const owed = await rowOf(api.all[4]!);
+    expect(owed.getByText(/^للموظف/)).toHaveTextContent('400.00');
+    expect(within(owed.getByRole('list', { name: 'الأيام' })).getAllByRole('listitem')).toHaveLength(1);
+    expect(owed.getByText('إجازة مدفوعة أو مرضية، لكل يوم منها. عند القفل: لا شيء. والآن: يوم كامل. إن كان الراتب خصم ذلك غيابًا، فقد يبقى للموظف أجر. وإن كانت إجازة مرضية بأجر أقل، فقد يكون صُرف له أكثر مما يستحق.')).toBeInTheDocument();
+    const byHand = await rowOf(api.all[5]!);
+    expect(byHand.getByText('المبلغ غير معروف: راجع القسيمة يدويًا.')).toBeInTheDocument();
+    expect(byHand.getByText(/والآن: لا شيء\. إن لم يعمل الموظف فيه، فقد يكون صُرف له أكثر مما يستحق\. وإن عمل .*فقد يبقى له أجر\.$/)).toBeInTheDocument();
+    expect(byHand.getByText(/تغيّر نوع الإجازة/)).toBeInTheDocument();
+    expect(byHand.queryByText(/0\.00/)).toBeNull();
+    expect(screen.getByText('تُراجع يدويًا').parentElement).toHaveTextContent(/2$/);
+  });
+
+  it('an added day without an amount can be owed or paid too much: no side is taken (q1187-1)', async () => {
+    const api = setup({ rows: (all) => [{ ...all[4]!, amount: null }] });
+    open(api);
+    const row = await rowOf(api.all[4]!);
+    expect(row.getByText('المبلغ غير معروف: راجع القسيمة يدويًا.')).toBeInTheDocument();
+    expect(row.getByText(/والآن: يوم كامل\. .*فقد يبقى للموظف أجر\. .*إجازة مرضية بأجر أقل، فقد يكون صُرف له أكثر مما يستحق\.$/)).toBeInTheDocument();
+    expect(row.queryByText(/^للموظف|^على الموظف/)).toBeNull();
+  });
+
+  it('with rows to check by hand alone there is no sum of 0 (T-0153)', async () => {
+    const api = setup({ rows: (all) => [all[5]!] });
+    open(api);
+    await rowOf(api.all[5]!);
+    expect(screen.getByText('تُراجع يدويًا').parentElement).toHaveTextContent(/1$/);
+    expect(screen.queryByText(/0\.00/)).toBeNull();
   });
 
   it('asks the server for the person, the legal entity and the month of the address', async () => {
@@ -95,7 +127,7 @@ describe('the list', () => {
     expect(await screen.findByRole('button', { name: 'إعادة المحاولة' })).toBeInTheDocument();
     down.unmount();
     open(setup(), grantedPermissions([P.employeeRead]));
-    expect(screen.queryByText('إجازات بدون راتب تغيّرت بعد قفل المسير')).toBeNull();
+    expect(screen.queryByText('إجازات تغيّرت بعد قفل المسير')).toBeNull();
   });
 });
 
@@ -190,11 +222,11 @@ describe('the answers', () => {
 describe('where it is pointed at', () => {
   it('a line on the payroll page only while something waits; a failed count is not hidden', async () => {
     const some = renderScreen(<PayrollRunsPage />, { client: setup().client, permissions: READER });
-    expect(await screen.findByRole('link', { name: /^4 رواتب مقفلة خصمت للإجازة بدون راتب/ })).toHaveAttribute('href', PAYROLL_PATHS.lateUnpaidLeave());
+    expect(await screen.findByRole('link', { name: /^6 رواتب مقفلة تغيّرت إجازاتها بعد القفل/ })).toHaveAttribute('href', PAYROLL_PATHS.lateUnpaidLeave());
     some.unmount();
     const none = renderScreen(<PayrollRunsPage />, { client: setup({ rows: () => [] }).client, permissions: READER });
     await screen.findByRole('region', { name: /^الجدول الزمني/ });
-    expect(screen.queryByText(/للإجازة بدون راتب/)).toBeNull();
+    expect(screen.queryByText(/تغيّرت إجازات/)).toBeNull();
     none.unmount();
     renderScreen(<PayrollRunsPage />, { client: setup({ extra: [http.get('*/v1/payroll/late-unpaid-leave', () => refusal(500, 'INTERNAL'))] }).client, permissions: READER });
     expect(await screen.findByRole('link', { name: /تعذّر عدّها$/ })).toBeInTheDocument();
