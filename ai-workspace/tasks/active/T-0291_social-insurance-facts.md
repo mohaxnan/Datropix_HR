@@ -72,7 +72,9 @@ Locked: web/src/modules/people/payrollDetails/**, web/src/modules/payroll/run/In
 
 ## Open
 1. For counsel: the two ages, what is due for an early pensioner who works again, and whether not being registered frees the
-   company of anything beyond the payslip. Until answered the usual shares go on for the early pensioner.
+   company of anything beyond the payslip. Also the sentence `payrollDetails.insurance.noShare` (people.json): "a missing
+   registration may delay his salary and affect the company's compliance" states a consequence and is to be confirmed (q1075-7).
+   Until answered the usual shares go on for the early pensioner.
 2. The length of the number (1 to 15 digits accepted) is to be confirmed.
 3. Release together with W1: the page of today sends `gosi_prior_periods` without a reason, so changing that one field there
    is answered 400 REQUIRED until W1 is out. Everything else on that page goes on working.

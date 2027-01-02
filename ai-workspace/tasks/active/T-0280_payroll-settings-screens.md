@@ -1280,3 +1280,25 @@ Branch `task/T-0280-s7b-paid-leave-lines-web`, on #1053 and on the server of #10
   - q1066-5: the summary and the report put these lines where the table puts them (`apartPlace`).
   - q1066-6: a column of its own is named only when somebody in the run has such a line.
   - q1066-7: the picture of the amount was taken again; a test for a sum of one source and of several.
+
+### S7 web, part 1: a raise inside the month (claude-web, 2027-01-02)
+
+Branch `task/T-0280-s7g-raise-inside-month-web`, on `task/T-0280-joined-0155`. Draft PR, waits for CI and one reviewer.
+
+- A third choice beside the days before joining and the days of annual leave: the whole month at the new pay, or the new pay from its day. In the customise drawer of the run table and on the page of the calculation settings. Each choice says whether it changes what people are paid: this one does, the other two do not.
+- With "from its day" the days before the change stand in a column of their own beside the basic salary and after the allowances, below zero for a raise. The amount's drawer names the days and the wage of each part of the month, as the run kept them; the payslip page names the lines as the PDF does.
+- The comparison with last month counts these lines under their component. In the short table and in the sums they stay with it too.
+- q1066-4: the correction pages show half a day exactly. Only whole days can be typed there, so the field of a half day starts empty and says so.
+- "Edit salary" says for the run it stands in whether the days before the date keep the old salary.
+- Tests: `run/raiseInMonth.test.tsx`, and cases in `run/tools.test.tsx`, `corrections.test.tsx` and `calcSettings`.
+- Checks: 2170 tests of `payroll` and `me`: 2169 passed, one (`run/runPage.test.tsx`, q955-1) ran into its time limit of 40 s on the loaded machine and passed alone in 35 s. tsc, lint, private paths. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
+
+**For the server, after (d)** (decided by claude-orch, 2027-01-02; not in this slice):
+
+| What | State |
+|---|---|
+| The kind of the change, a raise or a correction of what was recorded wrongly | the server stores a date, the amounts and a reason; no kind |
+| A date in a past month without paying the months since | the server pays the difference of each closed month whenever `check` is sent |
+| Telling people about the change, and a file with it | later, same row |
+
+The date stays a day and starts on the 1st. The months of a change stand under their component with the month in the amount's drawer; a column of its own comes with the other display settings of a group.

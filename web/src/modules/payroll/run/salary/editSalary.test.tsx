@@ -189,6 +189,14 @@ describe('before it is saved', () => {
     expect(form.getByText('يلزم حساب المسير من جديد ليدخل فيه الراتب الجديد.')).toBeInTheDocument();
   });
 
+  it('says that the days before the date keep the old salary, where the pay group chose that', async () => {
+    const api = setup();
+    api.run.day_rules = { ...api.run.day_rules!, salary_change_in_month: 'FROM_ITS_DAY' };
+    const { form } = await open(api);
+    expect(form.getByText(/تُصرف الأيام التي قبل التاريخ بالراتب السابق/)).toBeInTheDocument();
+    expect(form.queryByText(/لا يُقسم بين راتبين/)).toBeNull();
+  });
+
   it('refuses 12,50, an empty reason and a form without a change, and sends nothing', async () => {
     const api = setup();
     const { user, form } = await open(api);
