@@ -2,7 +2,8 @@
 
 - Done: cancel, early return, extend and confirm the return, each through its own approval; list of who is not back; confirmation sent by the first punch; three company settings. Contract, client, migration 0184 and tests.
 - Tried: migrations and restore seed on a throwaway PostgreSQL, statements prepared against the schema, client generation, rustfmt.
-- Not done: nothing is compiled, no Rust test has run. 0184 waits for the signature of claude-db.
+- Not done: nothing is compiled, no Rust test has run.
+- Added after the signature of 0184: the job looks again for a locked month and tells HR when a change was not applied (q0184-1); the employee is told of a change HR asked for; the balance after any order of changes as a test.
 
 ## HANDOFF
 1. CI on `task/T-0153-leave-return-server`: clippy, contract comparison, `leave_changes_db`, `late_leave`, `permission_matrix`, isolation, worker tests, restore drill.

@@ -10,24 +10,32 @@
 //! that asks what counted at an earlier time (a confirmed sheet, a locked pay run, the sick year) finds it, as it does for a
 //! leave that was taken back.
 //!
+//! **Not in a month that is locked.** Sick leave changed in a locked run would be wrong pay that no list shows. The run may be
+//! locked between the last approval and this job, so the job looks again and holds the runs until it commits. Then the
+//! change is closed as CANCELLED without touching the leave, and HR, who asked for it and the employee are told why
+//! (LEAVE_CHANGE_NOT_APPLIED); the change itself shows it as `not_applied`.
+//!
+//! **Told.** A change that somebody else asked for is told to the employee once it is applied: LEAVE_CANCELLED, or
+//! LEAVE_CHANGED with the new day. His own request is answered by the approvals engine.
+//!
 //! The days are counted again when the change is applied (a holiday may have been confirmed since it was sent), and the
 //! change keeps the number that was applied.
 
 use std::sync::Arc;
 
-use attendance::PayrollLocks;
+use alerts::recipients::Holders;
+use alerts::{EntityType, Notice, NotificationKind, NotificationParams};
 use attendance::sheet::{FactDays, SheetDifferenceCause, fact_changed};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::NaiveDate;
 use db::TenantTx;
 use jobs::{BoxFuture, JobContext, JobFailure, JobHandler, JobKind};
-use kernel::{AppError, ErrorCode};
+use kernel::{AppError, CivilDate, ErrorCode};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::calendar::LeaveCalendar;
-use crate::changes::{self, LeaveChangeKind, MODULE, Outcome};
+use crate::changes::{self, LeaveChangeKind, LeaveChangeNotApplied, MODULE, Outcome};
 use crate::law::BalanceRule;
 use crate::requests::{LeaveRequest, LeaveStatus, load};
 use crate::{Leave, cancel, conflict, invalid, query_failed, types, years};
@@ -257,21 +265,19 @@ struct Event {
 /// The [`DECISION_JOB`] handler (registered and subscribed in `bins/worker`).
 #[derive(Clone)]
 pub struct ChangeDecisionHandler {
-    /// When the run of a month was locked: a change approved after that is a difference on its confirmed sheet (T-0293).
-    pub payroll_locks: Arc<dyn PayrollLocks>,
+    /// With the pay runs: which month is locked, and when it was (a change approved after that is a difference on its
+    /// confirmed sheet, T-0293).
+    pub leave: Leave,
 }
 
 impl JobHandler for ChangeDecisionHandler {
     fn run<'a>(&'a self, job: &'a JobContext) -> BoxFuture<'a, Result<(), JobFailure>> {
-        Box::pin(async move { apply(self.payroll_locks.as_ref(), job).await.map(|_| ()) })
+        Box::pin(async move { apply(&self.leave, job).await.map(|_| ()) })
     }
 }
 
 /// Applies one decision event. `None` = not an event of a change, or it was applied before.
-pub async fn apply(
-    locks: &dyn PayrollLocks,
-    job: &JobContext,
-) -> Result<Option<LeaveStatus>, JobFailure> {
+pub async fn apply(leave: &Leave, job: &JobContext) -> Result<Option<LeaveStatus>, JobFailure> {
     let payload: Payload = job.payload_as()?;
     let status = match payload.event_type.as_str() {
         "request.approved" => LeaveStatus::Approved,
@@ -285,7 +291,7 @@ pub async fn apply(
         return Ok(None);
     };
     let mut tx = job.begin().await?;
-    let applied = apply_in(locks, &mut tx, payload.event.request_id, change_id, status)
+    let applied = apply_in(leave, &mut tx, payload.event.request_id, change_id, status)
         .await
         .map_err(|error| {
             tracing::error!(code = ?error.code, "a decided change of a leave was not applied");
@@ -298,9 +304,10 @@ pub async fn apply(
     Ok(applied)
 }
 
-/// [`apply`] in the caller's transaction. An approved change whose leave was taken back in between is closed as CANCELLED.
+/// [`apply`] in the caller's transaction. An approved change that cannot be applied any more is closed as CANCELLED (module
+/// docs). 409 `PAYROLL_BUSY` while a run with a changed day is being processed: nothing is written, the job runs again.
 pub async fn apply_in(
-    locks: &dyn PayrollLocks,
+    leave: &Leave,
     tx: &mut TenantTx,
     approval_request_id: Uuid,
     change_id: Uuid,
@@ -329,14 +336,23 @@ pub async fn apply_in(
         return Ok(None);
     };
     let request = load(tx, leave_id).await?.ok_or_else(AppError::internal)?;
-    let status = if decided == LeaveStatus::Approved && !change.fits(&request) {
+    let not_applied = if decided != LeaveStatus::Approved {
+        None
+    } else if !change.fits(&request) {
+        Some(LeaveChangeNotApplied::LeaveChanged)
+    } else if in_locked_run(leave, tx, &request, &change).await? {
+        Some(LeaveChangeNotApplied::PayrollLocked)
+    } else {
+        None
+    };
+    let status = if not_applied.is_some() {
         LeaveStatus::Cancelled
     } else {
         decided
     };
     let mut applied_x100 = change.change_x100;
     if status == LeaveStatus::Approved {
-        applied_x100 = apply_to_leave(locks, tx, &request, &change).await?;
+        applied_x100 = apply_to_leave(leave, tx, change_id, &request, &change).await?;
     }
     sqlx::query(
         "UPDATE leave_changes SET status = $3, decided_at = now(), days_change_x100 = $4 \
@@ -349,21 +365,133 @@ pub async fn apply_in(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("decide leave change"))?;
-    audit::record_decision(
+    let Some(why) = not_applied else {
+        audit::record_decision(
+            tx,
+            DECIDED,
+            ("leave_change", change_id),
+            &change.status,
+            status.db_value(),
+        )
+        .await?;
+        return Ok(Some(status));
+    };
+    audit::record(
         tx,
-        DECIDED,
-        ("leave_change", change_id),
-        &change.status,
-        status.db_value(),
+        &Actor::System,
+        &RequestMeta::default(),
+        AuditEvent {
+            action: DECIDED,
+            entity_type: "leave_change",
+            entity_id: Some(change_id),
+            before: Some(json!({ "status": change.status })),
+            after: Some(json!({
+                "status": status, "leave_request_id": leave_id, "not_applied": why,
+            })),
+        },
     )
     .await?;
+    tell_not_applied(tx, change_id, &request, &change, why).await?;
+    tracing::warn!(leave_change_id = %change_id, why = why.code(), "an approved change of a leave was not applied");
     Ok(Some(status))
+}
+
+/// Would the change move a day of sick leave in a locked run? The runs are held until the transaction ends, as for a direct
+/// take-back, so none is locked after this answer and before the commit. Other leave may change: payroll lists it (T-0294).
+async fn in_locked_run(
+    leave: &Leave,
+    tx: &mut TenantTx,
+    request: &LeaveRequest,
+    change: &Stored,
+) -> Result<bool, AppError> {
+    let (employee, leave_type) = facts_of(tx, request).await?;
+    if !changes::closed_by_a_locked_run(&leave_type) {
+        return Ok(false);
+    }
+    let outcome = changes::outcome(
+        tx,
+        &employee,
+        request,
+        &leave_type,
+        change.kind,
+        change.dates(),
+    )
+    .await?;
+    let Some(days) = outcome.touched else {
+        return Ok(false);
+    };
+    let runs = cancel::runs_of(leave, tx, &employee, days, true).await?;
+    Ok(cancel::any_locked(&runs))
+}
+
+/// LEAVE_CHANGE_NOT_APPLIED to HR of the employee, who asked for the change, and the employee: all of them may have read
+/// that it was approved. It names the first day of the leave and why, never its type.
+async fn tell_not_applied(
+    tx: &mut TenantTx,
+    change_id: Uuid,
+    request: &LeaveRequest,
+    change: &Stored,
+    why: LeaveChangeNotApplied,
+) -> Result<(), AppError> {
+    let mut recipients = vec![change.requested_by];
+    if let Some(subject) = people::directory::subject_of_employee(tx, request.employee_id).await? {
+        let hr = Holders::of(tx, alerts::HR_ALERT_RECEIVE).await?;
+        recipients.extend(hr.covering(&subject));
+        recipients.extend(subject.membership_id);
+    }
+    let notice = Notice::new(
+        NotificationKind::LeaveChangeNotApplied,
+        EntityType::LeaveRequest,
+        request.id,
+    )
+    .about(Some(request.employee_id))
+    .with(NotificationParams {
+        due_date: Some(request.start_date),
+        state: Some(why.code().to_owned()),
+        ..NotificationParams::default()
+    })
+    .once_per(change_id.simple().to_string());
+    alerts::notify(tx, &notice, &recipients).await?;
+    Ok(())
+}
+
+/// LEAVE_CHANGED to the employee's own user (no user = nobody to tell): what changed, and the new last day of a longer leave
+/// or the first day back at work. Never the type or the reason.
+async fn tell_changed(
+    tx: &mut TenantTx,
+    change_id: Uuid,
+    (employee, request): (&people::directory::EmployeeFacts, &LeaveRequest),
+    kind: LeaveChangeKind,
+    outcome: &Outcome,
+) -> Result<(), AppError> {
+    let Some(membership) = employee.membership_id else {
+        return Ok(());
+    };
+    let notice = Notice::new(
+        NotificationKind::LeaveChanged,
+        EntityType::LeaveRequest,
+        request.id,
+    )
+    .about(Some(employee.id))
+    .with(NotificationParams {
+        due_date: outcome
+            .return_date
+            .or(outcome.end_after)
+            .map(CivilDate::from_naive),
+        state: Some(kind.db_value().to_owned()),
+        ..NotificationParams::default()
+    })
+    // Every change of one leave is told.
+    .once_per(change_id.simple().to_string());
+    alerts::notify(tx, &notice, &[membership]).await?;
+    Ok(())
 }
 
 /// The approved change on the leave that is held. Returns the hundredths of a day it moved.
 async fn apply_to_leave(
-    locks: &dyn PayrollLocks,
+    leave: &Leave,
     tx: &mut TenantTx,
+    change_id: Uuid,
     request: &LeaveRequest,
     change: &Stored,
 ) -> Result<i32, AppError> {
@@ -384,6 +512,7 @@ async fn apply_to_leave(
         change.kind,
         &outcome,
         (change.requested_by, reason),
+        leave.today(),
     )
     .await?;
     if let Some((from, to)) = outcome.touched {
@@ -394,7 +523,7 @@ async fn apply_to_leave(
         };
         // Boxed: it computes the days again, a large future inside this one.
         Box::pin(fact_changed(
-            (&LeaveCalendar, locks),
+            leave.sheet_ports(),
             tx,
             &[fact],
             SheetDifferenceCause::Leave,
@@ -403,9 +532,14 @@ async fn apply_to_leave(
     }
     if change.kind == LeaveChangeKind::Cancel {
         cancel::end_open_tasks(tx, request).await?;
-        // He asked himself: the answer to his request tells him.
-        if employee.membership_id != Some(change.requested_by) {
+    }
+    // When he asked himself, the answer to his request tells him.
+    if employee.membership_id != Some(change.requested_by) {
+        if change.kind == LeaveChangeKind::Cancel {
             cancel::tell(tx, &employee, request).await?;
+        } else {
+            let of = (&employee, request);
+            tell_changed(tx, change_id, of, change.kind, &outcome).await?;
         }
     }
     let status = if change.kind == LeaveChangeKind::Cancel {
@@ -442,6 +576,7 @@ pub(crate) async fn write(
     kind: LeaveChangeKind,
     outcome: &Outcome,
     (by, reason): (Uuid, &str),
+    today: NaiveDate,
 ) -> Result<(), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     if kind == LeaveChangeKind::Cancel {
@@ -478,7 +613,7 @@ pub(crate) async fn write(
     // An early return that lies ahead is a plan: the day itself is confirmed later, when the company asks for it.
     sqlx::query(
         "UPDATE leave_requests SET end_date = $3, days = $4, counted_dates = $5, pay_breakdown = $6, decided_at = now(), \
-         returned_on = CASE WHEN $7::date <= (now() AT TIME ZONE 'Asia/Riyadh')::date THEN $7::date END \
+         returned_on = $7 \
          WHERE tenant_id = $1 AND id = $2 AND status = 'APPROVED'",
     )
     .bind(tenant)
@@ -487,7 +622,7 @@ pub(crate) async fn write(
     .bind(dates.days)
     .bind(&dates.counted)
     .bind(serde_json::to_value(&dates.pay).map_err(|_| AppError::internal())?)
-    .bind(outcome.return_date)
+    .bind(outcome.return_date.filter(|day| *day <= today))
     .execute(&mut **tx)
     .await
     .map_err(query_failed("write the new dates of a leave"))?;

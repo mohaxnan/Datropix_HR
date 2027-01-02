@@ -29978,7 +29978,7 @@ components:
     LeaveChange:
       type: object
       description: "A request to change an approved leave (T-0153)."
-      required: [ id, leave_request_id, employee_id, employee, leave_type_code, kind, start_date, end_date_before, end_date_after, return_date, days_change_x100, reason, status, opened_by_punch, approval_request_id, requested_by_membership_id, decided_at, created_at ]
+      required: [ id, leave_request_id, employee_id, employee, leave_type_code, kind, start_date, end_date_before, end_date_after, return_date, days_change_x100, reason, status, not_applied, opened_by_punch, approval_request_id, requested_by_membership_id, decided_at, created_at ]
       properties:
         id:
           type: string
@@ -30021,7 +30021,12 @@ components:
           description: "Null when none was given, and for a private type the reader may not see."
         status:
           $ref: "#/components/schemas/LeaveStatus"
-          description: "CANCELLED = withdrawn, or closed because HR took the leave back."
+          description: "CANCELLED = withdrawn, closed because HR took the leave back, or approved and not applied (`not_applied`)."
+        not_applied:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveChangeNotApplied"
+          description: "Set when the change was approved and then not applied: the leave stands as it was."
         opened_by_punch:
           type: boolean
           description: "The first punch after the leave sent it, not a person."
@@ -30065,6 +30070,12 @@ components:
         balance. EXTEND = a later last day. CONFIRM_RETURN = he is back (with
         `leave.return_confirmation_required`, after a type of `leave.return_confirmation_types`).
       enum: [ CANCEL, EARLY_RETURN, EXTEND, CONFIRM_RETURN ]
+    LeaveChangeNotApplied:
+      type: string
+      description: |-
+        Why an approved change was not applied. PAYROLL_LOCKED = the month of sick leave that it would change was locked before it
+        could be applied: correct it with an entry in the next run. LEAVE_CHANGED = the leave was taken back.
+      enum: [ PAYROLL_LOCKED, LEAVE_CHANGED ]
     LeaveChangePage:
       type: object
       description: "A page of requests to change a leave."
@@ -44807,7 +44818,10 @@ components:
         month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan),
         ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run
         that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an
-        approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits
+        approved leave of his, `due_date` = its first day), LEAVE_CHANGED (T-0153: somebody else's change of his approved leave was
+        approved; `state` = EXTEND with `due_date` = the new last day, EARLY_RETURN or CONFIRM_RETURN with `due_date` = the first day
+        back at work). LEAVE_CHANGE_NOT_APPLIED (T-0153, to HR, who asked for the change and the employee: an approved change was not
+        applied and the leave stands as it was; `state` = PAYROLL_LOCKED or LEAVE_CHANGED, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits
         for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null,
         `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody
         else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`).
@@ -44886,6 +44900,8 @@ components:
         - ATTENDANCE_CONFIRMED
         - ATTENDANCE_DIFFERENCE_ADDED
         - LEAVE_CANCELLED
+        - LEAVE_CHANGED
+        - LEAVE_CHANGE_NOT_APPLIED
         - APPROVAL_REMINDER
         - APPROVAL_STEP_TAKEN
         - CUSTODY_DISPUTED
@@ -44977,7 +44993,7 @@ components:
                 Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over,
                 CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return;
                 VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
-                LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step;
+                LEAVE_CANCELLED, LEAVE_CHANGE_NOT_APPLIED: the first day of the leave; LEAVE_CHANGED: its new last day or the first day back; APPROVAL_REMINDER: the time limit of the step;
                 SHORT_ABSENCE_WITHDRAWN: the day of the absence; OVERTIME_REQUEST_WITHDRAWN: the day of the overtime;
                 BUSINESS_TRIP_WITHDRAWN: the first day of the trip.
             - type: "null"
@@ -45035,6 +45051,7 @@ components:
             EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or
             FAILING (recent mails failed; T-0173 E10). SALARY_SHEET_RECORDED, ATTENDANCE_DIFFERENCE_ADDED: ASK_HR = questions go
             to HR, there is no payslip to open; left out = the payslip answers them.
+            LEAVE_CHANGED: EXTEND / EARLY_RETURN / CONFIRM_RETURN. LEAVE_CHANGE_NOT_APPLIED: PAYROLL_LOCKED / LEAVE_CHANGED.
         task_number:
           type:
             - string

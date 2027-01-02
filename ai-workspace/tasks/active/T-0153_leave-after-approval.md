@@ -77,13 +77,14 @@ evidence: private repo, indexed in its README.md
 ## Evidence (filled by owner before moving to review/)
 Server (part 2), 2027-01-02. Code complete, **never compiled and no Rust test run** (no local builds while the disk is short; CI compiles).
 - Run: all migrations of the branch with 0184 in order on a throwaway PostgreSQL 17.6; the restore-drill seed; the statements of leave and punches prepared against that schema; client generation; rustfmt.
-- Written, not run: `leave/tests/leave_changes_db.rs` (8), one test in `payroll/tests/late_leave`, `permission_matrix` (5 cases), isolation suite, worker tests.
-- Not done: clippy, contract comparison with the server, the property test over every order of changes, a run on a real server, claude-db signature of 0184, web.
+- Written, not run: `leave/tests/leave_changes_db.rs` (11, with the balance after any order of changes in three series of eight), one test in `payroll/tests/late_leave`, `permission_matrix` (5 cases), isolation suite, worker tests.
+- Not done: clippy, contract comparison with the server, a run on a real server, review of pay and rights, web. Migration 0184 is signed (claude-security).
 
 Decided here (safe until the reference is read):
 - The employee cancels before the first day, returns early once the leave has begun, extends until `leave.follow_up_days` after the end (also while his return is unconfirmed). HR sends the same on his behalf, without the time limit; an early return needs a begun leave for HR too. A half day is only cancelled. An imported leave takes none.
 - A confirmed return never makes an absence by itself.
-- A locked month stays as paid: unpaid leave is listed by T-0294; a changed sick day in a locked run is refused.
+- A locked month stays as paid: unpaid leave is listed by T-0294; a changed sick day in a locked run is refused, and when the month is locked after the last approval the change is not applied and HR is told (q0184-1).
+- The employee is always told when a change somebody else asked for is applied.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.

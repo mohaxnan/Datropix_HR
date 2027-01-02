@@ -9,7 +9,7 @@ use access::testing::{member, member_with_role, tenant_with_roles};
 use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use approvals::requests::{Decision, DecisionInput, RequestStatus};
 use audit::RequestMeta;
-use chrono::{Duration, NaiveDate, TimeZone, Utc};
+use chrono::{Datelike, Duration, NaiveDate, TimeZone, Utc, Weekday};
 use db::testing::TestDb;
 use jobs::{DomainEvent, Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, PageRequest, TenantContext};
@@ -19,7 +19,8 @@ use leave::cancel::{
     CancelLeaveInput, LeaveDays, LeavePayRun, LeavePayRunStatus, PayRuns, PayRunsFuture,
 };
 use leave::changes::{
-    self, ChangeFilter, LeaveChange, LeaveChangeInput, LeaveChangeKind, LeaveChangePreview,
+    self, ChangeFilter, LeaveChange, LeaveChangeInput, LeaveChangeKind, LeaveChangeNotApplied,
+    LeaveChangePreview,
 };
 use leave::requests::{LeaveRequest, LeaveRequestInput, LeaveStatus};
 use serde_json::{Value, json};
@@ -201,7 +202,7 @@ async fn drain(w: &World) {
         .register_job(
             leave::change_decision::DECISION_JOB,
             leave::change_decision::ChangeDecisionHandler {
-                payroll_locks: Arc::new(attendance::NoPayrollLocks),
+                leave: w.leave.clone(),
             },
             jobs::JobOptions::default(),
         )
@@ -377,6 +378,10 @@ async fn preview(
 }
 
 async fn status_of(w: &World, sent: &LeaveChange) -> LeaveStatus {
+    now_of(w, sent).await.status
+}
+
+async fn now_of(w: &World, sent: &LeaveChange) -> LeaveChange {
     changes::sheet(&w.leave, &caller(&w.staff), sent.leave_request_id)
         .await
         .unwrap()
@@ -384,7 +389,31 @@ async fn status_of(w: &World, sent: &LeaveChange) -> LeaveStatus {
         .into_iter()
         .find(|one| one.id == sent.id)
         .unwrap()
-        .status
+}
+
+/// A second HR administrator: nobody approves what he sent himself.
+async fn another_hr(w: &World) -> Principal {
+    member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::HrAdmin,
+    )
+    .await
+}
+
+/// (recipient, params) of the notices of `kind`, oldest first.
+async fn notices(w: &World, kind: &str) -> Vec<(Uuid, Value)> {
+    let admin = w.db.admin_pool().await;
+    let told = sqlx::query_as(
+        "SELECT recipient_membership_id, params FROM notifications WHERE kind = $1 ORDER BY created_at, id",
+    )
+    .bind(kind)
+    .fetch_all(&admin)
+    .await
+    .unwrap();
+    admin.close().await;
+    told
 }
 
 async fn annual(w: &World) -> LeaveBalance {
@@ -536,13 +565,7 @@ async fn an_early_return_gives_the_days_back_once() {
     assert_eq!(listed.items.len(), 1);
 
     // HR cancels what is left: the rest comes back, and nothing more.
-    let other_hr = member_with_role(
-        w.db.migrator(),
-        w.db.app_user(),
-        w.tenant,
-        DefaultRole::HrAdmin,
-    )
-    .await;
+    let other_hr = another_hr(&w).await;
     let sent = send(&w, &w.hr, leave.id, &cancel).await.unwrap();
     approve_by(&w, &other_hr, sent.approval_request_id).await;
     assert_eq!(taken(&w).await, (0, 0));
@@ -788,5 +811,209 @@ async fn the_database_refuses_what_the_module_never_writes() {
     reject(&w, &w.manager, first.approval_request_id).await;
     let revived = "UPDATE leave_changes SET status = 'APPROVED' WHERE tenant_id = $1 AND id = $2";
     assert_eq!(state(revived, first.id).await, "23514");
+    w.db.drop_database().await;
+}
+
+/// HR changes his leave: each applied change is told to him with its own day. His own change and a rejected one are not.
+#[tokio::test]
+async fn he_is_told_what_hr_changed_in_his_leave() {
+    let w = world().await;
+    let other_hr = another_hr(&w).await;
+    let leave = approved(&w, "annual", dec(6), dec(17)).await;
+    let own = send(&w, &w.staff, leave.id, &until(dec(20))).await.unwrap();
+    approve(&w, own.approval_request_id).await;
+    let refused = send(&w, &w.hr, leave.id, &because(until(dec(22))))
+        .await
+        .unwrap();
+    reject(&w, &w.manager, refused.approval_request_id).await;
+    assert!(notices(&w, "LEAVE_CHANGED").await.is_empty());
+
+    for input in [until(dec(21)), until(dec(23)), back_on(dec(15))] {
+        let sent = send(&w, &w.hr, leave.id, &because(input)).await.unwrap();
+        approve_by(&w, &other_hr, sent.approval_request_id).await;
+    }
+    let him = w.staff.membership_id;
+    assert_eq!(
+        notices(&w, "LEAVE_CHANGED").await,
+        [
+            (him, json!({"due_date": "2026-12-21", "state": "EXTEND"})),
+            (him, json!({"due_date": "2026-12-23", "state": "EXTEND"})),
+            (
+                him,
+                json!({"due_date": "2026-12-15", "state": "EARLY_RETURN"})
+            ),
+        ]
+    );
+    w.db.drop_database().await;
+}
+
+/// The month is locked after the last approval and before the job: the sick leave stays, the change says why, and HR, who asked for it,
+/// and he are told (q0184-1).
+#[tokio::test]
+async fn a_month_locked_before_the_job_keeps_the_sick_leave() {
+    let mut w = world().await;
+    let other_hr = another_hr(&w).await;
+    let sick = past_leave(&w, "sick", dec(7), dec(13)).await;
+    let sent = send(&w, &w.hr, sick, &because(back_on(dec(10))))
+        .await
+        .unwrap();
+    for who in [&w.manager, &other_hr] {
+        decide(&w, who, sent.approval_request_id, Decision::Approve)
+            .await
+            .unwrap();
+    }
+    let locked = Arc::new(Runs(LeavePayRunStatus::Locked));
+    w.leave = w.leave.clone().with_pay_runs(locked);
+    drain(&w).await;
+
+    let leave = seen_by(&w, &w.hr, sick).await;
+    assert_eq!(
+        (leave.status, leave.end_date),
+        (LeaveStatus::Approved, dec(13))
+    );
+    assert_eq!(leave.returned_on, None);
+    assert!(leave.open_change.is_none(), "nothing waits any more");
+    let closed = now_of(&w, &sent).await;
+    assert_eq!(closed.status, LeaveStatus::Cancelled);
+    assert_eq!(
+        closed.not_applied,
+        Some(LeaveChangeNotApplied::PayrollLocked)
+    );
+    let told = notices(&w, "LEAVE_CHANGE_NOT_APPLIED").await;
+    let mut who: Vec<Uuid> = told.iter().map(|(member, _)| *member).collect();
+    // The owner holds every permission, that of the HR alerts too.
+    let mut expected = vec![
+        w.owner.membership_id,
+        w.hr.membership_id,
+        other_hr.membership_id,
+        w.staff.membership_id,
+    ];
+    who.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(who, expected);
+    for (_, params) in &told {
+        assert_eq!(
+            params,
+            &json!({"due_date": "2026-12-07", "state": "PAYROLL_LOCKED"})
+        );
+    }
+    assert!(notices(&w, "LEAVE_CHANGED").await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// The days of December a leave counts, by hand: no Friday, no Saturday.
+fn work_days(start: CivilDate, end: CivilDate) -> i64 {
+    let days = start
+        .as_naive()
+        .iter_days()
+        .take_while(|day| *day <= end.as_naive())
+        .filter(|day| !matches!(day.weekday(), Weekday::Fri | Weekday::Sat))
+        .count();
+    i64::try_from(days).unwrap()
+}
+
+/// A repeatable series of numbers, so that a failure can be run again.
+struct Series(u64);
+
+impl Series {
+    /// 0 to `below` - 1.
+    fn next(&mut self, below: u32) -> u32 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        u32::try_from((self.0 >> 33) % u64::from(below)).unwrap()
+    }
+}
+
+/// Whatever is asked for, by whom, in which order, approved or rejected: after every step the balance and attendance are those of the leave
+/// as it stands, as if it had been sent with these dates.
+#[tokio::test]
+async fn after_any_order_of_changes_the_balance_is_that_of_the_final_dates() {
+    use LeaveChangeKind::{Cancel, ConfirmReturn, EarlyReturn, Extend};
+    const FIRST: u32 = 6;
+    let w = world().await;
+    let other_hr = another_hr(&w).await;
+    for seed in [3, 17, 2026] {
+        let mut series = Series(seed);
+        let mut leave = approved(&w, "annual", dec(FIRST), dec(17)).await;
+        let mut history = Vec::new();
+        for _ in 0..8 {
+            let by_hr = series.next(2) == 0;
+            let who = if by_hr { &w.hr } else { &w.staff };
+            let end = leave.end_date.as_naive().day();
+            // What the server offers him and December has room for; cancelling only now and then.
+            let open: Vec<LeaveChangeKind> = seen_by(&w, who, leave.id)
+                .await
+                .follow_ups
+                .into_iter()
+                .filter(|kind| match kind {
+                    Cancel => leave.returned_on.is_some() || series.next(4) == 0,
+                    Extend => end < 31,
+                    EarlyReturn | ConfirmReturn => true,
+                })
+                .collect();
+            if open.is_empty() {
+                continue;
+            }
+            let count = u32::try_from(open.len()).unwrap();
+            let kind = open[usize::try_from(series.next(count)).unwrap()];
+            let (input, end_after) = match kind {
+                Cancel => (change(Cancel), None),
+                Extend => {
+                    let day = (end + 1 + series.next(4)).min(31);
+                    (until(dec(day)), Some(dec(day)))
+                }
+                EarlyReturn => {
+                    let day = FIRST + 1 + series.next(end - FIRST);
+                    (back_on(dec(day)), Some(dec(day - 1)))
+                }
+                ConfirmReturn => panic!("nobody asks for it here"),
+            };
+            history.push((by_hr, kind, end_after));
+            let before = work_days(leave.start_date, leave.end_date);
+            let after = end_after.map_or(0, |day| work_days(leave.start_date, day));
+            let answer = send(&w, who, leave.id, &because(input)).await;
+            if kind == Extend && after == before {
+                assert_eq!(
+                    refusal(answer),
+                    refused(ErrorCode::ValidationFailed, "end_date", "NO_LEAVE_DAYS"),
+                    "{seed}: {history:?}"
+                );
+                continue;
+            }
+            let sent = answer.unwrap_or_else(|error| panic!("{seed}: {history:?}: {error:?}"));
+            // Only a longer leave holds days while it waits.
+            assert_eq!(
+                taken(&w).await,
+                (before * 100, (after - before).max(0) * 100),
+                "{seed}: {history:?}"
+            );
+            if series.next(4) == 0 {
+                reject(&w, &w.manager, sent.approval_request_id).await;
+            } else {
+                approve_by(&w, &other_hr, sent.approval_request_id).await;
+            }
+            leave = seen_by(&w, &w.staff, leave.id).await;
+            if leave.status == LeaveStatus::Cancelled {
+                assert_eq!(taken(&w).await, (0, 0), "{seed}: {history:?}");
+                assert!(days_away(&w).await.is_empty(), "{seed}: {history:?}");
+                leave = approved(&w, "annual", dec(FIRST), dec(17)).await;
+            }
+            let days = work_days(leave.start_date, leave.end_date);
+            assert_eq!(leave.days_x100, days * 100, "{seed}: {history:?}");
+            assert_eq!(taken(&w).await, (days * 100, 0), "{seed}: {history:?}");
+            let last = leave.end_date.as_naive().day();
+            let away: Vec<NaiveDate> = (FIRST..=last).map(|day| dec(day).as_naive()).collect();
+            assert_eq!(days_away(&w).await, away, "{seed}: {history:?}");
+        }
+        assert!(history.len() > 2, "{seed}: {history:?}");
+        // The next series starts from nothing.
+        let sent = send(&w, &w.hr, leave.id, &because(change(Cancel)))
+            .await
+            .unwrap();
+        approve_by(&w, &other_hr, sent.approval_request_id).await;
+        assert_eq!(taken(&w).await, (0, 0));
+    }
     w.db.drop_database().await;
 }

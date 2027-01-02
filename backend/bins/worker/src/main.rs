@@ -174,7 +174,8 @@ fn registry(
     registry.register_job(
         leave::change_decision::DECISION_JOB,
         leave::change_decision::ChangeDecisionHandler {
-            payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
+            leave: leave::Leave::new(database.clone(), Arc::new(kernel::SystemClock))
+                .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths)),
         },
         JobOptions::default(),
     )?;

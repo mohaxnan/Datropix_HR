@@ -177,10 +177,13 @@ async fn an_early_return_after_the_lock_owes_him_the_days_he_came_back() {
     .await
     .unwrap();
     tx.commit().await.unwrap();
+    let clock = Arc::new(kernel::SystemClock);
+    let module =
+        leave::Leave::new(w.db.app_worker().clone(), clock).with_pay_runs(Arc::new(LockedMonths));
     for done in [Some(leave::requests::LeaveStatus::Approved), None] {
         let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
         let applied = leave::change_decision::apply_in(
-            &LockedMonths,
+            &module,
             &mut tx,
             approval,
             change,

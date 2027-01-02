@@ -98,6 +98,12 @@ pub enum NotificationKind {
     AttendanceDifferenceAdded,
     /// HR took back an approved leave of yours (`due_date` = its first day, T-0221).
     LeaveCancelled,
+    /// HR's change of an approved leave of yours was approved (`state` = EXTEND, `due_date` = its new last day; EARLY_RETURN or
+    /// CONFIRM_RETURN, `due_date` = the first day back at work, T-0153).
+    LeaveChanged,
+    /// An approved change of a leave was not applied, the leave stands as it was (`state` = PAYROLL_LOCKED / LEAVE_CHANGED,
+    /// `due_date` = its first day, T-0153).
+    LeaveChangeNotApplied,
     /// A request still waits for your decision: somebody reminded you, or its time limit is near
     /// (`due_date` = the limit, `pending_days` = days since it was sent, T-0206).
     ApprovalReminder,
@@ -207,6 +213,8 @@ impl NotificationKind {
         NotificationKind::AttendanceConfirmed,
         NotificationKind::AttendanceDifferenceAdded,
         NotificationKind::LeaveCancelled,
+        NotificationKind::LeaveChanged,
+        NotificationKind::LeaveChangeNotApplied,
         NotificationKind::ApprovalReminder,
         NotificationKind::ApprovalStepTaken,
         NotificationKind::CustodyDisputed,
@@ -276,6 +284,8 @@ impl NotificationKind {
             NotificationKind::AttendanceConfirmed => "ATTENDANCE_CONFIRMED",
             NotificationKind::AttendanceDifferenceAdded => "ATTENDANCE_DIFFERENCE_ADDED",
             NotificationKind::LeaveCancelled => "LEAVE_CANCELLED",
+            NotificationKind::LeaveChanged => "LEAVE_CHANGED",
+            NotificationKind::LeaveChangeNotApplied => "LEAVE_CHANGE_NOT_APPLIED",
             NotificationKind::ApprovalReminder => "APPROVAL_REMINDER",
             NotificationKind::ApprovalStepTaken => "APPROVAL_STEP_TAKEN",
             NotificationKind::CustodyDisputed => "CUSTODY_DISPUTED",
@@ -411,7 +421,7 @@ pub struct NotificationParams {
     /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over,
     /// CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return;
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
-    /// LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step;
+    /// LEAVE_CANCELLED, LEAVE_CHANGE_NOT_APPLIED: the first day of the leave; LEAVE_CHANGED: its new last day or the first day back; APPROVAL_REMINDER: the time limit of the step;
     /// SHORT_ABSENCE_WITHDRAWN: the day of the absence; OVERTIME_REQUEST_WITHDRAWN: the day of the overtime;
     /// SALARY_CHANGED: the first day of the new pay;
     /// BUSINESS_TRIP_WITHDRAWN: the first day of the trip.
@@ -449,6 +459,7 @@ pub struct NotificationParams {
     /// EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or
     /// FAILING (recent mails failed; T-0173 E10). SALARY_SHEET_RECORDED, ATTENDANCE_DIFFERENCE_ADDED: ASK_HR = questions go
     /// to HR, there is no payslip to open; left out = the payslip answers them. SALARY_CHANGED: OWN = it is the reader's own pay.
+    /// LEAVE_CHANGED: EXTEND / EARLY_RETURN / CONFIRM_RETURN. LEAVE_CHANGE_NOT_APPLIED: PAYROLL_LOCKED / LEAVE_CHANGED.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
 }

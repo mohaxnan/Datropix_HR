@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use access::{Caller, Permission};
 use approvals::Approvals;
 use approvals::config::BuiltinType;
-use approvals::requests::SubmitInput;
+use approvals::requests::{RequestStatus, SubmitInput};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use db::TenantTx;
@@ -111,6 +111,25 @@ impl LeaveChangeKind {
     }
 }
 
+/// Why an approved change was not applied. PAYROLL_LOCKED = the month of sick leave that it would change was locked before it
+/// could be applied: correct it with an entry in the next run. LEAVE_CHANGED = the leave was taken back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LeaveChangeNotApplied {
+    PayrollLocked,
+    LeaveChanged,
+}
+
+impl LeaveChangeNotApplied {
+    pub const fn code(self) -> &'static str {
+        match self {
+            LeaveChangeNotApplied::PayrollLocked => "PAYROLL_LOCKED",
+            LeaveChangeNotApplied::LeaveChanged => "LEAVE_CHANGED",
+        }
+    }
+}
+
 /// The change of a leave that waits for approval.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -162,8 +181,11 @@ pub struct LeaveChange {
     /// Null when none was given, and for a private type the reader may not see.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub reason: Option<String>,
-    /// CANCELLED = withdrawn, or closed because HR took the leave back.
+    /// CANCELLED = withdrawn, closed because HR took the leave back, or approved and not applied (`not_applied`).
     pub status: LeaveStatus,
+    /// Set when the change was approved and then not applied: the leave stands as it was.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub not_applied: Option<LeaveChangeNotApplied>,
     /// The first punch after the leave sent it, not a person.
     pub opened_by_punch: bool,
     /// The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
@@ -619,6 +641,11 @@ pub(crate) async fn check(
     Ok(())
 }
 
+/// Sick leave of a locked run has no list on which HR would see a difference, so its days there never change.
+pub(crate) fn closed_by_a_locked_run(leave_type: &LeaveType) -> bool {
+    leave_type.pay_tiers.is_some()
+}
+
 /// The pay runs with a changed day. Sick leave of a locked run has no list on which HR would see the difference, so its days
 /// there do not change (409 [`PAYROLL_LOCKED`]).
 pub(crate) async fn pay_runs_of(
@@ -632,7 +659,7 @@ pub(crate) async fn pay_runs_of(
         return Ok(Vec::new());
     };
     let runs = cancel::runs_of(leave, tx, employee, days, false).await?;
-    if leave_type.pay_tiers.is_some() && cancel::any_locked(&runs) {
+    if closed_by_a_locked_run(leave_type) && cancel::any_locked(&runs) {
         return Err(conflict(
             "A changed day of this sick leave is in a locked pay run. Correct it with an entry in the next run.",
             "pay_run",
@@ -771,6 +798,7 @@ pub async fn preview(
         input.kind,
         &plan.outcome,
         (caller.principal.membership_id, "Preview, rolled back"),
+        today,
     )
     .await?;
     let after = cancel::available(&mut tx, &plan.employee, counted, as_of).await?;
@@ -1117,7 +1145,8 @@ async fn read(
     let rows = sqlx::query(
         "SELECT c.id, c.leave_request_id, c.employee_id, r.leave_type_code, r.start_date, c.kind, c.end_date_before, \
          c.end_date_after, c.return_date, c.days_change_x100, c.reason, c.status, c.opened_by_punch, \
-         c.approval_request_id, c.requested_by_membership_id, c.decided_at, c.created_at \
+         c.approval_request_id, c.requested_by_membership_id, c.decided_at, c.created_at, \
+         COALESCE(r.cancelled_at <= c.decided_at, false) AS taken_back \
          FROM leave_changes c JOIN leave_requests r ON r.tenant_id = c.tenant_id AND r.id = c.leave_request_id \
          WHERE c.tenant_id = $1 AND ($2::uuid IS NULL OR c.id = $2) AND ($3::uuid IS NULL OR c.leave_request_id = $3) \
            AND ($4::uuid[] IS NULL OR c.employee_id = ANY($4)) AND ($5::text IS NULL OR c.status = $5) \
@@ -1155,6 +1184,20 @@ async fn read(
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
         let mut change = to_change(row, &people).map_err(query_failed("read leave change"))?;
+        // Closed although it was approved: only a leave that was taken back or a locked month does that.
+        if change.status == LeaveStatus::Cancelled
+            && approvals::requests::status_of(tx, change.approval_request_id).await?
+                == Some(RequestStatus::Approved)
+        {
+            let taken_back: bool = row
+                .try_get("taken_back")
+                .map_err(query_failed("read leave change"))?;
+            change.not_applied = Some(if taken_back {
+                LeaveChangeNotApplied::LeaveChanged
+            } else {
+                LeaveChangeNotApplied::PayrollLocked
+            });
+        }
         if !view
             .shows(tx, caller, change.employee_id, &change.leave_type_code)
             .await?
@@ -1196,6 +1239,7 @@ fn to_change(
         days_change_x100: i64::from(row.try_get::<i32, _>("days_change_x100")?),
         reason: row.try_get("reason")?,
         status: LeaveStatus::from_db(&status).ok_or_else(|| decode("status"))?,
+        not_applied: None,
         opened_by_punch: row.try_get("opened_by_punch")?,
         approval_request_id: row.try_get("approval_request_id")?,
         requested_by_membership_id: row.try_get("requested_by_membership_id")?,
