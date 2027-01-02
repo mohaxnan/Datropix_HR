@@ -94,9 +94,9 @@ export function EmployeeLoans({ person }: { person: FilePerson }) {
           employee={own ? undefined : person}
           onDoubt={reload}
           onClose={() => setRequesting(false)}
-          onCreated={() => {
+          onCreated={({ repeated }) => {
             setRequesting(false);
-            setNotice(t('inFile.requested'));
+            setNotice(t(repeated ? 'request.already' : 'inFile.requested'));
             reload();
           }}
         />

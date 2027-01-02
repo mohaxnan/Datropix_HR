@@ -7,6 +7,8 @@ import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { posts } from '@/test/lostAnswers';
 import { LoanPage } from './LoanPage';
+import { loansApi } from './loansApi';
+import type { SettleInput } from './loanTypes';
 import { ALL, HR, mockApi } from './loans.testApi';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -285,5 +287,110 @@ describe('the answer of a change is lost (q1029-1)', () => {
     await user.click((await dialogOf('Settle the loan early')).getByRole('button', { name: LOOK }));
     expect(await screen.findByText(/^A payment of 2,000\.00 SAR is recorded/)).toBeInTheDocument();
     expect(api.db.settlements.get(loan.id)).toHaveLength(1);
+  });
+});
+
+describe('one key for one early payment, until its answer is known (q1040-1)', () => {
+  const LOOK = 'Check whether it was recorded';
+  /** A server that notes the keys; `hides`: what is recorded is not among the payments it shows; `down`: nothing arrives. */
+  function listening(lost = false) {
+    const seen = { bodies: [] as SettleInput[], hides: false, down: false, lost };
+    const api = mockApi(
+      [
+        http.post('*/v1/loans/:id/settle', async ({ request }) => {
+          seen.bodies.push((await request.clone().json()) as SettleInput);
+          return seen.down ? HttpResponse.error() : undefined;
+        }),
+        http.get('*/v1/loans/:id/settlements', () => (seen.hides ? HttpResponse.json({ items: [] }) : undefined)),
+      ],
+      { ...HR, lost: (request) => seen.lost && posts('/settle')(request) },
+    );
+    return { api, seen, user: open(api, REPAYING).user, keys: () => seen.bodies.map((body) => body.idempotency_key), recorded: () => api.db.settlements.get(api.db.loans[REPAYING]!.id) ?? [] };
+  }
+
+  async function fill({ api, user }: ReturnType<typeof listening>, amount = '2000') {
+    await user.click(await button('Early settlement'));
+    const dialog = await dialogOf('Settle the loan early');
+    await waitFor(() => expect(dialog.getByLabelText(/^Payment date/)).toBeEnabled());
+    await user.click(dialog.getByRole('radio', { name: 'A part of it' }));
+    await user.type(dialog.getByLabelText(/^Amount in SAR/), amount);
+    await user.type(dialog.getByLabelText(/^Payment date/), api.db.today);
+    await user.selectOptions(dialog.getByLabelText(/^Payment method/), 'CASH');
+    return { dialog, press: () => user.click(dialog.getByRole('button', { name: 'Record payment' })) };
+  }
+
+  it('two equal payments in a row are two', async () => {
+    const at = listening();
+    for (const count of [1, 2]) {
+      await (await fill(at)).press();
+      await waitFor(() => expect(at.recorded()).toHaveLength(count));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+    expect(screen.getByText(/^A payment of 2,000\.00 SAR is recorded/)).toBeInTheDocument();
+    expect(new Set(at.keys()).size).toBe(2);
+  });
+
+  it('what did not arrive goes again with its key, also from the next dialog, which says what it did not keep', async () => {
+    const at = listening();
+    at.seen.down = true;
+    const { dialog, press } = await fill(at);
+    await press();
+    await dialog.findByText(/we checked that nothing was recorded/);
+    await at.user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await at.user.click(await button('Early settlement'));
+    const again = await dialogOf('Settle the loan early');
+    expect(again.getByText(/^The note and the file of that payment are not kept here/)).toBeInTheDocument();
+    await at.user.click(again.getByRole('button', { name: LOOK }));
+    await again.findByText(/we checked that nothing was recorded/);
+    at.seen.down = false;
+    await at.user.click(again.getByRole('button', { name: 'Record payment' }));
+    expect(await screen.findByText(/^A payment of 2,000\.00 SAR is recorded/)).toBeInTheDocument();
+    expect(at.keys()).toHaveLength(2);
+    expect(new Set(at.keys()).size).toBe(1);
+    expect(at.recorded()).toHaveLength(1);
+  });
+
+  it('a payment that was there after all is said to be there already, and is not recorded again', async () => {
+    const at = listening(true);
+    at.seen.hides = true;
+    const { dialog, press } = await fill(at);
+    await press();
+    await dialog.findByText(/we checked that nothing was recorded/);
+    at.seen.lost = false;
+    await press();
+    expect(await screen.findByText(/^This payment was already recorded the first time: 2,000\.00 SAR/)).toBeInTheDocument();
+    expect(at.recorded()).toHaveLength(1);
+  });
+
+  it('another amount under the key of a payment that arrived late: the first one is shown, and nothing more is recorded', async () => {
+    const at = listening();
+    at.seen.down = true;
+    const { dialog, press } = await fill(at);
+    await press();
+    await dialog.findByText(/we checked that nothing was recorded/);
+    at.seen.down = false;
+    await loansApi.settle(at.api.client, at.api.db.loans[REPAYING]!.id, at.seen.bodies[0]!);
+    const amount = dialog.getByLabelText(/^Amount in SAR/);
+    await at.user.clear(amount);
+    await at.user.type(amount, '1500');
+    await press();
+    expect(await screen.findByText(/^This payment was already recorded the first time: 2,000\.00 SAR/)).toBeInTheDocument();
+    expect(at.recorded()).toHaveLength(1);
+  });
+
+  it('another amount, and the first payment cannot be found: nothing more can be sent from here', async () => {
+    const at = listening(true);
+    at.seen.hides = true;
+    const { dialog, press } = await fill(at);
+    await press();
+    await dialog.findByText(/we checked that nothing was recorded/);
+    at.seen.lost = false;
+    const amount = dialog.getByLabelText(/^Amount in SAR/);
+    await at.user.clear(amount);
+    await at.user.type(amount, '1500');
+    await press();
+    expect(await dialog.findByText(/^What you sent first was recorded, and this was not sent/)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Record payment' })).toBeDisabled();
+    expect(at.recorded()).toHaveLength(1);
   });
 });

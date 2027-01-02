@@ -50,6 +50,7 @@ mod notices;
 pub mod paper;
 pub mod payroll;
 pub mod policy;
+pub mod repeat;
 pub mod reporting;
 pub mod run_payout;
 pub mod schedule;

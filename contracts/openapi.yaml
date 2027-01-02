@@ -50177,6 +50177,9 @@ components:
         settled_amount:
           $ref: "#/components/schemas/Money"
           description: The amount settled now (to be paid by the employee outside payroll).
+        repeated:
+          type: boolean
+          description: "True when the `idempotency_key` was used before, so this is the payment stored then and nothing was written. Left out otherwise."
     EosLine:
       type: object
       description: One self-describing settlement line (ADR-0005).
@@ -50744,6 +50747,9 @@ components:
         - ends_after_exit
         - consent_at
       properties:
+        repeated:
+          type: boolean
+          description: "Only in the answer to a request: true when its `idempotency_key` was used before, so this is the loan stored then, as it is now, and nothing was written. Left out otherwise."
         loan_type:
           oneOf:
             - $ref: "#/components/schemas/LoanTypeRef"
@@ -51226,6 +51232,12 @@ components:
             type: string
             format: uuid
           description: "Files with the request, such as an invoice: at most 10, sent before as `unsent` files (registerFile). They become files of the loan of owner type `loan_request_file` and never count as the signed consent: that is a file of owner type `loan_paper`, added to the loan. 400 `file_ids` TOO_MANY; 400 `file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along. The preview does not look at them."
+        idempotency_key:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "A UUID made once per opened form and sent again with every retry: the request is stored once, and a repeat by the same person answers with the loan as it is now. With other content: 409 `idempotency_key` KEY_REUSED. Without it every request is a new one. The preview ignores it."
       additionalProperties: false
     LoanInstallment:
       type: object
@@ -52361,6 +52373,12 @@ components:
         schedule_version:
           type: integer
           format: int32
+        idempotency_key:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "A UUID made once per opened form and sent again with every retry: the payment is stored once, and a repeat by the same person answers with its `payment_id` and amount and the loan as it is now, also when `schedule_version` is another one. With other content or for another loan: 409 `idempotency_key` KEY_REUSED. Without it every call is a new payment."
       additionalProperties: false
     QuantityUnit:
       type: string

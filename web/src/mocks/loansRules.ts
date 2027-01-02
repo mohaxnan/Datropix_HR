@@ -419,6 +419,19 @@ function reschedule(db: LoansDb, loan: Loan, input: PlanInput, reason: string | 
   });
 }
 
+/** The same payment once; the version of the schedule is not part of it. */
+function settleOnce(db: LoansDb, loan: Loan, body: Schemas['SettleInput'] | null) {
+  if (!body?.idempotency_key) return settle(db, loan, body);
+  const key = body.idempotency_key;
+  const content = JSON.stringify({ ...body, idempotency_key: null, schedule_version: null });
+  const before = db.sent.get(key);
+  if (before && (before.content !== content || before.loan !== loan.id)) throw new Refusal(409, [{ field: 'idempotency_key', code: 'KEY_REUSED' }]);
+  if (before?.payment) return { ...before.payment, left_in_payroll: loan.in_payroll, loan, repeated: true };
+  const answer = settle(db, loan, body);
+  db.sent.set(key, { content, loan: loan.id, payment: { payment_id: answer.payment_id!, settled_amount: answer.settled_amount } });
+  return answer;
+}
+
 function settle(db: LoansDb, loan: Loan, input: Schemas['SettleInput'] | null): Schemas['EarlySettlement'] {
   notOwn(db, loan);
   repaying(loan);
@@ -596,7 +609,7 @@ export function actOnLoan(db: LoansDb, loan: Loan, call: string, body: unknown, 
       repaying(loan);
       return planReschedule(db, loan, body as PlanInput);
     case 'post /settle':
-      return settle(db, loan, body as Schemas['SettleInput'] | null);
+      return settleOnce(db, loan, body as Schemas['SettleInput'] | null);
     case 'get /change-requests':
       return { items: db.changes.filter((change) => change.loan_id === loan.id) };
     case 'post /change-requests':

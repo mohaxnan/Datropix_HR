@@ -10,7 +10,11 @@ import type { EarlySettlement, Loan, LoanInput, LoanSettlement, SettleInput } fr
  * was. `unknown`: it could not be read.
  */
 export type Look<T> = { kind: 'saved'; data: T } | { kind: 'notSaved' } | { kind: 'moved' } | { kind: 'unknown' };
-export type Doubt = Exclude<Look<unknown>['kind'], 'saved'>;
+/** `taken`: the server has what was sent first, and it is not among what can be read: nothing more is sent (KEY_REUSED). */
+export type Doubt = Exclude<Look<unknown>['kind'], 'saved'> | 'taken';
+
+/** What was sent first under this key is stored, and this was something else. */
+export const isKeyReused = (failure: ApiFailure): boolean => failure.details.some(({ field, code }) => field === 'idempotency_key' && code === 'KEY_REUSED');
 
 /** A change of the schedule: on the same version nothing was saved, and the server refuses a late one after the next. */
 export async function lookAtSchedule(client: ApiClient, loan: Loan): Promise<Look<never>> {
@@ -25,8 +29,10 @@ export type SentPayment = Pick<SettleInput, 'paid_on' | 'method' | 'reference' |
 /**
  * An early payment whose answer is not known, kept above its dialog (q1029-1). `known`: the payments there were before it.
  * `version`: the schedule the next try goes with, null = the one on the page. `file`: it had a file, which nothing keeps.
+ * `key` goes with every try until an answer comes, so the server records one payment; the next payment has its own.
  */
 export interface PaymentAttempt {
+  key: string;
   known: readonly string[];
   sent: readonly SentPayment[];
   version: number | null;
@@ -59,8 +65,9 @@ export async function lookForPayment(client: ApiClient, loanId: string, attempt:
 /** What tells a request from another; its words are not kept. */
 export type SentRequest = Pick<LoanInput, 'principal' | 'first_month' | 'loan_type_id' | 'installment_count' | 'monthly_amount'>;
 
-/** Requests for somebody whose answer is not known. `before`: his loans until then, null = the reader may not see them. */
+/** Requests for somebody whose answer is not known. `before`: his loans until then, null = the reader may not see them. `key`: as of a payment. */
 export interface RequestAttempt {
+  key: string;
   before: readonly string[] | null;
   sent: readonly SentRequest[];
 }
@@ -77,7 +84,7 @@ export async function loansOf(client: ApiClient, employeeId: string | undefined)
 }
 
 /** A request of one of these values that was not there before it was sent. */
-export async function lookForRequest(client: ApiClient, employeeId: string | undefined, { before, sent }: RequestAttempt): Promise<Look<Loan> | { kind: 'cannotRead' }> {
+export async function lookForRequest(client: ApiClient, employeeId: string | undefined, { before, sent }: Pick<RequestAttempt, 'before' | 'sent'>): Promise<Look<Loan> | { kind: 'cannotRead' }> {
   if (!before) return { kind: 'cannotRead' };
   const now = await loansOf(client, employeeId);
   if (!now.ok) return { kind: 'unknown' };

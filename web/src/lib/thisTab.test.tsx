@@ -14,6 +14,15 @@ it('keeps it for the next page of this tab, and signing out takes it away', () =
   expect(next.read()).toBeNull();
 });
 
+it('whoever signs in finds only his own (q1029-13)', () => {
+  window.sessionStorage.setItem('datropix.this-tab.sent.member-1', '[1]');
+  window.sessionStorage.setItem('datropix.this-tab.sent.member-2', '[2]');
+  window.sessionStorage.setItem('something-else', '3');
+  forgetThisTab('member-2');
+  expect(Object.keys(window.sessionStorage).sort()).toEqual(['datropix.this-tab.sent.member-2', 'something-else']);
+  window.sessionStorage.clear();
+});
+
 it('keeps it as long as the page where the browser stores nothing', () => {
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new Error('blocked');

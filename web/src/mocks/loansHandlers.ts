@@ -38,6 +38,8 @@ export interface LoansDb {
   events: Map<string, Schemas['LoanTimelineEntry'][]>;
   /** The recorded early payments of each loan, oldest first (T-0279 S3). */
   settlements: Map<string, Schemas['LoanSettlement'][]>;
+  /** What was stored under an `idempotency_key`. */
+  sent: Map<string, { content: string; loan: string; payment?: { payment_id: string; settled_amount: number } }>;
   /** Months whose payroll is approved or locked: nothing can be planned in them. */
   lockedMonths: Set<string>;
   /** The largest installment the employee agreed to with his own request, by loan (T-0228). */
@@ -142,6 +144,7 @@ export function createLoansDb({
     changes: [],
     events: new Map(),
     settlements: new Map(),
+    sent: new Map(),
     lockedMonths: new Set(),
     consents: new Map(),
     answers: new Map(),
@@ -316,6 +319,8 @@ const ON_ONE_LOAN = [
   ['get', '/timeline', 200],
 ] as const;
 
+const KEY_REUSED = { field: 'idempotency_key', code: 'KEY_REUSED' };
+
 /** As `types::chosen`, then the line of the policy about advances. */
 function typeRefusal(db: LoansDb, input: LoanInput) {
   const type = chosenType(db, input);
@@ -400,7 +405,12 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
       return HttpResponse.json(summary);
     }),
     http.post('*/v1/loans', async ({ request }) => {
-      const input = (await request.json()) as LoanInput;
+      const { idempotency_key: key, ...input } = (await request.json()) as LoanInput;
+      const before = key ? db.sent.get(key) : undefined;
+      if (before) {
+        const loan = db.loans.find(({ id }) => id === before.loan)!;
+        return before.content === JSON.stringify(input) ? HttpResponse.json({ ...withCheck(loan), repeated: true }) : error(409, 'CONFLICT', [KEY_REUSED]);
+      }
       const type = typeRefusal(db, input);
       if (type) return type;
       const problems = problemsOf(db, input);
@@ -412,6 +422,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
       if (wrong.length > 0) return error(400, 'VALIDATION_FAILED', wrong.map(({ id, code }) => ({ field: `file_ids[${ids.indexOf(id)}]`, code })));
       const employeeId = input.employee_id ?? db.meEmployeeId;
       const loan = build(db, employeeId, input, false);
+      if (key) db.sent.set(key, { content: JSON.stringify(input), loan: loan.id });
       // Nobody agrees for somebody else.
       if (input.consent === true && employeeId === db.meEmployeeId) {
         db.consents.set(loan.id, Math.max(...loan.installments.map((item) => item.amount)));

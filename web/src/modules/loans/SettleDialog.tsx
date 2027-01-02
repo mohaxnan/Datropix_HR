@@ -5,6 +5,7 @@ import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { randomId } from '@/lib/randomId';
 import { useKeptInTab } from '@/lib/thisTab';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { sarInputValue } from '@/modules/payroll/payrollModel';
@@ -26,7 +27,8 @@ import { useLoansTranslation } from './useLoansTranslation';
  * employee: its amount is filled in and the payment closes the request. Without one, nothing is sent
  * until the requests are read (they are read again after a refusal), nor until the payments of before are known: after a
  * lost answer they tell whether this one is recorded (q1029-1). What is not known then outlives the dialog and the page: the
- * next one starts with looking. Its file goes up once the payment is recorded.
+ * next one starts with looking. Every try of one payment carries the same key, which ends with its answer. Its file goes
+ * up once the payment is recorded.
  */
 export function SettleDialog({
   loan,
@@ -119,11 +121,11 @@ export function SettleDialog({
       () => {
         // Before it is sent: the page may be left before the answer comes.
         const mine: SentPayment = { amount: body.amount, effect: body.effect, paid_on: body.paid_on, method: body.method, reference: body.reference, schedule_version: body.schedule_version };
-        const now = attempt.current ?? { known, sent: [], version: null, file: false };
+        const now = attempt.current ?? { key: randomId(), known, sent: [], version: null, file: false };
         remember({ ...now, sent: [...now.sent, mine], file: file !== null });
-        return loansApi.settle(client, loan.id, body);
+        return loansApi.settle(client, loan.id, { ...body, idempotency_key: now.key });
       },
-      (result) => void finish(result),
+      (result, repeated) => void finish(repeated ? { ...result, repeated } : result),
       look,
       () => remember({ ...attempt.current!, sent: attempt.current!.sent.slice(0, -1) }),
     );
@@ -146,7 +148,11 @@ export function SettleDialog({
       savingLabel={attaching ? t('settle.attaching') : undefined}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0 || fileProblem !== null}
-      onClose={closing(onClose)}
+      onClose={closing(() => {
+        if (doubt === 'taken') kept.drop();
+        onClose();
+      })}
+      submitDisabled={doubt === 'taken'}
       onSubmit={submit}
       submitLabel={t(unread ? 'settle.readAll' : doubt === 'unknown' ? 'lost.look' : 'settle.confirm')}
     >
@@ -157,6 +163,7 @@ export function SettleDialog({
       ) : (
         <DoubtNote of={doubt} busy={saving} />
       )}
+      {open ? <InlineMessage tone="info">{t('settle.notKept')}</InlineMessage> : null}
       {answers ? <InlineMessage tone="info">{t('settle.answers', { date: dates.instant(answers.created_at) })}</InlineMessage> : null}
       <BalanceLines loan={loan} />
       <SettleFields values={amounts} error={errors.amount} onChange={(change) => setAmounts((current) => ({ ...current, ...change }))} />
