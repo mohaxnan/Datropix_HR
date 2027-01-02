@@ -118,11 +118,17 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   refusal to reopen names the change) and can be taken back, audited, until a run that has it is sent. Taken back, the same change never pays that month again (the unique key keeps the row, q1057-1): the way
   out is a correction of the payslip from the data of today, which finds the new pay. Overtime paid by hand is in no amount of it: the correction keeps
   the hours (`salary_change.outside_run`, migration 0155), the run that pays the correction names them among the amounts outside it
-  (`SALARY_DIFFERENCE_yyyy_mm` in `outside_run` of the payslip), also when nothing else is owed, and HR pays them by hand.
+  (`SALARY_DIFFERENCE_yyyy_mm` in `outside_run` of the payslip), also when nothing else is owed, and HR pays them by hand. When he has
+  left, FINAL_SETTLEMENT closes it with the hours still named.
   Without `check`: 409 `MONTH_CLOSED`, as before.
 - **A day of that month that changes after the raise** is priced at the new pay (`attendance_rates` of the correction, 0155): given back or
-  taken, by the last raise that stands. What a salary had settled before the raise, the raise prices again and pays itself, once. Not
-  priced: a change HR settled outside payroll; its worth is his to settle again.
+  taken, by the last raise that stands; days taken off by hand count first on the lower pay. What a salary had settled before the raise, the
+  raise prices again and pays itself, once (409 `effective_from` CHANGED_DAY_UNKNOWN when the payslip does not name the sheet of that day). Not
+  priced: a change HR settled outside payroll. The preview and the saved answer name those days per month (`days_settled_outside`), and what
+  they are worth more is settled there too.
+- **Not followed:** a raise that was paid and is undone later by a correction from the data of today. That correction keeps no rates (0155 keeps
+  them only with a salary change), so a day of the month that changes after it has the price of the raise, not of the pay that holds again. Correct
+  it with an entry by hand (q1077-2).
 - **Who may save it:** the rights below are enough, `payroll.run.edit_amounts` is not asked for (q1057-3). Whoever may change a salary decides what
   is owed, never for himself, and the paying run still needs its approval, where he counts as a maker.
 - **Two closed runs of one month that paid him** (no run is made so today): his pay group of the month names one of them, so the other refuses the

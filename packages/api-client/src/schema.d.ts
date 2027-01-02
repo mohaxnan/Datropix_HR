@@ -23071,6 +23071,8 @@ export interface components {
              * @description The correction of the payslip of that month. The corrections of the payslip say what was paid of it; `/v1/payroll/payslip-corrections/{correction_id}/cancel` takes it back while no sent run has it.
              */
             correction_id: string;
+            /** @description The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent. */
+            days_settled_outside?: string[];
             /** @description 0 when what rose and what fell are the same, or only hours paid by hand move. */
             difference: components["schemas"]["Money"];
             /** @description `YYYY-MM`. */
@@ -25047,6 +25049,8 @@ export interface components {
         };
         /** @description What one closed month owes him. */
         SalaryDifferenceMonth: {
+            /** @description The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent. */
+            days_settled_outside?: string[];
             /** @description All items together, 0 or more. */
             difference: components["schemas"]["Money"];
             /** @description The wage social insurance is counted on in that month, at the pay before. Null without social insurance. No share is taken with the difference: the company reports the new wage by hand. */
@@ -39251,7 +39255,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description What a salary change would owe for months that are closed. Nothing is stored. Each month that a LOCKED run of his legal entity paid him in, from `effective_from` on, is worked out at the pay before and at the new pay, from the days and minutes its payslip counted; amounts that somebody typed, loans, penalties and the differences of other months do not move, and social insurance is not in the sum. Before is the pay that is recorded today, not what was paid; a month where the two differ has `paid_differs`. Overtime that was paid by hand is in `outside_run` of its month and in no sum, and HR pays it by hand. A change that starts in a LOCKED or SKIPPED month is saved with the `check` of this answer. Needs what the change needs, and refuses what it refuses, except that `reason` is not read; also 409 `effective_from` MONTH_CLOSED only for a month that is REVIEWED or APPROVED, TOO_MANY_CLOSED_MONTHS (more than 12), LAST_MONTH_CLOSED (he left, and his last month is closed), FORMULA_STOPPED or NOT_IN_RUN (with `closed_month:<YYYY-MM>`), and 409 `salary` LOWERED_IN_CLOSED_MONTH (with `closed_month:<YYYY-MM>` for each month that would be paid less). */
+            /** @description What a salary change would owe for months that are closed. Nothing is stored. Each month that a LOCKED run of his legal entity paid him in, from `effective_from` on, is worked out at the pay before and at the new pay, from the days and minutes its payslip counted; amounts that somebody typed, loans, penalties and the differences of other months do not move, and social insurance is not in the sum. Before is the pay that is recorded today, not what was paid; a month where the two differ has `paid_differs`. Overtime that was paid by hand is in `outside_run` of its month and in no sum, and HR pays it by hand. A change that starts in a LOCKED or SKIPPED month is saved with the `check` of this answer. Needs what the change needs, and refuses what it refuses, except that `reason` is not read; also 409 `effective_from` MONTH_CLOSED only for a month that is REVIEWED or APPROVED, TOO_MANY_CLOSED_MONTHS (more than 12), LAST_MONTH_CLOSED (he left, and his last month is closed), FORMULA_STOPPED, NOT_IN_RUN or CHANGED_DAY_UNKNOWN (a later salary settled a changed day of that month, and its payslip does not name the sheet of it; each with `closed_month:<YYYY-MM>`), and 409 `salary` LOWERED_IN_CLOSED_MONTH (with `closed_month:<YYYY-MM>` for each month that would be paid less). */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -2033,7 +2033,7 @@ pub(crate) async fn covers(
 
 /// Needs `payroll.run.manage` and `payroll.run.edit_amounts`. Closes a correction without a run. MISTAKE: only the last one of a payslip, and only
 /// while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: only when he has left and something is
-/// still owed; what locked runs settled stays settled. 404 unknown; 403 one's own payslip; 409 `status` CANCELLED
+/// still owed, or hours that are paid by hand are not named by a locked run; what locked runs settled stays settled. 404 unknown; 403 one's own payslip; 409 `status` CANCELLED
 /// (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. A calculated run that
 /// has it is marked `needs_recalculation`. Audited.
 pub async fn cancel(
@@ -2103,7 +2103,9 @@ pub async fn cancel(
                 "NOT_LEFT",
             ));
         }
-        if status_of(now.net_difference, false, None, &held).1 == 0 {
+        // Hours that are paid by hand are open until a locked run named them: the final settlement takes them over as well.
+        let status = status_of(now.net_difference, now.by_hand_moves(), None, &held).0;
+        if status == PayslipCorrectionStatus::Settled {
             return Err(conflict(
                 "Nothing of this correction is owed any more.",
                 "reason",
@@ -2267,7 +2269,10 @@ async fn views(
                 status,
                 figures: figures(&c.wrong_lines, &c.right_lines, &names),
                 still_owed: Money::from_halalas(owed),
-                waits_for: waits.get(&c.employee_id).copied().filter(|_| owed > 0),
+                waits_for: waits.get(&c.employee_id).copied().filter(|_| {
+                    use PayslipCorrectionStatus::{Cancelled, Settled};
+                    !matches!(status, Cancelled | Settled)
+                }),
                 settlements,
                 reason: c.reason,
                 consent_on: c.consent_on.map(CivilDate::from_naive),

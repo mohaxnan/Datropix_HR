@@ -411,17 +411,25 @@ pub(crate) struct Repriced {
     pub by_hand_now: i64,
 }
 
-/// What salaries settled already for changed days of `month`, at the pay that holds for it until now and at `raise`. None when
-/// one of them cannot be worked out at the new pay.
+/// Why [`at_new_pay`] cannot price a changed day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotPriced {
+    /// No payslip of the month names the sheet version the day was changed on, so what it was priced from is not known.
+    NoPayslip,
+    /// What the day is priced from cannot be worked out.
+    Formula,
+}
+
+/// What salaries settled already for changed days of `month`, at the pay that holds for it until now and at `raise`.
 pub(crate) async fn at_new_pay(
     tx: &mut TenantTx,
     employee: Uuid,
     month: NaiveDate,
     raise: &RaisedRates,
-) -> Result<Option<Vec<Repriced>>, AppError> {
+) -> Result<Result<Vec<Repriced>, NotPriced>, AppError> {
     let settled = settled_of(tx, employee, month).await?;
     if settled.is_empty() {
-        return Ok(Some(Vec::new()));
+        return Ok(Ok(Vec::new()));
     }
     let all: Vec<Uuid> = settled.iter().flatten().copied().collect();
     let versions = attendance::sheet::versions_of(tx, &all).await?;
@@ -432,13 +440,13 @@ pub(crate) async fn at_new_pay(
         let version = *version.ok_or_else(AppError::internal)?;
         // No exception for what an earlier raise priced: this one starts from there.
         let Some((rates, typed)) = rates_of(tx, employee, month, version, &[]).await? else {
-            return Ok(None);
+            return Ok(Err(NotPriced::NoPayslip));
         };
         let new = rates.clone().at(raise);
         let before = priced_at(tx, employee, version, &ids, &unpaid_types, (rates, typed)).await?;
         let now = priced_at(tx, employee, version, &ids, &unpaid_types, (new, typed)).await?;
         let (Some(before), Some(now)) = (before, now) else {
-            return Ok(None);
+            return Ok(Err(NotPriced::Formula));
         };
         out.push(Repriced {
             difference_ids: ids,
@@ -448,11 +456,11 @@ pub(crate) async fn at_new_pay(
             by_hand_now: now.by_hand(),
         });
     }
-    Ok(Some(out))
+    Ok(Ok(out))
 }
 
 /// The differences of `month` that a salary settled for good, as each payslip holds them: those of a locked run, and those an
-/// earlier raise priced again, also when that run is open once more.
+/// earlier raise priced again, also when that run is open once more. A raise that was closed with the final settlement counts.
 async fn settled_of(
     tx: &mut TenantTx,
     employee: Uuid,
@@ -466,7 +474,7 @@ async fn settled_of(
                              FROM jsonb_array_elements_text(of.settled->'difference_ids') AS held(id)) AS kept \
          WHERE p.tenant_id = $1 AND p.employee_id = $2 AND of.settled->>'month' = $3 AND kept.ids IS NOT NULL \
            AND (r.status = 'LOCKED' OR EXISTS (SELECT 1 FROM payroll_payslip_corrections c \
-                WHERE c.tenant_id = p.tenant_id AND c.employee_id = p.employee_id AND c.cancelled_at IS NULL \
+                WHERE c.tenant_id = p.tenant_id AND c.employee_id = p.employee_id AND c.cancel_reason IS DISTINCT FROM 'MISTAKE' \
                   AND c.attendance_rates->'settled' ?| kept.texts)) \
          ORDER BY r.period_start, r.id",
     )
@@ -655,10 +663,11 @@ async fn rates_of(
         "SELECT p.facts->'attendance'->'rates', (p.facts->>'overtime_minutes')::bigint, \
                 (SELECT c.attendance_rates FROM payroll_payslip_corrections c \
                  WHERE c.tenant_id = p.tenant_id AND c.run_id = p.run_id AND c.employee_id = p.employee_id \
-                   AND c.attendance_rates IS NOT NULL AND c.cancelled_at IS NULL \
+                   AND c.attendance_rates IS NOT NULL AND c.cancel_reason IS DISTINCT FROM 'MISTAKE' \
                    AND NOT EXISTS (SELECT 1 FROM payroll_payslip_corrections e \
                                    WHERE e.tenant_id = c.tenant_id AND e.run_id = c.run_id \
-                                     AND e.employee_id = c.employee_id AND e.seq <= c.seq AND e.cancelled_at IS NULL \
+                                     AND e.employee_id = c.employee_id AND e.seq <= c.seq \
+                                     AND e.cancel_reason IS DISTINCT FROM 'MISTAKE' \
                                      AND e.attendance_rates->'settled' ?| $5) \
                  ORDER BY c.seq DESC LIMIT 1) \
          FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
@@ -996,6 +1005,17 @@ mod tests {
             days_wage: wage,
             monthly_basic: wage,
         };
+        // The payslip knew one pay and no day beside; the raise brings both.
+        let raise = RaisedRates {
+            monthly_wage: 900_000,
+            days_wage: Some(600_000),
+            monthly_basic: 900_000,
+            bases: BTreeMap::new(),
+            stretches: vec![stretch(15, 600_000), stretch(15, 900_000)],
+            days_beside: 15,
+            settled: Vec::new(),
+        };
+        assert_eq!(RATES.at(&raise).days_beside, 15);
         for stretches in [
             vec![stretch(15, 600_000), stretch(15, 900_000)],
             vec![stretch(15, 900_000), stretch(15, 600_000)],

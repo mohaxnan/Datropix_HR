@@ -9,7 +9,8 @@
 //!   changes later is priced at the new pay ([`RaisedRates`]). Social insurance is not in the
 //!   sum: only the wage it is counted on is named, before and now.
 //! - **Overtime that was paid by hand** follows the wage too. No run pays it, so it is shown beside the sum
-//!   ([`OutsideRunDifference`]) and HR pays it by hand.
+//!   ([`OutsideRunDifference`]) and HR pays it by hand. The days whose change HR settled outside payroll are named too
+//!   (`days_settled_outside`): what they are worth more is settled there.
 //! - **Before** is the pay that is recorded today, not what was paid: a month where the two differ says so, and the raise
 //!   does not settle that gap.
 //! - **The months that are not worked out** are named with the reason ([`NotCalculatedReason`]).
@@ -33,7 +34,9 @@ use people::pay_changes::{PayAmounts, Recorded};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::attendance_difference::{Repriced, at_new_pay, is_line_code, line_code, name_lines};
+use crate::attendance_difference::{
+    NotPriced, Repriced, at_new_pay, is_line_code, line_code, name_lines,
+};
 use crate::attendance_month::{Basis, RaisedRates};
 use crate::calc::{
     Calculated, DAY_X100, EARLY_LEAVE, EmployeeMonth, LateRule, LineKind, PayLine, SHORT_HOURS,
@@ -65,6 +68,9 @@ pub const TOO_MANY_CLOSED_MONTHS: &str = "TOO_MANY_CLOSED_MONTHS";
 pub const LOWERED_IN_CLOSED_MONTH: &str = "LOWERED_IN_CLOSED_MONTH";
 /// 409 detail code (field `effective_from`): his last month is closed, so no run can pay him the difference.
 pub const LAST_MONTH_CLOSED: &str = "LAST_MONTH_CLOSED";
+/// 409 detail code (field `effective_from`, with `closed_month:<YYYY-MM>`): a salary settled a changed day of that month, and its
+/// payslip does not name the sheet the day was changed on.
+pub const CHANGED_DAY_UNKNOWN: &str = "CHANGED_DAY_UNKNOWN";
 
 /// What the deductions of social insurance are called on a payslip.
 const GOSI_EMPLOYEE: &str = "GOSI_EMPLOYEE";
@@ -166,6 +172,10 @@ pub struct SalaryDifferenceMonth {
     /// that gap: correct the payslip for it. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub paid_differs: bool,
+    /// The days of that month whose change HR settled outside payroll. The new pay does not price them again: what they are worth
+    /// more is settled outside payroll too. In no sum; empty without one. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub days_settled_outside: Vec<CivilDate>,
     /// The wage social insurance is counted on in that month, before and now; null without social insurance. No share is
     /// taken with the difference: the company reports the new wage by hand.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -207,6 +217,10 @@ pub struct RecordedSalaryDifference {
     /// correction names it among the amounts outside it, and HR pays it by hand. Not sent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outside_run: Option<OutsideRunDifference>,
+    /// The days of that month whose change HR settled outside payroll. The new pay does not price them again: what they are worth
+    /// more is settled outside payroll too. In no sum; empty without one. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub days_settled_outside: Vec<CivilDate>,
 }
 
 /// [`SalaryPartOwed`] of overtime, added days and whatever else is priced from the wage.
@@ -324,8 +338,19 @@ impl SalaryMonths<'_> {
             let of_month = month.run.period_start.as_naive();
             let settled = at_new_pay(tx, self.employee_id, of_month, &now.rates)
                 .await?
-                .ok_or_else(|| formula_stopped(&month.run))?;
-            let (shown, right) = difference_of(tx, &month, before, &now, known, &settled).await?;
+                .map_err(|why| match why {
+                    NotPriced::Formula => formula_stopped(&month.run),
+                    NotPriced::NoPayslip => cannot(
+                        &month.run,
+                        CHANGED_DAY_UNKNOWN,
+                        "A later salary settled a changed day of this closed month, and the payslip of the month does not name the attendance sheet the day was changed on, so its new worth is not known. Date the raise after the month, and pay what it owes before that by hand.",
+                    ),
+                })?;
+            let (mut shown, right) =
+                difference_of(tx, &month, before, &now, known, &settled).await?;
+            let outside = attendance::sheet::settled_outside(tx, self.employee_id, of_month);
+            let outside = outside.await?.into_iter().map(CivilDate::from_naive);
+            shown.days_settled_outside = outside.collect();
             now.rates.settled = settled
                 .into_iter()
                 .flat_map(|one| one.difference_ids)
@@ -395,6 +420,7 @@ impl SalaryMonths<'_> {
                 month: month.shown.month.clone(),
                 difference: month.shown.difference,
                 outside_run: month.shown.outside_run,
+                days_settled_outside: month.shown.days_settled_outside.clone(),
             });
         }
         Ok((recorded, differences))
@@ -418,7 +444,11 @@ fn check_of(
                 .collect();
             items.sort();
             let wages = (shown.insurable_wage_before, shown.insurable_wage_now);
-            let beside = (shown.outside_run, shown.paid_differs);
+            let beside = (
+                shown.outside_run,
+                shown.paid_differs,
+                &shown.days_settled_outside,
+            );
             (
                 shown.run_id,
                 &shown.month,
@@ -805,6 +835,7 @@ async fn difference_of(
         difference: Money::from_halalas(difference),
         outside_run,
         paid_differs,
+        days_settled_outside: Vec::new(),
         insurable_wage_before: before.insurable_wage.map(Money::from_halalas),
         insurable_wage_now: now.insurable_wage.map(Money::from_halalas),
     };

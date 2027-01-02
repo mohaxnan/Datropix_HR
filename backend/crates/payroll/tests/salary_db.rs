@@ -2273,6 +2273,56 @@ async fn hours_paid_by_hand_wait_for_a_run_also_when_nothing_else_is_owed() {
     w.db.drop_database().await;
 }
 
+/// q1077-3: he leaves with January, which is closed, and only his hours by hand are open. The final settlement takes them over, and
+/// they stay named; a second closing finds nothing.
+#[tokio::test]
+async fn hours_by_hand_of_somebody_who_left_close_with_his_final_settlement() {
+    use payroll::corrections::{
+        PayslipCorrectionCancelReason, PayslipCorrectionStatus, PayslipCorrectionWaitsFor,
+    };
+    let w = world().await;
+    let january = w.january_with_hours_by_hand().await;
+    let mut input = w.form(day(2027, 1, 1)).await;
+    input.basic_salary = Money::from_halalas(BASIC + HOUSING);
+    input.housing_allowance = Money::ZERO;
+    let shown = w.preview_as(&w.hr, w.person, &input).await.unwrap();
+    input.check = Some(shown.check);
+    let saved = w.change(&input).await.unwrap();
+    let hours = saved.differences[0].outside_run;
+    assert!(hours.is_some());
+    let close = async || {
+        corrections::cancel(
+            &w.module,
+            &caller(&w.hr),
+            &meta(),
+            saved.differences[0].correction_id,
+            PayslipCorrectionCancelReason::FinalSettlement,
+        )
+        .await
+    };
+    let error = close().await.unwrap_err();
+    assert_problem(&error, ErrorCode::Conflict, &[("reason", "NOT_LEFT")]);
+
+    w.execute(
+        "UPDATE employees SET status = 'INACTIVE', end_date = $2 WHERE id = $1",
+        w.person,
+        day(2027, 1, 31),
+    )
+    .await;
+    let list = corrections::list(&w.module, &caller(&w.hr), january, w.person).await;
+    assert_eq!(
+        list.unwrap().items[0].waits_for,
+        Some(PayslipCorrectionWaitsFor::FinalSettlement)
+    );
+    let closed = close().await.unwrap();
+    assert_eq!(closed.status, PayslipCorrectionStatus::Settled);
+    assert_eq!(closed.waits_for, None);
+    assert_eq!(closed.salary_change.unwrap().outside_run, hours);
+    let open = corrections::open(&w.module, &caller(&w.hr)).await.unwrap();
+    assert!(open.items.is_empty());
+    w.db.drop_database().await;
+}
+
 /// q1057-5: two saves of the same change at the same moment owe it once.
 #[tokio::test]
 async fn of_two_saves_of_one_raise_over_a_closed_month_one_wins() {

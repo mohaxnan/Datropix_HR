@@ -158,6 +158,9 @@ pub(crate) struct RaisedRates {
     pub bases: BTreeMap<String, ItemBase>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stretches: Vec<WageStretch>,
+    /// As in [`AttendanceRates`]: a raise that splits the month lays these days on the lower pay, which its payslip did not.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub days_beside: i64,
     /// The differences of this month that salaries had settled before the raise. The correction pays what they are worth more
     /// now, so a run that prices them again keeps the pay from before it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -173,6 +176,7 @@ impl RaisedRates {
             monthly_basic: month.basic,
             bases: month.bases.clone(),
             stretches: month.wage_stretches(),
+            days_beside: month.unpaid_beside_the_sheet(),
             settled: Vec::new(),
         }
     }
@@ -192,6 +196,7 @@ impl AttendanceRates {
             monthly_basic: raise.monthly_basic,
             bases: raise.bases.clone(),
             stretches: raise.stretches.clone(),
+            days_beside: raise.days_beside,
             ..self
         }
     }

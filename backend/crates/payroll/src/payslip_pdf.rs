@@ -575,15 +575,17 @@ fn change_note<'a>(
 ) -> Option<(&'a str, &'a str)> {
     let changed = lines.iter().any(|line| is_salary_change(&line.code));
     let counted = lines.iter().any(|line| {
-        line.code == "OVERTIME" || (line.kind == LineKind::Deduction && line.unit.is_some())
+        line.code == "OVERTIME"
+            || line.code == "WORK_DAYS_ADDED"
+            || (line.kind == LineKind::Deduction && line.unit.is_some())
     });
     (changed && counted).then(|| {
         (
             word(
-                "تغيّر الراتب خلال الشهر: الأيام والدقائق المخصومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة.",
-                "تغيّر الراتب خلال الشهر: الأيام والدقائق المحسومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة.",
+                "تغيّر الراتب خلال الشهر: الأيام والدقائق المخصومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة، وأيام العمل المضافة بالراتب الأعلى.",
+                "تغيّر الراتب خلال الشهر: الأيام والدقائق المحسومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة، وأيام العمل المضافة بالراتب الأعلى.",
             ),
-            "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, and overtime is paid at the days that give the most for an hour.",
+            "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, overtime is paid at the days that give the most for an hour, and work days added are paid at the higher pay.",
         )
     })
 }
@@ -1177,6 +1179,10 @@ mod tests {
         let basic = line("BASIC", LineKind::Earning, 900_000);
         assert!(change_note(&[basic.clone(), change.clone()], word).is_none());
         assert!(change_note(&[basic.clone(), absence.clone()], word).is_none());
+        // Days added by hand alone are enough: they are paid at the higher pay (q1056-12).
+        let added = line("WORK_DAYS_ADDED", LineKind::Earning, 60_000);
+        let (ar, en) = change_note(&[basic.clone(), change.clone(), added], word).unwrap();
+        assert!(ar.contains("أيام العمل المضافة") && en.contains("work days added"));
         let (ar, en) = change_note(&[basic, change, absence], word).unwrap();
         assert!(ar.contains("الراتب الأقل أولًا") && en.contains("lower pay first"));
     }
