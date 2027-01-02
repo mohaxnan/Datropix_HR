@@ -2785,7 +2785,7 @@ async fn the_list_is_searched_filtered_ordered_and_taken_out_with_its_own_right(
                     .unwrap();
                 assert_eq!(page.total, 3);
                 seen.extend(page.items.iter().map(|s| s.id));
-                cursor = page.page.next_cursor;
+                cursor = page.page.next_cursor().map(str::to_owned);
                 if cursor.is_none() {
                     break;
                 }
