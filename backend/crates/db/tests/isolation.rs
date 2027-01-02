@@ -26,6 +26,11 @@ const OWN_INSERT_REFUSED: &[(&str, &str)] = &[
     ("time_trip_days", "23505"),
 ];
 
+/// How many rows `seed_tenant` leaves in `table`. The counters (0182) have one per kind: a rule, a violation, a report.
+fn seeded_rows(table: &str) -> i64 {
+    if table == "discipline_counters" { 3 } else { 1 }
+}
+
 async fn count_rows(conn: &mut PgConnection, table: &str) -> (i64, i64) {
     // Audited: table names come from the constant TENANT_TABLES list, never from input.
     let sql = format!(
@@ -62,11 +67,11 @@ async fn each_tenant_reads_only_its_own_rows_in_every_tenant_table() {
         assert_sees_only_own_rows(role_db, &b).await;
     }
 
-    // Exact counts for A: 1 membership, 1 role, 1 note, 1 job. The counters have a row per kind: rule, violation, report.
+    // Exact counts for A: 1 membership, 1 role, 1 note, 1 job.
     let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
     for table in TENANT_TABLES.iter().map(|t| t.name) {
-        let own = if table == "discipline_counters" { 3 } else { 1 };
-        assert_eq!(count_rows(&mut tx, table).await, (own, 0), "{table}");
+        let own = (seeded_rows(table), 0);
+        assert_eq!(count_rows(&mut tx, table).await, own, "{table}");
     }
     tx.rollback().await.unwrap();
     db.drop_database().await;
@@ -211,7 +216,7 @@ async fn a_tenant_cannot_insert_update_delete_or_move_rows_of_another_tenant() {
         for table in TENANT_TABLES {
             assert_eq!(
                 count_rows(&mut tx, table.name).await,
-                (1, 0),
+                (seeded_rows(table.name), 0),
                 "{}",
                 table.name
             );
