@@ -8,7 +8,7 @@ mod group_world;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use access::DefaultRole;
+use access::{DefaultRole, Principal};
 use attendance::Attendance;
 use attendance::compute::PunchDirection;
 use attendance::punches::PunchInput;
@@ -16,7 +16,8 @@ use attendance::sheet::{
     self, DifferenceFilter, FactDays, ItemFilter, PeopleFilter, SheetChange, SheetConfirmInput,
     SheetDecisionCode, SheetDecisionInput, SheetDecisionsInput, SheetDifference,
     SheetDifferenceAction, SheetDifferenceCause, SheetDifferenceInput, SheetDifferenceStatus,
-    SheetExclusionInput, SheetItemState, SheetOf, SheetReadyInput, SheetReopenInput, SheetStatus,
+    SheetExclusionInput, SheetItemState, SheetItemType, SheetOf, SheetReadyInput, SheetReopenInput,
+    SheetStatus,
 };
 use chrono::NaiveDate;
 use group_world::windows::{
@@ -26,7 +27,7 @@ use group_world::windows::{
 use group_world::{
     REGISTRY, World, caller, forbidden, group, locked, member, meta, refused, world,
 };
-use kernel::{AppError, CivilDate, ErrorCode, PageRequest, Principal, Timestamp};
+use kernel::{AppError, CivilDate, ErrorCode, PageRequest, Timestamp};
 use payroll::pay_group_people::{
     self, PayGroupAttendanceReviewerInput, PayGroupPeople, STALE_VERSION,
 };
@@ -51,7 +52,7 @@ fn of_group(w: &World, group: Uuid) -> SheetOf {
     }
 }
 
-/// Confirms the sheet; every absence on it stays one.
+/// Confirms the sheet; every absence on it stays one, and the work of a Friday or Saturday is not paid as overtime.
 async fn confirm(w: &World, of: impl Into<SheetOf>, month: &str) -> SheetChange {
     confirm_by(w, &w.owner, of, month).await
 }
@@ -78,9 +79,12 @@ async fn confirm_by(
         .map(|item| SheetDecisionInput {
             employee_id: item.employee.id,
             work_date: item.work_date,
-            decision: SheetDecisionCode::Confirmed,
+            decision: match item.item_type {
+                SheetItemType::Overtime => SheetDecisionCode::Refused,
+                _ => SheetDecisionCode::Confirmed,
+            },
             accepted_minutes: None,
-            reason: None,
+            reason: Some("A synthetic reason".into()),
             facts_key: item.facts_key.clone(),
         })
         .collect();
@@ -268,6 +272,8 @@ async fn a_move_between_groups_leaves_every_day_on_one_sheet() {
     let absent = [
         (0, day(2, 28)),
         (0, day(3, 24)),
+        (2, day(2, 26)),
+        (2, day(2, 27)),
         (2, day(2, 28)),
         (2, day(3, 30)),
     ];
@@ -341,6 +347,22 @@ async fn left_out(w: &World, of: impl Into<SheetOf>, month: &str, who: usize) {
         .unwrap();
 }
 
+/// HR leaves everything that waits as it is: the days of somebody left out wait until it says so.
+async fn all_ignored(w: &World) {
+    for one in waiting(w).await {
+        let input = SheetDifferenceInput {
+            action: SheetDifferenceAction::Ignore,
+            accepted_minutes: None,
+            reason: Some("A synthetic reason".into()),
+            facts_key: one.facts_key,
+            salary_month: None,
+        };
+        sheet::decide_difference(&time(w), &caller(&w.owner), &meta(), one.id, &input)
+            .await
+            .unwrap();
+    }
+}
+
 /// A confirmed sheet keeps no numbers of somebody left out. His days are on it all the same, and no second sheet pays or deducts them.
 #[tokio::test]
 async fn the_days_of_somebody_left_out_stand_on_no_second_sheet() {
@@ -363,6 +385,7 @@ async fn the_days_of_somebody_left_out_stand_on_no_second_sheet() {
     left_out(&w, w.entity, "2027-02", 0).await;
     confirm(&w, w.entity, "2027-02").await;
     placed(&w, 0, cut, "2027-03").await;
+    all_ignored(&w).await;
     confirm(&w, of_group(&w, cut), "2027-03").await;
     assert!(confirmed_days(&w, 2).await.is_empty());
     assert_eq!(
@@ -374,6 +397,7 @@ async fn the_days_of_somebody_left_out_stand_on_no_second_sheet() {
     reopen(&w, w.entity, "2027-02").await;
     assert_eq!(people_of(&w, w.entity, "2027-02").await, [0, 1]);
     confirm(&w, w.entity, "2027-02").await;
+    all_ignored(&w).await;
     confirm(&w, w.entity, "2027-03").await;
     assert_eq!(
         confirmed_days(&w, 2).await,
@@ -866,11 +890,15 @@ async fn a_sheet_with_other_days_than_its_run_is_confirmed_again_first() {
     locked(&w, march).await;
     assert_eq!(days(&slip(&w, march, 0).await), (1, 0));
     // Without a run of March the sheet of April begins after the one of March all the same.
-    confirm(&w, of_group(&w, cut), "2027-04").await;
-    assert_eq!(
-        confirmed_days(&w, 0).await.last().map(|days| days.2),
-        Some(day(3, 26))
-    );
+    let april = sheet::sheets(&time(&w), &caller(&w.owner), "2027-04")
+        .await
+        .unwrap();
+    let begins = april
+        .items
+        .iter()
+        .find(|one| one.pay_group.is_some())
+        .unwrap();
+    assert_eq!(begins.from.as_naive(), day(3, 26));
     w.db.drop_database().await;
 }
 
@@ -1631,7 +1659,11 @@ async fn a_sheet_that_begins_before_every_day_of_its_run_is_not_paid() {
     let answer = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), march).await;
     refused(answer, ErrorCode::Conflict, "run", changed);
 
+    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), march)
+        .await
+        .unwrap();
     locked(&w, w.open(cut, "2027-02").await).await;
+    let march = w.open(cut, "2027-03").await;
     locked(&w, march).await;
     let his = slip(&w, march, 0).await;
     assert_eq!(days(&his), (1, 0));

@@ -1396,7 +1396,7 @@ pub(crate) async fn gate(
             // its first days would be taken by a payslip that does not say so (q1103-1).
             if first > from || last != to || first < counted_from(tx, run).await? {
                 let mut error = conflict(
-                    "The attendance sheet of this pay group was confirmed with other days than this run counts. Open it again and confirm it, calculate the run again, then send it.",
+                    "The attendance sheet of this pay group was confirmed with other days than this run counts. Open it again and confirm it, calculate the run again, then send it. When an earlier month whose sheet is confirmed was not paid, pay that month first.",
                     "run",
                     ATTENDANCE_CHANGED,
                 );

@@ -169,7 +169,7 @@ pub(crate) async fn leave_spans(
     employees: &[Uuid],
     (from, to): (NaiveDate, NaiveDate),
     at: Option<DateTime<Utc>>,
-) -> Result<Vec<LeaveSpan>, AppError> {
+) -> Result<Vec<LeaveSpan>, kernel::AppError> {
     // The half of a half-day leave with its stored window (T-0253 S2); the id makes the order of two
     // halves of one date the same in every read.
     type Row = (

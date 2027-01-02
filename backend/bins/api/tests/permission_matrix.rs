@@ -2315,7 +2315,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "PUT",
             "/v1/payroll/pay-groups/{pay_group_id}/windows/{month}",
-            format!("/v1/payroll/pay-groups/{pay_group}/windows/2000-01"),
+            format!("/v1/payroll/pay-groups/{pay_group}/windows/2026-08"),
             Some(json!({"to": null, "expected_version": 1})),
             ADMINS,
         ),

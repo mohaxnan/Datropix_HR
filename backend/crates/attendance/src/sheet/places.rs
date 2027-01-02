@@ -12,7 +12,7 @@
 //! - Somebody recorded after the sheet of his pay group was confirmed stands on no other sheet: his run says he was left out, and the
 //!   sheet of the group is opened and confirmed again to count him (q1096-3).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
@@ -21,7 +21,7 @@ use people::directory::EmployeeFacts;
 use people::entities::EntityHistory;
 use uuid::Uuid;
 
-use super::{Person, Stored, Version, days_in, last_day, stored_sheet};
+use super::{Person, Stored, Version, days_in, last_day};
 use crate::{PayrollLocks, query_failed};
 
 type Span = (NaiveDate, NaiveDate);

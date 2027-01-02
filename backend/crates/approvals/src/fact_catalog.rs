@@ -418,7 +418,7 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("employee_count", Number),
             fact("pay_group_name_ar", Text),
             fact("pay_group_name_en", Text),
-            fact("left_out", YesNo),
+            fact("left_out", FactValueType::YesNo),
             fact("days_with_punches", Number),
         ],
     ),

@@ -1207,6 +1207,7 @@ mod tests {
                 },
                 before: taken(1, before),
                 after: taken(0, after),
+                typed: (false, false),
             };
             (priced.amount(), priced.by_hand())
         };
