@@ -15737,6 +15737,8 @@ export interface components {
             art87_date: components["schemas"]["CivilDate"] | null;
             /** @description The Labour Law articles of the reason, e.g. "74(3 bis), 79 bis, 85". */
             articles: string;
+            /** @description Only in the list, and absent when he has none: his business unit now, or when he left. */
+            business_unit?: components["schemas"]["ExitCasePlace"] | null;
             cancel_note: string | null;
             cancel_reason: components["schemas"]["ExitCancelReason"] | null;
             cancelled_at: components["schemas"]["Timestamp"] | null;
@@ -15792,6 +15794,10 @@ export interface components {
             notice_shortfall_days: number;
             /** @description Art. 80: the day the worker was told and could answer (required to confirm a dismissal). */
             objection_heard_on: components["schemas"]["CivilDate"] | null;
+            /** @description Only in the list. The last day to pay (`due_by`) has passed, the case is open, and its dues are not settled: no confirmed settlement that is paid, has nothing to pay, or by which the employee owes. */
+            overdue?: boolean | null;
+            /** @description Only in the list: the pay group that pays him in the month of his last working day. */
+            pay_group?: components["schemas"]["ExitCasePlace"] | null;
             /** @description null = not said. */
             rehire_eligible: boolean | null;
             /** @description The day the company accepted that request (its final approval); absent when HR opened the case. */
@@ -15934,6 +15940,14 @@ export interface components {
              * @description The version read.
              */
             version: number;
+        };
+        /** @description A business unit or a pay group by name. */
+        ExitCasePlace: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            /** @description null = no English name: show the Arabic one. */
+            name_en: string | null;
         };
         /**
          * @description COMPLETED = closed: its settlement is paid, or there was nothing to pay, or somebody closed it because the employee owed the company (`close_reason`). It is IN_PROGRESS again when that payment is undone.
@@ -36340,6 +36354,7 @@ export interface operations {
     listExitCases: {
         parameters: {
             query?: {
+                business_unit_id?: string;
                 /** @description `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page. */
                 cursor?: string;
                 employee_id?: string;
@@ -36361,13 +36376,17 @@ export interface operations {
                 order?: "ASC" | "DESC";
                 /** @description The unit and every unit below it. */
                 org_unit_id?: string;
+                /** @description As `ExitCase.overdue`. */
+                overdue?: boolean;
+                /** @description The pay group that pays him in the month of his last working day. */
+                pay_group_id?: string;
                 position_id?: string;
                 /** @description Part of the name or the employee number (at most 100 characters, TOO_LONG). */
                 q?: string;
                 /** @description State of the settlement the case shows: one or more of NONE (there is none yet), DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas. 400 INVALID_VALUE. */
                 settlement?: string;
-                /** @description Default CREATED. */
-                sort?: "CREATED" | "LAST_WORKING_DAY";
+                /** @description Default CREATED. NAME_AR, NAME_EN: the full name. PROGRESS: the part of his tasks that is done (`tasks`), cases without tasks last either way. */
+                sort?: "CREATED" | "LAST_WORKING_DAY" | "NAME_AR" | "NAME_EN" | "PROGRESS";
                 /** @description HR: opened by HR. RESIGNATION: by the employee's own resignation request. */
                 source?: "HR" | "RESIGNATION";
                 status?: "DRAFT" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";

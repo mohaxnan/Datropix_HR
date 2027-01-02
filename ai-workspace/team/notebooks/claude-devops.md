@@ -856,3 +856,7 @@
 - Docker Hub refused the runners' own built-in login; `services:` images and BuildKit both use that login. Sources now: CI.md "Images".
 - The `# syntax=` line of `backend/Dockerfile` is a pull too, and the pin tests require that line to exist: point it at a mirror, do not delete it.
 - Proof without Docker: fetch the manifest by digest from the registry API and compare the sha256 of the body.
+
+## 2027-01-02 — T-0292: CI failures by chance
+- A 23505 while the isolation fixture seeds is not an isolation fault. Unique fixture values are counted (`tag_number!`), never drawn from a small range; `static_scan.rs` checks it.
+- No room for a cargo build: fixture SQL can be proven on a throwaway PostgreSQL 17 with all migrations (about 150 MB).

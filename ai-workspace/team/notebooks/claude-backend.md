@@ -2300,3 +2300,7 @@
 - 2027-01-02 T-0288 S2 to S2d (#1096, #1103 to #1106). Lessons: (1) five stacked PRs were written before one compile; the first test run then showed 20 of 24 red. Take one short turn after each PR. (2) A module that reads through another one's port (`PayrollLocks`) needs the port set in its own constructor: `NoPayrollLocks` is silent. (3) Test people who punch on Friday and Saturday have overtime that must be decided; refuse it in the helper.
 - 2027-01-02 T-0280 S7 (d) and the facts of a raise (#1086, #1093). Lessons: (1) a test set-up has to pass the legal stops of sending too (half the wage): fifteen days off by hand are refused. (2) After a locked run no trial can be
   opened in that legal entity. (3) Payslip facts also go to the employee: what only HR may see is filled when it is read (`skip_deserializing`), never stored. NEXT: run permission_matrix, isolation and the contract comparison on #1093.
+- 2027-01-02 T-0290 S-H2, places and two orders of the exit cases list (#1125, no migration). Lessons: (1) an order by something another
+  module knows: the API asks for the ids, then that module, and hands the numbers in; the crate keeps its layer. (2) A cursor of an order
+  by name is the person's place, looked up again on the next page. (3) `CivilDate::as_naive` takes `&self`: `option.map(CivilDate::as_naive)`
+  does not compile, a closure does. NEXT: its first CI run.

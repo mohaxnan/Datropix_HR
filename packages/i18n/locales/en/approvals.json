@@ -379,11 +379,12 @@
       "CONSENT_REFUSED": "The employee did not agree to the deduction of this loan, and a paper attached now does not change that. Reject it, then a new request with a smaller installment is sent.",
       "INSUFFICIENT_BALANCE": "The employee's balance no longer covers the days of this request.",
       "STATEMENT_WINDOW_OPEN": "The time for the employee's statement is still running, and no statement has arrived.",
-      "INACTIVE": "The employee is no longer active."
+      "INACTIVE": "The employee is no longer active.",
+      "DECISION_TOO_LATE": "The time limit to impose this penalty has passed (Labour Law, Article 69), so nobody can approve it any more. What remains is to reject it."
     },
     "next": {
       "ANOTHER_APPROVER": "Another approver of this step can approve it.",
-      "HAND_OVER": "No other approver of this step can approve it. Ask somebody who may act for approvers to give the step to someone else or to decide it.",
+      "HAND_OVER": "No other approver of this step can approve it. Ask somebody who may act for approvers to give the step to someone else or to decide it. If there is nobody else, reject it and have somebody else send it again.",
       "REASON_FIRST": "Nobody can approve it while this is so."
     },
     "rejectOrReturn": "You can still reject it or return it for changes.",

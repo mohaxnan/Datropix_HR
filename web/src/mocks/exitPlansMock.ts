@@ -236,12 +236,18 @@ export function confirmMockExit(db: ExitPlansDb, rules: TaskRulesDb, tasks: Task
   return exitCase;
 }
 
-/** How many cases are in each group of the list; the week starts on Sunday, as in a new company. */
+/** The week of a day, from Sunday, as in a new company. */
+export function weekOf(today: string): { from: string; to: string } {
+  const from = addDays(today, -new Date(`${today}T00:00:00Z`).getUTCDay());
+  return { from, to: addDays(from, 6) };
+}
+
+/** How many cases are in each group of the list. */
 export function countExitCases(cases: readonly ExitCase[], today: string): Schemas['ExitCaseCounts'] {
-  const sunday = addDays(today, -new Date(`${today}T00:00:00Z`).getUTCDay());
+  const week = weekOf(today);
   const of = (status: ExitCase['status']) => cases.filter((one) => one.status === status).length;
   return {
-    last_day_this_week: cases.filter((one) => one.status !== 'CANCELLED' && one.last_working_day >= sunday && one.last_working_day <= addDays(sunday, 6)).length,
+    last_day_this_week: cases.filter((one) => one.status !== 'CANCELLED' && one.last_working_day >= week.from && one.last_working_day <= week.to).length,
     waiting_to_start: of('DRAFT'),
     under_way: of('IN_PROGRESS'),
     completed: of('COMPLETED'),

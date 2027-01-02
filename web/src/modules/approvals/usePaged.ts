@@ -7,8 +7,9 @@ type Page<T> = { items: T[]; total?: number; page: { has_more: boolean; next_cur
 /**
  * A cursor-paged list: the first page through `useApiLoad` (loading / failed / ready), then
  * "show more" appends the next pages. `replace` / `remove` update rows after a save without a refetch.
+ * `More`: what the first page carries besides its rows (counts), found in `state.data`.
  */
-export function usePaged<T>(load: (cursor?: string) => Promise<ClientResult<Page<T>>>, deps: DependencyList) {
+export function usePaged<T, More = unknown>(load: (cursor?: string) => Promise<ClientResult<Page<T> & More>>, deps: DependencyList) {
   const first = useApiLoad(() => load(), deps);
   const [more, setMore] = useState<{ items: T[]; cursor: string | null; hasMore: boolean } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);

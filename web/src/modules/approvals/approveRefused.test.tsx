@@ -71,4 +71,25 @@ describe('a step that waits for somebody who may not approve it (q1092-3)', () =
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     expect(screen.queryByText('You cannot approve this request.')).toBeNull();
   });
+
+  it('the time to impose a penalty has passed: only rejecting remains, and no other way is named (q1109-1)', async () => {
+    const { client, request } = world({ field: 'request_id', code: 'DECISION_TOO_LATE', message: 'English of the server', next: 'REASON_FIRST' });
+    renderScreen(<RequestDetailPage id={request.id} />, { client });
+    expect(await screen.findByText(/ولا يبقى إلا رفضه/)).toBeInTheDocument();
+    expect(screen.queryByText(/English of the server|إعادته للتعديل|ما دام هذا السبب/)).toBeNull();
+  });
+
+  it('refused after the page was opened: says why, and closing the window takes the button away (q1109-3)', async () => {
+    const { client, db, request } = world(PREPARED);
+    db.refused = {};
+    const { user } = renderScreen(<RequestDetailPage id={request.id} />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    db.refused = { [request.id]: { field: 'request_id', code: 'DECISION_TOO_LATE', message: 'x', next: 'REASON_FIRST' } };
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: /approve/i }));
+    expect(await dialog.findByText(/What remains is to reject it/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('You cannot approve this request.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
 });

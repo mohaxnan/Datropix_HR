@@ -4,6 +4,7 @@
 //! the `eos` crate. End of service stays manual: the confirmation is the approval decision at
 //! `/v1/approvals/requests/{approval_request_id}`. Every endpoint needs an authenticated caller.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use access::Caller;
@@ -1213,7 +1214,12 @@ pub struct ExitCaseQuery {
     pub org_unit_id: Option<Uuid>,
     pub work_location_id: Option<Uuid>,
     pub position_id: Option<Uuid>,
-    /// Default CREATED.
+    pub business_unit_id: Option<Uuid>,
+    /// The pay group that pays him in the month of his last working day.
+    pub pay_group_id: Option<Uuid>,
+    /// As `ExitCase.overdue`.
+    pub overdue: Option<bool>,
+    /// Default CREATED. NAME_AR, NAME_EN: the full name. PROGRESS: the part of his tasks that is done (`tasks`), cases without tasks last either way.
     #[param(inline)]
     pub sort: Option<ExitCaseSort>,
     /// Default DESC.
@@ -1243,7 +1249,7 @@ pub async fn list_exit_cases(
     ApiQuery(query): ApiQuery<ExitCaseQuery>,
 ) -> Result<ApiJson<ExitCasePage>, ApiError> {
     let page = PageRequest::new(query.limit, query.cursor)?;
-    let filter = ExitCaseFilter {
+    let mut filter = ExitCaseFilter {
         status: query.status,
         groups: exit_list::parse_groups(query.group.as_deref())?,
         employee_id: query.employee_id,
@@ -1258,13 +1264,36 @@ pub async fn list_exit_cases(
         org_unit_id: query.org_unit_id,
         work_location_id: query.work_location_id,
         position_id: query.position_id,
+        business_unit_id: query.business_unit_id,
+        pay_group_id: query.pay_group_id,
+        overdue: query.overdue,
         sort: query.sort.unwrap_or_default(),
         order: query.order.unwrap_or_default(),
+        progress: HashMap::new(),
     };
     let caller = caller(&state, principal);
+    if filter.sort == ExitCaseSort::Progress {
+        let ids = exit_list::ids(&module(&state), &caller, &filter).await?;
+        filter.progress = task_progress(&state, &caller, &ids).await?;
+    }
     let mut found = exit_list::list(&module(&state), &caller, &filter, &page).await?;
     with_tasks(&state, &caller, &mut found.items).await?;
     Ok(ApiJson(found))
+}
+
+/// How far the tasks of the cases are; a case without tasks is not in it. The caller may read the cases.
+async fn task_progress(
+    state: &AppState,
+    caller: &Caller<'_>,
+    cases: &[Uuid],
+) -> Result<HashMap<Uuid, ExitTaskProgress>, ApiError> {
+    let tasks = super::tasks::module(state);
+    let found = tasks::runs::progress_of_sources(&tasks, &caller.principal.tenant, cases).await?;
+    let of = |(case, progress): (Uuid, tasks::model::TaskProgress)| {
+        let (done, total) = (progress.done, progress.total);
+        (case, ExitTaskProgress { done, total })
+    };
+    Ok(found.into_iter().map(of).collect())
 }
 
 /// Adds how far the tasks of the cases are. The caller may read the cases.
@@ -1274,13 +1303,9 @@ async fn with_tasks(
     cases: &mut [ExitCase],
 ) -> Result<(), ApiError> {
     let ids: Vec<Uuid> = cases.iter().map(|case| case.id).collect();
-    let tasks = super::tasks::module(state);
-    let progress = tasks::runs::progress_of_sources(&tasks, &caller.principal.tenant, &ids).await?;
+    let progress = task_progress(state, caller, &ids).await?;
     for case in cases {
-        case.tasks = progress.get(&case.id).map(|of| ExitTaskProgress {
-            done: of.done,
-            total: of.total,
-        });
+        case.tasks = progress.get(&case.id).copied();
     }
     Ok(())
 }

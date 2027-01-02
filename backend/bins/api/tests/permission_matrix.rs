@@ -4050,7 +4050,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "GET",
             "/v1/eos/exit-cases",
-            "/v1/eos/exit-cases?status=DRAFT".into(),
+            "/v1/eos/exit-cases?status=DRAFT&sort=PROGRESS&overdue=false".into(),
             None,
             ADMINS,
         ),

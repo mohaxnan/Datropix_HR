@@ -2,15 +2,15 @@ import { type FormEvent, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogFooter, DialogTitle, DrawerContent } from '@/components/ui/dialog';
 import { Field, Input, Select } from '@/components/ui/field';
-import { CheckboxField } from '@/modules/approvals/approvalsUi';
+import { PlaceFilters } from '../list/PlaceFilters';
 import { useEosTranslation } from '../useEosTranslation';
 import { type CaseFilters, withoutPanel } from './caseFilters';
 import { type ExitReason, INITIATORS, REASONS } from './exitModel';
 
-const SETTLEMENT = ['DRAFT', 'PENDING_APPROVAL', 'CONFIRMED', 'PAID', 'CANCELLED'] as const;
+const SETTLEMENT = ['NONE', 'DRAFT', 'PENDING_APPROVAL', 'CONFIRMED', 'CANCELLED'] as const;
 
-/** The filters behind the button; they apply together. `payments`: whether it is known what was paid. */
-export function CaseFiltersPanel({ filters, payments, onApply, onClose }: { filters: CaseFilters; payments: boolean; onApply: (next: CaseFilters) => void; onClose: () => void }) {
+/** The filters behind the button; they apply together. */
+export function CaseFiltersPanel({ filters, onApply, onClose }: { filters: CaseFilters; onApply: (next: CaseFilters) => void; onClose: () => void }) {
   const { t } = useEosTranslation();
   const [draft, setDraft] = useState(filters);
   const wrong = !!draft.from && !!draft.to && draft.to < draft.from;
@@ -49,9 +49,9 @@ export function CaseFiltersPanel({ filters, payments, onApply, onClose }: { filt
           </div>
           {choice('reason', (Object.keys(REASONS) as ExitReason[]).map((key) => [key, t(`exit.reason.${key}`)]))}
           {choice('by', INITIATORS.map((key) => [key, t(`exit.by.${key}`)]))}
-          {choice('settlement', SETTLEMENT.filter((key) => payments || key !== 'PAID').map((key) => [key, t(key === 'PAID' ? 'exit.filter.paid' : `status.${key}`)]))}
-          {choice('source', (['request', 'direct'] as const).map((key) => [key, t(`exit.filter.sources.${key}`)]))}
-          <CheckboxField name="late" label={t('exit.filter.late')} checked={draft.late} onChange={(late) => set({ late })} />
+          {choice('settlement', SETTLEMENT.map((key) => [key, t(key === 'NONE' ? 'exit.filter.noSettlement' : `status.${key}`)]))}
+          {choice('source', (['RESIGNATION', 'HR'] as const).map((key) => [key, t(`exit.filter.sources.${key}`)]))}
+          <PlaceFilters value={draft} onChange={set} />
           <DialogFooter>
             <Button type="button" variant="outline" className="max-md:h-11" onClick={() => onApply(withoutPanel(filters))}>
               {t('exit.filter.clear')}

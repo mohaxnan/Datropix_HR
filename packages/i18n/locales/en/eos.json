@@ -445,7 +445,8 @@
       "ALREADY_PAID": "What you typed was not saved: a payment of this settlement is already recorded. Close this window and check the record.",
       "NOTHING_TO_PAY": "Nothing was saved: this settlement has no amount to pay to the employee.",
       "ALREADY_REVERSED": "What you typed was not saved: this payment record was already undone. Close this window and check the records.",
-      "NO_SUCH_PAYMENT": "Nothing was saved: this payment record was not found. Close this window and check the records."
+      "NO_SUCH_PAYMENT": "Nothing was saved: this payment record was not found. Close this window and check the records.",
+      "OTHER_OPEN_CASE": "Nothing was saved: undoing this record would open the exit case of this settlement again, and the employee has another open case. Cancel or finish that one first."
     },
     "error": {
       "FUTURE_DATE": "Record a payment after it was made, not before.",
@@ -621,7 +622,10 @@
       "ended": "The employee's file is closed, so no case is opened here.",
       "savedTitle": "The exit case of {{name}} was saved",
       "savedUnread": "It is saved as a draft. Opening it needs the right to see exit cases, which you do not have.",
-      "helpOnly": "These lines help you choose. They do not replace the text of the law or an expert's advice."
+      "helpOnly": "These lines help you choose. They do not replace the text of the law or an expert's advice.",
+      "leftTitle": "The employee already has a completed exit case",
+      "leftText": "The exit case of this employee is completed, so no second one is opened.",
+      "leftCase": "Open the completed case"
     },
     "missing": {
       "DISMISSAL_ART_80": "The day the objection was heard is empty. The draft can be saved but not confirmed without it.",
@@ -633,7 +637,8 @@
       "notSaved": "The case was not saved: when we checked, the employee had no open case. Try again.",
       "exists": "What you typed now was not saved: the employee has an open case that differs from it or came before it. Check that one first.",
       "maybeOurs": "The employee has an open case; it may be the one you just saved. We could not open it to check.",
-      "employee": "The case was not saved: the system does not accept a case for this employee. The employee's file, or your access to it, may have changed. Go back to the file and check."
+      "employee": "The case was not saved: the system does not accept a case for this employee. The employee's file, or your access to it, may have changed. Go back to the file and check.",
+      "gone": "What you typed was not saved: the employee already has a completed exit case."
     },
     "leave": {
       "title": "Leave this page?",
@@ -710,7 +715,11 @@
         "custody": "Custody deducted",
         "noticeOwed": "Notice owed by the employee",
         "net": "Net"
-      }
+      },
+      "completedOn": "This case was completed: {{date}}.",
+      "completed": "This case is completed.",
+      "closedByHand": "It was closed by hand: {{reason}}.",
+      "stillActive": "The case is completed, but the employee's file is still active: the system does not close the file or the access by itself yet. End the employment in the employee's file and close the access."
     },
     "cancelReason": {
       "WITHDRAWN": "Reason: the employee withdrew the resignation.",
@@ -755,13 +764,13 @@
       "ART87_CASE_MISSING": "Cannot be confirmed: the Article 87 case is not chosen.",
       "PAYMENT_OVERDUE": "The last day to pay the dues ({{date}}) has passed. Make sure they were paid.",
       "ONLY_ADMIN": "This employee is the company's only owner in the system. Give the role to somebody else before confirming.",
-      "LOAN_PAYOUT_IN_PAYROLL": "A payroll run that is not paid yet pays this employee a loan. Send the run back, or record the payment of that salary, before the settlement is sent."
+      "LOAN_PAYOUT_IN_PAYROLL": "A payroll run that is not paid yet pays this employee a loan. Send the run back, or record the payment of that salary, before the settlement is sent.",
+      "EMPLOYEE_OWES": "After the settlement the employee owes the company, so no payment will complete this case. Once you know what became of the amount, close the case by hand."
     },
     "list": {
       "title": "Offboarding",
       "subtitle": "Plan what happens when somebody leaves, and follow each case until the dues are paid.",
       "new": "Start an exit",
-      "truncated": "There are too many cases to show them all. The counts cover only what is shown.",
       "caption": "Exit cases",
       "col": {
         "employee": "Employee",
@@ -773,7 +782,8 @@
         "progress": "Progress",
         "amount": "Settlement amount (SAR)",
         "details": "View details",
-        "entity": "Legal entity"
+        "entity": "Legal entity",
+        "updated": "Last update"
       },
       "due": {
         "late": "Late",
@@ -789,9 +799,9 @@
       "plans": "Plans",
       "cardsLabel": "Filter the cases by state",
       "cards": {
-        "week": "Last working day this week",
-        "DRAFT": "Waiting to be confirmed",
-        "IN_PROGRESS": "In progress",
+        "LAST_DAY_THIS_WEEK": "Last working day this week",
+        "WAITING_TO_START": "Waiting to be confirmed",
+        "UNDER_WAY": "In progress",
         "COMPLETED": "Completed",
         "CANCELLED": "Cancelled"
       },
@@ -806,7 +816,12 @@
       },
       "empty": "No cases yet",
       "notKnown": "Not known: {{stages}}",
-      "shown": "Cases matching: {{shown}} of {{all}}"
+      "total_one": "1 case",
+      "total_other": "{{count}} cases",
+      "tasks": "Tasks: {{done}} of {{total}}",
+      "owes": "The employee owes",
+      "amountUnknown": "Not known",
+      "reading": "Loading"
     },
     "requests": {
       "title": "Resignation requests from employees",
@@ -848,7 +863,7 @@
       "opened": "Open the case",
       "confirmed": "Confirm the case",
       "settlement": "Settlement approval",
-      "payment": "Record the payment",
+      "payment": "Settle the dues",
       "fileClosed": "Close the employee's file",
       "title": "Progress",
       "done": "{{done}} of {{all}} done",
@@ -863,13 +878,16 @@
         "CREATED": "Opened",
         "CHANGED": "Changed",
         "CONFIRMED": "Confirmed",
-        "CANCELLED": "Cancelled"
+        "CANCELLED": "Cancelled",
+        "COMPLETED": "Completed",
+        "REOPENED": "Opened again: the payment record was undone"
       },
       "change": "{{field}}: from \"{{from}}\" to \"{{to}}\"",
       "textChanged": "{{field}}: the text was changed",
       "text": "Everything that happened to this case, newest first.",
       "none": "Nothing is recorded yet.",
-      "close": "Close"
+      "close": "Close",
+      "noRecord": "a user without an employee record"
     },
     "edit": {
       "open": "Edit",
@@ -943,19 +961,50 @@
       "reason": "Legal reason",
       "by": "Who ended it",
       "settlement": "Settlement status",
-      "paid": "Paid",
       "source": "Where the case came from",
       "sources": {
-        "request": "A resignation request",
-        "direct": "Without a resignation request"
+        "RESIGNATION": "A resignation request",
+        "HR": "Without a resignation request"
       },
-      "late": "The last day to pay has passed",
       "clear": "Clear the filters",
-      "apply": "Apply"
+      "apply": "Apply",
+      "noSettlement": "No settlement yet"
     },
     "contract": {
       "FIXED": "Fixed term",
       "INDEFINITE": "No end date"
+    },
+    "close": {
+      "open": "Close the case",
+      "title": "Close the exit case of {{name}}?",
+      "text": {
+        "owes": "The employee owes the company after the settlement, so no payment will complete this case. Close it once it is settled what becomes of the amount.",
+        "settled": "The dues of this case are settled, but it was left open. Closing it completes it."
+      },
+      "owes": "Amount the employee owes:",
+      "reason": "What became of the amount?",
+      "pick": "Choose",
+      "reasons": {
+        "RECEIVED": "The company received it",
+        "WAIVED": "The company waived it",
+        "OTHER": "Another outcome"
+      },
+      "note": "Details",
+      "noteHint": {
+        "owes": "{{min}} to {{max}} characters: how and when it was received, or who waived it. People who can see exit cases can read it.",
+        "settled": "{{min}} to {{max}} characters. People who can see exit cases can read it."
+      },
+      "noteLength": "Write {{min}} to {{max}} characters.",
+      "only": "Closing only records this. The system does not collect, waive or pay anything, and the case cannot be opened again from here.",
+      "keep": "Go back",
+      "done": "The case was closed.",
+      "changed": "It was not closed from here: the case changed after you opened it. This is how it stands now, so check it.",
+      "unknown": "The server's answer did not arrive, and we don't know whether the case was closed. You can try again: it is never closed twice.",
+      "notSaved": "The server's answer did not arrive, and when we checked, the case was not closed. Try again.",
+      "refused": {
+        "SELF_EXIT_CASE": "Not closed: this is your own case, so somebody else closes it.",
+        "NOTHING_OWED": "Not closed: this case completes by itself when its settlement is paid. Close this window to see how it stands now."
+      }
     }
   },
   "rulesBelowLaw": {
