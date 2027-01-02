@@ -448,18 +448,8 @@ pub(super) async fn on_no_sheet(
     let next = month.checked_add_months(Months::new(1)).unwrap_or(month);
     let later = locks.sheet_places(tx, next).await?;
     let mut stands: Vec<Span> = Vec::new();
-    for (places, of) in [(&here, month), (&later, next)] {
-        for group in &places.groups {
-            let Some(days) = group.people.get(&employee) else {
-                continue;
-            };
-            if !unknown_to(tx, group, of).await?.contains(&employee) {
-                stands.push(*days);
-            } else if of == month {
-                // His days of the month stand on the sheet of his legal entity.
-                return Ok(Vec::new());
-            }
-        }
+    for group in here.groups.iter().chain(&later.groups) {
+        stands.extend(group.people.get(&employee).copied());
     }
     if let Some((_, first)) = later.early.get(&employee) {
         stands.push((*first, last_day(month)));
