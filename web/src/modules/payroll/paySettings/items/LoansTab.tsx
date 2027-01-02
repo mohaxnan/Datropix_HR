@@ -324,6 +324,8 @@ function LoansCard({ entities, onEntity, settings, onSettings, typed, onTyped }:
   const entity = scopes.entities.find(({ id }) => id === chosen);
   // Of all he can see, also those he may not change.
   const withOwn = entities.items.filter(({ edited }) => edited).map(nameOf);
+  // The only one there is can have a setting of its own too.
+  const perEntity = entities.items.length > 1 || withOwn.length > 0;
   const choices = scopes.entities.length + (scopes.company ? 1 : 0);
   function choose(next: string | null) {
     setChosen(next);
@@ -387,7 +389,7 @@ function LoansCard({ entities, onEntity, settings, onSettings, typed, onTyped }:
       {entity ? (
         <EntityLoanTypes key={`types ${entity.id}`} entity={entity} mayAdd={settings.some(({ group, can_change }) => group === 'LOANS' && can_change)} onSaved={onEntity} />
       ) : (
-        <LoanTypes settings={settings} onSettings={onSettings} perEntity={entities.items.length > 1} />
+        <LoanTypes settings={settings} onSettings={onSettings} perEntity={perEntity} />
       )}
       {entity ? (
         <SettingsHistory key={`history ${entity.id}`} open={history} onOpenChange={setHistory} keys={MAIN} source={entityHistory(entity.id, t('paySettings.loans.entity.unset'))} />

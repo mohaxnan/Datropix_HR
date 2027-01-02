@@ -339,6 +339,7 @@ describe('search by national ID or iqama number', () => {
     await waitFor(async () => expect((await table()).getAllByRole('rowheader').map((cell) => cell.textContent)).toHaveLength(2));
     expect((await table()).getByRole('row', { name: new RegExp(page.person.full_name_ar) })).toBeInTheDocument();
     unmount();
+    window.history.replaceState(null, '', window.location.pathname);
 
     page.show(READER);
     await table();

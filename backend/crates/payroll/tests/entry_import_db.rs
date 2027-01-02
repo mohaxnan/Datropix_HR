@@ -599,7 +599,7 @@ async fn an_addition_in_a_file_takes_the_way_of_its_item() {
     let set = async |version: i32, way: PaymentWay| {
         let input = PayItemSettingInput {
             expected_version: version,
-            enabled: Some(true),
+            enabled: Some(Some(true)),
             payment_way: Some(way),
             ..Default::default()
         };
@@ -668,7 +668,7 @@ async fn the_english_name_of_an_own_addition_comes_before_the_ready_one() {
     tx.commit().await.unwrap();
     let way = PayItemSettingInput {
         expected_version: 0,
-        enabled: Some(true),
+        enabled: Some(Some(true)),
         payment_way: Some(PaymentWay::OutsideRun),
         ..Default::default()
     };

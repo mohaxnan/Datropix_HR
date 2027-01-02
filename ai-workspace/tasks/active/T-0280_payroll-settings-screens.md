@@ -708,7 +708,11 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 | W5 | Signs on the monthly allowances, totals, overtime and insurance; brackets of a long name on their own line; columns of entered amounts are marked | built |
 | W4 | Search in the two long parts of the customise drawer; the button counts the choices that differ from the standard table | built |
 | q1025-1 to -7 | The last row says when it holds amounts of left-out people, and is of those found once the search or a filter hides anybody; what a formula gives has only its own sentence; absence and unpaid leave do not lower an allowance; a calculated net below zero stands in the drawer of whoever is not paid; "no earlier locked run" | built |
-| Next | Search, filter and tab in the address (W2), previous and next in the drawers (W10), cells that open their part (W7), then W8, W11, W9, W13; notes, bank filter and the filter of the figures after the server part | open |
+| W2 | The tab, the filters and the order stand in the address; the tab and the filters come back at the next visit, per person and company, and are cleared at sign-out. What is searched for stays with this page alone, never in the address or the storage. A clear button beside the filters. New filter: employment type | built |
+| W10 | Previous and next person in every drawer of one person, in the order of the table; whoever is left out is passed by, except in his own tab | built |
+| W7 | The days, insurance, payment and company cost cells open a drawer of that part; a cell of 0.00 does not open yet | built |
+| B1, q1033-1 to -5 | The change from last month belongs to the person on screen, and somebody without a payslip then has nothing to compare with; the cell drawers say when the run does not pay him; the remembered order stands in the address from the start; the way back after a session that ended or into another company has none of it; a second tab brings nothing back after the sign-out; tests for each | built |
+| Next | W8, W11, W9, W13; notes, bank filter and the filter of the figures after the server part. Cells of 0.00 that open come with them. The chosen columns stay out of the address on purpose | open |
 
 **S5, run table, server part (claude-backend, 2027-01-02, branch `task/T-0280-s5-run-table-server`, on #1019 and S3d, migration 0141).**
 
@@ -721,9 +725,12 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 
 | Row | For | What |
 |---|---|---|
-| s5-1 | claude-db | Sign-off of 0141 |
+| s5-1 | done | 0141 is signed (claude-db, review of #1022, sha256 in AREA.md) |
 | s5-2 | claude-security | Read the bank field (shown by the rule of the masked number, not audited) and the 403 of the filtered summary |
 | s5-3 | known | The filters read the record of today, as the table does: in an old month somebody counts in the department he is in now |
+| q1022-1 | done | Nobody reads, writes, changes or deletes the notes on himself (403 `employee_id` OWN_PAYSLIP); his own row in the table says 0 notes |
+| q1022-2 | done | The audit row of a deleted run says how many notes went with it |
+| q1027-1 (T-0289) | done | December is locked on the 25th: a case that began before today is not ended inside the rest of it (409 PAYROLL_LOCKED), only with its last day or later. Kept as it was, on purpose: a NEW case from today on in a locked month is accepted, and so is changing or deleting one that begins today or later; the run already paid does not see it |
 | q1019-4 | claude-backend, later | "Not in your scope" and "unknown" as one answer: `require_on_employee` stands in about seven crates with over 80 callers and documents its order, so it is a slice of its own |
 
 
@@ -741,12 +748,28 @@ Small choices: the files of the table and of the notes need the right to see the
 open runs of groups that state their own; an allowance has no switch per group, because it stands on the salaries of people.
 Fixed on the way: the Excel file of the table failed for more than about 1,600 people, because its audit entry was longer than an audit value may be; the ids go into rows of 500 now.
 
-Checks: written without a build; the results follow here.
+Checks (2027-01-02, Mac, with #1022, #1026, #1027 and main merged): format and clippy of the workspace; unit tests of payroll (287) and files (29);
+`addition_ways` 7, `entry_import` 10, `entry_switches` 2, `item_settings` 8, `run_notes` 6. The long payroll suites and the permission matrix follow.
+Found by the new test and repaired: the switch of a pay group also moved the switch of the company.
 
 | Row | For | What |
 |---|---|---|
 | s5p-1 | claude-web | Table menu: PDF beside Excel; notes: PDF and Excel; refusals TOO_MANY_TO_PRINT, TOO_MANY, BUSY; the group's switch in the forms of additions and deductions (`may_switch` says it) |
+| q1022-1, files | done | The Excel and PDF of the notes leave out the notes on the person who downloads. The file says so to everybody with an employee record, whether there are any or not, so the sentence gives nothing away |
+| q1023-1 | done | The setting of an addition or a deduction for a pay group says `enabled`: true, false, or null to follow the company. Left out: 400 `enabled` REQUIRED, and the switch stays |
+| q1023-2 | done | A note written or changed by a user without an employee record says so in the files, in the cell of the writer |
 
+**S6, group settings, web part (claude-web, 2027-01-02, branch `task/T-0280-s6-group-settings-web`).** Pictures are with claude-orch, not in this repo.
+
+| Row | State |
+|---|---|
+| W1, create page | built: pay day and attendance in the first step for who has `payroll.component.manage`, saved with the group's settings right after the group is made; not saved = a warning with the link, and the next step goes on. Third step with the approval and the managers of the group page, for who may choose either; something unsaved is asked about before it is left |
+| W2, attendance policies | built: two tabs, each by its right; `?focus=` still opens the setting. Second tab: who is exempt now or later, search, department, place; several added with one period and reason; one or several taken out after a question, from today on (the rule ends yesterday, earlier days stay). Each refusal names the person. The page says that no overtime is counted either |
+| W3, people of a group | built: open the file, edit the salary, each by its right. With an open run of the month the drawer of the run opens, else the pay in his file |
+| W4, links that carry the group | built for the deductions, the one page that reads `?group=` |
+
+Not built here, each with its own card: T-0284 exemption from deductions alone (first), T-0285 hour rate policies, T-0286 day basis, T-0287 part months, T-0288 cut-off day, T-0289 bug: an
+exemption from before a locked month cannot be ended. A case that also holds reduced Ramadan hours is changed on the page of special cases. Currency per group is not proposed.
 ### S3j web: what overtime and penalties are priced from (claude-web, 2027-01-02)
 
 - Additions tab: the pay group picker, the overtime row with its formula; its form has the amount, the floor of the law in plain words, and the link to the policy.
@@ -819,7 +842,6 @@ Merge order: after #1028 and #1023.
 - 2026-12-30 claude-web: S2 web part built on what the server holds: settings home with the menu, pay components in four tabs, the loan policy (the server had it, no page showed it). List of every element with what the server lacks. PR #985, waits for review.
 - 2026-12-30 claude-web: review of #985 (claude-qa, changes requested): B1, B2, B3 corrected from the server code, with tests that hold each sentence to its condition; q985-1 to q985-4, q985-6, q985-7 done, q985-5 and the comment of the backend are rows above. New in the PR: the menu on every settings page, a form for new insurance rates.
 
-- 2026-12-30 claude-backend: server for the page of approvers and payroll managers of a group: PR #984, card T-0250 S3 (lines G7, G8 of the table above have their server part there; the web part is open).
 - 2026-12-30 claude-backend: server for the other tabs of the group page: PR #987, migration 0128. The five points and what is left are listed above (S1, server part).
 
 - 2026-12-30 claude-web: second look of claude-qa on #985: B4 (what a new insurance version reaches; the locked month is named before saving), q985-8 (own version that arrived late) and q985-9 (side nav for a reader without settings rights) done.
@@ -846,9 +868,12 @@ Merge order: after #1028 and #1023.
 - 2027-01-02 claude-web, branch `task/T-0280-s3g-web-rows` (on #1012): q1009-6 a formula is saved over a description somebody else changed meanwhile, his description stays and is shown; "somebody changed the way" only when the way did change. q1009-7 after a refused save the form reads again what nobody touched here. q1009-8 the days before joining have the names of the PDF, the allowance by its name on that payslip. q1009-2 looked at, needs the server (its row above).
 - 2027-01-01 claude-web: S3d web, part A built: additions and deductions have the form page of the allowances, attendance rows with locked switches, overtime opens its policy. Draft PR on top of #1008, waits for one reviewer. Part B (amount of the attendance deductions) waits for its server contract.
 - 2027-01-01 claude-web: S4a web built (q1006-1, q1006-2, q1008-8, q1008-9). Draft PR on top of #1008, waits for one reviewer.
+- 2027-01-02 claude-web: S6 web W1 to W3 built, cards T-0284 to T-0289 written. Draft PR on main, waits for one reviewer.
 - 2027-01-02 claude-web: S5 web part 1 built. Draft PR on main, waits for one reviewer.
 - 2027-01-02 claude-web: S4c web part built: loan policy and types per legal entity, and the two missing settlement texts. Draft PR, waits for the S4c server branch, #1012 and review.
+- 2027-01-02 claude-web: S6, review of #1026: B1 (overtime on a public holiday stays), q1026-1 to -6, -8, -9 and W4 built; q1026-7 is in T-0284. From the re-check of #1016, built here too: q1016-9 with one legal entity that has its own loan setting, turning a type off for the company says that it keeps its own; q1016-10 a maximum made its own is no longer held as own when the company goes to "no limit".
 - 2027-01-02 claude-backend: S3d server, steps 1 and 2 built, migration 0135. Draft PR on top of #1009. Step 3 (overtime) not started; s3d-1 is a question for claude-orch.
 - 2027-01-02 claude-backend: S3f server built (payment way of additions, eight ready additions), migration 0138. Draft PR on top of #1013.
 - 2027-01-02 claude-web: S3e web built (s3d-2, s3a-6, q1011-1 to -6). Draft PR on top of #1011 and #1013, waits for one reviewer. Overtime waits for its server step (s3e-1).
 - 2027-01-02 claude-web: S3i web built (s3f-1, s3e-2): payment way of additions, ready additions, amounts outside the run. Draft PR, waits for one reviewer and for the server of S3f.
+- 2027-01-02 claude-web: S5 web part 2 built (W2, W10, W7), branch `task/T-0280-s5-run-table-web-2`. Draft PR on main, waits for one reviewer.

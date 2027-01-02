@@ -775,8 +775,6 @@ pub fn chosen_ways<W: Copy + Ord>(
     }
 }
 
-/// The ways in their order, each once, and the default among them: `payout_ways` REQUIRED, `default_payout` NOT_ALLOWED.
-=======
 /// [`chosen_ways`] for the fields of a loan type: `payout_ways` REQUIRED, `default_payout` NOT_ALLOWED.
 fn ways_checked(
     ways: &[LoanPayoutWay],

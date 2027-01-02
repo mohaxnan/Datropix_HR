@@ -4,6 +4,9 @@
 //! For whoever reads the run, like the notes themselves; any run, also one that was not calculated yet. Every file is audited
 //! with the number of its people and notes, never with a text. Every text goes through `write_string`, so a note that starts
 //! with `=` stays a note.
+//!
+//! The notes on the caller himself are in none of his files (q1022-1). The file says so to everybody with an employee record,
+//! whether there are such notes or not: otherwise the sentence itself would tell him.
 
 use std::collections::BTreeSet;
 
@@ -52,6 +55,8 @@ struct Notes {
     entity: String,
     lines: Vec<Line>,
     people: usize,
+    /// The caller has an employee record: the notes on him are left out.
+    without_own: bool,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -140,14 +145,18 @@ async fn read(
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
+    let own =
+        people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?;
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT n.employee_id, n.body, n.created_by_membership_id, n.created_at, n.updated_by_membership_id, n.updated_at \
          FROM payroll_run_notes n JOIN employees e ON e.tenant_id = n.tenant_id AND e.id = n.employee_id \
-         WHERE n.tenant_id = $1 AND n.run_id = $2 ORDER BY e.employee_code, n.created_at, n.id LIMIT $3",
+         WHERE n.tenant_id = $1 AND n.run_id = $2 AND ($4::uuid IS NULL OR n.employee_id <> $4) \
+         ORDER BY e.employee_code, n.created_at, n.id LIMIT $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
     .bind(MAX_NOTES as i64 + 1)
+    .bind(own)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("read the notes of a run for a file"))?;
@@ -187,14 +196,19 @@ async fn read(
         };
         name.clone()
     };
-    let writer = |id: &Uuid| writers.get(id).map(name).unwrap_or_default();
+    // The owner, or an accountant from outside.
+    let no_employee = if ar {
+        "مستخدم ليس له ملف موظف"
+    } else {
+        "User without an employee file"
+    };
+    let writer = |id: &Uuid| writers.get(id).map_or_else(|| no_employee.to_owned(), name);
     let lines = rows
         .into_iter()
         .map(|row| {
             let person = names.get(&row.employee_id);
             let changed = row.updated_at.map(|at| {
                 let who = row.updated_by_membership_id.as_ref().map(writer);
-                let who = who.filter(|who| !who.is_empty());
                 who.into_iter()
                     .chain([time(at)])
                     .collect::<Vec<_>>()
@@ -215,6 +229,7 @@ async fn read(
         entity,
         lines,
         people: people.len(),
+        without_own: own.is_some(),
     })
 }
 
@@ -245,6 +260,15 @@ fn subject(notes: &Notes, language: PayslipLanguage) -> String {
     }
 }
 
+/// Said whether there are such notes or not.
+fn left_out(notes: &Notes, ar: bool) -> Option<&'static str> {
+    notes.without_own.then_some(if ar {
+        "لا يشمل الملف الملاحظات المكتوبة عنك، إن وجدت."
+    } else {
+        "Notes about you, if any, are not in this file."
+    })
+}
+
 fn title(ar: bool) -> String {
     let text = if ar {
         "ملاحظات مسير الرواتب"
@@ -261,7 +285,10 @@ fn printed(notes: Notes, language: PayslipLanguage, today: NaiveDate) -> Printed
         title: title(ar),
         subject: subject(&notes, language),
         mark: String::new(),
-        notes: Vec::new(),
+        notes: left_out(&notes, ar)
+            .map(str::to_owned)
+            .into_iter()
+            .collect(),
         bands: Vec::new(),
         columns: COLUMNS
             .iter()
@@ -297,6 +324,8 @@ fn build(notes: &Notes, language: PayslipLanguage) -> Result<Vec<u8>, XlsxError>
     sheet.set_name(if ar { "الملاحظات" } else { "Notes" })?;
     sheet.set_right_to_left(ar);
     let what = format!("{} · {}", title(ar), subject(notes, language));
+    let what = [Some(what.as_str()), left_out(notes, ar)];
+    let what = what.into_iter().flatten().collect::<Vec<_>>().join(" · ");
     sheet.write_string_with_format(0, 0, &what, &bold)?;
     for (col, (head_ar, head_en, width, _)) in (0u16..).zip(COLUMNS) {
         let text = if ar { head_ar } else { head_en };

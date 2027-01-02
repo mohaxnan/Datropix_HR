@@ -4763,7 +4763,7 @@ export interface paths {
          *     The switch is the company's and the same as `stopped` of updatePayItem, with its refusals; it raises this version
          *     too.
          *
-         *     404 unknown item or pay group. 400 `enabled` REQUIRED (company) or NOT_OFFERED (pay group); `payment_way`,
+         *     404 unknown item or pay group. 400 `enabled` REQUIRED or NOT_OFFERED (see there); `payment_way`,
          *     `calculation` NOT_OFFERED; `formula` REQUIRED or NOT_ALLOWED. 400 `formula` or `formula.<place of the part, from 0>`
          *     with a code of FormulaProblemCode; for CIRCLE also `circle:<code>` for each item of it, and `pay_group:<id>` when it
          *     would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM (BASIC and OTHER, and HOUSING when it
@@ -5049,7 +5049,7 @@ export interface paths {
         /**
          * @description The notes of the payroll team on this person in this run (T-0280 S5), newest first. Never on a payslip, never in a
          *     notice, and not shown to the employee. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run, or a
-         *     person who is not in it.
+         *     person who is not in it. 403 `employee_id` OWN_PAYSLIP for the notes on the caller himself, whatever his right.
          */
         get: operations["listPayrollRunNotes"];
         put?: never;
@@ -5057,7 +5057,7 @@ export interface paths {
          * @description Adds a note. Needs `payroll.run.edit_amounts`, or a role in the run's pay group that gives it, and an open run (DRAFT or
          *     CALCULATED, also one that was reopened): 409 `status` RUN_NOT_OPEN. 404 as the list. 400 `text` REQUIRED, TOO_LONG,
          *     INVALID_VALUE; 409 `text` TOO_MANY (100 notes). Asks for no new calculation. Audited without the text. Deleting or
-         *     skipping the run deletes its notes.
+         *     skipping the run deletes its notes. Nobody writes notes on himself: 403 `employee_id` OWN_PAYSLIP, whatever his right.
          */
         post: operations["createPayrollRunNote"];
         delete?: never;
@@ -5310,7 +5310,9 @@ export interface paths {
         };
         /**
          * @description Every note of the payroll team in this run (T-0280 S5): employee number, name, note, who wrote it and when, who changed it
-         *     last and when (Saudi time). By employee number, his oldest note first. A run without notes gives a file that says so.
+         *     last and when (Saudi time); a writer without an employee record is named as such. By employee number, his oldest note first. A run without notes gives a file that says so.
+         *     The notes on the caller himself are left out, and the file says so to everybody with an employee record, whether there
+         *     are such notes or not; a count in the file is without them.
          *     Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run; 409 `notes` TOO_MANY (20,000 notes). Audited
          *     with the number of people and notes, without a text.
          */
@@ -8643,7 +8645,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. Only the days that change are checked (T-0289). When only the end moves, they are those between the old and the new end. A change of the reason alone checks none. 403 `from` PAST_DATE when one is before today without `time.roster.change_past`; 409 `from` PAYROLL_LOCKED when a payroll month from the first of them to yesterday is locked and, for a rule that began before today, also when a later one of them is in a locked month; SHEET_CONFIRMED when the attendance sheet of one is confirmed (T-0149). Audited. */
         put: operations["updateEmployeeRule"];
         post?: never;
         /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
@@ -20287,16 +20289,17 @@ export interface components {
         };
         /**
          * @description What the company or the pay group states from now on. It replaces what was stated: a value that is null or left out is
-         *     not stated.
+         *     not stated. Only `enabled` cannot be left out where it can be changed.
          */
         PayItemSettingInput: {
             calculation?: components["schemas"]["PayItemCalculation"] | null;
             /** @description Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run. */
             default_payment_way?: components["schemas"]["EntryPaymentWay"] | null;
             /**
-             * @description The company always says it (REQUIRED). A pay group says it for an addition or a deduction, or null to follow the
-             *     company; for an allowance it cannot (NOT_OFFERED). Switching off: 409 `stopped` IN_OPEN_RUN while an open run it
-             *     reaches has an amount of the item.
+             * @description The company always says it (REQUIRED). For an addition or a deduction a pay group always says it too: true, false, or
+             *     null to follow the company; left out it is REQUIRED, so no switch is cleared unsaid. For an allowance a pay group
+             *     cannot (NOT_OFFERED): null or left out. Switching off: 409 `stopped` IN_OPEN_RUN while an open run it reaches has an
+             *     amount of the item.
              */
             enabled?: boolean | null;
             /**
@@ -24275,7 +24278,7 @@ export interface components {
             left_out?: components["schemas"]["PayrollExclusionReason"] | null;
             /**
              * Format: int64
-             * @description The notes of the payroll team on him in this run (T-0280 S5). Always sent.
+             * @description The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
              */
             note_count?: number;
             /** @description His additions paid by hand outside the run (T-0280): in none of `totals`. Always sent. */
@@ -39424,14 +39427,24 @@ export interface operations {
             query?: {
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
+                /** @description FULL_TIME or PART_TIME of the contract, comma-separated. */
+                employment_type?: string;
                 /** @description Items per page (1-200, default 50). */
                 limit?: number;
                 /** @description `YYYY-MM`: whom the group pays in this month. Omit for the month the group runs next. */
                 month?: string;
+                /** @description ISO 3166-1 alpha-3, comma-separated; NON_SAUDI = every recorded one but SAU, NONE = not recorded. */
+                nationality?: string;
+                /** @description Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the four below all have to hold, each for one of its values. */
+                org_unit_id?: string;
+                /** @description BANK_TRANSFER, NO_BANK_ACCOUNT or CASH, comma-separated, as in the run table. */
+                payment_method?: string;
                 /** @description Part of the name or the employee number, at most 100 characters. */
                 q?: string;
                 /** @description MEMBERS (default): whom the group pays; OTHERS: the other employees of its legal entity. */
                 who?: "MEMBERS" | "OTHERS";
+                /** @description Ids of work locations, comma-separated, or NONE. */
+                work_location_id?: string;
             };
             header?: never;
             path: {
@@ -39441,7 +39454,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage. */
+            /** @description Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, a filter INVALID_VALUE (also a department or a work location the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage. */
             200: {
                 headers: {
                     [name: string]: unknown;

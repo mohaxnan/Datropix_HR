@@ -16,6 +16,7 @@ use payroll::pay_groups::{
     self, PayGroup, PayGroupInput, PayGroupList, PayGroupMember, PayGroupMemberInput,
     PayGroupPatch, PayGroupRunInput,
 };
+use payroll::run_people::RunPeopleText;
 use payroll::runs::PayrollRun;
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -154,6 +155,16 @@ pub struct PayGroupMembersQuery {
     pub who: Option<PayGroupPeopleFilter>,
     /// Part of the name or the employee number, at most 100 characters.
     pub q: Option<String>,
+    /// Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the four below all have to hold, each for one of its values.
+    pub org_unit_id: Option<String>,
+    /// Ids of work locations, comma-separated, or NONE.
+    pub work_location_id: Option<String>,
+    /// ISO 3166-1 alpha-3, comma-separated; NON_SAUDI = every recorded one but SAU, NONE = not recorded.
+    pub nationality: Option<String>,
+    /// FULL_TIME or PART_TIME of the contract, comma-separated.
+    pub employment_type: Option<String>,
+    /// BANK_TRANSFER, NO_BANK_ACCOUNT or CASH, comma-separated, as in the run table.
+    pub payment_method: Option<String>,
     /// Items per page (1-200, default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
@@ -168,7 +179,7 @@ pub struct PayGroupMembersQuery {
     operation_id = "listPayGroupMembers",
     params(PayGroupPath, PayGroupMembersQuery),
     responses(
-        (status = 200, description = "Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage.", body = PayGroupPersonPage),
+        (status = 200, description = "Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, a filter INVALID_VALUE (also a department or a work location the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage.", body = PayGroupPersonPage),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -184,6 +195,14 @@ pub async fn list_pay_group_members(
         month: query.month,
         who: query.who.unwrap_or_default(),
         q: query.q,
+        people: RunPeopleText {
+            department_id: query.org_unit_id,
+            location_id: query.work_location_id,
+            job_title_id: None,
+            nationality: query.nationality,
+            payment: query.payment_method,
+            employment_kind: query.employment_type,
+        },
     };
     let id = path.pay_group_id;
     Ok(ApiJson(
