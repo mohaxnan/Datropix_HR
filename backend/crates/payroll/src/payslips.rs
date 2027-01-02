@@ -346,14 +346,14 @@ pub struct PayslipSalaryChange {
     pub days_without_contract: i64,
     /// Who entered what moved, in the order of `items`: two people can have entered parts of it for the same day. A code that is in none
     /// was entered by no salary change (another contract, an allowance added on its own). Only when ONE payslip of a run is read;
-    /// empty in a list and for the employee himself, also when he reads the run.
-    #[serde(default, skip_deserializing)]
+    /// empty in a list and for the employee himself, also when he reads the run. Never stored.
+    #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub recorded: Vec<PayslipSalaryChangeRecord>,
 }
 
 /// One salary change behind a [`PayslipSalaryChange`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayslipSalaryChangeRecord {
     /// What he entered last for that day, of `items`.
