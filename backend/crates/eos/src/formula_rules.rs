@@ -142,8 +142,8 @@ pub struct SettlementFormulaSample {
     /// From after the last working day to the end of the contract, a whole month as 30 days.
     #[serde(default)]
     pub remaining_contract_days: i32,
-    /// The allowances he has, for a formula that names them: one that is not here counts 0. They are a part of `monthly_wage`, which is
-    /// not compared with them. Empty when left out.
+    /// The allowances he has, for a formula that names them: one that is not here counts 0. They are not added to
+    /// `monthly_wage` and not compared with it. Empty when left out.
     #[serde(default)]
     pub allowances: Vec<SettlementFormulaAllowance>,
 }

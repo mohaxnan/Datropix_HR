@@ -31088,7 +31088,9 @@ export interface components {
             /**
              * @description `items`: the allowances in use (ML-1206). One counts with its amount of a month on the last working day, as it stands in
              *     the wage of the settlement (`wage_parts`): of one with a formula what that gives for a full month; 0 for somebody who
-             *     does not have it. Every allowance is already a part of the monthly wage. A formula that names one which is switched off
+             *     does not have it. The monthly wage already holds every allowance of the company's list. HOUSING and OTHER of the contract
+             *     are in it too, except in AWARD_WAGE and LEAVE_WAGE under rules of the company that leave them out (`in_award` and
+             *     `in_leave` of `wage_parts` say it): named here they still count. A formula that names an allowance which is switched off
              *     later stays as it is, and the allowance counts for whoever still has it; a new version cannot name it (ITEM_OFF). The
              *     first variable is the monthly wage of this formula, and it is the only
              *     one it has: AWARD_WAGE, LEAVE_WAGE, or FULL_PACKAGE for ART_77. Show its description, which says what it counts.
@@ -31188,14 +31190,19 @@ export interface components {
             groups: components["schemas"]["GroupSettlementFormulas"][];
             /** @description Settlements are calculated with them. Always true since they are. */
             in_effect: boolean;
+            /**
+             * @description The names of the allowances that a version in `groups` names and that are switched off, so not in `words.items`: to show a saved
+             *     formula, not to offer them. Not sent when there are none.
+             */
+            items_off?: components["schemas"]["FormulaItem"][];
             /** @description The caller may save a version. */
             may_change: boolean;
         };
         /** @description The numbers a formula is worked out with. Of a contract without an end only that it has none counts. */
         SettlementFormulaSample: {
             /**
-             * @description The allowances he has, for a formula that names them: one that is not here counts 0. They are a part of `monthly_wage`,
-             *     which is not compared with them. Empty when left out.
+             * @description The allowances he has, for a formula that names them: one that is not here counts 0. They are not added to
+             *     `monthly_wage` and not compared with it. Empty when left out.
              */
             allowances?: components["schemas"]["SettlementFormulaAllowance"][];
             basic_salary: components["schemas"]["Money"];

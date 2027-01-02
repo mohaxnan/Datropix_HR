@@ -1104,6 +1104,8 @@ async fn an_allowance_of_the_formula_counts_as_on_his_last_working_day() {
     assert_eq!(liabilities(&w).await[0].award, due);
     cancel(&w, with.id).await;
 
+    assert!(get(&w, &w.hr).await.unwrap().items_off.is_empty());
+
     // Switched off for new people: he still has it, and the saved formula still counts it. A new version cannot name it.
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query("UPDATE payroll_allowances SET stopped_at = now() WHERE code = 'PHONE_X'")
@@ -1114,6 +1116,16 @@ async fn an_allowance_of_the_formula_counts_as_on_his_last_working_day() {
     let off = settle(&w, employee, ended).await;
     assert_eq!(off.award_amount.halalas(), due);
     assert!(off.formulas[0].sentence.en.contains("Own phone"));
+    // It is named for who looks at the formula (q1203-2), and no longer offered.
+    let seen = get(&w, &w.hr).await.unwrap();
+    let named: Vec<_> = seen
+        .items_off
+        .iter()
+        .map(|item| (item.code.as_str(), item.name_en.as_str()))
+        .collect();
+    assert_eq!(named, [("PHONE_X", "Own phone")]);
+    let offered = seen.formulas.iter().flat_map(|base| &base.words.items);
+    assert!(offered.into_iter().all(|item| item.code != "PHONE_X"));
     assert_eq!(liabilities(&w).await[0].award, due);
     let again = save(
         &w,

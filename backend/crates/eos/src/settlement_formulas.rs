@@ -11,7 +11,7 @@
 //!
 //! Read with `eos.settlement.read`, save with `eos.rule.manage`. Nothing here reads an employee.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
@@ -22,8 +22,8 @@ use payroll::formula::{
     Formula, ItemName, Limits, LineProblem, Part, Problem, Sentence, Variable, sentence,
 };
 use payroll::item_settings::{
-    FormulaAllowances, FormulaCheck, FormulaProblem, FormulaWords, ItemFormula, as_detail,
-    formula_names,
+    FormulaAllowances, FormulaCheck, FormulaItem, FormulaProblem, FormulaWords, ItemFormula,
+    as_detail, formula_names,
 };
 use payroll::pay_groups::PayGroup;
 use serde::{Deserialize, Serialize};
@@ -57,8 +57,10 @@ pub struct SettlementFormulaBase {
     /// The article of the Labour Law that sets its least amount: 84, 85, 111 or 77.
     pub article: String,
     /// `items`: the allowances in use (ML-1206). One counts with its amount of a month on the last working day, as it stands in the wage of the
-    /// settlement (`wage_parts`): of one with a formula what that gives for a full month; 0 for somebody who does not have it. Every allowance is
-    /// already a part of the monthly wage. A formula that names one which is switched off later stays as it is, and the allowance counts for whoever
+    /// settlement (`wage_parts`): of one with a formula what that gives for a full month; 0 for somebody who does not have it. The
+    /// monthly wage already holds every allowance of the company's list. HOUSING and OTHER of the contract are in it too, except in AWARD_WAGE and
+    /// LEAVE_WAGE under rules of the company that leave them out (`in_award` and `in_leave` of `wage_parts` say it): named here they still count.
+    /// A formula that names an allowance which is switched off later stays as it is, and the allowance counts for whoever
     /// still has it; a new version cannot name it (ITEM_OFF). The first variable is the monthly wage of this formula, and it is the only
     /// one it has: AWARD_WAGE, LEAVE_WAGE, or FULL_PACKAGE for ART_77. Show its description, which says what it counts.
     pub words: FormulaWords,
@@ -114,6 +116,10 @@ pub struct SettlementFormulas {
     pub formulas: Vec<SettlementFormulaBase>,
     /// Every pay group, by legal entity, the default one first; also those turned off.
     pub groups: Vec<GroupSettlementFormulas>,
+    /// The names of the allowances that a version in `groups` names and that are switched off, so not in `words.items`: to show a saved
+    /// formula, not to offer them. Not sent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items_off: Vec<FormulaItem>,
     /// Settlements are calculated with them. Always true since they are.
     pub in_effect: bool,
     /// The caller may save a version.
@@ -456,6 +462,36 @@ async fn groups(
         .collect())
 }
 
+/// What a version of `groups` names and `allowances` no longer offers.
+fn items_off(
+    groups: &[GroupSettlementFormulas],
+    allowances: &FormulaAllowances,
+    mut names: Names,
+) -> Vec<FormulaItem> {
+    let in_use = allowances.words(&[]).items;
+    let versions = groups.iter().flat_map(|group| &group.versions);
+    let stated = versions.filter_map(|version| version.stated.as_ref());
+    let named: BTreeSet<&str> = stated
+        .flat_map(|stated| &stated.parts)
+        .filter_map(|part| match part {
+            Part::Item { code } => Some(code.as_str()),
+            _ => None,
+        })
+        .filter(|code| in_use.iter().all(|item| item.code != *code))
+        .collect();
+    named
+        .into_iter()
+        .filter_map(|code| {
+            let name = names.remove(code)?;
+            Some(FormulaItem {
+                code: code.to_owned(),
+                name_ar: name.ar,
+                name_en: name.en,
+            })
+        })
+        .collect()
+}
+
 /// Needs `eos.settlement.read`.
 pub async fn get(module: &Eos, caller: &Caller<'_>) -> Result<SettlementFormulas, AppError> {
     let mut tx = module
@@ -472,13 +508,16 @@ pub async fn get(module: &Eos, caller: &Caller<'_>) -> Result<SettlementFormulas
     };
     let groups = groups(module, &mut tx, None).await?;
     let allowances = FormulaAllowances::read(&module.payroll, &mut tx).await?;
+    let names = formula_names(&mut tx).await?;
     tx.commit().await?;
+    let items_off = items_off(&groups, &allowances, names);
     Ok(SettlementFormulas {
         formulas: SettlementFormulaKind::ALL
             .into_iter()
             .map(|kind| base(kind, &rules, &allowances))
             .collect(),
         groups,
+        items_off,
         in_effect: true,
         may_change,
     })
