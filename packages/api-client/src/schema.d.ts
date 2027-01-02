@@ -26866,6 +26866,11 @@ export interface components {
             /** @description FIXED_PAY, ADDITION (both of kind EARNING), DEDUCTION or EMPLOYER (T-0235). Always sent. */
             group?: components["schemas"]["RunColumnGroup"];
             kind: components["schemas"]["LineKind"];
+            /**
+             * @description Only of LOAN_INSTALLMENT, ADVANCE_RECOVERY and LOAN_PAYOUT, and empty for every other item: its parts by loan type,
+             *     which add up to `amount`. By Arabic name, the part without a type last. Always sent.
+             */
+            loan_types?: components["schemas"]["RunColumnLoanType"][];
             /** @description The printed name, as on the payslip PDF. Two codes may carry the same name: never merge them. */
             name_ar: string;
             /** @description As `name_ar`, in English (the Arabic name when there is no English one). */
@@ -26883,6 +26888,27 @@ export interface components {
          * @enum {string}
          */
         RunColumnGroup: "FIXED_PAY" | "ADDITION" | "DEDUCTION" | "EMPLOYER" | "PAYMENT";
+        /** @description A part of a column of a loan: the instalments or payouts of one loan type. */
+        RunColumnLoanType: {
+            /** @description The sum over the run. */
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Payslips with this part.
+             */
+            employee_count: number;
+            /**
+             * Format: uuid
+             * @description Null = what no loan is on record for: an entry typed by hand, or a payslip calculated before the records were kept.
+             */
+            loan_type_id: string | null;
+            /**
+             * @description The name the type has now; of the part without a type, the name of the column and that it is without one. Two types may
+             *     carry the same name.
+             */
+            name_ar: string;
+            name_en: string;
+        };
         /**
          * @description The named items of a run (T-0180). The amounts of kind EARNING add up exactly to the run's
          *     `gross_total`, DEDUCTION to `deduction_total`, EMPLOYER to `employer_contribution_total`.
@@ -27370,12 +27396,25 @@ export interface components {
             /** @description Salaries of this month that go with a later one, whether they are paid there yet or not. They do not keep this month open. */
             with_later?: components["schemas"]["RunPaymentSum"];
         };
+        /** @description One part of a loan column of one person. */
+        RunRowLoanType: {
+            amount: components["schemas"]["Money"];
+            /** @description The line code: LOAN_INSTALLMENT, ADVANCE_RECOVERY or LOAN_PAYOUT. */
+            code: string;
+            /**
+             * Format: uuid
+             * @description Null as in `RunColumnLoanType`.
+             */
+            loan_type_id: string | null;
+        };
         /** @description The sums of the groups of one payslip of the run. */
         RunRowTotals: {
             /** Format: uuid */
             employee_id: string;
             /** @description Why the run does not pay him (T-0278), as in listPayrollRunExclusions; null for somebody it pays. Always sent. */
             left_out?: components["schemas"]["PayrollExclusionReason"] | null;
+            /** @description His parts of the columns with `loan_types`, by code; a type he does not have is not here. Always sent. */
+            loan_types?: components["schemas"]["RunRowLoanType"][];
             /**
              * Format: int64
              * @description The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
@@ -27563,6 +27602,14 @@ export interface components {
             code?: string | null;
             column: components["schemas"]["RunTableColumnName"];
             kind?: components["schemas"]["LineKind"] | null;
+            /**
+             * Format: uuid
+             * @description Only with an ITEM that has `loan_types` in `RunColumn`: the part of this loan type, under its name. Without it and
+             *     without `loan_type_rest` the whole item.
+             */
+            loan_type_id?: string | null;
+            /** @description As `loan_type_id`, for the part without a loan type. Default false; never both. */
+            loan_type_rest?: boolean;
         };
         /**
          * @description A column of the salary table. The employee (number and name) always comes first and is not named.
@@ -27584,7 +27631,8 @@ export interface components {
          * @description The table to download (card T-0201). Nothing is written when anything is refused: 409 `calculated_at` STALE
          *     (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
          *     NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
-         *     (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column) / DUPLICATE.
+         *     (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column; `loan_type_id` or
+         *     `loan_type_rest` with anything but an item of a loan, or both) / DUPLICATE.
          */
         RunTableInput: {
             /** @description `calculated_at` of the run whose payslips the table shows. */

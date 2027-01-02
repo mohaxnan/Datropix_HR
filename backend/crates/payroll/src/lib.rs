@@ -111,6 +111,7 @@ pub mod item_settings;
 pub(crate) mod item_switches;
 pub mod late_joiners;
 mod legal_limits;
+pub mod loan_columns;
 pub mod month;
 mod month_health;
 pub mod month_order;

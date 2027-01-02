@@ -3288,6 +3288,11 @@ async fn review_once(
         facts["attendance_unconfirmed_sheets"] = json!(sheets);
         facts["attendance_unconfirmed_overtime_minutes"] = json!(overtime);
     }
+    // For who may not open the run, or approves from the list of requests (q1132-5): how many, never who or how much.
+    let raises = crate::salary_kinds::left_unpaid_count(&mut tx, &run).await?;
+    if raises > 0 {
+        facts["raises_without_past_count"] = json!(raises);
+    }
     let engine = &module.attendance.approvals;
     let request = SubmitInput {
         request_type_code: APPROVAL_TYPE_CODE.to_owned(),
