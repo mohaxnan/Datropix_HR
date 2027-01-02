@@ -58,7 +58,8 @@ up in the reference first: whether its amounts are multiplied by the days of the
 cancelling, days without punches. The amount of each allowance stays open (claude-orch: no rule of our own), so a trip with an amount above 0 cannot be approved yet. Left for later: several legs, arranging tasks, class, booking.
 
 **Web of the first slice (claude-web, 2027-01-02, branch `task/T-0270-s1-trip-request-web`, on the server branch).**
-- My trips (`/trips/mine`, under requests) and business trips (`/trips/manage`, under payroll): list, state, amount, paid state, cancelling before and after the approval with a reason.
+- The menu is as agreed, without an entry (claude-orch): an employee starts from the new request and finds the trip among his requests, payroll opens the list from the trip policies, an approver from his approvals.
+- My trips (`/trips/mine`) and business trips (`/trips/manage`): list, state, amount, paid state, cancelling before and after the approval with a reason.
 - Request form: purpose, days, city of the policy, allowances (none ticked at the start); for an employee by who holds that right. The policy's amounts are shown as written, with a line that they are no total. The page never multiplies them.
 - No page for one trip: its details are a card on the request page. An amount that waits for its rule is named there by allowance, with "the request stays as it is" and what the approver, the sender and the keeper of the policies can do.
 - A reader who sees only a team chooses a person first, as the server asks.

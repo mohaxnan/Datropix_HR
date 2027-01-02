@@ -48,7 +48,6 @@ const MY_THINGS = pagesAt({
   '/letters/mine': 'approvals.letters',
   '/custody/mine': 'approvals.custody',
   '/loans/mine': 'approvals.loans',
-  '/trips/mine': 'approvals.trips',
 });
 const MY_TIME = pagesAt({
   '/leave/mine': 'leave.mine',
@@ -88,7 +87,8 @@ export const COMPANY_NAV: NavMenu = {
         ...pagesAt({ '/approvals': 'approvals.inbox', '/all-requests': 'approvals.all' }),
         ...MY_THINGS,
       ],
-      also: ['/letters'],
+      // The business trips have no link here (T-0270): a trip starts as a new request and is found among the requests.
+      also: ['/letters', '/trips'],
     },
     {
       labelKey: 'nav.people.group',
@@ -137,9 +137,8 @@ export const COMPANY_NAV: NavMenu = {
         '/payroll/corrections': 'payroll.corrections',
         '/payroll/names': 'payroll.names',
         '/loans/manage': 'payroll.loans',
-        '/trips/manage': 'payroll.trips',
       }),
-      also: ['/payroll', '/eos', '/loans'],
+      also: ['/payroll', '/eos', '/loans', '/trips/manage'],
     },
     { labelKey: 'nav.reports', icon: ChartColumnIcon, href: '/reports', outlined: true },
   ],
@@ -176,7 +175,7 @@ const selfServiceNav = (approves: boolean, managesGroup: boolean): NavMenu => ({
       labelKey: 'nav.approvals.group',
       icon: InboxIcon,
       pages: [...MY_REQUESTS, ...MY_THINGS],
-      also: ['/letters', '/custody', '/loans'],
+      also: ['/letters', '/custody', '/loans', '/trips'],
     },
     ...(approves ? [{ labelKey: 'nav.approvals.inbox', icon: UserRoundCheckIcon, href: '/approvals' }] : []),
     { labelKey: 'nav.time.group', icon: CalendarDaysIcon, pages: MY_TIME, also: ['/time', '/leave'] },

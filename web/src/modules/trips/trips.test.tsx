@@ -3,13 +3,15 @@ import { tripsResources } from '@datropix/i18n/trips';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { RoutedPage } from '@/app/pages';
+import { usePathname } from '@/app/router';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { MOCK_COLLEAGUE, MOCK_ME, assignMock, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
 import { createLeaveDb, createLeaveHandlers } from '@/mocks/leaveHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
-import { createTripsMock } from '@/mocks/tripPolicyHandlers';
+import { createTripsMock, tripPolicyHandlers } from '@/mocks/tripPolicyHandlers';
 import { approveTrip, createTripRequestHandlers, createTripRequestsDb, seedTripPolicy, storeTrip } from '@/mocks/tripRequestHandlers';
 import { RequestDetailPage } from '@/modules/approvals/RequestDetailPage';
 import { startScreen } from '@/modules/approvals/ownScreen';
@@ -17,6 +19,7 @@ import { SessionProvider } from '@/modules/auth/session';
 import { testSession } from '@/test/apiStub';
 import { renderScreen } from '@/test/fakeApi';
 import { MyTripsPage, TripsPage } from './TripsPages';
+import { TRIPS_PATHS } from './paths';
 import { checkTrip, emptyTrip, readRefusal, readTripFacts } from './tripModel';
 
 vi.setConfig({ testTimeout: 40_000 });
@@ -336,6 +339,62 @@ describe('the trips of the employees', () => {
     ]);
     return renderScreen(<TripsPage />, { client, permissions: grantedPermissions([PERMISSION.tripRead, PERMISSION.tripManage]) });
   }
+});
+
+describe('the ways to a trip, without an entry in the menu', () => {
+  /** The pages by their address, as the app shows them. */
+  function App() {
+    return <RoutedPage pathname={usePathname()} />;
+  }
+  const slow = { timeout: 30_000 };
+  function start(path: string, codes?: readonly string[]) {
+    const w = setup((db) => tripPolicyHandlers(db.trips, () => []));
+    window.history.replaceState(null, '', path);
+    return { w, go: () => w.show(<App />, codes) };
+  }
+
+  it('an employee starts from the new request, and finds the trip among his requests', async () => {
+    const { w, go } = start('/requests/new', [PERMISSION.tripRead, PERMISSION.tripRequest, PERMISSION.approvalsSubmit]);
+    const { user, unmount } = go();
+    await user.click(await screen.findByRole('link', { name: /^رحلة عمل/ }, slow));
+    expect(await screen.findByRole('dialog', { name: ar.form.title }, slow)).toBeVisible();
+    expect(window.location.pathname).toBe('/trips/mine');
+    unmount();
+
+    const trip = storeTrip(w.db, me(w), { city_id: w.cities.riyadh.id, first_day: day(5), last_day: day(5), purpose: 'معرض', allowances: NONE });
+    window.history.replaceState(null, '', '/requests');
+    const again = go();
+    await again.user.click((await screen.findAllByRole('link', { name: /رحلة عمل/ }, slow))[0]!);
+    expect(await screen.findByRole('region', { name: ar.detail.title }, slow)).toHaveTextContent(w.cities.riyadh.name);
+    expect(window.location.pathname).toBe(`/requests/${trip.approval_request_id}`);
+  });
+
+  it('payroll opens the trips from the trip policies, and goes back', async () => {
+    const { w, go } = start(TRIPS_PATHS.policies);
+    storeTrip(w.db, colleague(w), { city_id: w.cities.riyadh.id, first_day: day(5), last_day: day(5), purpose: 'معرض', allowances: NONE });
+    const { user } = go();
+    await user.click(await screen.findByRole('link', { name: 'رحلات الموظفين' }, slow));
+    expect(await screen.findByRole('row', { name: /معرض/ }, slow)).toBeVisible();
+    expect(window.location.pathname).toBe('/trips/manage');
+    await user.click(screen.getByRole('link', { name: ar.manage.policies }));
+    expect(await screen.findByRole('link', { name: 'رحلات الموظفين' }, slow)).toBeVisible();
+  });
+
+  it('who may see no trips of others has no link to them on the policies', async () => {
+    start(TRIPS_PATHS.policies, [PERMISSION.payrollRunRead]).go();
+    expect(await screen.findByRole('heading', { name: 'سياسات رحلات العمل' }, slow)).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'رحلات الموظفين' })).toBeNull();
+  });
+
+  it('an approver opens it from what waits for him', async () => {
+    const { w, go } = start('/approvals');
+    const trip = storeTrip(w.db, colleague(w), { city_id: w.cities.riyadh.id, first_day: day(5), last_day: day(7), purpose: 'تسليم المشروع', allowances: ALL }, MOCK_COLLEAGUE);
+    assignMock(w.approvals.requests.at(-1)!, MOCK_ME);
+    const { user } = go();
+    await user.click((await screen.findAllByRole('link', { name: /رحلة عمل/ }, slow))[0]!);
+    expect(await screen.findByRole('region', { name: ar.detail.title }, slow)).toBeVisible();
+    expect(window.location.pathname).toBe(`/requests/${trip.approval_request_id}`);
+  });
 });
 
 describe('the rules', () => {

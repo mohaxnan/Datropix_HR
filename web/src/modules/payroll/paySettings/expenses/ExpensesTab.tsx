@@ -1,11 +1,14 @@
 import { BriefcaseIcon, PlaneIcon } from 'lucide-react';
+import { mayListRoute } from '@/app/routePermissions';
 import { Link, useLocationSearch } from '@/app/router';
 import { ApiFailureState, LoadingSpinner } from '@/components/states';
 import { buttonVariants } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
+import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { TRIPS_PATHS } from '@/modules/trips/paths';
 import { payrollApi } from '../../payrollApi';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
@@ -17,12 +20,21 @@ const TAB = '/admin/settings/pay-components?tab=expenses';
 /** The last tab of the pay components: benefits that are not part of a wage. `&policy=` opens one of its policies. */
 export function ExpensesTab() {
   const { t } = usePayrollTranslation();
+  const { can } = usePermissions();
+  const mayTrips = mayListRoute(TRIPS_PATHS.manage, can);
   const open = new URLSearchParams(useLocationSearch()).get('policy');
   if (open === 'ticket') return <TicketPolicyView />;
   if (open === 'trip')
     return (
       <div className="flex flex-col gap-6">
-        <BackLink />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <BackLink />
+          {mayTrips ? (
+            <Link href={TRIPS_PATHS.manage} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
+              {t('paySettings.expenses.trip.trips')}
+            </Link>
+          ) : null}
+        </div>
         <TripPoliciesPage />
       </div>
     );

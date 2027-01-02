@@ -3,10 +3,11 @@ import { type FormEvent, useState } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
 import { CancelDialog } from '@/modules/approvals/RequestDialogs';
 import { FilterTabs, LoadMore, Notice, TableRegion, tdClasses, thClasses, useMyMembershipId, usePick } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
@@ -89,6 +90,7 @@ type Filter = TripStatus | 'ALL';
 export function TripsPage() {
   const { t } = useTripsTranslation();
   const { can } = usePermissions();
+  const mayPolicies = can(PERMISSION.payrollRunRead) || can(PERMISSION.payrollComponentManage);
   const mayFile = can(PERMISSION.tripRequestOnBehalf);
   const directory = useEmployeeDirectory();
   const me = useMyEmployee();
@@ -122,12 +124,19 @@ export function TripsPage() {
         title={t('manage.title')}
         subtitle={t('manage.subtitle')}
         actions={
-          mayFile ? (
-            <Button type="button" onClick={() => setAsking(true)}>
-              <PlusIcon aria-hidden="true" />
-              {t('manage.ask')}
-            </Button>
-          ) : null
+          <>
+            {mayPolicies ? (
+              <Link href={TRIPS_PATHS.policies} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
+                {t('manage.policies')}
+              </Link>
+            ) : null}
+            {mayFile ? (
+              <Button type="button" onClick={() => setAsking(true)}>
+                <PlusIcon aria-hidden="true" />
+                {t('manage.ask')}
+              </Button>
+            ) : null}
+          </>
         }
       />
       <ForChosenEmployee path={TRIPS_PATHS.manage} allowed={mayFile}>

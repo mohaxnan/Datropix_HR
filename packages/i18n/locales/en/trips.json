@@ -48,6 +48,7 @@
   "manage": {
     "title": "Business trips",
     "subtitle": "The trips of the employees and the status of each.",
+    "policies": "Business trip policies",
     "ask": "Ask for an employee",
     "everybody": "All employees",
     "search": "Search by employee name",

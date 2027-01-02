@@ -65,7 +65,7 @@ describe('the side menu (T-0281)', () => {
   it('lists the sections in the approved order; only payroll is open at first', () => {
     const { rail } = open('/');
     expect(names(entries(rail))).toEqual(['الرئيسية', 'الطلبات', 'الموظفون', 'الحضور والإجازات', 'مسير الرواتب', 'مركز التحليلات', 'الإعدادات']);
-    expect(within(rail).getAllByRole('link')).toHaveLength(7 + 7);
+    expect(within(rail).getAllByRole('link')).toHaveLength(7 + 6);
     const payroll = within(rail).getByRole('list', { name: 'مسير الرواتب' });
     expect(names(within(payroll).getAllByRole('link'))).toEqual([
       'مسير الرواتب',
@@ -74,7 +74,6 @@ describe('the side menu (T-0281)', () => {
       'تصحيحات القسائم',
       'أسماء الإضافات والخصومات',
       'السلف',
-      'رحلات العمل',
     ]);
     expect(payroll.querySelector('svg')).toBeNull();
     expect(within(rail).queryByRole('button', { name: 'صفحات مسير الرواتب' })).toBeNull();
@@ -190,28 +189,31 @@ describe('the side menu (T-0281)', () => {
     expect(section('/loans/mine')).toBe('nav.approvals.group');
     expect(section('/payroll/runs/some-run')).toBe('nav.payroll.section');
     expect(section('/me/schedule')).toBe('nav.time.group');
+    // No link of their own (T-0270): reached from the requests and from the trip policies.
+    expect(section('/trips/mine')).toBe('nav.approvals.group');
+    expect(section('/trips/manage')).toBe('nav.payroll.section');
     expect(section('/nowhere')).toBeUndefined();
   });
 });
 
 /**
  * Every address of the menu as it was before T-0281. A fixed list on purpose: whoever moves the menu again must keep a
- * way to each of these pages, or take its line out here knowingly. The business trips came later (T-0270).
+ * way to each of these pages, or take its line out here knowingly.
  */
 const OLD_MENU = [
   '/', '/tasks',
   '/me', '/me/schedule', '/me/payslips', '/me/violations', '/me/access', '/me/email',
   '/people/employees', '/people/org', '/people/structure', '/people/chart', '/people/positions', '/people/job-changes',
   '/people/expiring-documents', '/people/contract-reviews', '/custody/assets', '/custody/requests', '/discipline/violations', '/letters/manage',
-  '/requests', '/approvals', '/all-requests', '/loans/mine', '/trips/mine', '/custody/mine', '/letters/mine',
+  '/requests', '/approvals', '/all-requests', '/loans/mine', '/custody/mine', '/letters/mine',
   '/leave/mine', '/leave/calendar', '/leave/balances',
   '/time/attendance', '/time/short-absences', '/time/overtime-requests', '/time/board', '/time/roster', '/time/punches', '/time/issues', '/time/sheet',
-  '/payroll/month', '/payroll/runs', '/payroll/corrections', '/payroll/names', '/loans/manage', '/trips/manage', '/eos/settlements',
+  '/payroll/month', '/payroll/runs', '/payroll/corrections', '/payroll/names', '/loans/manage', '/eos/settlements',
   '/reports', '/admin/settings',
 ];
 const OLD_EMPLOYEE_MENU = [
   '/', '/tasks', '/me/payslips', '/leave/mine', '/me/schedule', '/time/attendance', '/time/short-absences', '/time/overtime-requests',
-  '/requests', '/letters/mine', '/custody/mine', '/loans/mine', '/trips/mine', '/me/violations', '/me/access', '/me/email',
+  '/requests', '/letters/mine', '/custody/mine', '/loans/mine', '/me/violations', '/me/access', '/me/email',
 ];
 /** Settings pages outside `/admin/settings`: reached from the hub, and marked as settings. */
 const OLD_SETTINGS_AREA = [
