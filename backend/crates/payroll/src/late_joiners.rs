@@ -487,6 +487,8 @@ pub enum OwedEarlierMonthState {
     Undecided,
     /// A run is to pay it, and no sent, approved or locked run does.
     DecidedNotPaid,
+    /// A run that was sent or approved pays it, and can still be sent back: paid once it is locked (q1111-1).
+    RunNotLocked,
 }
 
 /// One month somebody is still owed.
@@ -499,10 +501,11 @@ pub struct OwedEarlierMonth {
     /// The locked run that has no payslip of him.
     pub closed_run_id: Uuid,
     pub state: OwedEarlierMonthState,
-    /// Of DECIDED_NOT_PAID; else null.
+    /// What a run is to pay; null when it is UNDECIDED.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
-    /// Of DECIDED_NOT_PAID: the open run whose payslip has it. Null when no calculated run does: after he left maybe none ever will.
+    /// The run whose payslip has it: an open one (DECIDED_NOT_PAID) or the sent one (RUN_NOT_LOCKED). Null when no calculated run
+    /// does: after he left maybe none ever will.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub run_id: Option<Uuid>,
 }
@@ -541,15 +544,20 @@ pub async fn owed_to(
     let held = holders(tx, &ids).await?;
     for one in decided {
         let runs = held.get(&one.id).map_or(&[][..], Vec::as_slice);
-        if runs.iter().all(|(_, status)| status.is_open()) {
-            owed.push(OwedEarlierMonth {
-                month: month_text(one.month_start),
-                closed_run_id: one.run_id,
-                state: OwedEarlierMonthState::DecidedNotPaid,
-                amount: Some(Money::from_halalas(one.amount)),
-                run_id: runs.first().map(|(run, _)| *run),
-            });
+        if runs.iter().any(|(_, status)| *status == RunStatus::Locked) {
+            continue;
         }
+        let sent = runs.iter().find(|(_, status)| !status.is_open());
+        owed.push(OwedEarlierMonth {
+            month: month_text(one.month_start),
+            closed_run_id: one.run_id,
+            state: match sent {
+                Some(_) => OwedEarlierMonthState::RunNotLocked,
+                None => OwedEarlierMonthState::DecidedNotPaid,
+            },
+            amount: Some(Money::from_halalas(one.amount)),
+            run_id: sent.or(runs.first()).map(|(run, _)| *run),
+        });
     }
     owed.sort_by(|a, b| a.month.cmp(&b.month));
     Ok(owed)
@@ -578,6 +586,8 @@ fn month_after(month: NaiveDate) -> Result<NaiveDate, AppError> {
 #[derive(Debug, Clone, Copy)]
 pub struct SettlementAnswer<'a> {
     pub settlement_id: Uuid,
+    /// His settlements that were cancelled: what was answered there can be answered anew (q1111-4).
+    pub cancelled: &'a [Uuid],
     pub employee_id: Uuid,
     /// `YYYY-MM`.
     pub month: &'a str,
@@ -589,16 +599,20 @@ pub struct SettlementAnswer<'a> {
 /// A month that was answered in a settlement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettlementAnswered {
+    /// Where it was answered.
+    pub settlement_id: Uuid,
     /// `YYYY-MM`.
     pub month: String,
     /// The addition that pays it; `None` = paid in another way.
     pub entry_id: Option<Uuid>,
+    /// What HR had last decided that a run pays for this month; `None` = never.
+    pub run_amount: Option<Money>,
     pub reason: String,
     pub decided_by_membership_id: Uuid,
     pub decided_at: Timestamp,
 }
 
-/// Answers one of [`owed_to`], or replaces an answer of the same settlement. A standing PAY that no sent run pays is taken back with the
+/// Answers one of [`owed_to`] that no sent run pays, or replaces an answer of the same settlement or of a cancelled one. A standing PAY that no sent run pays is taken back with the
 /// same reason. `eos` checks the rights, holds the row of the settlement and knows the addition. 400 `month` INVALID_FORMAT, `reason`
 /// LENGTH (10–300); 409 `month` NOT_OWED, `check` CHANGED. Later open runs that cover him are marked `needs_recalculation`. Audited,
 /// without the reason.
@@ -684,12 +698,19 @@ async fn open_for(
 ) -> Result<Uuid, AppError> {
     let text = month_text(month);
     let owed = owed_to(tx, answer.employee_id).await?;
-    if let Some(one) = owed.iter().find(|one| one.month == text) {
+    let sent = OwedEarlierMonthState::RunNotLocked;
+    if let Some(one) = owed
+        .iter()
+        .find(|one| one.month == text && one.state != sent)
+    {
         return Ok(one.closed_run_id);
     }
     let here = standing(tx, (month, month_after(month)?), &[answer.employee_id]).await?;
     here.iter()
-        .find(|one| one.settlement_id == Some(answer.settlement_id))
+        .find(|one| {
+            one.settlement_id
+                .is_some_and(|id| id == answer.settlement_id || answer.cancelled.contains(&id))
+        })
         .map(|one| one.run_id)
         .ok_or_else(|| {
             conflict(
@@ -700,29 +721,43 @@ async fn open_for(
         })
 }
 
-/// What was answered in `settlement_id` and stands, oldest month first.
+/// What was answered in these settlements and stands, oldest month first.
 pub async fn answered_by(
     tx: &mut TenantTx,
-    settlement_id: Uuid,
+    settlements: &[Uuid],
 ) -> Result<Vec<SettlementAnswered>, AppError> {
-    type Row = (NaiveDate, Option<Uuid>, Option<String>, Uuid, DateTime<Utc>);
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        settlement_id: Uuid,
+        month_start: NaiveDate,
+        settlement_entry_id: Option<Uuid>,
+        reason: Option<String>,
+        decided_by_membership_id: Uuid,
+        decided_at: DateTime<Utc>,
+        run_amount: Option<i64>,
+    }
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT month_start, settlement_entry_id, reason, decided_by_membership_id, decided_at FROM payroll_late_joiners \
-         WHERE tenant_id = $1 AND settlement_id = $2 AND taken_back_at IS NULL ORDER BY month_start",
+        "SELECT j.settlement_id, j.month_start, j.settlement_entry_id, j.reason, j.decided_by_membership_id, j.decided_at, \
+                (SELECT p.amount FROM payroll_late_joiners p WHERE p.tenant_id = j.tenant_id AND p.employee_id = j.employee_id \
+                   AND p.month_start = j.month_start AND p.decision = 'PAY' ORDER BY p.decided_at DESC, p.id DESC LIMIT 1) AS run_amount \
+         FROM payroll_late_joiners j \
+         WHERE j.tenant_id = $1 AND j.settlement_id = ANY($2) AND j.taken_back_at IS NULL ORDER BY j.month_start",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(settlement_id)
+    .bind(settlements)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the months a settlement answered"))?;
     Ok(rows
         .into_iter()
-        .map(|(month, entry_id, reason, by, at)| SettlementAnswered {
-            month: month_text(month),
-            entry_id,
-            reason: reason.unwrap_or_default(),
-            decided_by_membership_id: by,
-            decided_at: Timestamp::from_datetime(at),
+        .map(|one| SettlementAnswered {
+            settlement_id: one.settlement_id,
+            month: month_text(one.month_start),
+            entry_id: one.settlement_entry_id,
+            run_amount: one.run_amount.map(Money::from_halalas),
+            reason: one.reason.unwrap_or_default(),
+            decided_by_membership_id: one.decided_by_membership_id,
+            decided_at: Timestamp::from_datetime(one.decided_at),
         })
         .collect())
 }

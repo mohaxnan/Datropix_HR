@@ -356,7 +356,7 @@ pub struct Settlement {
     /// in the answers of sending it and of that operation; empty in the list and in the answers of other changes. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub owed_months: Vec<OwedEarlierMonth>,
-    /// The months that were answered in this settlement, oldest first. Filled where `owed_months` is. Always sent.
+    /// The months that were answered in this settlement, oldest first, and those a cancelled one of his answered. Filled where `owed_months` is. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub answered_months: Vec<AnsweredEarlierMonth>,
     /// Sum of the ADDITION `entries`, paid by this settlement. Always sent.
@@ -406,7 +406,8 @@ pub struct Settlement {
     /// of its calculation), NO_FREE_APPROVER (it waits for its approval, and everybody it waits for had a hand in its amounts: hand
     /// the step to another person, or the account owner decides it; also in the answer of the sending, not in the list),
     /// EARLIER_MONTH_OWED (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one
-    /// is left; said where `owed_months` is filled, and by one that came back to DRAFT because of it).
+    /// is left; said where `owed_months` is filled, and by one that came back to DRAFT because of it), EARLIER_MONTH_PAID_LESS (an
+    /// addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`; said there too).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -1638,6 +1639,9 @@ pub async fn submit(
         ));
     }
     let mut facts = settlement_amounts::facts_of(&fresh);
+    for (name, value) in earlier_months::facts_of(&mut tx, &fresh).await? {
+        facts.insert(name.to_owned(), json!(value));
+    }
     facts.insert(
         "termination_type".to_owned(),
         json!(fresh.termination_type.db_value()),

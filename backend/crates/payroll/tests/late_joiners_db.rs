@@ -852,6 +852,7 @@ async fn what_a_settlement_pays_no_run_pays() {
     let (by, entry) = ((&actor, w.hr.membership_id), Uuid::now_v7());
     let answer = SettlementAnswer {
         settlement_id: settlement,
+        cancelled: &[],
         employee_id: late,
         month: "2027-01",
         paid_by: Some((entry, Money::from_halalas(50_000))),
@@ -886,7 +887,7 @@ async fn what_a_settlement_pays_no_run_pays() {
         .await
         .unwrap();
     assert_eq!(
-        late_joiners::answered_by(&mut tx, settlement)
+        late_joiners::answered_by(&mut tx, &[settlement])
             .await
             .unwrap()[0]
             .entry_id,
@@ -924,7 +925,7 @@ async fn group_of(w: &World, employee: Uuid, month: &str) -> Uuid {
     other
 }
 
-/// For a final settlement: the run that has it is named while it is open, and nothing is owed once it was sent.
+/// For a final settlement: the run that has it is named until it is locked, and nothing is owed after that.
 #[tokio::test]
 async fn a_settlement_reads_what_is_still_owed() {
     let w = world().await;
@@ -946,6 +947,25 @@ async fn a_settlement_reads_what_is_still_owed() {
     assert_eq!(owed(&w, late).await, [wanted(None)]);
     w.calculate(february).await;
     assert_eq!(owed(&w, late).await, [wanted(Some(february))]);
+    // q1111-1: a run that was sent or approved can still be sent back; the month is paid once the run is locked.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for status in ["REVIEWED", "APPROVED"] {
+        sqlx::query("UPDATE payroll_runs SET status = $2 WHERE id = $1")
+            .bind(february)
+            .bind(status)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let waiting = OwedEarlierMonth {
+            state: OwedEarlierMonthState::RunNotLocked,
+            ..wanted(Some(february))
+        };
+        assert_eq!(
+            late_joiners::owed_to(&mut tx, late).await.unwrap(),
+            [waiting]
+        );
+    }
+    tx.rollback().await.unwrap();
     locked(&w, february).await;
     assert!(owed(&w, late).await.is_empty());
     assert!(owed(&w, w.people[2]).await.is_empty());

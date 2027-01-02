@@ -3,13 +3,17 @@
 
 use approvals::requests::{Decision, DecisionInput};
 use approvals::stand_in::{DecideForInput, decide_for};
-use eos::earlier_months::{self, EARLIER_MONTH_OWED, EarlierMonthAnswer, EarlierMonthAnswerInput};
-use eos::settlement_amounts::{self as amounts, SettlementEntryInput};
+use eos::earlier_months::{
+    self, EARLIER_MONTH_OWED, EARLIER_MONTH_PAID_LESS, EarlierMonthAnswer, EarlierMonthAnswerInput,
+};
+use eos::settlement_amounts::{self as amounts, SettlementEntryInput, SettlementEntryUpdate};
 use payroll::late_joiners::{OwedEarlierMonth, OwedEarlierMonthState, owed_to};
 use payroll::runs::EntryKind;
 
 use super::*;
 
+/// The operator's check: the facts of a request are those of its record.
+const FACT_CHECK: &str = include_str!("../../../../bins/api/ops/builtin_request_facts.sql");
 const REASON: &str = "synthetic: paid in cash in those days";
 
 /// A run of `month` that is locked and has no payslip of anybody.
@@ -286,6 +290,12 @@ async fn a_month_is_open_again_without_the_addition_that_pays_it() {
         .await
         .unwrap();
     assert!(after.owed_months.is_empty());
+    // q0167-4: an addition of that settlement pays nothing here.
+    let foreign = added(&w, others.id, EntryKind::Addition, 900_000).await;
+    let error = answer(&w, &w.hr, place, &by_entry(Some(foreign)))
+        .await
+        .unwrap_err();
+    refused(&error, ErrorCode::ValidationFailed, "entry_id", "NOT_FOUND");
     let error = answer(&w, &w.hr, (others.id, "2024-09"), &outside())
         .await
         .unwrap_err();
@@ -335,6 +345,85 @@ async fn a_month_is_open_again_without_the_addition_that_pays_it() {
         .await
         .unwrap();
     assert!(owed(&w, worker).await.is_empty());
+    // q1111-4: the settlement after that one shows the answer, and can give another one.
+    let last = settle(&w, worker, TerminationType::ContractEnd).await;
+    let read = settlements::get(&w.eos, &hr, last.id).await.unwrap();
+    assert_eq!(read.answered_months.len(), 1);
+    assert!(read.answered_months[0].from_cancelled);
+    let bonus = added(&w, last.id, EntryKind::Addition, 900_000).await;
+    let after = answer(&w, &w.hr, (last.id, "2024-10"), &by_entry(Some(bonus)))
+        .await
+        .unwrap();
+    let [one] = &after.answered_months[..] else {
+        panic!("{:?}", after.answered_months)
+    };
+    assert!(!one.from_cancelled && one.entry_id == Some(bonus));
+    let cancelled = settlements::get(&w.eos, &hr, next.id).await.unwrap();
+    assert!(cancelled.answered_months.is_empty());
+}
+
+/// q1111-3: an addition lower than what a run was to pay is said to HR and to the approver, with both amounts. q1111-2: once the
+/// settlement is sent, nobody says of a month its addition pays that it was paid outside.
+#[tokio::test]
+async fn an_addition_below_what_was_known_is_said_and_stays_once_it_is_sent() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = employee(&w, "S906", "INDEFINITE").await;
+    let october = locked_run(&w, "2024-10").await;
+    decided_to_pay(&w, (october, worker), "2024-10").await;
+    locked_run(&w, "2024-11").await;
+    let draft = settle(&w, worker, TerminationType::ContractEnd).await;
+    let place = (draft.id, "2024-10");
+    let bonus = added(&w, draft.id, EntryKind::Addition, 900_000).await;
+    let after = answer(&w, &w.hr, place, &by_entry(Some(bonus)))
+        .await
+        .unwrap();
+    assert!(!warned(&after, EARLIER_MONTH_PAID_LESS));
+    answer(&w, &w.hr, (draft.id, "2024-11"), &outside())
+        .await
+        .unwrap();
+    let less = SettlementEntryUpdate {
+        amount: Money::from_halalas(850_000),
+        note: None,
+        expected_version: 1,
+    };
+    amounts::change_entry(&w.eos, &hr, &meta(), (draft.id, bonus), &less)
+        .await
+        .unwrap();
+    let read = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert!(warned(&read, EARLIER_MONTH_PAID_LESS));
+    let one = &read.answered_months[0];
+    assert_eq!(
+        (one.entry_amount, one.run_amount),
+        (Some(less.amount), Some(Money::from_halalas(900_000)))
+    );
+    let other = &read.answered_months[1];
+    assert_eq!((other.entry_amount, other.run_amount), (None, None));
+
+    let sent = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    assert!(warned(&sent, EARLIER_MONTH_PAID_LESS));
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let facts: serde_json::Value =
+        sqlx::query_scalar("SELECT facts FROM approval_requests WHERE id = $1")
+            .bind(sent.approval_request_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(facts["earlier_months_paid_less"], 50_000);
+    assert_eq!(facts["earlier_months_in_settlement"], 1);
+    assert_eq!(facts["earlier_months_paid_outside"], 1);
+    let differs = sqlx::query(FACT_CHECK).fetch_all(&mut *tx).await.unwrap();
+    assert!(differs.is_empty(), "the facts are those of the record");
+    drop(tx);
+
+    let error = answer(&w, &w.hr, place, &outside()).await.unwrap_err();
+    refused(&error, ErrorCode::Conflict, "status", "NOT_DRAFT");
+    let read = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(read.answered_months[0].entry_id, Some(bonus));
 }
 
 /// Who may answer: HR, not for himself, and then he does not approve the settlement. Another company finds nothing.

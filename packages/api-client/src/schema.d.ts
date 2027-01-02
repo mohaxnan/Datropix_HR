@@ -10826,14 +10826,20 @@ export interface components {
             answered_at: components["schemas"]["Timestamp"];
             /** @description Null for a user without an employee record. */
             answered_by: components["schemas"]["EmployeeRef"] | null;
+            /** @description The amount of that addition now, for all the months it pays. */
+            entry_amount: components["schemas"]["Money"] | null;
             /**
              * Format: uuid
              * @description Of IN_SETTLEMENT: the addition in `entries` that pays it; else null. One addition can pay several months.
              */
             entry_id: string | null;
+            /** @description It was answered in a settlement of his that was cancelled since. It counts until it is answered here. */
+            from_cancelled: boolean;
             /** @description `YYYY-MM`. */
             month: string;
             reason: string;
+            /** @description What HR had last decided that a payroll run pays for this month; null when nobody did. */
+            run_amount: components["schemas"]["Money"] | null;
         };
         /** @description A question asked with the request of a kind; its answer prints as `{{request.<key>}}`. */
         AnswerField: {
@@ -21259,7 +21265,7 @@ export interface components {
         };
         /** @description One month somebody is still owed. */
         OwedEarlierMonth: {
-            /** @description Of DECIDED_NOT_PAID; else null. */
+            /** @description What a run is to pay; null when it is UNDECIDED. */
             amount: components["schemas"]["Money"] | null;
             /**
              * Format: uuid
@@ -21270,16 +21276,16 @@ export interface components {
             month: string;
             /**
              * Format: uuid
-             * @description Of DECIDED_NOT_PAID: the open run whose payslip has it. Null when no calculated run does: after he left maybe none ever will.
+             * @description The run whose payslip has it: an open one (DECIDED_NOT_PAID) or the sent one (RUN_NOT_LOCKED). Null when no calculated run does: after he left maybe none ever will.
              */
             run_id: string | null;
             state: components["schemas"]["OwedEarlierMonthState"];
         };
         /**
-         * @description UNDECIDED: nobody decided. DECIDED_NOT_PAID: a run is to pay it, and no sent, approved or locked run does.
+         * @description UNDECIDED: nobody decided. DECIDED_NOT_PAID: a run is to pay it, and no sent, approved or locked run does. RUN_NOT_LOCKED: a run that was sent or approved pays it and can still be sent back; only the payment of the settlement waits until it is locked.
          * @enum {string}
          */
-        OwedEarlierMonthState: "UNDECIDED" | "DECIDED_NOT_PAID";
+        OwedEarlierMonthState: "UNDECIDED" | "DECIDED_NOT_PAID" | "RUN_NOT_LOCKED";
         /** @description A whole formula of overtime with what it needs of one person beside the full wage, the basic salary, the hours and the rate. */
         OwnFormula: {
             /** @description Code of an allowance it names → its amount for a full month, in riyals and exact, as `monthly`. */
@@ -27234,7 +27240,7 @@ export interface components {
         Settlement: {
             /** @description Sum of the ADDITION `entries`, paid by this settlement. Always sent. */
             additions_total?: components["schemas"]["Money"];
-            /** @description The months that were answered in this settlement, oldest first. Filled where `owed_months` is. Always sent. */
+            /** @description The months that were answered in this settlement, oldest first, and those a cancelled one of his answered. Filled where `owed_months` is. Always sent. */
             answered_months?: components["schemas"]["AnsweredEarlierMonth"][];
             /** Format: uuid */
             approval_request_id: string | null;
@@ -27422,7 +27428,8 @@ export interface components {
              *     confirmed; in the list as of its calculation), NO_FREE_APPROVER (it waits for its approval, and everybody it waits for had a
              *     hand in its amounts: hand the step to another person, or the account owner decides it; also in the answer of the sending, not
              *     in the list)., EARLIER_MONTH_OWED
-             *     (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one is left).
+             *     (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one is left), EARLIER_MONTH_PAID_LESS (an
+             *     addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`).
              */
             warnings: string[];
         };
@@ -36589,7 +36596,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settlement with its recorded payment (its whole net amount; the system records, it sends no money). 400 `settlement_id` OWN_SETTLEMENT, `method` CASH_NOT_EXEMPT / NOT_OFFERED, bad fields; 409 `status` NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY, `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED / EARLIER_MONTH_NOT_PAID (one for each month still owed), `idempotency_key` KEY_REUSED. */
+            /** @description The settlement with its recorded payment (its whole net amount; the system records, it sends no money). 400 `settlement_id` OWN_SETTLEMENT, `method` CASH_NOT_EXEMPT / NOT_OFFERED, bad fields; 409 `status` NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY, `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED / EARLIER_MONTH_NOT_PAID / EARLIER_MONTH_RUN_NOT_LOCKED (one for each month still owed), `idempotency_key` KEY_REUSED. */
             200: {
                 headers: {
                     [name: string]: unknown;

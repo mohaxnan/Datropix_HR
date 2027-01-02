@@ -28,7 +28,7 @@ use jobs::{BoxFuture, JobContext, JobFailure, JobHandler, JobKind};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::earlier_months::EARLIER_MONTH_OWED;
+use crate::earlier_months::{self, EARLIER_MONTH_OWED};
 use crate::settlements::{self, SettlementStatus};
 use crate::{MODULE, exit_close};
 
@@ -180,7 +180,7 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
         let owed = payroll::late_joiners::owed_to(&mut tx, employee_id)
             .await
             .map_err(|_| JobFailure::retry("read the months owed failed"))?;
-        if !owed.is_empty() {
+        if earlier_months::stops_confirming(&owed) {
             next = SettlementStatus::Draft;
             warning = Some(EARLIER_MONTH_OWED);
         }
