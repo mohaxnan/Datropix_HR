@@ -32,6 +32,11 @@ In:
 Out (do NOT do here):
 - Company cards, advances and their settlement, trips, supplier invoices (later, Owner decides); reading receipts by machine.
 
+### First slice (claude-orch, 2027-01-02, from T-0280 S3m-3)
+An approved claim makes one entry of the ready addition `ADD_READY_EXPENSE_CLAIM` in the next open run, in the way that item is paid (outside the run
+until the company says otherwise). "Marked paid outside payroll, with date and reference" and its own right exist: `payroll::outside_payments`,
+`payroll.run.pay_outside`. Missing here: the link from the claim to its entry and the status the employee sees.
+
 ## Build steps (each part is one agent session, in this order)
 | Part | Role | Steps |
 |------|------|-------|

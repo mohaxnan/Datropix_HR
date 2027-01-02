@@ -182,7 +182,7 @@ pub struct RunColumns {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub rows: Vec<RunRowTotals>,
     /// What was recorded in the run and is paid by hand outside it (T-0280), by code: shown beside the run, in none of its
-    /// figures. Nothing says that it was handed over. Empty when there is none. Always sent.
+    /// figures. Whether it was handed over is in the outside payments of the run. Empty when there is none. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub outside_run: Vec<RunOutsideItem>,
     /// The sum of `outside_run`. Always sent.
