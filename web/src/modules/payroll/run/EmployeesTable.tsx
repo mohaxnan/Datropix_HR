@@ -16,6 +16,7 @@ import type { ItemGroups } from '../amountParts';
 import { useCarryReason } from '../CarriedForward';
 import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, isAllowance, isOfPayslip, isPayInfo, isWithheld, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
 import { isOpenRun } from '../entryMonth';
+import { isOutside } from '../EntryWayField';
 import { moneyWarnings } from '../MoneyWarnings';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
@@ -231,6 +232,9 @@ export function EmployeesTable({
   const all = payslips.data.payslips;
   // Beside the payslips on screen: after a recalculation both change together.
   const changes = uncalculatedChanges(entered, changedEntries, payslips.data.calculatedAt, run.needs_recalculation);
+  /** The same of what is paid by hand outside the run (T-0280 S3f): in no amount of the table but its own column. */
+  const outside = uncalculatedChanges(entered, changedEntries, payslips.data.calculatedAt, run.needs_recalculation, 'OUTSIDE_RUN');
+  const anyOutside = all.some(({ facts }) => (facts.outside_run?.length ?? 0) > 0) || entered.some(isOutside);
 
   const compared = comparedItems(comparison.state.status === 'ready' ? comparison.state.data : null);
   const diffs = comparisonByEmployee(compared);
@@ -334,7 +338,7 @@ export function EmployeesTable({
   /** Each tab says how many it shows now: the search and the filters count there too. */
   const tabCounts = { all: found.length, in: ofTab(found, 'in').length, out: ofTab(found, 'out').length };
   const items = itemColumns(all, printed);
-  const offeredIds = offeredColumns(offered, items, insured ? ['insurableWage', 'insuranceTotal'] : []);
+  const offeredIds = offeredColumns(offered, items, [...(insured ? (['insurableWage', 'insuranceTotal'] as const) : []), ...(anyOutside ? (['outsideRun'] as const) : [])]);
   // Every item of the company, also when nobody has it (T-0278 S8); two items with one name never look like one column.
   const inRun = groupedItems(all, printed);
   const everyItem = rowSums.size > 0 ? allItems(inRun, printed, grouping?.items_nobody_has, view.design) : inRun;
@@ -356,7 +360,7 @@ export function EmployeesTable({
   const previous = comparison.state.status === 'ready' ? compared !== undefined : null;
   // The salary and the additions get a band each only when the server sent the groups and the sums of the rows.
   const split = rowSums.size > 0 ? everyItem.split : null;
-  const extras = extraOffered(offered, previous, split !== null, insured, sendsNotes);
+  const extras = extraOffered(offered, previous, split !== null, insured, anyOutside, sendsNotes);
   const amountsInRun = new Set([...printed.filter(({ amount }) => amount !== 0), ...all.flatMap(({ lines }) => lines).filter(({ amount }) => amount !== 0)].map((item) => itemKey(item)));
   const emptyItems = listed.map((item) => itemKey(item)).filter(isItemColumn).filter((id) => !amountsInRun.has(id));
   const bands = grouped
@@ -725,6 +729,18 @@ export function EmployeesTable({
     // Its formula could not be worked out: the 0.00 opens the reason.
     (stoppedItems.has(`${person.id} ${item}`) && !isWithheld(payslip)) || (readsLoans && isLoanItem(item) && payslip.lines.length > 0) ? amountOf(person, item, label, 0, false, true) : opensZero(person) && !isWithheld(payslip) ? amountOf(person, item, label, 0) : nothing(payslip);
 
+  /** What he is paid by hand, with what is not calculated yet; it opens what was entered for him. */
+  const outsideCell = (payslip: Payslip, { id, name }: Person, only?: 'changes') => {
+    const amount = totalAmount('outsideRun', payslip, undefined) ?? 0;
+    const show = onShow(id, name);
+    return (
+      <span className={cn('inline-flex items-center gap-1.5', !only && 'flex-col items-end')}>
+        <AmountButton quiet={grouped} halalas={amount} about={[labelOf('outsideRun'), name].join(t('common.comma'))} onOpen={() => show('ADDITION')} />
+        <EntryMarks only="changes" changes={outside} employeeId={id} name={name} kind="ADDITION" onShow={show} editable={month.editable} />
+      </span>
+    );
+  };
+
   /** The last row: whose amounts it adds up. The whole run stays the whole run on every tab and page, and says so. */
   const leftOutSummed = summed.filter(({ payslip }) => isLeftOut(payslip.employee_id)).length;
   const footLabel = (
@@ -972,6 +988,7 @@ export function EmployeesTable({
                           </Link>
                         );
                       }
+                      if (id === 'outsideRun') return outsideCell(payslip, person, 'changes');
                       if (id === 'deductionTotal') return totalCell(id, ['DEDUCTION']);
                       if (isTotalColumn(id)) return totalCell(id, id === addsTo ? ['ADDITION', 'OVERTIME'] : []);
                       if (notPaid && id === 'net') return <NoPay>{leftOutBadge(payslip.employee_id)}</NoPay>;
@@ -1088,6 +1105,7 @@ export function EmployeesTable({
                           {notPaid ? <NoPay /> : amountOf(person, id, labelOf(id), amount)}
                           {kind === 'OVERTIME' ? <OvertimeRate payslip={payslip} /> : null}
                           {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} /> : null}
+                          {wide && kind === 'ADDITION' && !visible.includes('outsideRun') ? <EntryMarks outside changes={outside} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} /> : null}
                           {wide && add ? <AddEntryButton kind={kind} name={name} onAdd={add} /> : null}
                         </div>
                       </td>
@@ -1104,6 +1122,7 @@ export function EmployeesTable({
                           </td>
                         );
                       }
+                      if (id === 'outsideRun') return <td key={id} className={moneyClasses}>{outsideCell(payslip, person)}</td>;
                       if (isTotalColumn(id)) {
                         const amount = totalAmount(id, payslip, sums);
                         return <td key={id} className={cn(moneyClasses, 'font-semibold')}>{totalText(id, amount, payslip, (halalas) => amountOf(person, id, labelOf(id), halalas))}</td>;
@@ -1152,7 +1171,7 @@ export function EmployeesTable({
                               salary={salaryOf(payslip, name)}
                             />
                           </div>
-                          {wide ? null : <PhoneEntries changes={changes} employeeId={payslip.employee_id} name={name} onShow={show} onAdd={add} />}
+                          {wide ? null : <PhoneEntries changes={changes} outside={outside} employeeId={payslip.employee_id} name={name} onShow={show} onAdd={add} />}
                         </th>
                         {visible.map(cells)}
                       </tr>

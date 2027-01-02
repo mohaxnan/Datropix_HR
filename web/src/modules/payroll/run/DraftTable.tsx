@@ -51,6 +51,7 @@ export function DraftTable({
     return <EmptyState icon={CalculatorIcon} title={t('table.notCalculatedTitle')} description={t('table.notCalculated')} />;
   }
   const changes = uncalculatedChanges(items, [], null);
+  const outside = uncalculatedChanges(items, [], null, false, 'OUTSIDE_RUN');
   const needle = query.trim().toLowerCase();
   const rows = people
     .map((employee) => ({ employee, name: pick(employee.full_name_ar, employee.full_name_en) }))
@@ -94,13 +95,14 @@ export function DraftTable({
                         <bdi dir="ltr" className="font-mono">{employee.employee_code}</bdi>
                       </span>
                     </PickOne>
-                    {wide ? null : <PhoneEntries changes={changes} employeeId={employee.id} name={name} onShow={onShow(employee.id, name)} onAdd={onAdd(employee.id, name)} />}
+                    {wide ? null : <PhoneEntries changes={changes} outside={outside} employeeId={employee.id} name={name} onShow={onShow(employee.id, name)} onAdd={onAdd(employee.id, name)} />}
                   </th>
                   {wide
                     ? ENTRY_KINDS.map((kind) => (
                         <td key={kind} className={tdClasses}>
                           <div className="flex flex-col items-start gap-1.5">
                             <EntryMarks changes={changes} employeeId={employee.id} name={name} kind={kind} onShow={onShow(employee.id, name)} editable />
+                            {kind === 'ADDITION' ? <EntryMarks outside changes={outside} employeeId={employee.id} name={name} kind={kind} onShow={onShow(employee.id, name)} editable /> : null}
                             <AddEntryButton kind={kind} name={name} onAdd={onAdd(employee.id, name)} />
                           </div>
                         </td>

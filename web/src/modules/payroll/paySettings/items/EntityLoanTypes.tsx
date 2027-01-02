@@ -1,5 +1,5 @@
-import { PencilIcon, PlusIcon, Undo2Icon } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { PencilIcon, Undo2Icon } from 'lucide-react';
+import { type ReactNode, useRef, useState } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -7,16 +7,18 @@ import { useApiClient } from '@/lib/api';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import type { LoanPolicyEntity, LoanType } from '@/modules/loans/loanTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
-import { PayoutCard } from './PayoutCard';
-import { LoanTypeFormDialog } from './LoanTypeDialogs';
+import { LoanTypePage } from './LoanTypePage';
 import { TypeAbout } from './LoanTypes';
+import { WaysFields } from './WaysFields';
 import { useItemName } from './itemName';
+import { NEW_ITEM } from './itemPaths';
 import { useTrouble } from './itemTrouble';
 import { type ItemRow, ItemsTable, RowSwitch } from './itemsUi';
-import { type OfEntity, type ReadTypes, changeTypeOfEntity, differences, typeValues, useLoanTypes } from './loanTypeChanges';
+import { AddTypeLink, InPlaceOfTab, useAskedType, useBackFromPage } from './loanPage';
+import { type OfEntity, PAYOUT_WAYS, type ReadTypes, changeTypeOfEntity, differences, typeValues, useLoanTypes } from './loanTypeChanges';
 
 type What = 'payout' | 'off' | 'on' | 'reset';
-type Task = { what: 'add' } | { what: What; type: LoanType };
+type Task = { what: What; type: LoanType };
 type Said = { tone: 'success' | 'warning'; text: string };
 
 /** The setting of the company about advances keeps it from being asked for, although it is on here. */
@@ -31,9 +33,8 @@ export function EntityLoanTypes({ entity, mayAdd, onSaved }: { entity: LoanPolic
   const [task, setTask] = useState<Task | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const saidRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (said) saidRef.current?.focus();
-  }, [said]);
+  const asked = useAskedType();
+  useBackFromPage(asked, said, saidRef, () => setSaid(null));
 
   if (state.status === 'loading') return <LoadingState lines={4} />;
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />;
@@ -98,26 +99,16 @@ export function EntityLoanTypes({ entity, mayAdd, onSaved }: { entity: LoanPolic
       <div ref={saidRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none empty:hidden">
         {said ? <InlineMessage tone={said.tone}>{said.text}</InlineMessage> : null}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">{t('paySettings.loans.entity.types.about', { name: where })}</p>
-        {mayAdd ? (
-          <Button type="button" variant="outline" className="max-md:h-11" onClick={() => open({ what: 'add' })}>
-            <PlusIcon aria-hidden="true" />
-            {t('paySettings.loans.types.add')}
-          </Button>
-        ) : null}
-      </div>
+      {asked && !(asked === NEW_ITEM && mayAdd) ? <InlineMessage tone="warning">{t('paySettings.loans.types.notHere')}</InlineMessage> : null}
+      <p className="text-sm text-muted-foreground">{t('paySettings.loans.entity.types.about', { name: where })}</p>
+      {mayAdd ? <AddTypeLink /> : null}
       <ItemsTable label={t('paySettings.items.tab.loans')} rows={rows} />
-      {task?.what === 'add' ? (
-        <LoanTypeFormDialog
-          type={null}
-          types={types}
-          read={read}
-          onClose={close}
-          onGone={close}
-          onSaved={(after) => finish({ tone: 'success', text: t('paySettings.loans.entity.types.added', { name: nameOf(after) }) })}
-        />
-      ) : task ? (
+      {asked === NEW_ITEM && mayAdd ? (
+        <InPlaceOfTab>
+          <LoanTypePage type={null} types={types} read={read} onGone={() => undefined} onSaved={(after) => finish({ tone: 'success', text: t('paySettings.loans.entity.types.added', { name: nameOf(after) }) })} />
+        </InPlaceOfTab>
+      ) : null}
+      {task ? (
         <EntityTypeDialog
           what={task.what}
           type={task.type}
@@ -198,7 +189,21 @@ function EntityTypeDialog({ what, type: opened, types, entity, read, onClose, on
       {last ? <InlineMessage tone="warning">{t('paySettings.loans.entity.types.lastOne', { name: where })}</InlineMessage> : null}
       {trouble.message}
       <p className="text-sm">{t(`paySettings.loans.entity.types.effect.${what}`, { name: where })}</p>
-      {what === 'payout' ? <PayoutCard values={ways} error={missing ? t('paySettings.loans.types.payout.missing') : undefined} onChange={(next) => setWays({ ...ways, ...next })} /> : null}
+      {what === 'payout' ? (
+        <WaysFields
+          offered={PAYOUT_WAYS}
+          value={{ ways: ways.payout_ways, default: ways.default_payout }}
+          text={{
+            title: t('paySettings.loans.types.payout.title'),
+            question: t('paySettings.loans.types.payout.question'),
+            note: t('paySettings.loans.types.payout.note'),
+            name: (way) => t(`paySettings.loans.types.payout.way.${way}`),
+            about: (way) => t(`paySettings.loans.types.payout.about.${way}`),
+          }}
+          error={missing ? t('paySettings.loans.types.payout.missing') : undefined}
+          onChange={(next) => setWays({ ...ways, payout_ways: [...next.ways], default_payout: next.default })}
+        />
+      ) : null}
       {what === 'payout' ? null : <p className="text-sm text-muted-foreground">{t('paySettings.loans.keeps')}</p>}
     </FormDialog>
   );

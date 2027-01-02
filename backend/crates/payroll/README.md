@@ -564,6 +564,9 @@ returned is no cost, T-0280 s3w-12), calculated in one place (`RunGroupTotals::n
 left-out people and `calculated_at` are read by `one_calculation.rs`: `calculated_at` before and after the figures, again when it moved, 409 `run`
 PAYROLL_BUSY after five attempts. Whoever reads figures of a run in several statements uses it.
 
+**Filters of a group's people (T-0280 S6).** `GET …/pay-groups/{id}/members` takes the same filters as `/summary` (`run_people.rs`) under the names of that page
+(`org_unit_id`, `work_location_id`, `nationality`, `employment_type`, `payment_method`), before the count and the pages. An org unit or work location the company does not have is 400.
+
 **Notes, bank, part of the people, names of the month (T-0280 S5, migration 0141).**
 - `src/run_notes.rs`: notes of the payroll team on a person in a run. Read by who reads the run, written, changed and deleted by who edits its
   amounts (`GroupRight::EditAmounts`), only while the run is open; gone with a deleted or skipped run. Nobody reaches the notes on himself (q1022-1). Never on a payslip, in a notice, a file or the

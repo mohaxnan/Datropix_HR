@@ -57,7 +57,7 @@ export const isPayInfo = (id: ExtraColumn): boolean => PAY_INFO.includes(id);
 /** In the new look the days paid stand in the salary group, and everything about the insurance in its own. */
 export const inBandOf = (band: Band, ids: readonly ExtraColumn[]): ExtraColumn[] =>
   band === 'salary' ? ids.filter((id) => id === 'workDays') : band === 'insurance' ? OF_INSURANCE.filter((id) => ids.includes(id)) : [];
-const EXTRA_BAND: readonly ExtraColumn[] = ['diff', 'notes', 'payslip'];
+export const EXTRA_BAND: readonly ExtraColumn[] = ['outsideRun', 'diff', 'notes', 'payslip'];
 const SUMMARY: readonly ExtraColumn[] = ['gross', 'cost'];
 const APART: readonly ExtraColumn[] = [...PAY_INFO, ...EXTRA_BAND, ...SUMMARY, ...OF_INSURANCE.filter((id) => !isFactColumn(id))];
 
@@ -111,10 +111,10 @@ export function groupedColumns(
 /**
  * What can stand beside the items in the grouped table of this run: the facts the server sends about the people, the
  * payslip, the social insurance of a run that has any, the gross and the cost (`split`: the server's groups are there), and the difference from last month, unless the run is known to have no month to
- * compare with. `previous` null = not known yet (loading or failed): the place stays, so nothing jumps.
+ * compare with; and what is paid by hand when somebody has such an addition (`outside`). `previous` null = not known yet (loading or failed): the place stays, so nothing jumps.
  */
-export function extraOffered(facts: readonly RowFact[], previous: boolean | null, split = true, insured = false, notes = false): ExtraColumn[] {
-  return EXTRA_COLUMNS.filter((id) => (id === 'insurableWage' || id === 'insuranceTotal' ? insured : isFactColumn(id) ? facts.includes(id) : id === 'diff' ? previous !== false : id === 'notes' ? notes : id === 'payslip' || split));
+export function extraOffered(facts: readonly RowFact[], previous: boolean | null, split = true, insured = false, outside = false, notes = false): ExtraColumn[] {
+  return EXTRA_COLUMNS.filter((id) => (id === 'insurableWage' || id === 'insuranceTotal' ? insured : id === 'outsideRun' ? outside : id === 'notes' ? notes : isFactColumn(id) ? facts.includes(id) : id === 'diff' ? previous !== false : id === 'payslip' || split));
 }
 
 /**
@@ -130,8 +130,8 @@ export function rowGroupTotals(columns: Pick<RunColumns, 'rows'> | null | undefi
   return new Map((columns?.rows ?? []).map((row) => [row.employee_id, row.totals]));
 }
 
-type OfPayslip = 'insurableWage' | 'insuranceTotal';
-export const isOfPayslip = (id: TotalColumn): id is OfPayslip => id === 'insurableWage' || id === 'insuranceTotal';
+type OfPayslip = 'insurableWage' | 'insuranceTotal' | 'outsideRun';
+export const isOfPayslip = (id: TotalColumn): id is OfPayslip => id === 'insurableWage' || id === 'insuranceTotal' || id === 'outsideRun';
 
 const GROUP_OF: Readonly<Record<Exclude<TotalColumn, 'allowanceTotal' | 'cost' | OfPayslip>, keyof RunGroupTotals>> = {
   fixedPay: 'fixed_pay',
@@ -164,10 +164,11 @@ export const isWithheld = ({ lines, gross_amount: gross }: Pick<Payslip, 'lines'
  */
 export function totalAmount(
   id: TotalColumn,
-  payslip: Pick<Payslip, 'gross_amount' | 'deduction_amount' | 'lines' | 'social_insurance'>,
+  payslip: Pick<Payslip, 'gross_amount' | 'deduction_amount' | 'lines' | 'social_insurance'> & { facts?: Pick<Payslip['facts'], 'outside_run'> },
   groups: RunGroupTotals | undefined,
 ): number | undefined {
   if (id === 'insurableWage') return payslip.social_insurance?.insurable_wage ?? undefined;
+  if (id === 'outsideRun') return (payslip.facts?.outside_run ?? []).reduce((sum, { amount }) => sum + amount, 0);
   if (id === 'insuranceTotal') return payslip.social_insurance?.total ?? 0;
   if (groups) return groupTotal(id, groups, payslip.lines);
   if (id === 'gross') return payslip.gross_amount;

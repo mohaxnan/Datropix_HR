@@ -227,8 +227,9 @@ export const payrollApi = {
   refusedEntryRows: (client: ApiClient, runId: string, content: ArrayBuffer) =>
     client.POST('/v1/payroll/runs/{run_id}/entries-excel/refused', { params: run(runId), parseAs: 'blob', ...excelBody(content) }),
   /** The names to offer for an addition or a deduction; `q` = the letters typed so far. */
-  entryNames: (client: ApiClient, kind: EntryKind, q: string) =>
-    client.GET('/v1/payroll/entry-names', { params: { query: compact({ kind, q }) } }),
+  /** `payGroupId`: how each addition is paid there (T-0280 S3f); without it as the company states it. */
+  entryNames: (client: ApiClient, kind: EntryKind, q: string, payGroupId?: string) =>
+    client.GET('/v1/payroll/entry-names', { params: { query: compact({ kind, q, pay_group_id: payGroupId }) } }),
   /** The names this company made, the stopped ones too (T-0170). */
   companyNames: (client: ApiClient) => client.GET('/v1/payroll/company-entry-names'),
   updateCompanyName: (client: ApiClient, code: string, body: CompanyEntryNamePatch) =>

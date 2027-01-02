@@ -8645,7 +8645,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. Only the days that change are checked (T-0289). When only the end moves, they are those between the old and the new end. A change of the reason alone checks none. 403 `from` PAST_DATE when one is before today without `time.roster.change_past`; 409 `from` PAYROLL_LOCKED when a payroll month from the first of them to yesterday is locked and, for a rule that began before today, also when a later one of them is in a locked month; SHEET_CONFIRMED when the attendance sheet of one is confirmed (T-0149). Audited. */
         put: operations["updateEmployeeRule"];
         post?: never;
         /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
@@ -39427,14 +39427,24 @@ export interface operations {
             query?: {
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
+                /** @description FULL_TIME or PART_TIME of the contract, comma-separated. */
+                employment_type?: string;
                 /** @description Items per page (1-200, default 50). */
                 limit?: number;
                 /** @description `YYYY-MM`: whom the group pays in this month. Omit for the month the group runs next. */
                 month?: string;
+                /** @description ISO 3166-1 alpha-3, comma-separated; NON_SAUDI = every recorded one but SAU, NONE = not recorded. */
+                nationality?: string;
+                /** @description Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the four below all have to hold, each for one of its values. */
+                org_unit_id?: string;
+                /** @description BANK_TRANSFER, NO_BANK_ACCOUNT or CASH, comma-separated, as in the run table. */
+                payment_method?: string;
                 /** @description Part of the name or the employee number, at most 100 characters. */
                 q?: string;
                 /** @description MEMBERS (default): whom the group pays; OTHERS: the other employees of its legal entity. */
                 who?: "MEMBERS" | "OTHERS";
+                /** @description Ids of work locations, comma-separated, or NONE. */
+                work_location_id?: string;
             };
             header?: never;
             path: {
@@ -39444,7 +39454,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage. */
+            /** @description Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, a filter INVALID_VALUE (also a department or a work location the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage. */
             200: {
                 headers: {
                     [name: string]: unknown;

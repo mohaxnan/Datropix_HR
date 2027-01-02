@@ -309,14 +309,27 @@ async fn what_has_no_effect_is_refused() {
             code,
         );
     }
+    // A pay group always says the switch of an entered item; null follows the company.
+    let follows = |input| PayItemSettingInput {
+        enabled: Some(None),
+        ..input
+    };
     for (kind, code) in [(Addition, "BONUS"), (Deduction, "DAMAGE_OR_LOSS")] {
         refused(
-            set(&w, (kind, code), Some(a), &formula(vec![number("1")])).await,
+            set(
+                &w,
+                (kind, code),
+                Some(a),
+                &follows(formula(vec![number("1")])),
+            )
+            .await,
             BAD,
             "calculation",
             "NOT_OFFERED",
         );
-        let saved = set(&w, (kind, code), Some(a), &fixed()).await.unwrap();
+        let saved = set(&w, (kind, code), Some(a), &follows(fixed()))
+            .await
+            .unwrap();
         assert_eq!(
             saved.offered_calculations,
             [PayItemCalculation::FixedAmount]

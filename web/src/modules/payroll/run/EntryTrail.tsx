@@ -10,7 +10,8 @@ import { payrollApi } from '../payrollApi';
 import { formatHours, formatSar } from '../payrollModel';
 import type { EntryKind, EntryValuesThen, PayLine } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { type TrailLine, trailOf } from './trailModel';
+import { isOutside } from '../EntryWayField';
+import { type TrailLine, isMoved, trailOf } from './trailModel';
 import { useKept } from './runData';
 
 /** A figure keeps its own direction inside an Arabic sentence. */
@@ -56,8 +57,14 @@ export function EntryTrail({
             ? t('trail.changed', { before: value(kind, before!), after: value(kind, after!) })
             : what === 'name'
               ? t('trail.renamed', { before: lineLabel(before!), after: lineLabel(after!) })
-              : t(`trail.${what}`);
-    return reason ? `${text}: ${reason}` : text;
+              : what === 'way'
+                ? t('trail.way', { way: t(`paySettings.items.pay.way.${after!.payment_way ?? 'IN_RUN'}`) })
+                : t(`trail.${what}`);
+    // The way it is paid, when it changed or is not the usual one (T-0280 S3f).
+    const moved = before && after && isMoved(before, after);
+    const way = t(`paySettings.items.pay.way.${(after ?? before)?.payment_way ?? 'IN_RUN'}`);
+    const whole = what === 'way' ? text : moved ? [text, t('trail.way', { way })].join(t('common.comma')) : isOutside(after ?? before ?? {}) ? t('trail.withWay', { text, way }) : text;
+    return reason ? `${whole}: ${reason}` : whole;
   };
 
   const lines: Array<{ key: string; who: string; at: string; text: ReactNode }> =

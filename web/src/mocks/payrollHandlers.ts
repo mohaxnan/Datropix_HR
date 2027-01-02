@@ -18,6 +18,7 @@ import type {
   PayrollRunDeletion,
   PayrollRunInput,
   Payslip,
+  EntryPaymentWay,
   PayslipEmployee,
   RunColumn,
   RunColumnGroup,
@@ -29,6 +30,7 @@ import type {
   RunTableInput,
   UnpaidDays,
 } from '@/modules/payroll/payrollTypes';
+import { START_WAYS } from '@/modules/payroll/paySettings/items/additionWays';
 import { createEntryFileHandlers } from './entryFileHandlers';
 import { noteCount, runNotesHandlers } from './runNotesMock';
 import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandlers';
@@ -45,12 +47,12 @@ import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, payGroupsOf, refu
 import { createTrialHandlers } from './payrollTrialHandlers';
 import { type EntryHistoryMock, createEntryHistoryMock, entryHistoryHandlers, noteEntry, reasonProblem } from './payrollEntryHistoryMock';
 import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExportMock';
-import { paidAllowances } from './formulaMock';
+import { paidAllowances, waysOfItem } from './formulaMock';
 import { createSalaryChangeHandlers, payOn } from './salaryChangeMock';
 import { createSkipHandlers } from './payrollSkipHandlers';
 import type { RunLoans } from './runLoans';
 import { mask, storedDetails } from './payrollDetailsMock';
-import { type PayItemsMock, allowanceNamed, allowanceStopped, createPayItemsMock, hasAllowanceCode, itemsNobodyHas, payItemHandlers, readyStopped } from './payItemHandlers';
+import { type PayItemsMock, allowanceNamed, allowanceStopped, createPayItemsMock, hasAllowanceCode, hasOwnInstead, itemsNobodyHas, payItemHandlers, readyStopped } from './payItemHandlers';
 import { type TicketsMock, createTicketsMock, ticketPolicyHandlers } from './ticketPolicyHandlers';
 import { type TripsMock, createTripsMock, tripPeople, tripPolicyHandlers } from './tripPolicyHandlers';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
@@ -369,9 +371,16 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       contract.housing_allowance +
       contract.other_allowances +
       componentsIn(db, employee.id, run.period_end, run.period_end).reduce((sum, component) => sum + component.amount, 0);
+    const outside: NonNullable<Payslip['facts']['outside_run']> = [];
     const byHand = { ADDITION: { days: 0, amount: 0 }, DEDUCTION: { days: 0, amount: 0 } };
     for (const entry of entries) {
       const name = freeName(entry);
+      // Paid by hand: in no line and no total (T-0280 S3f).
+      if (entry.payment_way === 'OUTSIDE_RUN') {
+        const own = printedName(entry.code);
+        outside.push({ code: entry.code, name_ar: entry.name_ar ?? own.name_ar, name_en: entry.name_en ?? (entry.name_ar || (own.name_en ?? own.name_ar)), amount: entry.amount ?? 0 });
+        continue;
+      }
       if (entry.days && entry.kind !== 'OVERTIME') {
         const amount = round((monthly / 30) * entry.days);
         byHand[entry.kind].days += entry.days;
@@ -466,7 +475,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer },
       ...heldAmountField(lines),
       lines,
-      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 2, carried_forward: carried, attendance: attended.facts, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}) },
+      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 2, carried_forward: carried, attendance: attended.facts, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}) },
       work_days: {
         days_in_month: days,
         days_not_paid: notPaid,
@@ -555,6 +564,7 @@ export function linkPayrollApprovals(db: PayrollDb, approvals: ApprovalsDb): voi
 export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): void {
   const approvals = db.approvals;
   const entity = MOCK_LEGAL_ENTITIES.find((candidate) => candidate.id === run.legal_entity_id)!;
+  const outside = (db.payslips.get(run.id) ?? []).map(outsideOf).filter((amount) => amount > 0);
   const request = approvals
     ? submitMockRequest(
         approvals,
@@ -570,6 +580,7 @@ export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): voi
             gross_total: run.gross_total,
             deduction_total: run.deduction_total,
             net_total: run.net_total,
+            ...(outside.length > 0 ? { outside_run_people: outside.length, outside_run_total: outside.reduce((sum, amount) => sum + amount, 0) } : {}),
           }),
         },
         approvals.now().toISOString(),
@@ -651,9 +662,11 @@ function groupTotals(db: PayrollDb, slip: Payslip): Required<RunGroupTotals> {
   };
 }
 
+const outsideOf = (slip: Payslip) => (slip.facts.outside_run ?? []).reduce((sum, { amount }) => sum + amount, 0);
+
 /** `GET …/columns` as a whole: the columns, the run's sums by group and each payslip's, by employee code. */
 export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Payslip[]) {
-  const rows = [...slips].sort((a, b) => a.employee_code.localeCompare(b.employee_code)).map((slip) => ({ employee_id: slip.employee_id, totals: groupTotals(db, slip), note_count: noteCount(db, runId, slip.employee_id) }));
+  const rows = [...slips].sort((a, b) => a.employee_code.localeCompare(b.employee_code)).map((slip) => ({ employee_id: slip.employee_id, totals: groupTotals(db, slip), outside_run: outsideOf(slip), note_count: noteCount(db, runId, slip.employee_id) }));
   const totals = rows.reduce<Required<RunGroupTotals>>(
     (sum, { totals: row }) => ({
       fixed_pay: sum.fixed_pay + row.fixed_pay,
@@ -670,7 +683,28 @@ export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Paysl
     { fixed_pay: 0, allowances: 0, cost: 0, loan_payouts: 0, loan_installments: 0, additions: 0, gross: 0, deductions: 0, net: 0, employer: 0 },
   );
   const columns = runColumns(db, slips);
-  return { run_id: runId, columns, items_nobody_has: itemsNobodyHas(db, columns), totals, rows };
+  const outside = new Map<string, Schemas['RunOutsideItem']>();
+  for (const slip of slips) {
+    const counted = new Set<string>();
+    for (const { code, name_ar, name_en, amount } of slip.facts.outside_run ?? []) {
+      const item = outside.get(code) ?? { code, name_ar, name_en, amount: 0, employee_count: 0 };
+      outside.set(code, { ...item, amount: item.amount + amount, employee_count: item.employee_count + (counted.has(code) ? 0 : 1) });
+      counted.add(code);
+    }
+  }
+  const outside_run = [...outside.values()];
+  const run = db.runs.find((one) => one.id === runId);
+  const leftOut = new Set(run ? exclusionsOf(db, run, (slip) => rowFacts(db, slip)).groups.flatMap(({ people }) => people.map(({ employee }) => employee.employee_id)) : []);
+  return {
+    run_id: runId,
+    columns,
+    items_nobody_has: itemsNobodyHas(db, columns, outside_run),
+    totals,
+    rows,
+    outside_run,
+    outside_run_total: outside_run.reduce((sum, { amount }) => sum + amount, 0),
+    outside_run_left_out: rows.reduce((sum, row) => sum + (leftOut.has(row.employee_id) ? row.outside_run : 0), 0),
+  };
 }
 
 const SUMMARY_METHODS: ReadonlyArray<Schemas['PaymentMethod']> = ['BANK_TRANSFER', 'NO_BANK_ACCOUNT'];
@@ -681,7 +715,7 @@ const SUMMARY_METHODS: ReadonlyArray<Schemas['PaymentMethod']> = ['BANK_TRANSFER
  * this month with the change. `left_out` = the run's exclusions (S7, `salaryHoldsMock`).
  */
 export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Payslip[]): Schemas['RunSummary'] {
-  const { columns, totals } = runColumnsOf(db, run.id, slips);
+  const { columns, totals, outside_run: outside_run_items, outside_run_total: outside_run, outside_run_left_out } = runColumnsOf(db, run.id, slips);
   const methodOf = (slip: Payslip) => rowFacts(db, slip).payment_method;
   const by_payment_method = SUMMARY_METHODS.map((method) => {
     const paid = slips.filter((slip) => methodOf(slip) === method);
@@ -697,7 +731,7 @@ export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Pay
     const in_run = runColumnsOf(db, one.id, all.filter((slip) => !out.has(slip.employee_id))).totals;
     return { in_run, net_plus_employer: in_run.cost };
   };
-  const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, by_item: columns, by_payment_method, calculated_at: run.calculated_at, ...paidOf(run, slips) };
+  const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, outside_run, outside_run_items, outside_run_left_out, by_item: columns, by_payment_method, calculated_at: run.calculated_at, ...paidOf(run, slips) };
   if (!previousRun) return { ...base, counts, previous: null, change: null };
   const before = db.payslips.get(previousRun.id) ?? [];
   const then = runColumnsOf(db, previousRun.id, before).totals;
@@ -729,13 +763,17 @@ export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Pay
 }
 
 /** `GET /v1/payroll/entry-names`: the listed types, then the remembered names, of one kind. */
-function suggest(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION', q: string) {
+function suggest(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION', q: string, group = '') {
   const key = matchKey(q);
   const other = kind === 'ADDITION' ? 'DEDUCTION' : 'ADDITION';
   const keys = (item: EntryName) => [matchKey(item.name_ar), matchKey(item.name_en ?? '')];
   const rank = (item: EntryName) => (keys(item).includes(key) ? 0 : keys(item).some((k) => k.startsWith(key)) ? 1 : 2);
-  const listed = ENTRY_TYPES[kind].filter((code) => !readyStopped(db, code)).map((code): EntryName => ({ code, kind, ...printedName(code), listed: true }));
+  const listed = ENTRY_TYPES[kind].filter((code) => !readyStopped(db, code) && !hasOwnInstead(db, code)).map((code): EntryName => ({ code, kind, ...printedName(code), listed: true }));
   const remembered = db.entryNames.filter((item) => item.kind === kind && !item.stopped_at).reverse();
+  const ways = ({ code }: EntryName) => {
+    const { ways: all, default: standard } = kind === 'ADDITION' ? waysOfItem(db, code, group) : START_WAYS;
+    return { payment_way: all.length > 1 ? ('BOTH' as const) : standard, default_payment_way: standard };
+  };
   return {
     items: [
       ...listed.filter((item) => keys(item).some((k) => k.includes(key))),
@@ -743,7 +781,7 @@ function suggest(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION', q: string) {
         .filter((item) => keys(item).some((k) => k.includes(key)))
         .sort((a, b) => rank(a) - rank(b))
         .slice(0, 50),
-    ],
+    ].map((item) => ({ ...item, ...ways(item) })),
     other_kind: !key ? null : (listedName(other, q) ?? db.entryNames.find((item) => item.kind === other && !item.stopped_at && matchKey(item.name_ar) === key) ?? null),
   };
 }
@@ -773,12 +811,13 @@ function paged<T>(items: T[], url: URL, key: (item: T) => string) {
 }
 
 /** Stores one entry, or says what is wrong with it. One call and a call for many go through here. */
-function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput, keptCode?: string): { entry: RunEntry } | { problems: Array<{ field: string; code: string }> } {
+function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput, keptCode?: string, keptWay?: EntryPaymentWay): { entry: RunEntry } | { problems: Array<{ field: string; code: string }>; status?: 409 } {
   // As the server (entry_names.rs `item_of`, T-0180): OVERTIME always; a code, or a name (never
   // both); without either the "other" type, which needs a note. A listed type's name is that type.
   const problems: Array<{ field: string; code: string }> = [];
   const unclear = reasonProblem(input.reason);
   if (unclear.length > 0) return { problems: unclear };
+  if (input.payment_way === 'OUTSIDE_RUN' && (input.kind !== 'ADDITION' || input.days != null)) return { problems: [{ field: 'payment_way', code: 'NOT_ALLOWED' }] };
   if (input.days != null) return addDays(db, run, input, input.days);
   const given = input.code?.trim() || null;
   const clean = (name: string | null | undefined) => name?.replace(/\s+/g, ' ').trim();
@@ -815,11 +854,16 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput, keptCode
     // An entry that is corrected keeps its name, also a stopped one.
     if (free.stopped_at && code !== keptCode) return { problems: [{ field: 'code', code: 'NAME_STOPPED' }] };
   }
+  // The ways of the item in the pay group of the run; an entry that keeps its item keeps its way (`entry_ways::way_of`).
+  const ways = input.kind === 'ADDITION' ? waysOfItem(db, free?.code ?? code, groupIdOfRun(db, run)) : START_WAYS;
+  const payment_way = input.payment_way ?? keptWay ?? ways.default;
+  if (payment_way !== keptWay && !ways.ways.includes(payment_way)) return { problems: [{ field: 'payment_way', code: 'PAYMENT_WAY_NOT_ALLOWED' }], status: 409 };
   const entry: RunEntry = {
     id: uuid('94000000', ++db.seq),
     run_id: run.id,
     employee_id: input.employee_id,
     kind: input.kind,
+    payment_way,
     code: free?.code ?? code,
     ...(free ? freeName(free) : {}),
     amount: input.kind === 'OVERTIME' ? null : (input.amount ?? null),
@@ -849,6 +893,7 @@ function addDays(db: PayrollDb, run: PayrollRun, input: RunEntryInput, days: num
     run_id: run.id,
     employee_id: input.employee_id,
     kind: input.kind,
+    payment_way: 'IN_RUN',
     code: input.kind === 'ADDITION' ? 'WORK_DAYS_ADDED' : 'WORK_DAYS_DEDUCTED',
     amount: null,
     overtime_minutes: null,
@@ -862,6 +907,8 @@ function addDays(db: PayrollDb, run: PayrollRun, input: RunEntryInput, days: num
   entriesChanged(run);
   return { entry };
 }
+
+const refusedEntry = ({ problems, status }: { problems: Array<{ field: string; code: string }>; status?: 409 }) => error(status ?? 400, status ? 'CONFLICT' : 'VALIDATION_FAILED', problems);
 
 /**
  * PATCH of one entry (T-0198 item 3): what is sent replaces what is stored, and the whole is checked as a
@@ -879,21 +926,23 @@ function changeEntry(db: PayrollDb, run: PayrollRun, entry: RunEntry, { expected
     db,
     run,
     days != null
-      ? { employee_id, kind, days, note }
+      ? { employee_id, kind, days, note, ...(change.payment_way || entry.payment_way ? { payment_way: change.payment_way ?? entry.payment_way } : {}) }
       : {
           employee_id,
           kind,
           note,
+          ...(change.payment_way || entry.payment_way ? { payment_way: change.payment_way ?? entry.payment_way } : {}),
           amount: change.amount ?? entry.amount,
           overtime_minutes: change.overtime_minutes ?? entry.overtime_minutes,
           ...(change.name_ar != null ? { name_ar: change.name_ar, name_en: change.name_en } : { code: change.code ?? (entry.days ? null : entry.code) }),
         },
     entry.code,
+    (change.name_ar == null && (change.code ?? entry.code) === entry.code && !entry.days) ? (entry.payment_way ?? 'IN_RUN') : undefined,
   );
-  if ('problems' in result) return error(400, 'VALIDATION_FAILED', result.problems);
+  if ('problems' in result) return refusedEntry(result);
   db.entries.pop();
-  const content = ({ code, name_ar, name_en, amount, overtime_minutes, days: count }: RunEntry) =>
-    JSON.stringify([code, name_ar, name_en, amount, overtime_minutes, count]);
+  const content = ({ code, name_ar, name_en, amount, overtime_minutes, days: count, payment_way }: RunEntry) =>
+    JSON.stringify([code, name_ar, name_en, amount, overtime_minutes, count, payment_way ?? 'IN_RUN']);
   const samePay = content(entry) === content(result.entry);
   // The consent belongs to the amount (T-0229).
   const consent_on = change.consent_on ?? (samePay ? entry.consent_on : undefined) ?? undefined;
@@ -1120,7 +1169,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       }
       if (!editable(run)) return notOpen();
       const result = addEntry(db, run, input);
-      if ('problems' in result) return error(400, 'VALIDATION_FAILED', result.problems);
+      if ('problems' in result) return refusedEntry(result);
       noteEntry(db, null, result.entry, input.reason);
       if (key) db.entryKeys.set(key, { entry: result.entry, sent });
       return HttpResponse.json(result.entry, { status: 201 });
@@ -1215,7 +1264,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (kind !== 'ADDITION' && kind !== 'DEDUCTION') return error(400, 'VALIDATION_FAILED', [{ field: 'kind', code: 'NOT_ALLOWED' }]);
       const q = query.get('q') ?? '';
       if ([...q.trim()].length > 60) return error(400, 'VALIDATION_FAILED', [{ field: 'q', code: 'TOO_LONG' }]);
-      return HttpResponse.json(suggest(db, kind, q));
+      return HttpResponse.json(suggest(db, kind, q, query.get('pay_group_id') ?? ''));
     }),
     http.get('*/v1/payroll/runs/:runId/columns', ({ params }) => {
       const run = findRun(String(params.runId));
@@ -1297,9 +1346,9 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (refused.length > 0) return error(400, 'VALIDATION_FAILED', refused);
       const added: RunEntry[] = [];
       for (const employee_id of ids) {
-        const result = addEntry(db, run, { ...item, employee_id });
+        const result = addEntry(db, run, { ...item, payment_way: item.payment_way ?? undefined, employee_id });
         // The item is the same for everybody, so the first refusal is everybody's.
-        if ('problems' in result) return error(400, 'VALIDATION_FAILED', result.problems);
+        if ('problems' in result) return refusedEntry(result);
         added.push(result.entry);
       }
       for (const entry of added) noteEntry(db, null, entry, item.reason);

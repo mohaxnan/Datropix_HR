@@ -14,6 +14,7 @@ import { Sar } from '../payrollUi';
 import type { RunSummaryData } from '../RunSummary';
 import type { TableDesign } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { OutsideApart } from '../OutsideRun';
 import { LoansApart } from './LoansApart';
 import { LineButton, RunLine } from './RunLine';
 import { type Part, type RunCost, type Segment, costItems, costOf, costTotals, differsFromRun, inPayOrder, partTotal, percentChange, segmentsOf } from './runPageModel';
@@ -148,6 +149,7 @@ export function RunFigures({
       )}
       {showsCost ? <p className="mt-3 text-sm text-muted-foreground">{t('runPage.figures.costOf', { count: cost.people })}</p> : null}
       {showsCost ? <LoansApart loans={cost.loans} className="mt-1" /> : null}
+      <OutsideApart total={read ? read.outside_run_total : summary?.outside_run} items={read ? read.outside_run : summary?.outside_run_items} leftOut={read ? read.outside_run_left_out : summary?.outside_run_left_out} className="mt-1" />
       {leftOut > 0 && !showsCost ? <p className="mt-3 text-sm text-muted-foreground">{t('runPage.figures.withLeftOut', { count: leftOut })}</p> : null}
       {/* The month is said only where it is not the one before, which everybody expects. */}
       {!old && previous && previous.month !== shiftMonth(run.month, -1) ? (

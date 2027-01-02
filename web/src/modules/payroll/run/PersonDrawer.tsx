@@ -6,12 +6,14 @@ import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
+import { OutsideRunSection } from '../OutsideRun';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import type { ItemGroups } from '../amountParts';
 import { PayDetails, PayLines, PayNotice, PayWarnings } from '../EmployeePayPanel';
+import { BaseProblems } from '../formula/LineFormula';
 import { isOpenRun } from '../entryMonth';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
@@ -135,16 +137,19 @@ export function PersonDrawer({
           <Figures payslip={payslip} split={split} paid={leftOut === null} />
           {leftOut !== null && payslip.net_amount < 0 ? <CalculatedNet halalas={payslip.net_amount} /> : null}
           <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} onItem={onItem} />
+          <OutsideRunSection facts={payslip.facts} />
         </>
       ) : (
         <>
           <Total payslip={payslip} split={split} paid={leftOut === null} />
           {listItems ? <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} onItem={onItem} /> : null}
+          <OutsideRunSection facts={payslip.facts} />
           {data}
           <FileButton employeeId={person.id} />
         </>
       )}
       <PayWarnings payslip={payslip} open={isOpenRun(run)} />
+      <BaseProblems payslip={payslip} locked={run.status === 'LOCKED'} />
       <More key={person.id} onOpen={() => setOpenedFor(person.id)}>
         <Link href={PAYROLL_PATHS.payslip(run.id, person.id)} className="w-fit text-sm text-primary underline-offset-4 hover:underline max-md:py-3">
           {t('panel.payslip')}

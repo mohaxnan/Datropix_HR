@@ -34,6 +34,23 @@ pub struct RunPeopleText {
     pub employment_kind: Option<String>,
 }
 
+/// What a request calls its filters, for the field of a refusal.
+pub(crate) struct FilterNames {
+    pub department: &'static str,
+    pub location: &'static str,
+    pub job_title: &'static str,
+    pub payment: &'static str,
+    pub employment_kind: &'static str,
+}
+
+const SUMMARY_NAMES: FilterNames = FilterNames {
+    department: "department_id",
+    location: "location_id",
+    job_title: "job_title_id",
+    payment: "payment",
+    employment_kind: "employment_kind",
+};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum NationalityIs {
     Code(String),
@@ -64,19 +81,28 @@ pub struct RunPeople {
 impl RunPeople {
     /// 400 on the name of the filter: INVALID_VALUE (also an empty one), TOO_MANY.
     pub fn read(text: &RunPeopleText) -> Result<Self, AppError> {
+        Self::read_named(text, &SUMMARY_NAMES)
+    }
+
+    /// [`Self::read`] for a request that calls the filters otherwise.
+    pub(crate) fn read_named(text: &RunPeopleText, names: &FilterNames) -> Result<Self, AppError> {
         Ok(RunPeople {
-            departments: values("department_id", text.department_id.as_deref(), id_or_none)?,
-            locations: values("location_id", text.location_id.as_deref(), id_or_none)?,
-            job_titles: values("job_title_id", text.job_title_id.as_deref(), id_or_none)?,
+            departments: values(names.department, text.department_id.as_deref(), id_or_none)?,
+            locations: values(names.location, text.location_id.as_deref(), id_or_none)?,
+            job_titles: values(names.job_title, text.job_title_id.as_deref(), id_or_none)?,
             nationalities: values("nationality", text.nationality.as_deref(), nationality)?,
-            payments: values("payment", text.payment.as_deref(), |value| match value {
-                "BANK_TRANSFER" => Some(PaidBy::BankTransfer),
-                "NO_BANK_ACCOUNT" => Some(PaidBy::NoBankAccount),
-                "CASH" => Some(PaidBy::Cash),
-                _ => None,
-            })?,
+            payments: values(
+                names.payment,
+                text.payment.as_deref(),
+                |value| match value {
+                    "BANK_TRANSFER" => Some(PaidBy::BankTransfer),
+                    "NO_BANK_ACCOUNT" => Some(PaidBy::NoBankAccount),
+                    "CASH" => Some(PaidBy::Cash),
+                    _ => None,
+                },
+            )?,
             employment_kinds: values(
-                "employment_kind",
+                names.employment_kind,
                 text.employment_kind.as_deref(),
                 |value| {
                     [EmploymentKind::FullTime, EmploymentKind::PartTime]
@@ -91,7 +117,13 @@ impl RunPeople {
         *self == RunPeople::default()
     }
 
-    fn has(&self, person: &PayrollRowFacts) -> bool {
+    /// The departments and the work places that are asked for.
+    pub(crate) fn places(&self) -> (Vec<Uuid>, Vec<Uuid>) {
+        let ids = |list: &[Option<Uuid>]| list.iter().flatten().copied().collect();
+        (ids(&self.departments), ids(&self.locations))
+    }
+
+    pub(crate) fn has(&self, person: &PayrollRowFacts) -> bool {
         let paid = match PaymentDestination::of(person.salary_destination, person.account_complete)
         {
             PaymentDestination::Cash => PaidBy::Cash,

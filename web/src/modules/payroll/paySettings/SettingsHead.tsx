@@ -93,15 +93,22 @@ export function SettingsHead({
 }
 
 /** A white card of the settings, with its title and what stands beside it. */
-export function SettingsCard({ id, title, about, action, className, children }: { id: string; title: string; about?: ReactNode; action?: ReactNode; className?: string; children?: ReactNode }) {
+export function SettingsCard({ id, title, about, icon, action, className, children }: { id: string; title: string; about?: ReactNode; /** Beside the title, for the eye only. */ icon?: ReactNode; action?: ReactNode; className?: string; children?: ReactNode }) {
   return (
     <section aria-labelledby={id} className={cn('flex flex-col gap-3 rounded-card border border-border bg-card p-4 md:p-6', className)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h2 id={id} className="text-lg font-semibold">
-            {title}
-          </h2>
-          {about ? <p className="text-sm text-muted-foreground">{about}</p> : null}
+        <div className={cn('min-w-0', icon && 'flex items-center gap-3')}>
+          {icon ? (
+            <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground [&_svg]:size-4">
+              {icon}
+            </span>
+          ) : null}
+          <div className="min-w-0">
+            <h2 id={id} className="text-lg font-semibold">
+              {title}
+            </h2>
+            {about ? <p className="text-sm text-muted-foreground">{about}</p> : null}
+          </div>
         </div>
         {action}
       </div>

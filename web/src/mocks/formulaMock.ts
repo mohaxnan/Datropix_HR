@@ -1,6 +1,7 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { type FormulaPart, type FormulaProblem, type FormulaWords, type Vocabulary, problemsOf } from '@/modules/payroll/formula/formulaModel';
 import type { FormulaCheckInput, PayItem, PayItemKind, PayItemSetting, PayItemSettingInput, PayLine, PayrollRun, Payslip } from '@/modules/payroll/payrollTypes';
+import { type AdditionWays, START_WAYS, waysInput, waysOf } from '@/modules/payroll/paySettings/items/additionWays';
 import type { PayrollDb } from './payrollHandlers';
 
 /**
@@ -14,6 +15,10 @@ interface MockSetting {
   formula: FormulaPart[] | null;
   /** Of housing, which has no row of its own; its version is the one of this. */
   description?: string | null;
+  /** How an addition is paid; null: nothing is stated. */
+  ways?: AdditionWays | null;
+  /** The switch of a pay group; null: as the company, whose own switch is the name that is stopped. */
+  enabled?: boolean | null;
 }
 /** By the code of the item, then by pay group ('' = the company). */
 export type ItemSettingsMock = Map<string, Map<string, MockSetting>>;
@@ -48,7 +53,7 @@ export const VARIABLES: Variable[] = [
 /** What stands in the formulas of attendance only: the base of a day or an hour, and the fixed part around it. */
 const variable = (key: Variable['key'], name_ar: string, name_en: string): Variable => ({ key, name_ar, name_en, description_ar: null, description_en: null, texts: [] });
 export const FULL_WAGE = variable('FULL_PACKAGE', 'الأجر الكامل', 'Full wage');
-const OF_ATTENDANCE = [FULL_WAGE, variable('DAYS', 'عدد الأيام', 'Number of days'), variable('HOURS', 'عدد الساعات', 'Number of hours'), variable('VALUE', 'القيمة', 'Value'), variable('MULTIPLIER', 'المضاعف', 'Multiplier')];
+const OF_ATTENDANCE = [FULL_WAGE, variable('RATE', 'معدل الساعة', 'Rate of the hour'), variable('DAYS', 'عدد الأيام', 'Number of days'), variable('HOURS', 'عدد الساعات', 'Number of hours'), variable('VALUE', 'القيمة', 'Value'), variable('MULTIPLIER', 'المضاعف', 'Multiplier')];
 const SIGNS: Record<string, string> = { PLUS: '+', MINUS: '−', TIMES: '×', DIVIDED_BY: '÷', EQUAL: '=' };
 type Detail = { field: string; code: string };
 export const refused = (status: 400 | 404 | 409, ...details: Detail[]) =>
@@ -79,6 +84,8 @@ function effective(db: PayrollDb, code: string, group: string): ReturnType<typeo
   const formula = settingOf(db, code, group)?.calculation || settingOf(db, code, '')?.calculation ? null : builtIn(code);
   return formula ? { calculation: 'FORMULA', formula } : inForce(db, code, group);
 }
+/** How an addition is paid in this pay group: what the group states, else what the company states (`entry_ways::Ways`). */
+export const waysOfItem = (db: PayrollDb, code: string, group = '') => settingOf(db, code, group)?.ways ?? settingOf(db, code, '')?.ways ?? START_WAYS;
 export const calculationOf = (db: PayrollDb, code: string) => effective(db, code, '').calculation;
 
 /** As the server: every allowance of the list can have a formula, and of the contract only housing. */
@@ -251,20 +258,21 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
     const own = settingOf(db, item.code, group);
     const { calculation, formula } = effective(db, item.code, group);
     const contract = item.source === 'CONTRACT';
+    const ways = item.kind === 'ADDITION' ? waysOfItem(db, item.code, group) : START_WAYS;
     return {
       kind: item.kind,
       code: item.code,
       pay_group_id: group || null,
       version: own?.version ?? 0,
-      enabled: !item.stopped_at,
-      enabled_inherited: group !== '',
-      payment_way: 'IN_RUN',
-      payment_way_inherited: true,
+      enabled: own?.enabled ?? !item.stopped_at,
+      enabled_inherited: group !== '' && own?.enabled == null,
+      ...(waysInput(ways) as Required<ReturnType<typeof waysInput>> & { payment_way: PayItemSetting['payment_way']; default_payment_way: 'IN_RUN' | 'OUTSIDE_RUN' }),
+      payment_way_inherited: !own?.ways,
       calculation,
       calculation_inherited: !own?.calculation,
       formula: calculation === 'FORMULA' && formula ? { parts: formula, sentence: sentence(db, item.code, formula, nameOf) } : null,
-      may_switch: !contract && !group,
-      offered_payment_ways: ['IN_RUN'],
+      may_switch: group ? item.kind !== 'ALLOWANCE' : !contract,
+      offered_payment_ways: item.kind === 'ADDITION' ? ['IN_RUN', 'OUTSIDE_RUN', 'BOTH'] : ['IN_RUN'],
       offered_calculations: takesFormula(item) ? ['FIXED_AMOUNT', 'FORMULA'] : builtIn(item.code) ? ['FORMULA'] : ['FIXED_AMOUNT'],
     };
   };
@@ -281,7 +289,12 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       const group = groupOf(request);
       const input = (await request.json()) as PayItemSettingInput;
       if (item.source === 'CONTRACT' && (!takesFormula(item) || input.enabled === false)) return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
-      if (group ? input.enabled != null : input.enabled == null) return refused(400, { field: 'enabled', code: group ? 'NOT_OFFERED' : 'REQUIRED' });
+      // Where the switch can be turned it is always stated; null of a pay group: as the company.
+      if (group && item.kind === 'ALLOWANCE' ? input.enabled != null : group ? input.enabled === undefined : input.enabled == null)
+        return refused(400, { field: 'enabled', code: group && item.kind === 'ALLOWANCE' ? 'NOT_OFFERED' : 'REQUIRED' });
+      if (input.payment_way && input.payment_way !== 'IN_RUN' && item.kind !== 'ADDITION') return refused(400, { field: 'payment_way', code: 'NOT_OFFERED' });
+      if (input.default_payment_way && !(input.payment_way && waysOf(input.payment_way).includes(input.default_payment_way))) return refused(400, { field: 'default_payment_way', code: 'NOT_ALLOWED' });
+      const ways = input.payment_way ? { ways: waysOf(input.payment_way), default: input.default_payment_way ?? waysOf(input.payment_way)[0]! } : null;
       if (input.calculation === 'FORMULA' ? !input.formula : input.formula) return refused(400, { field: 'formula', code: input.formula ? 'NOT_ALLOWED' : 'REQUIRED' });
       if (input.formula) {
         const found = problems(item, input.formula, group);
@@ -289,9 +302,16 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       }
       const before = settingOf(db, item.code, group);
       if ((before?.version ?? 0) !== input.expected_version) return refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
+      // Turned off for a group: no run of it that was not sent may have an amount of the item (`item_settings::set`).
+      if (group && view(item, group).enabled && !(input.enabled ?? !item.stopped_at)) {
+        const held = item.open_runs.filter(({ run_id }) => db.runs.find(({ id }) => id === run_id)?.pay_group_id === group);
+        if (held.length > 0) return refused(409, { field: 'stopped', code: 'IN_OPEN_RUN' }, ...held.map((run) => ({ field: `open_run:${run.run_id}`, code: run.month })));
+      }
       const scopes = db.payItems.settings.get(item.code) ?? new Map<string, MockSetting>();
-      scopes.set(group, { ...before, version: input.expected_version + 1, calculation: input.calculation ?? null, formula: (input.formula as FormulaPart[] | null | undefined) ?? null });
+      scopes.set(group, { ...before, version: input.expected_version + 1, calculation: input.calculation ?? null, formula: (input.formula as FormulaPart[] | null | undefined) ?? null, ways, enabled: group ? (input.enabled ?? null) : null });
       db.payItems.settings.set(item.code, scopes);
+      // How an addition is paid is for what is entered from now on.
+      if (item.kind === 'ADDITION') return HttpResponse.json(view(item, group));
       for (const run of db.runs) if (run.status === 'CALCULATED' && (!group || run.pay_group_id === group)) run.needs_recalculation = true;
       return HttpResponse.json(view(item, group));
     }),
