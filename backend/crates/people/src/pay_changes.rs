@@ -604,12 +604,15 @@ pub struct PastNotPaid {
     /// The day it was agreed from, before the first day it is paid.
     pub agreed_from: CivilDate,
     /// Why the months between are not paid, 10–300 characters after trimming.
+    /// Everybody who may read employees sees it in the history of the
+    /// employee, so a form says so next to the field.
     pub reason: String,
 }
 
 /// A raise whose past is not paid, as it was recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RaiseWithoutPast {
+    pub id: Uuid,
     pub employee_id: Uuid,
     /// The first day it is paid.
     pub effective_from: NaiveDate,
@@ -621,35 +624,55 @@ pub struct RaiseWithoutPast {
     pub changes: Vec<FieldChange>,
     pub recorded_by_membership_id: Uuid,
     pub recorded_at: DateTime<Utc>,
+    /// The changes of the same contract that were recorded after it.
+    pub later: Vec<RecordedAfter>,
 }
 
-/// The raises of `employees` whose past is not paid, by the first day they are paid; only those whose first day is one of `days` (the
-/// first and the last of them). No permission check.
+/// A change that was recorded after another one of the same contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordedAfter {
+    pub id: Uuid,
+    pub effective_from: NaiveDate,
+    pub recorded_at: DateTime<Utc>,
+}
+
+/// The raises of `employees` whose past is not paid, by the first day they are paid; only those that are paid from `until` at the
+/// latest. No permission check.
 pub async fn raises_without_past(
     tx: &mut TenantTx,
     employees: &[Uuid],
-    days: Option<(NaiveDate, NaiveDate)>,
+    until: Option<NaiveDate>,
 ) -> Result<Vec<RaiseWithoutPast>, AppError> {
     let rows = sqlx::query(
-        "SELECT c.employee_id, p.effective_from, p.agreed_from, p.past_unpaid_reason, p.reason, p.history_event_id, e.changes, \
-           p.created_by_membership_id, p.created_at \
+        "SELECT p.id, c.employee_id, p.effective_from, p.agreed_from, p.past_unpaid_reason, p.reason, p.history_event_id, e.changes, \
+           p.created_by_membership_id, p.created_at, q.ids, q.days, q.times \
          FROM contract_pay_changes p \
          JOIN contracts c ON c.tenant_id = p.tenant_id AND c.id = p.contract_id \
          JOIN employment_events e ON e.tenant_id = p.tenant_id AND e.id = p.history_event_id \
+         CROSS JOIN LATERAL ( \
+           SELECT COALESCE(array_agg(l.id ORDER BY l.change_no), '{}') AS ids, \
+             COALESCE(array_agg(l.effective_from ORDER BY l.change_no), '{}') AS days, \
+             COALESCE(array_agg(l.created_at ORDER BY l.change_no), '{}') AS times \
+           FROM contract_pay_changes l WHERE l.tenant_id = p.tenant_id AND l.contract_id = p.contract_id \
+             AND l.change_no > p.change_no AND l.history_event_id <> p.history_event_id) q \
          WHERE p.tenant_id = $1 AND c.employee_id = ANY($2) AND p.agreed_from IS NOT NULL \
-           AND ($3::date IS NULL OR p.effective_from BETWEEN $3 AND $4::date) \
+           AND ($3::date IS NULL OR p.effective_from <= $3) \
          ORDER BY p.effective_from, p.created_at, p.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employees)
-    .bind(days.map(|(first, _)| first))
-    .bind(days.map(|(_, last)| last))
+    .bind(until)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the raises whose past is not paid"))?;
     let read = |row: &sqlx::postgres::PgRow| -> Result<RaiseWithoutPast, sqlx::Error> {
         let changes: serde_json::Value = row.try_get("changes")?;
+        let ids: Vec<Uuid> = row.try_get("ids")?;
+        let days: Vec<NaiveDate> = row.try_get("days")?;
+        let times: Vec<DateTime<Utc>> = row.try_get("times")?;
+        let later = ids.into_iter().zip(days).zip(times);
         Ok(RaiseWithoutPast {
+            id: row.try_get("id")?,
             employee_id: row.try_get("employee_id")?,
             effective_from: row.try_get("effective_from")?,
             past: PastNotPaid {
@@ -662,6 +685,13 @@ pub async fn raises_without_past(
                 .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
             recorded_by_membership_id: row.try_get("created_by_membership_id")?,
             recorded_at: row.try_get("created_at")?,
+            later: later
+                .map(|((id, effective_from), recorded_at)| RecordedAfter {
+                    id,
+                    effective_from,
+                    recorded_at,
+                })
+                .collect(),
         })
     };
     rows.iter()

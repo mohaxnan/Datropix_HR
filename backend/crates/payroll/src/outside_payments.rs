@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use access::{Caller, DefaultRole};
+use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use db::TenantTx;
@@ -308,9 +308,8 @@ async fn barred_from(
     if own.is_none() {
         return Ok(None);
     }
-    let owner = access::roles::find_role(tx, DefaultRole::Owner.code()).await?;
-    let roles = access::pools::roles_of(tx, member).await?;
-    Ok(own.filter(|_| !owner.is_some_and(|role| roles.contains(&role.id))))
+    let owner = crate::stand_in::is_account_owner(tx, member).await?;
+    Ok(own.filter(|_| !owner))
 }
 
 /// The items that the payslips no longer have, because the run was reopened and changed after the records were taken back: with

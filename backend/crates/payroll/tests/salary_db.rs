@@ -33,7 +33,7 @@ use payroll::salary::{
     self, EmployeeSalary, EmployeeSalaryChange, EmployeeSalaryChangeInput, LaterSalaryKind,
     SalaryAllowanceInput, SalaryPart,
 };
-use payroll::salary_kinds;
+use payroll::salary_kinds::{self, RaiseMonthState};
 use payroll::salary_preview::{self, EmployeeSalaryChangePreview, NotCalculatedReason};
 use people::contract_reviews::{
     self, ContractDecisionInput, RenewalInput, ReviewDecision, ReviewSubject,
@@ -3022,7 +3022,17 @@ async fn the_payslip_says_who_changed_the_pay_inside_the_month() {
     input.keep_later_changes = true;
     w.change_as(&second, w.person, &input).await.unwrap();
     assert_eq!(read(&w.hr, &ACCESS).await, seen);
+    w.calculate(january).await;
+    let seen = read(&w.hr, &ACCESS).await;
+    let reasons = seen[0].recorded.iter().map(|one| one.reason.as_deref());
+    assert!(reasons.eq([Some("Synthetic later raise"), Some("Synthetic housing")]));
     w.move_to(january, RunStatus::Locked).await;
+    let mut input = w.form(day(2027, 1, 11)).await;
+    input.basic_salary = Money::from_halalas(730_000);
+    input.reason = "Synthetic raise after the lock".to_owned();
+    input.keep_later_changes = true;
+    input.check = Some(w.preview_as(&second, w.person, &input).await.unwrap().check);
+    w.change_as(&second, w.person, &input).await.unwrap();
     assert_eq!(read(&w.hr, &ACCESS).await, seen);
 
     // In the list of the run, and for himself in it and on his own payslip: the same amounts, nobody named.
@@ -3069,7 +3079,7 @@ async fn days_between_two_contracts_are_counted_on_the_payslip() {
     calculation_settings::set(&w.module, &caller(&w.hr), &meta(), None, &input)
         .await
         .unwrap();
-    let ends = "UPDATE contracts SET end_date = $2 WHERE employee_id = $1";
+    let ends = "UPDATE contracts SET contract_type = 'FIXED', end_date = $2 WHERE employee_id = $1";
     w.execute(ends, w.person, day(2027, 1, 5)).await;
     let starts = "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
          housing_allowance) SELECT tenant_id, id, 'INDEFINITE', $2, 48, 640000, 150000 FROM employees WHERE id = $1";
@@ -3164,6 +3174,9 @@ async fn a_raise_can_leave_its_closed_months_unpaid_on_purpose() {
 
     let saved = w.change(&input).await.unwrap();
     assert!(saved.differences.is_empty());
+    let audited = "SELECT count(*) FROM audit_events WHERE entity_id = $1 AND action = 'payroll.salary.change' \
+                   AND after_data->'past_not_paid' = '{\"agreed_from\": \"2027-01-15\"}'";
+    assert_eq!(w.sql_i64(audited, saved.salary.contract_id).await, 1);
     let march = w.calculated("2027-03").await;
     assert!(w.differences_in(march).await.is_empty());
     assert_eq!(w.earnings(march).await["BASIC"], 700_000);
@@ -3181,10 +3194,29 @@ async fn a_raise_can_leave_its_closed_months_unpaid_on_purpose() {
         (one.agreed_from, one.effective_from),
         (civil(day(2027, 1, 15)), civil(day(2027, 3, 1)))
     );
-    assert_eq!(one.months, ["2027-01", "2027-02"]);
+    assert_eq!(
+        states(one),
+        [
+            ("2027-01", RaiseMonthState::NotPaid),
+            ("2027-02", RaiseMonthState::NotPaid)
+        ]
+    );
     assert_eq!(one.not_paid_reason, why);
     assert_eq!(one.recorded_by.as_ref().map(|who| who.id), Some(w.own));
-    assert_eq!(one.history_event_id, saved.history_event_id);
+    assert_eq!(one.reason.as_deref(), Some(input.reason.as_str()));
+    assert_eq!(one.history_event_id, Some(saved.history_event_id));
+    // Without the right to the employment history: who and when, and why the months are not paid, not why the pay changed.
+    let short = Caller {
+        principal: w.hr,
+        access: &NoHistory,
+    };
+    let short = salary_kinds::list(&w.module, &short, march).await.unwrap();
+    let [less] = &short.items[..] else {
+        panic!("{short:?}")
+    };
+    assert_eq!(less.recorded_by, one.recorded_by);
+    assert_eq!(less.not_paid_reason, why);
+    assert!(less.reason.is_none() && less.history_event_id.is_none());
     let elsewhere = salary_kinds::list(&w.module, &caller(&w.stranger), march).await;
     assert_eq!(elsewhere.unwrap_err().code, ErrorCode::NotFound);
     let ctx = people::Ctx {
@@ -3202,6 +3234,202 @@ async fn a_raise_can_leave_its_closed_months_unpaid_on_purpose() {
     let over = w.preview_as(&w.hr, w.person, &over).await.unwrap();
     assert_eq!(over.months.len(), 2);
     assert!(over.months.iter().all(|month| month.raise_left_unpaid));
+    w.db.drop_database().await;
+}
+
+fn states(raise: &salary_kinds::RaiseWithoutPastPay) -> Vec<(&str, RaiseMonthState)> {
+    let months = raise.months.iter();
+    months.map(|one| (one.month.as_str(), one.state)).collect()
+}
+
+impl World {
+    /// January and February are locked; a raise of his to `basic` is agreed from 15 January and paid from 1 March.
+    async fn months_left_unpaid(&self, basic: i64) -> [Uuid; 2] {
+        let mut runs = [Uuid::nil(); 2];
+        for (run, month) in runs.iter_mut().zip(["2027-01", "2027-02"]) {
+            *run = self.calculated(month).await;
+            self.move_to(*run, RunStatus::Locked).await;
+        }
+        self.leave_unpaid(&self.hr, basic).await;
+        runs
+    }
+
+    async fn leave_unpaid(&self, who: &Principal, basic: i64) {
+        let mut input = self.form(day(2027, 3, 1)).await;
+        input.basic_salary = Money::from_halalas(basic);
+        input.kind = Some(SalaryChangeKind::Raise);
+        input.past_not_paid = Some(PastNotPaid {
+            agreed_from: civil(day(2027, 1, 15)),
+            reason: "Agreed with him in writing".to_owned(),
+        });
+        self.change_as(who, self.person, &input).await.unwrap();
+    }
+
+    async fn left_unpaid(&self, run: Uuid) -> Vec<salary_kinds::RaiseWithoutPastPay> {
+        let list = salary_kinds::list(&self.module, &caller(&self.hr), run).await;
+        list.unwrap().items
+    }
+}
+
+/// T-0280 S7: the first month of the raise is skipped, so the next run is the first to pay it, and only that one names it.
+#[tokio::test]
+async fn a_raise_without_its_past_is_named_by_the_first_run_that_pays_it() {
+    let w = world().await;
+    w.months_left_unpaid(700_000).await;
+    let march = w.run("2027-03").await;
+    assert_eq!(w.left_unpaid(march).await.len(), 1);
+    payroll::month_order::skip(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        march,
+        &PayrollRunSkipInput {
+            reason: "Synthetic: paid outside.".to_owned(),
+            wages_paid_outside: true,
+        },
+    )
+    .await
+    .unwrap();
+    let april = w.calculated("2027-04").await;
+    assert!(w.left_unpaid(march).await.is_empty(), "it pays nobody");
+    let shown = w.left_unpaid(april).await;
+    assert_eq!(shown.len(), 1);
+    assert_eq!(
+        states(&shown[0]),
+        [
+            ("2027-01", RaiseMonthState::NotPaid),
+            ("2027-02", RaiseMonthState::NotPaid)
+        ]
+    );
+    w.move_to(april, RunStatus::Locked).await;
+    let may = w.calculated("2027-05").await;
+    assert!(w.left_unpaid(may).await.is_empty());
+    assert_eq!(w.left_unpaid(april).await.len(), 1);
+    w.db.drop_database().await;
+}
+
+/// T-0280 S7: the months between are named as they are now: opened again, and paid after all by a later raise.
+#[tokio::test]
+async fn the_months_of_a_raise_without_its_past_are_named_as_they_are() {
+    let w = world().await;
+    let [_, february] = w.months_left_unpaid(700_000).await;
+    let march = w.calculated("2027-03").await;
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let owner = member_with_role(migrator, app, w.tenant, DefaultRole::Owner).await;
+    payroll::reopen::reopen(
+        &w.module,
+        &caller(&owner),
+        &meta(),
+        february,
+        &payroll::reopen::PayrollRunReopenInput {
+            reason: "Synthetic reopen reason".into(),
+            expected_reopen_count: 0,
+            acknowledge_bank_file: false,
+        },
+    )
+    .await
+    .unwrap();
+    let now = w.left_unpaid(march).await;
+    assert_eq!(
+        states(&now[0]),
+        [
+            ("2027-01", RaiseMonthState::NotPaid),
+            ("2027-02", RaiseMonthState::Open)
+        ]
+    );
+
+    // A raise from 1 January: the closed month owes it as a difference, the open one pays it itself, also once it is locked again.
+    let mut later = w.form(day(2027, 1, 1)).await;
+    later.basic_salary = Money::from_halalas(650_000);
+    later.keep_later_changes = true;
+    let shown = w.preview_as(&w.hr, w.person, &later).await.unwrap();
+    assert!(shown.months[0].raise_left_unpaid);
+    later.check = Some(shown.check);
+    w.change(&later).await.unwrap();
+    let paid = [
+        ("2027-01", RaiseMonthState::PaidByLaterChange),
+        ("2027-02", RaiseMonthState::PaidByLaterChange),
+    ];
+    assert_eq!(states(&w.left_unpaid(march).await[0]), paid);
+    w.calculate(february).await;
+    w.move_to(february, RunStatus::Locked).await;
+    w.calculate(march).await;
+    assert_eq!(states(&w.left_unpaid(march).await[0]), paid);
+
+    // So a third raise over them pays only what it adds (q1108-1).
+    let mut third = w.form(day(2027, 1, 1)).await;
+    third.basic_salary = Money::from_halalas(660_000);
+    third.keep_later_changes = true;
+    let third = w.preview_as(&w.hr, w.person, &third).await.unwrap();
+    assert_eq!(third.months.len(), 2);
+    assert!(third.months.iter().all(|month| !month.raise_left_unpaid));
+
+    // The difference of January is taken back: that month is not paid after all.
+    let mut tx = app.begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE payroll_payslip_corrections SET cancelled_at = now(), cancel_reason = 'MISTAKE' \
+         WHERE contract_pay_change_id IS NOT NULL",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        states(&w.left_unpaid(march).await[0]),
+        [("2027-01", RaiseMonthState::NotPaid), paid[1]]
+    );
+    w.db.drop_database().await;
+}
+
+/// T-0280 S7: whoever chose not to pay the past does not approve that run in somebody's place, the account owner excepted; and the
+/// employee himself is not told who chose it.
+#[tokio::test]
+async fn whoever_left_the_past_unpaid_does_not_approve_the_run() {
+    use approvals::{StandInAttempt, StandInGuard};
+
+    let w = world().await;
+    w.months_left_unpaid(700_000).await;
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let admin = || member_with_role(migrator, app, w.tenant, DefaultRole::HrAdmin);
+    let (chooser, other) = (admin().await, admin().await);
+    let owner = member_with_role(migrator, app, w.tenant, DefaultRole::Owner).await;
+    w.leave_unpaid(&chooser, 710_000).await;
+    w.leave_unpaid(&owner, 720_000).await;
+    let march = w.calculated("2027-03").await;
+    assert_eq!(w.left_unpaid(march).await.len(), 3);
+
+    let asked = async |who: &Principal, run: Uuid| {
+        let mut tx = app.begin_tenant(&w.tenant).await.unwrap();
+        let attempt = StandInAttempt {
+            request_type_code: "payroll_run",
+            entity_ref: Some(run),
+            membership_id: who.membership_id,
+        };
+        let guard = payroll::stand_in::PreparersGuard;
+        guard.check(&mut tx, attempt).await
+    };
+    let refused = asked(&chooser, march).await.unwrap_err();
+    assert_eq!(refused.details[0].code, "PREPARED_THE_RUN");
+    asked(&owner, march).await.unwrap();
+    asked(&other, march).await.unwrap();
+    // The next month pays nothing of that choice.
+    w.move_to(march, RunStatus::Locked).await;
+    let april = w.calculated("2027-04").await;
+    asked(&chooser, april).await.unwrap();
+
+    let mut tx = app.begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET membership_id = $2 WHERE id = $1")
+        .bind(w.person)
+        .bind(other.membership_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let own = salary_kinds::list(&w.module, &caller(&other), march).await;
+    for one in own.unwrap().items {
+        assert!(one.recorded_by.is_none() && one.reason.is_none());
+        assert!(one.history_event_id.is_none() && !one.not_paid_reason.is_empty());
+    }
     w.db.drop_database().await;
 }
 

@@ -181,7 +181,8 @@ pub struct SalaryDifferenceMonth {
     /// more is settled outside payroll too. In no sum; empty without one. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub days_settled_outside: Vec<CivilDate>,
-    /// An earlier raise was agreed for that month and, on purpose, not paid for it: `difference` pays that one too. Always sent.
+    /// An earlier raise was agreed for that month and, on purpose, not paid for it: `difference` pays that one too. False once a later
+    /// change is dated from the first of those days: the pay before is the pay of that change. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub raise_left_unpaid: bool,
     /// The wage social insurance is counted on in that month, before and now; null without social insurance. No share is

@@ -110,7 +110,7 @@ pub async fn preview_employee_salary_change(
     operation_id = "listRaisesWithoutPastPay",
     params(PayrollRunPath),
     responses(
-        (status = 200, description = "The raises that this run pays first and whose closed months before are not paid, with the reason.", body = RaiseWithoutPastPayList),
+        (status = 200, description = "The raises that this run pays first and whose months before are not paid, with the reason.", body = RaiseWithoutPastPayList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

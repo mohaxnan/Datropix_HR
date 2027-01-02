@@ -775,7 +775,7 @@ async fn whoever_left_is_named_until_somebody_answers() {
     let twin = payslip(&w, january.id, w.people[2]).await;
     execute(
         &w,
-        "UPDATE employees SET end_date = DATE '2027-02-15' WHERE id = $1",
+        "UPDATE employees SET status = 'INACTIVE', end_date = DATE '2027-02-15' WHERE id = $1",
         late,
     )
     .await;

@@ -5996,9 +5996,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description For whoever approves the run (T-0280 S7): the raises that were agreed from a closed month, are paid from a day of the month of
-         *     this run on, and are not paid for the closed months between, with the reason somebody gave for it. Two for the same day are both
-         *     here, and the one that was recorded later is paid. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run.
+         * @description For whoever approves the run (T-0280 S7): the raises that were agreed from a closed month, that this run is the first to pay, and
+         *     that are not paid for the months between, with the reason somebody gave for it and what became of each of those months. A skipped
+         *     run pays nobody and has none; the next one has them. Two for the same day are both here, and the one that was recorded later is
+         *     paid. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run.
          */
         get: operations["listRaisesWithoutPastPay"];
         put?: never;
@@ -21286,7 +21287,7 @@ export interface components {
         PastNotPaid: {
             /** @description The day it was agreed from, before the first day it is paid. */
             agreed_from: components["schemas"]["CivilDate"];
-            /** @description Why the months between are not paid, 10-300 characters after trimming. */
+            /** @description Why the months between are not paid, 10-300 characters after trimming. Everybody who may read employees sees it in the history of the employee, so a form says so next to the field. */
             reason: string;
         };
         /**
@@ -24607,6 +24608,17 @@ export interface components {
          * @enum {string}
          */
         QuantityUnit: "DAYS" | "DAYS_X100";
+        /**
+         * @description What a month between the two days of such a raise pays him. NOT_PAID: it is closed and paid him without the raise. OPEN: its run is open, for example after it was opened again, and pays him without the raise. SKIPPED: nobody was paid with it here. PAID_BY_LATER_CHANGE: a change that was recorded later is dated in it and pays it, with a run of its own or as a difference.
+         * @enum {string}
+         */
+        RaiseMonthState: "NOT_PAID" | "OPEN" | "SKIPPED" | "PAID_BY_LATER_CHANGE";
+        /** @description One month between the two days. */
+        RaiseWithoutPastMonth: {
+            /** @description `YYYY-MM`. */
+            month: string;
+            state: components["schemas"]["RaiseMonthState"];
+        };
         /** @description A raise that a run pays first and that was agreed from an earlier day, without its past. */
         RaiseWithoutPastPay: {
             agreed_from: components["schemas"]["CivilDate"];
@@ -24617,17 +24629,17 @@ export interface components {
             employee: components["schemas"]["EmployeeRef"];
             /**
              * Format: uuid
-             * @description Its line in the employment history, where the paper of the decision is.
+             * @description Its line in the employment history, where the paper of the decision is. As `reason`.
              */
-            history_event_id: string;
-            /** @description The closed months since `agreed_from` that paid him without it (`YYYY-MM`). */
-            months: string[];
+            history_event_id: string | null;
+            /** @description The months from `agreed_from` until `effective_from` that have a payroll run of his, oldest first, as they are now. A month without one, as those before the company's first run here, is not named: only `agreed_from` tells of it. */
+            months: components["schemas"]["RaiseWithoutPastMonth"][];
             /** @description Why they are not paid. */
             not_paid_reason: string;
-            /** @description Why the pay changed. */
-            reason: string;
+            /** @description Why the pay changed. Null without `people.employee.read`, and to the employee himself. */
+            reason: string | null;
             recorded_at: components["schemas"]["Timestamp"];
-            /** @description Null for a user without an employee record. */
+            /** @description Null for a user without an employee record, and to the employee himself. */
             recorded_by: components["schemas"]["EmployeeRef"] | null;
         };
         RaiseWithoutPastPayList: {
@@ -26706,7 +26718,7 @@ export interface components {
             outside_run?: components["schemas"]["OutsideRunDifference"] | null;
             /** @description True when the month was paid with other amounts than the pay that is recorded today gives. The raise does not settle that gap, a correction of the payslip does. Always sent. */
             paid_differs?: boolean;
-            /** @description An earlier raise was agreed for that month and, on purpose, not paid for it (`past_not_paid`), so `difference` pays that one too. Always sent. */
+            /** @description An earlier raise was agreed for that month and, on purpose, not paid for it (`past_not_paid`), so `difference` pays that one too. False once a later change is dated from the first of those days: the pay before is the pay of that change. Always sent. */
             raise_left_unpaid?: boolean;
             /** Format: uuid */
             run_id: string;
@@ -45279,7 +45291,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The raises that this run pays first and whose closed months before are not paid, with the reason. */
+            /** @description The raises that this run pays first and whose months before are not paid, with the reason. */
             200: {
                 headers: {
                     [name: string]: unknown;

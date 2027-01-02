@@ -435,7 +435,14 @@ pub async fn change(
                 after["reason"] = json!(reason);
                 after["contract_pay_change_id"] = json!(recorded.id);
                 after["kind"] = json!(input.kind);
-                after["past_not_paid"] = json!(input.past_not_paid);
+                // Only the day: the reason is free text about a person, and it
+                // stands with the change itself.
+                after["past_not_paid"] = json!(
+                    input
+                        .past_not_paid
+                        .as_ref()
+                        .map(|past| json!({ "agreed_from": past.agreed_from }))
+                );
                 after["kept_later_changes"] = json!(state.later.len());
                 after["moved_later"] = json!(moved_later);
                 after["owed_for_closed_months"] = json!(differences);

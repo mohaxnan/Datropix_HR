@@ -7,25 +7,29 @@
 //!   closed months go on reading the pay they had: nothing that is worked out for them later, a changed day, a correction or the
 //!   month opened again, brings the raise back or takes it away. Only another raise dated in those months does, and its preview
 //!   says so ([`crate::salary_preview::SalaryDifferenceMonth::raise_left_unpaid`]).
-//! - **Who approves** reads the choice and the reason in the run that pays the raise first ([`list`]); the employment history has both.
+//! - **Who approves** reads the choice and the reason in the run that pays the raise first ([`list`]), and what became of each month between;
+//!   the employment history has both. A skipped run pays nobody, so the next one says it.
+//! - **Whoever made that choice** does not approve that run in somebody's place, the account owner excepted ([`crate::stand_in`]).
 //! - **A correction** ([`SalaryChangeKind::Correction`]) starts in his open payroll month, neither before it nor after.
 
+use std::collections::BTreeMap;
+
 use access::Caller;
-use chrono::{Months, NaiveDate};
+use chrono::{DateTime, Months, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, EmployeeRef, Timestamp};
 use people::events::FieldChange;
-use people::pay_changes::{self, SalaryChangeKind};
+use people::pay_changes::{self, RaiseWithoutPast, SalaryChangeKind};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::group_rights::{GroupRight, on_run};
-use crate::runs::{RunStatus, load};
+use crate::group_rights::{GroupRight, holds, on_run};
+use crate::runs::{PayrollRun, RunStatus, load};
 use crate::salary::{
     EmployeeSalaryChangeInput, State, is_open, last_closed, month_closed, month_of, month_text,
 };
 use crate::time_locks::{PersonRun, runs_paying};
-use crate::{Payroll, conflict, invalid};
+use crate::{Payroll, conflict, invalid, query_failed};
 
 /// 409 detail code (field `effective_from`): a correction after his open payroll month.
 pub const CORRECTION_SCHEDULED: &str = "CORRECTION_SCHEDULED";
@@ -114,7 +118,8 @@ fn next(month: NaiveDate) -> Result<NaiveDate, AppError> {
         .ok_or_else(AppError::internal)
 }
 
-/// From the day a raise was agreed from until the day it is paid.
+/// From the day a raise was agreed from until the day it is paid, or until the first day a change recorded after it pays: from
+/// there on the pay before another raise is the pay of that change, not the one without this raise.
 pub(crate) struct LeftUnpaid {
     agreed_from: NaiveDate,
     paid_from: NaiveDate,
@@ -123,7 +128,8 @@ pub(crate) struct LeftUnpaid {
 impl LeftUnpaid {
     /// A day of `first..=last` lies between them.
     pub(crate) fn covers(&self, (first, last): (NaiveDate, NaiveDate)) -> bool {
-        self.agreed_from <= last && first < self.paid_from
+        let day = self.agreed_from.max(first);
+        day <= last && day < self.paid_from
     }
 }
 
@@ -136,9 +142,37 @@ pub(crate) async fn left_unpaid(
         .into_iter()
         .map(|one| LeftUnpaid {
             agreed_from: one.past.agreed_from.as_naive(),
-            paid_from: one.effective_from,
+            paid_from: one
+                .later
+                .iter()
+                .map(|change| change.effective_from)
+                .fold(one.effective_from, NaiveDate::min),
         })
         .collect())
+}
+
+/// What a month between the two days of such a raise pays him.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RaiseMonthState {
+    /// It is closed and paid him without the raise.
+    NotPaid,
+    /// Its run is open, for example after it was opened again, and pays him without the raise.
+    Open,
+    /// It was skipped: nobody was paid with it here.
+    Skipped,
+    /// A change that was recorded later is dated in it and pays it, with a run of its own or as a difference.
+    PaidByLaterChange,
+}
+
+/// One month between the two days.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RaiseWithoutPastMonth {
+    /// `YYYY-MM`.
+    pub month: String,
+    pub state: RaiseMonthState,
 }
 
 /// A raise that a run pays first and that was agreed from an earlier day, without its past.
@@ -149,20 +183,23 @@ pub struct RaiseWithoutPastPay {
     pub agreed_from: CivilDate,
     /// The first day it is paid.
     pub effective_from: CivilDate,
-    /// The closed months since `agreed_from` that paid him without it (`YYYY-MM`).
-    pub months: Vec<String>,
+    /// The months from `agreed_from` until `effective_from` that have a payroll run of his, oldest first, as they are now. A month
+    /// without one, as those before the company's first run here, is not named: only `agreed_from` tells of it.
+    pub months: Vec<RaiseWithoutPastMonth>,
     /// Why they are not paid.
     pub not_paid_reason: String,
-    /// Why the pay changed.
-    pub reason: String,
+    /// Why the pay changed. Null without `people.employee.read`, and to the employee himself.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub reason: Option<String>,
     /// What changed, as in the employment history.
     pub changes: Vec<FieldChange>,
-    /// Null for a user without an employee record.
+    /// Null for a user without an employee record, and to the employee himself.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub recorded_by: Option<EmployeeRef>,
     pub recorded_at: Timestamp,
-    /// Its line in the employment history, where the paper of the decision is.
-    pub history_event_id: Uuid,
+    /// Its line in the employment history, where the paper of the decision is. As `reason`.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub history_event_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -172,8 +209,8 @@ pub struct RaiseWithoutPastPayList {
     pub items: Vec<RaiseWithoutPastPay>,
 }
 
-/// Needs `payroll.run.read`, or a role in the run's pay group: for whoever approves the run. The raises that are paid from a day
-/// of its month on and whose closed months before it are not paid. 404 unknown run.
+/// Needs `payroll.run.read`, or a role in the run's pay group: for whoever approves the run. The raises without their past that this
+/// run pays first ([`first_paid_by`]), with every month between. 404 unknown run.
 pub async fn list(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -186,39 +223,36 @@ pub async fn list(
     on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let run = load(&mut tx, run_id).await?;
     let run = run.ok_or_else(AppError::not_found)?;
-    let covered = crate::pay_groups::crew(&mut tx, &run, None).await?;
-    let covered: Vec<Uuid> = covered.into_iter().map(|one| one.id).collect();
-    let days = (run.period_start.as_naive(), run.period_end.as_naive());
-    let raises = pay_changes::raises_without_past(&mut tx, &covered, Some(days)).await?;
+    let raises = first_paid_by(&mut tx, &run).await?;
     let refs: Vec<Uuid> = raises
         .iter()
         .flat_map(|one| [one.employee_id, one.recorded_by_membership_id])
         .collect();
     let org = module.attendance.approvals.org.clone();
     let names = org.names(&mut tx, &refs).await?;
+    // The same two rules as on the payslip ([`crate::payslips::get`]).
+    let own =
+        people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?;
+    let reads_history = holds(&mut tx, caller, people::EMPLOYEE_READ).await?;
     let mut items = Vec::with_capacity(raises.len());
     for one in raises {
-        let agreed = month_of(one.past.agreed_from.as_naive())?;
-        let runs = runs_paying(&mut tx, one.employee_id, agreed, false).await?;
-        let mut months: Vec<String> = runs
-            .iter()
-            .filter(|(_, month, status)| *month < one.effective_from && paid(status))
-            .map(|(_, month, _)| month_text(*month))
-            .collect();
-        months.sort();
-        months.dedup();
+        let himself = own == Some(one.employee_id);
+        let months = months_between(&mut tx, &one).await?;
         let employee = names.get(&one.employee_id).cloned();
+        let recorded_by = names.get(&one.recorded_by_membership_id).cloned();
+        let history = (reads_history && !himself).then_some((one.reason, one.history_event_id));
+        let (reason, history_event_id) = history.unzip();
         items.push(RaiseWithoutPastPay {
             employee: employee.ok_or_else(AppError::internal)?,
             agreed_from: one.past.agreed_from,
             effective_from: CivilDate::from_naive(one.effective_from),
             months,
             not_paid_reason: one.past.reason,
-            reason: one.reason,
+            reason,
             changes: one.changes,
-            recorded_by: names.get(&one.recorded_by_membership_id).cloned(),
+            recorded_by: recorded_by.filter(|_| !himself),
             recorded_at: Timestamp::from_datetime(one.recorded_at),
-            history_event_id: one.history_event_id,
+            history_event_id,
         });
     }
     tx.commit().await?;
@@ -226,7 +260,148 @@ pub async fn list(
     Ok(RaiseWithoutPastPayList { items })
 }
 
-/// Closed, and not skipped: a skipped month paid nobody here.
-fn paid(status: &str) -> bool {
-    !is_open(status) && RunStatus::from_db(status) != Some(RunStatus::Skipped)
+/// Who chose, for a raise that `run_id` pays first, not to pay its past.
+pub(crate) async fn choosers_of_run(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+) -> Result<Vec<Uuid>, AppError> {
+    let Some(run) = load(tx, run_id).await? else {
+        return Ok(Vec::new());
+    };
+    let raises = first_paid_by(tx, &run).await?;
+    Ok(raises
+        .into_iter()
+        .map(|one| one.recorded_by_membership_id)
+        .collect())
+}
+
+/// The raises without their past that `run` is the first to pay: of its people, paid from a day of its month or before, and no earlier
+/// run of theirs since that day that was not skipped. None for a skipped run: it pays nobody.
+async fn first_paid_by(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+) -> Result<Vec<RaiseWithoutPast>, AppError> {
+    if run.status == RunStatus::Skipped {
+        return Ok(Vec::new());
+    }
+    let month = run.period_start.as_naive();
+    let crew = crate::pay_groups::crew(tx, run, None).await?;
+    let crew: Vec<Uuid> = crew.into_iter().map(|one| one.id).collect();
+    let until = Some(run.period_end.as_naive());
+    let mut raises = pay_changes::raises_without_past(tx, &crew, until).await?;
+    let paid = paid_before(tx, &raises, month).await?;
+    raises.retain(|one| !paid.contains(&one.id));
+    let mut first = Vec::with_capacity(raises.len());
+    for one in raises {
+        // A run that was opened and not calculated yet pays it as well.
+        let since = month_of(one.effective_from)?;
+        let runs = runs_paying(tx, one.employee_id, since, false).await?;
+        if !runs.iter().any(|(_, of, s)| *of < month && !skipped(s)) {
+            first.push(one);
+        }
+    }
+    Ok(first)
+}
+
+/// Those of `raises` that a payslip of a month before `month` paid already: the most of them, so they are left out in one read.
+async fn paid_before(
+    tx: &mut TenantTx,
+    raises: &[RaiseWithoutPast],
+    month: NaiveDate,
+) -> Result<Vec<Uuid>, AppError> {
+    let ids: Vec<Uuid> = raises.iter().map(|one| one.id).collect();
+    let employees: Vec<Uuid> = raises.iter().map(|one| one.employee_id).collect();
+    let since: Vec<NaiveDate> = raises
+        .iter()
+        .map(|one| month_of(one.effective_from))
+        .collect::<Result<_, _>>()?;
+    sqlx::query_scalar(
+        "SELECT x.id FROM unnest($2::uuid[], $3::uuid[], $4::date[]) AS x(id, employee_id, since) \
+         WHERE EXISTS (SELECT 1 FROM payroll_payslips p \
+           JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+           WHERE p.tenant_id = $1 AND p.employee_id = x.employee_id AND NOT r.is_trial AND r.status <> 'SKIPPED' \
+             AND r.period_start >= x.since AND r.period_start < $5)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .bind(employees)
+    .bind(since)
+    .bind(month)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which raises were paid before"))
+}
+
+/// A run of a month between: (id, first and last day, status, when it was calculated, the changes whose difference for it stands).
+type MonthRun = (
+    Uuid,
+    NaiveDate,
+    NaiveDate,
+    String,
+    Option<DateTime<Utc>>,
+    Vec<Uuid>,
+);
+
+/// The months of `raise` from the day it was agreed from until the day it is paid, and what each pays.
+async fn months_between(
+    tx: &mut TenantTx,
+    raise: &RaiseWithoutPast,
+) -> Result<Vec<RaiseWithoutPastMonth>, AppError> {
+    let agreed = month_of(raise.past.agreed_from.as_naive())?;
+    let runs = runs_paying(tx, raise.employee_id, agreed, false).await?;
+    let ids: Vec<Uuid> = runs
+        .into_iter()
+        .filter(|(_, month, _)| *month < raise.effective_from)
+        .map(|(id, ..)| id)
+        .collect();
+    let runs: Vec<MonthRun> = sqlx::query_as(
+        "SELECT r.id, r.period_start, r.period_end, r.status, r.calculated_at, ARRAY( \
+           SELECT c.contract_pay_change_id FROM payroll_payslip_corrections c \
+           WHERE c.tenant_id = r.tenant_id AND c.run_id = r.id AND c.employee_id = $3 AND c.cancelled_at IS NULL \
+             AND c.contract_pay_change_id IS NOT NULL AND (c.net_difference > 0 OR c.outside_run_now IS NOT NULL)) \
+         FROM payroll_runs r WHERE r.tenant_id = $1 AND r.id = ANY($2) ORDER BY r.period_start, r.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .bind(raise.employee_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the months a raise is not paid for"))?;
+    let mut months: BTreeMap<NaiveDate, RaiseMonthState> = BTreeMap::new();
+    for (_, first, last, status, calculated_at, differences) in runs {
+        let open = is_open(&status);
+        // A month that was open when the later change was recorded pays it itself; a closed one owes it as a difference, and that can
+        // be taken back.
+        let later = raise.later.iter().any(|change| {
+            let itself = change.effective_from <= last
+                && (open || calculated_at.is_some_and(|at| at > change.recorded_at));
+            itself || differences.contains(&change.id)
+        });
+        let state = if skipped(&status) {
+            RaiseMonthState::Skipped
+        } else if later {
+            RaiseMonthState::PaidByLaterChange
+        } else if open {
+            RaiseMonthState::Open
+        } else {
+            RaiseMonthState::NotPaid
+        };
+        // Two runs of one month, one of them skipped: the other one pays him.
+        let of_month = months.entry(first).or_insert(state);
+        if *of_month == RaiseMonthState::Skipped {
+            *of_month = state;
+        }
+    }
+    Ok(months
+        .into_iter()
+        .map(|(month, state)| RaiseWithoutPastMonth {
+            month: month_text(month),
+            state,
+        })
+        .collect())
+}
+
+/// A skipped month pays nobody here.
+fn skipped(status: &str) -> bool {
+    RunStatus::from_db(status) == Some(RunStatus::Skipped)
 }
