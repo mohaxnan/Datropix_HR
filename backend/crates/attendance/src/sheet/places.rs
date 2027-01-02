@@ -408,6 +408,66 @@ pub(super) async fn of_day(
     Ok(SheetKey::of_entity(history.on(date), month))
 }
 
+/// The days of `month` of `employee` that stand on no sheet, confirmed or open. A pay group with a cut-off day begins with its first
+/// run, on the first of a month: what its days leave out before that run is on none, and he is not on the sheet of his legal entity.
+pub(super) async fn on_no_sheet(
+    locks: &dyn PayrollLocks,
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+) -> Result<Vec<NaiveDate>, AppError> {
+    let here = locks.sheet_places(tx, month).await?;
+    if !here.elsewhere.contains(&employee) {
+        return Ok(Vec::new());
+    }
+    let next = month.checked_add_months(Months::new(1)).unwrap_or(month);
+    let later = locks.sheet_places(tx, next).await?;
+    let mut stands: Vec<Span> = Vec::new();
+    for (places, of) in [(&here, month), (&later, next)] {
+        for group in &places.groups {
+            let Some(days) = group.people.get(&employee) else {
+                continue;
+            };
+            if !unknown_to(tx, group, of).await?.contains(&employee) {
+                stands.push(*days);
+            } else if of == month {
+                // His days of the month stand on the sheet of his legal entity.
+                return Ok(Vec::new());
+            }
+        }
+    }
+    if let Some((_, first)) = later.early.get(&employee) {
+        stands.push((*first, last_day(month)));
+    }
+    let confirmed: Vec<Span> = sqlx::query_as(
+        "SELECT d.work_date, d.work_date FROM time_sheets s \
+         JOIN time_sheet_days d ON d.tenant_id = s.tenant_id AND d.version_id = s.current_version_id \
+         WHERE s.tenant_id = $1 AND s.month IN ($2, $3) AND d.employee_id = $4 \
+         UNION SELECT p.first_day, p.last_day FROM time_sheets s \
+         JOIN time_sheet_people p ON p.tenant_id = s.tenant_id AND p.version_id = s.current_version_id \
+         WHERE s.tenant_id = $1 AND s.month IN ($2, $3) AND p.employee_id = $4 AND p.first_day IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(month)
+    .bind(next)
+    .bind(employee)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the confirmed days of a person"))?;
+    stands.extend(confirmed);
+    let free = |day: &NaiveDate| {
+        !stands
+            .iter()
+            .any(|(first, last)| (*first..=*last).contains(day))
+    };
+    let end = last_day(month);
+    Ok(month
+        .iter_days()
+        .take_while(|day| *day <= end)
+        .filter(free)
+        .collect())
+}
+
 /// The confirmed sheet of `month` or `next` on which the day stands although it stored none: it left him out, or has no effect.
 async fn without_days(
     tx: &mut TenantTx,
