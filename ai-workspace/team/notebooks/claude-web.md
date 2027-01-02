@@ -9,6 +9,7 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0290: all webs of the settlements are in `task/T-0290-settlement-web-joined`. What a settlement knows only at reading (open months, differences, open sheets, the attendance review) is missing in the answer of a change: `useSettlementNow.ts` reads it again, and `rest` says whether it is known. The page reads `/document`, so a test that changes a settlement answer must change that one. The mock's `asAnswered` does as the contract says. `FormulaSentence` has `foldable`. The word is «المخالصة»; only the settings page and its first tab keep «تسوية».
 - 2027-01-02, T-0280 S3q: settings of pay items save at once. `useAtOnce(atOnce, submit)` sends without showing the dialog and shows it only when the change did not end well. `InfoMark` (`components/ui/info-mark.tsx`) holds what a list does not say; its popover has the role dialog, so a test must name the dialog it wants.
   A payslip with `facts.words` below 3 has the old names (`oldItemLine.*`). A field that asks the server about a formula must stay mounted while the formula is wrong for a moment, or what was typed is lost.
 - 2027-01-02, run page as a whole: `LOAN_PAYOUT` is an addition for the server and stands in the band of the loans in the new table only (`isPayout` in `groupedTable.ts`). `daysToPay` (`landing/landingModel.ts`) says nothing for a month that is finished, nor for an older month that was never run.

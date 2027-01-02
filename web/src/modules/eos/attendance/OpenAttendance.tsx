@@ -10,6 +10,9 @@ import { useEosTranslation } from '../useEosTranslation';
 // What attendance still holds about somebody who may never be in a run again (`eos/src/open_attendance.rs`). Worked out at reading: in the
 // answer of a change it is empty.
 
+/** The overtime of a month that paid it by hand stands apart on the server: it is in neither of the first two. */
+const AMOUNTS = [['toPay', 'to_pay'], ['toTake', 'to_take'], ['handToPay', 'by_hand_to_pay'], ['handToTake', 'by_hand_to_take']] as const;
+
 /** What the changed days that no run has are worth, and that nothing settles them by itself. */
 export function OpenDifferences({ settlement: s }: { settlement: Settlement }) {
   const { t } = useEosTranslation();
@@ -17,16 +20,14 @@ export function OpenDifferences({ settlement: s }: { settlement: Settlement }) {
   if (!sum) return null;
   return (
     <span className="block">
-      {sum.to_pay > 0 ? (
-        <span className="block">
-          {t('openAttendance.toPay')} <Money halalas={sum.to_pay} unit />
-        </span>
-      ) : null}
-      {sum.to_take < 0 ? (
-        <span className="block">
-          {t('openAttendance.toTake')} <Money halalas={-sum.to_take} unit />
-        </span>
-      ) : null}
+      {AMOUNTS.map(([word, field]) => {
+        const amount = sum[field] ?? 0;
+        return amount === 0 ? null : (
+          <span key={field} className="block">
+            {t(`openAttendance.${word}`)} <Money halalas={Math.abs(amount)} unit />
+          </span>
+        );
+      })}
       {sum.without_amount > 0 ? <span className="block">{t('openAttendance.noAmount', { number: sum.without_amount })}</span> : null}
       <span className="block">{t('openAttendance.byHand')}</span>
     </span>

@@ -1526,10 +1526,12 @@
   "openAttendance": {
     "toPay": "In favour of the employee:",
     "toTake": "Against the employee:",
-    "noAmount": "Days without an amount, so in neither of the two: {{number}}.",
+    "noAmount": "Days without an amount, so in none of the amounts here: {{number}}.",
     "byHand": "Nothing pays or deducts them by itself: HR settles them by hand.",
     "days": "days from {{from}} to {{to}}",
     "open": "Open the sheet",
-    "group": "sheet of a pay group"
+    "group": "sheet of a pay group",
+    "handToPay": "Overtime paid by hand, in favour of the employee:",
+    "handToTake": "Overtime paid by hand above what is right, against the employee:"
   }
 }

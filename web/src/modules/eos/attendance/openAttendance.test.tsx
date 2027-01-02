@@ -45,8 +45,15 @@ describe('what attendance still holds about a leaver (#1127)', () => {
     expect(await screen.findByText('In favour of the employee:')).toHaveTextContent('123.45');
     expect(screen.getByText('Against the employee:')).toHaveTextContent('67.00');
     expect(screen.getByText('Against the employee:')).not.toHaveTextContent('-');
-    expect(screen.getByText('Days without an amount, so in neither of the two: 1.')).toBeInTheDocument();
+    expect(screen.getByText('Days without an amount, so in none of the amounts here: 1.')).toBeInTheDocument();
     expect(screen.getByText('Nothing pays or deducts them by itself: HR settles them by hand.')).toBeInTheDocument();
+  });
+
+  it('overtime paid by hand is said although the two sums are 0 (q1127-4)', async () => {
+    show({ warnings: ['ATTENDANCE_DIFFERENCES_OPEN'], attendance_differences: { count: 2, to_pay: 0, to_take: 0, by_hand_to_pay: 25_000, by_hand_to_take: -4_000, without_amount: 0 } });
+    expect(await screen.findByText('Overtime paid by hand, in favour of the employee:')).toHaveTextContent('250.00');
+    expect(screen.getByText('Overtime paid by hand above what is right, against the employee:')).toHaveTextContent(/: 40\.00/);
+    expect(screen.queryByText('In favour of the employee:')).toBeNull();
   });
 
   it('names the sheets that are still open; only that of a legal entity has a page, for who reads attendance', async () => {
