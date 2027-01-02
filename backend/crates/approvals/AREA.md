@@ -18,6 +18,8 @@ append-only approval history; effects leave through the outbox.
 | `config::{bound_chain, save_bound_chain}`, `requests::submit_in_bound` | `src/config.rs`, `src/requests.rs` | T-0250 S3; the chain of ONE record of a module (a pay group): the module names it at the submit; same step checks, right and audit |
 | `requests::{submit, decide, cancel, resubmit, get, list_mine, inbox, history_by_actor}` | `src/requests.rs` | row lock per transition; history + audit in the same tx |
 | `overview::{list, export_rows, record_export}` | `src/overview.rs` | T-0206; all requests in reach: one condition for rows, total, search and file |
+| `bulk::decide` | `src/bulk.rs` | T-0298; several waiting requests, each through `requests::decide_one` in its own tx |
+| `requests::{list_mine_of, count_mine}`, `overview::counts` | `src/requests.rs`, `src/overview.rs`, `src/counts.rs` | T-0298; filter and counts per state |
 | `stand_in::{hand_over, decide_for}`, `StandInGuard` | `src/stand_in.rs`, `src/lib.rs` | T-0206; the approver is away |
 | `remind::{remind, before_limit}` | `src/remind.rs` | T-0206; by a press / daily scan; at most one a day for a request |
 | `delegations::{create, list_mine, revoke}` | `src/delegations.rs` | Saudi civil-date window; shares authority; audited |
@@ -62,6 +64,8 @@ append-only approval history; effects leave through the outbox.
 | 29 | A chain with `bound_to` belongs to one record: never active (DB CHECK), never listed, changed or chosen as a path of its type; a request sent on it keeps its steps like any other (T-0250 S3) | `backend/crates/payroll/tests/pay_group_people_db.rs::each_group_is_approved_by_its_own_people_in_their_order`, `…::a_change_reaches_the_next_sending_and_never_a_run_already_sent` |
 | 29 | A reminder is a REMIND line of the history on the waiting step (actor = who pressed, null = the scan); it is no part in the request: it opens no answers and no amounts to its actor (`acted_on`) and does not restart the wait (`overview`, `waiting_since`). `HistoryEntry.acted_as` is read from the row: SELF / DELEGATE / IN_PLACE / SYSTEM (T-0236 slice 6 A3) | `backend/crates/reports/tests/all_requests_db.rs::one_reminder_a_day_goes_to_whoever_may_decide`, `…::whoever_reminds_learns_no_amount_by_it`, `…::the_scan_reminds_before_the_limit_once`, `requests::tests::a_history_row_says_in_what_capacity_it_was_written` |
 | 30 | `can_return`, `can_cancel`, `can_resubmit` of the request read ask the questions of `decide`, `cancel`, `resubmit`: what is not offered is refused. A change to one of the three services changes its flag (`may_cancel` and `cancel` share their checks) (T-0236 slice 6 A3) | `tests/approvals_db.rs::the_actions_a_reader_is_offered_are_those_the_server_takes` |
+| 31 | One call decides several requests, each for itself: a refusal holds up no other. What carries money (type, amount facts, or an AMOUNT field of its form) or is decided alone (`needs_person`) is refused there, also for REJECT, and the inbox says so (`bulk_refusal`). Unknown, foreign and decided requests have one code, and money is named only to whoever may decide the request (T-0298) | `tests/approvals_db.rs::several_requests_are_decided_each_for_itself_and_money_never`, `tests/designer_db.rs::a_form_with_an_amount_is_not_decided_in_a_list`, `bulk::tests::*` |
+| 32 | The counts of a list use the condition of its rows, without the chosen state (T-0298) | `tests/approvals_db.rs::my_requests_are_filtered_and_counted_by_state`, `backend/crates/reports/tests/all_requests_db.rs::a_reader_learns_only_of_requests_he_may_open` |
 
 ## 4. How to change X safely
 **Add a built-in request kind.** One descriptor in `src/kinds.rs` (money, pay facts, condition facts, record type, task
@@ -80,5 +84,5 @@ permission matrix, the db crate catalog/isolation suites and `tests/isolation`.
 ## 6. Dependents / known limits
 - `bins/api` (`/v1/approvals/*`), `bins/worker` (timeout job). Owning modules subscribe to the events.
 - Limits (later cards): Jisr mirror (read-only `source = JISR`), SLA alerts / "Today" items, working-day SLAs,
-  company-defined form payload, bulk approve, per-company `delegation_allowed` setting, inbox does not filter role
+  company-defined form payload, a company switch for deciding in bulk, per-company `delegation_allowed` setting, inbox does not filter role
   pools by scope (decide does).

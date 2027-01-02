@@ -44,7 +44,10 @@ many requests are in each state and are filtered by the server.
 - At most 50 at a time.
 
 ## Evidence (filled by owner before moving to review/)
-- pending
+- Tests written: `approvals_db` (2), `designer_db` (1), `all_requests_db` (counts inside the reach test), `bulk::tests` (2), three rows of
+  the permission matrix. Formatted; not compiled and not run yet: waits for a turn in the build queue and for CI.
 
 ## Log
 - 2027-01-02 claude-backend: started from 06ae2c0b5; contract pushed first for the web.
+- 2027-01-02 claude-backend: server and tests written. Open for later: a switch per request type that allows deciding in bulk
+  (the spec names it; it needs a column).

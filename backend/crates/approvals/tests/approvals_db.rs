@@ -8,14 +8,18 @@ use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};
 use access::{Caller, DefaultRole, Principal, Registry, RoleAccess, Subject};
+use approvals::bulk::{
+    BulkDecision, BulkDecisionInput, BulkDecisionRequest, BulkDecisionResult, BulkOutcome,
+    BulkRefusal,
+};
 use approvals::chain::{IfNoActor, OnTimeout, StepActor, StepSpec};
 use approvals::condition::Facts;
 use approvals::config::{ChainInput, RequestTypeInput, SubmitMode};
 use approvals::delegations::DelegationInput;
 use approvals::org::{OrgDirectory, OrgFuture};
 use approvals::requests::{
-    ActedAs, CancelInput, Decision, DecisionInput, HistoryEvent, RequestStatus, ResubmitInput,
-    SubmitInput,
+    ActedAs, CancelInput, Decision, DecisionInput, HistoryEvent, MyRequestsFilter, RequestState,
+    RequestStatus, ResubmitInput, SubmitInput,
 };
 use approvals::timeout::TimeoutOutcome;
 use approvals::{Approvals, MembershipDirectory};
@@ -2416,4 +2420,233 @@ async fn the_actions_a_reader_is_offered_are_those_the_server_takes() {
     assert_eq!(w.offered(w.employee, run.id).await, canceller);
     w.refused_unless_offered(w.employee, run.id, run.activation)
         .await;
+}
+
+impl World {
+    /// `chosen` = (request, the activation the decider saw), with [`RefuseApproval`] as a module's rule.
+    async fn decide_many(
+        &self,
+        by: Principal,
+        decision: BulkDecision,
+        chosen: &[(Uuid, i32)],
+    ) -> Result<BulkDecisionResult, AppError> {
+        let input = BulkDecisionInput {
+            decision,
+            requests: chosen
+                .iter()
+                .map(|(request_id, activation)| BulkDecisionRequest {
+                    request_id: *request_id,
+                    activation: *activation,
+                })
+                .collect(),
+            comment: Some("synthetic comment".into()),
+        };
+        let engine = self.engine().with_decide_guard(Arc::new(RefuseApproval));
+        let meta = RequestMeta::default();
+        approvals::bulk::decide(&engine, &self.caller(by), &meta, &input).await
+    }
+
+    async fn status(&self, id: Uuid) -> RequestStatus {
+        approvals::requests::get(&self.engine(), &self.caller(self.hr), id)
+            .await
+            .unwrap()
+            .request
+            .status
+    }
+}
+
+/// The code of each row, in order; `None` = decided.
+fn bulk_codes(result: &BulkDecisionResult) -> Vec<Option<&str>> {
+    for item in &result.items {
+        let decided = item.outcome == BulkOutcome::Decided;
+        assert_eq!(item.status.is_some(), decided);
+        assert_eq!(item.code.is_none(), decided);
+        assert_eq!(item.message.is_none(), decided);
+    }
+    result
+        .items
+        .iter()
+        .map(|item| item.code.as_deref())
+        .collect()
+}
+
+/// T-0298: one refusal holds up no other request, every row says why, and what carries money is decided by nobody in a list.
+#[tokio::test]
+async fn several_requests_are_decided_each_for_itself_and_money_never() {
+    let w = World::new().await;
+    let one_step = || vec![(0, None, vec![manager_step(1, 2, OnTimeout::Escalate)])];
+    let two_steps = vec![
+        manager_step(1, 2, OnTimeout::Escalate),
+        manager_step(2, 2, OnTimeout::Escalate),
+    ];
+    w.request_type("long", vec![(0, None, two_steps)]).await;
+    w.request_type("short", one_step()).await;
+    w.request_type("guarded", one_step()).await;
+    w.request_type_of(Some("loans"), "loan", one_step()).await;
+    w.request_type_of(Some("time"), "attendance_review", one_step())
+        .await;
+    let mut sent = Vec::new();
+    for code in [
+        "long",
+        "short",
+        "loan",
+        "attendance_review",
+        "guarded",
+        "short",
+    ] {
+        let request = w.submit(w.employee, code, json!({})).await.unwrap();
+        sent.push((request.id, request.activation));
+    }
+    let own = w.submit(w.manager, "short", json!({})).await.unwrap();
+
+    // The list says beforehand which ones are decided on their own page.
+    let page = PageRequest::new(None, None).unwrap();
+    let inbox = approvals::requests::inbox(&w.engine(), &w.caller(w.manager), &page)
+        .await
+        .unwrap();
+    let listed: Vec<_> = inbox
+        .items
+        .iter()
+        .map(|item| (item.id, item.bulk_refusal))
+        .collect();
+    let (money, alone) = (BulkRefusal::CarriesMoney, BulkRefusal::DecidedAlone);
+    let refusals = [None, None, Some(money), Some(alone), None, None];
+    let expected: Vec<_> = sent.iter().map(|one| one.0).zip(refusals).collect();
+    assert_eq!(listed, expected);
+
+    // The last one changed since he read it; then his own, and one nobody knows.
+    let mut chosen = sent.clone();
+    chosen[5].1 += 1;
+    chosen.extend([(own.id, own.activation), (Uuid::now_v7(), 1)]);
+    let approved = w
+        .decide_many(w.manager, BulkDecision::Approve, &chosen)
+        .await
+        .unwrap();
+    let not_yours = Some("NOT_WAITING_FOR_YOU");
+    assert_eq!(
+        bulk_codes(&approved),
+        [
+            None,
+            None,
+            Some("CARRIES_MONEY"),
+            Some("DECIDED_ALONE"),
+            Some("REFUSED"),
+            Some("CHANGED"),
+            not_yours,
+            not_yours,
+        ]
+    );
+    assert_eq!(approved.decided, 2);
+    let order: Vec<Uuid> = approved.items.iter().map(|item| item.request_id).collect();
+    assert_eq!(order, chosen.iter().map(|one| one.0).collect::<Vec<_>>());
+    // A further step waits on the first one.
+    assert_eq!(approved.items[0].status, Some(RequestStatus::InApproval));
+    assert_eq!(approved.items[1].status, Some(RequestStatus::Approved));
+    for (id, _) in &chosen[2..7] {
+        assert_eq!(w.status(*id).await, RequestStatus::InApproval);
+    }
+    let history = w.history(sent[1].0).await;
+    let last = history.last().unwrap();
+    assert_eq!(last.event, HistoryEvent::Approve);
+    assert_eq!(last.comment.as_deref(), Some("synthetic comment"));
+    assert_eq!(w.audit_rows("approvals.request.decide").await, 2);
+
+    // Sent once more, and rejecting: what was decided is not decided again, and money stays.
+    let rejected = w
+        .decide_many(w.manager, BulkDecision::Reject, &sent)
+        .await
+        .unwrap();
+    assert_eq!(
+        bulk_codes(&rejected),
+        [
+            not_yours,
+            not_yours,
+            Some("CARRIES_MONEY"),
+            Some("DECIDED_ALONE"),
+            None,
+            None,
+        ]
+    );
+    assert_eq!(w.status(sent[4].0).await, RequestStatus::Rejected);
+    assert_eq!(w.status(sent[2].0).await, RequestStatus::InApproval);
+
+    // Whoever may not decide a request does not learn that it carries money, nor that it exists.
+    let stranger = w
+        .decide_many(w.other, BulkDecision::Approve, &chosen[2..4])
+        .await
+        .unwrap();
+    assert_eq!(bulk_codes(&stranger), [not_yours, not_yours]);
+
+    // A call that is wrong as a whole decides nothing.
+    let twice = [sent[2], sent[2]];
+    for (chosen, code) in [(&twice[..0], "REQUIRED"), (&twice[..], "DUPLICATE")] {
+        let error = w
+            .decide_many(w.manager, BulkDecision::Approve, chosen)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::ValidationFailed);
+        assert_eq!(error.details[0].code, code);
+    }
+}
+
+/// T-0298: the server filters one's own requests, so a closed one is found behind any number of open ones.
+#[tokio::test]
+async fn my_requests_are_filtered_and_counted_by_state() {
+    let w = World::new().await;
+    w.request_type(
+        "leave",
+        vec![(0, None, vec![manager_step(1, 2, OnTimeout::Escalate)])],
+    )
+    .await;
+    let mut sent = Vec::new();
+    for decision in [
+        Some(Decision::Approve),
+        Some(Decision::Reject),
+        Some(Decision::Return),
+        None,
+        None,
+    ] {
+        let request = w.submit(w.employee, "leave", json!({})).await.unwrap();
+        if let Some(decision) = decision {
+            w.decide(w.manager, request.id, decision, request.activation)
+                .await
+                .unwrap();
+        }
+        sent.push(request.id);
+    }
+    let (engine, me) = (w.engine(), w.caller(w.employee));
+    let ids = async |status, state, limit| {
+        let page = PageRequest::new(Some(limit), None).unwrap();
+        let filter = MyRequestsFilter { status, state };
+        let found = approvals::requests::list_mine_of(&engine, &me, filter, &page)
+            .await
+            .unwrap();
+        found.items.iter().map(|item| item.id).collect::<Vec<_>>()
+    };
+    let (open, closed) = (Some(RequestState::Open), Some(RequestState::Closed));
+    // Newest first. The page of one is not empty although the newest three are open.
+    assert_eq!(ids(None, closed, 1).await, [sent[1]]);
+    assert_eq!(ids(None, closed, 50).await, [sent[1], sent[0]]);
+    assert_eq!(ids(None, open, 50).await, [sent[4], sent[3], sent[2]]);
+    let returned = Some(RequestStatus::Returned);
+    assert_eq!(ids(returned, None, 50).await, [sent[2]]);
+    assert_eq!(ids(returned, open, 50).await, [sent[2]]);
+    assert!(ids(returned, closed, 50).await.is_empty());
+    assert_eq!(ids(None, None, 50).await.len(), 5);
+
+    let counts = approvals::requests::count_mine(&engine, &me).await.unwrap();
+    let expected = approvals::counts::RequestStatusCounts {
+        all: 5,
+        in_approval: 2,
+        approved: 1,
+        rejected: 1,
+        returned: 1,
+        cancelled: 0,
+    };
+    assert_eq!(counts, expected);
+    // Each reads only his own.
+    let other = approvals::requests::count_mine(&engine, &w.caller(w.manager))
+        .await
+        .unwrap();
+    assert_eq!(other, approvals::counts::RequestStatusCounts::default());
 }

@@ -2216,3 +2216,44 @@ async fn a_path_condition_asks_for_groups_units_above_and_the_line_above() {
         assert!(none.is_empty());
     }
 }
+
+/// T-0298: a form that asks for an amount carries money too; one without is decided with others.
+#[tokio::test]
+async fn a_form_with_an_amount_is_not_decided_in_a_list() {
+    let w = World::new().await;
+    let mut codes = Vec::new();
+    for (name, template) in [
+        ("Expense", RequestTemplate::ExpenseClaim),
+        ("Plain", RequestTemplate::GeneralHr),
+    ] {
+        let kind = w.designer_type(name, Some(template)).await;
+        w.publish(kind.id).await;
+        codes.push(kind.code);
+    }
+    let amount = json!({"f1": "o1", "f2": 50_000, "f3": "2026-12-13", "f4": "x"});
+    let plain = json!({"f1": "o1", "f2": "x"});
+    let mut decided = Vec::new();
+    for (code, answers) in codes.iter().zip([amount, plain]) {
+        let request = w.submit(w.employee, code, None, answers).await.unwrap();
+        let input = approvals::bulk::BulkDecisionInput {
+            decision: approvals::bulk::BulkDecision::Approve,
+            requests: vec![approvals::bulk::BulkDecisionRequest {
+                request_id: request.id,
+                activation: request.activation,
+            }],
+            comment: None,
+        };
+        // Whoever it waits for: the manager, or the role of the first step.
+        let decider = if request.assignee_membership_id == Some(w.manager.membership_id) {
+            w.manager
+        } else {
+            w.hr
+        };
+        let meta = RequestMeta::default();
+        let result = approvals::bulk::decide(&w.engine(), &w.caller(decider), &meta, &input)
+            .await
+            .unwrap();
+        decided.push(result.items[0].code.clone());
+    }
+    assert_eq!(decided, [Some("CARRIES_MONEY".to_owned()), None]);
+}
