@@ -173,24 +173,26 @@ export function freeInstallments(loan: Pick<Loan, 'installments'>): LoanInstallm
 /** Is the loan over and paid or forgiven? Then what was repaid is said of it too, as while it is being repaid. */
 export const wasPaidOut = ({ stage }: Pick<Loan, 'stage'>): boolean => stage === 'REPAYING' || stage === 'REPAID' || stage === 'FORGIVEN';
 
-/** `kept`: the run was sent, approved or locked, or its bank file went out; null = the reader may not see that run. */
-export type RunKeeps = (runId: string) => boolean | null;
+/** `kept`: the run was sent, approved or locked, or its bank file went out; null = the reader may not see that run; `unread` = it could not be read. */
+export type RunKeeps = (runId: string) => boolean | null | 'unread';
 
-/** What a forgiving takes of what is open (`forgive.rs`): what a run keeps is still deducted. `unknown`: in a run the reader may not see. */
-export function forgivingOf(loan: Pick<Loan, 'installments'>, keeps: RunKeeps): { now: number; kept: number; unknown: number; recalculate: boolean } {
-  const sums = { now: 0, kept: 0, unknown: 0, recalculate: false };
+/** What a forgiving takes of what is open (`forgive.rs`): what a run keeps is still deducted. `unknown`: in a run the reader may not see. `unread`: in one that could not be read. */
+export function forgivingOf(loan: Pick<Loan, 'installments'>, keeps: RunKeeps): { now: number; kept: number; unknown: number; unread: number; recalculate: boolean } {
+  const sums = { now: 0, kept: 0, unknown: 0, unread: 0, recalculate: false };
   for (const { status, payroll_run_id: run, amount } of loan.installments) {
     if (status !== 'SCHEDULED') continue;
     const kept = run ? keeps(run) : false;
-    sums[kept === null ? 'unknown' : kept ? 'kept' : 'now'] += amount;
+    sums[kept === null ? 'unknown' : kept === 'unread' ? 'unread' : kept ? 'kept' : 'now'] += amount;
     if (run && kept === false) sums.recalculate = true;
   }
   return sums;
 }
 
-/** Did a run that was only calculated let an installment go that is forgiven now? Then it is calculated again. */
-export const leftARun = (before: Pick<Loan, 'installments'>, after: Pick<Loan, 'installments'>): boolean =>
-  before.installments.some((row) => row.status === 'SCHEDULED' && row.payroll_run_id && after.installments.some((now) => now.seq === row.seq && now.status === 'FORGIVEN'));
+/** The installments that payroll runs hold. */
+export const heldSeqs = (loan: Pick<Loan, 'installments'>): number[] => loan.installments.filter((row) => row.status === 'SCHEDULED' && row.payroll_run_id).map(({ seq }) => seq);
+
+/** `held` = what runs held before the forgiving. Did a run that was only calculated let one of them go? Then it is calculated again. */
+export const leftARun = (held: readonly number[], after: Pick<Loan, 'installments'>): boolean => after.installments.some(({ seq, status }) => status === 'FORGIVEN' && held.includes(seq));
 
 /**
  * What the server would accept from this person at this stage (`crates/loans/src/lifecycle.rs`).

@@ -104,11 +104,41 @@ describe('forgiving what is left of a loan (T-0279 S4)', () => {
     expect(api.long.forgiven).toBe(900_000);
   });
 
-  it('when sent runs hold all that is left there is nothing to forgive', async () => {
-    const api = await setup({ prepare: (kit) => { sendRun(kit); for (const row of kit.long.installments) if (row.status === 'SCHEDULED') row.payroll_run_id = kit.run.id; } });
+  it('of several runs only one gave its installment back: only that part is said to be free (q1050-3)', async () => {
+    const api = await setup({ prepare: (kit) => { sendRun(kit); kit.long.installments[7]!.payroll_run_id = kit.run.id; } });
+    await loansApi.forgive(api.client, api.long.id, { reason: REASON, schedule_version: 1 });
+    api.long.installments[7]!.payroll_run_id = null;
+    api.unmount();
+    api.show();
+    expect(await screen.findByText(/^8,000\.00 SAR of this loan was forgiven\. 1,000\.00 SAR is still owed: 500\.00 SAR is deducted by the payroll run that held it then, and 500\.00 SAR is no longer in one\. The 500\.00 SAR can be forgiven too\.$/)).toBeInTheDocument();
+  });
+
+  it('a run that could not be read is not one he may not see, and is read again (q1050-2)', async () => {
+    let down = true;
+    const api = await setup({ extra: [http.get('*/v1/payroll/runs/:runId', () => (down ? HttpResponse.json({ error: { code: 'SERVICE_UNAVAILABLE', message: 'x' } }, { status: 503 }) : undefined))] });
     const { dialog } = await dialogOf(api);
-    expect(await dialog.findByText(/so there is nothing to forgive now\.$/)).toBeInTheDocument();
-    expect(dialog.getByRole('button', { name: 'Forgive it for good' })).toBeDisabled();
+    expect(line(dialog, 'In a payroll run that could not be read')).toContain('500.00');
+    expect(dialog.queryByText('In a payroll run you may not see')).toBeNull();
+    down = false;
+    await api.user.click(dialog.getByRole('button', { name: 'Read it again' }));
+    await waitFor(() => expect(line(dialog, 'Forgiven now')).toContain('9,000.00'));
+    expect(dialog.queryByText('In a payroll run that could not be read')).toBeNull();
+  });
+
+  it('when sent runs hold all that is left it is not offered (q1050-6)', async () => {
+    let asked = 0;
+    const api = await setup({
+      prepare: (kit) => { sendRun(kit); for (const row of kit.long.installments) if (row.status === 'SCHEDULED') row.payroll_run_id = kit.run.id; },
+      extra: [http.get('*/v1/payroll/runs/:runId', () => { asked += 1; return undefined; })],
+    });
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    await screen.findByText('The loan was requested', { exact: false });
+    expect(screen.queryByRole('button', { name: 'Forgive the rest' })).toBeNull();
+    // A run that was only calculated lets them go.
+    api.run.status = 'CALCULATED';
+    api.unmount();
+    api.show();
+    expect(await screen.findByRole('button', { name: 'Forgive the rest' })).toBeInTheDocument();
   });
 
   it('who may not see the runs reads that he cannot know it beforehand', async () => {
@@ -175,6 +205,40 @@ describe('a forgiving whose answer never came', () => {
     expect(api.sent).toHaveLength(1);
   });
 
+  /** Forgiven, and neither the answer nor the loan can be read; `back` ends that. */
+  async function inDoubt() {
+    let blind = false;
+    const api = await setup({ lost: (request) => posts('/forgive')(request) && (blind = true), extra: [http.get('*/v1/loans/:id', () => (blind ? HttpResponse.error() : undefined))] });
+    const { dialog, press, write } = await dialogOf(api);
+    await write();
+    await press();
+    await dialog.findByRole('button', { name: LOOK });
+    return { api, dialog, write, back: () => void (blind = false) };
+  }
+
+  it('another reason is written before it is looked up: the first counts, and that is said before and after (q1050-1)', async () => {
+    const { api, dialog, write, back } = await inDoubt();
+    expect(dialog.getByText(/^If what you sent first was recorded, its reason stays/)).toBeInTheDocument();
+    await write(' And more.');
+    back();
+    await api.user.click(dialog.getByRole('button', { name: LOOK }));
+    expect(await screen.findByText(/The reason that was sent first stays\. What you wrote after it was not saved\..*calculate that run again\.$/)).toBeInTheDocument();
+  });
+
+  it('closed without an answer, the loan itself says that it was forgiven and which run to calculate again, until it is read (q1050-4)', async () => {
+    const { api, dialog, back } = await inDoubt();
+    back();
+    await api.user.click(dialog.getByRole('button', { name: 'Do not forgive' }));
+    expect(await screen.findByText(/^This was already forgiven the first time: 9,000\.00 SAR\..*calculate that run again\.$/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Forgive the rest' })).toBeNull();
+    await api.user.click(screen.getByRole('button', { name: 'Understood' }));
+    expect(screen.queryByText(/^This was already forgiven the first time/)).toBeNull();
+    api.unmount();
+    api.show();
+    await screen.findByText(/^What was left was forgiven/);
+    expect(screen.queryByText(/^This was already forgiven the first time/)).toBeNull();
+  });
+
   it('goes again with its key; with another reason after it arrived late, the first reason stands and that is said', async () => {
     let down = true;
     const api = await setup({ extra: [http.post('*/v1/loans/:id/forgive', () => (down ? HttpResponse.error() : undefined))] });
@@ -186,11 +250,19 @@ describe('a forgiving whose answer never came', () => {
     await loansApi.forgive(api.client, api.long.id, api.sent[0]!);
     await write(' And more.');
     await press();
-    const said = await screen.findByText(/^This was already forgiven the first time: 9,000\.00 SAR\. The reason you sent first stays\. What you changed after it was not saved\./);
+    const said = await screen.findByText(/^This was already forgiven the first time: 9,000\.00 SAR\. The reason that was sent first stays\. What you wrote after it was not saved\./);
     expect(said.closest('[class*="warning"]')).not.toBeNull();
     expect(new Set(api.sent.map(({ idempotency_key }) => idempotency_key)).size).toBe(1);
     expect(api.loans.events.get(api.long.id)!.filter(({ kind }) => kind === 'FORGIVEN').map(({ reason }) => reason)).toEqual([REASON]);
   });
+});
+
+it('several installments of one month are counted, not called one (q1050-5)', async () => {
+  const api = await setup({ prepare: ({ long }) => { const left = long.installments.filter(({ status }) => status === 'SCHEDULED'); for (const row of left) row.due_month = left[0]!.due_month; } });
+  await loansApi.forgive(api.client, api.long.id, { reason: REASON, schedule_version: 1 });
+  api.unmount();
+  api.show();
+  expect(await screen.findByText(/^What was left was forgiven: 9,000\.00 SAR, 18 installments of /)).toBeInTheDocument();
 });
 
 describe('a forgiven loan beside the others', () => {

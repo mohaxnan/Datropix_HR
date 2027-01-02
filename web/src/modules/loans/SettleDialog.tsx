@@ -13,7 +13,7 @@ import { DoubtNote, Refused } from './ChangeFields';
 import { loansApi } from './loansApi';
 import { EMPTY_PAYMENT, type PaymentValues, type SettleValues, closedFor, validatePayment, validateSettle } from './loansModel';
 import { Money } from './loansUi';
-import { type PaymentAttempt, type SentPayment, lookForPayment } from './lostAnswer';
+import { type PaymentAttempt, type ShownPayment, type SentPayment, lookForPayment } from './lostAnswer';
 import type { LoadState } from '@/lib/apiResult';
 import type { EarlySettlement, Loan, LoanChangeRequest } from './loanTypes';
 import { PaymentFields } from './PaymentFields';
@@ -58,6 +58,8 @@ export function SettleDialog({
   /** An earlier dialog was left without knowing: its values stand here again. */
   const [open] = useState(kept.read);
   const attempt = useRef(open);
+  /** What was found is another payment than the one in the form. */
+  const isOther = useRef(false);
   const last = open?.sent.at(-1);
   const [amounts, setAmounts] = useState<SettleValues>(() => amountsOf(last ?? answers));
   // A request that is read while the dialog is open fills its amounts in too.
@@ -96,8 +98,11 @@ export function SettleDialog({
 
   async function look() {
     const [what, paid] = [validateSettle(amounts).body, validatePayment(payment, today).body];
-    const looked = await lookForPayment(client, loanId, attempt.current!, what && paid ? { ...what, ...paid } : null);
+    // The note of a payment sent from an earlier dialog is not kept: an empty one says nothing about it then.
+    const shown: ShownPayment | null = what && paid ? { ...what, ...paid, note: open && !paid.note ? undefined : (paid.note ?? null) } : null;
+    const looked = await lookForPayment(client, loanId, attempt.current!, shown);
     remember(looked.attempt);
+    isOther.current = looked.seen.kind === 'saved' && looked.seen.other === true;
     return looked.seen;
   }
 
@@ -136,8 +141,8 @@ export function SettleDialog({
   async function finish(result: EarlySettlement, changed = false) {
     const had = attempt.current?.file ?? false;
     kept.drop();
-    // A file chosen for a changed payment is not the one of the payment that is recorded.
-    if (file && changed) return onSettled(result, 'OTHER', true);
+    // A file chosen for another payment is not its file; another note or effect is still the same payment (q1050-7).
+    if (file && changed && isOther.current) return onSettled(result, 'HELD_BACK', true);
     if (!file || !result.payment_id) return onSettled(result, had && !file ? 'LOST' : null, changed);
     setAttaching(true);
     onSettled(result, await attachToSettlement(client, result.payment_id, file), changed);

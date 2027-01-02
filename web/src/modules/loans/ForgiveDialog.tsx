@@ -7,7 +7,7 @@ import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { DoubtNote, ReasonField, Refused } from './ChangeFields';
 import { useHeldRuns } from './file/useHolders';
 import { loansApi } from './loansApi';
-import { beforeForgiving, checkReason, forgivingOf } from './loansModel';
+import { beforeForgiving, checkReason, forgivingOf, heldSeqs } from './loansModel';
 import { Money } from './loansUi';
 import type { Loan, LoanForgiving } from './loanTypes';
 import { type ForgiveAttempt, lookForForgiving } from './lostAnswer';
@@ -30,8 +30,8 @@ export function ForgiveDialog({
   /** An approved early payment of his waits to be recorded: the server forgives nothing beside it. */
   requestWaits: boolean;
   onClose: () => void;
-  /** `changed`: it was forgiven before, with another reason than the one written now. */
-  onForgiven: (result: LoanForgiving, changed: boolean) => void;
+  /** `changed`: it was forgiven before, with another reason than the one written now. `held`: what payroll runs held before it, also when that was in an earlier dialog. */
+  onForgiven: (result: LoanForgiving, changed: boolean, held: readonly number[]) => void;
   onRefused: () => void;
 }) {
   const { t } = useLoansTranslation();
@@ -44,7 +44,7 @@ export function ForgiveDialog({
   const runs = useHeldRuns(loan, loan.schedule_version);
   const parts = forgivingOf(loan, runs.keeps);
   const looks = doubt === 'unknown';
-  const nothing = parts.now + parts.unknown === 0;
+  const nothing = parts.now + parts.unknown + parts.unread === 0;
 
   /** Kept while one of those sent may still be taken. */
   function remember(next: ForgiveAttempt) {
@@ -54,14 +54,15 @@ export function ForgiveDialog({
   }
 
   async function look() {
-    const looked = await lookForForgiving(client, loan.id, attempt.current!);
+    const looked = await lookForForgiving(client, loan.id, attempt.current!, reason.trim());
     remember(looked.attempt);
     return looked.seen;
   }
 
   const finish = (result: LoanForgiving, changed = false) => {
+    const held = attempt.current?.held ?? heldSeqs(loan);
     kept.drop();
-    onForgiven(result, changed);
+    onForgiven(result, changed, held);
   };
 
   function submit() {
@@ -74,7 +75,7 @@ export function ForgiveDialog({
     return save(
       () => {
         // Before it is sent: the page may be left before the answer comes.
-        const now = attempt.current ?? { key: randomId(), before: loan.forgiven ?? 0, sent: [] };
+        const now = attempt.current ?? { key: randomId(), before: loan.forgiven ?? 0, held: heldSeqs(loan), sent: [] };
         remember({ ...now, sent: [...now.sent, loan.schedule_version] });
         return loansApi.forgive(client, loan.id, { reason: reason.trim(), schedule_version: loan.schedule_version, idempotency_key: now.key });
       },
@@ -88,6 +89,7 @@ export function ForgiveDialog({
     { key: 'outstanding', label: t('detail.outstanding'), amount: loan.outstanding },
     { key: 'kept', label: t('forgive.kept'), amount: parts.kept },
     { key: 'unknown', label: t('forgive.unknown'), amount: parts.unknown },
+    { key: 'unread', label: t('forgive.unread'), amount: parts.unread },
   ].filter(({ key, amount }) => key === 'outstanding' || amount > 0);
 
   return (
@@ -132,11 +134,20 @@ export function ForgiveDialog({
           </dl>
           {parts.kept > 0 ? <InlineMessage tone="info">{t(nothing ? 'refused.NOTHING_TO_FORGIVE' : 'forgive.keptWhy')}</InlineMessage> : null}
           {parts.unknown > 0 ? <InlineMessage tone="info">{t('forgive.unknownWhy')}</InlineMessage> : null}
+          {parts.unread > 0 ? (
+            <InlineMessage tone="warning">
+              {t('forgive.unreadWhy')}{' '}
+              <button type="button" className="underline underline-offset-4" onClick={runs.reload}>
+                {t('forgive.readAgain')}
+              </button>
+            </InlineMessage>
+          ) : null}
           {parts.recalculate ? <InlineMessage tone="info">{t('forgive.recalculated')}</InlineMessage> : null}
         </>
       )}
       {requestWaits && refused !== 'refused.APPROVED_REQUEST_OPEN' ? <InlineMessage tone="warning">{t('refused.APPROVED_REQUEST_OPEN_FORGIVE')}</InlineMessage> : null}
       <ReasonField value={reason} error={errors.reason} required onChange={setReason} />
+      {doubt === 'unknown' || doubt === 'notSaved' ? <InlineMessage tone="info">{t('forgive.firstCounts')}</InlineMessage> : null}
       <InlineMessage tone="warning">{t('forgive.forGood')}</InlineMessage>
       <Refused text={beforeForgiving(refused)} />
     </FormDialog>

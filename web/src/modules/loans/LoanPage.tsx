@@ -22,6 +22,8 @@ import { CorrectPayoutDialog } from './CorrectPayoutDialog';
 import { EndRequestDialog } from './EndRequestDialog';
 import { ForgiveDialog } from './ForgiveDialog';
 import { ForgivenNote } from './ForgivenNote';
+import { ForgivingFound } from './ForgivingFound';
+import { useMayForgive } from './file/useHolders';
 import { LoanConsentNote, goToPapers } from './LoanConsent';
 import { loansApi } from './loansApi';
 import { LoanPapers, RequestFiles, mayOpenPapers } from './LoanPapers';
@@ -114,7 +116,8 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   const change = known ? payoutWayChange(loan, { own, can: permissions.can, run: payoutRun }) : null;
   const allowed = loanActions(loan, { own, can: permissions.can });
   // Nor is it cancelled while a run that was sent pays it: the reason stands beside the way it is paid out.
-  const actions = { ...allowed, cancel: allowed.cancel && !(payoutRun?.known && !payoutRun.open) };
+  const mayForgive = useMayForgive(loan, allowed.forgive, revision);
+  const actions = { ...allowed, forgive: mayForgive, cancel: allowed.cancel && !(payoutRun?.known && !payoutRun.open) };
   // One open request at a time; until the requests are read, asking for another is not offered.
   const mayAsk = changes.state.status === 'ready' && !requests.some((request) => request.status === 'PENDING');
   const mightAct = [true, false].some((mine) => Object.values(loanActions(loan, { own: mine, can: permissions.can })).some(Boolean));
@@ -152,7 +155,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   }
 
   const settled = (result: EarlySettlement, problem: FileResult | null, changed: boolean) => saved(result.loan, doneText.settled(result, problem, 'inFile', changed), problem || changed ? 'warning' : undefined);
-  const forgiven = (result: LoanForgiving, changed: boolean) => saved(result.loan, doneText.forgiven(loan, result, changed), changed ? 'warning' : undefined);
+  const forgiven = (result: LoanForgiving, changed: boolean, held: readonly number[]) => saved(result.loan, doneText.forgiven(held, result, changed), changed ? 'warning' : undefined);
   const paidOut = (next: Loan) => saved(next, doneText.paidOut(loan, next));
   const wayChanged = (next: Loan) => saved(next, doneText.wayChanged(loan, next));
 
@@ -193,6 +196,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
         }
       />
       <Notice text={notice?.text ?? null} tone={notice?.tone} />
+      {known && !own && dialog !== 'forgive' ? <ForgivingFound loan={loan} className="mb-4" /> : null}
       {me.state.status === 'failed' && mightAct ? (
         <InlineMessage tone="warning" className="mb-4">
           {t('detail.ownerUnknown')}{' '}
