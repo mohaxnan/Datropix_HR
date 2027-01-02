@@ -1549,9 +1549,16 @@ mod tests {
         ] {
             let own = (ar.to_owned(), en.to_owned());
             for words in 0..=crate::payslips::PRINTED_WORDS {
+                // Since T-0280 S2, so on every payslip with words of 2 or more, the calculation freezes the company's name.
+                let frozen = (words >= 2).then(|| PayComponentName {
+                    code: "TRANSPORT".to_owned(),
+                    name_ar: own.0.clone(),
+                    name_en: own.1.clone(),
+                });
                 let header = PayslipHeader {
                     words,
                     component_names: vec![("TRANSPORT".to_owned(), own.0.clone(), own.1.clone())],
+                    frozen_names: frozen.into_iter().collect(),
                     ..header()
                 };
                 let printed = (
