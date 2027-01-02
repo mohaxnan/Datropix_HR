@@ -6889,7 +6889,7 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/company-tasks".into(),
             Some(json!({
                 "module": "GENERAL", "name_ar": "مهمة تجريبية", "name_en": "Synthetic task",
-                "assignee": {"kind": "PERSON", "membership_id": target}
+                "assignee": null
             })),
             ADMINS,
         ),
