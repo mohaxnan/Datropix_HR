@@ -235,8 +235,8 @@
     "outsideOn": "No payroll run pays this trip. If an open run carries it, that run asks to be calculated again.",
     "note": "Reason",
     "noteHint": "{{min}} to {{max}} characters. The employee and whoever approves the trip read it.",
-    "stays": "The trip was approved with this amount, so it does not change:",
-    "notApprover": "Whoever types the amount does not give the trip its final approval, except the account owner.",
+    "stays": "The amount of an approved trip does not change:",
+    "notApprover": "Whoever changes the amount, or records that it was paid outside payroll or takes that back, does not give the trip its final approval, except the account owner.",
     "once": "The amount of an approved trip is typed once and does not change afterwards. Check it before you save.",
     "back": "The trip goes back to what the policy says, and what was entered before is removed.",
     "doubt": "The connection was lost and we don't know whether it was saved. Press save again; it is not recorded twice.",
@@ -247,7 +247,7 @@
       "IN_PAYROLL": "The amount of the trip is in a payroll run that was sent for approval, approved or locked. That run is returned or reopened first, then it can be changed.",
       "BANK_FILE_EXPORTED": "The bank file of the run that carries the amount of the trip was exported, so the money may be on its way. It cannot be changed now.",
       "IN_SETTLEMENT": "The amount of the trip is in the employee's settlement. Its addition is deleted there or the settlement is cancelled first, then it can be changed.",
-      "ALREADY_APPROVED": "The trip was approved with its amount, so no other one is typed. Nothing was saved. Close this window to see the amount.",
+      "ALREADY_APPROVED": "This trip is approved and has an amount, so no other one is typed. Nothing was saved. Close this window to see the amount.",
       "PARTY_TO_THE_TRIP": "You asked for this trip or decided on it, so somebody else with the right, or the account owner, types its amount."
     }
   }

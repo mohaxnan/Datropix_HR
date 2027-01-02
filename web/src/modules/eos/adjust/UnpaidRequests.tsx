@@ -41,11 +41,17 @@ export function UnpaidRequests({ settlement: s, room, onRead, onDone }: { settle
   const client = useApiClient();
   const nameOf = useRequestName();
   const all = unpaidOf(s);
-  const [left, setLeft] = useState<readonly string[]>([]);
+  const [marked, setMarked] = useState<Readonly<Record<string, boolean>>>({});
   const [refused, setRefused] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const chosen = all.filter(({ request_id }) => !left.includes(request_id));
+  // What an amount typed by hand may pay already is chosen by nobody but the reader.
+  const maybePaid = {
+    BUSINESS_TRIP: (s.unpaid_trips?.by_hand ?? 0) > 0 || s.warnings.includes('BUSINESS_TRIP_BY_HAND'),
+    FLIGHT_TICKET: (s.unpaid_tickets?.by_hand ?? 0) > 0 || s.warnings.includes('FLIGHT_TICKET_BY_HAND'),
+  };
+  const isChosen = ({ kind, request_id }: UnpaidRequest) => marked[request_id] ?? !maybePaid[kind];
+  const chosen = all.filter(isChosen);
   const typed = (s.unpaid_trips?.by_hand ?? 0) + (s.unpaid_tickets?.by_hand ?? 0);
   if (all.length === 0) return null;
 
@@ -91,8 +97,8 @@ export function UnpaidRequests({ settlement: s, room, onRead, onDone }: { settle
                   type="checkbox"
                   className="size-4 shrink-0 accent-primary"
                   disabled={saving}
-                  checked={!left.includes(one.request_id)}
-                  onChange={(event) => setLeft(event.target.checked ? left.filter((id) => id !== one.request_id) : [...left, one.request_id])}
+                  checked={isChosen(one)}
+                  onChange={(event) => setMarked({ ...marked, [one.request_id]: event.target.checked })}
                 />
                 <span className="min-w-0 flex-1 basis-48">{nameOf(one)}</span>
                 <Money halalas={one.amount} unit />

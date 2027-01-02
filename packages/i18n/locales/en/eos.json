@@ -157,10 +157,10 @@
     "differencesNow": "Attendance differences of this employee are in no payroll run, and not in this net amount.",
     "differencesAfterConfirmed": "When this settlement was last calculated, attendance differences of this employee were in no payroll run, and they are not in this net amount. They may have been settled since: the list of open differences shows what is left, so check it before paying or deducting anything.",
     "BUSINESS_TRIPS_UNPAID": "This employee has approved business trips that no payroll run pays. This settlement does not count them by itself.",
-    "BUSINESS_TRIP_BY_HAND": "This settlement has an addition for business trips, and one of two things is true: a payroll run also carries a trip of this employee, or the addition is more than the trips that are not paid yet. Check that nothing is paid twice. A run that was never locked drops the trip when it is calculated again.",
+    "BUSINESS_TRIP_BY_HAND": "The employee may be paid twice for business trips, for one of these reasons: the settlement has an addition for them and a payroll run also carries a trip, or the addition is more than the trips that are not paid yet, or an amount for them was typed by hand in the run of a month that this settlement pays. Check that nothing is paid twice. A run that was never locked drops the trip when it is calculated again.",
     "BUSINESS_TRIPS_NO_AMOUNT": "This employee has an approved business trip without an amount, so nobody pays it until HR types its amount on the trip itself.",
     "FLIGHT_TICKETS_UNPAID": "This employee has approved flight tickets that no payroll run pays. This settlement does not count them by itself.",
-    "FLIGHT_TICKET_BY_HAND": "This settlement has an addition typed by hand for flight tickets, and one of two things is true: a payroll run also carries tickets of this employee, or the addition is more than the tickets that are not paid yet. Check that nothing is paid twice. A run that was never locked drops the tickets when it is calculated again."
+    "FLIGHT_TICKET_BY_HAND": "The employee may be paid twice for flight tickets, for one of these reasons: the settlement has an addition for them and a payroll run also carries tickets, or the addition is more than the tickets that are not paid yet, or an amount for them was typed by hand in the run of a month that this settlement pays. Check that nothing is paid twice. A run that was never locked drops the tickets when it is calculated again."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -1427,7 +1427,7 @@
     "question": "Answer",
     "pick": "Choose",
     "sentHint": "The settlement was sent, so no amount can be added to it now.",
-    "addFirst": "This settlement has no addition. First add the amount under \"Additions and deductions\" on this page, then come back here.",
+    "addFirst": "This settlement has no addition that can pay it. First add the amount under \"Additions and deductions\" on this page, then come back here.",
     "entry": "Which addition pays it?",
     "entryHint": "One addition can cover more than one month.",
     "entryOption": "{{name}}: SAR {{amount}}",
@@ -1464,7 +1464,8 @@
       "NOT_OPEN": "Your answer was not saved: this month no longer waits for an answer. Close this window and check the list.",
       "UNREAD": "Your answer was not saved: what was decided for this month changed meanwhile, and it could not be read. Close this window and reload the page.",
       "amount": "The amount the run is to pay:"
-    }
+    },
+    "byHand": "HR pays it by hand outside this settlement, and it is not in its net"
   },
   "settings": {
     "coming": "Coming soon",

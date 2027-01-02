@@ -40,10 +40,12 @@ function setup(extra: (db: ReturnType<typeof createTripRequestsDb>) => RequestHa
   const cities = seedTripPolicy(db);
   const sent: Array<{ path: string; body: unknown }> = [];
   const client = createMockApiClient([
-    http.post('*', async ({ request }) => {
-      sent.push({ path: new URL(request.url).pathname, body: await request.clone().json() });
-      return undefined;
-    }),
+    ...[http.post, http.put].map((on) =>
+      on('*', async ({ request }) => {
+        sent.push({ path: new URL(request.url).pathname, body: await request.clone().json() });
+        return undefined;
+      }),
+    ),
     ...extra(db),
     http.get('*/v1/auth/session', () => HttpResponse.json(testSession({ membership_id: MOCK_ME }))),
     ...createPeopleHandlers(people),
@@ -398,7 +400,7 @@ describe('what HR says about the amount', () => {
     w.show(<RequestDetailPage id={trip.approval_request_id!} />, MONEY);
     expect(await screen.findByText('السبب: مبلغ مقطوع متفق عليه')).toBeVisible();
     expect(screen.getByText(ar.working.notPaid)).toBeVisible();
-    expect(screen.getByText(/^كتبت أنت مبلغ هذه الرحلة، فلا تعطيها اعتمادها الأخير/)).toBeVisible();
+    expect(screen.getByText(/^غيّرت أنت مبلغ هذه الرحلة أو ما سُجّل عن صرفه، فلا تعطيها اعتمادها الأخير/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'اعتماد' })).toBeNull();
   });
 

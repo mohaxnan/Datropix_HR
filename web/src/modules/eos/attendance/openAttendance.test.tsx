@@ -100,12 +100,12 @@ describe('what attendance still holds about a leaver (#1127)', () => {
 
     it('more by hand than his unpaid trips is said without any trip to name', async () => {
       show({ warnings: ['BUSINESS_TRIP_BY_HAND'], unpaid_trips: null });
-      expect(await screen.findByText(/the addition is more than the trips that are not paid yet\. Check that nothing is paid twice/)).toBeInTheDocument();
+      expect(await screen.findByText(/the addition is more than the trips that are not paid yet.*Check that nothing is paid twice/)).toBeInTheDocument();
     });
   });
 
   it('tickets no run pays are said like the trips, each by its year; a trip without an amount leads to the trips', async () => {
-    show({ status: 'DRAFT', warnings: ['FLIGHT_TICKETS_UNPAID', 'BUSINESS_TRIPS_NO_AMOUNT'], unpaid_tickets: { count: 1, amount: 240_000, by_hand: 0, tickets: [{ ticket_request_id: 'k1', year: 2026, amount: 240_000 }] } }, { permissions: [P.eosRead, P.tripRead, P.payrollRunRead] });
+    show({ status: 'DRAFT', warnings: ['FLIGHT_TICKETS_UNPAID', 'BUSINESS_TRIPS_NO_AMOUNT'], unpaid_tickets: { count: 1, amount: 240_000, by_hand: 0, tickets: [{ ticket_request_id: 'k1', year: 2026, amount: 240_000 }] } }, { permissions: [P.eosRead, P.tripManage] });
     expect(await screen.findByText(/^Ticket requests: 1\. Together:/)).toHaveTextContent('2,400.00');
     expect(screen.getByText(/^Flight tickets of 2026/)).toHaveTextContent('2,400.00');
     expect(screen.getByText(/has an approved business trip without an amount, so nobody pays it/)).toBeInTheDocument();

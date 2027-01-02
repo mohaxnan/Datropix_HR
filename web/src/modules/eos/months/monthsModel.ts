@@ -11,7 +11,8 @@ export const MONTH_WARNINGS: readonly string[] = ['EARLIER_MONTH_OWED', 'EARLIER
 
 export const owedOf = (s: Settlement) => s.owed_months ?? [];
 export const answeredOf = (s: Settlement) => s.answered_months ?? [];
-export const additionsOf = (s: Settlement): SettlementEntry[] => (s.entries ?? []).filter(({ kind }) => kind === 'ADDITION');
+/** The additions that can pay a month: one for an approved trip or ticket pays that and nothing else. */
+export const additionsOf = (s: Settlement): SettlementEntry[] => (s.entries ?? []).filter(({ kind, request }) => kind === 'ADDITION' && !request);
 
 /** Once it is sent, the addition that pays a month is paid with it: that answer stays. Nothing changes after the payment. */
 export const mayAnswerAgain = (s: Settlement, one: AnsweredEarlierMonth): boolean => s.status !== 'CANCELLED' && !s.payment && (s.status === 'DRAFT' || one.answer === 'PAID_OUTSIDE');

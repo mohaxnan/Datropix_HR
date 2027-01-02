@@ -194,7 +194,7 @@
         "LATER_STEP": "A later step of this request waits for you alone, and one person never decides two. Ask a colleague with the same permission.",
         "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), and whoever prepared a run never approves it. Somebody who took no part must approve it.",
         "PREPARED_THE_SETTLEMENT": "You took part in preparing this settlement, and whoever prepared a settlement does not approve it. Another approver of this step decides. If there is none, a colleague who took no part gives the step to someone else, or the account owner decides in your place. You can still reject it or send it back.",
-        "CHANGED_THE_AMOUNT": "You typed the amount of this trip, so you do not give it its final approval. Somebody else or the account owner approves it. You can still reject it or return it."
+        "CHANGED_THE_AMOUNT": "You changed the amount of this trip or what is recorded about its payment, so you do not give it its final approval. Somebody else or the account owner approves it. You can still reject it or return it."
       },
       "them": {
         "OWN_REQUEST": "This person sent the request or it is about them. Choose someone else.",
@@ -202,7 +202,7 @@
         "LATER_STEP": "A later step of this request waits for this person alone, and one person never decides two. Choose someone else.",
         "PREPARED_THE_RUN": "This person helped prepare the payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), and whoever prepared a run never approves it. Choose someone who took no part.",
         "PREPARED_THE_SETTLEMENT": "This person took part in preparing this settlement, and whoever prepared a settlement does not approve it. Choose someone who took no part.",
-        "CHANGED_THE_AMOUNT": "This person typed the amount of the trip, so they do not give it its final approval. Choose someone else."
+        "CHANGED_THE_AMOUNT": "This person changed the amount of the trip or what is recorded about its payment, so they do not give it its final approval. Choose someone else."
       },
       "NOT_ALLOWED": "Nobody can act on this step in the approver's place. The approver decides it, or whoever the approver delegates.",
       "caller": {
@@ -210,7 +210,7 @@
         "LATER_STEP": "A later step of this request waits for you alone, so you cannot choose who decides an earlier one. Ask a colleague with the same permission to give it.",
         "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), so you cannot choose who approves it. Ask a colleague who took no part to give the step.",
         "PREPARED_THE_SETTLEMENT": "You took part in preparing this settlement, so you cannot choose who approves it. Ask a colleague who took no part to give the step, or the account owner to decide.",
-        "CHANGED_THE_AMOUNT": "You typed the amount of this trip, so you do not choose who approves it. Ask a colleague with the same permission, or the account owner."
+        "CHANGED_THE_AMOUNT": "You changed the amount of this trip or what is recorded about its payment, so you do not choose who approves it. Ask a colleague with the same permission, or the account owner."
       }
     }
   },
@@ -410,7 +410,7 @@
       "TICKET_BY_CONTRACT_OPEN": "The ticket policy is by contract now, and how that is paid is not set yet, so the amount is not known.",
       "TOO_MANY_FAMILY_MEMBERS": "The request has more family members than the policy allows, or more than the file of the employee has for travel tickets.",
       "NO_TICKET_COST": "No ticket cost is written for the nationality of the employee. It is written in the ticket policy, then the request can be approved.",
-      "CHANGED_THE_AMOUNT": "You typed the amount of this trip, so you do not give it its final approval."
+      "CHANGED_THE_AMOUNT": "You changed the amount of this trip or what is recorded about its payment, so you do not give it its final approval."
     },
     "next": {
       "ANOTHER_APPROVER": "Another approver of this step can approve it.",
