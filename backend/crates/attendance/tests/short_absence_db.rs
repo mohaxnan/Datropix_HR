@@ -38,8 +38,9 @@ fn input(employee: Option<Uuid>, day: u32, from: u32, to: u32) -> ShortAbsenceIn
     ShortAbsenceInput {
         employee_id: employee,
         work_date: CivilDate::from_naive(nov(day)),
-        starts_at: at(day, from),
-        ends_at: at(day, to),
+        starts_at: Some(at(day, from)),
+        ends_at: Some(at(day, to)),
+        whole_day: false,
         reason: "  Synthetic appointment  ".into(),
         reason_kind: None,
     }
@@ -64,6 +65,7 @@ async fn preview(
         employee_id: employee,
         work_date: CivilDate::from_naive(nov(day)),
         hours: hours.map(|(from, to)| (at(day, from), at(day, to))),
+        whole_day: false,
         reason_kind: ExcuseReasonKind::Personal,
     };
     short_absence::preview(&w.module, &caller(who), &query)
@@ -303,8 +305,8 @@ async fn a_request_must_fit_the_day_and_the_person() {
     };
     let far = ShortAbsenceInput {
         work_date: CivilDate::from_naive(NaiveDate::from_ymd_opt(2027, 3, 1).unwrap()),
-        starts_at: march(5),
-        ends_at: march(6),
+        starts_at: Some(march(5)),
+        ends_at: Some(march(6)),
         ..input(None, 8, 8, 9)
     };
     let error = send(&w, &w.staff, &far).await.unwrap_err();
@@ -481,7 +483,7 @@ async fn the_excuse_policy_limits_each_reason_kind_alone_and_says_what_is_left()
                 past_days: None,
             }),
             work: None,
-            whole_lateness_over_grace: false,
+            ..ExcuseRules::builtin()
         },
     )
     .await;
@@ -648,4 +650,207 @@ async fn the_figures_shown_before_the_decision_are_the_figures_after_it() {
     let ahead = preview(&w, &w.staff, None, 3, Some((8, 9))).await;
     let ahead = ahead.day_effect.unwrap();
     assert_eq!((ahead.before, ahead.after), (None, None));
+}
+
+// --- T-0237: the whole day, and the whole lateness ------------------------------------------------------
+
+fn whole_day(employee: Option<Uuid>, day: u32) -> ShortAbsenceInput {
+    ShortAbsenceInput {
+        starts_at: None,
+        ends_at: None,
+        whole_day: true,
+        ..input(employee, day, 8, 9)
+    }
+}
+
+/// The absence row of STAFF on the 1st: none when nothing of it has to be answered or costs anything.
+async fn absence_row(w: &World) -> Option<SheetItem> {
+    row(w, &w.hr, w.staff_employee, 1, SheetItemType::Absence).await
+}
+
+/// The live day of STAFF as his own list shows it, with the absences in hundredths of the whole month.
+async fn live(w: &World, day: u32) -> (attendance::report::AttendanceDay, i64) {
+    let list = async |from: u32, to: u32| {
+        let (from, to) = (
+            CivilDate::from_naive(nov(from)),
+            CivilDate::from_naive(nov(to)),
+        );
+        attendance::report::employee_days(&w.module, &caller(&w.hr), w.staff_employee, from, to)
+            .await
+            .unwrap()
+    };
+    let month = list(1, 30).await;
+    let one = list(day, day).await.days.remove(0);
+    (one, month.totals.absent_x100)
+}
+
+#[tokio::test]
+async fn an_approved_whole_day_is_an_absence_that_costs_nothing() {
+    let w = world().await;
+    let (_, before) = live(&w, 1).await;
+    assert!(absence_row(&w).await.is_some());
+
+    // Looked at first: the day goes, nothing is taken. The 1st is a day without a punch.
+    let query = PreviewQuery {
+        employee_id: None,
+        work_date: CivilDate::from_naive(nov(1)),
+        hours: None,
+        whole_day: true,
+        reason_kind: ExcuseReasonKind::Personal,
+    };
+    let seen = short_absence::preview(&w.module, &caller(&w.staff), &query)
+        .await
+        .unwrap();
+    assert_eq!((seen.problem, seen.policy_problem), (None, None));
+    assert_eq!(seen.kind, Some(ExcuseKind::FullDay));
+    assert_eq!(seen.minutes, Some(540));
+    let effect = seen.day_effect.unwrap();
+    assert!(effect.before.unwrap().absent && !effect.after.unwrap().absent);
+
+    let asked = send(&w, &w.staff, &whole_day(None, 1)).await.unwrap();
+    assert_eq!(asked.kind, Some(ExcuseKind::FullDay));
+    assert_eq!((asked.starts_at, asked.ends_at), (at(1, 8), at(1, 17)));
+    // While it waits the day counts as an absence, as before.
+    assert!(absence_row(&w).await.is_some());
+    assert_eq!(live(&w, 1).await.1, before);
+    // The whole day is asked for once, and no hours beside it.
+    for again in [whole_day(None, 1), input(None, 1, 8, 9)] {
+        let error = send(&w, &w.staff, &again).await.unwrap_err();
+        refused(&error, ErrorCode::Conflict, "OVERLAPS");
+    }
+
+    approve(&w, &asked).await;
+    let (day, after) = live(&w, 1).await;
+    assert_eq!(day.status, attendance::compute::DayStatus::Absent);
+    assert_eq!(day.absence_excused, Some(true));
+    assert_eq!(after, before - 100, "one absence less to pay for");
+    assert!(absence_row(&w).await.is_none());
+
+    // Confirmed with it; taken back later: a difference for HR, the confirmed month itself stays.
+    settle(&w).await;
+    confirm(&w, &w.hr).await.unwrap();
+    let confirmed = person(&w, &w.hr, w.staff_employee).await.totals;
+    take_back(&w, &w.hr, asked.id).await.unwrap();
+    let found = waiting(&w).await;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].cause, SheetDifferenceCause::ShortAbsence);
+    assert!(found[0].against_employee);
+    let totals = person(&w, &w.hr, w.staff_employee).await.totals;
+    assert_eq!(totals, confirmed);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_whole_day_allowed_after_the_confirmation_waits_for_hr() {
+    let w = world().await;
+    settle(&w).await;
+    confirm(&w, &w.hr).await.unwrap();
+    let asked = send(&w, &w.hr, &whole_day(Some(w.staff_employee), 1))
+        .await
+        .unwrap();
+    assert!(waiting(&w).await.is_empty());
+    approve(&w, &asked).await;
+    let found = waiting(&w).await;
+    assert_eq!(found.len(), 1);
+    assert!(!found[0].against_employee);
+    // Taken back before HR decided: nothing is left to decide.
+    take_back(&w, &w.hr, asked.id).await.unwrap();
+    assert!(waiting(&w).await.is_empty());
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_whole_day_needs_a_work_day_and_a_policy_that_allows_it() {
+    use ErrorCode::ValidationFailed;
+    let w = world().await;
+    let error = send(&w, &w.staff, &whole_day(None, 6)).await.unwrap_err();
+    refused(&error, ValidationFailed, "NOT_A_WORK_DAY");
+    let both = ShortAbsenceInput {
+        whole_day: true,
+        ..input(None, 8, 8, 9)
+    };
+    let error = send(&w, &w.staff, &both).await.unwrap_err();
+    refused(&error, ValidationFailed, "NOT_WITH_WHOLE_DAY");
+    let neither = ShortAbsenceInput {
+        whole_day: false,
+        ..whole_day(None, 8)
+    };
+    let error = send(&w, &w.staff, &neither).await.unwrap_err();
+    refused(&error, ValidationFailed, "REQUIRED");
+
+    let rules = ExcuseRules {
+        kinds: vec![ExcuseKind::LateArrival],
+        ..ExcuseRules::builtin()
+    };
+    excuse_policy(&w, rules).await;
+    let error = send(&w, &w.staff, &whole_day(None, 8)).await.unwrap_err();
+    refused(&error, ValidationFailed, "KIND_NOT_ALLOWED");
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_whole_lateness_counts_from_its_day_and_never_moves_a_confirmed_month() {
+    let w = world().await;
+    // The pattern counts only what is beyond the 15 minutes of grace: 25 of the 40.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE time_shifts SET late_counts_from = 'AFTER_GRACE' WHERE tenant_id = $1")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(live(&w, 2).await.0.late_minutes, 25);
+
+    // Switched on today (11 December): November stays as it was.
+    let on = ExcuseRules {
+        whole_lateness_over_grace: true,
+        ..ExcuseRules::builtin()
+    };
+    let id = excuse_policy(&w, on.clone()).await;
+    let get = async || manage::get(&w.module, &caller(&w.owner), id).await.unwrap();
+    let today = CivilDate::from_ymd(2026, 12, 11).unwrap();
+    assert_eq!(get().await.excuse.unwrap().whole_lateness_from, Some(today));
+    assert_eq!(live(&w, 2).await.0.late_minutes, 25);
+
+    let save = async |rules: ExcuseRules| {
+        let stored = get().await;
+        let input = TimePolicyInput {
+            kind: TimePolicyKind::Excuse,
+            name: stored.name,
+            applies_to_all: false,
+            org_unit_ids: Vec::new(),
+            employee_ids: vec![w.staff_employee],
+            group_ids: Vec::new(),
+            overtime: None,
+            excuse: Some(rules),
+            punch_correction: None,
+            punch_location: None,
+            is_default: None,
+            expected_version: Some(stored.version),
+        };
+        let meta = RequestMeta::default();
+        manage::update(&w.module, &caller(&w.owner), &meta, id, &input).await
+    };
+    // From the first of November: the whole 40.
+    let back = ExcuseRules {
+        whole_lateness_from: Some(CivilDate::from_naive(nov(1))),
+        ..on.clone()
+    };
+    save(back.clone()).await.unwrap();
+    assert_eq!(live(&w, 2).await.0.late_minutes, 40);
+
+    // Switched off: the days it counted keep their number.
+    save(ExcuseRules::builtin()).await.unwrap();
+    assert_eq!(live(&w, 2).await.0.late_minutes, 40);
+
+    // With the month confirmed no day back is taken.
+    settle(&w).await;
+    confirm(&w, &w.hr).await.unwrap();
+    let error = save(back).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(error.details[0].field, "excuse.whole_lateness_from");
+    assert_eq!(error.details[0].code, "SHEET_CONFIRMED");
+    save(on).await.unwrap();
+    assert!(waiting(&w).await.is_empty());
+    w.db.drop_database().await;
 }

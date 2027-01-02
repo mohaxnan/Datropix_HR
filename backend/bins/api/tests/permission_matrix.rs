@@ -7118,8 +7118,9 @@ async fn time_ids(
         &attendance::short_absence::ShortAbsenceInput {
             employee_id: Some(employee_id),
             work_date: kernel::CivilDate::from_ymd(2026, 11, 10).unwrap(),
-            starts_at: hour(10),
-            ends_at: hour(11),
+            starts_at: Some(hour(10)),
+            ends_at: Some(hour(11)),
+            whole_day: false,
             reason: "Matrix absence".into(),
             reason_kind: None,
         },

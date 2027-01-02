@@ -1120,6 +1120,8 @@ mod tests {
             overtime_requested_minutes: None,
             deduction_exempt: false,
             punch_exempt: false,
+            absence_excused: false,
+            excuse_taken_back: false,
         }
     }
 

@@ -9937,7 +9937,9 @@ export interface paths {
          *     UNKNOWN_ID / TOO_MANY; `overtime` / `excuse` / `punch_correction` REQUIRED / NOT_FOR_KIND; `overtime` NO_COMPENSATION;
          *     `overtime.money.multiplier_bp` REQUIRED / BELOW_LEGAL_MINIMUM (below 1.5, Labor Law Art. 107) / TOO_HIGH (above 5) /
          *     NOT_THE_RATE; `overtime.limits` AT_LEAST_ONE; a limit INVALID_VALUE; `excuse.kinds` INVALID_VALUE; `excuse.personal` /
-         *     `excuse.work` REASON_NOT_ALLOWED. 409 `name` NAME_TAKEN; `kind` TOO_MANY (200).
+         *     `excuse.work` REASON_NOT_ALLOWED; `excuse.whole_lateness_from` INVALID_VALUE (more than 366 days from today).
+         *     409 `name` NAME_TAKEN; `kind` TOO_MANY (200); `excuse.whole_lateness_from` SHEET_CONFIRMED (a day of a confirmed
+         *     attendance sheet would change).
          */
         post: operations["createTimePolicy"];
         delete?: never;
@@ -10903,15 +10905,17 @@ export interface paths {
         get: operations["listShortAbsences"];
         put?: never;
         /**
-         * Ask to be away for some hours of one work day.
+         * Ask to be away for some hours of one work day, or for the whole of it.
          * @description For yourself: `time.correction.submit`; for another employee: `time.correction.submit_on_behalf` covering him.
          *     Built-in request type `short_absence`, default path: the direct manager. Approved, the monthly sheet does not count
          *     these hours as late, early leave or short hours; on a confirmed sheet that is a difference (cause SHORT_ABSENCE).
-         *     Payroll never deducts them (T-0149). A day without any punch stays
-         *     an absence.
+         *     Payroll never deducts them (T-0149). A day without any punch stays an absence when only hours of it were approved.
+         *     With `whole_day` (T-0237, kind FULL_DAY of the excuse policy) the day without a punch is allowed: an absence that
+         *     deducts nothing and that nobody has to answer. No leave balance is used; a leave on that day wins. Both times are
+         *     REQUIRED without `whole_day` and NOT_WITH_WHOLE_DAY with it.
          *     400 `work_date` TOO_FAR_AHEAD (more than 62 days) / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE /
-         *     OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (ask for a leave); `reason`
-         *     INVALID_VALUE; `employee_id` NOT_LINKED. 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops
+         *     OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (the hours leave
+         *     nothing of the day: send `whole_day`, or ask for a leave); `reason` INVALID_VALUE; `employee_id` NOT_LINKED. 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops
          *     above its limit (settings `time.short_absence_month_minutes`, `time.short_absence_over_limit`).
          */
         post: operations["submitShortAbsence"];
@@ -10974,7 +10978,8 @@ export interface paths {
          * @description The rights of `submitShortAbsence`. Without the two times only the day and the limit are answered.
          *     With them (T-0237): `kind`, the employee's excuse `policy` with what is left of the reason kind, `policy_problem`,
          *     and `day_effect` (the minutes of the day before and after an approval, and the month so far).
-         *     400 `starts_at` / `ends_at` REQUIRED when only one of them is given; the format errors of `submitShortAbsence`.
+         *     400 `starts_at` / `ends_at` REQUIRED when only one of them is given, NOT_WITH_WHOLE_DAY when one is given
+         *     with `whole_day`; the format errors of `submitShortAbsence`.
          */
         get: operations["previewShortAbsence"];
         put?: never;
@@ -11688,6 +11693,8 @@ export interface components {
         };
         /** @description One computed day of one employee. */
         AttendanceDay: {
+            /** @description T-0237: ABSENT, and an approved short absence allows the whole day: nothing is deducted for it. Always sent. */
+            absence_excused?: boolean | null;
             check_in: components["schemas"]["Timestamp"] | null;
             check_out: components["schemas"]["Timestamp"] | null;
             /** @description An approved attendance correction changed this day. */
@@ -16072,7 +16079,11 @@ export interface components {
             /** @description Limits of personal reasons; only when personal reasons are allowed. */
             personal: components["schemas"]["ExcuseReasonLimits"] | null;
             reasons: components["schemas"]["ExcuseReasons"];
-            /** @description Late beyond the allowed lateness counts as late from the start of the shift, not only beyond it. */
+            /** @description The earlier times the switch was on: days in them stay counted that way. Written by the server; what is sent is not read. Not sent when there are none. */
+            whole_lateness_before?: components["schemas"]["WholeLatenessPeriod"][];
+            /** @description The first work day `whole_lateness_over_grace` counts on. Left out when it is switched on: today; when it was on already: the day it has. An earlier day is accepted while no attendance sheet with a day from it on is confirmed (409 SHEET_CONFIRMED). In an answer: null while the switch is off, and on a policy that was switched on before the rule had an effect: it counts nothing until the policy is saved again. */
+            whole_lateness_from?: components["schemas"]["CivilDate"] | null;
+            /** @description Late beyond the allowed lateness (the grace of the shift) counts as late from the start of the shift, not only beyond it, also when the shift says otherwise. False: each shift's own rule. It counts on the days from `whole_lateness_from`. */
             whole_lateness_over_grace: boolean;
             /** @description Limits of work reasons; only when work reasons are allowed. */
             work: components["schemas"]["ExcuseReasonLimits"] | null;
@@ -30736,7 +30747,7 @@ export interface components {
         };
         /** @description The minutes of one day that count against him. */
         ShortAbsenceDayFigures: {
-            /** @description No punch at all on a work day: the day is an absence, whatever is approved inside it. */
+            /** @description No punch at all on a work day: the day is an absence, whatever hours are approved inside it. False when the whole day is approved: nothing is deducted for it. */
             absent: boolean;
             /**
              * Format: int64
@@ -30774,20 +30785,22 @@ export interface components {
             /** @description What is left for this reason kind before this request. */
             remaining: components["schemas"]["ExcuseRemaining"];
         };
-        /** @description A new short absence. */
+        /** @description A new short absence: hours of a work day (`starts_at` and `ends_at`), or the whole of it (`whole_day`). */
         ShortAbsenceInput: {
             /**
              * Format: uuid
              * @description Omit for yourself (your user must be linked to an employee).
              */
             employee_id?: string | null;
-            ends_at: components["schemas"]["Timestamp"];
+            ends_at?: components["schemas"]["Timestamp"] | null;
             /** @description 1–500 characters. */
             reason: string;
             /** @description PERSONAL when left out. The employee's excuse policy limits each reason kind separately. */
             reason_kind?: components["schemas"]["ExcuseReasonKind"] | null;
-            /** @description Its Saudi date is the work date or the next day (night shift); the same for `ends_at`. */
-            starts_at: components["schemas"]["Timestamp"];
+            /** @description Its Saudi date is the work date or the next day (night shift); the same for `ends_at`. Both are required for hours, and left out with `whole_day`. */
+            starts_at?: components["schemas"]["Timestamp"] | null;
+            /** @description The whole work day instead of hours of it: the kind FULL_DAY of the excuse policy. False when left out. */
+            whole_day?: boolean;
             /** @description The work day: past, or at most 62 days ahead. */
             work_date: components["schemas"]["CivilDate"];
         };
@@ -30841,7 +30854,7 @@ export interface components {
             work_date: components["schemas"]["CivilDate"];
         };
         /**
-         * @description NOT_A_WORK_DAY = rest day, holiday, approved leave, no work pattern, exempt from punching or not employed; WHOLE_DAY = nothing of the day is left, ask for a leave; OVERLAPS = another one waits or is approved for a part of these hours; MONTHLY_LIMIT = above the limit, and the company stops there.
+         * @description NOT_A_WORK_DAY = rest day, holiday, approved leave, no work pattern, exempt from punching or not employed; WHOLE_DAY = the hours leave nothing of the day, ask for the whole day or for a leave; OVERLAPS = another one waits or is approved for a part of these hours; MONTHLY_LIMIT = above the limit, and the company stops there.
          * @enum {string}
          */
         ShortAbsenceProblem: "NOT_A_WORK_DAY" | "OUTSIDE_WORK_HOURS" | "WHOLE_DAY" | "OVERLAPS" | "MONTHLY_LIMIT";
@@ -32651,6 +32664,11 @@ export interface components {
             difference: components["schemas"]["PaidDifference"];
             /** @description CONSENT_MISSING, or ART_93_HALF_WAGE_CAP: it does not fit into half of the wage due. It is never split. */
             reason: components["schemas"]["CarryReason"];
+        };
+        /** @description Days on which a policy counted the whole lateness, both included. */
+        WholeLatenessPeriod: {
+            from: components["schemas"]["CivilDate"];
+            to: components["schemas"]["CivilDate"];
         };
         /** @description The employee withdraws his approved early-payment request before it is paid. */
         WithdrawLoanChangeInput: {
@@ -59341,6 +59359,8 @@ export interface operations {
                 reason_kind?: "PERSONAL" | "WORK";
                 /** @description Together with `ends_at`. */
                 starts_at?: components["schemas"]["Timestamp"];
+                /** @description True: the whole work day; then without the two times. */
+                whole_day?: boolean;
                 work_date: string;
             };
             header?: never;

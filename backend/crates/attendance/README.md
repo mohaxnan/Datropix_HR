@@ -62,7 +62,16 @@ employee, date, plan)` answers for one day: `whole` (a leave day), or `half` + `
   (`policies::excuse_for`) and `policies::excuse_verdict` judges: kind allowed, reason allowed, how far back, minutes a day, requests and
   minutes a month, each reason kind counted alone over waiting + approved requests (`usage`; rows from before 0111 count as PERSONAL).
   Refusals: 400 for what never fits (NO_POLICY, KIND_NOT_ALLOWED, REASON_NOT_ALLOWED, TOO_FAR_BACK), 409 with what is left for a limit.
-  A company with no excuse policy at all (`Resolved::Builtin`) keeps the behaviour before policies. A whole day is still refused.
+  A company with no excuse policy at all (`Resolved::Builtin`) keeps the behaviour before policies. Hours that fill the day are refused.
+- The whole day (T-0237, `whole_day`, kind FULL_DAY): asked for as such, without hours; one of a day, with nothing else beside it; refused on a
+  pattern of hours per week (a day of it has no hours of its own). Approved (`whole_days`): the day without a punch stays ABSENT with
+  `DayResult::absence_excused`: no deduction (`half_leave::absent_x100` = 0), no row to answer, no reminder, no leave balance. A leave on the day
+  wins. Allowed or taken back after the month was confirmed: a difference for HR.
+- Whole lateness (T-0237, `ExcuseRules::whole_lateness_over_grace`): on the days from `whole_lateness_from` the plan of an employee counts
+  lateness beyond the grace from the start of the period, whatever his pattern says (`policies::whole_lateness`, read in `compute_days_inner`, so
+  the attendance pages, the sheet and payroll agree). A switch-on counts from today, a switch-off keeps the earlier days
+  (`whole_lateness_before`), a day back is refused where a confirmed sheet has such a day. Who the policy covers and the order of the
+  policies are read as they are now: on a confirmed day that is a difference at most, never another number.
 - Effect (`effect_of`): the day and the month computed twice, as they stand and as if approved (`report::compute_days_as_if`): absent,
   late / early / short minutes, allowed and deducted minutes (`ShortAbsenceDayFigures`). Only a day that is over has figures. Shown by
   the preview, stored in `time_short_absences.effect` at submit, live on a waiting request, and written again by the decision job at the
