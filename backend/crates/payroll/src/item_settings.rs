@@ -804,7 +804,14 @@ pub async fn set(
         pay_items::refuse_locked(was.switch_lock, "stopped")?;
         pay_items::refuse_in_open_run(&mut tx, &item, pay_group_id).await?;
         let reach = pay_group_id.map_or(Reach::Company, Reach::Group);
-        trip_switch::refuse_in_open_trips(&mut tx, &item, reach, module.today()).await?;
+        trip_switch::refuse_in_open_trips(
+            &mut tx,
+            module.leavers.as_deref(),
+            &item,
+            reach,
+            module.today(),
+        )
+        .await?;
     }
     let moved = own.calculation != input.calculation || own.formula != input.formula;
     if moved || switched || own.ways != ways {

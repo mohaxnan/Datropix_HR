@@ -649,7 +649,7 @@ cost per nationality (`payroll_ticket_costs`).
 - **Its item** (src/trip_switch.rs) is switched like the others, for the company or a pay group. Off: no new trip (`TRIPS_STOPPED`). It stays
   on while trips it reaches wait for a decision or a run (`IN_OPEN_TRIPS`) or an open run carries one (`IN_OPEN_RUN`). An approved trip is always paid, also in a group where the item is off.
 - **Its days** are `time_trip_days` of attendance: no punch is asked for from the approval on; a confirmed sheet gets a difference (`BUSINESS_TRIP`).
-- Somebody who leaves and is in no later run: his final settlement names the trip, and its trip item pays it. No run takes it then (`Leavers::settled_by_hand`, q1150-1): one that carries it is neither sent nor locked (INPUTS_CHANGED, SETTLED_BY_HAND) until it is calculated again. Only a run that was locked before keeps it, and the settlement warns.
+- Somebody who leaves and is in no later run: his final settlement pays the trip, by an addition that names it or by the trip item typed by hand. No run takes it then (`trip_pay::settled`, q1150-1, q1150-3), nobody cancels one that is named there, and it no longer keeps the item switched on: one that carries it is neither sent nor locked (INPUTS_CHANGED, SETTLED_BY_HAND) until it is calculated again. Only a run that was locked before keeps it, and the settlement warns.
 - Not covered: the answer of a run deletion does not count released trips.
 
 ## The company's names, put in order (src/company_names.rs, T-0170, migration 0044)

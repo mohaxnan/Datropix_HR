@@ -1025,6 +1025,22 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id) \
                  SELECT s.tenant_id, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, left($2::text, 8), gen_random_uuid(), $3 FROM s",
     },
+    // T-0290 (0181): the request an addition pays.
+    TenantTable {
+        name: "eos_settlement_requests",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'frq_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+                 wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+                 SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e RETURNING tenant_id, id), \
+                 n AS (INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id) \
+                 SELECT s.tenant_id, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, left($2::text, 8), gen_random_uuid(), $3 FROM s \
+                 RETURNING tenant_id, settlement_id, id) \
+                 INSERT INTO eos_settlement_requests (tenant_id, settlement_id, entry_id, request_kind, request_id, first_day, last_day) \
+                 SELECT tenant_id, settlement_id, id, 'BUSINESS_TRIP', gen_random_uuid(), DATE '2026-12-01', DATE '2026-12-02' FROM n",
+    },
     TenantTable {
         name: "eos_settlement_edits",
         insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \

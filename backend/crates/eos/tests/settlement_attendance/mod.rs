@@ -8,9 +8,13 @@ use attendance::sheet::SheetDayValue;
 use eos::open_attendance::{
     DIFFERENCES_OPEN, TICKET_BY_HAND, TICKETS_UNPAID, TRIP_BY_HAND, TRIPS_UNPAID,
 };
-use eos::settlement_amounts::{self as amounts, SettlementEntryInput};
+use eos::settlement_amounts::{self as amounts, SettlementEntryInput, SettlementEntryUpdate};
 use eos::settlement_differences::{self as differences, CHOICE_OUTDATED, DIFFERENCES_CHANGED};
+use eos::settlement_requests::{
+    self as requests, SettlementRequestInput, SettlementRequestKind, SettlementRequestsInput,
+};
 use payroll::Leavers as _;
+use payroll::entry_ways::EntryPaymentWay;
 use payroll::open_differences::{self, OpenDifferenceFilter, OpenDifferenceState};
 use payroll::runs::EntryKind;
 use payroll::settlement_differences::{
@@ -1213,6 +1217,7 @@ async fn types(w: &World, settlement: Uuid, item: &str, amount: i64) {
         code: item.to_owned(),
         amount: Money::from_halalas(amount),
         note: None,
+        payment_way: None,
         idempotency_key: Uuid::now_v7(),
     };
     amounts::add_entry(&w.eos, &caller(&w.hr), &meta(), settlement, &input)
@@ -1374,4 +1379,201 @@ async fn approved_tickets_that_no_run_pays_are_named() {
     // More by hand than the tickets that wait.
     types(&w, first, item, 1).await;
     assert_eq!(tickets_of(first).await, (named(150_001), true, true));
+}
+
+const TRIP: SettlementRequestKind = SettlementRequestKind::BusinessTrip;
+const TICKET: SettlementRequestKind = SettlementRequestKind::FlightTicket;
+
+async fn takes(
+    w: &World,
+    settlement: Uuid,
+    wanted: &[(SettlementRequestKind, Uuid)],
+) -> Result<Settlement, AppError> {
+    let input = SettlementRequestsInput {
+        requests: wanted
+            .iter()
+            .map(|(kind, request_id)| SettlementRequestInput {
+                kind: *kind,
+                request_id: *request_id,
+            })
+            .collect(),
+    };
+    requests::add(&w.eos, &caller(&w.hr), &meta(), settlement, &input).await
+}
+
+/// The ids of his trips or ticket requests, by their amount; what has none yet is first.
+async fn ids_of(w: &World, table: &str, who: &Leaver) -> Vec<Uuid> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT id FROM {table} WHERE employee_id = $1 ORDER BY amount NULLS FIRST"
+    )))
+    .bind(who.id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap()
+}
+
+/// Which of `ids` a settlement pays, as payroll asks it.
+async fn paid_there(w: &World, ids: &[Uuid]) -> usize {
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let code = payroll::trip_pay::BUSINESS_TRIP;
+    eos::leavers::KnownLeavers
+        .requests_in_settlement(&mut tx, code, ids)
+        .await
+        .unwrap()
+        .len()
+}
+
+/// q1150-3: each approved trip and ticket request is an addition of its own with its amount, once. It is named no more, no run takes it, and
+/// it is free again when the addition is deleted or the settlement is cancelled.
+#[tokio::test]
+async fn approved_requests_are_taken_into_the_settlement_once() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let [who] = leavers(&w, ["S973"]).await;
+    for amount in [5_000, 30_000] {
+        trip(&w, &who, Some(amount), None).await;
+    }
+    ticket(&w, &who, (2026, 60_000), None).await;
+    let trips = ids_of(&w, "payroll_trips", &who).await;
+    let tickets = ids_of(&w, "payroll_ticket_requests", &who).await;
+    let draft = draft_of(&w, &who).await;
+    assert_eq!(
+        trips_of(&w, draft.id).await,
+        (Some((2, 35_000)), true, false)
+    );
+
+    takes(&w, draft.id, &[(TRIP, trips[0])]).await.unwrap();
+    assert_eq!(
+        trips_of(&w, draft.id).await,
+        (Some((1, 30_000)), true, false)
+    );
+    let all = [(TRIP, trips[0]), (TRIP, trips[1]), (TICKET, tickets[0])];
+    for _ in 0..2 {
+        let after = takes(&w, draft.id, &all).await.unwrap();
+        assert_eq!(after.entries.len(), 3);
+        // Both items are paid outside until the company states something else.
+        assert_eq!(after.additions_outside_total, Money::from_halalas(95_000));
+        assert_eq!(after.net_amount, draft.net_amount);
+    }
+    let now = read(&w, draft.id).await;
+    assert!(now.unpaid_trips.is_none() && now.unpaid_tickets.is_none());
+    assert!(!warned(&now, TRIPS_UNPAID) && !warned(&now, TRIP_BY_HAND));
+    assert_eq!(paid_there(&w, &trips).await, 2);
+    assert_eq!(settled_by_hand(&w, &who).await, None, "it was not typed");
+
+    // The amount is the approved one; the way is for HR to say.
+    let one = now
+        .entries
+        .iter()
+        .find(|entry| {
+            entry
+                .request
+                .as_ref()
+                .is_some_and(|r| r.request_id == trips[1])
+        })
+        .unwrap();
+    assert_eq!(one.request.as_ref().unwrap().first_day, day(2026, 11, 2));
+    let key = (draft.id, one.id);
+    let change = |amount| SettlementEntryUpdate {
+        amount: Money::from_halalas(amount),
+        note: Some("synthetic".to_owned()),
+        payment_way: Some(EntryPaymentWay::InRun),
+        expected_version: 1,
+    };
+    let error = amounts::change_entry(&w.eos, &hr, &meta(), key, &change(30_001))
+        .await
+        .unwrap_err();
+    refused(&error, ErrorCode::Conflict, "amount", "FROM_REQUEST");
+    let inside = amounts::change_entry(&w.eos, &hr, &meta(), key, &change(30_000))
+        .await
+        .unwrap();
+    assert_eq!(
+        inside.net_amount.halalas() - draft.net_amount.halalas(),
+        30_000
+    );
+    let without = amounts::delete_entry(&w.eos, &hr, &meta(), key, 2)
+        .await
+        .unwrap();
+    assert_eq!(without.net_amount, draft.net_amount);
+    assert_eq!(
+        trips_of(&w, draft.id).await,
+        (Some((1, 30_000)), true, false)
+    );
+    assert_eq!(paid_there(&w, &trips).await, 1);
+
+    settlements::cancel(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    assert_eq!(paid_there(&w, &trips).await, 0);
+    let next = draft_of(&w, &who).await;
+    takes(&w, next.id, &all).await.unwrap();
+    confirm(&w, &next).await;
+    assert_eq!(paid_there(&w, &trips).await, 2);
+    let error = takes(&w, next.id, &all).await.unwrap_err();
+    refused(&error, ErrorCode::Conflict, "status", "NOT_DRAFT");
+}
+
+/// What is not his, not approved, without an amount, of a later time or may be paid by a run is refused, and nothing of the same call is
+/// stored. A run that was never locked lets the trip go and asks for a new calculation.
+#[tokio::test]
+async fn a_settlement_takes_only_what_nobody_else_may_pay() {
+    let w = world().await;
+    let [who, other] = leavers(&w, ["S974", "S975"]).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let november: Uuid =
+        sqlx::query_scalar("SELECT id FROM payroll_runs WHERE period_start = DATE '2026-11-01'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    drop(tx);
+    let december = open_run(&w, "2026-12-01").await;
+    trip(&w, &who, None, None).await;
+    trip(&w, &who, Some(0), None).await;
+    trip(&w, &who, Some(1_000), None).await;
+    trip(&w, &who, Some(2_000), Some(november)).await;
+    trip(&w, &who, Some(3_000), Some(december)).await;
+    trip(&w, &other, Some(4_000), None).await;
+    let mine = ids_of(&w, "payroll_trips", &who).await;
+    let his = ids_of(&w, "payroll_trips", &other).await[0];
+    let draft = draft_of(&w, &who).await;
+    for (id, kind, why) in [
+        (his, ErrorCode::ValidationFailed, "NOT_FOUND"),
+        (mine[0], ErrorCode::Conflict, "NOT_APPROVED"),
+        (mine[1], ErrorCode::Conflict, "NO_AMOUNT"),
+        (mine[3], ErrorCode::Conflict, "IN_PAYROLL"),
+    ] {
+        let error = takes(&w, draft.id, &[(TRIP, mine[2]), (TRIP, id)])
+            .await
+            .unwrap_err();
+        refused(&error, kind, &format!("requests.{id}"), why);
+    }
+    assert!(read(&w, draft.id).await.entries.is_empty());
+    let error = takes(&w, draft.id, &[]).await.unwrap_err();
+    refused(&error, ErrorCode::ValidationFailed, "requests", "REQUIRED");
+
+    move_run(&w, december, &["CALCULATED"]).await.unwrap();
+    takes(&w, draft.id, &[(TRIP, mine[4])]).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let asks: bool =
+        sqlx::query_scalar("SELECT needs_recalculation FROM payroll_runs WHERE id = $1")
+            .bind(december)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert!(asks);
+    drop(tx);
+
+    // Somebody a run still pays: what he asked for after the last working day is not of this settlement.
+    let staying = employee(&w, "S976", "INDEFINITE").await;
+    let staying = Leaver {
+        id: staying,
+        version: who.version,
+    };
+    ticket(&w, &staying, (2027, 60_000), None).await;
+    let later = ids_of(&w, "payroll_ticket_requests", &staying).await[0];
+    let draft = draft_of(&w, &staying).await;
+    let error = takes(&w, draft.id, &[(TICKET, later)]).await.unwrap_err();
+    let field = format!("requests.{later}");
+    refused(&error, ErrorCode::Conflict, &field, "AFTER_LAST_DAY");
 }

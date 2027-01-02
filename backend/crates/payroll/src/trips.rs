@@ -40,7 +40,7 @@ use crate::payments::month_of;
 use crate::trip_amount::{
     Offer, TripAllowance, TripAllowances, TripDays, TripProblem, TripTerms, offer, open_allowances,
 };
-use crate::trip_pay::BUSINESS_TRIP;
+use crate::trip_pay::{BUSINESS_TRIP, refuse_in_settlement, settled};
 use crate::trip_policies::{
     TripCity, TripDestination, TripPolicyRef, TripPolicySummary, TripStayBasis, of_employees,
 };
@@ -182,7 +182,7 @@ pub struct Trip {
     /// month or a later one, unless a settlement pays it (`in_settlement`).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub payment: Option<TripPayment>,
-    /// A settlement of his that is not cancelled has the item of business trips, so no payroll run takes this trip while `payment` is null:
+    /// A settlement of his that is not cancelled pays it, by an addition for this trip or by the item typed by hand, so no payroll run takes this trip while `payment` is null:
     /// it is paid there. Said only to who holds `payroll.run.read` on him and is not he himself: a settlement can be prepared before he
     /// knows. Otherwise false.
     pub in_settlement: bool,
@@ -571,19 +571,6 @@ impl Viewer {
     }
 }
 
-/// Up to which day a settlement of each of `people` pays the item `code` by hand.
-pub(crate) async fn settled_of(
-    module: &Payroll,
-    tx: &mut TenantTx,
-    people: &[Uuid],
-    code: &str,
-) -> Result<HashMap<Uuid, NaiveDate>, AppError> {
-    match &module.leavers {
-        Some(leavers) if !people.is_empty() => leavers.settled_by_hand(tx, people, code).await,
-        _ => Ok(HashMap::new()),
-    }
-}
-
 /// The trips as the caller may see them, in the order given. `decides`: he is a step of their approval chain.
 async fn shown(
     module: &Payroll,
@@ -614,23 +601,20 @@ async fn shown(
     let policies = of_employees(tx, &waiting).await?;
     let viewer = Viewer::of(tx, caller, RIGHTS).await?;
     let today = module.today();
-    let free: Vec<Uuid> = trips
+    let free: Vec<(Uuid, Uuid, NaiveDate)> = trips
         .iter()
         .filter(|trip| trip.waits_for_a_run())
-        .map(|trip| trip.employee_id)
+        .map(|trip| (trip.id, trip.employee_id, trip.days.first.as_naive()))
         .collect();
-    let settled = settled_of(module, tx, &free, BUSINESS_TRIP).await?;
+    let settled = settled(tx, module.leavers.as_deref(), BUSINESS_TRIP, &free).await?;
     trips
         .into_iter()
         .map(|trip| {
             let subject = subjects.get(&trip.employee_id);
             let amounts_shown = decides || viewer.sees_amounts(caller, trip.employee_id, subject);
             let may_withdraw = viewer.may_withdraw(caller, &trip, subject, today);
-            let in_settlement = trip.waits_for_a_run()
-                && viewer.reads_settlement(caller, trip.employee_id, subject)
-                && settled
-                    .get(&trip.employee_id)
-                    .is_some_and(|to| trip.days.first.as_naive() <= *to);
+            let in_settlement = settled.contains(&trip.id)
+                && viewer.reads_settlement(caller, trip.employee_id, subject);
             let (problem, open_allowances, terms, amount) = match trip.status {
                 TripStatus::Pending => {
                     let offer = trip.offer(policies.get(&trip.employee_id));
@@ -1025,7 +1009,7 @@ fn decode_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
 /// Cancels an APPROVED trip. His own, before its first day: `payroll.trip.request`; anybody else's, at any time: `payroll.trip.manage`
 /// on him. Its amount comes off an open run, which then asks for a new calculation. Sent again: the same answer, nothing happens
 /// twice. 400 `reason` INVALID_LENGTH; 403 `trip_id` OWN_RECORD from the first day on; 409 `status` NOT_APPROVED, [`IN_PAYROLL`],
-/// BANK_FILE_EXPORTED. Audited; he is told when it was not he.
+/// BANK_FILE_EXPORTED, IN_SETTLEMENT (to himself 403 OWN_RECORD). Audited; he is told when it was not he.
 pub async fn withdraw(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -1072,6 +1056,8 @@ pub async fn withdraw(
             details: vec![field_error("trip_id", "OWN_RECORD")],
         });
     }
+    let settlements = module.leavers.as_deref();
+    refuse_in_settlement(&mut tx, settlements, (BUSINESS_TRIP, id), (own, "trip_id")).await?;
     let run = trip.payment.as_ref().map(|payment| payment.run_id);
     if let Some(run) = run {
         crate::trip_pay::may_let_go(&mut tx, run).await?;

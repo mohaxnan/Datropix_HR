@@ -42,6 +42,7 @@ async fn with_net(w: &World, draft: &Settlement, net: i64) -> Settlement {
         code: items.unwrap().items[0].code.clone(),
         amount: Money::from_halalas(draft.net_amount.halalas() - net),
         note: None,
+        payment_way: None,
         idempotency_key: Uuid::now_v7(),
     };
     let after = amounts::add_entry(&w.eos, &hr, &meta(), draft.id, &taken)

@@ -293,6 +293,7 @@ mod tests {
                 "leave_calculated",
                 "leave_edited",
                 "settlement_additions",
+                "settlement_additions_outside",
                 "settlement_deductions",
                 "attendance_to_pay",
                 "attendance_to_take",

@@ -1500,6 +1500,22 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT s.tenant_id, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, p.marker, gen_random_uuid(), p.membership_id FROM s, p"
         ),
     },
+    // T-0290 (0181): the request an addition pays, both made in the same statement.
+    TenantTable {
+        name: "public.eos_settlement_requests",
+        insert: with_params!(
+            employee_cte!(),
+            ", s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+               wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+               SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 365, 100, 0, 0, 0, 0, '{}' FROM e \
+               RETURNING tenant_id, id), \
+             n AS (INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id) \
+               SELECT s.tenant_id, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, p.marker, gen_random_uuid(), p.membership_id FROM s, p \
+               RETURNING tenant_id, settlement_id, id) \
+             INSERT INTO eos_settlement_requests (tenant_id, settlement_id, entry_id, request_kind, request_id, first_day, last_day) \
+             SELECT tenant_id, settlement_id, id, 'BUSINESS_TRIP', gen_random_uuid(), DATE '2026-12-01', DATE '2026-12-02' FROM n"
+        ),
+    },
     TenantTable {
         name: "public.eos_settlement_edits",
         insert: with_params!(
@@ -2291,6 +2307,8 @@ pub enum FkTarget {
     EosRules,
     /// T-0152 S2: a CONFIRMED settlement of B.
     EosSettlement,
+    /// T-0290 (0181): an addition of that settlement.
+    EosSettlementEntry,
     /// T-0152 (0123): a payment of a settlement of B that is not reversed, and a reversal of B.
     EosSettlementPayment,
     EosSettlementPaymentReversal,
@@ -4538,6 +4556,22 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id) \
                     SELECT $2, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, 'Synthetic', gen_random_uuid(), $1::uuid FROM eos_settlements s \
+                    WHERE s.tenant_id = $2 AND s.status = 'DRAFT' ORDER BY s.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.eos_settlement_requests.eos_settlement_requests_settlement_fk",
+        target: FkTarget::EosSettlement,
+        statement: "WITH n AS (INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, idempotency_key, created_by_membership_id) \
+                      SELECT $2, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, gen_random_uuid(), $3 FROM eos_settlements s \
+                      WHERE s.tenant_id = $2 AND s.status = 'DRAFT' ORDER BY s.id LIMIT 1 RETURNING id) \
+                    INSERT INTO eos_settlement_requests (tenant_id, settlement_id, entry_id, request_kind, request_id, first_day, last_day) \
+                    SELECT $2, $1::uuid, n.id, 'BUSINESS_TRIP', gen_random_uuid(), DATE '2026-12-01', DATE '2026-12-02' FROM n",
+    },
+    FkProbe {
+        constraint: "public.eos_settlement_requests.eos_settlement_requests_entry_fk",
+        target: FkTarget::EosSettlementEntry,
+        statement: "INSERT INTO eos_settlement_requests (tenant_id, settlement_id, entry_id, request_kind, request_id, first_day, last_day) \
+                    SELECT $2, s.id, $1::uuid, 'BUSINESS_TRIP', gen_random_uuid(), DATE '2026-12-01', DATE '2026-12-02' FROM eos_settlements s \
                     WHERE s.tenant_id = $2 AND s.status = 'DRAFT' ORDER BY s.id LIMIT 1",
     },
     FkProbe {

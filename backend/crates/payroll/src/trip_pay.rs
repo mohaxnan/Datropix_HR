@@ -10,25 +10,32 @@
 //! **Which month.** The first open run that is calculated after the approval and does not end before the trip, or the year of the
 //! tickets, begins: that month, and a later one when it is closed.
 //!
+//! **Or a settlement.** Of a leaver, his final settlement pays it ([`take`], q1150-3): an addition that names the request. No run takes it
+//! then, nobody cancels it ([`refuse_in_settlement`]), and it is free again when that addition is deleted or the settlement cancelled.
+//! The link is a row of `eos`, asked for through [`Leavers`].
+//!
 //! The switch of the item stops new requests ([`crate::trip_switch`]), never the payment of an approved one.
 
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, Money, Timestamp};
+use kernel::{AppError, CivilDate, ErrorCode, Money, Timestamp};
 use uuid::Uuid;
 
 use crate::corrections::{self, PayslipCorrectionWaitsFor};
 use crate::entry_ways::{EntryPaymentWay, Ways};
 use crate::runs::{EntryKind, PayrollRun, RunEntry, RunStatus};
 use crate::trips::IN_PAYROLL;
-use crate::{Leavers, conflict, query_failed};
+use crate::{Leavers, conflict, field_error, invalid, query_failed};
 
 /// The ready addition a trip is paid as.
 pub const BUSINESS_TRIP: &str = "ADD_READY_BUSINESS_TRIP";
 /// The ready addition flight tickets are paid as.
 pub const FLIGHT_TICKET: &str = "ADD_READY_FLIGHT_TICKET";
+
+/// 409 `status`: a settlement that is not cancelled pays it.
+pub const IN_SETTLEMENT: &str = "IN_SETTLEMENT";
 
 /// (request, employee, amount, when it was decided, the run that carries it, its way there, the day it counts from for a settlement).
 type Row = (
@@ -82,8 +89,12 @@ struct Kind {
     /// The run $2 carries exactly $3 in the salary and $4 outside it; $5: it lets none go.
     hold: &'static str,
     release: &'static str,
-    /// Who has one that the run $2 carries, and the earliest day one of his counts from.
+    /// Those the run $2 carries: the request, whose it is, the day it counts from for a settlement.
     whose: &'static str,
+    /// Which runs carry those of $2.
+    carriers: &'static str,
+    /// Those of $2, locked in the order of [`Kind::lock`].
+    take: &'static str,
 }
 
 /// `$from`: the first day a run has to reach. `$to`: the last one. `$began`: the day it counts from for a settlement that pays it by hand.
@@ -136,8 +147,15 @@ macro_rules! kind {
                  RETURNING employee_id"
             ),
             whose: concat!(
-                "SELECT employee_id, MIN(", $began, ") FROM ", $table, " \
-                 WHERE tenant_id = $1 AND pay_run_id = $2 AND status = 'APPROVED' GROUP BY employee_id"
+                "SELECT id, employee_id, ", $began, " FROM ", $table, " \
+                 WHERE tenant_id = $1 AND pay_run_id = $2 AND status = 'APPROVED'"
+            ),
+            carriers: concat!(
+                "SELECT pay_run_id FROM ", $table, " WHERE tenant_id = $1 AND id = ANY($2) AND pay_run_id IS NOT NULL"
+            ),
+            take: concat!(
+                "SELECT id, employee_id, status = 'APPROVED', amount, pay_run_id, ", $from, ", ", $to, ", ", $began, " \
+                 FROM ", $table, " WHERE tenant_id = $1 AND id = ANY($2) ORDER BY decided_at, id FOR UPDATE"
             ),
         }
     };
@@ -167,11 +185,35 @@ pub(crate) fn ticket_began(year: i32, created_at: DateTime<Utc>) -> Option<Naive
     Some(first.max(approvals::saudi_date(created_at)))
 }
 
+/// Which of these approved requests (the request, whose it is, the day it counts from), paid as `code`, a settlement pays: by an addition
+/// that names it, or by one typed by hand that stands for everything up to its last working day.
+pub(crate) async fn settled(
+    tx: &mut TenantTx,
+    leavers: Option<&dyn Leavers>,
+    code: &str,
+    requests: &[(Uuid, Uuid, NaiveDate)],
+) -> Result<HashSet<Uuid>, AppError> {
+    let Some(leavers) = leavers.filter(|_| !requests.is_empty()) else {
+        return Ok(HashSet::new());
+    };
+    let ids: Vec<Uuid> = requests.iter().map(|one| one.0).collect();
+    let people: Vec<Uuid> = requests.iter().map(|one| one.1).collect();
+    let mut found = leavers.requests_in_settlement(tx, code, &ids).await?;
+    let by_hand = leavers.settled_by_hand(tx, &people, code).await?;
+    found.extend(
+        requests
+            .iter()
+            .filter(|(_, who, began)| by_hand.get(who).is_some_and(|to| began <= to))
+            .map(|one| one.0),
+    );
+    Ok(found)
+}
+
 /// The requests `run` may carry, as entries of it (their id is the id of the request), oldest decision of a kind first. `sent`: it was
 /// sent, so only those it carries. `kept`: it was sent or was ever locked, so those it carries keep their way. They stay locked until
 /// the transaction ends; a trial run only reads them, and those another run carries are not its own.
 ///
-/// What a settlement pays by hand is in no run, also not in one that is returned or reopened (`Leavers::settled_by_hand`, q1150-1). Only a
+/// What a settlement pays is in no run, also not in one that is returned or reopened ([`settled`], q1150-1, q1150-3). Only a
 /// run that was locked before holds on to what it carries: it may have paid it, and the settlement warns. Any other lets it go, so the
 /// check of sending and locking ([`crate::inputs`]) refuses a run that still pays it; [`settled_meanwhile`] gives the reason.
 pub(crate) async fn for_run(
@@ -192,14 +234,9 @@ pub(crate) async fn for_run(
             .fetch_all(&mut **tx)
             .await
             .map_err(query_failed("read approved requests to pay"))?;
-        if let Some(leavers) = leavers.filter(|_| !rows.is_empty()) {
-            let people: Vec<Uuid> = rows.iter().map(|row| row.1).collect();
-            let settled = leavers.settled_by_hand(tx, &people, kind.code).await?;
-            rows.retain(|row| {
-                (run.reopen_count > 0 && row.4.is_some())
-                    || settled.get(&row.1).is_none_or(|to| row.6 > *to)
-            });
-        }
+        let asked: Vec<_> = rows.iter().map(|row| (row.0, row.1, row.6)).collect();
+        let settled = settled(tx, leavers, kind.code, &asked).await?;
+        rows.retain(|row| (run.reopen_count > 0 && row.4.is_some()) || !settled.contains(&row.0));
         found.push((kind.code, rows));
     }
     if found.iter().all(|(_, rows)| rows.is_empty()) {
@@ -222,33 +259,29 @@ pub(crate) async fn for_run(
     Ok(entries)
 }
 
-/// Whose trip or ticket `run` carries although a settlement pays it by hand since: the next calculation lets it go.
+/// Whose trip or ticket `run` carries although a settlement pays it since: the next calculation lets it go.
 pub(crate) async fn settled_meanwhile(
     tx: &mut TenantTx,
     leavers: Option<&dyn Leavers>,
     run: &PayrollRun,
 ) -> Result<HashSet<Uuid>, AppError> {
     let mut found = HashSet::new();
-    let Some(leavers) = leavers.filter(|_| run.reopen_count == 0) else {
+    if run.reopen_count > 0 {
         return Ok(found);
-    };
+    }
     for kind in &KINDS {
-        let carried: Vec<(Uuid, NaiveDate)> = sqlx::query_as(kind.whose)
+        let carried: Vec<(Uuid, Uuid, NaiveDate)> = sqlx::query_as(kind.whose)
             .bind(tx.tenant().tenant_id.as_uuid())
             .bind(run.id)
             .fetch_all(&mut **tx)
             .await
             .map_err(query_failed("read whose requests a run carries"))?;
-        if carried.is_empty() {
-            continue;
-        }
-        let people: Vec<Uuid> = carried.iter().map(|(who, _)| *who).collect();
-        let settled = leavers.settled_by_hand(tx, &people, kind.code).await?;
+        let settled = settled(tx, leavers, kind.code, &carried).await?;
         found.extend(
             carried
                 .into_iter()
-                .filter(|(who, began)| settled.get(who).is_some_and(|to| began <= to))
-                .map(|(who, _)| who),
+                .filter(|(id, _, _)| settled.contains(id))
+                .map(|(_, who, _)| who),
         );
     }
     Ok(found)
@@ -352,6 +385,169 @@ pub async fn unpaid_of(
         no_run,
         carried,
     })
+}
+
+/// An approved request that a settlement takes over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TakenRequest {
+    pub id: Uuid,
+    /// [`BUSINESS_TRIP`] or [`FLIGHT_TICKET`].
+    pub code: &'static str,
+    /// The days of the trip, or of the year of the tickets.
+    pub first_day: CivilDate,
+    pub last_day: CivilDate,
+    pub amount: Money,
+}
+
+/// (request, employee, approved, amount, run, first day, last day, the day it counts from).
+type Held = (
+    Uuid,
+    Uuid,
+    bool,
+    Option<i64>,
+    Option<Uuid>,
+    NaiveDate,
+    NaiveDate,
+    NaiveDate,
+);
+
+/// The approved requests `wanted` (item, request) of `employee_id`, for a settlement with this last working day that pays them from here
+/// on. They stay locked until the transaction ends: the caller writes in it that the settlement has them. Lock order: the settlement, the
+/// runs that carry one, the requests; a calculation has its run, then the requests.
+///
+/// A run that was never locked lets its request go: it asks for a new calculation, and is neither sent nor locked before
+/// ([`settled_meanwhile`]). Each refusal names its request in the field `requests.<id>`: 400 NOT_FOUND (none, or not his); 409
+/// NOT_APPROVED, NO_AMOUNT, AFTER_LAST_DAY (it began later, and he is still in a run: not of this
+/// employment), [`IN_PAYROLL`] (its run is locked, or was: it may be
+/// paid) and CHANGED (a run took it at this moment: try again). No permission check: the caller makes its own.
+pub async fn take(
+    tx: &mut TenantTx,
+    (employee_id, last_day): (Uuid, NaiveDate),
+    wanted: &[(&str, Uuid)],
+) -> Result<Vec<TakenRequest>, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let ids_of = |kind: &Kind| -> Vec<Uuid> {
+        let same = wanted.iter().filter(|(code, _)| *code == kind.code);
+        same.map(|(_, id)| *id).collect()
+    };
+    let mut carriers: Vec<Uuid> = Vec::new();
+    for kind in &KINDS {
+        let found: Vec<Uuid> = sqlx::query_scalar(kind.carriers)
+            .bind(tenant)
+            .bind(ids_of(kind))
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("find the runs of requests to settle"))?;
+        carriers.extend(found);
+    }
+    // (run, it may have paid what it carries)
+    let runs: HashMap<Uuid, bool> = sqlx::query_as(
+        "SELECT id, status = 'LOCKED' OR reopen_count > 0 OR wps_exported_at IS NOT NULL FROM payroll_runs \
+         WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(&carriers)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("hold the runs of requests to settle"))?
+    .into_iter()
+    .collect();
+    let mut held: Vec<(&'static str, Held)> = Vec::new();
+    for kind in &KINDS {
+        let found: Vec<Held> = sqlx::query_as(kind.take)
+            .bind(tenant)
+            .bind(ids_of(kind))
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("hold requests to settle"))?;
+        held.extend(found.into_iter().map(|row| (kind.code, row)));
+    }
+    // Somebody who is in no later run is named every request of his, and nothing else could pay it.
+    let waits = corrections::waits_for(tx, &[employee_id]).await?;
+    let no_run = waits.get(&employee_id) == Some(&PayslipCorrectionWaitsFor::FinalSettlement);
+    let mut taken = Vec::with_capacity(wanted.len());
+    for (code, id) in wanted {
+        let field = format!("requests.{id}");
+        let of_his = held
+            .iter()
+            .find(|(of, row)| of == code && row.0 == *id && row.1 == employee_id);
+        let Some((code, (_, _, approved, amount, run, first, last, began))) = of_his else {
+            return Err(invalid(&field, "NOT_FOUND"));
+        };
+        let refused = |message: &str, why: &str| Err(conflict(message, &field, why));
+        if !approved {
+            return refused("Only an approved request is paid.", "NOT_APPROVED");
+        }
+        let Some(amount) = amount.filter(|amount| *amount > 0) else {
+            return refused("This request has no amount to pay.", "NO_AMOUNT");
+        };
+        if *began > last_day && !no_run {
+            return refused(
+                "It began after the last working day of this settlement.",
+                "AFTER_LAST_DAY",
+            );
+        }
+        match run.map(|run| runs.get(&run)) {
+            None | Some(Some(false)) => {}
+            Some(Some(true)) => {
+                return refused(
+                    "A payroll run that is locked, or was, carries this amount, so it may be paid already.",
+                    IN_PAYROLL,
+                );
+            }
+            Some(None) => {
+                return refused(
+                    "A payroll run took this request at this moment. Try again.",
+                    "CHANGED",
+                );
+            }
+        }
+        taken.push(TakenRequest {
+            id: *id,
+            code,
+            first_day: CivilDate::from_naive(*first),
+            last_day: CivilDate::from_naive(*last),
+            amount: Money::from_halalas(amount),
+        });
+    }
+    sqlx::query(
+        "UPDATE payroll_runs SET needs_recalculation = true WHERE tenant_id = $1 AND id = ANY($2) AND status = 'CALCULATED'",
+    )
+    .bind(tenant)
+    .bind(&carriers)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("ask for a new calculation after a settlement"))?;
+    Ok(taken)
+}
+
+/// The request `id`, which the caller holds, is not cancelled while a settlement pays it (q1150-3): 409 `status` [`IN_SETTLEMENT`]. He
+/// himself (`own`) is not told of a settlement he may know nothing of: 403 `field` OWN_RECORD, as for a trip that has begun.
+pub(crate) async fn refuse_in_settlement(
+    tx: &mut TenantTx,
+    leavers: Option<&dyn Leavers>,
+    (code, id): (&str, Uuid),
+    (own, field): (bool, &str),
+) -> Result<(), AppError> {
+    let Some(leavers) = leavers else {
+        return Ok(());
+    };
+    let taken = leavers.requests_in_settlement(tx, code, &[id]).await?;
+    if taken.is_empty() {
+        return Ok(());
+    }
+    if own {
+        return Err(AppError {
+            code: ErrorCode::Forbidden,
+            message: "Ask HR to cancel it.".to_owned(),
+            details: vec![field_error(field, "OWN_RECORD")],
+        });
+    }
+    Err(conflict(
+        "A settlement of this employee pays it. Delete its addition there, or cancel the settlement, first.",
+        "status",
+        IN_SETTLEMENT,
+    ))
 }
 
 /// The requests of one employee a run carries, as entries of it: for the month of a payslip that is worked out again.

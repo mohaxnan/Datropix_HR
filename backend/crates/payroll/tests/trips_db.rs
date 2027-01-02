@@ -661,9 +661,10 @@ async fn a_closed_month_leaves_the_trip_to_the_next_open_run_and_a_run_that_goes
     w.db.drop_database().await;
 }
 
-/// The settlements with the trip item, as eos would tell them: whose, and up to which last working day.
+/// The settlements with the trip item, as eos would tell them: whose, and up to which last working day; and the requests that an
+/// addition names.
 #[derive(Default)]
-struct Settlements(Mutex<HashMap<Uuid, NaiveDate>>);
+struct Settlements(Mutex<HashMap<Uuid, NaiveDate>>, Mutex<HashSet<Uuid>>);
 
 impl payroll::Leavers for Settlements {
     fn among<'a>(
@@ -691,6 +692,23 @@ impl payroll::Leavers for Settlements {
         Box::pin(async move {
             assert_eq!(code, TRIP);
             Ok(self.0.lock().unwrap().clone())
+        })
+    }
+
+    fn requests_in_settlement<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        code: &'a str,
+        requests: &'a [Uuid],
+    ) -> loans::MonthsFuture<'a, HashSet<Uuid>> {
+        Box::pin(async move {
+            assert_eq!(code, TRIP);
+            let taken = self.1.lock().unwrap();
+            Ok(requests
+                .iter()
+                .copied()
+                .filter(|id| taken.contains(id))
+                .collect())
         })
     }
 }
@@ -834,6 +852,64 @@ async fn a_run_with_a_trip_settled_meanwhile_is_calculated_again_first() {
 }
 
 /// On or off for the company, or for one pay group (None: as the company).
+/// q1150-3: a trip that an addition of a settlement names is in no run and nobody cancels it. He himself is not told of the settlement. The
+/// item can be switched off: nothing waits for it any more.
+#[tokio::test]
+async fn a_trip_named_by_a_settlement_is_paid_there_only() {
+    let mut w = world().await;
+    let settlements = Arc::new(Settlements::default());
+    w.module = w.module.clone().with_leavers(settlements.clone());
+    let (_, city) = policy(&w, &w.people, [50_000, 20_000, 10_000]).await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    let trip = approved(&w, 1, city, (day(1, 5), day(1, 6)), 9_000).await;
+    let other = approved(&w, 1, city, (day(1, 10), day(1, 11)), 5_000).await;
+    w.calculate(run).await;
+    settlements.1.lock().unwrap().insert(trip);
+
+    let sent = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run).await;
+    let codes: Vec<String> = sent
+        .unwrap_err()
+        .details
+        .into_iter()
+        .map(|d| d.code)
+        .collect();
+    assert_eq!(codes, ["INPUTS_CHANGED", "SETTLED_BY_HAND"]);
+    let conflict = ErrorCode::Conflict;
+    refused(
+        withdraw(&w, &w.hr, trip).await,
+        conflict,
+        "status",
+        "IN_SETTLEMENT",
+    );
+    w.calculate(run).await;
+    assert_eq!(carrier(&w, trip).await, None);
+    assert_eq!(carrier(&w, other).await, Some(run));
+    assert!(read(&w, trip).await.in_settlement);
+    refused(
+        withdraw(&w, &w.hr, trip).await,
+        conflict,
+        "status",
+        "IN_SETTLEMENT",
+    );
+    let himself = member(&w, DefaultRole::Employee).await;
+    w.link(w.people[1], &himself).await;
+    let his = trips::get(&w.module, &caller(&himself), trip)
+        .await
+        .unwrap();
+    assert!(!his.in_settlement);
+    let error = withdraw(&w, &himself, trip).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    assert_eq!(error.details[0].code, "OWN_RECORD");
+
+    withdraw(&w, &w.hr, other).await.unwrap();
+    w.calculate(run).await;
+    switch(&w, None, Some(false)).await.unwrap();
+    settlements.1.lock().unwrap().clear();
+    w.calculate(run).await;
+    assert_eq!(carrier(&w, trip).await, Some(run), "free again, and paid");
+    w.db.drop_database().await;
+}
+
 async fn switch(w: &World, group: Option<Uuid>, on: Option<bool>) -> Result<(), AppError> {
     let (by, kind) = (caller(&w.hr), PayItemKind::Addition);
     let now = item_settings::get(&w.module, &by, kind, TRIP, group)

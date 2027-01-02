@@ -44,11 +44,14 @@ use crate::entry_ways::EntryPaymentWay;
 use crate::open_payments::needle;
 use crate::payments::month_of;
 use crate::ticket_policy::{self, TicketPayment, TicketRule};
-use crate::trip_pay::{FLIGHT_TICKET, Stale, ask_for_calculation, may_let_go, ticket_began};
+use crate::trip_pay::{
+    FLIGHT_TICKET, Stale, ask_for_calculation, may_let_go, refuse_in_settlement, settled,
+    ticket_began,
+};
 use crate::trip_switch;
 use crate::trips::{
     RequestRights, TripPayment, TripStatus, TripWithdrawInput, TripWithdrawal, Viewer,
-    require_on_employee, resolve_employee, settled_of,
+    require_on_employee, resolve_employee,
 };
 use crate::{
     MODULE, Payroll, TICKET_MANAGE, TICKET_READ, TICKET_REQUEST, TICKET_REQUEST_ON_BEHALF,
@@ -217,7 +220,7 @@ pub struct Ticket {
     /// end before its year begins, unless a settlement pays it (`in_settlement`).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub payment: Option<TripPayment>,
-    /// A settlement of his that is not cancelled has the item of flight tickets, so no payroll run takes this request while `payment` is null:
+    /// A settlement of his that is not cancelled pays it, by an addition for this request or by the item typed by hand, so no payroll run takes this request while `payment` is null:
     /// it is paid there. Said only to who holds `payroll.run.read` on him and is not he himself: a settlement can be prepared before he
     /// knows. Otherwise false.
     pub in_settlement: bool,
@@ -579,12 +582,15 @@ async fn shown(
             && ticket.payment.is_none()
             && ticket.amount.is_some_and(|amount| amount > 0)
     };
-    let free: Vec<Uuid> = tickets
+    let free: Vec<(Uuid, Uuid, NaiveDate)> = tickets
         .iter()
         .filter(|ticket| waits_for_a_run(ticket))
-        .map(|ticket| ticket.employee_id)
+        .filter_map(|ticket| {
+            let began = ticket_began(ticket.year, ticket.created_at)?;
+            Some((ticket.id, ticket.employee_id, began))
+        })
         .collect();
-    let settled = settled_of(module, tx, &free, FLIGHT_TICKET).await?;
+    let settled = settled(tx, module.leavers.as_deref(), FLIGHT_TICKET, &free).await?;
     tickets
         .into_iter()
         .map(|ticket| {
@@ -596,14 +602,8 @@ async fn shown(
                 } else {
                     viewer.manages(caller, subject)
                 };
-            let began = ticket_began(ticket.year, ticket.created_at);
-            let in_settlement = waits_for_a_run(&ticket)
-                && viewer.reads_settlement(caller, ticket.employee_id, subject)
-                && began.is_some_and(|began| {
-                    settled
-                        .get(&ticket.employee_id)
-                        .is_some_and(|to| began <= *to)
-                });
+            let in_settlement = settled.contains(&ticket.id)
+                && viewer.reads_settlement(caller, ticket.employee_id, subject);
             let (problem, terms, amount) = match ticket.status {
                 TripStatus::Pending => {
                     match today.terms(ticket.employee_id, ticket.family_members) {
@@ -957,7 +957,8 @@ fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
 
 /// Cancels an APPROVED request. His own: `payroll.ticket.request`; anybody else's: `payroll.ticket.manage` on him. Its amount comes off
 /// an open run, which then asks for a new calculation. Sent again: the same answer, nothing happens twice. 400 `reason`
-/// INVALID_LENGTH; 409 `status` NOT_APPROVED, [`crate::trips::IN_PAYROLL`], BANK_FILE_EXPORTED. Audited; he is told when it was not he.
+/// INVALID_LENGTH; 409 `status` NOT_APPROVED, [`crate::trips::IN_PAYROLL`], BANK_FILE_EXPORTED, IN_SETTLEMENT (to himself 403
+/// `ticket_id` OWN_RECORD). Audited; he is told when it was not he.
 pub async fn withdraw(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -997,6 +998,9 @@ pub async fn withdraw(
             "NOT_APPROVED",
         ));
     }
+    let settlements = module.leavers.as_deref();
+    let whose = (own, "ticket_id");
+    refuse_in_settlement(&mut tx, settlements, (FLIGHT_TICKET, id), whose).await?;
     let run = ticket.payment.as_ref().map(|payment| payment.run_id);
     if let Some(run) = run {
         may_let_go(&mut tx, run).await?;

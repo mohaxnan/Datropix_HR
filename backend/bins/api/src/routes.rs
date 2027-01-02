@@ -934,6 +934,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         // T-0290 S-G: what somebody puts into a draft by hand.
         .routes(routes!(eos::list_eos_settlement_items))
         .routes(routes!(eos::add_eos_settlement_entry))
+        .routes(routes!(eos::add_eos_settlement_requests))
         .routes(routes!(
             eos::change_eos_settlement_entry,
             eos::delete_eos_settlement_entry

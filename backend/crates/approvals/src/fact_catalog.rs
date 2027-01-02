@@ -548,6 +548,7 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("leave_calculated", Amount),
             fact("leave_edited", Amount),
             fact("settlement_additions", Amount),
+            fact("settlement_additions_outside", Amount),
             fact("settlement_deductions", Amount),
             fact("attendance_to_pay", Amount),
             fact("attendance_to_take", Amount),

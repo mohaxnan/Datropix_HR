@@ -105,14 +105,25 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   PAID_WITHOUT_SHEET with `unconfirmed_sheets`, without an amount, for nobody knows yet what it says. Changed days that neither
   a run nor the settlement has: ATTENDANCE_DIFFERENCES_OPEN with what they are worth and the overtime that waits (`attendance_differences`).
 
-- Business trips (q1128-3): `unpaid_trips` names the approved ones that no run has or will have, with their days. Somebody adds the trip item to
-  the settlement; from then on no run takes a trip that began up to the last working day, also not one that is returned or reopened
-  (`leavers::settled_by_hand`, q1150-1), until the item is deleted or the settlement cancelled. Nothing links the item to a trip:
-  BUSINESS_TRIPS_UNPAID stays while it is not exactly their sum. A run that carries a trip beside the item, or an item above the sum of the
-  unpaid trips (also when there is none, for a locked run may have paid it): BUSINESS_TRIP_BY_HAND. An item of exactly that sum which is
-  meant for another journey is not noticed (q1150-3). A line of its own waits for the rule of the amount (T-0270, step 2).
+- Business trips (q1128-3): `unpaid_trips` names the approved ones that neither a run nor this settlement pays, with their days;
+  BUSINESS_TRIPS_UNPAID while there is one. HR takes them in (next section). The trip item typed by hand still stands for every trip that
+  began up to the last working day: no run takes them (`leavers::settled_by_hand`, q1150-1), the warning stays while it is not exactly their
+  sum, and BUSINESS_TRIP_BY_HAND says that a run carries one too, or that the item is more than the trips that are left.
 - Flight tickets (q1151-3) the same way: `unpaid_tickets` with their year, FLIGHT_TICKETS_UNPAID, FLIGHT_TICKET_BY_HAND. They count from 1 January of
   their year, or from the day he asked when that is later: a settlement he had before he came back does not pay what he asked for since.
+
+## The settlement pays approved trips and tickets (T-0290, q1150-3, `settlement_requests`, migration 0181)
+
+- `POST …/requests` makes an addition of each: the ready item, the approved amount, and a row in `eos_settlement_requests` that names the
+  request. HR asks for it, for a draft can be made months ahead. Net, document and approval treat it as any addition.
+- One request stands in one settlement that is not cancelled (unique index). No run takes it (`Leavers::requests_in_settlement`), a run that
+  was never locked lets it go at its next calculation and is not sent before, and nobody cancels the request (409 IN_SETTLEMENT; he himself
+  is not told). Refused when its run is locked or ever was.
+- Free again when the addition is deleted or the settlement cancelled (trigger). Its amount is not changed here (409 FROM_REQUEST).
+- Lock order: the settlement, the runs that carry one, the requests (trips, then tickets), then what the recalculation takes.
+- **The payout way** of an addition starts as the one of its item in his pay group; HR may choose the other. OUTSIDE_RUN is recorded and in no
+  total: `additions_outside_total`, fact `settlement_additions_outside`. The trip and ticket items are outside until the company states
+  something else. That it was handed over is recorded nowhere yet.
 
 ## The settlement takes the attendance differences (T-0290, `settlement_differences`; payroll's migration 0174)
 

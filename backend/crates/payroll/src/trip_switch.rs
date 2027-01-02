@@ -3,7 +3,7 @@
 //!
 //! - **Off**, for the company or for the pay group of the employee: no new trip can be asked for (409 [`TRIPS_STOPPED`]).
 //! - It **stays on** while an open run carries a trip (409 `IN_OPEN_RUN`, as for an entered amount), and while a trip it reaches waits
-//!   for its decision, or is approved with an amount that no run carries yet (409 [`IN_OPEN_TRIPS`]).
+//!   for its decision, or is approved with an amount that neither a run nor a settlement has yet (409 [`IN_OPEN_TRIPS`]).
 //! - It **never stops a payment**: an approved trip is paid by the next open run of the group the employee is in, also when he was moved
 //!   into a group where the item is off.
 //! - The **pay group** of a trip is the one that pays him in the month of its first day, or in this month when that is later.
@@ -23,8 +23,8 @@ use crate::entry_switches::EntrySwitches;
 use crate::pay_groups::{default_group, employee_group_at, groups_of_people};
 use crate::pay_items::{PayItem, PayItemKind};
 use crate::runs::EntryKind;
-use crate::trip_pay::{BUSINESS_TRIP, FLIGHT_TICKET};
-use crate::{conflict, field_error, query_failed};
+use crate::trip_pay::{BUSINESS_TRIP, FLIGHT_TICKET, settled};
+use crate::{Leavers, conflict, field_error, query_failed};
 
 /// 409 detail code (field `stopped`, or `code` when the item is deleted): trips of people the switch reaches wait for their decision or for a run. One more detail: field
 /// `trip_count`, code = how many.
@@ -99,16 +99,20 @@ pub(crate) fn stopped(code: &str) -> AppError {
     conflict(message, "employee_id", why)
 }
 
-/// The open requests of each item: employee, and the day whose pay group counts.
-const OPEN_TRIPS: &str = "SELECT employee_id, first_day FROM payroll_trips WHERE tenant_id = $1 \
+/// The open requests of each item: the request, employee, the day it counts from for a settlement, the day whose pay group counts, and
+/// whether it is approved.
+type Open = (Uuid, Uuid, NaiveDate, NaiveDate, bool);
+const OPEN_TRIPS: &str = "SELECT id, employee_id, first_day, first_day, status = 'APPROVED' FROM payroll_trips WHERE tenant_id = $1 \
      AND (status = 'PENDING' OR (status = 'APPROVED' AND amount > 0 AND pay_run_id IS NULL))";
-const OPEN_TICKETS: &str = "SELECT employee_id, make_date(year, 1, 1) FROM payroll_ticket_requests WHERE tenant_id = $1 \
+const OPEN_TICKETS: &str = "SELECT id, employee_id, \
+     GREATEST(make_date(year, 1, 1), (created_at AT TIME ZONE 'Asia/Riyadh')::date), make_date(year, 1, 1), status = 'APPROVED' FROM payroll_ticket_requests WHERE tenant_id = $1 \
      AND (status = 'PENDING' OR (status = 'APPROVED' AND amount > 0 AND pay_run_id IS NULL))";
 
 /// Does nothing for another item. 409 [`IN_OPEN_TRIPS`] or [`IN_OPEN_TICKETS`] while `reach` has an open request.
 /// The caller holds the open runs; nothing is asked for from here until this transaction ends.
 pub(crate) async fn refuse_in_open_trips(
     tx: &mut TenantTx,
+    leavers: Option<&dyn Leavers>,
     item: &PayItem,
     reach: Reach,
     today: NaiveDate,
@@ -138,11 +142,22 @@ pub(crate) async fn refuse_in_open_trips(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("take the switch of business trips"))?;
-    let trips: Vec<(Uuid, NaiveDate)> = sqlx::query_as(statement)
+    let open: Vec<Open> = sqlx::query_as(statement)
         .bind(tx.tenant().tenant_id.as_uuid())
         .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("read the open requests of a pay item"))?;
+    let approved: Vec<_> = open
+        .iter()
+        .filter(|one| one.4)
+        .map(|one| (one.0, one.1, one.2))
+        .collect();
+    let settled = settled(tx, leavers, &item.code, &approved).await?;
+    let trips: Vec<(Uuid, NaiveDate)> = open
+        .iter()
+        .filter(|one| !settled.contains(&one.0))
+        .map(|one| (one.1, one.3))
+        .collect();
     if trips.is_empty() {
         return Ok(());
     }

@@ -17,6 +17,7 @@ pub use attendance::sheet::{
 
 use crate::entry_names::{self, EntryItem, EntryNameList};
 use crate::entry_switches::EntrySwitches;
+use crate::entry_ways::{EntryPaymentWay, Ways};
 use crate::pay_groups::{PayGroup, Placed};
 use crate::runs::EntryKind;
 use crate::{invalid, query_failed};
@@ -129,6 +130,26 @@ pub async fn item(
         name_ar: ar.to_owned(),
         name_en: Some(en.to_owned()),
         code,
+    })
+}
+
+/// The way the addition `code` takes in `pay_group_id` when nobody chooses (T-0290, point 18).
+pub async fn default_way(
+    tx: &mut TenantTx,
+    pay_group_id: Uuid,
+    code: &str,
+) -> Result<EntryPaymentWay, AppError> {
+    let ways = Ways::read(tx, Some(pay_group_id)).await?;
+    Ok(ways.of(EntryKind::Addition, code).default)
+}
+
+/// The ready item an approved request is paid as, also while it is switched off: the switch stops no payment ([`crate::trip_pay`]).
+pub fn item_of_request(code: &str) -> Option<NamedItem> {
+    let (ar, en) = entry_names::label(code)?;
+    Some(NamedItem {
+        code: code.to_owned(),
+        name_ar: ar.to_owned(),
+        name_en: Some(en.to_owned()),
     })
 }
 

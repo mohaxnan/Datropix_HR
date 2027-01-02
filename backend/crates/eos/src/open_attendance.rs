@@ -6,9 +6,9 @@
 //! - **Differences**: changed days that neither a run nor the settlement has ([`DIFFERENCES_OPEN`], `attendance_differences`): those the
 //!   settlement cannot price or that wait for an answer, and those that became known later. HR settles them; the overtime that waits is said
 //!   in minutes, for it is in no amount.
-//! - **Trips** that are approved and that no run pays any more, each with its days, and their sum (`unpaid_trips`, q1128-3). The settlement does
-//!   not pay them by itself yet: somebody adds the trip item to it, and from then on no run takes them (q1150-1). [`TRIPS_UNPAID`] as long as
-//!   that item is not exactly their sum; [`TRIP_BY_HAND`] when a run carries a trip too and may still pay it, or was locked after the item was
+//! - **Trips** that are approved and that no run pays any more, each with its days, and their sum (`unpaid_trips`, q1128-3). Somebody takes
+//!   them into the settlement ([`crate::settlement_requests`], q1150-3): each is an addition of its own then, and no longer named here. The trip
+//!   item typed by hand stands for all of them (q1150-1). [`TRIPS_UNPAID`] as long as one is left and that item is not exactly their sum; [`TRIP_BY_HAND`] when a run carries a trip too and may still pay it, or was locked after the item was
 //!   typed, and when the item is more than they are: what is typed may be paid already (q1150-2).
 //! - **Flight tickets** the same way (`unpaid_tickets`, [`TICKETS_UNPAID`], [`TICKET_BY_HAND`], q1151-3), each with its year.
 //! - All are worked out anew at each reading, in every state of the settlement: a sheet can be confirmed, and a day can change, after he was
@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use crate::query_failed;
 use crate::settlement_differences;
+use crate::settlement_requests;
 use crate::settlements::{Settlement, SettlementStatus};
 
 /// Warning: changed attendance days of his that neither a run nor the settlement has.
@@ -35,19 +36,19 @@ pub const DIFFERENCES_OPEN: &str = "ATTENDANCE_DIFFERENCES_OPEN";
 /// Warning: a monthly sheet of his is open although his run was sent without it.
 pub const PAID_WITHOUT_SHEET: &str = "PAID_WITHOUT_SHEET";
 
-/// Warning: approved business trips of his that no payroll run pays any more, and the trip item of the settlement is not exactly their sum.
+/// Warning: approved business trips of his that neither a payroll run nor this settlement pays.
 pub const TRIPS_UNPAID: &str = "BUSINESS_TRIPS_UNPAID";
 
-/// Warning: an addition of the settlement is the item of business trips, and a payroll run carries a trip of his too, or it is more than his unpaid trips.
+/// Warning: an addition typed by hand is the item of business trips, and a payroll run carries a trip of his too, or it is more than his unpaid trips.
 pub const TRIP_BY_HAND: &str = "BUSINESS_TRIP_BY_HAND";
 
-/// Warning: approved flight tickets of his that no payroll run pays any more, and the ticket item of the settlement is not exactly their sum.
+/// Warning: approved flight tickets of his that neither a payroll run nor this settlement pays.
 pub const TICKETS_UNPAID: &str = "FLIGHT_TICKETS_UNPAID";
 
-/// Warning: an addition of the settlement is the item of flight tickets, and a payroll run carries a ticket request of his too, or it is more than his unpaid tickets.
+/// Warning: an addition typed by hand is the item of flight tickets, and a payroll run carries a ticket request of his too, or it is more than his unpaid tickets.
 pub const TICKET_BY_HAND: &str = "FLIGHT_TICKET_BY_HAND";
 
-/// Approved business trips that no payroll run pays any more.
+/// Approved business trips that neither a payroll run nor this settlement pays.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SettlementUnpaidTrips {
@@ -55,7 +56,7 @@ pub struct SettlementUnpaidTrips {
     pub count: i64,
     /// Their sum.
     pub amount: Money,
-    /// Sum of the additions of this settlement that are the item of business trips. Another sum than `amount`: BUSINESS_TRIPS_UNPAID;
+    /// Sum of the additions with the item of business trips that were typed by hand, for no trip by name. Another sum than `amount`: BUSINESS_TRIPS_UNPAID;
     /// more: BUSINESS_TRIP_BY_HAND too. 0 = none.
     pub by_hand: Money,
     /// Each of them, by its first day. Nothing says which ones `by_hand` is for.
@@ -72,7 +73,7 @@ pub struct SettlementUnpaidTrip {
     pub amount: Money,
 }
 
-/// Approved ticket requests that no payroll run pays any more.
+/// Approved ticket requests that neither a payroll run nor this settlement pays.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SettlementUnpaidTickets {
@@ -80,7 +81,7 @@ pub struct SettlementUnpaidTickets {
     pub count: i64,
     /// Their sum.
     pub amount: Money,
-    /// Sum of the additions of this settlement that are the item of flight tickets. Another sum than `amount`: FLIGHT_TICKETS_UNPAID;
+    /// Sum of the additions with the item of flight tickets that were typed by hand, for no request by name. Another sum than `amount`: FLIGHT_TICKETS_UNPAID;
     /// more: FLIGHT_TICKET_BY_HAND too. 0 = none.
     pub by_hand: Money,
     /// Each of them, by its year. Nothing says which ones `by_hand` is for.
@@ -208,6 +209,7 @@ async fn unpaid(tx: &mut TenantTx, s: &Settlement, code: &str) -> Result<Found, 
         .entries
         .iter()
         .filter(|entry| entry.kind == EntryKind::Addition && entry.code == code)
+        .filter(|entry| entry.request.is_none())
         .collect();
     let since = typed
         .iter()
@@ -217,13 +219,16 @@ async fn unpaid(tx: &mut TenantTx, s: &Settlement, code: &str) -> Result<Found, 
     let found = trip_pay::unpaid_of(tx, s.employee_id, code, since).await?;
     let mut free = found.free;
     if !free.is_empty() {
-        // Those up to the last day of an earlier settlement with the item are in that one.
+        let ids: Vec<Uuid> = free.iter().map(|one| one.id).collect();
+        let taken = settlement_requests::settled(tx, code, &ids).await?;
+        // Those up to the last day of an earlier settlement with the item typed by hand are in that one.
         let last_day = s.last_working_day.as_naive();
         let before: Option<NaiveDate> = sqlx::query_scalar(
             "SELECT MAX(o.last_working_day) FROM eos_settlements o \
              JOIN eos_settlement_entries e ON e.tenant_id = o.tenant_id AND e.settlement_id = o.id \
              WHERE o.tenant_id = $1 AND o.employee_id = $2 AND o.status <> 'CANCELLED' AND o.last_working_day < $3 \
-               AND e.kind = 'ADDITION' AND e.code = $4",
+               AND e.kind = 'ADDITION' AND e.code = $4 \
+               AND NOT EXISTS (SELECT 1 FROM eos_settlement_requests q WHERE q.tenant_id = e.tenant_id AND q.entry_id = e.id)",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(s.employee_id)
@@ -235,7 +240,9 @@ async fn unpaid(tx: &mut TenantTx, s: &Settlement, code: &str) -> Result<Found, 
         let settled = since.is_some();
         free.retain(|one| {
             let began = one.began.as_naive();
-            before.is_none_or(|to| began > to) && (found.no_run || (settled && began <= last_day))
+            !taken.contains(&one.id)
+                && before.is_none_or(|to| began > to)
+                && (found.no_run || (settled && began <= last_day))
         });
     }
     let sum: i64 = free.iter().map(|one| one.amount.halalas()).sum();

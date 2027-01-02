@@ -29,6 +29,7 @@ use eos::settlement_formulas::{
 use eos::settlement_list::{SettlementFilter, SettlementOrder, SettlementSort, parse_statuses};
 use eos::settlement_payments::{SettlementPaymentInput, SettlementPaymentReversalInput};
 use eos::settlement_remarks::{SettlementRemarkInput, SettlementRemarkUpdate};
+use eos::settlement_requests::SettlementRequestsInput;
 use eos::settlement_settings::{GroupLeavePayInput, SettlementSettings, SettlementSettingsInput};
 use eos::settlement_sheets::{
     SettlementAttendance, SettlementSheetConfirmInput, SettlementSheetDismissInput,
@@ -630,7 +631,7 @@ pub async fn list_eos_settlement_items(
     params(SettlementPath),
     request_body = SettlementEntryInput,
     responses(
-        (status = 200, description = "The DRAFT recalculated with the addition or deduction: paid or taken with this settlement only, no part of any wage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `code` NOT_FOUND / NAME_STOPPED / RESERVED_CODE, `kind` NOT_ALLOWED, `amount` OUT_OF_RANGE, `note` TOO_LONG, `entries` TOO_MANY (50); 404 unknown; 409 `status` NOT_DRAFT, `idempotency_key` KEY_REUSED. The same key and content again changes nothing.", body = Settlement),
+        (status = 200, description = "The DRAFT recalculated with the addition or deduction: paid or taken with this settlement only, no part of any wage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `code` NOT_FOUND / NAME_STOPPED / RESERVED_CODE, `kind` NOT_ALLOWED, `amount` OUT_OF_RANGE, `note` TOO_LONG, `entries` TOO_MANY (50); 404 unknown; 409 `status` NOT_DRAFT, `idempotency_key` KEY_REUSED; 400 `payment_way` NOT_ALLOWED (a deduction). The same key and content again changes nothing.", body = Settlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -655,6 +656,32 @@ pub async fn add_eos_settlement_entry(
 }
 
 #[utoipa::path(
+    post,
+    path = "/v1/eos/settlements/{settlement_id}/requests",
+    tag = "eos",
+    operation_id = "addEosSettlementRequests",
+    params(SettlementPath),
+    request_body = SettlementRequestsInput,
+    responses(
+        (status = 200, description = "The DRAFT recalculated, with an addition for each of these approved trips and ticket requests of his (`unpaid_trips`, `unpaid_tickets`): its amount, the payout way of its item, and `request`. All or none; one that it has already changes nothing. From now on no payroll run takes them and nobody cancels them, until the addition is deleted or the settlement cancelled. Needs eos.settlement.manage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `requests` REQUIRED / TOO_MANY (50), `entries` TOO_MANY (50), `requests.<request_id>` NOT_FOUND (unknown, or not his); 404 unknown; 409 `status` NOT_DRAFT, `requests.<request_id>` NOT_APPROVED, NO_AMOUNT, AFTER_LAST_DAY (it began after the last working day), IN_PAYROLL (its run is locked, or was: it may be paid), IN_SETTLEMENT (another settlement has it), CHANGED (a run took it at this moment: try again).", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn add_eos_settlement_requests(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementPath>,
+    ApiJson(input): ApiJson<SettlementRequestsInput>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_requests::add(&module(&state), &caller, &meta, path.settlement_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
     put,
     path = "/v1/eos/settlements/{settlement_id}/entries/{entry_id}",
     tag = "eos",
@@ -662,7 +689,7 @@ pub async fn add_eos_settlement_entry(
     params(SettlementEntryPath),
     request_body = SettlementEntryUpdate,
     responses(
-        (status = 200, description = "The DRAFT recalculated with the changed amount and note. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `amount` OUT_OF_RANGE, `note` TOO_LONG; 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION.", body = Settlement),
+        (status = 200, description = "The DRAFT recalculated with the changed amount, note and payout way. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `amount` OUT_OF_RANGE, `note` TOO_LONG, `payment_way` NOT_ALLOWED (a deduction); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION, `amount` FROM_REQUEST (it pays an approved request).", body = Settlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -693,7 +720,7 @@ pub async fn change_eos_settlement_entry(
     operation_id = "deleteEosSettlementEntry",
     params(SettlementEntryPath, PartVersionQuery),
     responses(
-        (status = 200, description = "The DRAFT recalculated without it. Its files go with it. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION.", body = Settlement),
+        (status = 200, description = "The DRAFT recalculated without it. Its files go with it, and the request it paid is free again. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION.", body = Settlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -74,6 +74,9 @@ WITH record AS (
                'formulas_not_worked_out', NULLIF((SELECT count(*) FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
                    WHERE f ->> 'problem' IS NOT NULL AND NOT (f ->> 'formula' = 'ART_77' AND contract_compensation IS NOT NULL)), 0),
                'settlement_additions', NULLIF(additions_total, 0),
+               -- T-0290 (0181): additions that are paid by hand outside it.
+               'settlement_additions_outside', (SELECT sum(x.amount)::bigint FROM eos_settlement_entries AS x
+                   WHERE x.tenant_id = s.tenant_id AND x.settlement_id = s.id AND x.payment_way = 'OUTSIDE_RUN'),
                'settlement_deductions', NULLIF(deductions_total, 0),
                -- T-0290: the changed attendance days of closed months, and those HR left out.
                'attendance_to_pay', NULLIF(attendance_to_pay, 0),
