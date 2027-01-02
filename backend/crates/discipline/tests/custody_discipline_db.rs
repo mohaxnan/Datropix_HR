@@ -631,6 +631,10 @@ fn violation(employee: Uuid, code: &str, occurred: CivilDate) -> ViolationInput 
         occurred_on: occurred,
         discovered_on: None,
         investigation_notes: "Synthetic investigation: statement taken.".into(),
+        occurred_time: None,
+        severity: None,
+        share_with_employee: None,
+        attachment_file_ids: None,
     }
 }
 

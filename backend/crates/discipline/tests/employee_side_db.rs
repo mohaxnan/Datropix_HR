@@ -18,10 +18,17 @@ use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
 use discipline::Discipline;
 use discipline::case::{StatementInput, ViolationEventKind};
+use discipline::exemptions::{TakenMoney, ViolationExemption, ViolationExemptionInput};
+use discipline::log::{
+    ViolationLogCounts, ViolationLogFilter, ViolationLogOrder, ViolationLogPage,
+    ViolationLogPosition, ViolationLogSort, ViolationLogState,
+};
 use discipline::objections::{
     ObjectionDecisionInput, ObjectionFilter, ObjectionInput, ObjectionOutcome, ObjectionStatus,
 };
+use discipline::types::ViolationSeverity;
 use discipline::violations::{DeductionStatus, ViolationInput, ViolationStatus};
+use files::{FileAction, FileOwner};
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
 use payroll::Payroll;
@@ -205,7 +212,8 @@ async fn world() -> World {
     .with_cancel_guard(discipline::cancel_guard())
     .with_decide_guard(discipline::decide_guard(clock.clone()));
     World {
-        discipline: Discipline::new(db.app_user().clone(), clock.clone()),
+        discipline: Discipline::new(db.app_user().clone(), clock.clone())
+            .with_penalty_runs(Arc::new(payroll::penalty_runs::HoldingRuns)),
         payroll: Payroll::new(
             db.app_user().clone(),
             clock.clone(),
@@ -326,6 +334,10 @@ fn violation(employee: Uuid, code: &str, occurred: CivilDate) -> ViolationInput 
         occurred_on: occurred,
         discovered_on: None,
         investigation_notes: "SECRET-NOTES synthetic investigation.".into(),
+        occurred_time: None,
+        severity: None,
+        share_with_employee: None,
+        attachment_file_ids: None,
     }
 }
 
@@ -1385,4 +1397,669 @@ async fn audited_decisions(w: &World, action: &str, id: Uuid) -> Vec<String> {
     .unwrap();
     tx.rollback().await.unwrap();
     statuses
+}
+
+// --- T-0299: the exemption and the log ------------------------------------------------------------
+
+fn exemption(taken_money: Option<TakenMoney>) -> ViolationExemptionInput {
+    ViolationExemptionInput {
+        reason: "Synthetic reason to exempt.".into(),
+        taken_money,
+    }
+}
+
+async fn exempted(
+    w: &World,
+    id: Uuid,
+    taken_money: Option<TakenMoney>,
+) -> Result<ViolationExemption, AppError> {
+    let hr = caller(&w.hr);
+    discipline::exemptions::exempt(&w.discipline, &hr, &meta(), id, &exemption(taken_money)).await
+}
+
+fn first_detail(error: &AppError) -> (&str, &str) {
+    let detail = &error.details[0];
+    (detail.field.as_str(), detail.code.as_str())
+}
+
+async fn read(w: &World, id: Uuid) -> discipline::violations::Violation {
+    discipline::violations::get(&w.discipline, &caller(&w.hr), id)
+        .await
+        .unwrap()
+}
+
+async fn month(w: &World, month: &str) -> Uuid {
+    let input = PayrollRunInput {
+        legal_entity_id: w.entity,
+        month: month.to_owned(),
+    };
+    create_run(&w.payroll, &caller(&w.hr), &meta(), &input)
+        .await
+        .unwrap()
+        .id
+}
+
+async fn calculate(w: &World, run: Uuid) {
+    payroll::runs::calculate_run(&w.payroll, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+}
+
+/// (Earlier ones that count, the step) for another absence of the senior today.
+async fn repeats(w: &World) -> (i32, i32) {
+    let input = discipline::violations::PenaltyPreviewInput {
+        employee_id: w.senior,
+        violation_code: "absence_day".into(),
+        occurred_on: day(2026, 12, 11),
+    };
+    let preview = discipline::violations::preview(&w.discipline, &caller(&w.hr), &input)
+        .await
+        .unwrap();
+    (preview.prior_count, preview.occurrence)
+}
+
+/// Nothing was taken yet: the penalty is given up; a calculated run lets go of it, a sent run keeps it.
+#[tokio::test]
+async fn an_exemption_before_payroll_took_anything_gives_the_penalty_up() {
+    let w = world().await;
+    let penalty = approved(&w, w.senior, "absence_day", day(2026, 12, 1)).await;
+    notified_at(&w, penalty, "2026-12-05T09:00:00Z").await;
+    let other = approved(&w, w.junior, "absence_day", day(2026, 12, 2)).await;
+    let amount = read(&w, penalty).await.deduction_amount;
+    let december = month(&w, "2026-12").await;
+    calculate(&w, december).await;
+
+    // Who may, and what is asked of him.
+    let input = exemption(None);
+    for principal in [&w.staff, &w.staff2] {
+        let error = discipline::exemptions::exempt(
+            &w.discipline,
+            &caller(principal),
+            &meta(),
+            penalty,
+            &input,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Forbidden);
+    }
+    let short = ViolationExemptionInput {
+        reason: "  too short ".into(),
+        taken_money: None,
+    };
+    let error =
+        discipline::exemptions::exempt(&w.discipline, &caller(&w.hr), &meta(), penalty, &short)
+            .await
+            .unwrap_err();
+    assert_eq!(first_detail(&error), ("reason", "OUT_OF_RANGE"));
+    let error = exempted(&w, penalty, Some(TakenMoney::Refund))
+        .await
+        .unwrap_err();
+    assert_eq!(first_detail(&error), ("taken_money", "NOT_ALLOWED"));
+
+    // The run is open: it gives the penalty up and has to be calculated again.
+    let before = repeats(&w).await;
+    assert_eq!(before, (1, 2));
+    let done = exempted(&w, penalty, None).await.unwrap();
+    assert_eq!(done.given_up_amount, amount);
+    assert_eq!(done.taken_amount, Money::ZERO);
+    assert_eq!(done.taken_money, None);
+    assert_eq!(done.refund_due, Money::ZERO);
+    assert_eq!(done.run_to_recalculate_id, Some(december));
+    let run = payroll::runs::get(&w.payroll, &caller(&w.hr), december)
+        .await
+        .unwrap();
+    assert!(run.needs_recalculation);
+    let error = exempted(&w, penalty, None).await.unwrap_err();
+    assert_eq!(first_detail(&error), ("status", "ALREADY_EXEMPTED"));
+    let after = read(&w, penalty).await;
+    assert_eq!(after.deduction_status, DeductionStatus::Cancelled);
+    assert_eq!(after.deducted_amount, Money::ZERO);
+
+    // No run takes it any more, and there is nothing left to object to.
+    calculate(&w, december).await;
+    let (lines, _) = payslip(&w, december, w.senior).await;
+    assert_eq!(line(&lines, "DISCIPLINARY_DEDUCTION"), None);
+    // A run that was sent keeps its amounts; locked, it took them and the exemption asks what becomes of them.
+    approve_run(&w, december).await;
+    let error = exempted(&w, other, None).await.unwrap_err();
+    assert_eq!(first_detail(&error), ("item", "IN_RUN"));
+    assert_eq!(error.details[1].field, "run_month:2026-12");
+    payroll::runs::lock(&w.payroll, &caller(&w.hr), &meta(), december)
+        .await
+        .unwrap();
+    let error = exempted(&w, other, None).await.unwrap_err();
+    assert_eq!(first_detail(&error), ("taken_money", "REQUIRED"));
+    assert_eq!(read(&w, penalty).await.deducted_amount, Money::ZERO);
+    let error = discipline::objections::file(
+        &w.discipline,
+        &caller(&w.staff),
+        &meta(),
+        penalty,
+        &ObjectionInput {
+            text: "Synthetic objection.".into(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(first_detail(&error), ("status", "ALREADY_EXEMPTED"));
+
+    // It no longer counts as an earlier one.
+    assert_eq!(repeats(&w).await, (0, 1));
+
+    // He is told that it happened, without the reason and without who did it.
+    let kinds = kinds_for(&w, w.staff.membership_id).await;
+    assert_eq!(
+        kinds
+            .iter()
+            .filter(|kind| *kind == "VIOLATION_DECIDED")
+            .count(),
+        2
+    );
+    let own = discipline::case::get_own(&w.discipline, &caller(&w.staff), penalty)
+        .await
+        .unwrap();
+    assert!(own.exempted_at.is_some());
+    assert_eq!(own.shared_reason, None);
+    let mine = discipline::case::timeline_own(&w.discipline, &caller(&w.staff), penalty)
+        .await
+        .unwrap();
+    let hrs = discipline::case::timeline(&w.discipline, &caller(&w.hr), penalty)
+        .await
+        .unwrap();
+    for (timeline, told) in [(mine, false), (hrs, true)] {
+        let event = timeline.events.last().unwrap();
+        assert_eq!(event.kind, ViolationEventKind::Exempted);
+        assert_eq!(event.text.is_some(), told);
+        assert_eq!(event.actor_membership_id.is_some(), told);
+    }
+    // The trail keeps the amounts, never the reason.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let trail: String = sqlx::query_scalar(
+        "SELECT after_data::text FROM audit_events WHERE tenant_id = $1 AND action = 'discipline.violation.exempt'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(!trail.contains("Synthetic"), "{trail}");
+    w.db.drop_database().await;
+}
+
+/// A locked run took the money: kept or paid back as chosen, and never twice together with an objection.
+#[tokio::test]
+async fn an_exemption_after_payroll_took_the_money_keeps_it_or_pays_it_back_once() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let whole = approved(&w, w.senior, "absence_day", day(2026, 12, 1)).await;
+    let amended = approved(&w, w.senior, "absence_day", day(2026, 12, 3)).await;
+    let kept = approved(&w, w.junior, "absence_day", day(2026, 12, 2)).await;
+    let amount = |id| {
+        let w = &w;
+        async move { read(w, id).await.deduction_amount.halalas() }
+    };
+    let (whole_amount, amended_amount, kept_amount) = (
+        amount(whole).await,
+        amount(amended).await,
+        amount(kept).await,
+    );
+    let december = month(&w, "2026-12").await;
+    calculate(&w, december).await;
+    lock_run(&w, december).await;
+    for (id, taken) in [
+        (whole, whole_amount),
+        (amended, amended_amount),
+        (kept, kept_amount),
+    ] {
+        assert!(taken > 0);
+        assert_eq!(read(&w, id).await.deducted_amount.halalas(), taken);
+    }
+    let object = |who: Principal, id: Uuid| {
+        let w = &w;
+        async move {
+            discipline::objections::file(
+                &w.discipline,
+                &caller(&who),
+                &meta(),
+                id,
+                &ObjectionInput {
+                    text: "Synthetic objection.".into(),
+                },
+            )
+            .await
+        }
+    };
+    let answer = |id: Uuid, outcome, amount: Option<i64>| {
+        let w = &w;
+        async move {
+            let input = ObjectionDecisionInput {
+                outcome,
+                amended_amount: amount.map(Money::from_halalas),
+                reason: "Synthetic answer.".into(),
+            };
+            discipline::objections::decide(&w.discipline, &caller(&w.hr2), &meta(), id, &input)
+                .await
+                .unwrap()
+        }
+    };
+
+    // The choice has to be made; nothing happened without it.
+    let error = exempted(&w, whole, None).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(first_detail(&error), ("taken_money", "REQUIRED"));
+    assert_eq!(
+        read(&w, whole).await.deduction_status,
+        DeductionStatus::Deducted
+    );
+    let done = exempted(&w, whole, Some(TakenMoney::Refund)).await.unwrap();
+    assert_eq!(done.given_up_amount, Money::ZERO);
+    assert_eq!(done.taken_amount.halalas(), whole_amount);
+    assert_eq!(done.refund_due.halalas(), whole_amount);
+    assert_eq!(done.run_to_recalculate_id, None);
+
+    // An open objection is answered first. What its answer gives back is not given back again.
+    let objection = object(w.staff, amended).await.unwrap();
+    let error = exempted(&w, amended, Some(TakenMoney::Refund))
+        .await
+        .unwrap_err();
+    assert_eq!(first_detail(&error), ("objection_id", "OBJECTION_OPEN"));
+    let left = amended_amount / 3;
+    answer(objection.id, ObjectionOutcome::Amended, Some(left)).await;
+    let done = exempted(&w, amended, Some(TakenMoney::Refund))
+        .await
+        .unwrap();
+    assert_eq!(done.taken_amount.halalas(), left);
+    let own = discipline::case::get_own(&w.discipline, &caller(&w.staff), amended)
+        .await
+        .unwrap();
+    assert_eq!(own.refund_due.halalas(), amended_amount);
+    assert_eq!(own.refunded_amount, Money::ZERO);
+
+    // Kept: nothing comes back, unless his objection is accepted later.
+    let done = exempted(&w, kept, Some(TakenMoney::Keep)).await.unwrap();
+    assert_eq!(done.refund_due, Money::ZERO);
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 1, 20, 9, 0, 0).unwrap());
+    let january = month(&w, "2027-01").await;
+    calculate(&w, january).await;
+    let refund = |employee| {
+        let w = &w;
+        async move {
+            line(
+                &payslip(w, january, employee).await.0,
+                "DISCIPLINARY_REFUND",
+            )
+        }
+    };
+    assert_eq!(refund(w.senior).await, Some(whole_amount + amended_amount));
+    assert_eq!(refund(w.junior).await, None);
+    let objection = object(w.staff2, kept).await.unwrap();
+    answer(objection.id, ObjectionOutcome::Accepted, None).await;
+
+    // Calculating again holds the same money, not more; the lock pays it once.
+    calculate(&w, january).await;
+    calculate(&w, january).await;
+    assert_eq!(refund(w.senior).await, Some(whole_amount + amended_amount));
+    assert_eq!(refund(w.junior).await, Some(kept_amount));
+    lock_run(&w, january).await;
+    for (who, id, back) in [
+        (&w.staff, whole, whole_amount),
+        (&w.staff, amended, amended_amount),
+        (&w.staff2, kept, kept_amount),
+    ] {
+        let own = discipline::case::get_own(&w.discipline, &caller(who), id)
+            .await
+            .unwrap();
+        assert_eq!(own.refund_due, Money::ZERO);
+        assert_eq!(own.refunded_amount.halalas(), back);
+    }
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 2, 20, 9, 0, 0).unwrap());
+    let february = month(&w, "2027-02").await;
+    calculate(&w, february).await;
+    for employee in [w.senior, w.junior] {
+        let (lines, _) = payslip(&w, february, employee).await;
+        assert_eq!(line(&lines, "DISCIPLINARY_REFUND"), None);
+        assert_eq!(line(&lines, "DISCIPLINARY_DEDUCTION"), None);
+    }
+
+    // Nobody exempts himself, whatever his role.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, w.junior, w.hr.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let error = discipline::exemptions::exempt(&w.discipline, &hr, &meta(), kept, &exemption(None))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    assert_eq!(
+        code_of(&error),
+        Some(discipline::exemptions::OWN_VIOLATION_EXEMPTION)
+    );
+    w.db.drop_database().await;
+}
+
+/// The log: states and counts, order, search, the place of one in the list, who sees whom, and the files.
+#[tokio::test]
+async fn the_log_counts_sorts_and_finds_only_what_its_reader_may_read() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let exempt = approved(&w, w.senior, "absence_day", day(2026, 12, 1)).await;
+    exempted(&w, exempt, None).await.unwrap();
+    let closed = approved(&w, w.junior, "absence_day", day(2026, 12, 2)).await;
+    let mut input = violation(w.senior, "late_15_no_impact", day(2026, 12, 5));
+    input.severity = Some(ViolationSeverity::High);
+    input.occurred_time = Some("09:05".into());
+    input.share_with_employee = Some(true);
+    for (time, code) in [("9:05", "INVALID_FORMAT"), ("24:00", "INVALID_FORMAT")] {
+        let bad = ViolationInput {
+            occurred_time: Some(time.into()),
+            ..input.clone()
+        };
+        let error = discipline::violations::record(&w.discipline, &hr, &meta(), &bad)
+            .await
+            .unwrap_err();
+        assert_eq!(first_detail(&error), ("occurred_time", code));
+    }
+    input.attachment_file_ids = Some(vec![unsent_file(&w, &w.hr2).await]);
+    let error = discipline::violations::record(&w.discipline, &hr, &meta(), &input)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        first_detail(&error),
+        ("attachment_file_ids[0]", "NOT_FOUND"),
+        "somebody else sent it"
+    );
+    input.attachment_file_ids = Some(vec![unsent_file(&w, &w.hr).await]);
+    let open = discipline::violations::record(&w.discipline, &hr, &meta(), &input)
+        .await
+        .unwrap()
+        .id;
+
+    let page = PageRequest::new(None, None).unwrap();
+    let all = ViolationLogFilter::default();
+    let list = |who: Principal, filter: ViolationLogFilter| {
+        let (w, page) = (&w, &page);
+        async move { discipline::log::list(&w.discipline, &caller(&who), &filter, page).await }
+    };
+    let ids = |page: &ViolationLogPage| page.items.iter().map(|v| v.id).collect::<Vec<_>>();
+    let found = list(w.hr, all.clone()).await.unwrap();
+    assert_eq!(ids(&found), [open, closed, exempt]);
+    let counts = ViolationLogCounts {
+        open: 1,
+        closed: 1,
+        exempted: 1,
+        all: 3,
+    };
+    assert_eq!((found.counts, found.total), (counts, 3));
+    let newest = &found.items[0];
+    // The refused recordings gave their numbers back with everything else.
+    assert_eq!(newest.number, 3);
+    assert_eq!(newest.severity, Some(ViolationSeverity::High));
+    assert_eq!(newest.occurred_time.as_deref(), Some("09:05"));
+    assert_eq!(newest.category.as_deref(), Some("WORK_HOURS"));
+    assert_eq!(newest.attachment_count, 1);
+    assert_eq!(newest.state, ViolationLogState::Open);
+    assert_eq!(found.items[2].state, ViolationLogState::Exempted);
+
+    // The state narrows the rows and the total, never the counts; the other filters narrow both.
+    let only = |state| ViolationLogFilter {
+        state: Some(state),
+        ..ViolationLogFilter::default()
+    };
+    let some = list(w.hr, only(ViolationLogState::Exempted)).await.unwrap();
+    assert_eq!((ids(&some), some.total), (vec![exempt], 1));
+    assert_eq!(some.counts, counts);
+    for (filter, hits) in [
+        (
+            ViolationLogFilter {
+                q: Some("SAU12".into()),
+                ..all.clone()
+            },
+            vec![closed],
+        ),
+        (
+            ViolationLogFilter {
+                q: Some(" #3 ".into()),
+                ..all.clone()
+            },
+            vec![open],
+        ),
+        (
+            ViolationLogFilter {
+                employee_id: Some(w.senior),
+                sort: ViolationLogSort::OccurredOn,
+                order: ViolationLogOrder::Asc,
+                ..all.clone()
+            },
+            vec![exempt, open],
+        ),
+        (
+            ViolationLogFilter {
+                severity: Some(ViolationSeverity::High),
+                ..all.clone()
+            },
+            vec![open],
+        ),
+        (
+            ViolationLogFilter {
+                from: Some(day(2026, 12, 2)),
+                to: Some(day(2026, 12, 2)),
+                ..all.clone()
+            },
+            vec![closed],
+        ),
+        (
+            ViolationLogFilter {
+                category: Some("BEHAVIOUR".into()),
+                ..all.clone()
+            },
+            vec![],
+        ),
+        (
+            ViolationLogFilter {
+                sort: ViolationLogSort::NameEn,
+                order: ViolationLogOrder::Asc,
+                ..all.clone()
+            },
+            vec![exempt, closed, open],
+        ),
+    ] {
+        let found = list(w.hr, filter.clone()).await.unwrap();
+        assert_eq!(ids(&found), hits, "{filter:?}");
+        assert_eq!(found.counts.all, i64::try_from(hits.len()).unwrap());
+    }
+    let backwards = ViolationLogFilter {
+        from: Some(day(2026, 12, 3)),
+        to: Some(day(2026, 12, 2)),
+        ..all.clone()
+    };
+    let error = list(w.hr, backwards).await.unwrap_err();
+    assert_eq!(first_detail(&error), ("to", "BEFORE_FROM"));
+
+    // Page by page, without a gap or a double.
+    let (mut seen, mut cursor) = (Vec::new(), None);
+    loop {
+        let page = PageRequest::new(Some(1), cursor).unwrap();
+        let part = discipline::log::list(&w.discipline, &hr, &all, &page)
+            .await
+            .unwrap();
+        seen.extend(ids(&part));
+        let json = serde_json::to_value(&part.page).unwrap();
+        cursor = json["next_cursor"].as_str().map(str::to_owned);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(seen, [open, closed, exempt]);
+
+    // The place in the list that was asked for.
+    let detail = |who: Principal, id: Uuid, filter: ViolationLogFilter| {
+        let w = &w;
+        async move { discipline::log::get(&w.discipline, &caller(&who), id, &filter).await }
+    };
+    let middle = detail(w.hr, closed, all.clone()).await.unwrap();
+    assert_eq!(
+        middle.position,
+        Some(ViolationLogPosition {
+            number: 2,
+            total: 3,
+            previous_id: Some(open),
+            next_id: Some(exempt),
+        })
+    );
+    assert!(middle.can_exempt);
+    assert_eq!(middle.exempt_taken_amount, Money::ZERO);
+    let outside = detail(w.hr, closed, only(ViolationLogState::Open))
+        .await
+        .unwrap();
+    assert_eq!(outside.position, None);
+    let gone = detail(w.hr, exempt, all.clone()).await.unwrap();
+    assert!(!gone.can_exempt);
+    assert!(gone.exemption.unwrap().reason.is_some());
+
+    // His own are not in his log, and he opens them only on his own page.
+    let own = list(w.staff, all.clone()).await.unwrap();
+    assert_eq!((own.total, own.counts.all), (0, 0));
+    assert!(detail(w.staff, open, all.clone()).await.is_err());
+    let mine = discipline::case::get_own(&w.discipline, &caller(&w.staff), open)
+        .await
+        .unwrap();
+    assert!(mine.shared_reason.is_some());
+    assert_eq!(mine.attachment_owner_id, Some(open));
+
+    // A manager reads his team, never himself; the counts tell of nobody else.
+    let manager = member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[("manager", DataScope::Team)],
+    )
+    .await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET manager_id = $2 WHERE tenant_id = $1 AND id = $3")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(w.senior)
+        .bind(w.junior)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    people::directory::seed_user_link(&mut tx, w.senior, manager.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let team = list(manager, all.clone()).await.unwrap();
+    assert_eq!((ids(&team), team.counts.all), (vec![closed], 1));
+    let only_one = detail(manager, closed, all.clone()).await.unwrap();
+    assert_eq!(only_one.position.unwrap().total, 1);
+    assert!(!only_one.can_exempt);
+    assert!(detail(manager, open, all.clone()).await.is_err());
+
+    // Another company sees nothing of it.
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        other,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    assert_eq!(list(stranger, all.clone()).await.unwrap().counts.all, 0);
+    assert_eq!(
+        detail(stranger, open, all.clone()).await.unwrap_err().code,
+        ErrorCode::NotFound
+    );
+    let error = discipline::exemptions::exempt(
+        &w.discipline,
+        &caller(&stranger),
+        &meta(),
+        closed,
+        &exemption(None),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    w.db.drop_database().await;
+}
+
+/// Who opens, adds and removes the files of a violation.
+#[tokio::test]
+async fn the_files_of_a_violation_follow_its_state_and_its_readers() {
+    let w = world().await;
+    let files = discipline::attachments::ViolationFiles(w.generic.clone());
+    let may = |who: Principal, id: Uuid, action: FileAction| {
+        let (w, files) = (&w, &files);
+        async move {
+            let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+            let who = caller(&who);
+            let answer = files.authorize(&mut tx, &who, id, action).await;
+            tx.rollback().await.unwrap();
+            answer
+                .err()
+                .map(|error| code_of(&error).map_or(format!("{:?}", error.code), str::to_owned))
+        }
+    };
+    let hr = caller(&w.hr);
+    let hidden = violation(w.senior, "absence_day", day(2026, 12, 1));
+    let shown = ViolationInput {
+        share_with_employee: Some(true),
+        ..violation(w.senior, "absence_day", day(2026, 12, 2))
+    };
+    let mut ids = Vec::new();
+    for input in [&hidden, &shown] {
+        let recorded = discipline::violations::record(&w.discipline, &hr, &meta(), input)
+            .await
+            .unwrap();
+        ids.push(recorded.id);
+    }
+    let (hidden, shown) = (ids[0], ids[1]);
+    let no = Some("NotFound".to_owned());
+    for (who, id, action, answer) in [
+        (w.hr, hidden, FileAction::Open, None),
+        (w.hr, hidden, FileAction::Attach, None),
+        (w.hr, hidden, FileAction::Remove, None),
+        (w.staff, hidden, FileAction::Open, no.clone()),
+        (w.staff, shown, FileAction::Open, None),
+        (w.staff, shown, FileAction::Attach, no.clone()),
+        (w.staff, shown, FileAction::Remove, no.clone()),
+        (w.staff2, shown, FileAction::Open, no.clone()),
+        (w.hr, Uuid::from_u128(1), FileAction::Open, no.clone()),
+    ] {
+        assert_eq!(may(who, id, action).await, answer, "{action:?}");
+    }
+    // Approved: what the decision rests on stays, more may come. Exempted: closed.
+    let closed = Some(discipline::attachments::VIOLATION_CLOSED.to_owned());
+    let decided = approved(&w, w.junior, "absence_day", day(2026, 12, 3)).await;
+    assert_eq!(may(w.hr, decided, FileAction::Attach).await, None);
+    assert_eq!(may(w.hr, decided, FileAction::Remove).await, closed);
+    exempted(&w, decided, None).await.unwrap();
+    assert_eq!(may(w.hr, decided, FileAction::Attach).await, closed);
+    assert_eq!(may(w.hr, decided, FileAction::Open).await, None);
+    w.db.drop_database().await;
+}
+
+/// A file `who` uploaded and did not put anywhere yet.
+async fn unsent_file(w: &World, who: &Principal) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+         uploaded_by_membership_id) VALUES ($1, $2, gen_random_uuid(), 'synthetic.pdf', 'application/pdf', 10, \
+         sha256('synthetic'::bytea), $3) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(files::UNSENT)
+    .bind(who.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE files SET status = 'QUARANTINED', uploaded_at = now() WHERE tenant_id = $1 AND id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    id
 }

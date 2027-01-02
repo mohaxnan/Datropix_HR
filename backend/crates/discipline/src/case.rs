@@ -65,6 +65,7 @@ pub enum ViolationEventKind {
     ObjectionWithdrawn,
     ObjectionUnanswered,
     ObjectionAnswered,
+    Exempted,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -76,7 +77,7 @@ pub struct ViolationEvent {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub outcome: Option<String>,
     /// STATEMENT_SUBMITTED / OBJECTION_SUBMITTED: the employee's text; OBJECTION_ANSWERED: the
-    /// company's answer.
+    /// company's answer; EXEMPTED: the reason, null for the employee himself.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub text: Option<String>,
     /// Who did it (a membership of this company); `null` for the system (notices, the daily scan) and
@@ -341,7 +342,9 @@ pub async fn timeline(
     let found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, VIOLATION_READ, found.employee_id).await?;
     forbid_self_read(&mut tx, caller, found.employee_id).await?;
-    let built = build(&mut tx, &found).await?;
+    let own =
+        people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?;
+    let built = build(&mut tx, &found, own == Some(found.employee_id)).await?;
     tx.commit().await?;
     Ok(built)
 }
@@ -357,7 +360,7 @@ pub async fn timeline_own(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let found = own_violation(&mut tx, caller, id).await?;
-    let built = build(&mut tx, &found).await?;
+    let built = build(&mut tx, &found, true).await?;
     tx.commit().await?;
     Ok(built)
 }
@@ -379,8 +382,8 @@ fn by(actor: Option<Uuid>, event: ViolationEvent) -> ViolationEvent {
     }
 }
 
-/// The events of one violation, from its rows (no investigation notes, ever).
-async fn build(tx: &mut TenantTx, v: &Violation) -> Result<ViolationTimeline, AppError> {
+/// The events of one violation, from its rows (no investigation notes, ever). `own`: read by the employee himself.
+async fn build(tx: &mut TenantTx, v: &Violation, own: bool) -> Result<ViolationTimeline, AppError> {
     let recorder = objections::recorder_of(tx, v.id).await?;
     let employee = people::directory::memberships_of(tx, &[v.employee_id])
         .await?
@@ -445,6 +448,15 @@ async fn build(tx: &mut TenantTx, v: &Violation) -> Result<ViolationTimeline, Ap
                 },
             ));
         }
+    }
+    if let Some(x) = crate::exemptions::of_violation(tx, v.id).await? {
+        events.push(by(
+            Some(x.by).filter(|_| !own),
+            ViolationEvent {
+                text: x.reason.filter(|_| !own),
+                ..event(ViolationEventKind::Exempted, x.exempted_at)
+            },
+        ));
     }
     // Oldest first; same instant: the case order of the kinds.
     events.sort_by_key(|e| (e.at.as_datetime(), e.kind));

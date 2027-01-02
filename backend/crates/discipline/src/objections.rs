@@ -398,6 +398,7 @@ pub async fn file(
             "OBJECTION_EXISTS",
         ));
     }
+    crate::exemptions::forbid_objection(&mut tx, violation_id).await?;
     let answer_due = deadlines::answer_due_on(today);
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \

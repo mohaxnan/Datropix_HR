@@ -238,6 +238,10 @@ async fn company(db: &TestDb) -> Company {
                 occurred_on: CivilDate::from_naive(today - chrono::Duration::days(2)),
                 discovered_on: None,
                 investigation_notes: "Synthetic investigation".into(),
+                occurred_time: None,
+                severity: None,
+                share_with_employee: None,
+                attachment_file_ids: None,
             },
         )
         .await

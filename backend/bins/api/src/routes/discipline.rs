@@ -11,17 +11,22 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use discipline::Discipline;
 use discipline::case::ViolationTimeline;
+use discipline::exemptions::{ViolationExemption, ViolationExemptionInput};
+use discipline::log::{
+    ViolationLogDetail, ViolationLogFilter, ViolationLogOrder, ViolationLogPage, ViolationLogSort,
+    ViolationLogState,
+};
 use discipline::objections::{
     Objection, ObjectionDecisionInput, ObjectionFilter, ObjectionPage, ObjectionStatus,
 };
 use discipline::types::{
-    ViolationType, ViolationTypeInput, ViolationTypeList, ViolationTypeUpdate,
+    ViolationSeverity, ViolationType, ViolationTypeInput, ViolationTypeList, ViolationTypeUpdate,
 };
 use discipline::violations::{
     PenaltyPreviewInput, PenaltyProposal, Violation, ViolationFilter, ViolationInput,
     ViolationPage, ViolationStatus,
 };
-use kernel::{PageRequest, SystemClock};
+use kernel::{CivilDate, PageRequest, SystemClock};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -41,6 +46,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
 pub(crate) fn module(state: &AppState) -> Discipline {
     Discipline::new(state.database.clone(), Arc::new(SystemClock))
         .with_penalty_wage(Arc::new(payroll::full_month::PenaltyWages))
+        .with_penalty_runs(Arc::new(payroll::penalty_runs::HoldingRuns))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -256,6 +262,167 @@ pub async fn get_violation_timeline(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         discipline::case::timeline(&module(&state), &caller, path.violation_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/discipline/violations/{violation_id}/exemption",
+    tag = "discipline",
+    operation_id = "exemptViolation",
+    params(ViolationPath),
+    request_body = ViolationExemptionInput,
+    responses(
+        (status = 201, description = "The exemption and what it did to the money.", body = ViolationExemption),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn exempt_violation(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ViolationPath>,
+    ApiJson(input): ApiJson<ViolationExemptionInput>,
+) -> Result<(StatusCode, ApiJson<ViolationExemption>), ApiError> {
+    let caller = caller(&state, principal);
+    let exemption =
+        discipline::exemptions::exempt(&module(&state), &caller, &meta, path.violation_id, &input)
+            .await?;
+    Ok((StatusCode::CREATED, ApiJson(exemption)))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ViolationLogQuery {
+    /// Part of the name or the employee number, or the number of the violation (at most 100 characters, TOO_LONG).
+    pub q: Option<String>,
+    /// Default: all.
+    #[param(inline)]
+    pub state: Option<ViolationLogState>,
+    /// The category of the rule, e.g. WORK_HOURS.
+    pub category: Option<String>,
+    /// Only this severity.
+    #[param(inline)]
+    pub severity: Option<ViolationSeverity>,
+    /// One employee's violations.
+    pub employee_id: Option<Uuid>,
+    /// Occurred on or after this day (`YYYY-MM-DD`).
+    #[param(value_type = Option<String>, format = Date)]
+    pub from: Option<CivilDate>,
+    /// Occurred on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM.
+    #[param(value_type = Option<String>, format = Date)]
+    pub to: Option<CivilDate>,
+    /// Default NUMBER (the newest violation has the highest). NAME_AR, NAME_EN: the full name. SEVERITY: violations without one last
+    /// either way.
+    #[param(inline)]
+    pub sort: Option<ViolationLogSort>,
+    /// Default DESC.
+    #[param(inline)]
+    pub order: Option<ViolationLogOrder>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ViolationLogPlace {
+    /// Part of the name or the employee number, or the number of the violation (at most 100 characters, TOO_LONG).
+    pub q: Option<String>,
+    /// Default: all.
+    #[param(inline)]
+    pub state: Option<ViolationLogState>,
+    /// The category of the rule, e.g. WORK_HOURS.
+    pub category: Option<String>,
+    /// Only this severity.
+    #[param(inline)]
+    pub severity: Option<ViolationSeverity>,
+    /// One employee's violations.
+    pub employee_id: Option<Uuid>,
+    /// Occurred on or after this day (`YYYY-MM-DD`).
+    #[param(value_type = Option<String>, format = Date)]
+    pub from: Option<CivilDate>,
+    /// Occurred on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM.
+    #[param(value_type = Option<String>, format = Date)]
+    pub to: Option<CivilDate>,
+    /// Default NUMBER (the newest violation has the highest). NAME_AR, NAME_EN: the full name. SEVERITY: violations without one last
+    /// either way.
+    #[param(inline)]
+    pub sort: Option<ViolationLogSort>,
+    /// Default DESC.
+    #[param(inline)]
+    pub order: Option<ViolationLogOrder>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/discipline/log",
+    tag = "discipline",
+    operation_id = "listViolationLog",
+    params(ViolationLogQuery),
+    responses(
+        (status = 200, description = "The violations of the people the caller may read, one page.", body = ViolationLogPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_violation_log(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<ViolationLogQuery>,
+) -> Result<ApiJson<ViolationLogPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = ViolationLogFilter {
+        q: query.q,
+        state: query.state,
+        category: query.category,
+        severity: query.severity,
+        employee_id: query.employee_id,
+        from: query.from,
+        to: query.to,
+        sort: query.sort.unwrap_or_default(),
+        order: query.order.unwrap_or_default(),
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::log::list(&module(&state), &caller, &filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/discipline/log/{violation_id}",
+    tag = "discipline",
+    operation_id = "getViolationLogEntry",
+    params(ViolationPath, ViolationLogPlace),
+    responses(
+        (status = 200, description = "One violation of the log, its place in the list with these filters, and its exemption.", body = ViolationLogDetail),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_violation_log_entry(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<ViolationPath>,
+    ApiQuery(query): ApiQuery<ViolationLogPlace>,
+) -> Result<ApiJson<ViolationLogDetail>, ApiError> {
+    let filter = ViolationLogFilter {
+        q: query.q,
+        state: query.state,
+        category: query.category,
+        severity: query.severity,
+        employee_id: query.employee_id,
+        from: query.from,
+        to: query.to,
+        sort: query.sort.unwrap_or_default(),
+        order: query.order.unwrap_or_default(),
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::log::get(&module(&state), &caller, path.violation_id, &filter).await?,
     ))
 }
 

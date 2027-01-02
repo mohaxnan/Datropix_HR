@@ -84,8 +84,11 @@ pub fn file_owners(database: &Database) -> files::Owners {
         // T-0244 S4: the payslip PDFs of a run made by a queued operation (who may open each one).
         .with(std::sync::Arc::new(payroll::payslip_files::PayslipFiles))
         .with(std::sync::Arc::new(approvals::request_files::RequestFiles(
-            approvals,
+            approvals.clone(),
         )))
+        .with(std::sync::Arc::new(
+            discipline::attachments::ViolationFiles(approvals),
+        ))
         .with(std::sync::Arc::new(leave::paper::LeavePapers))
         .with(std::sync::Arc::new(custody::damage_files::DamageFiles))
         .with(std::sync::Arc::new(loans::paper::LoanPapers))
@@ -111,6 +114,8 @@ pub fn file_owners(database: &Database) -> files::Owners {
             leave::REQUEST_SUBMIT_ON_BEHALF,
             loans::LOAN_REQUEST,
             loans::LOAN_REQUEST_ON_BEHALF,
+            discipline::VIOLATION_RECORD,
+            discipline::VIOLATION_REPORT,
         ])
 }
 

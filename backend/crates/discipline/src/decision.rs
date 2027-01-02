@@ -102,7 +102,7 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     .map_err(failed)?;
     // VIOLATION_DECIDED to the employee's own user when approved or rejected (T-0130).
     if matches!(next, ViolationStatus::Approved | ViolationStatus::Rejected) {
-        notify_employee(&mut tx, violation_id, employee_id, next)
+        notify_employee(&mut tx, violation_id, employee_id, next.db_value())
             .await
             .map_err(|_| JobFailure::retry("violation notification failed"))?;
     }
@@ -120,11 +120,12 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     Ok(Applied::Moved(next))
 }
 
-async fn notify_employee(
+/// VIOLATION_DECIDED to the employee's own user: the kind, the violation and the word `decision`.
+pub(crate) async fn notify_employee(
     tx: &mut db::TenantTx,
     violation_id: Uuid,
     employee_id: Uuid,
-    decision: ViolationStatus,
+    decision: &str,
 ) -> Result<(), kernel::AppError> {
     let memberships = people::directory::memberships_of(tx, &[employee_id]).await?;
     let Some(membership) = memberships.get(&employee_id) else {
@@ -137,7 +138,7 @@ async fn notify_employee(
     )
     .about(Some(employee_id))
     .with(alerts::NotificationParams {
-        decision: Some(decision.db_value().to_owned()),
+        decision: Some(decision.to_owned()),
         ..alerts::NotificationParams::default()
     });
     alerts::notify(tx, &notice, &[*membership]).await?;

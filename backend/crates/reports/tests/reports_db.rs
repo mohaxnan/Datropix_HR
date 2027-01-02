@@ -326,6 +326,10 @@ async fn record_violation(
             occurred_on: CivilDate::from_naive(occurred_on),
             discovered_on: None,
             investigation_notes: "Synthetic investigation".into(),
+            occurred_time: None,
+            severity: None,
+            share_with_employee: None,
+            attachment_file_ids: None,
         },
     )
     .await

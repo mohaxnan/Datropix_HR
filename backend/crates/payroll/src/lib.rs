@@ -132,6 +132,7 @@ pub mod payments;
 pub mod payslip_files;
 pub mod payslip_pdf;
 pub mod payslips;
+pub mod penalty_runs;
 mod print_table;
 pub mod receipts;
 pub mod reopen;

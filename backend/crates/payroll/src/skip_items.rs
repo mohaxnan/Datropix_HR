@@ -882,7 +882,7 @@ pub async fn close(
 }
 
 /// The run that holds the item now, locked, and refused when it was sent (409 `item` [`IN_RUN`]).
-async fn holder_locked(
+pub(crate) async fn holder_locked(
     tx: &mut TenantTx,
     holder: Option<Uuid>,
 ) -> Result<Option<PayrollRun>, AppError> {

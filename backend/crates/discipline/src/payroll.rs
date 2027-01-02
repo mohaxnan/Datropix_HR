@@ -21,6 +21,9 @@
 //! the amount the penalty takes (ACCEPTED 0, AMENDED lower); money already deducted above it is
 //! refunded: the next calculated run holds the refund (an ADDITION line DISCIPLINARY_REFUND) and its
 //! manual lock confirms it.
+//!
+//! Exemptions (T-0299): what was still to be taken is given up with [`waive`]; money that was taken and is to be given
+//! back goes the way of the refunds above ([`hold_refunds`]).
 
 use std::collections::HashMap;
 
@@ -164,7 +167,7 @@ pub async fn release_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Released, Ap
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("release penalties"))?;
-    let refunds = sqlx::query_scalar(
+    let refunds: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE discipline_objections SET refund_run_id = NULL, refund_held = 0 \
          WHERE tenant_id = $1 AND refund_run_id = $2 RETURNING employee_id",
     )
@@ -173,6 +176,16 @@ pub async fn release_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Released, Ap
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("release refunds"))?;
+    let exempted: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE discipline_exemptions SET refund_run_id = NULL, refund_held = 0 \
+         WHERE tenant_id = $1 AND refund_run_id = $2 RETURNING employee_id",
+    )
+    .bind(tenant)
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("release refunds of exemptions"))?;
+    let refunds = [refunds, exempted].concat();
     Ok(Released { penalties, refunds })
 }
 
@@ -289,12 +302,23 @@ pub async fn release_refunds_of(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("release refunds of an employee"))?;
+    sqlx::query(
+        "UPDATE discipline_exemptions SET refund_run_id = NULL, refund_held = 0 \
+         WHERE tenant_id = $1 AND refund_run_id = $2 AND employee_id = $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(employee_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("release refunds of an exempted employee"))?;
     Ok(())
 }
 
 /// Holds for `run_id` the refunds the employees are owed: money deducted above an ACCEPTED /
 /// AMENDED objection decision, not yet refunded and not held by another run (lazy: a run locked
-/// after the decision only raises what is owed). Returns (employee, violation, amount) per objection.
+/// after the decision only raises what is owed), and money an exemption gives back. Returns (employee, violation, amount)
+/// per objection and exemption.
 async fn hold_refunds(
     tx: &mut TenantTx,
     run_id: Uuid,
@@ -319,9 +343,10 @@ async fn hold_refunds(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read owed refunds"))?;
+    let mut held = hold_exemption_refunds(tx, run_id, employees).await?;
     let owed: Vec<_> = owed.into_iter().filter(|(.., a)| *a > 0).collect();
     if owed.is_empty() {
-        return Ok(Vec::new());
+        return Ok(held);
     }
     let ids: Vec<Uuid> = owed.iter().map(|(id, ..)| *id).collect();
     let amounts: Vec<i64> = owed.iter().map(|(.., a)| *a).collect();
@@ -336,7 +361,28 @@ async fn hold_refunds(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("hold refunds"))?;
-    Ok(owed.into_iter().map(|(_, e, v, a)| (e, v, a)).collect())
+    held.extend(owed.into_iter().map(|(_, e, v, a)| (e, v, a)));
+    Ok(held)
+}
+
+/// Holds for `run_id` what exemptions give back to `employees` and no run paid or holds yet (T-0299). The amount was fixed
+/// when he was exempted, without what an objection gives back, so the two never pay the same halala twice.
+async fn hold_exemption_refunds(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    employees: &[Uuid],
+) -> Result<Vec<(Uuid, Uuid, i64)>, AppError> {
+    sqlx::query_as(
+        "UPDATE discipline_exemptions SET refund_run_id = $2, refund_held = taken_amount - refunded_total \
+         WHERE tenant_id = $1 AND taken_money = 'REFUND' AND refund_run_id IS NULL AND taken_amount > refunded_total \
+           AND employee_id = ANY($3) RETURNING employee_id, violation_id, refund_held",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("hold refunds of exemptions"))
 }
 
 /// Adds the amounts held by `run_id` to what was deducted; a penalty whose whole (objection-
@@ -367,6 +413,15 @@ pub async fn confirm_run(tx: &mut TenantTx, run_id: Uuid) -> Result<u64, AppErro
     .execute(&mut **tx)
     .await
     .map_err(query_failed("confirm refunds"))?;
+    sqlx::query(
+        "UPDATE discipline_exemptions SET refunded_total = refunded_total + refund_held, refund_held = 0, \
+         refund_run_id = NULL WHERE tenant_id = $1 AND refund_run_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("confirm refunds of exemptions"))?;
     Ok(done.rows_affected())
 }
 

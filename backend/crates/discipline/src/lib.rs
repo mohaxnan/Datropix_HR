@@ -14,6 +14,9 @@
 //!   guard), acknowledgement of the decision, the case timeline;
 //! - [`objections`] — one written objection per approved penalty within the Art. 72 deadline,
 //!   decided by a holder of `discipline.objection.decide` (never the employee, never the recorder);
+//! - [`log`] — every violation in reach: searched, filtered, sorted, counted, with the place of each in the list (T-0299);
+//! - [`exemptions`] — exempting from an approved penalty, and what it does to the money (T-0299);
+//! - [`attachments`] — the files of a violation (T-0299);
 //! - [`deadlines`] — the statement / objection / answer deadlines (official holidays from leave);
 //! - [`demo`] — synthetic demo data (local demo only).
 //!
@@ -21,10 +24,13 @@
 //! the employee through the people directory), and audits every write in the same transaction
 //! (never the investigation text).
 
+pub mod attachments;
 pub mod case;
 pub mod deadlines;
 pub mod decision;
 pub mod demo;
+pub mod exemptions;
+pub mod log;
 pub mod objections;
 pub mod open_cases;
 pub mod payroll;
@@ -52,6 +58,10 @@ pub const VIOLATION_RECORD: Permission = Permission::new("discipline.violation.r
 pub const RULE_MANAGE: Permission = Permission::new("discipline.rule.manage");
 /// Decide the objections of people in scope to approved penalties (T-0142).
 pub const OBJECTION_DECIDE: Permission = Permission::new("discipline.objection.decide");
+/// Exempt people in scope from approved penalties, never oneself (T-0299).
+pub const VIOLATION_EXEMPT: Permission = Permission::new("discipline.violation.exempt");
+/// Report violations of people in scope for approval (T-0299).
+pub const VIOLATION_REPORT: Permission = Permission::new("discipline.violation.report");
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
 /// descriptions equal the catalog rows of migration 0022.
@@ -80,6 +90,20 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         permission: OBJECTION_DECIDE,
         description: "Decide the objections of people in scope to approved penalties (never one's own, never as the recorder)",
         roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: VIOLATION_EXEMPT,
+        description: "Exempt people in scope from approved penalties (never oneself)",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: VIOLATION_REPORT,
+        description: "Report violations of people in scope for approval",
+        roles: &[
+            DefaultRole::HrAdmin,
+            DefaultRole::HrOfficer,
+            DefaultRole::Manager,
+        ],
     },
 ];
 
@@ -212,6 +236,8 @@ pub struct Discipline {
     pub approvals: Approvals,
     /// What a day of a penalty is priced from; the api wires `payroll::full_month::PenaltyWages`.
     pub penalty_wage: Arc<dyn PenaltyWage>,
+    /// The run that holds a penalty; the api wires `payroll::penalty_runs::HoldingRuns` (T-0299).
+    pub penalty_runs: Arc<dyn exemptions::PenaltyRuns>,
 }
 
 impl Discipline {
@@ -223,12 +249,19 @@ impl Discipline {
                 .with_cancel_guard(cancel_guard()),
             database,
             penalty_wage: Arc::new(BasicSalary),
+            penalty_runs: Arc::new(exemptions::NoRuns),
         }
     }
 
     #[must_use]
     pub fn with_penalty_wage(mut self, wage: Arc<dyn PenaltyWage>) -> Self {
         self.penalty_wage = wage;
+        self
+    }
+
+    #[must_use]
+    pub fn with_penalty_runs(mut self, runs: Arc<dyn exemptions::PenaltyRuns>) -> Self {
+        self.penalty_runs = runs;
         self
     }
 
@@ -264,6 +297,26 @@ pub(crate) async fn require_on_employee(
         .require_for(tx, permission, &Target::Subject(subject))
         .await?;
     Ok(facts)
+}
+
+/// Whether the caller holds `permission` on `employee_id`, without an error either way.
+pub(crate) async fn holds_on(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    permission: Permission,
+    employee_id: uuid::Uuid,
+) -> Result<bool, AppError> {
+    let subject = people::directory::subject_of_employee(tx, employee_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    match caller
+        .require_for(tx, permission, &Target::Subject(subject))
+        .await
+    {
+        Ok(_) => Ok(true),
+        Err(refused) if refused.code == kernel::ErrorCode::Forbidden => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.

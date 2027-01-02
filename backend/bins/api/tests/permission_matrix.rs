@@ -239,6 +239,11 @@ const OBJECTION_OWNED: [(&str, &str); 2] = [
     ("POST", "/v1/discipline/objections/{objection_id}/decision"),
 ];
 
+/// T-0299: the exemption needs an APPROVED penalty and succeeds once. Permission, scope and his own penalty are tested in
+/// crates/discipline tests/employee_side_db.rs.
+const EXEMPTION_ONCE: [(&str, &str); 1] =
+    [("POST", "/v1/discipline/violations/{violation_id}/exemption")];
+
 /// T-0149: operations that succeed once per sheet or difference (confirm with the numbers just read,
 /// reopen, settle), so no second role could get a 2xx here, and reading one difference, which needs
 /// one. They are tested per role in crates/attendance tests/sheet_confirm_db.rs. T-0231 slice 2: moving an ADDED
@@ -5247,6 +5252,21 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0299: each reader's log holds the people in his reach, so it opens for everyone; one entry needs him in reach.
+        case(
+            "GET",
+            "/v1/discipline/log",
+            "/v1/discipline/log?state=OPEN&sort=SEVERITY&order=ASC".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/discipline/log/{violation_id}",
+            format!("/v1/discipline/log/{violation}?state=OPEN"),
+            None,
+            HR,
+        ),
         case(
             "GET",
             "/v1/discipline/objections",
@@ -5468,6 +5488,10 @@ async fn custody_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> C
             occurred_on: kernel::CivilDate::from_naive(today - chrono::Duration::days(2)),
             discovered_on: None,
             investigation_notes: "Matrix investigation".into(),
+            occurred_time: None,
+            severity: None,
+            share_with_employee: None,
+            attachment_file_ids: None,
         },
     )
     .await
@@ -7742,6 +7766,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(SELF_OWNED.iter())
         .chain(OPERATION_OWNED.iter())
         .chain(OBJECTION_OWNED.iter())
+        .chain(EXEMPTION_ONCE.iter())
         .chain(TASK_OWNED.iter())
         .chain(EXIT_PLAN_OWNED.iter())
         .chain(SHEET_ONCE.iter())

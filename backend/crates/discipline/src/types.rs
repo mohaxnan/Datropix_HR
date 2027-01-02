@@ -24,8 +24,48 @@ pub const TYPE_UPDATED: Action = Action::new("discipline.violation_type.update")
 
 macro_rules! type_columns {
     () => {
-        "id, code, category, name_ar, name_en, penalties, active, needs_verification, updated_at"
+        "id, code, category, name_ar, name_en, penalties, active, needs_verification, updated_at, \
+         number, severity"
     };
+}
+
+/// How serious a violation is (T-0299). Who records one may state another than the rule's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ViolationSeverity {
+    Low,
+    Medium,
+    High,
+}
+
+impl ViolationSeverity {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            ViolationSeverity::Low => "LOW",
+            ViolationSeverity::Medium => "MEDIUM",
+            ViolationSeverity::High => "HIGH",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        [
+            ViolationSeverity::Low,
+            ViolationSeverity::Medium,
+            ViolationSeverity::High,
+        ]
+        .into_iter()
+        .find(|one| one.db_value() == value)
+    }
+
+    /// The column `severity` of `row`.
+    pub(crate) fn from_row(row: &sqlx::postgres::PgRow) -> Result<Option<Self>, sqlx::Error> {
+        row.try_get::<Option<String>, _>("severity")?
+            .map(|text| {
+                Self::from_db(&text).ok_or_else(|| sqlx::Error::Decode("unknown severity".into()))
+            })
+            .transpose()
+    }
 }
 
 /// One violation type of the table.
@@ -44,6 +84,11 @@ pub struct ViolationType {
     /// Seeded from the model regulation and not yet saved by a person: verify before relying on it.
     pub needs_verification: bool,
     pub updated_at: Timestamp,
+    /// The company's own number of the rule (T-0299).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub number: i32,
+    /// Of a violation of this type, unless who records it states another.
+    pub severity: Option<ViolationSeverity>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -384,6 +429,9 @@ fn to_type(row: &sqlx::postgres::PgRow) -> Result<ViolationType, sqlx::Error> {
         active: row.try_get("active")?,
         needs_verification: row.try_get("needs_verification")?,
         updated_at: Timestamp::from_datetime(updated),
+        number: i32::try_from(row.try_get::<i64, _>("number")?)
+            .map_err(|_| sqlx::Error::Decode("rule number too high".into()))?,
+        severity: ViolationSeverity::from_row(row)?,
     })
 }
 

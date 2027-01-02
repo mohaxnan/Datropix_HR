@@ -22,7 +22,15 @@ approval through the approvals engine, and the payroll deduction of approved mon
 - `deadlines` — statement / objection / answer deadlines (holidays from `leave::holidays::official_between`).
 - `payroll` also: a penalty under an open objection is carried (`OBJECTION_PENDING`), refunds of money deducted
   above an objection decision are held as `DISCIPLINARY_REFUND` additions and confirmed by the lock.
+- `log` — T-0299: every violation in the reader's reach (search, filters, order, counts per state OPEN / CLOSED /
+  EXEMPTED) and the place of one violation in that same list (number, total, previous, next).
+- `exemptions` — T-0299: exempt from an approved penalty, with a reason (`discipline.violation.exempt`, never oneself).
+  What no run took is given up (`payroll::waive`); a calculated run lets go and is calculated again, a sent run
+  refuses (IN_RUN); what locked runs took is kept or paid back as chosen, without what an objection gives back
+  already, once, through `DISCIPLINARY_REFUND`. Payroll comes in through the port `PenaltyRuns`.
+- `attachments` — T-0299: the files of a violation (`owner_type` `discipline_violation`), the answer to `files`.
 - `demo` — three synthetic violations + four employee-side cases (local demo only).
 
 Tables: `discipline_violation_types`, `discipline_violations` (migration 0022), `discipline_violation_responses`,
-`discipline_objections` (migration 0030). API: `/v1/discipline/*`, `/v1/me/violations/*`.
+`discipline_objections` (migration 0030), `discipline_exemptions`, `discipline_reports`, `discipline_counters`
+(migration 0182). API: `/v1/discipline/*`, `/v1/me/violations/*`.
