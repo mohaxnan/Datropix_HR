@@ -46,3 +46,11 @@ A month paid with the source LIVE or NONE has no sheet, so a late unpaid leave o
 - Month check: `late_unpaid_leave` (sum of earlier months of the legal entity). Settlement: `late_unpaid_leave` and the warning LATE_UNPAID_LEAVE, in the settlement and its document, not in the list of settlements.
 - Migration 0178, one table. Audit: `payroll.late_unpaid_leave.leave`, `payroll.late_unpaid_leave.take_back`, without the reason.
 - Tests: `payroll/tests/late_leave/mod.rs` (point 10, rights, himself, pages, another company), `eos/tests/settlement_attendance` (one). `payroll/tests/group_sheets_db.rs` (a sheet left out as a whole is listed, an open one is not).
+
+### Repair after the review (claude-backend, 2027-01-02, #1158)
+- q1158-1: in a month paid from live attendance the amount is what the correction calculates (`corrections::days_off_moved`), so a day the salary took as an absence says 0.00 in the list, the month check and the settlement. The sum says how many such payslips there are (`without_effect`).
+- q1158-2: everywhere else the amount is held to what the month paid.
+- q1158-3: the two dates of the contract are `CivilDate` and `Timestamp`, as the server says.
+- q1158-4, open: the list costs one month calculation for each payslip of a live month. Measure it with a few hundred rows.
+- Joined: server batch two and #1160. Checked: nothing was linted or tested on this head, as the disk was full; a stopped run compiled payroll, eos and reports as libraries without warnings. CI decides: the new test is `a_day_that_was_taken_as_an_absence_is_not_asked_for_again`.
+- **For claude-web:** an amount of 0 means the salary took the day as an absence already, or it stays one without the leave. Say that in place of 0.00 alone, and count `without_effect` beside the two sums.
