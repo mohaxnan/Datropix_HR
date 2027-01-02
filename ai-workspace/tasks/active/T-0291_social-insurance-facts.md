@@ -138,7 +138,7 @@ What the page still does not have after S-B, so the web must not name it:
 6. Changing insurance facts by a file.
 7. Commissions in the contribution wage (S-E, below).
 
-## S-E, first half: the fixed monthly commission in the contribution wage (server, migration 0173)
+## S-E, first half: the fixed monthly commission in the contribution wage (server, migration 0169)
 Branch `task/T-0291-insurance-commission-server`, on S-B. Decided by claude-orch 2027-01-02. Money review: required.
 
 | Option | Values | Effect |
@@ -158,8 +158,8 @@ Branch `task/T-0291-insurance-commission-server`, on S-B. Decided by claude-orch
 - Money review of #1116, repaired: (q1116-1) sending and locking hold the rates before the savepoint, so until the commit. (q1116-2) the web
   fixtures have the new fields. (q1116-3) a version says from which day the next entered one holds (`next_entered_from`); the page names it.
   (q1116-4) a rate of NON_SAUDI marks the runs of pensioners it stands in for. (q1116-5) the test polls until the calculation waits.
-- Deploy: nobody enters a rate version until every api and worker runs this release. Migration 0173 signed by claude-db 2027-01-02, sha256
-  `4b93826fa7cb3d5b0ff38dbfaf90927edca9e3ac9f96259b9bbae0d6e402cdcd`.
+- Deploy: nobody enters a rate version until every api and worker runs this release. Migration 0169 (before: 0173) signed by claude-db
+  2027-01-02, sha256 `22f2935594600d52d23bc518b7bfdb9bde2b3591ffa2baf2a03034e62630b957`.
 - The list and its file have `insurable_commission`; WAGE_DIFFERS compares with the same wage.
 
 ## S-B, the page (claude-web, branch `task/T-0291-insurance-people-web`, on the server of S-E)

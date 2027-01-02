@@ -1,4 +1,4 @@
-//! The fixed monthly commission in the contribution wage (T-0291 S-E, migration 0173): counted only from the version on that says so, for
+//! The fixed monthly commission in the contribution wage (T-0291 S-E, migration 0169): counted only from the version on that says so, for
 //! its own law, never in a locked month; and a new rate version asks for a new calculation. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -58,17 +58,27 @@ async fn hire(w: &World, code: &str, from: &str, registered: Option<bool>, pensi
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, family_name_en, \
-         nationality, gender, hire_date, legal_entity_id, gosi_registered, gosi_prior_periods, gosi_case, birth_date) \
-         VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', $3::date, $4, $5, true, \
-                 CASE WHEN $6 THEN 'PENSIONER' END, DATE '1960-01-01') RETURNING id",
+         nationality, gender, hire_date, legal_entity_id, birth_date) \
+         VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', $3::date, $4, DATE '1960-01-01') \
+         RETURNING id",
     )
     .bind(t)
     .bind(code)
     .bind(from)
     .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // As the people module writes them: these columns take no INSERT.
+    sqlx::query(
+        "UPDATE employees SET gosi_registered = $3, gosi_prior_periods = true, \
+           gosi_case = CASE WHEN $4 THEN 'PENSIONER' END WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(t)
+    .bind(id)
     .bind(registered)
     .bind(pensioner)
-    .fetch_one(&mut *tx)
+    .execute(&mut *tx)
     .await
     .unwrap();
     sqlx::query(

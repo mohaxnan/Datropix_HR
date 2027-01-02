@@ -1413,6 +1413,9 @@ async fn the_insurance_list_downloads_its_rows_and_is_audited() {
     };
     assert_eq!(values('A'), ["FORMER", "MGR", "STAFF"]);
     assert_eq!(values('F'), ["2026-11", "2026-11", "2026-11"]);
+    assert_eq!(values('G'), ["السعودية", "السعودية", "مصر"]);
+    // The case is a word about Saudis only.
+    assert_eq!(values('J'), ["غير محددة في ملفه", "غير محددة في ملفه"]);
     // FORMER has no contract, so no wage and no share; the employer alone pays for a foreigner.
     assert_eq!(values('N'), ["12500", "12500"]);
     assert_eq!(values('S'), ["1218.75", "0"]);

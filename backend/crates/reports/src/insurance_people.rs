@@ -9,7 +9,7 @@ use kernel::AppError;
 use payroll::Payroll;
 use payroll::gosi::{GosiBasis, GosiReduction, GosiRegime};
 use payroll::insurance_people::{
-    self, InsuranceExport, InsuranceFilter, InsuranceIssue, InsurancePerson,
+    self, InsuranceExport, InsuranceFilter, InsuranceIssue, InsurancePerson, NationalityGroup,
 };
 use people::payroll_details::GosiCase;
 use uuid::Uuid;
@@ -18,6 +18,19 @@ use crate::ReportFile;
 use crate::xlsx::{Cell, Sheet, column, render};
 
 // The words of the page: `paySettings.insurance` of packages/i18n/locales/ar/payroll.json. A change there is made here too.
+
+/// The Arabic name of every ISO 3166-1 alpha-3 code, as the pages say it: made from the `official` names of i18n-iso-countries 7.14.0
+/// (MIT), which `web/src/modules/people/nationalities.ts` reads. Make it again when that version changes.
+const NATIONALITIES: &str = include_str!("nationalities_ar.tsv");
+
+/// `SAU` → «السعودية»; an unknown code is returned as it is.
+fn nationality_ar(code: &str) -> &str {
+    NATIONALITIES
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .find_map(|(known, name)| (known == code).then_some(name))
+        .unwrap_or(code)
+}
 
 const fn regime_ar(regime: GosiRegime) -> &'static str {
     match regime {
@@ -117,10 +130,14 @@ fn sheet(rows: &[InsurancePerson], legal_entities: &HashMap<Uuid, (String, Strin
                 Cell::opt_text(row.id_number.as_deref()),
                 Cell::opt_text(entity.map(|(ar, _)| ar.as_str())),
                 Cell::text(row.month.as_str()),
-                Cell::text(row.nationality.as_str()),
+                Cell::text(nationality_ar(&row.nationality)),
                 row.age.map_or(Cell::Empty, |age| Cell::Int(i64::from(age))),
                 Cell::text(registered_ar(row.registered)),
-                Cell::text(case_ar(row.case)),
+                // As on the page, the case is a word about Saudis only.
+                match row.nationality_group {
+                    NationalityGroup::Saudi => Cell::text(case_ar(row.case)),
+                    NationalityGroup::Gcc | NationalityGroup::Other => Cell::Empty,
+                },
                 Cell::text(regime_ar(row.regime)),
                 Cell::text(basis_ar(row.basis)),
                 Cell::opt_text(row.reduction.map(reduction_ar)),
@@ -149,7 +166,7 @@ fn sheet(rows: &[InsurancePerson], legal_entities: &HashMap<Uuid, (String, Strin
             column("الهوية/الإقامة", 16.0),
             column("الكيان النظامي", 26.0),
             column("الشهر", 10.0),
-            column("الجنسية", 10.0),
+            column("الجنسية", 20.0),
             column("العمر", 8.0),
             column("التسجيل في التأمينات", 20.0),
             column("حالته في التأمينات", 20.0),
@@ -167,5 +184,23 @@ fn sheet(rows: &[InsurancePerson], legal_entities: &HashMap<Uuid, (String, Strin
             column("مصدر الأرقام", 28.0),
         ],
         rows,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_nationality_has_the_name_of_the_page() {
+        assert_eq!(nationality_ar("SAU"), "السعودية");
+        assert_eq!(nationality_ar("EGY"), "مصر");
+        assert_eq!(nationality_ar("XYZ"), "XYZ");
+        assert!(NATIONALITIES.lines().count() > 240);
+        let whole = |line: &str| {
+            line.split_once('\t')
+                .is_some_and(|(code, _)| code.len() == 3)
+        };
+        assert!(NATIONALITIES.lines().all(whole));
     }
 }
