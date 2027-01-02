@@ -22,3 +22,8 @@ Branch `task/T-0280-s3q-pay-items-server`, draft PR #1088 on `task/T-0280-joined
 - q1088-4: the lock order in the header of `pay_items.rs` is the one of the code.
 - q1088-5: the contract says that HOUSING is refused in the example while it is off. The web leaves it out.
 - q1088-6 and -7: a salary change beside the switch, and another company's removed item, each a test.
+- Joined `joined-0162` at 4c899d50a (0156 to 0161). The stored payslips also carry the insurance branches of 0161.
+- CI 53287664933 on 9af95b33b: contract, clippy, isolation, e2e, restore-drill and the rest green. Rust 3,063 run, 5 failed. Two in
+  `permission_matrix` and two in `eos` came with the base. One was mine: `a_salary_change_is_saved_while_housing_is_switched_off` took back
+  a change that had not been saved; repaired after the run, not run since. Web: the names of the web branch, the download right of
+  the settlement list and the run page test.
