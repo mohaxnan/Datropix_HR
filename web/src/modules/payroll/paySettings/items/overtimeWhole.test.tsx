@@ -225,6 +225,85 @@ describe('the company switched it off again', () => {
   });
 });
 
+describe('what the review of #1046 found', () => {
+  it('a save that drops half a word saves nothing and says so; the next one saves what stands there (q1046-1)', async () => {
+    const api = setup();
+    await turn(api, true);
+    await put(api, { expected_version: 0, formula: TWENTY });
+    const { user } = open(api);
+    await way();
+    await user.click(box());
+    await user.keyboard('{End}+5{Enter}+ma');
+    expect(box()).toHaveValue('MA');
+    await user.click(press('حفظ التغييرات'));
+    expect(screen.getAllByText((_, one) => one?.tagName === 'P' && plain(one.textContent) === 'حُذف MA لأنه ليس اسم دالة.').length).toBeGreaterThan(0);
+    await waitFor(() => expect(box()).toHaveFocus());
+    expect(api.writes).toEqual([]);
+
+    await user.keyboard('1{Enter}');
+    await user.click(press('حفظ التغييرات'));
+    await screen.findByText(/^حُفظ «العمل الإضافي»/);
+    expect(api.writes).toEqual([{ group: null, body: { expected_version: 1, base: null, formula: [...TWENTY, sign('PLUS'), number('5'), sign('PLUS'), number('1')] } }]);
+  });
+
+  it('the same when the rest is a whole formula already: one press stays, the second saves (q1046-1)', async () => {
+    const api = setup();
+    await turn(api, true);
+    await put(api, { expected_version: 0, formula: TWENTY });
+    const { user } = open(api);
+    await way();
+    await user.click(box());
+    await user.keyboard('{End}+5{Enter}ma');
+    await user.click(press('حفظ التغييرات'));
+    await waitFor(() => expect(box()).toHaveFocus());
+    expect(api.writes).toEqual([]);
+    await user.click(press('حفظ التغييرات'));
+    await screen.findByText(/^حُفظ «العمل الإضافي»/);
+    expect(api.writes).toHaveLength(1);
+  });
+
+  it('nothing is said of the formula of the company while it could not be read (q1046-2)', async () => {
+    let down = false;
+    const api = setup([http.get('*/v1/payroll/attendance-items', ({ request }) => (down && !new URL(request.url).searchParams.get('pay_group_id') ? HttpResponse.error() : undefined))]);
+    await keptFormula(api, api.shops.id);
+    down = true;
+    const { user } = open(api, `&group=${api.shops.id}&item=OVERTIME`);
+    await user.selectOptions(await way(), 'مثل الشركة');
+    expect(document.querySelector('[data-formula-sentence]')).toBeNull();
+    expect(screen.queryByText(/تبقى معادلة الشركة سارية/)).toBeNull();
+    expect(document.body.textContent).not.toContain('عدد الساعات × 20');
+  });
+
+  it('a sure refusal stays sure when nothing can be read after it (q1046-3)', async () => {
+    let down = false;
+    const api = setup([http.get('*/v1/payroll/attendance-items', () => (down ? HttpResponse.error() : undefined))]);
+    await turn(api, true);
+    const { user } = open(api);
+    await user.selectOptions(await way(), 'كتابة المعادلة كاملة');
+    await user.click(box());
+    await user.keyboard('{End}+5{Enter}');
+    await turn(api, false);
+    down = true;
+    await user.click(press('حفظ التغييرات'));
+    expect(await screen.findByText(/^لم يُحفظ شيء، لأن كتابة المعادلة كاملة أُوقفت/)).toBeInTheDocument();
+    expect(await options()).toEqual(['معادلة مخصصة']);
+  });
+
+  it('switched on while the form is open: the fresh read brings what may be written (q1046-4)', async () => {
+    const api = setup();
+    const { user } = open(api);
+    expect(await options()).toEqual(['معادلة مخصصة']);
+    await user.type(screen.getByRole('textbox', { name: /^الوصف/ }), 'بعد موافقة المدير');
+    await turn(api, true);
+    await put(api, { expected_version: 0, formula: TWENTY });
+    await user.click(press('حفظ التغييرات'));
+    await waitFor(async () => expect(await options()).toEqual(['تغيير أساس الساعة فقط', 'كتابة المعادلة كاملة']));
+    expect(box()).toBeEnabled();
+    await user.click(press('إضافة دالة'));
+    expect(await screen.findByRole('combobox', { name: 'ابحث عن دالة' })).toBeInTheDocument();
+  });
+});
+
 it('the setting stands beside how an hour is counted, and opens the writing', async () => {
   const api = setup();
   window.history.replaceState(null, '', `/admin/settings/payroll?focus=${KEY}`);

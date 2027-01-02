@@ -50,6 +50,7 @@ import { forgetShown } from './run/tableAddress';
 import { RunAttendanceDetails, SheetOvertime } from './RunAttendanceBlock';
 import { useRunAttendance } from './runAttendance';
 import { isOutside } from './EntryWayField';
+import { byWholeFormula } from './OvertimeExplanation';
 import { OutsideMark } from './OutsideRun';
 import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import type { Chosen } from './RunSelection';
@@ -744,6 +745,7 @@ function EmployeesSection({
       {showing ? (
         <CellEntriesDialog
           {...showing}
+          wholeFormula={payslips.status === 'ready' && byWholeFormula(payslips.data.payslips.find((one) => one.employee_id === showing.employeeId))}
           run={run}
           items={items}
           isNew={month.isNew}

@@ -67,7 +67,7 @@ describe('a line that a formula worked out', () => {
 });
 
 describe('overtime by a whole formula of the company (T-0280 S3n)', () => {
-  async function overtime(rate: string) {
+  async function paid(rate: string) {
     const people = createPeopleDb({ count: 8 });
     const db = createPayrollDb({ people });
     db.payItems.wholeFormula = true;
@@ -81,6 +81,10 @@ describe('overtime by a whole formula of the company (T-0280 S3n)', () => {
     expect(entered.error).toBeUndefined();
     await payrollApi.calculate(client, run.id);
     const line = db.payslips.get(run.id)!.find(({ employee_id }) => employee_id === person)!.lines.find(({ code }) => code === 'OVERTIME')!;
+    return { run, client, person, line };
+  }
+  async function overtime(rate: string) {
+    const { run, client, person, line } = await paid(rate);
     renderScreen(<PayslipPage runId={run.id} employeeId={person} />, { client, permissions: ALL });
     const block = (await screen.findByText(/^(حُسب بالمعادلة|المعادلة)$/)).closest<HTMLElement>('[data-line-formula]')!;
     return { line, block };
@@ -95,6 +99,21 @@ describe('overtime by a whole formula of the company (T-0280 S3n)', () => {
     // `hour_amount` is an average here, so it is never shown as what an hour pays.
     expect(document.body.textContent).not.toContain('900.00');
     expect(block.querySelector('[data-limited]')).toBeNull();
+  });
+
+  it('the run table has the hours alone, and the list of his entries nothing of the usual price of an hour', async () => {
+    const { run, client, person } = await paid('900');
+    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL });
+    const row = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(`tr[data-employee="${person}"]`);
+      expect(found).toHaveTextContent('1,800.00');
+      return found!;
+    }, { timeout: 10_000 });
+    expect(row).toHaveTextContent('2:00');
+    expect(row.textContent).not.toMatch(/×|(?<![\d,])900\.00/);
+    await user.click(row.querySelector<HTMLElement>('th button')!);
+    const drawer = await screen.findByRole('dialog');
+    expect(drawer.textContent).not.toMatch(/قيمة ساعة العمل الإضافي|(?<![\d,])900\.00/);
   });
 
   it('a result below the law is raised, and the line says so', async () => {

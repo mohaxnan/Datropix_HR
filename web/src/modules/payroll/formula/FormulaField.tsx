@@ -18,7 +18,7 @@ const UNFINISHED: ReadonlySet<string> = new Set(['EMPTY', 'ENDS_WITH_OPERATOR', 
  * Digits and signs are typed, names come from the lists. The field decides nothing: `problems` comes from who holds the value.
  * `whole`: functions, conditions and comparisons too, from a third list or typed by their English names (T-0280 S3n).
  */
-export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, frame, sentence: ofServer, whole = false, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; /** Fixed parts around what is written here: the sentence says the whole. */ frame?: Frame | null; /** The whole formula in words as the server says it, where the fixed part is not known here; null: not known yet. */ sentence?: string | null; whole?: boolean; onChange: (parts: readonly FormulaPart[]) => void }) {
+export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, frame, sentence: ofServer, whole = false, onDropped, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; /** Fixed parts around what is written here: the sentence says the whole. */ frame?: Frame | null; /** The whole formula in words as the server says it, where the fixed part is not known here; null: not known yet. */ sentence?: string | null; whole?: boolean; /** Letters were dropped as the cursor left them (true), or he types on (false): what he typed is not all in the value. */ onDropped?: (dropped: boolean) => void; onChange: (parts: readonly FormulaPart[]) => void }) {
   const { t } = usePayrollTranslation();
   const forwardKey = Direction.useDirection() === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
   const names = useFormulaNames(known);
@@ -49,7 +49,9 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
   const move = (next: Draft) => apply(next, where(next));
   /** The cursor leaves what is being typed. Letters that are no name are not kept, and that is said. */
   function leaving() {
-    setDropped(isLoose(draft) ? typed : '');
+    const loose = isLoose(draft);
+    setDropped(loose ? typed : '');
+    if (loose) onDropped?.(true);
   }
 
   function take(side: 'before' | 'after') {
@@ -88,6 +90,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
   function onText(text: string) {
     const next = type(draft, text, whole);
     setDropped('');
+    onDropped?.(false);
     if (!next) {
       setRefused(true);
       return;
@@ -192,6 +195,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
             disabled={disabled || (value.length === 0 && !typed)}
             onClick={() => {
               setDropped('');
+              onDropped?.(false);
               apply({ parts: [], at: 0, typed: '' }, t('formula.cleared'));
               focus();
             }}

@@ -1,7 +1,7 @@
 import type { ApiClient } from '@datropix/api-client';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
-import { type FormulaPart, type FormulaProblem, type FormulaProblemCode, sameParts } from '../../formula/formulaModel';
+import { type FormulaPart, type FormulaProblem, type FormulaWords, type FormulaProblemCode, sameParts } from '../../formula/formulaModel';
 import { payGroupsApi } from '../../payGroups/payGroupsApi';
 import { payrollApi } from '../../payrollApi';
 import type { AttendanceItem } from '../../payrollTypes';
@@ -32,17 +32,23 @@ function samePrice(now: AttendanceItem, { base, formula }: Stated): boolean {
 }
 const sameStated = (now: AttendanceItem, wanted: Stated) => (wanted.description === undefined || wanted.description === (now.description ?? '')) && statedOf(now).enabled === wanted.enabled && samePrice(now, wanted);
 
+/** What a base and a whole formula may be made of now; `whole` null: none can be written. */
+export interface Words {
+  base: FormulaWords;
+  whole: FormulaWords | null;
+}
+
 export type AttendanceOutcome =
   | { kind: 'saved'; item: AttendanceItem }
   /** Somebody else was faster; `item` is how it stands now. Nothing was saved. */
-  | { kind: 'stale'; item: AttendanceItem }
+  | { kind: 'stale'; item: AttendanceItem; words: Words }
   | { kind: 'notSaved' }
   /** No answer came, and nobody knows: `doubt` of the next try. */
   | { kind: 'unknown' }
   /** The problems of the base, each at its place. */
   | { kind: 'problems'; problems: FormulaProblem[] }
-  /** Whole formulas cannot be written any more: the company switched it off meanwhile. Nothing was saved; `item` is how it stands now. */
-  | { kind: 'closed'; item: AttendanceItem }
+  /** Whole formulas cannot be written any more: the company switched it off meanwhile. Nothing was saved; `item` is how it stands now, or how it was last read. */
+  | { kind: 'closed'; item: AttendanceItem; words?: Words }
   /** The pay group is not there any more. */
   | { kind: 'gone' }
   | { kind: 'refused'; failure: ApiFailure };
@@ -63,7 +69,7 @@ export async function changeAttendanceItem(client: ApiClient, item: AttendanceIt
     const now = read.data.items.find(({ code }) => code === item.code);
     if (!now) return { kind: 'unknown' };
     if (sameStated(now, wanted)) return { kind: 'saved', item: now };
-    return now.version === item.version ? { kind: 'notSaved' } : { kind: 'stale', item: now };
+    return now.version === item.version ? { kind: 'notSaved' } : { kind: 'stale', item: now, words: { base: read.data.base_words, whole: read.data.formula_words ?? null } };
   };
   if (doubt) {
     const seen = await look();
@@ -83,7 +89,9 @@ export async function changeAttendanceItem(client: ApiClient, item: AttendanceIt
   const { failure } = sent;
   if (failure.details.some(({ field, code }) => field === 'formula' && code === 'NOT_OFFERED')) {
     const seen = await look();
-    return seen.kind === 'notSaved' ? { kind: 'closed', item: { ...item, may_write_formula: false } } : seen.kind === 'stale' ? { kind: 'closed', item: seen.item } : seen;
+    if (seen.kind === 'stale') return { ...seen, kind: 'closed' };
+    // The refusal is sure, also when nothing can be read after it.
+    return seen.kind === 'notSaved' || seen.kind === 'unknown' ? { kind: 'closed', item: { ...item, may_write_formula: false } } : seen;
   }
   const problems = problemsIn(failure);
   if (problems.length > 0) return { kind: 'problems', problems };
