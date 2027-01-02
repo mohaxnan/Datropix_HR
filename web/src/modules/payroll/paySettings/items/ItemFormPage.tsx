@@ -25,8 +25,8 @@ export function isFormAddress(kind: PayItemKind) {
   const list = new URL(itemsHref(kind), window.location.origin);
   const now = new URLSearchParams(window.location.search);
   const named = now.get('tab');
-  // As the page reads it: the address of the insurance rates opens the deductions, and one without a tab the allowances.
-  const tab = named === 'insurance' ? 'deductions' : named === 'additions' || named === 'deductions' ? named : 'allowances';
+  // As the page reads it: an address without a tab opens the allowances.
+  const tab = named === 'additions' || named === 'deductions' ? named : 'allowances';
   return window.location.pathname === list.pathname && tab === list.searchParams.get('tab') && now.has('item');
 }
 
@@ -204,6 +204,7 @@ function ItemForm({ kind, opened, tasks, onCode, item, setItem, value }: FormOf 
             {fields.arabicName}
           </div>
           {fields.taking}
+          {fields.twice}
           {named ? null : <p className="text-sm text-muted-foreground">{t(item && isHousing(item) ? 'paySettings.items.form.contractName' : 'paySettings.items.form.readyName')}</p>}
           {fields.description}
           {form.withBasis ? (

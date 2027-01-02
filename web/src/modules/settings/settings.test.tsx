@@ -501,7 +501,7 @@ describe('section page (spec 08 §2.2)', () => {
     const { client } = api({}, allSettings().filter(({ group }) => group !== 'PAYROLL'));
     renderScreen(<SettingsSectionPage def={def('payroll')} />, { client, locale: 'en' });
     expect(await screen.findByText(/no settings of its own yet/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'GOSI rates' })).toHaveAttribute('href', '/admin/settings/pay-components?tab=insurance');
+    expect(screen.getByRole('link', { name: 'GOSI rates' })).toHaveAttribute('href', '/admin/settings/social-insurance');
   });
 
   it('the exemption from paying through a bank: a number and a day, empty until they are recorded (T-0229)', async () => {

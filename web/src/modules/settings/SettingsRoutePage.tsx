@@ -8,9 +8,12 @@ import { sectionBySlug } from './settingsSections';
 const PayComponentsPage = lazy(() => import('@/modules/payroll/paySettings/PaySections').then((module) => ({ default: module.PayComponentsPage })));
 const EosSettingsPage = lazy(() => import('@/modules/payroll/paySettings/PaySections').then((module) => ({ default: module.EosSettingsPage })));
 const AttendancePoliciesPage = lazy(() => import('@/modules/payroll/paySettings/PaySections').then((module) => ({ default: module.AttendancePoliciesPage })));
-const PAY_PAGES = { 'pay-components': PayComponentsPage, eos: EosSettingsPage, payroll: AttendancePoliciesPage } as const;
+const SocialInsurancePage = lazy(() => import('@/modules/payroll/paySettings/PaySections').then((module) => ({ default: module.SocialInsurancePage })));
+const PAY_PAGES = { 'social-insurance': SocialInsurancePage, 'pay-components': PayComponentsPage, eos: EosSettingsPage, payroll: AttendancePoliciesPage } as const;
 
 const PREFIX = '/admin/settings/';
+/** A page of its own for a part of a section: who reads the section reads it. */
+const PART_OF: Readonly<Record<string, string>> = { 'social-insurance': 'pay-components' };
 
 /**
  * `/admin/settings/<slug>`: a key section page, a rules view, or an alias of a section that lives
@@ -21,8 +24,9 @@ export function SettingsRoutePage() {
   const pathname = usePathname();
   const inside = pathname.startsWith(PREFIX);
   const slug = inside ? pathname.replace(/\/+$/, '').slice(PREFIX.length) : '';
-  const def = sectionBySlug(slug);
-  const ownPage = def?.href === `${PREFIX}${slug}`;
+  const whole = Object.hasOwn(PART_OF, slug) ? PART_OF[slug] : undefined;
+  const def = sectionBySlug(whole ?? slug);
+  const ownPage = def?.href === `${PREFIX}${whole ?? slug}`;
   // Outside the prefix: the redirect already happened, this page is on its way out.
   const target = !inside || ownPage ? null : (def?.href ?? '/admin/settings');
 

@@ -277,6 +277,8 @@ function Frame({
         <ItemsTable
           label={t('paySettings.items.fromAttendance')}
           basis
+          // Overtime is always on.
+          state={kind === 'DEDUCTION'}
           rows={
             kind === 'ADDITION'
               ? [

@@ -173,7 +173,7 @@ export const SECTIONS: readonly SectionDef[] = [
     groups: [],
     changeCode: 'payroll.component.manage',
     readCodes: ['payroll.run.read', 'payroll.component.manage'],
-    links: [{ id: 'gosi_rates', href: `${S}/pay-components?tab=insurance` }],
+    links: [{ id: 'gosi_rates', href: `${S}/social-insurance` }],
   },
   {
     // The company's rules for loans (T-0154), in the loans tab of the pay components (T-0280 S2).
@@ -205,7 +205,7 @@ export const SECTIONS: readonly SectionDef[] = [
     changeCode: 'payroll.component.manage',
     readCodes: ['platform.settings.read', 'payroll.component.manage', 'payroll.run.read'],
     links: [
-      { id: 'gosi_rates', href: `${S}/pay-components?tab=insurance` },
+      { id: 'gosi_rates', href: `${S}/social-insurance` },
       { id: 'eos_rules', href: `${S}/eos` },
       { id: 'entry_names', href: '/payroll/names', needs: 'payroll.run.manage' },
       // How the wage of a day and a part month are calculated, per company and per pay group (T-0251 S1).

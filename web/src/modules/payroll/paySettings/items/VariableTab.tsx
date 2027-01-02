@@ -4,7 +4,7 @@ import { ItemsCard } from './ItemsCard';
 import { useItemPage } from './useItemPage';
 
 /** What attendance brings into a wage, then the additions or the deductions somebody enters by hand: the ready ones and those of the company. */
-export function VariableTab({ kind, head, scope, group, onGroupGone, before, after }: { kind: 'ADDITION' | 'DEDUCTION'; head: ReactNode; /** For whom the page is shown, where that can be chosen. */ scope?: ReactNode; /** The pay group that is chosen above: the switches below are those of it. */ group?: { id: string; name: string }; onGroupGone?: () => void; before: ReactNode; after?: ReactNode }) {
+export function VariableTab({ kind, head, scope, group, onGroupGone, before }: { kind: 'ADDITION' | 'DEDUCTION'; head: ReactNode; /** For whom the page is shown, where that can be chosen. */ scope?: ReactNode; /** The pay group that is chosen above: the switches below are those of it. */ group?: { id: string; name: string }; onGroupGone?: () => void; before: ReactNode }) {
   const { t } = usePayrollTranslation();
   const { tasks, page } = useItemPage(kind);
   if (page) return page;
@@ -21,7 +21,6 @@ export function VariableTab({ kind, head, scope, group, onGroupGone, before, aft
           </ItemsCard>
           {tasks.dialog}
         </div>
-        {after}
       </div>
     </>
   );

@@ -73,7 +73,8 @@ export function SetupChecklist({
                 </div>
                 {def ? (
                   <Link
-                    href={def.href}
+                    // The step asks for the current insurance rates.
+                    href={step === 'PAY_COMPONENTS' ? '/admin/settings/social-insurance' : def.href}
                     className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-input px-2 text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label={`${t('hub.setup.open')}: ${t(`hub.setup.step.${step}`)}`}
                   >

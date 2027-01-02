@@ -834,7 +834,7 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput, keptCode
   } else if (name === undefined && !english) code = OTHER_ENTRY_CODE[input.kind];
   else {
     code = listedName(input.kind, name ?? '')?.code ?? '';
-    if (!code) problems.push(...nameRefusal.name('name_ar', name ?? ''), ...(english ? nameRefusal.name('name_en', english) : []));
+    if (!code) problems.push(...nameRefusal.name('name_ar', name ?? '', input.kind), ...(english ? nameRefusal.name('name_en', english, input.kind) : []));
   }
   if (isOtherEntryCode(code) && !input.note?.trim()) problems.push({ field: 'note', code: 'REQUIRED' });
   if (readyStopped(db, code) && code !== keptCode) problems.push({ field: 'code', code: 'NAME_STOPPED' });

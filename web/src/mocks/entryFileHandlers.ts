@@ -103,7 +103,7 @@ function judge(db: PayrollDb, run: PayrollRun, rules: Rules, lines: Array<{ row:
       else if (value === 0 || (overtime && value > 20_000)) refuse(field, 'OUT_OF_RANGE');
       if (overtime) {
         if (cell('name')) refuse('name', 'NOT_ALLOWED');
-      } else if (!listed) for (const { code } of nameRefusal.name('name_ar', cell('name'))) refuse('name', code);
+      } else if (!listed) for (const { code } of nameRefusal.name('name_ar', cell('name'), kind ?? undefined)) refuse('name', code);
       if (known && 'stopped_at' in known && known.stopped_at) refuse('name', 'NAME_STOPPED');
       if (listed?.code.startsWith('OTHER') && !cell('note')) refuse('note', 'REQUIRED');
       if (cell('note').length > 500) refuse('note', 'TOO_LONG');

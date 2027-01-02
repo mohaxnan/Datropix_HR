@@ -59,9 +59,9 @@ const READY_ALLOWANCES: Record<string, { name_ar: string; name_en: string; fixed
   TRANSPORT: { name_ar: 'بدل مواصلات', name_en: 'Transportation', fixed: true, older: ['بدل النقل'] },
   COMMISSION_ALLOWANCE: { name_ar: 'عمولة', name_en: 'Commission', fixed: true, off: true },
   PAY_READY_REMOTE_WORK: { name_ar: 'بدل العمل عن بعد', name_en: 'Remote work allowance', own: ['REMOTE_WORK'] },
-  PAY_READY_MOBILE: { name_ar: 'بدل الهاتف', name_en: 'Mobile allowance', own: ['PHONE', 'MOBILE'] },
+  PAY_READY_MOBILE: { name_ar: 'بدل هاتف', older: ['بدل الهاتف'], name_en: 'Mobile allowance', own: ['PHONE', 'MOBILE'] },
   PAY_READY_FOOD: { name_ar: 'بدل الطعام', name_en: 'Food allowance', own: ['FOOD'] },
-  PAY_READY_EDUCATION: { name_ar: 'بدل التعليم', name_en: 'Education allowance', own: ['EDUCATION', 'EDUCATIONAL'] },
+  PAY_READY_EDUCATION: { name_ar: 'بدل تعليم', older: ['بدل التعليم'], name_en: 'Education allowance', own: ['EDUCATION', 'EDUCATIONAL'] },
   PAY_READY_COST_OF_LIVING: { name_ar: 'بدل غلاء المعيشة', name_en: 'Cost of living allowance', own: ['COST_OF_LIVING'] },
 };
 /** The items of the first card, in its order. */
@@ -205,7 +205,7 @@ function nameProblem(db: PayrollDb, kind: PayItemKind, name_ar: string, name_en:
     const name = field === 'name_ar' ? name_ar : name_en;
     if (!name) return field === 'name_ar' ? [{ field, code: 'REQUIRED' }] : [];
     if ([...name].length > most) return [{ field, code: 'TOO_LONG' }];
-    return nameRefusal.name(field, name).filter(({ code }) => code !== 'TOO_LONG');
+    return nameRefusal.name(field, name, kind).filter(({ code }) => code !== 'TOO_LONG');
   });
   if (problems.length > 0) return refused(400, ...problems);
   const key = kind === 'ALLOWANCE' ? allowanceKey : matchKey;

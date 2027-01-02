@@ -189,7 +189,7 @@ function Form({ entity, policy, onPolicy, onTyped, onBusy, onSaved }: Props & { 
   return (
     <form ref={form} noValidate onSubmit={(event) => void save(event)} className="flex flex-col gap-4">
       <InlineMessage>{origin}</InlineMessage>
-      <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
+      <div className="grid gap-x-6 gap-y-4 md:grid-cols-2 xl:grid-cols-3">
         {select(
           'max_wage_multiple',
           wages,
@@ -205,7 +205,7 @@ function Form({ entity, policy, onPolicy, onTyped, onBusy, onSaved }: Props & { 
           (value) => choose({ wage_basis: value as LoanScopePolicy['wage_basis'] }),
           <span className="block">{t(`paySettings.loans.wageAbout.${basis}`)}</span>,
         )}
-        <div data-setting={keyOf('one_active')} className="flex flex-col gap-1 md:col-span-2">
+        <div data-setting={keyOf('one_active')} className="flex flex-col gap-1 max-xl:md:col-span-2 xl:pt-8">
           <CheckboxField
             name={keyOf('one_active')}
             label={label('one_active')}

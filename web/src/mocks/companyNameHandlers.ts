@@ -163,7 +163,7 @@ export function companyNameHandlers(db: PayrollDb) {
         const name_ar = clean(patch.name_ar ?? name.name_ar);
         const name_en = clean(patch.name_en ?? name.name_en ?? '') || null;
         if (listedName(name.kind, name_ar)) return refused(409, [{ field: 'name_ar', code: 'LISTED_NAME' }]);
-        const problems = [...nameRefusal.name('name_ar', name_ar), ...(name_en ? nameRefusal.name('name_en', name_en) : [])];
+        const problems = [...nameRefusal.name('name_ar', name_ar, name.kind), ...(name_en ? nameRefusal.name('name_en', name_en, name.kind) : [])];
         if (problems.length > 0) return refused(400, problems);
         const same = db.entryNames.some((item) => item !== name && item.kind === name.kind && matchKey(item.name_ar) === matchKey(name_ar));
         if (same) return refused(409, [{ field: 'name_ar', code: 'NAME_TAKEN' }]);

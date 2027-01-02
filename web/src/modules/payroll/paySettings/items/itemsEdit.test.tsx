@@ -69,7 +69,7 @@ describe('the cards', () => {
     // Off for a company that starts now; the description is ours until the company writes one.
     expect(row('COMMISSION_ALLOWANCE').getByRole('switch')).not.toBeChecked();
     expect(row('TRANSPORT').getAllByText('مبلغ شهري لتنقل الموظف بين السكن والعمل').length).toBeGreaterThan(0);
-    expect(inCard('باقي البدلات')).toEqual(['OTHER', 'PAY_READY_REMOTE_WORK', 'PAY_READY_FOOD', 'PAY_READY_EDUCATION', 'PAY_READY_COST_OF_LIVING', 'PHONE']);
+    expect(inCard('باقي البدلات')).toEqual(['PAY_READY_REMOTE_WORK', 'PHONE', 'OTHER', 'PAY_READY_FOOD', 'PAY_READY_EDUCATION', 'PAY_READY_COST_OF_LIVING']);
     // The way the salary and housing are worked out is shown as a formula.
     expect(['BASIC', 'HOUSING', 'TRANSPORT', 'OTHER'].map((code) => row(code).queryAllByText('معادلة مخصصة').length > 0)).toEqual([true, true, false, false]);
     expect(row('BASIC').queryByRole('link')).toBeNull();
@@ -129,7 +129,7 @@ describe('adding', () => {
   it.each([
     ['زي العمل', /لدى شركتك هذا الاسم من قبل/],
     ['مخالفة مرورية', /من الأسماء الجاهزة لكل الشركات/],
-    ['غياب', /هذا اسم بند يحسبه النظام بنفسه/],
+    ['تأخير', /هذا اسم بند يحسبه النظام بنفسه/],
     ['***', /اكتب اسمًا فيه حرف أو رقم/],
   ])('refuses the name «%s» under its field', async (name, text) => {
     const { user } = await open('deductions', setup());
@@ -141,6 +141,21 @@ describe('adding', () => {
     await user.click(press('إرسال'));
     expect(await form.findByText(text)).toBeInTheDocument();
     expect(form.getByLabelText(/^الاسم \(بالعربية\)/)).toBeInvalid();
+  });
+
+  it.each([
+    ['خصم الغياب', 'Days', /النظام يخصم الغياب بنفسه.*مرتين/],
+    ['اشتراك شهري', 'GOSI', /النظام يخصم التأمينات بنفسه.*مرتين/],
+  ])('a deduction may be called «%s» (%s), with a warning', async (arabic, english, text) => {
+    const { user } = await open('deductions', setup());
+    await user.click(screen.getByRole('link', { name: 'إضافة: الخصومات' }));
+    const form = await page();
+    await user.type(form.getByLabelText(/^الاسم \(بالعربية\)/), arabic);
+    await user.type(screen.getByLabelText(/^الاسم \(بالإنجليزية\)/), english);
+    expect(form.getByText(text)).toBeInTheDocument();
+    await user.selectOptions(form.getByRole('combobox'), 'COURT_ORDER');
+    await user.click(press('إرسال'));
+    expect(await screen.findByText(/^أُضيف «/)).toBeInTheDocument();
   });
 
   it('an answer that was lost after the save is found in the list, and nothing is added twice', async () => {

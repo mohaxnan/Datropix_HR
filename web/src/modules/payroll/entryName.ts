@@ -29,6 +29,25 @@ export function nameKey(name: string): string {
 /** As {@link nameKey}, and with or without the Arabic article: so the server compares allowances (`components.rs` `allowance_key`). */
 export const allowanceKey = (name: string) => nameKey(name).split(' ').map((word) => (word.startsWith('ال') && word.length >= 5 ? word.slice(2) : word)).join(' ');
 
+/** Without punctuation, the Arabic article and the word "deduction": so the server compares a name with those of the calculation (`entry_names.rs` `plain_words`). */
+export const plainWords = (name: string): string =>
+  nameKey(name)
+    .split(/[^\p{L}\p{N}]+/u)
+    .map((word) => (word.startsWith('ال') && word.length >= 5 ? word.slice(2) : word))
+    .filter((word) => !['', 'حسم', 'خصم', 'deduction'].includes(word))
+    .join(' ');
+
+const TAKEN_ALREADY = {
+  ABSENCE: ['غياب', 'absence', 'absent'],
+  INSURANCE: ['تأمينات', 'تأمينات اجتماعية', 'التأمينات الاجتماعية (حصة الموظف)', 'gosi', 'gosi (employee share)', 'insurance', 'social insurance'],
+} as const;
+
+/** A deduction may be named so, but the calculation takes this by itself: the employee could be charged twice. */
+export function takenAlready(...names: readonly string[]): keyof typeof TAKEN_ALREADY | null {
+  const typed = names.map(plainWords);
+  return (['ABSENCE', 'INSURANCE'] as const).find((what) => TAKEN_ALREADY[what].some((name) => typed.includes(plainWords(name)))) ?? null;
+}
+
 /** The i18n key of what is wrong with a typed name, or null. Reserved names are the server's to refuse. */
 export function nameProblem(name: string, most = MAX_ENTRY_NAME): string | null {
   const text = name.trim().replace(/\s+/g, ' ');

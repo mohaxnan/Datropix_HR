@@ -13,7 +13,7 @@ export const useThemeScope = () => useContext(ScopeContext);
 
 /** The settings home and the payroll settings (T-0280): the pay groups and the payroll sections. They have the look of payroll. */
 export const isPaySettingsPath = (path: string): boolean =>
-  /^\/(payroll\/(pay-groups|calculation-settings)|admin\/settings\/(payroll|pay-components|eos))(\/|$)|^\/admin\/settings\/?$/.test(path);
+  /^\/(payroll\/(pay-groups|calculation-settings)|admin\/settings\/(payroll|pay-components|eos|social-insurance))(\/|$)|^\/admin\/settings\/?$/.test(path);
 
 /**
  * Every page of the settings: it has the settings menu in the place of the side nav. Beside `/admin/…` these are the lists of

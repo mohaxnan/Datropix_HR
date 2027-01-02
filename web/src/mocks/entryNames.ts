@@ -1,5 +1,5 @@
 import { payrollResources } from '@datropix/i18n/payroll';
-import { nameKey } from '@/modules/payroll/entryName';
+import { nameKey, plainWords, takenAlready } from '@/modules/payroll/entryName';
 import { ENTRY_TYPES, readableCode } from '@/modules/payroll/payrollModel';
 import type { EntryKind, EntryName } from '@/modules/payroll/payrollTypes';
 
@@ -46,15 +46,6 @@ export function listedName(kind: EntryKind, name: string): EntryName | null {
   return code ? { code, kind, ...printedName(code), listed: true } : null;
 }
 
-/** Without punctuation, the Arabic article and the word "deduction". */
-function plainWords(name: string): string {
-  return matchKey(name)
-    .split(/[^\p{L}\p{N}]+/u)
-    .map((word) => (word.startsWith('ال') && word.length >= 5 ? word.slice(2) : word))
-    .filter((word) => !['', 'حسم', 'خصم', 'deduction'].includes(word))
-    .join(' ');
-}
-
 const reserved = new Set([...SYSTEM_CODES.flatMap((code) => Object.values(printedName(code))), ...ALIASES].map(plainWords));
 
 export const nameRefusal = {
@@ -63,10 +54,11 @@ export const nameRefusal = {
     const listed: readonly string[] = ENTRY_TYPES[kind];
     return SYSTEM_CODES.includes(code) && !listed.includes(code) ? [{ field: 'code', code: 'RESERVED_CODE' }] : [];
   },
-  name(field: 'name_ar' | 'name_en', name: string): Problem[] {
+  /** Absence and social insurance may be the name of a deduction of the company: the form warns. */
+  name(field: 'name_ar' | 'name_en', name: string, kind?: string): Problem[] {
     if (!name) return [{ field, code: 'REQUIRED' }];
     if ([...name].length > 60) return [{ field, code: 'TOO_LONG' }];
     if (!/[\p{L}\p{N}]/u.test(name)) return [{ field, code: 'INVALID_VALUE' }];
-    return reserved.has(plainWords(name)) ? [{ field, code: 'RESERVED_NAME' }] : [];
+    return reserved.has(plainWords(name)) && !(kind === 'DEDUCTION' && takenAlready(name)) ? [{ field, code: 'RESERVED_NAME' }] : [];
   },
 };

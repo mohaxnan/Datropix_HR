@@ -763,6 +763,25 @@ Checks: written without a build; the results follow here.
 | q1028-3 | done | A server that does not send `has_effect` is not read as "no effect" |
 | q1028-4 | done | The names are shared by every pay group, and the state shown is that of the company |
 
+## S3m web (claude-web, 2027-01-02): what nobody had decided on the pay items page
+
+Branch `task/T-0280-s3m-pay-items-words-web` on #1031. Decided by claude-orch 2027-01-02.
+
+| Row | What | State |
+|---|---|---|
+| 1 | An own deduction may be called absence or social insurance; the form and the entry in the run warn that the system takes this already | built; needs the server of S3l (#1035) |
+| 2 | The insurance rates have a page and a menu entry of their own (`/admin/settings/social-insurance`); `?tab=insurance` leads there, and so does the setup step that asks for the rates | built |
+| 3 | The overtime table has no state column | built |
+| 4 | One Arabic name for the full wage, «كامل الراتب»; titles of the loan type form and of the trip form | built; the names the server sends come with S3l (the two allowance names: asked) |
+| 5 | "-" only for an allowance without a description; order of the rows by English name from Z to A, ready and own together; the three values of the loan policy in one line on a wide screen | built |
+| 6 | The browser tab is named "tab - page" (`usePageTitle`), on every page with the head of the payroll settings | built |
+| q1031-7 | "If one of these changes in his attendance of this month" in both texts | built |
+| s3m-1 | The new answers of S3l on the page: own description of attendance items and of OTHER, the state per pay group in the list, `also_taken_by_system`, the pay group in `open_runs` | web, after #1023 and #1035 |
+| s3m-2 | A loan that is forgiven after a time | server and web, own slice |
+| s3m-3 | Paying tickets and trips in the run | server and web, own slices |
+
+Merge order: after #1031. Row 1 needs #1035 at the same time or before: until then the server refuses the two names, and its refusal is shown under the field.
+
 ### S3k web: the switch of entered additions and deductions per pay group, and the check of the whole page (claude-web, 2027-01-02)
 
 | # | What | State |

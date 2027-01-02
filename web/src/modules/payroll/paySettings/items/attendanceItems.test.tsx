@@ -69,7 +69,7 @@ describe('the list for the company and a pay group', () => {
     await put(api, 'LATE', { expected_version: 0, base: [BASIC], enabled: false }, api.shops.id);
     const { user } = open(api);
     await listed();
-    expect(plain(row('LATE').getAllByText(/÷/)[0]!.textContent)).toContain('الأجر الكامل');
+    expect(plain(row('LATE').getAllByText(/÷/)[0]!.textContent)).toContain('كامل الراتب');
     expect(row('LATE').getByText('نشطة')).toBeInTheDocument();
     await user.selectOptions(await picker(), 'الفروع');
     await waitFor(() => expect(document.querySelector('[data-item="LATE"]')?.textContent).toContain('الراتب الأساسي'));
@@ -202,7 +202,7 @@ describe('overtime, on the tab of the additions', () => {
     const api = setup();
     await put(api, 'OVERTIME', { expected_version: 0, base: [BASIC] }, api.shops.id);
     const { user } = openAdditions(api);
-    await waitFor(() => expect(plain(row('OVERTIME').getByRole('link', { name: /^تعديل/ }).closest('tr')?.textContent)).toContain('(الأجر الكامل)'));
+    await waitFor(() => expect(plain(row('OVERTIME').getByRole('link', { name: /^تعديل/ }).closest('tr')?.textContent)).toContain('(كامل الراتب)'));
     expect(row('OVERTIME').getByRole('switch')).toBeDisabled();
     await user.selectOptions(await picker(), api.shops.id);
     await waitFor(() => expect(row('OVERTIME').getAllByText('إعداد خاص بهذه المجموعة').length).toBeGreaterThan(0));
@@ -215,8 +215,8 @@ describe('overtime, on the tab of the additions', () => {
     const { user } = openAdditions(api, `&group=${api.shops.id}&item=OVERTIME`);
     const amount = within(await screen.findByRole('region', { name: 'مبلغ الإضافة المتغيرة' }));
     // The built-in full wage has no floor: its hour follows the company's day for overtime.
-    const floor = /^حين تُحسب الساعة الإضافية من غير الأجر الكامل فلها حد أدنى نظامي.*على يوم لا يزيد على 8 ساعات/;
-    const ofFullWage = /^تُحسب الساعة الآن من الأجر الكامل.*«كيف تُحسب الساعة»/;
+    const floor = /^حين تُحسب الساعة الإضافية من أساس غير كامل الراتب فلها حد أدنى نظامي.*على يوم لا يزيد على 8 ساعات/;
+    const ofFullWage = /^تُحسب الساعة الآن من كامل الراتب.*«كيف تُحسب الساعة»/;
     expect(amount.getByText(ofFullWage)).toBeInTheDocument();
     expect(amount.queryByText(floor)).toBeNull();
     expect(amount.queryByText(/لا يُخصم أكثر/)).toBeNull();
@@ -253,7 +253,7 @@ describe('penalties', () => {
     expect(amount.getByText(/الجزاءات المسجّلة قبله تبقى على مبلغها/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'جدول المخالفات والجزاءات' })).toHaveAttribute('href', '/discipline/table');
     await user.click(press('إزالة'));
-    await addVariable(user, 'الأجر الكامل');
+    await addVariable(user, 'كامل الراتب');
     expect(screen.queryByText(/تحتاج إعادة حساب/)).toBeNull();
     await user.click(press('حفظ التغييرات'));
     await screen.findByText(/يسري على المخالفات التي تُسجَّل بعد الآن\.$/);
@@ -270,7 +270,7 @@ describe('the form of one', () => {
     await user.click(row('UNPAID_LEAVE').getByRole('link', { name: 'تعديل: إجازة بدون راتب' }));
     await screen.findByRole('region', { name: 'مبلغ الخصم' });
     for (const name of screen.getAllByLabelText(/^الاسم/)) expect(name).toBeDisabled();
-    expect(sentence()).toContain('((الأجر الكامل) ÷ أيام الشهر) × عدد الأيام');
+    expect(sentence()).toContain('((كامل الراتب) ÷ أيام الشهر) × عدد الأيام');
     await toBasic(user);
     expect(sentence()).toContain('((الراتب الأساسي) ÷ أيام الشهر) × عدد الأيام');
     await user.click(press('حفظ التغييرات'));
@@ -297,7 +297,7 @@ describe('the form of one', () => {
     await listed();
     await user.click(row('LATE').getByRole('link'));
     await user.selectOptions(await screen.findByRole('combobox', { name: /^يُحسب بناء على/ }), 'مثل الشركة');
-    await waitFor(() => expect(sentence()).toContain('الأجر الكامل'));
+    await waitFor(() => expect(sentence()).toContain('كامل الراتب'));
     await user.click(press('حفظ التغييرات'));
     await screen.findByText(/^حُفظ «خصم التأخير»/);
     expect(api.writes.at(-1)?.body).toEqual({ expected_version: 1, base: null, enabled: false });
@@ -311,7 +311,7 @@ describe('the form of one', () => {
     await put(api, 'ABSENCE', { expected_version: 0, base: [FULL, { type: 'OPERATOR', name: 'MINUS' }, BASIC], enabled: false });
     await user.click(press('حفظ التغييرات'));
     const alert = await screen.findByText(/غيّر هذا الخصم قبلك/);
-    expect(plain(alert.textContent)).toContain('الأجر الكامل − الراتب الأساسي');
+    expect(plain(alert.textContent)).toContain('كامل الراتب − الراتب الأساسي');
     expect(alert).toHaveTextContent('(موقوف)');
     expect(sentence()).toContain('((الراتب الأساسي) ÷');
     await user.click(press('حفظ التغييرات'));

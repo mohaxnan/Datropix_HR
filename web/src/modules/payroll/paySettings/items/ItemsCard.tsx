@@ -27,6 +27,8 @@ import type { FormProps, HalfSaved } from './useItemForm';
 const FEW_ITEMS = 8;
 
 type Section = PayItem['section'];
+const sorted = ({ name_ar, name_en }: PayItem) => (name_en ?? name_ar).toLowerCase();
+const byNameDown = (a: PayItem, b: PayItem) => (sorted(a) < sorted(b) ? 1 : sorted(a) > sorted(b) ? -1 : 0);
 type Task = { what: 'off' | 'on' | 'delete'; item: PayItem } | { what: 'join'; item: PayItem; /** The one that is meant already. */ into?: string };
 export type Said = { tone: 'success' | 'warning'; text: string };
 
@@ -178,8 +180,8 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
   const ofGroup = useGroupSettings(group ? mine : [], group?.id ?? '');
   const [asked, setAsked] = useState<{ item: PayItem; setting: PayItemSetting; to: GroupSwitch } | null>(null);
   const searched = mine.filter(({ source }) => source === 'COMPANY').length > FEW_ITEMS;
-  // Joined for good stands last; of the amounts entered by hand the ready ones first; else the order of the server.
-  const found = (searched ? mine.filter((item) => nameContains(item, nameKey(search))) : mine).toSorted((a, b) => Number(a.joined_into !== null) - Number(b.joined_into !== null) || (kind === 'ALLOWANCE' ? 0 : Number(a.source === 'COMPANY') - Number(b.source === 'COMPANY')));
+  // Joined for good stands last. The fixed card has the order of the server, the others that of the English names from Z to A, ready and own together.
+  const found = (searched ? mine.filter((item) => nameContains(item, nameKey(search))) : mine).toSorted((a, b) => Number(a.joined_into !== null) - Number(b.joined_into !== null) || (section === 'FIXED' ? 0 : byNameDown(a, b)));
   const card = kind === 'ALLOWANCE' ? section : kind;
   const title = t(`paySettings.items.card.${card}`);
 
@@ -241,7 +243,7 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
       basis: itemKind !== 'ALLOWANCE' ? undefined : t(`paySettings.items.basis.${item.calculation}`),
       about: (
         <>
-          {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : <span className="block max-lg:hidden">-</span>}
+          {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : itemKind === 'ALLOWANCE' ? <span className="block max-lg:hidden">-</span> : null}
           {[line, basis].map((text) => (text ? <span key={text} className="block text-muted-foreground">{text}</span> : null))}
           {setting && !item.joined_into ? <span className={cn('mt-1 block', own && 'font-medium')}>{t(own ? 'paySettings.items.amount.ownSwitch' : 'paySettings.items.amount.asCompany')}</span> : null}
         </>

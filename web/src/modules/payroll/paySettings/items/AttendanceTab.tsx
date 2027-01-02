@@ -14,7 +14,7 @@ import { type AttendanceKind, attendanceKind, groupItemsHref, isAttendanceItem }
  * The additions or the deductions: those attendance works out, for the company or the pay group of `&group=`, and those somebody
  * enters by hand. `&item=` opens the form of one in their place. A group wins over the company for what is set for it.
  */
-export function AttendanceTab({ kind, head, first, last }: { kind: AttendanceKind; head: ReactNode; /** Cards before and after the lists. */ first?: ReactNode; last?: ReactNode }) {
+export function AttendanceTab({ kind, head }: { kind: AttendanceKind; head: ReactNode }) {
   const { t } = usePayrollTranslation();
   const groups = useSettableGroups();
   const asked = new URLSearchParams(useLocationSearch());
@@ -92,12 +92,8 @@ export function AttendanceTab({ kind, head, first, last }: { kind: AttendanceKin
       group={group ? { id: group, name: groups.nameOf(group) ?? '' } : undefined}
       onGroupGone={groups.reload}
       before={
-        <>
-          {first}
-          <FromAttendance group={group} groupName={groups.nameOf(group) ?? ''} said={said} onSaid={setSaid} returnTo={left} onGone={groups.reload} />
-        </>
+        <FromAttendance group={group} groupName={groups.nameOf(group) ?? ''} said={said} onSaid={setSaid} returnTo={left} onGone={groups.reload} />
       }
-      after={last}
     />
   );
 }

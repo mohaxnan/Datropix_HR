@@ -66,7 +66,7 @@ describe('how an overtime line was calculated', () => {
     const overtime = { ...BASIS, day_rule: 'CONTRACT' as const, day_minutes: 576, hourly_wage: 5_851, hourly_basic: 4_167, hour_amount: 7_934 };
     show({ ...LINE, amount: 15_868, overtime }, 'ar');
     expect(await screen.findByText(/ساعات يوم العقد كما هي/)).toBeInTheDocument();
-    expect(steps()[0]).toBe('أجر الساعة من الأجر الكامل: 16,850.00 ÷ 30 يومًا ÷ 9.6 ساعة = 58.51');
+    expect(steps()[0]).toBe('أجر الساعة من كامل الراتب: 16,850.00 ÷ 30 يومًا ÷ 9.6 ساعة = 58.51');
     expect(steps()[3]).toBe('الساعات 2:00 × 79.34 = 158.68');
   });
 

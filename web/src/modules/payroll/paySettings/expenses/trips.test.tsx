@@ -267,7 +267,7 @@ describe('a policy', () => {
     await api.user.type(nameField(), 'سياسة الشمال');
     await api.user.click(save());
     await api.user.click(await screen.findByRole('button', { name: 'فتح تلك السياسة بدل ما كتبته' }));
-    expect(screen.getByRole('dialog', { name: 'تعديل سياسة رحلات عمل' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'سياسة رحلة العمل' })).toBeInTheDocument();
     expect(screen.getByText('عدد الموظفين: 2')).toBeInTheDocument();
     expect(save()).toBeDisabled();
     await api.user.click(screen.getByRole('radio', { name: 'بالليالي' }));

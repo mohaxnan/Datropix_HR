@@ -227,7 +227,7 @@ describe.each([
 describe('an address that is not written in full (q1011-1)', () => {
   it.each([
     ['?item=TRANSPORT', 'tab=allowances'],
-    ['?tab=insurance&item=TRAFFIC_FINE', 'tab=deductions'],
+    ['?tab=&item=TRANSPORT', 'tab=allowances'],
   ])('%s: the form closes after the save', async (query, tab) => {
     const api = setup();
     window.history.replaceState(null, '', `/admin/settings/pay-components${query}`);
