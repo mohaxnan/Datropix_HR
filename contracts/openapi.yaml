@@ -43787,6 +43787,11 @@ components:
                 The typed name is a name of the OTHER kind (a deduction while an addition is entered, or the
                 reverse). Both can exist; they stay two names.
             - type: "null"
+        overtime_ways:
+          $ref: "#/components/schemas/EntryWays"
+          description: |-
+            How overtime is paid, in the pay group that was asked for, else as the company states it: for the form that enters hours, also
+            by somebody with rights in one pay group only. The same for every `kind`. Always sent.
     EntryRowStatus:
       type: string
       description: |-
@@ -43796,6 +43801,18 @@ components:
         - READY
         - REFUSED
         - ALREADY_SAVED
+    EntryWays:
+      type: object
+      description: The ways an entry can take.
+      required:
+        - payment_way
+        - default_payment_way
+      properties:
+        default_payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: The way it takes when none is sent.
+        payment_way:
+          $ref: "#/components/schemas/PaymentWay"
     GosiRate:
       type: object
       description: One rate version.
