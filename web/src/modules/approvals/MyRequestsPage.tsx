@@ -8,6 +8,7 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { TripLinks } from '@/modules/trips/TripLinks';
 import { shortRef } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
 import { type ApprovalRequest, OPEN_STATUSES } from './approvalsTypes';
@@ -55,6 +56,7 @@ export function MyRequestsPage() {
           ) : null
         }
       />
+      <TripLinks />
       {list.state.status === 'loading' ? (
         <LoadingState lines={5} />
       ) : list.state.status === 'failed' ? (

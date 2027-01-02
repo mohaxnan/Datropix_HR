@@ -173,10 +173,10 @@ function nameOf(value: unknown): string | null {
 }
 
 /**
- * The oldest month before `before` in which somebody was placed in the group (from his row up to his next move) and
- * the group has no live run, a skipped one counted as a run and a trial run not (as the server's `oldest_unrun_month`).
+ * Every month before `before`, the oldest first, in which somebody was placed in the group (from his row up to his next move) and
+ * the group has no live run, a skipped one counted as a run and a trial run not (as the server's `unrun_months` of the overview).
  */
-export function oldestUnrunMonth(db: PayrollDb, groupId: string, before: string): string | null {
+export function unrunMonthsBefore(db: PayrollDb, groupId: string, before: string): string[] {
   const { members } = payGroupsOf(db);
   const unrun: string[] = [];
   for (const row of members.filter((one) => one.pay_group_id === groupId && one.from_month < before)) {
@@ -189,8 +189,11 @@ export function oldestUnrunMonth(db: PayrollDb, groupId: string, before: string)
       if (!db.runs.some((run) => groupIdOfRun(db, run) === groupId && run.month === month && !run.is_trial)) unrun.push(month);
     }
   }
-  return unrun.sort()[0] ?? null;
+  return [...new Set(unrun)].sort();
 }
+
+/** As the server's `oldest_unrun_month`. */
+export const oldestUnrunMonth = (db: PayrollDb, groupId: string, before: string): string | null => unrunMonthsBefore(db, groupId, before)[0] ?? null;
 
 /** 409 `month` MEMBER_MONTH_UNRUN for a live run of `month` (as `refuse_after_unrun_month`, u866-14); null = it may be made. */
 export function refuseAfterUnrunMonth(db: PayrollDb, groupId: string, month: string) {

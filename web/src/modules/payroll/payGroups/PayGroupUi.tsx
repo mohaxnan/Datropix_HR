@@ -30,6 +30,20 @@ export function useGroupName() {
   return (group: { name_ar: string; name_en?: string | null }): string => pick(group.name_ar, group.name_en ?? '');
 }
 
+/** The riyal at the end of a line: flag and code for the eye, its name for a screen reader. */
+export function Riyal() {
+  const { t } = usePayrollTranslation();
+  return (
+    <span className="flex items-center gap-1.5 font-semibold">
+      <span className="sr-only">{t('paySettings.currency.SAR')}</span>
+      <span aria-hidden="true">{'\u{1F1F8}\u{1F1E6}'}</span>
+      <span aria-hidden="true" dir="ltr">
+        {'SAR'}
+      </span>
+    </span>
+  );
+}
+
 /** A day of a month in words, without the year: "31 December". */
 export function useDayLabel(): (date: string) => string {
   const { i18n } = useTranslation();

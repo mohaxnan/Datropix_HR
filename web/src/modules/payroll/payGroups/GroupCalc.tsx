@@ -6,23 +6,24 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 
 const COMPONENTS = '/admin/settings/pay-components';
 
-/** What a wage is made of, each with its settings page, as far as this reader may open it. A part without a page is left out; the deductions open on `group`. */
+/** What a wage is made of, each with its settings page, as far as this reader may open it. A part without a page is left out; those with a choice of group open on `group`. */
 export function calcLinks(can: (code: string) => boolean, mayOpen: (card: HubCard) => boolean, group: string): Array<{ key: string; href: string }> {
   const items = mayOpen('PAY_COMPONENTS');
+  const on = `&group=${encodeURIComponent(group)}`;
   const loans = mayReadSettings(can, PERMISSION.loansManage);
   return [
     ...(items ? [{ key: 'allowances', href: `${COMPONENTS}?tab=allowances` }] : []),
     ...(loans ? [{ key: 'loans', href: `${COMPONENTS}?tab=loans` }] : []),
     ...(items
       ? [
-          { key: 'additions', href: `${COMPONENTS}?tab=additions&group=${encodeURIComponent(group)}` },
-          { key: 'deductions', href: `${COMPONENTS}?tab=deductions&group=${encodeURIComponent(group)}` },
+          { key: 'additions', href: `${COMPONENTS}?tab=additions${on}` },
+          { key: 'deductions', href: `${COMPONENTS}?tab=deductions${on}` },
         ]
       : []),
     ...(mayOpen('EOS')
       ? [
-          { key: 'leave', href: '/admin/settings/eos?tab=leave' },
-          { key: 'eos', href: '/admin/settings/eos?tab=eos' },
+          { key: 'leave', href: `/admin/settings/eos?tab=leave${on}` },
+          { key: 'eos', href: `/admin/settings/eos?tab=eos${on}` },
         ]
       : []),
   ];

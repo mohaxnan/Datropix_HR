@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { navigate } from '@/app/router';
 import { grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { addPayGroup } from '@/mocks/payGroupsMock';
@@ -86,8 +87,8 @@ describe('the switch of an entered item for a pay group', () => {
 
   it('an addition no page fills yet is locked by how it stands in the group, not in the company (q1102-2)', async () => {
     const api = setup();
-    const [on, off] = ['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP'] as const;
-    // Off for the company and on for the group alone; the other one is off in the group alone.
+    const on = 'ADD_READY_EXPENSE_CLAIM';
+    // Off for the company and on for the group alone.
     api.db.payItems.ready.set(on, { description: null, stopped_at: '2026-12-01T00:00:00Z', version: 1 });
     await payrollApi.setPayItemSetting(api.client, 'ADDITION', on, api.shops.id, { expected_version: 0, enabled: true });
     api.puts.length = 0;
@@ -97,7 +98,20 @@ describe('the switch of an entered item for a pay group', () => {
     expect(row(on).getByRole('switch')).toBeDisabled();
     // Following the company would turn it off.
     expect(row(on).queryByRole('button', { name: new RegExp(FOLLOW) })).toBeNull();
-    expect(row(off).getByRole('switch')).toBeDisabled();
+    expect(row('ADD_READY_BUSINESS_TRIP').getByRole('switch')).toBeEnabled();
+  });
+
+  it('business trips of the group are open: it says how many, and is off when there are none', async () => {
+    let held = true;
+    const api = setup([http.put(SETTING, () => (held ? refusal(409, 'CONFLICT', [{ field: 'stopped', code: 'IN_OPEN_TRIPS' }, { field: 'trip_count', code: '2' }]) : undefined))]);
+    const { user } = open(api);
+    await shown('ADD_READY_BUSINESS_TRIP');
+    await user.click(row('ADD_READY_BUSINESS_TRIP').getByRole('switch'));
+    const form = await dialog();
+    expect(await form.findByText(/لأن رحلات عمل تنتظر القرار، أو اعتُمدت بمبلغ لم يدخل مسيرًا بعد\. عددها: 2\./)).toBeInTheDocument();
+    held = false;
+    await user.click(form.getByRole('button', { name: 'إيقاف' }));
+    expect(await screen.findByText('أُوقف «رحلة عمل» لمجموعة الرواتب «الفروع».')).toBeInTheDocument();
   });
 
   it('names the runs that stand in the way, and tries again when asked', async () => {
@@ -280,5 +294,45 @@ describe('the switch of an entered item for a pay group', () => {
     expect(await screen.findByText('“Bonus” is off for the pay group “Shops”.')).toBeInTheDocument();
     await user.click(row('BONUS').getByRole('button', { name: 'About “Bonus”' }));
     expect(await screen.findByText('Turned on or off for this group')).toBeInTheDocument();
+  });
+});
+
+describe('the group of the address (q1152-6)', () => {
+  const select = () => screen.findByRole<HTMLSelectElement>('combobox', { name: 'مجموعة الرواتب' });
+  const inAddress = () => new URLSearchParams(window.location.search).get('group');
+
+  it.each(['the form of an item', 'a new item'])('stays through %s, the way back and the other tabs', async (way) => {
+    const api = setup();
+    const { user } = open(api, 'deductions');
+    await shown('TRAFFIC_FINE');
+    await user.click(way === 'a new item' ? document.querySelector<HTMLElement>('[data-form-of="new"]')! : document.querySelector<HTMLElement>('[data-form-of="TRAFFIC_FINE"]')!);
+    await screen.findByRole('form');
+    expect(inAddress()).toBe(api.shops.id);
+    await user.click(screen.getByRole('button', { name: 'إلغاء' }));
+    await shown('TRAFFIC_FINE');
+    expect((await select()).value).toBe(api.shops.id);
+    expect(inAddress()).toBe(api.shops.id);
+    await user.click(screen.getByRole('link', { name: 'الأجور المتغيرة' }));
+    await shown('BONUS');
+    expect(inAddress()).toBe(api.shops.id);
+    await waitFor(async () => expect((await select()).value).toBe(api.shops.id));
+  });
+
+  it('an address without a group shows the company, also after one was chosen', async () => {
+    const api = setup();
+    open(api, 'deductions');
+    await shown('TRAFFIC_FINE');
+    expect((await select()).value).toBe(api.shops.id);
+    act(() => navigate('/admin/settings/pay-components?tab=deductions'));
+    await waitFor(async () => expect((await select()).value).toBe(''));
+  });
+
+  it('the policies of the expenses keep it too', async () => {
+    const api = setup();
+    window.history.replaceState(null, '', `/admin/settings/pay-components?tab=expenses&group=${api.shops.id}`);
+    const { user } = renderScreen(<SettingsRoutePage />, { client: api.client, permissions: grantedPermissions(['payroll.run.read', 'payroll.component.manage']) });
+    await user.click((await screen.findAllByRole('link', { name: /^عرض/ }))[0]!);
+    expect(new URLSearchParams(window.location.search).get('policy')).not.toBeNull();
+    expect(inAddress()).toBe(api.shops.id);
   });
 });

@@ -113,9 +113,10 @@ export function AttendanceState({ run, attendance }: { run: PayrollRun; attendan
 export function RunAttendanceDetails({ run, attendance, ...given }: { run: PayrollRun; attendance: LoadedRunAttendance } & ConsentProps) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
+  const dates = useDateFormatters();
   const mayReadSettings = usePermissions().can(PERMISSION.settingsRead);
   if (attendance.state.status !== 'ready') return <Unread attendance={attendance} />;
-  const { overtime, left_out: leftOut, differences, waiting_differences: waiting } = attendance.state.data;
+  const { overtime, left_out: leftOut, differences, waiting_differences: waiting, days_left_alone: leftAlone = [] } = attendance.state.data;
   const consent = { ...given, onStale: () => void attendance.refresh() };
   return (
     <>
@@ -150,6 +151,22 @@ export function RunAttendanceDetails({ run, attendance, ...given }: { run: Payro
               </li>
               );
             })}
+          </ul>
+        </Fold>
+      ) : null}
+      {leftAlone.length > 0 ? (
+        // Open at once: who looks for these days in the payslip does not find them there (T-0293).
+        <Fold title={t('runAttendance.leftAlone.title', { count: leftAlone.length })} open>
+          <p className="mb-2 text-muted-foreground">{t('runAttendance.leftAlone.about')}</p>
+          <ul className="flex flex-col divide-y divide-border">
+            {leftAlone.map(({ employee, date, status }) => (
+              <li key={`${employee.id}|${date}`} className="flex flex-wrap justify-between gap-x-4 py-1.5">
+                <span>
+                  <Person employee={employee} /> <span className="text-muted-foreground">{dates.civil(date)}</span>
+                </span>
+                <span className={cn(status === 'PENDING' && 'font-medium text-warning-fg')}>{t(`runAttendance.leftAlone.status.${status}`, { defaultValue: '' })}</span>
+              </li>
+            ))}
           </ul>
         </Fold>
       ) : null}

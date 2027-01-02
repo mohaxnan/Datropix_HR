@@ -42,6 +42,7 @@ const FACTS: Readonly<Record<string, readonly Fact[]>> = {
     { key: 'minutes', label: 'absence_minutes_number', type: 'NUMBER' },
     { key: 'month_minutes', label: 'absence_month_number', type: 'NUMBER' },
   ],
+  business_trip: [{ key: 'days', label: 'days', type: 'NUMBER' }],
   overtime_request: [{ key: 'minutes', label: 'overtime_minutes_number', type: 'NUMBER' }],
   discipline_penalty: [
     { key: 'penalty_kind', label: 'penalty_kind', type: 'SINGLE_CHOICE', codes: 'penaltyKind' },

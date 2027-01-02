@@ -19,6 +19,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use access::Caller;
 use audit::trail::{Mark, Moved};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
@@ -253,10 +254,12 @@ async fn punch_spans(tx: &mut TenantTx, run: &PayrollRun) -> Result<PunchSpans, 
 
 /// Who would be paid differently by a calculation now, as `employee:<code>` details with the reason;
 /// empty = the stored payslips still hold. The caller holds the run's row lock; the run is not locked.
+/// Of `caller` himself it never says that a settlement pays him: he may know nothing of a draft.
 /// Nothing of the second calculation stays: no payslip, no held installment, no notification.
 pub(crate) async fn changed_since_calculation(
     module: &Payroll,
     tx: &mut TenantTx,
+    caller: &Caller<'_>,
     run: &PayrollRun,
 ) -> Result<Vec<FieldError>, AppError> {
     let stored = payslips_of(tx, run.id, None).await?;
@@ -306,7 +309,10 @@ pub(crate) async fn changed_since_calculation(
         // The plain reason for what only another pay would be said of (q1150-1).
         let settled =
             crate::trip_pay::settled_meanwhile(tx, module.leavers.as_deref(), run).await?;
-        for slip in stored.iter().filter(|p| settled.contains(&p.employee_id)) {
+        let member = caller.principal.membership_id;
+        let own = people::directory::employee_of_membership(tx, member).await?;
+        let said = |p: &&Payslip| settled.contains(&p.employee_id) && own != Some(p.employee_id);
+        for slip in stored.iter().filter(said) {
             let field = format!("employee:{}", slip.employee_code);
             details.retain(|one| one.field != field || one.code != "PAY_CHANGED");
             details.push(field_error(field, SETTLED_BY_HAND));

@@ -106,6 +106,18 @@ describe('the list for the company and a pay group', () => {
     expect(await screen.findByText('القائمة واحدة لكل مجموعات الرواتب. التفعيل والإيقاف هنا لهذه المجموعة وحدها.')).toBeInTheDocument();
   });
 
+  it('the tabs stay with the group, also by way of one that is the same for all (q1152-1)', async () => {
+    const api = setup();
+    const { user } = open(api, `&group=${api.shops.id}`);
+    await listed();
+    for (const [tab, name] of [['additions', 'الأجور المتغيرة'], ['allowances', 'البدلات'], ['deductions', 'الخصومات']]) {
+      await user.click(within(screen.getByRole('navigation', { name: 'أقسام الصفحة' })).getByRole('link', { name }));
+      await waitFor(() => expect(address()).toBe(`/admin/settings/pay-components?tab=${tab}&group=${api.shops.id}`));
+    }
+    await listed();
+    expect(await picker()).toHaveValue(api.shops.id);
+  });
+
   it('turns lateness off for the group alone and keeps its base', async () => {
     const api = setup();
     await put(api, 'LATE', { expected_version: 0, base: [BASIC] }, api.shops.id);

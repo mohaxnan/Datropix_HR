@@ -14,7 +14,7 @@ import type { PayGroup } from './payGroupsModel';
 import { useGroupName } from './PayGroupUi';
 import { PeopleFilter } from './PeopleFilter';
 import { ChosenAway, MorePeople, PeopleSearch, PeopleShown, PersonCell, awayFrom, cellClasses, headClasses, usePersonWords } from './peopleUi';
-import { PlacingResults, usePlacing } from './placing';
+import { type Placed, PlacingResults, usePlacing } from './placing';
 import { SavedMovesQuestion, type Seen, useSavedMoves } from './savedMoves';
 import { type GroupPerson, useMemberPages } from './useMemberPages';
 
@@ -36,8 +36,8 @@ export function PeoplePicker({
   /** The name of the group's legal entity: only its employees are offered. */
   entity: string;
   onClose: () => void;
-  /** Somebody was placed, or it is not known; with what to say, and whether everybody was. */
-  onPlaced: (message: string, complete: boolean) => void;
+  /** Somebody was placed, or it is not known; with what to say, whether everybody was, and who. */
+  onPlaced: (message: string, complete: boolean, moved: readonly Placed[]) => void;
 }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
@@ -94,7 +94,7 @@ export function PeoplePicker({
   function close() {
     if (saving) return;
     const done = placing.summary();
-    if (done) onPlaced([done.message, moves.leftOut].filter(Boolean).join('\n'), done.complete && !moves.leftOut);
+    if (done) onPlaced([done.message, moves.leftOut].filter(Boolean).join('\n'), done.complete && !moves.leftOut, done.moved);
     else onClose();
   }
 
@@ -114,7 +114,7 @@ export function PeoplePicker({
     const { leftOut } = moves;
     const { rest, summary } = await placing.place(moves.people, month);
     if (rest.length === 0 && summary) {
-      onPlaced([summary.message, leftOut].filter(Boolean).join('\n'), summary.complete && !leftOut);
+      onPlaced([summary.message, leftOut].filter(Boolean).join('\n'), summary.complete && !leftOut, summary.moved);
       return;
     }
     const stay = new Set([...rest.map(({ id }) => id), ...(leftOut ? moves.held.map(({ id }) => id) : [])]);
