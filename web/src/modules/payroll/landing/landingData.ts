@@ -1,5 +1,7 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
 import { useApiClient } from '@/lib/api';
+import { useTodayCivilDate } from '@/lib/date';
+import { monthOf } from '@/modules/leave/leaveModel';
 import { readAllPages } from '@/lib/apiPages';
 import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { payGroupsApi } from '../payGroups/payGroupsApi';
@@ -7,7 +9,7 @@ import type { PayGroup } from '../payGroups/payGroupsModel';
 import { PAYROLL_MAX_PAGE, payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
 import type { MonthSteps, StepPeople } from './landingModel';
-import type { MonthHealth, OverviewOfGroup } from './monthsContract';
+import type { MonthHealth } from './monthsContract';
 
 // Everything the landing page and the page of a group read, in one place. The month overview of the server leaves
 // out a group that is off but has a run in the month, and a later run, so the rows still come from all groups and all runs (q965-1).
@@ -39,7 +41,7 @@ const NO_STEP_PEOPLE: ReadonlyMap<string, StepPeople> = new Map();
 const NO_STEPS: ReadonlyMap<string, MonthSteps> = new Map();
 const NO_HEALTH: ReadonlyMap<string, MonthHealth | null> = new Map();
 
-type OverviewGroup = Schemas['PayrollMonthOverview']['items'][number] & OverviewOfGroup;
+type OverviewGroup = Schemas['PayrollMonthOverview']['items'][number];
 
 interface GroupsOfMonth {
   month: string;
@@ -49,7 +51,11 @@ interface GroupsOfMonth {
   payDates: ReadonlyMap<string, string>;
   /** Groups whose run pays people whose attendance sheet is still not confirmed (T-0288). */
   withoutSheet: ReadonlySet<string>;
-  /** The months each group never ran though somebody is placed in it, the oldest first. A group that is not here was not said anything of. */
+  /**
+   * The months each group never ran though somebody is placed in it, the oldest first, up to this month: a later one is not due
+   * (q1133-4). Empty is not "no month is missing": a month in which nobody was placed is not named (q1133-1). And somebody placed
+   * may have left since, so it is not "somebody was not paid" either (q1133-3). A group that is not here was not said anything of.
+   */
   unrun: ReadonlyMap<string, readonly string[]>;
   /** Whom the step to do now waits for. */
   stepPeople: ReadonlyMap<string, StepPeople>;
@@ -78,6 +84,7 @@ function waitingIn({ steps = [], run }: OverviewGroup): StepPeople | null {
 /** What the server says of every pay group that is on in the month, with one question (T-0280). */
 export function useGroupPeople(month: string) {
   const client = useApiClient();
+  const thisMonth = monthOf(useTodayCivilDate());
   const { state, reload } = useApiLoad<GroupsOfMonth>(async () => {
     const answer = await payrollApi.monthOverview(client, { month });
     if (!answer.response.ok || !answer.data) return { error: answer.error, response: answer.response };
@@ -88,14 +95,14 @@ export function useGroupPeople(month: string) {
         people: mapOf(items, (item) => item.people_count),
         payDates: mapOf(items, (item) => item.pay_date),
         withoutSheet: new Set(items.flatMap((item) => (item.attendance_unconfirmed ? [item.pay_group_id] : []))),
-        unrun: mapOf(items, (item) => item.unrun_months),
+        unrun: mapOf(items, (item) => item.unrun_months?.filter((one) => one <= thisMonth)),
         stepPeople: mapOf(items, waitingIn),
         steps: mapOf(items, stepsIn),
         health: new Map(items.flatMap((item) => (item.health === undefined ? [] : [[item.pay_group_id, item.health] as const]))),
       },
       response: answer.response,
     };
-  }, [client, month]);
+  }, [client, month, thisMonth]);
   const known = state.status === 'ready' && state.data.month === month ? state.data : null;
   const failed = state.status === 'failed';
   return {

@@ -169,10 +169,12 @@ export interface StoredHealth {
   at: string;
   /** Groups with somebody to pay and no calculation yet. */
   missing: PayGroup[];
+  /** Groups with an earlier month in the way: the month is not called good. */
+  behind: number;
 }
 
 /** The salaries in order over the last calculation of every group; null when none has one that still matters. */
-export function storedHealth(rows: readonly GroupRow[], health: ReadonlyMap<string, MonthHealth | null>, people: ReadonlyMap<string, number> | null): StoredHealth | null {
+export function storedHealth(rows: readonly GroupRow[], health: ReadonlyMap<string, MonthHealth | null>, people: ReadonlyMap<string, number> | null, month: string): StoredHealth | null {
   const known = rows.flatMap(({ group }) => health.get(group.id) ?? []);
   if (known.length === 0) return null;
   return {
@@ -180,6 +182,7 @@ export function storedHealth(rows: readonly GroupRow[], health: ReadonlyMap<stri
     stopped: known.reduce((sum, one) => sum + one.stopped_count, 0),
     at: known.map((one) => one.calculated_at).sort()[0]!,
     missing: rows.filter((row) => (!row.run || isUnfinished(row.run)) && !health.get(row.group.id) && (people?.get(row.group.id) ?? 0) > 0).map(({ group }) => group),
+    behind: rows.filter(({ unrun, unfinished }) => unfinished || (unrun && unrun.month < month)).length,
   };
 }
 

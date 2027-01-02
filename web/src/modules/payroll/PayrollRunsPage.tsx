@@ -118,7 +118,7 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
       <EntitiesFailure entities={entities} />
       {tasks.lostGroup ? <InlineMessage tone="warning" role="alert" className="mb-3.5">{t('landing.lostGroup')}</InlineMessage> : null}
       {can(PERMISSION.payrollRunRead) && month <= monthOf(today) ? (
-        <MonthCard key={`${entity ?? ''}/${month}`} stored={storedHealth(rows, people.health, people.people)} nameOf={(item) => nameOf(item).name} month={month} groups={data?.groups ?? null} entities={entities.list.filter(({ id }) => !entity || id === entity).map(({ id }) => ({ id, name: entities.name(id) }))} />
+        <MonthCard key={`${entity ?? ''}/${month}`} stored={storedHealth(rows, people.health, people.people, month)} nameOf={(item) => nameOf(item).name} month={month} groups={data?.groups ?? null} entities={entities.list.filter(({ id }) => !entity || id === entity).map(({ id }) => ({ id, name: entities.name(id) }))} />
       ) : null}
       {/* Money of earlier months, whatever month is shown and also while the card is folded. */}
       {can(PERMISSION.payrollRunRead) ? (
@@ -165,7 +165,8 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
           </Button>
         </InlineMessage>
       ) : null}
-      {data && uncounted && people.failed ? (
+      {/* One failed read is said once. */}
+      {data && uncounted && people.failed && !someUnsure ? (
         <InlineMessage tone="warning" role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
           <p className="min-w-0 flex-1 basis-60">{t('landing.employeesFailed')}</p>
           <Button type="button" variant="outline" className="max-md:h-11" onClick={people.reload}>

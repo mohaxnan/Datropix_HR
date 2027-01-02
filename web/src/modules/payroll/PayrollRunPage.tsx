@@ -377,7 +377,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     { key: 'attendance', icon: CalendarDaysIcon, label: t('runPage.sheet.details'), onSelect: () => setPanel({ kind: 'attendance' }) },
     ...(run.calculated_at && mayRead ? [{ key: 'mudad', icon: LandmarkIcon, label: t('mudad.title'), onSelect: () => setPanel({ kind: 'mudad' }) }] : []),
     { key: 'notes', icon: InfoIcon, label: t('runPage.notes.title'), onSelect: () => setPanel({ kind: 'notes' }) },
-    ...(editable ? [{ key: 'added', icon: UsersIcon, label: t('addedPeople.open'), onSelect: () => setPanel({ kind: 'added' }) }] : []),
+    // Once it is locked or skipped nobody comes to it any more.
+    ...(run.status !== 'LOCKED' && run.status !== 'SKIPPED' ? [{ key: 'added', icon: UsersIcon, label: t('addedPeople.open'), onSelect: () => setPanel({ kind: 'added' }) }] : []),
     { key: 'activity', icon: HistoryIcon, label: t('runLog.title'), onSelect: () => setPanel({ kind: 'activity' }) },
   ];
   // Kept between the pages of a skipped and a restored month.

@@ -15,7 +15,7 @@ type Role = Schemas['GroupRole'];
 /** Of one run: method, what follows the run in the address, the right. */
 const OF_RUN: ReadonlyArray<readonly [method: string, rest: RegExp, right: Right]> = [
   ['GET', /^$/, 'VIEW'],
-  ['GET', /^\/(columns|comparison|entries|payslips|exclusions|attendance|sending-stops|mudad-check|summary|payments|outside-payments|carried-salaries|reopened-payslips)$/, 'VIEW'],
+  ['GET', /^\/(columns|comparison|entries|payslips|exclusions|attendance|sending-stops|mudad-check|summary|payments|outside-payments|carried-salaries|reopened-payslips|activity|added-people)$/, 'VIEW'],
   ['GET', /^\/payslips\/[^/]+(\/pdf)?$/, 'VIEW'],
   ['POST', /^\/(payslips\/pdf|table\/xlsx)$/, 'VIEW'],
   ['POST', /^\/(calculate|review|attendance\/remind)$/, 'PREPARE'],

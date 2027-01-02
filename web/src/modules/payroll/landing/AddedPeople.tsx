@@ -15,7 +15,7 @@ import { bodyCell, headCell } from './GroupList';
 import { FormSwitch } from './parts';
 import { ADDED_TABS, type AddedTab, addedIn } from './runActivityModel';
 
-/** Whom the next calculation of an open run pays and the last one did not (T-0280): the new ones, and those moved here. */
+/** Who came to a run since its last calculation (T-0280): the new ones, and those moved here. A run that was sent is not calculated unless it comes back (q1133-6). */
 export function AddedPeople({ run, onClose }: { run: PayrollRun; onClose: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -31,7 +31,7 @@ export function AddedPeople({ run, onClose }: { run: PayrollRun; onClose: () => 
   return (
     <RunDrawer
       title={t('addedPeople.title')}
-      description={state.status === 'ready' ? t(run.calculated_at ? 'addedPeople.sinceCalculated' : 'addedPeople.sinceOpened', { at: dates.instant(state.data.since) }) : undefined}
+      description={state.status === 'ready' ? t(!run.calculated_at ? 'addedPeople.sinceOpened' : run.status === 'REVIEWED' || run.status === 'APPROVED' ? 'addedPeople.sinceSent' : 'addedPeople.sinceCalculated', { at: dates.instant(state.data.since) }) : undefined}
       onClose={onClose}
     >
       {state.status === 'loading' ? (

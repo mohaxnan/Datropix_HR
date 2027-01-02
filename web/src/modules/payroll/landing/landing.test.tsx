@@ -132,7 +132,7 @@ describe('the groups of a month', () => {
     factoryOf(api);
     const { user } = show(api, HR, `/payroll/runs?month=${api.lastMonth}&entity=${LIVE.id}`);
     await rowOf(FACTORY);
-    await user.type(screen.getByRole('searchbox', { name: 'البحث باسم المجموعة' }), 'المصنع');
+    await user.type(screen.getByRole('searchbox', { name: 'ابحث باسم المجموعة أو الموظف' }), 'المصنع');
     expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(1);
     await user.clear(screen.getByRole('searchbox'));
     await user.type(screen.getByRole('searchbox'), 'لا أحد');
@@ -405,7 +405,7 @@ describe('what the page cannot tell, it says', () => {
 
   it.each(['landing', 'group'] as const)('months never run that cannot be read: the %s page says so with a retry, and the start waits', async (where) => {
     let failing = true;
-    const api = setup([http.get('*/v1/payroll/months/state', () => (failing ? broken(500) : undefined))]);
+    const api = setup([http.get('*/v1/payroll/months/overview', () => (failing ? broken(500) : undefined))]);
     const factory = factoryOf(api);
     const { user } = show(api, HR, where === 'group' ? PAYROLL_PATHS.groupRuns(factory.id) : '/payroll/runs');
     expect(await screen.findByText(/^تعذّر التحقق من وجود شهر سابق مفتوح/)).toBeInTheDocument();
@@ -426,7 +426,7 @@ describe('the page of a group', () => {
   it('while the months never run are read the start waits, and no trial run is offered', async () => {
     let answer: () => void = () => {};
     const held = new Promise<void>((resolve) => (answer = resolve));
-    const api = setup([http.get('*/v1/payroll/months/state', async () => { await held; })]);
+    const api = setup([http.get('*/v1/payroll/months/overview', async () => { await held; })]);
     const factory = factoryOf(api);
     const { user } = show(api, HR, PAYROLL_PATHS.groupRuns(factory.id));
     const start = await screen.findByRole('button', { name: /^بدء إعداد كشف الرواتب/ });
@@ -650,9 +650,9 @@ describe('the row of a group', () => {
     await user.keyboard('{Enter}');
     const names = within(await screen.findByRole('dialog', { name: 'بانتظار' }));
     expect(names.getAllByRole('listitem').map((item) => item.textContent)).toEqual([first.full_name_ar, second.full_name_ar]);
-    // An entity without groups of its own is asked too; the server names nobody for a group of the company's own.
+    // The server speaks of every group, those of the company's own too (T-0280).
     expect(screen.getByRole('button', { name: `بانتظار (${FRESH.name_ar})` })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: `بانتظار (${FACTORY})` })).toBeNull();
+    expect(screen.getByRole('button', { name: `بانتظار (${FACTORY})` })).toBeInTheDocument();
   });
 
   it.each([
@@ -886,7 +886,7 @@ describe('the filter for late groups while the months never run are not known (q
   it('slow: waits, and says neither "none" nor zero', async () => {
     let answer: () => void = () => {};
     const held = new Promise<void>((resolve) => (answer = resolve));
-    const { user } = show(neverRun([http.get('*/v1/payroll/months/state', async () => { await held; })]), HR, '/payroll/runs?state=late');
+    const { user } = show(neverRun([http.get('*/v1/payroll/months/overview', async () => { await held; })]), HR, '/payroll/runs?state=late');
     await user.click(await screen.findByRole('button', { name: /^تصفية مفعّلة/ }));
     // Offered although nothing is known to be late yet.
     expect(await screen.findByRole('option', { name: 'شهر سابق لم يُغلق' })).toBeInTheDocument();
@@ -901,7 +901,7 @@ describe('the filter for late groups while the months never run are not known (q
   it('failed: the groups in question stay, with the reason and a retry', async () => {
     let failing = true;
     const { user } = show(
-      neverRun([http.get('*/v1/payroll/months/state', () => (failing ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 }) : undefined))]),
+      neverRun([http.get('*/v1/payroll/months/overview', () => (failing ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 }) : undefined))]),
       HR,
       '/payroll/runs?state=late',
     );
@@ -915,7 +915,7 @@ describe('the filter for late groups while the months never run are not known (q
   });
 
   it.each(['none', 'preparing', 'missing', 'confirmed', 'skipped', 'review'])('%s does not wait for that read', async (state) => {
-    show(neverRun([http.get('*/v1/payroll/months/state', () => new Promise<undefined>(() => {}))]), HR, `/payroll/runs?state=${state}`);
+    show(neverRun([http.get('*/v1/payroll/months/overview', () => new Promise<undefined>(() => {}))]), HR, `/payroll/runs?state=${state}`);
     if (state === 'none') await rowOf(FACTORY);
     else if (state === 'preparing') await rowOf(LIVE.name_ar);
     else expect(await screen.findByRole('heading', { name: NOBODY })).toBeInTheDocument();
@@ -981,7 +981,7 @@ describe('what can be done from a row', () => {
     calculate(api.payroll, runOf(api));
     const first = show(api, READER);
     await rowOf(LIVE.name_ar);
-    expect(await menuOf(first.user, LIVE.name_ar)).toEqual(['عرض جميع المسيرات']);
+    expect(await menuOf(first.user, LIVE.name_ar)).toEqual(['عرض الموظفين المضافين حديثًا', 'سجل النشاط', 'عرض جميع المسيرات']);
     first.unmount();
 
     const { user } = show(api);
@@ -995,18 +995,12 @@ describe('what can be done from a row', () => {
 
   it.each(['time', 'list'] as const)('%s: a run that waits for the reader is approved or rejected from its menu', async (view) => {
     let mine = true;
-    const api = setup([
-      http.get('*/v1/payroll/months/state', ({ request }) => {
-        const asked = new URL(request.url).searchParams;
-        const run = api.payroll.runs.find((one) => one.month === asked.get('month') && one.legal_entity_id === asked.get('legal_entity_id')) ?? null;
-        const person = { id: 'p', employee_code: 'E1', full_name_ar: 'سارة أحمد', full_name_en: 'Sara' };
-        const step = (code: string, state: string) => ({ step: code, state, required: true, done_at: null, waiting_count: 0, waits_for: state === 'NOW' ? [person] : [], waits_for_count: state === 'NOW' ? 1 : 0, waits_for_you: state === 'NOW' && mine });
-        return HttpResponse.json({ legal_entity_id: asked.get('legal_entity_id')!, month: asked.get('month')!, month_over: false, next_step: 'APPROVE', run, steps: [step('ATTENDANCE', 'DONE'), step('REQUESTS', 'DONE'), step('CALCULATE', 'DONE'), step('SEND', 'DONE'), step('APPROVE', 'NOW'), step('LOCK', 'LATER')] } as never);
-      }),
-    ]);
+    const api = setup();
+    const person = { ...api.people.employees[0]! };
     calculate(api.payroll, runOf(api));
     runOf(api).status = 'REVIEWED';
     const offered = async () => {
+      api.payroll.month = { attendanceConfirmedAt: '2026-01-01T00:00:00Z', waitsFor: [person], waitsForYou: mine };
       const shown = show(api, READER, PAYROLL_PATHS.monthRuns({ view }));
       await screen.findByRole('link', { name: new RegExp(`^فتح المسير .*${LIVE.name_ar}`) });
       // The steps come after the rows.
