@@ -823,7 +823,7 @@ pub async fn ask_eos_settlement_attendance(
     params(SettlementPath),
     request_body = SettlementSheetConfirmInput,
     responses(
-        (status = 200, description = "The days are confirmed for this settlement; no day is confirmed for pay by it. Needs `time.sheet.confirm` covering the leaver, or that the sheet was handed to the caller; never for his own (400 `settlement_id` OWN_SETTLEMENT, the account owner excepted). 404 unknown; 409 `status` NOT_OPEN (the settlement is decided), `state` NOT_PENDING, `days` NOT_OVER (the last working day is not over), `days_key` DAYS_CHANGED.", body = SettlementAttendance),
+        (status = 200, description = "The days are confirmed for this settlement; no day is confirmed for pay by it. Needs `time.sheet.confirm` covering the leaver, or that the sheet was handed to the caller; never for his own (400 `settlement_id` OWN_SETTLEMENT) and not by whoever asked for it (409 `member` PREPARED_THE_SHEET), the account owner excepted. 404 unknown; 409 `status` NOT_OPEN (the settlement is decided), `state` NOT_PENDING, `days` NOT_OVER (the last working day is not over), `days_key` DAYS_CHANGED.", body = SettlementAttendance),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -855,7 +855,7 @@ pub async fn confirm_eos_settlement_attendance(
     params(SettlementPath),
     request_body = SettlementSheetDismissInput,
     responses(
-        (status = 200, description = "Dismissed with the reason; it can be asked for again. Needs `time.sheet.confirm` covering the leaver, or that the sheet was handed to the caller; never for his own (400 `settlement_id` OWN_SETTLEMENT, the account owner excepted). 400 `reason` LENGTH; 404 unknown; 409 `status` NOT_OPEN, `state` NOT_PENDING.", body = SettlementAttendance),
+        (status = 200, description = "Dismissed with the reason; it can be asked for again. Needs `time.sheet.confirm` covering the leaver, or that the sheet was handed to the caller; never for his own (400 `settlement_id` OWN_SETTLEMENT) and not by whoever asked for it (409 `member` PREPARED_THE_SHEET), the account owner excepted. 400 `reason` LENGTH; 404 unknown; 409 `status` NOT_OPEN, `state` NOT_PENDING.", body = SettlementAttendance),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -887,7 +887,7 @@ pub async fn dismiss_eos_settlement_attendance(
     params(SettlementPath),
     request_body = SettlementSheetHandOverInput,
     responses(
-        (status = 200, description = "The person may decide this one and is told. Needs `eos.settlement.manage`, and only while nobody but the leaver can confirm it (`no_reviewer`; 409 `state` HAS_REVIEWER). 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `employee_id` NOT_FOUND, IS_LEAVER, NO_USER, CANNOT_READ (he may not read the attendance of the leaver); 404 unknown; 409 `status` NOT_OPEN, `state` NOT_PENDING.", body = SettlementAttendance),
+        (status = 200, description = "The person may decide this one and is told. Needs `eos.settlement.manage`, and only while nobody but the leaver and whoever asked can confirm it (`no_reviewer`; 409 `state` HAS_REVIEWER). 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `employee_id` NOT_FOUND, IS_LEAVER, NO_USER, CANNOT_READ (he may not read the attendance of the leaver), PREPARED_THE_SHEET (the caller, or whoever asked for it; the account owner excepted); 404 unknown; 409 `status` NOT_OPEN, `state` NOT_PENDING.", body = SettlementAttendance),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

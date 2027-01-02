@@ -53,6 +53,16 @@ async fn punch(w: &World, employee: Uuid) {
 
 /// The sheet of the legal entity for `month`, confirmed without effect up to `through`.
 async fn monthly_sheet(w: &World, month: CivilDate, through: CivilDate) {
+    sheet_of(w, (month, through), None, None).await;
+}
+
+/// The same; `review`: it waits for that approval request. `only`: confirmed with effect, and it knows this one person.
+async fn sheet_of(
+    w: &World,
+    (month, through): (CivilDate, CivilDate),
+    review: Option<Uuid>,
+    only: Option<Uuid>,
+) -> Uuid {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let t = *w.tenant.tenant_id.as_uuid();
     let sheet: Uuid = sqlx::query_scalar(
@@ -67,23 +77,43 @@ async fn monthly_sheet(w: &World, month: CivilDate, through: CivilDate) {
     let policy = tenancy::settings::sheet_policy(&mut tx).await.unwrap();
     let version: Uuid = sqlx::query_scalar(
         "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, without_effect, without_effect_reason, \
-         confirmed_by_membership_id) VALUES ($1, $2, 1, $3, $4, true, 'Synthetic reason', $5) RETURNING id",
+         confirmed_by_membership_id, review_request_id) \
+         VALUES ($1, $2, 1, $3, $4, $6, CASE WHEN $6 THEN 'Synthetic reason' END, $5, $7) RETURNING id",
     )
     .bind(t)
     .bind(sheet)
     .bind(through.as_naive())
     .bind(serde_json::to_value(policy).unwrap())
     .bind(w.hr.membership_id)
+    .bind(only.is_none())
+    .bind(review)
     .fetch_one(&mut *tx)
     .await
     .unwrap();
-    sqlx::query("UPDATE time_sheets SET current_version_id = $2 WHERE id = $1")
-        .bind(sheet)
+    if let Some(employee) = only {
+        sqlx::query(
+            "INSERT INTO time_sheet_people (tenant_id, version_id, employee_id, first_day, last_day) VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(t)
         .bind(version)
+        .bind(employee)
+        .bind(month.as_naive())
+        .bind(through.as_naive())
         .execute(&mut *tx)
         .await
         .unwrap();
+    }
+    sqlx::query(
+        "UPDATE time_sheets SET current_version_id = $2, review_pending = $3 WHERE id = $1",
+    )
+    .bind(sheet)
+    .bind(version)
+    .bind(review.is_some())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
+    sheet
 }
 
 async fn ask(w: &World, id: Uuid) -> Result<SettlementAttendance, AppError> {
@@ -447,6 +477,113 @@ async fn days_of_a_confirmed_monthly_sheet_need_no_review() {
     submit(&w, none).await.unwrap();
 }
 
+/// q1113-1: a monthly sheet that waits for its approval is not confirmed yet, as for pay. Approved it is, rejected it is open again.
+#[tokio::test]
+async fn a_monthly_sheet_under_review_confirms_nothing() {
+    let w = world().await;
+    need_sheet(&w, true, 0).await;
+    let worker = employee(&w, "S932", "INDEFINITE").await;
+    let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    let all = every_day(day(2026, 11, 1), day(2026, 12, 10));
+    assert_eq!(dates(&read(&w, &w.hr, id).await.unwrap()), all);
+    // Any request will do: only whether it still waits counts here.
+    let other = employee(&w, "S933", "INDEFINITE").await;
+    need_sheet(&w, false, 1).await;
+    let sent = settle(&w, other, TerminationType::ContractEnd).await.id;
+    let request = submit(&w, sent).await.unwrap().approval_request_id;
+    need_sheet(&w, true, 2).await;
+    let november = (day(2026, 11, 1), day(2026, 11, 30));
+    let december = (day(2026, 12, 1), day(2026, 12, 31));
+    let first = sheet_of(&w, november, request, None).await;
+    sheet_of(&w, december, None, None).await;
+    let shown = read(&w, &w.hr, id).await.unwrap();
+    assert_eq!(
+        dates(&shown),
+        every_day(day(2026, 11, 1), day(2026, 11, 30))
+    );
+    assert!(!shown.satisfied);
+    refused(
+        &submit(&w, id).await.unwrap_err(),
+        ErrorCode::Conflict,
+        "attendance_sheet",
+        MISSING,
+    );
+    // Rejected: no version is in force.
+    let set = async |sql: &'static str| run(&w, sql, first).await;
+    set("UPDATE time_sheets SET current_version_id = NULL, review_pending = false WHERE tenant_id = $1 AND id = $2").await;
+    assert_eq!(dates(&read(&w, &w.hr, id).await.unwrap()), dates(&shown));
+    // Approved.
+    set(
+        "UPDATE time_sheets s SET current_version_id = (SELECT v.id FROM time_sheet_versions v WHERE v.sheet_id = s.id) \
+         WHERE s.tenant_id = $1 AND s.id = $2",
+    )
+    .await;
+    assert!(read(&w, &w.hr, id).await.unwrap().satisfied);
+    submit(&w, id).await.unwrap();
+}
+
+/// q1113-2: a sheet that was confirmed before he was entered looked at nothing of his.
+#[tokio::test]
+async fn a_confirmed_sheet_covers_only_those_it_knew() {
+    let w = world().await;
+    let known = employee(&w, "S934", "INDEFINITE").await;
+    let later = employee(&w, "S935", "INDEFINITE").await;
+    sheet_of(&w, (day(2026, 11, 1), day(2026, 11, 30)), None, Some(known)).await;
+    let mut shown = Vec::new();
+    for worker in [known, later] {
+        let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+        shown.push(dates(&read(&w, &w.hr, id).await.unwrap()));
+    }
+    assert_eq!(shown[0], every_day(day(2026, 12, 1), day(2026, 12, 10)));
+    assert_eq!(shown[1], every_day(day(2026, 11, 1), day(2026, 12, 10)));
+}
+
+/// q1113-3: a run that was locked on 25 November paid the days after that before they had been.
+#[tokio::test]
+async fn days_paid_before_they_had_been_are_reviewed() {
+    let w = world().await;
+    let worker = employee(&w, "S936", "INDEFINITE").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let run: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+         VALUES ($1, $2, DATE '2026-11-01', DATE '2026-11-30', $3) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.entity)
+    .bind(w.hr.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, gross_amount, \
+         deduction_amount, net_amount, employer_contribution, lines, facts) \
+         VALUES ($1, $2, $3, 'S936', 30, 30, 100, 0, 100, 0, '[]', '{}')",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(run)
+    .bind(worker)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for status in ["CALCULATED", "REVIEWED", "APPROVED", "LOCKED"] {
+        sqlx::query(
+            "UPDATE payroll_runs SET status = $2, \
+             locked_at = CASE WHEN $2 = 'LOCKED' THEN TIMESTAMPTZ '2026-11-25T10:00:00+03' END WHERE id = $1",
+        )
+        .bind(run)
+        .bind(status)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    assert_eq!(
+        dates(&read(&w, &w.hr, id).await.unwrap()),
+        every_day(day(2026, 11, 25), day(2026, 12, 10))
+    );
+}
+
 /// A pay group that counts from the 26th to the 25th: his days stand on two of its sheets, each of them here once.
 #[tokio::test]
 async fn a_pay_group_with_a_cut_off_day_loses_no_day() {
@@ -507,9 +644,24 @@ async fn what_was_not_shown_is_not_confirmed_and_one_of_two_wins() {
         "DAYS_CHANGED",
     );
     let now = read(&w, &w.owner, id).await.unwrap();
+    // q1113-6: HR asked for it, so somebody else confirms it.
+    assert!(!read(&w, &w.hr, id).await.unwrap().may_decide && now.may_decide);
+    for error in [
+        confirm(&w, &w.hr, id, &now.days_key).await,
+        dismiss(&w, &w.hr, id).await,
+    ] {
+        refused(
+            &error.unwrap_err(),
+            ErrorCode::Conflict,
+            "member",
+            "PREPARED_THE_SHEET",
+        );
+    }
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let second = member_with_role(migrator, app, w.tenant, DefaultRole::HrAdmin).await;
     let (one, two) = tokio::join!(
         confirm(&w, &w.owner, id, &now.days_key),
-        confirm(&w, &w.hr, id, &now.days_key)
+        confirm(&w, &second, id, &now.days_key)
     );
     let (won, lost) = if one.is_ok() { (one, two) } else { (two, one) };
     assert_eq!(won.unwrap().state, SettlementSheetState::Confirmed);
@@ -607,6 +759,45 @@ async fn nobody_reviews_himself_and_nothing_gets_stuck() {
     assert_eq!(done.state, SettlementSheetState::Confirmed);
 }
 
+/// q1113-6: only whoever asked can confirm attendance: it is handed to somebody else, never to himself. The account owner asks and confirms.
+#[tokio::test]
+async fn whoever_asked_hands_it_to_another_person() {
+    let w = world().await;
+    let worker = employee(&w, "S973", "INDEFINITE").await;
+    let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    let asker = employee(&w, "S974", "INDEFINITE").await;
+    became_employee(&w, asker, &w.hr).await;
+    let officer = employee(&w, "S975", "INDEFINITE").await;
+    became_employee(&w, officer, &w.officer).await;
+    let asked = ask(&w, id).await.unwrap();
+    assert!(!asked.no_reviewer, "the owner can");
+    let app = w.db.app_user();
+    access::testing::set_membership_status(app, &w.owner, "suspended").await;
+    let alone = read(&w, &w.hr, id).await.unwrap();
+    assert!(alone.no_reviewer && alone.may_hand_over && !alone.may_decide);
+    let hand = async |employee_id| {
+        let input = SettlementSheetHandOverInput { employee_id };
+        sheets::hand_over(&w.eos, &caller(&w.hr), &meta(), id, &input).await
+    };
+    refused(
+        &hand(asker).await.unwrap_err(),
+        ErrorCode::ValidationFailed,
+        "employee_id",
+        "PREPARED_THE_SHEET",
+    );
+    assert!(!hand(officer).await.unwrap().no_reviewer);
+    confirm(&w, &w.officer, id, &asked.days_key).await.unwrap();
+
+    access::testing::set_membership_status(app, &w.owner, "active").await;
+    let other = employee(&w, "S976", "INDEFINITE").await;
+    let own = settle(&w, other, TerminationType::ContractEnd).await.id;
+    let asked = sheets::ask(&w.eos, &caller(&w.owner), &meta(), own)
+        .await
+        .unwrap();
+    assert!(asked.may_decide);
+    confirm(&w, &w.owner, own, &asked.days_key).await.unwrap();
+}
+
 /// Who may neither read settlements nor confirm this person's attendance learns nothing; another company finds nothing.
 #[tokio::test]
 async fn the_sheet_follows_the_rights() {
@@ -641,6 +832,11 @@ async fn the_sheet_follows_the_rights() {
     }
     let error = confirm(&w, &w.stranger, id, &asked.days_key).await;
     assert_eq!(error.unwrap_err().code, ErrorCode::NotFound);
+    // q1113-5: that right does not open his own sheet.
+    became_employee(&w, worker, &reviewer).await;
+    let error = read(&w, &reviewer, id).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    became_employee(&w, worker, &plain).await;
     confirm(&w, &reviewer, id, &asked.days_key).await.unwrap();
 }
 

@@ -293,11 +293,14 @@ Branch `task/T-0290-settlement-rows-server`, on the joined tree, no migration.
 
 **Built** (branch `task/T-0290-settlement-sheet-server`, on S-B2, the review rows and T-0288 S2; not compiled when this was written).
 Choices taken inside the agreed points, each one line to change:
-- Whoever asked may also confirm it when he holds the right to confirm attendance.
+- Nobody confirms what he asked for, the account owner excepted (decided by claude-orch, q1113-6); nor is it handed to the caller or to whoever asked.
 - The days start at the month before the one of the last working day, after the last locked run that paid him. A pay group without
   attendance source has nothing to review, so the condition is met.
 - It can be confirmed once the last working day is over. With the condition on, a settlement is therefore not sent on the last day itself.
-- Handing over is possible only while nobody but the leaver can confirm.
+- Handing over is possible only while nobody but the leaver and whoever asked can confirm.
+- From the review (q1113-1 to -5): a monthly sheet that waits for its approval confirms nothing; a sheet that did not know him covers nothing of his;
+  a run locked before its last day paid only the days before the lock; `days_key` holds everything that is shown; the right to confirm attendance
+  does not open his own sheet.
 - What was recorded counts (punches, leave, corrections, schedule), not what somebody decided on the monthly sheet: a decision there does not
   send a confirmed review back.
 - With the condition off, every settlement with unreviewed days still says so; nothing stops.
