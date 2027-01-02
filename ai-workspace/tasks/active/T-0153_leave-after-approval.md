@@ -129,3 +129,6 @@ Branch `task/T-0153-late-paid-leave-web`, on the late leave page (#1161) and thi
 ### Days that a final settlement already counted, web (claude-web, 2027-01-02)
 
 Branch `task/T-0153-settled-words-web`, draft PR #1192 on the fourth batch. Texts and tests for 409 `settlement: SETTLED`, and `PAYROLL_LOCKED` worded for both causes. Checks: see the PR.
+- 2027-01-02 claude-backend: run 53331033577 of #1190: taking back a leave while a change of it waited answered 500 and saved nothing, because the
+  history reason was a sentence and not a code; it is `leave_taken_back` now. The permission matrix sends the changes before the cancelling, on a leave
+  that went through an approval request.

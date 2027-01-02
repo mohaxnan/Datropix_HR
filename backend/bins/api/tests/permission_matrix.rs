@@ -6858,19 +6858,12 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
-        // T-0221: what it would do first, then the cancelling.
+        // T-0221: what cancelling would do; the cancelling itself comes last.
         case(
             "GET",
             "/v1/leave/requests/{leave_request_id}/cancellation",
             format!("/v1/leave/requests/{approved}/cancellation"),
             None,
-            ADMINS,
-        ),
-        case(
-            "POST",
-            "/v1/leave/requests/{leave_request_id}/cancellation",
-            format!("/v1/leave/requests/{approved}/cancellation"),
-            Some(json!({"reason": "Synthetic cancelling reason"})),
             ADMINS,
         ),
         // T-0153: the changes of an approved leave. The lists give everyone what his `leave.request.read` covers; the
@@ -6909,6 +6902,14 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/leave/requests/{approved}/changes"),
             Some(json!({"kind": "CANCEL", "reason": "Synthetic cancelling reason"})),
             HR,
+        ),
+        // T-0221: after the changes, which need a leave that stands; it closes the change that waits by now.
+        case(
+            "POST",
+            "/v1/leave/requests/{leave_request_id}/cancellation",
+            format!("/v1/leave/requests/{approved}/cancellation"),
+            Some(json!({"reason": "Synthetic cancelling reason"})),
+            ADMINS,
         ),
     ]
 }
@@ -7930,34 +7931,37 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
     )
     .await
     .unwrap();
-    let request = leave::requests::submit(
-        &module,
-        &as_owner,
-        &meta,
-        &leave::requests::LeaveRequestInput {
+    let day = |month, day| kernel::CivilDate::from_ymd(2027, month, day).unwrap();
+    let mut sent = Vec::new();
+    for (code, start_date, end_date) in [
+        ("exam", day(2, 1), day(2, 1)),
+        ("unpaid", day(6, 7), day(6, 8)),
+    ] {
+        let input = leave::requests::LeaveRequestInput {
             day_part: None,
             outside_window_reason: None,
             employee_id: Some(employee_id),
-            leave_type_code: "exam".into(),
-            start_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
-            end_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
+            leave_type_code: code.into(),
+            start_date,
+            end_date,
             note: None,
             paper_file_ids: Vec::new(),
             event_date: None,
-        },
-    )
-    .await
-    .unwrap();
+        };
+        let request = leave::requests::submit(&module, &as_owner, &meta, &input)
+            .await
+            .unwrap();
+        sent.push(request.id);
+    }
+    let (request, approved) = (sent[0], sent[1]);
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
-    let approved = sqlx::query_scalar(
-        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
-         days, pay_breakdown, status, decided_at) \
-         SELECT tenant_id, $2, id, code, DATE '2027-06-07', DATE '2027-06-08', 2, '[]', 'APPROVED', now() \
-         FROM leave_types WHERE tenant_id = $1 AND code = 'unpaid' LIMIT 1 RETURNING id",
+    // Sent like any other: a leave without an approval request (imported) takes no changes (T-0153).
+    sqlx::query(
+        "UPDATE leave_requests SET status = 'APPROVED', decided_at = now() WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant.tenant_id.as_uuid())
-    .bind(employee_id)
-    .fetch_one(&mut *tx)
+    .bind(approved)
+    .execute(&mut *tx)
     .await
     .unwrap();
     // T-0116 d669-1: a written year end of the employee's annual balance, for the correction case.
@@ -7988,7 +7992,7 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
     .unwrap();
     LeaveIds {
         holiday: holiday.id,
-        request: request.id,
+        request,
         approved,
         entitlement: entitlement.id,
     }
