@@ -88,7 +88,7 @@ pub(crate) const PENALTY_BY_HAND: &str = "DED_READY_PENALTY";
 
 /// As [`READY_ADDITIONS`], for deductions.
 const READY_DEDUCTIONS: [ReadyType; 2] = [
-    ready(PENALTY_BY_HAND, "خصم جزاء", "Penalty deduction"),
+    ready(PENALTY_BY_HAND, "خصم جزائي", "Penalty deduction"),
     ready("DED_READY_ADJUSTMENT", "تسوية يدوية", "Manual adjustment"),
 ];
 
@@ -898,7 +898,7 @@ pub(crate) async fn all_remembered(tx: &mut TenantTx) -> Result<Vec<KnownName>, 
 }
 
 /// The company has a name with exactly this key, stopped and joined ones too: it is looked for before the listed types. Of a name
-/// that is also a ready type of S3l («خصم جزاء»), the company's own can be written with the other word for a deduction.
+/// that is also a ready type of S3l («خصم جزائي»), the company's own can be written with the other word for a deduction.
 pub(crate) async fn has_own(
     tx: &mut TenantTx,
     kind: EntryKind,

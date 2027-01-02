@@ -1147,7 +1147,7 @@ async fn the_ready_deductions_and_an_own_one_of_the_same_name() {
     for (code, name_ar, name_en, system) in [
         (
             "DED_READY_PENALTY",
-            "خصم جزاء",
+            "خصم جزائي",
             "Penalty deduction",
             Some("DISCIPLINARY_DEDUCTION"),
         ),
@@ -1173,7 +1173,7 @@ async fn the_ready_deductions_and_an_own_one_of_the_same_name() {
         );
     }
     let run = w.open(w.default_group().await, "2027-01").await;
-    for name in ["خصم جزاء", "حسم جزاء", "penalty deduction"] {
+    for name in ["خصم جزائي", "حسم جزائي", "penalty deduction"] {
         let entry = enter(&w, run, EntryKind::Deduction, None, Some(name))
             .await
             .unwrap();
@@ -1192,8 +1192,8 @@ async fn the_ready_deductions_and_an_own_one_of_the_same_name() {
          RETURNING code",
     )
     .bind(b.tenant.tenant_id.as_uuid())
-    .bind("حسم جزاء")
-    .bind(payroll::entry_names::match_key("حسم جزاء"))
+    .bind("حسم جزائي")
+    .bind(payroll::entry_names::match_key("حسم جزائي"))
     .fetch_one(&mut *tx)
     .await
     .unwrap();
@@ -1203,24 +1203,24 @@ async fn the_ready_deductions_and_an_own_one_of_the_same_name() {
     assert!(theirs.iter().any(|item| item.code == own));
     assert!(theirs.iter().all(|item| item.code != "DED_READY_PENALTY"));
     let run = b.open(b.default_group().await, "2027-01").await;
-    for name in ["حسم جزاء", "خصم جزاء"] {
+    for name in ["حسم جزائي", "خصم جزائي"] {
         let entry = enter(&b, run, EntryKind::Deduction, None, Some(name))
             .await
             .unwrap();
         assert_eq!(entry.code, own, "{name}");
     }
     refused(
-        create(&b, &new_item(Deduction, "خصم جزاء")).await,
+        create(&b, &new_item(Deduction, "خصم جزائي")).await,
         conflict,
         "name_ar",
         "NAME_TAKEN",
     );
     // q1035-5: their own item may take today's word, and nobody else's may.
     let item = read(&b, Deduction, &own).await;
-    let renamed = change(&b, &item, rename("خصم جزاء")).await.unwrap();
+    let renamed = change(&b, &item, rename("خصم جزائي")).await.unwrap();
     assert_eq!(
         (&renamed.code, renamed.name_ar.as_str()),
-        (&own, "خصم جزاء")
+        (&own, "خصم جزائي")
     );
     let plain = create(&b, &new_item(Deduction, "بند تجريبي"))
         .await

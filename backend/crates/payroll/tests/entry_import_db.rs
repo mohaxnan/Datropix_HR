@@ -592,7 +592,7 @@ async fn the_own_name_in_a_file_comes_before_the_ready_type() {
 /// for a deduction, before the ready one.
 #[tokio::test]
 async fn a_file_with_absence_and_an_own_penalty() {
-    const OWN: &str = "حسم جزاء";
+    const OWN: &str = "حسم جزائي";
     let w = world().await;
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let own: String = sqlx::query_scalar(
@@ -609,7 +609,7 @@ async fn a_file_with_absence_and_an_own_penalty() {
 
     let upload = file(&[
         ["E001", "خصم", "الغياب", "150", "", NOTE],
-        ["E002", "خصم", "خصم جزاء", "20", "", NOTE],
+        ["E002", "خصم", "خصم جزائي", "20", "", NOTE],
     ]);
     let shown = check(&w, &upload).await;
     assert_eq!(statuses(&shown), [Ready, Ready]);

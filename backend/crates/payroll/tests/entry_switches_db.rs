@@ -128,7 +128,7 @@ async fn the_group_wins_over_the_company_both_ways() {
             EntryKind::Deduction,
             Deduction,
             "DED_READY_PENALTY",
-            "خصم جزاء",
+            "خصم جزائي",
             "code",
         ),
     ] {

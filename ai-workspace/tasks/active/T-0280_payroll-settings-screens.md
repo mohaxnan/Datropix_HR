@@ -576,7 +576,7 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 | q1035-2 | An own item with the name of a system line has «(يدوي)» / "(manual)" on the payslip, the run and the file. Written when the run is calculated, so a locked month stays as it is. The entry itself keeps the plain name |
 | q1035-3 | Both texts of the manual adjustment name the type for an amount overpaid in an earlier month |
 | q1035-4 | Runs and their pay groups in one query; a run deleted meanwhile is skipped |
-| q1035-5 | «حسم جزاء» can be renamed to «خصم جزاء» |
+| q1035-5 | «حسم جزائي» can be renamed to «خصم جزائي» |
 | q1035-6 | The deploy note above |
 | q1035-7 | Tests: `absence_and_insurance_by_hand_stay_apart_from_the_ones_of_the_system` (limit, GOSI column and total, correction) in payroll_db, `a_file_with_absence_and_an_own_penalty` in entry_import_db |
 | s3l-1, later | The ready names «بدل هاتف» and «بدل تعليم» (claude-orch's decision) go with the next migration that touches ready allowance names: new names in `READY_ALLOWANCES` and in the function of 0134, rows that have exactly the old ready names take the new ones. The old ones are still found: the comparison drops the article |
