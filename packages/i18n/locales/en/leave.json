@@ -651,6 +651,10 @@
     "pay": "Pay",
     "payTier": "{{days}} at {{pay}}% pay"
   },
+  "settled": {
+    "mine": "Your final settlement already covers these days, or the leave balance they come from. Please ask HR.",
+    "hr": "The employee's final settlement already covers these days, or the leave balance they come from. If it waits for approval, it has to be returned first. If it is confirmed, the difference is settled by hand."
+  },
   "takeBack": {
     "action": "Cancel approved leave",
     "actionRow": "Cancel approved leave: {{type}} from {{from}}",
@@ -806,11 +810,11 @@
     },
     "notApplied": {
       "mine": {
-        "PAYROLL_LOCKED": "Approved, but not applied: the payroll month was locked first. The leave stays as it was. HR was told; ask them about the pay of that month.",
+        "PAYROLL_LOCKED": "Approved, but not applied: the pay of these days was closed first, in a payroll run or a final settlement. The leave stays as it was. HR was told; ask them about the pay.",
         "LEAVE_CHANGED": "Approved, but not applied: the leave was cancelled first."
       },
       "hr": {
-        "PAYROLL_LOCKED": "Approved, but not applied: the payroll month was locked first. The leave stays as it was. If the pay must change, add an entry to the next run.",
+        "PAYROLL_LOCKED": "Approved, but not applied: the pay of these days was closed first, in a payroll run or a final settlement. The leave stays as it was. If the pay must change, add an entry to the next run. If the reason is a final settlement that waits for approval, return it and ask for the change again. If it is confirmed, settle the difference by hand.",
         "LEAVE_CHANGED": "Approved, but not applied: the leave was cancelled first."
       }
     },

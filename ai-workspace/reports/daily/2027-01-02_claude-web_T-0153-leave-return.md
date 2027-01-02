@@ -15,3 +15,7 @@ Branch `task/T-0153-leave-return-web`, on the server branch `task/T-0153-leave-r
 ## After the review (q1182-1 to -8)
 - The text of a change that was not applied promises no pay entry: own words and HR words. Absence is said for a cancellation and an early return. Nothing is sent before its effect is shown, and no change is offered before it is known who the reader is. The approval card says when a changed day is in a locked month (fact `pay_may_differ`).
 - Checked after it: words 33, typecheck, lint, 830 tests of leave, approvals, notifications, today and tasks admin, and the build in its budgets. No new pictures.
+
+## Days that a final settlement already counted (SETTLED)
+- Branch `task/T-0153-settled-words-web` (#1192), on the fourth batch. Own words for the employee (ask HR) and for everybody else (what to do with the settlement) in the change dialogs, the preview, the new leave, the direct take-back and the approval page. The texts of `PAYROLL_LOCKED` also fit a final settlement.
+- The server answer at eb213a36c has the same field and code for a new leave, when sending; the day count refuses nothing. After the review (q1192-1, -2): the settlement "covers these days, or the leave balance they come from", and HR reads that a settlement that waits can be returned and the change asked for again. Mock data only, no real server. Results of the checks: in #1192.

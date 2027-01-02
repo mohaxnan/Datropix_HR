@@ -1,5 +1,5 @@
 import { addDays, isCivilDate } from '@datropix/date-utils';
-import { CANCEL_REASON_MAX, CANCEL_REASON_MIN } from './leaveModel';
+import { CANCEL_REASON_MAX, CANCEL_REASON_MIN, settledRefusal } from './leaveModel';
 import type { LeaveChange, LeaveChangeInput, LeaveChangeKind } from './leaveTypes';
 
 /** Changing an approved leave (T-0153): what the form asks, what it sends, and the server's refusals in words. */
@@ -82,9 +82,9 @@ export interface ChangeRefusal {
   reason: string | null;
 }
 
-/** The server's refusal as i18n keys; all null = nothing this form can say (the general failure is shown). */
-export function changeRefusal(kind: LeaveChangeKind, details: ReadonlyArray<{ field: string; code: string }>): ChangeRefusal {
-  const refusal: ChangeRefusal = { whole: null, date: null, reason: null };
+/** `own`: the reader's own leave. The server's refusal as i18n keys; all null = nothing this form can say (the general failure is shown). */
+export function changeRefusal(kind: LeaveChangeKind, details: ReadonlyArray<{ field: string; code: string }>, own: boolean): ChangeRefusal {
+  const refusal: ChangeRefusal = { whole: settledRefusal(details, own), date: null, reason: null };
   for (const { field, code } of details) {
     const whole = WHOLE[`${field}.${code}` as keyof typeof WHOLE];
     if (whole) refusal.whole ??= `leave:change.refused.${whole}`;

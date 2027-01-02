@@ -8,6 +8,8 @@ import { type LeaveDb, createLeaveDb, createLeaveHandlers, seed } from '@/mocks/
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import type { ApiFailure } from '@/lib/apiResult';
+import { refusalOf } from '@/modules/approvals/standIn';
 import { readFacts } from '@/modules/approvals/requestFacts';
 import { RequestDetailPage } from '@/modules/approvals/RequestDetailPage';
 import { renderScreen } from '@/test/fakeApi';
@@ -52,6 +54,9 @@ const run = (status: LeavePayRun['status']): LeavePayRun => ({
   period_end: '2027-03-31',
   status,
 });
+
+const settledAnswer = () =>
+  HttpResponse.json({ error: { code: 'CONFLICT', message: 'A final settlement counted this leave.', details: [{ field: 'settlement', code: 'SETTLED', message: '' }] } }, { status: 409 });
 
 const setDate = (dialog: HTMLElement, label: RegExp, value: string) => fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
 const actionsIn = (table: HTMLElement) => within(table).queryAllByRole('button').map((button) => button.textContent);
@@ -171,8 +176,18 @@ describe('my leave: asking for a change of an approved leave', () => {
     Object.assign(change, { status: 'CANCELLED', not_applied: 'PAYROLL_LOCKED' });
     openMine(api);
     const table = await screen.findByRole('table', { name: 'My leave change requests' });
-    expect(await within(table).findByText(/HR was told; ask them about the pay of that month\./)).toBeInTheDocument();
+    expect(await within(table).findByText(/HR was told; ask them about the pay\./)).toBeInTheDocument();
     expect(within(table).queryByText(/entry/)).not.toBeInTheDocument();
+  });
+
+  it('days that his final settlement contains: he is sent to HR and told nothing more', async () => {
+    const api = mockApi([http.post('*/v1/leave/requests/:id/changes/preview', settledAnswer)]);
+    api.add(0, '2027-04-04', '2027-04-08');
+    const { user } = openMine(api);
+    await user.click(await screen.findByRole('button', { name: /^Ask to cancel the leave: / }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ask to cancel the leave' });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/^Your final settlement already covers these days, or the leave balance they come from\. Please ask HR\.$/);
+    expect(within(dialog).queryByRole('button', { name: 'Send for approval' })).not.toBeInTheDocument();
   });
 
   it('in Arabic', async () => {
@@ -259,7 +274,7 @@ describe('HR and managers', () => {
     window.history.replaceState(null, '', '/leave/balances?tab=changes&status=CANCELLED');
     renderScreen(<LeaveBalancesPage />, { client: api.client, locale: 'en', permissions: grantedPermissions(HR) });
     const table = await screen.findByRole('table', { name: 'Leave change requests' });
-    expect(await within(table).findByText(/Approved, but not applied: .* If the pay must change, add an entry to the next run\./)).toBeInTheDocument();
+    expect(await within(table).findByText(/Approved, but not applied: .* If the pay must change, add an entry to the next run\. If the reason is a final settlement .* settle the difference by hand\./)).toBeInTheDocument();
   });
 
   it('the list of changes names the person and filters by kind', async () => {
@@ -340,10 +355,19 @@ describe('the rules of the form', () => {
     expect(reasonError('   ', true)).toBe('leave:form.required');
     expect(reasonError(' 123456789 ', true)).toBe('leave:takeBack.refused.LENGTH');
   });
+  it('a final settlement is said in own words, to HR with what to do, and to the approver', () => {
+    const details = [{ field: 'settlement', code: 'SETTLED' }];
+    expect(changeRefusal('EXTEND', details, true).whole).toBe('leave:settled.mine');
+    expect(changeRefusal('EXTEND', details, false).whole).toBe('leave:settled.hr');
+    for (const field of ['settlement', 'request_id']) {
+      const failure = { kind: 'error', code: 'CONFLICT', details: [{ field, code: 'SETTLED' }] } as unknown as ApiFailure;
+      expect(refusalOf(failure, 'you')).toMatchObject({ key: 'approvals:decide.settled', at: 'form' });
+    }
+  });
   it('puts a refusal where it belongs', () => {
-    expect(changeRefusal('EXTEND', [{ field: 'end_date', code: 'OVERLAPS' }]).date).toBe('leave:error.OVERLAPS');
-    expect(changeRefusal('EXTEND', [{ field: 'kind', code: 'CHANGE_OPEN' }]).whole).toBe('leave:change.refused.CHANGE_OPEN');
-    expect(changeRefusal('EXTEND', [{ field: 'end_date', code: 'SOMETHING_NEW' }]).date).toBe('leave:form.invalid');
-    expect(changeRefusal('EXTEND', [])).toEqual({ whole: null, date: null, reason: null });
+    expect(changeRefusal('EXTEND', [{ field: 'end_date', code: 'OVERLAPS' }], true).date).toBe('leave:error.OVERLAPS');
+    expect(changeRefusal('EXTEND', [{ field: 'kind', code: 'CHANGE_OPEN' }], true).whole).toBe('leave:change.refused.CHANGE_OPEN');
+    expect(changeRefusal('EXTEND', [{ field: 'end_date', code: 'SOMETHING_NEW' }], true).date).toBe('leave:form.invalid');
+    expect(changeRefusal('EXTEND', [], true)).toEqual({ whole: null, date: null, reason: null });
   });
 });

@@ -29,6 +29,7 @@ import {
   paperRefusal,
   paperRequired,
   refusalMessage,
+  settledRefusal,
   serverFieldErrors,
   toCivil,
   toLeaveRequestInput,
@@ -176,6 +177,8 @@ export function RequestLeaveDialog({
 
   function set<K extends keyof LeaveFormValues>(field: K, value: LeaveFormValues[K]) {
     setValues((prev) => ({ ...prev, [field]: value }));
+    // Other dates or another type may be outside the settlement.
+    setPersonError((prev) => (prev?.startsWith('leave:settled.') ? null : prev));
     if (field in errors) setErrors((prev) => ({ ...prev, [field]: undefined }));
     // Another date or type: what the server said about the window was about the old one.
     if (field === 'start_date' || field === 'leave_type_code') {
@@ -231,7 +234,8 @@ export function RequestLeaveDialog({
     const { employee_id: employeeError, ...fieldErrors } = server;
     setErrors(fieldErrors);
     // "Your user is not linked to an employee" / "inactive" belong to no field: shown instead of the generic failure.
-    setPersonError(employeeError ?? null);
+    const settled = settledRefusal(outcome.failure.details, !employeeId);
+    setPersonError(employeeError ?? settled);
     const refusedPaper = paperRefusal(outcome.failure.details);
     setPaperProblem(refusedPaper);
     const refusedReason = windowReasonRefusal(outcome.failure.details);
@@ -244,7 +248,7 @@ export function RequestLeaveDialog({
     setReasonProblem(refusedReason);
     const refusedPart = halfDayRefusal(outcome.failure.details);
     setPartRefused(refusedPart);
-    setFailure(employeeError ? null : outcome.failure);
+    setFailure(employeeError || settled ? null : outcome.failure);
     return Object.keys(fieldErrors).length > 0 || refusedPaper !== null || refusedReason !== null || refusedPart !== null;
   }
 
