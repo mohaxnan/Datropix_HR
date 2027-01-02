@@ -515,13 +515,14 @@ async fn overtime_that_waits_needs_an_answer() {
 #[tokio::test]
 async fn what_is_not_taken_back_stays_out() {
     let w = world().await;
-    let change = tenancy::settings::SettingChange {
-        key: tenancy::settings::ATTENDANCE_DIFFERENCE_RECOVERY.to_owned(),
-        value: Some(json!("OFF")),
-    };
-    tenancy::settings::update_settings(w.db.app_user(), &caller(&w.owner), &meta(), &[change])
-        .await
-        .unwrap();
+    company_sets(
+        &w,
+        &[(
+            tenancy::settings::ATTENDANCE_DIFFERENCE_RECOVERY,
+            json!("OFF"),
+        )],
+    )
+    .await;
     let [who] = leavers(&w, ["S952"]).await;
     let gone = changed(&w, &who, 8, absent()).await;
     changed(&w, &who, 10, overtime(60)).await;
@@ -823,4 +824,128 @@ async fn a_day_without_a_price_stays_a_warning() {
         .await
         .unwrap();
     assert!(!warned(&read(&w, draft.id).await, DIFFERENCES_OPEN));
+}
+
+async fn company_sets(w: &World, settings: &[(&str, Value)]) {
+    let changes: Vec<_> = settings
+        .iter()
+        .map(|(key, value)| tenancy::settings::SettingChange {
+            key: (*key).to_owned(),
+            value: Some(value.clone()),
+        })
+        .collect();
+    tenancy::settings::update_settings(w.db.app_user(), &caller(&w.owner), &meta(), &changes)
+        .await
+        .unwrap();
+}
+
+/// q1142-3: twenty late minutes of each of two days are inside the allowance of the month, both together are not. A company that takes nothing
+/// back does not take what they cost together either.
+#[tokio::test]
+async fn days_that_cost_something_only_together_are_not_taken_back() {
+    use tenancy::settings::{
+        ATTENDANCE_DIFFERENCE_RECOVERY, LATE_ALLOWANCE_MINUTES, LATE_DEDUCTION,
+    };
+    let w = world().await;
+    let late = || {
+        let mut late = overtime(0);
+        late["late_minutes"] = json!(20);
+        late
+    };
+    company_sets(
+        &w,
+        &[
+            (LATE_DEDUCTION, json!("MINUTE_RATE")),
+            (LATE_ALLOWANCE_MINUTES, json!(30)),
+        ],
+    )
+    .await;
+    let [who] = leavers(&w, ["S960"]).await;
+    changed(&w, &who, 8, late()).await;
+    changed(&w, &who, 9, late()).await;
+    let draft = draft_of(&w, &who).await;
+    let (pay, taken, _) = sums(&draft);
+    assert!(pay == 0 && taken > 0, "taken back: {taken}");
+    company_sets(&w, &[(ATTENDANCE_DIFFERENCE_RECOVERY, json!("OFF"))]).await;
+    let again = recalculated(&w, draft.id).await;
+    assert_eq!(
+        states(&again),
+        [(State::Taken, Some(0)), (State::NotTakenBack, Some(-taken))]
+    );
+    assert_eq!((sums(&again).0, sums(&again).1), (0, 0));
+}
+
+/// q1142-1: a day that was settled and changes again is measured against what was settled, also beside a day that HR had added to a salary
+/// before that.
+#[tokio::test]
+async fn a_day_that_changes_twice_is_measured_against_what_was_settled() {
+    let w = world().await;
+    let [who] = leavers(&w, ["S961"]).await;
+    let added = changed(&w, &who, 8, absent()).await;
+    let settled = changed(&w, &who, 10, overtime(60)).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let december: Uuid = sqlx::query_scalar(
+        "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) VALUES ($1, $2, DATE '2026-12-01') RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for (id, status, sheet, reason, ago) in [
+        (added, "ADDED", Some(december), None, 2),
+        (settled, "SETTLED_OUTSIDE", None, Some("synthetic"), 1),
+    ] {
+        sqlx::query(
+            "UPDATE time_sheet_differences SET status = $2, settled_sheet_id = $3, reason = $4, decided_by_membership_id = $5, \
+             decided_at = now() - make_interval(hours => $6) WHERE id = $1",
+        )
+        .bind(id)
+        .bind(status)
+        .bind(sheet)
+        .bind(reason)
+        .bind(w.hr.membership_id)
+        .bind(ago)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    changed(&w, &who, 10, absent()).await;
+    let draft = draft_of(&w, &who).await;
+    assert_eq!(
+        states(&draft),
+        [
+            (State::Taken, Some(-DAY)),
+            (State::Taken, Some(-DAY - HOUR))
+        ]
+    );
+}
+
+/// q1142-2: HR answered the overtime, and then the day changed so that none waits. The sheet gets the day as it is.
+#[tokio::test]
+async fn an_answer_about_overtime_that_is_gone_is_not_written() {
+    let w = world().await;
+    let [who] = leavers(&w, ["S962"]).await;
+    let worked = changed(&w, &who, 10, value(DayStatus::Present, 0, 90)).await;
+    let draft = draft_of(&w, &who).await;
+    choose(&w, &w.hr, (&draft, worked), take(Some(60), Some(REASON)))
+        .await
+        .unwrap();
+    changed_again(&w, worked, overtime(60)).await;
+    let again = recalculated(&w, draft.id).await;
+    assert_eq!(states(&again), [(State::Taken, Some(HOUR))]);
+    let sent = submit(&w, draft.id).await.unwrap();
+    let confirmed = decide(&w, &sent, Decision::Approve).await;
+    assert_eq!(confirmed.status, SettlementStatus::Confirmed);
+    assert_eq!(decided(&w, worked).await.2, [60, 0, 0]);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let audited: Value = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE entity_type = 'time_sheet_difference' AND entity_id = $1",
+    )
+    .bind(worked)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(audited["accepted_minutes"], Value::Null);
 }

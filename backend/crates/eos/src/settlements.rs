@@ -443,7 +443,7 @@ pub struct Settlement {
     /// ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they are not in
     /// `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
     /// ATTENDANCE_CHOICE_OUTDATED (a day changed after somebody chose about its difference: blocks sending until he chooses again, line CHANGED),
-    /// ATTENDANCE_OVERTIME_BY_HAND (a TAKEN line has `by_hand`: its month paid overtime by hand, so HR settles that part by hand),
+    /// ATTENDANCE_OVERTIME_BY_HAND (a TAKEN line has `by_hand`, or a NOT_TAKEN_BACK one has it in his favour: HR settles that part by hand),
     /// ATTENDANCE_DIFFERENCES_CHANGED (one of `attendance_lines` was worth something else when it was approved, so it went back to DRAFT: read
     /// the lines and send it again), PAID_WITHOUT_SHEET (`unconfirmed_sheets`: a monthly
     /// sheet of his is open although his run was sent without it; what it will say is not known; it stops nothing; not in the list), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's
@@ -1729,6 +1729,9 @@ pub async fn submit(
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
     let before = lock_draft(&mut tx, id).await?;
     refuse_own(&mut tx, caller, before.employee_id, "settlement_id").await?;
+    // From here on no run and no sheet settles one of his attendance differences (T-0290). Before any loan is locked, as whoever locks a run
+    // does (q1142-5).
+    payroll::settlement_differences::hold(&mut tx, before.employee_id, true).await?;
     // No run pays him a loan from now on (T-0279 S5); one that a sent or locked run carries stops the sending below.
     loans::run_payout::leaves(
         &mut tx,
@@ -1737,8 +1740,6 @@ pub async fn submit(
         before.employee_id,
     )
     .await?;
-    // From here on no run and no sheet settles one of his attendance differences (T-0290).
-    payroll::settlement_differences::hold(&mut tx, before.employee_id, true).await?;
     let fresh = recalculate_in(
         &mut tx,
         &before,

@@ -358,6 +358,9 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | q0175-4 (deploy order) | row "Release" below, AREA.md, the header of 0174, README of eos |
 | q1139-1 | both attendance warnings are worked out at each reading in every state, also once it is paid; test in `both_directions_are_taken_and_settled_once` |
 | q1139-3 | `attendance_differences.overtime_waiting_minutes`: overtime that waits is in no amount and is said in minutes |
+| q1142-1, -2, -3 (money review) | fixed, one test each: days HR added and days nobody decided are priced in two steps; accepted minutes are written only while overtime waits; with "do not take back" a day that costs something only beside the others is not taken, and what is due to him is paid beside a part by hand |
+| q1142-5 | sheets (and runs) are held before the loans, in the sending and in the decision job |
+| q1142-4, -6, -7 | open: one test with a correction once #1137 is joined; a left-out day whose overtime waited is only in the count; the web shows the lines before sending |
 | q1137-1 | one day is taken by one of run, difference, correction: a day with a difference that is not VOID belongs to it (agreed with T-0293, #1137 at 924c2ab4b); the claim needs nothing more. Both branches join without a conflict of text |
 | Added here | warning ATTENDANCE_OVERTIME_BY_HAND: overtime of a taken day that its month paid by hand is in no amount |
 | Known limit | a raise for the past entered after the confirmation does not price a settled day again |

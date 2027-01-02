@@ -58601,8 +58601,8 @@ components:
             ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they
             are not in `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
             ATTENDANCE_CHOICE_OUTDATED (a day changed after somebody chose about its difference: blocks sending until he chooses again, line
-            CHANGED), ATTENDANCE_OVERTIME_BY_HAND (a TAKEN line has `by_hand`: its month paid overtime by hand, so HR settles that part by
-            hand), ATTENDANCE_DIFFERENCES_CHANGED (one of `attendance_lines` was worth
+            CHANGED), ATTENDANCE_OVERTIME_BY_HAND (a TAKEN line has `by_hand`, or a NOT_TAKEN_BACK one has it in his favour: HR settles that
+            part by hand), ATTENDANCE_DIFFERENCES_CHANGED (one of `attendance_lines` was worth
             something else when it was approved, so it went back to DRAFT: read the lines and send it again), PAID_WITHOUT_SHEET (`unconfirmed_sheets`: a
             monthly sheet of his is open although his run was sent without it; what it will say is not known; it stops nothing; not in the
             list), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),

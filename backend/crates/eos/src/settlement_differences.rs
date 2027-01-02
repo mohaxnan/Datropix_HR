@@ -32,7 +32,8 @@ pub const LINES_CHANGED: &str = "ATTENDANCE_LINES_CHANGED";
 /// Warning: at the approval a line was another one than at the sending, so the settlement went back to DRAFT.
 pub const DIFFERENCES_CHANGED: &str = "ATTENDANCE_DIFFERENCES_CHANGED";
 
-/// Warning: a day that is taken has overtime that its month paid by hand. It is in no amount: HR settles it by hand.
+/// Warning: a day that is taken has overtime that its month paid by hand, or one that is not taken back has such overtime in his favour. It is
+/// in no amount: HR settles it by hand.
 pub const OVERTIME_BY_HAND: &str = "ATTENDANCE_OVERTIME_BY_HAND";
 
 /// The differences nobody has to settle beside the settlement: taken, left out, or not taken back by the company.
@@ -48,9 +49,11 @@ pub(crate) fn handled(lines: &[SettlementDifferenceLine]) -> Vec<Uuid> {
 
 pub(crate) fn warnings_of(lines: &[SettlementDifferenceLine]) -> Vec<&'static str> {
     let any = |state| lines.iter().any(|line| line.state == state);
-    let by_hand = lines
-        .iter()
-        .any(|line| line.state == SettlementDifferenceState::Taken && line.by_hand.is_some());
+    let by_hand = lines.iter().any(|line| match (line.state, line.by_hand) {
+        (SettlementDifferenceState::Taken, Some(_)) => true,
+        (SettlementDifferenceState::NotTakenBack, Some(by_hand)) => by_hand.halalas() > 0,
+        _ => false,
+    });
     [
         (CHOICE_OUTDATED, any(SettlementDifferenceState::Changed)),
         (OVERTIME_BY_HAND, by_hand),

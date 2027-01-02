@@ -140,7 +140,10 @@ pub async fn settle_in_settlement(
             SheetDifferenceStatus::Ignored
         };
         let mut after = found.after.clone();
-        if let Some(minutes) = one.accepted.filter(|_| one.taken && !added) {
+        // The day can have changed since the answer: without overtime that waits there is nothing to accept (q1142-2).
+        let waits = one.taken && !added && after.overtime_waiting_minutes > 0;
+        let accepted = one.accepted.filter(|_| waits);
+        if let Some(minutes) = accepted {
             after.accept_overtime(minutes);
         }
         let after = serde_json::to_value(&after).map_err(|_| AppError::internal())?;
@@ -175,7 +178,7 @@ pub async fn settle_in_settlement(
                 before: None,
                 after: Some(json!({
                     "employee_id": employee, "work_date": found.date, "status": status.db_value(),
-                    "accepted_minutes": one.accepted, "eos_settlement_id": settlement,
+                    "accepted_minutes": accepted, "eos_settlement_id": settlement,
                 })),
             },
         )

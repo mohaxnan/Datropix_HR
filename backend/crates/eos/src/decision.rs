@@ -129,6 +129,12 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     let mut exit_items = Vec::new();
     // A settlement sent before the release that takes them says nothing about them.
     let knows_attendance = calculation.get("attendance").is_some();
+    if next == SettlementStatus::Confirmed && knows_attendance {
+        // Before the loans, as whoever locks a run does (q1142-5).
+        payroll::settlement_differences::hold(&mut tx, employee_id, false)
+            .await
+            .map_err(|_| JobFailure::retry("hold the attendance sheets failed"))?;
+    }
     if next == SettlementStatus::Confirmed {
         // The loan deduction was fixed at submit. If the free balance moved since (a payroll run
         // now holds an installment, or a new loan became ACTIVE), confirming would deduct twice or
@@ -194,9 +200,6 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     if next == SettlementStatus::Confirmed && knows_attendance {
         // No run and no sheet touched these days since the sending, but the days themselves can have changed.
         let unread = |_| JobFailure::retry("read the attendance differences failed");
-        payroll::settlement_differences::hold(&mut tx, employee_id, false)
-            .await
-            .map_err(unread)?;
         let sent = settlements::load(&mut tx, id)
             .await
             .map_err(unread)?
