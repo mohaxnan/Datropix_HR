@@ -62,10 +62,11 @@ async fn each_tenant_reads_only_its_own_rows_in_every_tenant_table() {
         assert_sees_only_own_rows(role_db, &b).await;
     }
 
-    // Exact counts for A: 1 membership, 1 role, 1 note, 1 job.
+    // Exact counts for A: 1 membership, 1 role, 1 note, 1 job. The counters have a row per kind: rule, violation, report.
     let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
     for table in TENANT_TABLES.iter().map(|t| t.name) {
-        assert_eq!(count_rows(&mut tx, table).await, (1, 0), "{table}");
+        let own = if table == "discipline_counters" { 3 } else { 1 };
+        assert_eq!(count_rows(&mut tx, table).await, (own, 0), "{table}");
     }
     tx.rollback().await.unwrap();
     db.drop_database().await;

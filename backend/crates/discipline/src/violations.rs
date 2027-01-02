@@ -162,7 +162,7 @@ pub struct Violation {
     pub deducted_amount: Money,
     /// The investigation (the employee's statement and the findings). `null` when the violation
     /// concerns the caller himself (his membership is linked to the violation's employee): no one
-    /// reads the notes on his own violations, HR roles included (T-0136). Every other field stays.
+    /// reads the notes on his own violations, HR roles included (T-0136).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub investigation_notes: Option<String>,
     pub warnings: Vec<String>,
@@ -188,7 +188,7 @@ pub struct Violation {
     /// (T-0244 S5): nothing more is deducted.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub waived_at: Option<Timestamp>,
-    /// Why it was given up; stays under RLS, never logged.
+    /// Why it was given up; stays under RLS, never logged. `null` when the violation concerns the caller himself.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub waive_reason: Option<String>,
     pub created_at: Timestamp,
@@ -860,9 +860,9 @@ pub(crate) async fn forbid_own_record(
     Ok(())
 }
 
-/// THE one place that decides who reads the investigation notes in the HR views (T-0136, decision
+/// THE one place that decides who reads the free text about a violation in the HR views (T-0136, decision
 /// t131-2): never the employee the violation concerns, even when he holds the HR permissions.
-/// Blanks `investigation_notes` of every violation of the caller's own employee record (his
+/// Blanks `investigation_notes` and `waive_reason` of every violation of the caller's own employee record (his
 /// membership's link); a caller without a link, and other employees' violations, keep them. Every
 /// response that carries `Violation` passes through here.
 pub(crate) async fn hide_own_notes(
@@ -875,7 +875,10 @@ pub(crate) async fn hide_own_notes(
         violations
             .iter_mut()
             .filter(|v| v.employee_id == own)
-            .for_each(|v| v.investigation_notes = None);
+            .for_each(|v| {
+                v.investigation_notes = None;
+                v.waive_reason = None;
+            });
     }
     Ok(())
 }
