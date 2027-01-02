@@ -3759,6 +3759,35 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"basis": "FULL", "allowance_codes": [], "expected_version": 0})),
             ADMINS,
         ),
+        // T-0290 S-B: a month of wage for every year of service, which is more than the law.
+        case(
+            "GET",
+            "/v1/eos/settlement-formulas",
+            "/v1/eos/settlement-formulas".into(),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/eos/settlement-formulas/groups/{pay_group_id}",
+            format!(
+                "/v1/eos/settlement-formulas/groups/{}",
+                fixture.payroll.pay_group
+            ),
+            Some(
+                json!({"formula": "AWARD", "effective_from": "2031-01-01", "expected_last_id": null,
+                "parts": [{"type": "VARIABLE", "key": "AWARD_WAGE"}, {"type": "OPERATOR", "name": "TIMES"},
+                          {"type": "VARIABLE", "key": "SERVICE_YEARS"}]}),
+            ),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/eos/settlement-formulas/preview",
+            "/v1/eos/settlement-formulas/preview".into(),
+            Some(json!({"formula": "AWARD", "parts": [{"type": "VARIABLE", "key": "AWARD_WAGE"}]})),
+            HR,
+        ),
         case(
             "GET",
             "/v1/eos/settlements",

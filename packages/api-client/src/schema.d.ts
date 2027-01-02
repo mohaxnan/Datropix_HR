@@ -2075,6 +2075,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlement-formulas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSettlementFormulas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlement-formulas/groups/{pay_group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createSettlementFormulaVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlement-formulas/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewSettlementFormula"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlement-settings": {
         parameters: {
             query?: never;
@@ -16082,7 +16130,7 @@ export interface components {
             key: components["schemas"]["FormulaVariableKey"];
             name_ar: string;
             name_en: string;
-            /** @description The texts it can be compared with, by `=` only. Empty: it is a number. */
+            /** @description The texts it can be compared with, by `=` only. Empty: it is a number, or for FIXED_TERM_CONTRACT a condition. */
             texts: components["schemas"]["FormulaText"][];
         };
         /**
@@ -16091,9 +16139,11 @@ export interface components {
          *     multiplied with, so `FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS` pays what the allowance pays without a formula.
          *     `WORKING_DAYS` are the days of the month in service, absent and leave days too. `VACATION_DAYS` and `DAYS_TYPE` are
          *     about a leave whose salary is paid ahead: 0 and WORKING in an ordinary run, which every run is today.
+         *     `AWARD_WAGE` and the values after it are about the end of the service and only for the formulas of a settlement
+         *     (getSettlementFormulas); a pay item refuses them (VARIABLE_NOT_ALLOWED). `FIXED_TERM_CONTRACT` is a condition.
          * @enum {string}
          */
-        FormulaVariableKey: "DAYS_IN_MONTH" | "WORKING_DAYS" | "VACATION_DAYS" | "DAYS_TYPE" | "HOURS_IN_DAY" | "HOURS" | "DAYS" | "VALUE" | "MULTIPLIER" | "RATE" | "FIXED_AMOUNT" | "FULL_PACKAGE" | "BASIC_SALARY";
+        FormulaVariableKey: "DAYS_IN_MONTH" | "WORKING_DAYS" | "VACATION_DAYS" | "DAYS_TYPE" | "HOURS_IN_DAY" | "HOURS" | "DAYS" | "VALUE" | "MULTIPLIER" | "RATE" | "FIXED_AMOUNT" | "FULL_PACKAGE" | "BASIC_SALARY" | "AWARD_WAGE" | "LEAVE_WAGE" | "SERVICE_DAYS" | "SERVICE_YEARS" | "LEAVE_DAYS" | "REMAINING_CONTRACT_DAYS" | "FIXED_TERM_CONTRACT";
         /** @description What a formula of this item may be made of. */
         FormulaWords: {
             /** @description The allowances in use, without the item itself: the amount entered for the employee is the variable `FIXED_AMOUNT`. */
@@ -16471,6 +16521,20 @@ export interface components {
         /** @description Conditions that must ALL hold (1–10). */
         GroupRuleSet: {
             conditions: components["schemas"]["GroupCondition"][];
+        };
+        /** @description The formulas of one pay group. */
+        GroupSettlementFormulas: {
+            /** @description The pay group is on. */
+            active: boolean;
+            is_default: boolean;
+            /** Format: uuid */
+            legal_entity_id: string;
+            name_ar: string;
+            name_en: string | null;
+            /** Format: uuid */
+            pay_group_id: string;
+            /** @description By formula and day, oldest first; of one day in the order they were saved. Empty: the rules of the company pay. */
+            versions: components["schemas"]["SettlementFormulaVersion"][];
         };
         /** @description A group in the list (without its rules and named people). */
         GroupSummary: {
@@ -27179,6 +27243,157 @@ export interface components {
             /** @description The `notice_pay` HR saw: 409 `seen_notice_pay` AMOUNTS_CHANGED. */
             seen_notice_pay?: components["schemas"]["Money"] | null;
         };
+        /** @description What one formula may be made of, and what pays when a group states none. */
+        SettlementFormulaBase: {
+            /** @description The article of the Labour Law that sets its least amount: 84, 85, 111 or 77. */
+            article: string;
+            formula: components["schemas"]["SettlementFormulaKind"];
+            /**
+             * @description The company's rules in force today written as a formula: what an editor starts from. Saved as it is, it pays what
+             *     the rules pay.
+             */
+            rules_formula: components["schemas"]["ItemFormula"];
+            /** @description The numbers of an example to start with. */
+            sample: components["schemas"]["SettlementFormulaSample"];
+            /**
+             * @description `items` is empty: no allowance is named. The first variable is the monthly wage of this formula, and it is the only
+             *     one it has: AWARD_WAGE, LEAVE_WAGE, or FULL_PACKAGE for ART_77. Show its description, which says what it counts.
+             */
+            words: components["schemas"]["FormulaWords"];
+        };
+        /** @description A case in which the formula gives too little. */
+        SettlementFormulaCase: {
+            /** @description What the formula gives. Null: it cannot be worked out, `problem` says why. */
+            amount: components["schemas"]["Money"] | null;
+            /** @description What is due in this case. */
+            least: components["schemas"]["Money"];
+            problem: components["schemas"]["FormulaStopReason"] | null;
+            sample: components["schemas"]["SettlementFormulaSample"];
+        };
+        /** @description The formula with the numbers of the example. */
+        SettlementFormulaExample: {
+            /** @description What the formula gives. Null: it cannot be worked out with these numbers, and the rules pay. */
+            amount: components["schemas"]["Money"] | null;
+            /** @description What the company's rules give. */
+            by_rules: components["schemas"]["Money"];
+            /** @description What is paid: the larger of the two. */
+            paid: components["schemas"]["Money"];
+            problem: components["schemas"]["FormulaStopReason"] | null;
+            /** @description `problem` in words. */
+            problem_ar: string | null;
+            problem_en: string | null;
+            /** @description The formula gives less than the rules, so the amount is raised to theirs. */
+            raised: boolean;
+            sample: components["schemas"]["SettlementFormulaSample"];
+        };
+        /** @description A new version of one formula of a pay group. */
+        SettlementFormulaInput: {
+            /** @description It counts for a last working day from this one on. Another version may start on the same day: the newest counts. */
+            effective_from: components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description The `id` of the version of this group and formula with `last`, null when there is none: 409 STALE_VERSION when somebody
+             *     saved meanwhile.
+             */
+            expected_last_id: string | null;
+            formula: components["schemas"]["SettlementFormulaKind"];
+            /**
+             * @description The whole formula, or null for the rules of the company again. `parts.<n>` with the code of the problem, as for a pay
+             *     item. `parts` BELOW_LEGAL_MINIMUM: less than the Labour Law in one of the fixed cases; `parts` CANNOT_BE_WORKED_OUT
+             *     in one of them. The message says the article and the case, and previewSettlementFormula has it in numbers. `parts`
+             *     NOTHING_TO_END: null, and the group states no formula on that day.
+             */
+            parts: components["schemas"]["FormulaPart"][] | null;
+        };
+        /**
+         * @description What a formula of a settlement works out. AWARD: the end-of-service award for every reason but a resignation; a reason without
+         *     an award has none with a formula either. RESIGNATION_AWARD: the award of somebody who resigned, its reduction included (a
+         *     resignation under Art. 87 is paid by AWARD). LEAVE_BALANCE: the unused annual leave. ART_77: the compensation for an end
+         *     without a valid reason.
+         * @enum {string}
+         */
+        SettlementFormulaKind: "AWARD" | "RESIGNATION_AWARD" | "LEAVE_BALANCE" | "ART_77";
+        /** @description What a formula says and gives. */
+        SettlementFormulaPreview: {
+            /**
+             * @description The first of the fixed cases in which it gives less than the Labour Law (`article` in SettlementFormulaBase), or cannot be
+             *     worked out. Not every possible case is tried: a settlement is compared again with the numbers of the employee.
+             */
+            below_law: components["schemas"]["SettlementFormulaCase"] | null;
+            /**
+             * @description The first of them in which it gives less than the company's own rules. It can be saved; such an employee is paid by the
+             *     rules.
+             */
+            below_rules: components["schemas"]["SettlementFormulaCase"] | null;
+            example: components["schemas"]["SettlementFormulaExample"] | null;
+            /** @description What is wrong with the formula itself, in the order of the parts. Not empty: `below_law`, `below_rules` and `example` are null. */
+            problems: components["schemas"]["FormulaProblem"][];
+            /** @description What stands there, in words; also for a formula that is not valid. */
+            sentence: components["schemas"]["FormulaSentence"];
+            /** @description It can be saved: `problems` is empty and `below_law` is null. Keep the save button off while it is false. */
+            valid: boolean;
+        };
+        /** @description A formula to look at, with the numbers of an example. */
+        SettlementFormulaPreviewInput: {
+            /** @description The day whose company rules it is compared with. Null or left out: today. */
+            effective_from?: components["schemas"]["CivilDate"] | null;
+            formula: components["schemas"]["SettlementFormulaKind"];
+            parts: components["schemas"]["FormulaPart"][];
+            /**
+             * @description Null or left out: the numbers of `sample` in SettlementFormulaBase. Field `sample.<name>` OUT_OF_RANGE: a wage from 0.01 to
+             *     1,000,000,000 SAR, service of 1 to 21,960 days, leave of 0 to 2,000 days, 0 to 21,960 days left;
+             *     `sample.basic_salary` ABOVE_WAGE.
+             */
+            sample?: components["schemas"]["SettlementFormulaSample"] | null;
+        };
+        SettlementFormulas: {
+            /** @description The four formulas: AWARD, RESIGNATION_AWARD, LEAVE_BALANCE, ART_77. */
+            formulas: components["schemas"]["SettlementFormulaBase"][];
+            /** @description Every pay group, by legal entity, the default one first; also those turned off. */
+            groups: components["schemas"]["GroupSettlementFormulas"][];
+            /** @description False: the formulas are saved and no settlement reads them yet. Say so beside them. */
+            in_effect: boolean;
+            /** @description The caller may save a version. */
+            may_change: boolean;
+        };
+        /** @description The numbers a formula is worked out with. Of a contract without an end only that it has none counts. */
+        SettlementFormulaSample: {
+            basic_salary: components["schemas"]["Money"];
+            /** @description The contract has an end. Only ART_77 reads it, and the next one. */
+            fixed_term?: boolean;
+            /**
+             * Format: int32
+             * @description Hundredths of a day. Only LEAVE_BALANCE reads it.
+             */
+            leave_days_x100?: number;
+            /** @description The monthly wage of this formula: AWARD_WAGE, LEAVE_WAGE, or for ART_77 FULL_PACKAGE. */
+            monthly_wage: components["schemas"]["Money"];
+            /**
+             * Format: int32
+             * @description From after the last working day to the end of the contract, a whole month as 30 days.
+             */
+            remaining_contract_days?: number;
+            /** Format: int32 */
+            service_days: number;
+        };
+        /** @description One version of a formula of a pay group. */
+        SettlementFormulaVersion: {
+            created_at: components["schemas"]["Timestamp"];
+            /** @description Null: saved by a user without an employee record. */
+            created_by: components["schemas"]["EmployeeRef"] | null;
+            effective_from: components["schemas"]["CivilDate"];
+            formula: components["schemas"]["SettlementFormulaKind"];
+            /** Format: uuid */
+            id: string;
+            /** @description The one of its group and formula in force today. */
+            in_force: boolean;
+            /** @description The one of its group and formula that was saved last. Its `id` is sent as `expected_last_id` with the next one. */
+            last: boolean;
+            /** @description A newer version starts on the same day, so this one never counts. */
+            replaced: boolean;
+            /** @description Null: from that day on the rules of the company pay again. */
+            stated: components["schemas"]["ItemFormula"] | null;
+        };
         /** @description A new settlement draft. */
         SettlementInput: {
             /** Format: uuid */
@@ -35510,6 +35725,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EosRulesVersion"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSettlementFormulas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The formulas each pay group states for its settlements, every version, with what a formula may be made of and the company's rules written as one. Needs `eos.settlement.read`. A group without a version is paid by the rules. `in_effect` is false while no settlement reads them. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementFormulas"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createSettlementFormulaVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementFormulaInput"];
+            };
+        };
+        responses: {
+            /** @description Saved; the group as it is now. Needs `eos.rule.manage`. A formula that gives less than the Labour Law in a fixed case is refused (400 `parts` BELOW_LEGAL_MINIMUM). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupSettlementFormulas"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewSettlementFormula: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementFormulaPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description What the formula says and gives with typed numbers, and the first case in which it is too low. Needs `eos.settlement.read`; nothing is saved and no employee is read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementFormulaPreview"];
                 };
             };
             /** @description Any error, in the standard error format. */
