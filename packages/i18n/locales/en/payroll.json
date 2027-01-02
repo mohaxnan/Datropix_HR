@@ -359,7 +359,7 @@
     "LOAN_PAYOUT": "Loan paid out",
     "DISCIPLINARY_DEDUCTION": "Disciplinary deduction",
     "SUSPENSION_UNPAID": "Unpaid suspension",
-    "DISCIPLINARY_REFUND": "Penalty refund (objection)",
+    "DISCIPLINARY_REFUND": "Penalty refund",
     "CUSTODY_DAMAGE": "Charge for a damaged or lost custody item",
     "BONUS": "Bonus",
     "COMMISSION": "Commission",
@@ -1241,7 +1241,7 @@
       "loan_installments": "Loan and advance installments: {{n}}",
       "loan_payouts": "Loans this run was to pay out; the next one does: {{n}}",
       "penalties": "Penalties: {{n}}",
-      "refunds": "Penalty refunds after an objection: {{n}}",
+      "refunds": "Penalty refunds: {{n}}",
       "corrections": "Corrections of earlier payslips: {{n}}",
       "laterPeople": "Employees affected: {{n}}",
       "late_joiners": "Months since joining that this run would have paid; they are owed again. Employees: {{n}}"
