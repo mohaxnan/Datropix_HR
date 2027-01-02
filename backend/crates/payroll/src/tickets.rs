@@ -44,11 +44,11 @@ use crate::entry_ways::EntryPaymentWay;
 use crate::open_payments::needle;
 use crate::payments::month_of;
 use crate::ticket_policy::{self, TicketPayment, TicketRule};
-use crate::trip_pay::{FLIGHT_TICKET, Stale, ask_for_calculation, may_let_go};
+use crate::trip_pay::{FLIGHT_TICKET, Stale, ask_for_calculation, may_let_go, ticket_began};
 use crate::trip_switch;
 use crate::trips::{
     RequestRights, TripPayment, TripStatus, TripWithdrawInput, TripWithdrawal, Viewer,
-    require_on_employee, resolve_employee,
+    require_on_employee, resolve_employee, settled_of,
 };
 use crate::{
     MODULE, Payroll, TICKET_MANAGE, TICKET_READ, TICKET_REQUEST, TICKET_REQUEST_ON_BEHALF,
@@ -214,9 +214,13 @@ pub struct Ticket {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
     /// Null while no run carries it: an approved request with an amount above 0 enters the next calculation of an open run that does not
-    /// end before its year begins.
+    /// end before its year begins, unless a settlement pays it (`in_settlement`).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub payment: Option<TripPayment>,
+    /// A settlement of his that is not cancelled has the item of flight tickets, so no payroll run takes this request while `payment` is null:
+    /// it is paid there. Said only to who holds `payroll.run.read` on him and is not he himself: a settlement can be prepared before he
+    /// knows. Otherwise false.
+    pub in_settlement: bool,
     /// APPROVED and the caller has the right to cancel it. The run that carries its amount can still refuse it.
     pub may_withdraw: bool,
     /// The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
@@ -542,6 +546,7 @@ async fn has_one(tx: &mut TenantTx, employee: Uuid, year: i32) -> Result<bool, A
 
 /// The requests as the caller may see them, in the order given. `decides`: he is a step of their approval chain.
 async fn shown(
+    module: &Payroll,
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     tickets: Vec<Stored>,
@@ -569,6 +574,17 @@ async fn shown(
     let paid = paid_months(tx, &people).await?;
     let today = Today::of(tx, &people).await?;
     let viewer = Viewer::of(tx, caller, RIGHTS).await?;
+    let waits_for_a_run = |ticket: &Stored| {
+        ticket.status == TripStatus::Approved
+            && ticket.payment.is_none()
+            && ticket.amount.is_some_and(|amount| amount > 0)
+    };
+    let free: Vec<Uuid> = tickets
+        .iter()
+        .filter(|ticket| waits_for_a_run(ticket))
+        .map(|ticket| ticket.employee_id)
+        .collect();
+    let settled = settled_of(module, tx, &free, FLIGHT_TICKET).await?;
     tickets
         .into_iter()
         .map(|ticket| {
@@ -580,6 +596,14 @@ async fn shown(
                 } else {
                     viewer.manages(caller, subject)
                 };
+            let began = ticket_began(ticket.year, ticket.created_at);
+            let in_settlement = waits_for_a_run(&ticket)
+                && viewer.reads_settlement(caller, ticket.employee_id, subject)
+                && began.is_some_and(|began| {
+                    settled
+                        .get(&ticket.employee_id)
+                        .is_some_and(|to| began <= *to)
+                });
             let (problem, terms, amount) = match ticket.status {
                 TripStatus::Pending => {
                     match today.terms(ticket.employee_id, ticket.family_members) {
@@ -619,6 +643,7 @@ async fn shown(
                 terms: terms.filter(|_| amounts_shown),
                 amount: amount.filter(|_| amounts_shown).map(Money::from_halalas),
                 payment: ticket.payment.filter(|_| amounts_shown),
+                in_settlement,
                 may_withdraw,
                 approval_request_id: ticket.approval_request_id,
                 requested_by: refs.get(&ticket.requested_by).cloned(),
@@ -636,9 +661,14 @@ async fn shown(
         .collect()
 }
 
-async fn show_one(tx: &mut TenantTx, caller: &Caller<'_>, id: Uuid) -> Result<Ticket, AppError> {
+async fn show_one(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    id: Uuid,
+) -> Result<Ticket, AppError> {
     let ticket = load(tx, id).await?.ok_or_else(AppError::internal)?;
-    let mut shown = shown(tx, caller, vec![ticket], false).await?;
+    let mut shown = shown(module, tx, caller, vec![ticket], false).await?;
     shown.pop().ok_or_else(AppError::internal)
 }
 
@@ -791,7 +821,7 @@ pub async fn submit(
     });
     let actor = Actor::from_principal(&caller.principal);
     record(&mut tx, &actor, meta, SUBMITTED, id, (None, after)).await?;
-    let created = show_one(&mut tx, caller, id).await?;
+    let created = show_one(module, &mut tx, caller, id).await?;
     tx.commit().await?;
     Ok(created)
 }
@@ -818,7 +848,7 @@ pub async fn get(module: &Payroll, caller: &Caller<'_>, id: Uuid) -> Result<Tick
     if !decides {
         require_on_employee(&mut tx, caller, TICKET_READ, ticket.employee_id).await?;
     }
-    let mut shown = shown(&mut tx, caller, vec![ticket], decides).await?;
+    let mut shown = shown(module, &mut tx, caller, vec![ticket], decides).await?;
     tx.commit().await?;
     shown.pop().ok_or_else(AppError::internal)
 }
@@ -909,7 +939,7 @@ pub async fn list(
         let (time, id) = (last.created_at.timestamp_micros(), last.id.simple());
         answer.page = PageInfo::more(format!("{time}_{id}")).map_err(|_| AppError::internal())?;
     }
-    answer.items = shown(&mut tx, caller, tickets, false).await?;
+    answer.items = shown(module, &mut tx, caller, tickets, false).await?;
     tx.commit().await?;
     Ok(answer)
 }
@@ -956,7 +986,7 @@ pub async fn withdraw(
     lock_open_runs(&mut tx).await?;
     let ticket = hold(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     if ticket.status == TripStatus::Withdrawn {
-        let answer = show_one(&mut tx, caller, id).await?;
+        let answer = show_one(module, &mut tx, caller, id).await?;
         tx.commit().await?;
         return Ok(answer);
     }
@@ -1014,7 +1044,7 @@ pub async fn withdraw(
     });
     let actor = Actor::from_principal(&caller.principal);
     record(&mut tx, &actor, meta, WITHDRAWN, id, (Some(before), after)).await?;
-    let answer = show_one(&mut tx, caller, id).await?;
+    let answer = show_one(module, &mut tx, caller, id).await?;
     tx.commit().await?;
     Ok(answer)
 }

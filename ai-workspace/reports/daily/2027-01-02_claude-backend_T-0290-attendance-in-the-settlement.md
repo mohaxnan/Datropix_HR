@@ -24,3 +24,5 @@
 
 - Done: a trip settled by hand is taken by no run; the settlement names the trips with their days. Clippy clean, contract tools 21 of 21, tests written and not run.
 - HANDOFF: short review of `payroll/src/trip_pay.rs` and `eos/src/open_attendance.rs`, then CI. Tickets use `Leavers::settled_by_hand` with their own code. The web shows `unpaid_trips.trips` and `by_hand`.
+- Second commit: a run with a trip settled meanwhile is neither sent nor locked until it is calculated again; the two trip warnings also speak when more was typed than is unpaid; a trip says `in_settlement` to HR. Tests written and not run.
+- HANDOFF, next slice: q1150-3, trips and tickets as lines of the settlement; agree the table with the tickets builder, ask for the migration number.

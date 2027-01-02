@@ -8,7 +8,8 @@
 //!   in minutes, for it is in no amount.
 //! - **Trips** that are approved and that no run pays any more, each with its days, and their sum (`unpaid_trips`, q1128-3). The settlement does
 //!   not pay them by itself yet: somebody adds the trip item to it, and from then on no run takes them (q1150-1). [`TRIPS_UNPAID`] as long as
-//!   that item is less than they are; [`TRIP_BY_HAND`] when a run carries a trip too and may still pay it, or was locked after the item was typed.
+//!   that item is not exactly their sum; [`TRIP_BY_HAND`] when a run carries a trip too and may still pay it, or was locked after the item was
+//!   typed, and when the item is more than they are: what is typed may be paid already (q1150-2).
 //! - **Flight tickets** the same way (`unpaid_tickets`, [`TICKETS_UNPAID`], [`TICKET_BY_HAND`], q1151-3), each with its year.
 //! - All are worked out anew at each reading, in every state of the settlement: a sheet can be confirmed, and a day can change, after he was
 //!   paid (q1139-1). They stop nothing and change no amount.
@@ -34,16 +35,16 @@ pub const DIFFERENCES_OPEN: &str = "ATTENDANCE_DIFFERENCES_OPEN";
 /// Warning: a monthly sheet of his is open although his run was sent without it.
 pub const PAID_WITHOUT_SHEET: &str = "PAID_WITHOUT_SHEET";
 
-/// Warning: approved business trips of his that no payroll run pays any more, and the trip item of the settlement is less than they are.
+/// Warning: approved business trips of his that no payroll run pays any more, and the trip item of the settlement is not exactly their sum.
 pub const TRIPS_UNPAID: &str = "BUSINESS_TRIPS_UNPAID";
 
-/// Warning: an addition of the settlement is the item of business trips, and a payroll run carries a trip of his too.
+/// Warning: an addition of the settlement is the item of business trips, and a payroll run carries a trip of his too, or it is more than his unpaid trips.
 pub const TRIP_BY_HAND: &str = "BUSINESS_TRIP_BY_HAND";
 
-/// Warning: approved flight tickets of his that no payroll run pays any more, and the ticket item of the settlement is less than they are.
+/// Warning: approved flight tickets of his that no payroll run pays any more, and the ticket item of the settlement is not exactly their sum.
 pub const TICKETS_UNPAID: &str = "FLIGHT_TICKETS_UNPAID";
 
-/// Warning: an addition of the settlement is the item of flight tickets, and a payroll run carries a ticket request of his too.
+/// Warning: an addition of the settlement is the item of flight tickets, and a payroll run carries a ticket request of his too, or it is more than his unpaid tickets.
 pub const TICKET_BY_HAND: &str = "FLIGHT_TICKET_BY_HAND";
 
 /// Approved business trips that no payroll run pays any more.
@@ -54,7 +55,8 @@ pub struct SettlementUnpaidTrips {
     pub count: i64,
     /// Their sum.
     pub amount: Money,
-    /// Sum of the additions of this settlement that are the item of business trips. Less than `amount`: BUSINESS_TRIPS_UNPAID. 0 = none.
+    /// Sum of the additions of this settlement that are the item of business trips. Another sum than `amount`: BUSINESS_TRIPS_UNPAID;
+    /// more: BUSINESS_TRIP_BY_HAND too. 0 = none.
     pub by_hand: Money,
     /// Each of them, by its first day. Nothing says which ones `by_hand` is for.
     pub trips: Vec<SettlementUnpaidTrip>,
@@ -78,7 +80,8 @@ pub struct SettlementUnpaidTickets {
     pub count: i64,
     /// Their sum.
     pub amount: Money,
-    /// Sum of the additions of this settlement that are the item of flight tickets. Less than `amount`: FLIGHT_TICKETS_UNPAID. 0 = none.
+    /// Sum of the additions of this settlement that are the item of flight tickets. Another sum than `amount`: FLIGHT_TICKETS_UNPAID;
+    /// more: FLIGHT_TICKET_BY_HAND too. 0 = none.
     pub by_hand: Money,
     /// Each of them, by its year. Nothing says which ones `by_hand` is for.
     pub tickets: Vec<SettlementUnpaidTicket>,
@@ -164,7 +167,7 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
     }
     if s.unpaid_trips
         .as_ref()
-        .is_some_and(|trips| trips.by_hand.halalas() < trips.amount.halalas())
+        .is_some_and(|trips| trips.by_hand != trips.amount)
     {
         s.warnings.push(TRIPS_UNPAID.to_owned());
     }
@@ -173,7 +176,7 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
     }
     if s.unpaid_tickets
         .as_ref()
-        .is_some_and(|tickets| tickets.by_hand.halalas() < tickets.amount.halalas())
+        .is_some_and(|tickets| tickets.by_hand != tickets.amount)
     {
         s.warnings.push(TICKETS_UNPAID.to_owned());
     }
@@ -186,16 +189,14 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
 /// What [`unpaid`] found of one item.
 struct Found {
     free: Vec<FreeRequest>,
+    /// Of `free`.
+    sum: Money,
     by_hand: Money,
-    /// A run carries one of his beside the item of this settlement.
+    /// What the item of this settlement pays may be paid by a run too.
     beside: bool,
 }
 
 impl Found {
-    fn sum(&self) -> Money {
-        Money::from_halalas(self.free.iter().map(|one| one.amount.halalas()).sum())
-    }
-
     fn count(&self) -> i64 {
         i64::try_from(self.free.len()).unwrap_or(i64::MAX)
     }
@@ -237,19 +238,21 @@ async fn unpaid(tx: &mut TenantTx, s: &Settlement, code: &str) -> Result<Found, 
             before.is_none_or(|to| began > to) && (found.no_run || (settled && began <= last_day))
         });
     }
+    let sum: i64 = free.iter().map(|one| one.amount.halalas()).sum();
     Ok(Found {
         free,
+        sum: Money::from_halalas(sum),
         by_hand: Money::from_halalas(by_hand),
-        beside: since.is_some() && found.carried,
+        beside: since.is_some() && (found.carried || by_hand > sum),
     })
 }
 
-/// Fills `unpaid_trips`. Returns whether a run carries a trip of his beside the trip item of this settlement.
+/// Fills `unpaid_trips`. Returns whether what the trip item of this settlement pays may be paid by a run too.
 async fn say_trips(tx: &mut TenantTx, s: &mut Settlement) -> Result<bool, AppError> {
     let found = unpaid(tx, s, trip_pay::BUSINESS_TRIP).await?;
     s.unpaid_trips = (!found.free.is_empty()).then(|| SettlementUnpaidTrips {
         count: found.count(),
-        amount: found.sum(),
+        amount: found.sum,
         by_hand: found.by_hand,
         trips: found
             .free
@@ -270,7 +273,7 @@ async fn say_tickets(tx: &mut TenantTx, s: &mut Settlement) -> Result<bool, AppE
     let found = unpaid(tx, s, trip_pay::FLIGHT_TICKET).await?;
     s.unpaid_tickets = (!found.free.is_empty()).then(|| SettlementUnpaidTickets {
         count: found.count(),
-        amount: found.sum(),
+        amount: found.sum,
         by_hand: found.by_hand,
         tickets: found
             .free

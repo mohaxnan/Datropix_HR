@@ -12,7 +12,7 @@
 //!
 //! The switch of the item stops new requests ([`crate::trip_switch`]), never the payment of an approved one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
@@ -82,6 +82,8 @@ struct Kind {
     /// The run $2 carries exactly $3 in the salary and $4 outside it; $5: it lets none go.
     hold: &'static str,
     release: &'static str,
+    /// Who has one that the run $2 carries, and the earliest day one of his counts from.
+    whose: &'static str,
 }
 
 /// `$from`: the first day a run has to reach. `$to`: the last one. `$began`: the day it counts from for a settlement that pays it by hand.
@@ -133,6 +135,10 @@ macro_rules! kind {
                 "UPDATE ", $table, " SET pay_run_id = NULL, pay_way = NULL WHERE tenant_id = $1 AND pay_run_id = $2 \
                  RETURNING employee_id"
             ),
+            whose: concat!(
+                "SELECT employee_id, MIN(", $began, ") FROM ", $table, " \
+                 WHERE tenant_id = $1 AND pay_run_id = $2 AND status = 'APPROVED' GROUP BY employee_id"
+            ),
         }
     };
 }
@@ -155,12 +161,19 @@ const TICKETS: Kind = kind!(
 /// Always in this order, so that two calculations lock the rows in the same one.
 const KINDS: [Kind; 2] = [TRIPS, TICKETS];
 
+/// The day a ticket request of `year` that was made at `created_at` counts from for a settlement, as [`TICKETS`] has it.
+pub(crate) fn ticket_began(year: i32, created_at: DateTime<Utc>) -> Option<NaiveDate> {
+    let first = NaiveDate::from_ymd_opt(year, 1, 1)?;
+    Some(first.max(approvals::saudi_date(created_at)))
+}
+
 /// The requests `run` may carry, as entries of it (their id is the id of the request), oldest decision of a kind first. `sent`: it was
 /// sent, so only those it carries. `kept`: it was sent or was ever locked, so those it carries keep their way. They stay locked until
 /// the transaction ends; a trial run only reads them, and those another run carries are not its own.
 ///
 /// What a settlement pays by hand is in no run, also not in one that is returned or reopened (`Leavers::settled_by_hand`, q1150-1). Only a
-/// run with `kept` holds on to what it carries: it may have paid it, and the settlement warns.
+/// run that was locked before holds on to what it carries: it may have paid it, and the settlement warns. Any other lets it go, so the
+/// check of sending and locking ([`crate::inputs`]) refuses a run that still pays it; [`settled_meanwhile`] gives the reason.
 pub(crate) async fn for_run(
     tx: &mut TenantTx,
     leavers: Option<&dyn Leavers>,
@@ -183,7 +196,8 @@ pub(crate) async fn for_run(
             let people: Vec<Uuid> = rows.iter().map(|row| row.1).collect();
             let settled = leavers.settled_by_hand(tx, &people, kind.code).await?;
             rows.retain(|row| {
-                (kept && row.4.is_some()) || settled.get(&row.1).is_none_or(|to| row.6 > *to)
+                (run.reopen_count > 0 && row.4.is_some())
+                    || settled.get(&row.1).is_none_or(|to| row.6 > *to)
             });
         }
         found.push((kind.code, rows));
@@ -206,6 +220,38 @@ pub(crate) async fn for_run(
         }
     }
     Ok(entries)
+}
+
+/// Whose trip or ticket `run` carries although a settlement pays it by hand since: the next calculation lets it go.
+pub(crate) async fn settled_meanwhile(
+    tx: &mut TenantTx,
+    leavers: Option<&dyn Leavers>,
+    run: &PayrollRun,
+) -> Result<HashSet<Uuid>, AppError> {
+    let mut found = HashSet::new();
+    let Some(leavers) = leavers.filter(|_| run.reopen_count == 0) else {
+        return Ok(found);
+    };
+    for kind in &KINDS {
+        let carried: Vec<(Uuid, NaiveDate)> = sqlx::query_as(kind.whose)
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(run.id)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("read whose requests a run carries"))?;
+        if carried.is_empty() {
+            continue;
+        }
+        let people: Vec<Uuid> = carried.iter().map(|(who, _)| *who).collect();
+        let settled = leavers.settled_by_hand(tx, &people, kind.code).await?;
+        found.extend(
+            carried
+                .into_iter()
+                .filter(|(who, began)| settled.get(who).is_some_and(|to| began <= to))
+                .map(|(who, _)| who),
+        );
+    }
+    Ok(found)
 }
 
 /// Marks the entries typed by hand as one of these items for somebody whose approved request is not paid yet: that one comes into a run

@@ -748,6 +748,91 @@ async fn a_trip_settled_by_hand_is_in_no_run() {
     w.db.drop_database().await;
 }
 
+/// A run that carries a trip is neither sent nor locked once a settlement pays that trip by hand; calculated again it is. One that comes
+/// back from its approver lets the trip go too.
+#[tokio::test]
+async fn a_run_with_a_trip_settled_meanwhile_is_calculated_again_first() {
+    let mut w = world().await;
+    let settlements = Arc::new(Settlements::default());
+    w.module = w.module.clone().with_leavers(settlements.clone());
+    let him = w.people[1];
+    let settle = |on: bool| {
+        let to = on.then(|| (him, day(1, 31).as_naive()));
+        *settlements.0.lock().unwrap() = to.into_iter().collect();
+    };
+    let (_, city) = policy(&w, &w.people, [50_000, 20_000, 10_000]).await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    let trip = approved(&w, 1, city, (day(1, 5), day(1, 6)), 9_000).await;
+    let code = |slip: Payslip| format!("employee:{}", slip.employee_code);
+    let calculated_with_it = async || {
+        settle(false);
+        w.calculate(run).await;
+        assert_eq!(carrier(&w, trip).await, Some(run));
+    };
+    let hr = caller(&w.hr);
+    let send = async || payroll::runs::review(&w.module, &hr, &meta(), run).await;
+    let stopped = async |answer: Result<payroll::runs::PayrollRun, AppError>| {
+        let error = answer.unwrap_err();
+        let details: Vec<(&str, &str)> = error
+            .details
+            .iter()
+            .map(|one| (one.field.as_str(), one.code.as_str()))
+            .collect();
+        let his = code(payslip(&w, run, 1).await);
+        assert_eq!(
+            details,
+            [("run", "INPUTS_CHANGED"), (his.as_str(), "SETTLED_BY_HAND")]
+        );
+        assert!(w.run(run).await.needs_recalculation);
+        w.calculate(run).await;
+        assert_eq!(carrier(&w, trip).await, None);
+    };
+
+    // Typed after the calculation: the run is not sent.
+    calculated_with_it().await;
+    settle(true);
+    stopped(send().await).await;
+
+    // HR reads where it is paid. He does not: the settlement may be a draft he knows nothing of.
+    let himself = member(&w, DefaultRole::Employee).await;
+    w.link(him, &himself).await;
+    assert!(read(&w, trip).await.in_settlement);
+    let his = trips::get(&w.module, &caller(&himself), trip)
+        .await
+        .unwrap();
+    assert!(his.amount.is_some() && !his.in_settlement);
+
+    // Typed while it waits for its approver, who returns it.
+    calculated_with_it().await;
+    let sent = send().await.unwrap().approval_request_id.unwrap();
+    settle(true);
+    let (engine, owner) = (&w.module.attendance.approvals, caller(&w.owner));
+    let seen = approvals::requests::get(engine, &owner, sent)
+        .await
+        .unwrap();
+    let back = DecisionInput {
+        decision: Decision::Return,
+        activation: seen.request.activation,
+        comment: Some(WHY.to_owned()),
+    };
+    approvals::requests::decide(engine, &owner, &meta(), sent, &back)
+        .await
+        .unwrap();
+    drain(&w).await;
+    w.calculate(run).await;
+    assert_eq!(carrier(&w, trip).await, None);
+
+    // Typed while it waits, and approved: it is not locked, comes back, and is locked without the trip.
+    calculated_with_it().await;
+    send().await.unwrap();
+    settle(true);
+    group_world::approve(&w, run).await;
+    stopped(payroll::runs::lock(&w.module, &hr, &meta(), run).await).await;
+    locked(&w, run).await;
+    assert_eq!(carrier(&w, trip).await, None);
+    w.db.drop_database().await;
+}
+
 /// On or off for the company, or for one pay group (None: as the company).
 async fn switch(w: &World, group: Option<Uuid>, on: Option<bool>) -> Result<(), AppError> {
     let (by, kind) = (caller(&w.hr), PayItemKind::Addition);
