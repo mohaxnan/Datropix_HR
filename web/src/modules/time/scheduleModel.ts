@@ -159,6 +159,10 @@ export interface PatternForm {
   check_in_opens_before: string;
   check_in_closes_after: string;
   check_out_closes_after: string;
+  /** '' = no limit: a check-out counts from any time. */
+  check_out_opens_before: string;
+  /** 0 = fixed start. */
+  flexible_start_minutes: string;
   missing_out_rule: MissingOutRule;
   open_mode: OpenMode;
   /** Hours, as typed (decimals allowed). */
@@ -215,6 +219,8 @@ export function newPatternForm(kind: PatternKind, { color = 1, restDays = DEFAUL
     check_in_opens_before: '60',
     check_in_closes_after: '240',
     check_out_closes_after: '240',
+    check_out_opens_before: '',
+    flexible_start_minutes: '0',
     missing_out_rule: 'INCOMPLETE',
     open_mode: 'DAILY',
     open_required_hours: '8',
@@ -274,6 +280,8 @@ export function patternToForm(pattern: WorkPattern): PatternForm {
     // null = "no limit" on patterns from before T-0144: shown empty, sent back as null.
     check_in_closes_after: pattern.check_in_closes_after === null ? '' : String(pattern.check_in_closes_after),
     check_out_closes_after: String(pattern.check_out_closes_after),
+    check_out_opens_before: pattern.check_out_opens_before == null ? '' : String(pattern.check_out_opens_before),
+    flexible_start_minutes: String(pattern.flexible_start_minutes ?? 0),
     missing_out_rule: pattern.missing_out_rule,
     open_mode: pattern.open_mode ?? 'DAILY',
     open_required_hours: hoursText(pattern.open_required_minutes, base.open_required_hours),
@@ -319,6 +327,7 @@ const hoursToMinutes = (value: string) => Math.round(Number(value) * 60);
 /** The editor form → the contract body (whole pattern; `apply_from` for edits). */
 export function formToInput(form: PatternForm, { applyFrom }: { applyFrom?: string } = {}): WorkPatternInput {
   const fixed = form.kind === 'FIXED';
+  const checkOutOpens = intOrNull(form.check_out_opens_before);
   return {
     name_ar: form.name_ar.trim(),
     name_en: form.name_en.trim(),
@@ -335,6 +344,9 @@ export function formToInput(form: PatternForm, { applyFrom }: { applyFrom?: stri
     check_in_opens_before: fixed ? Number(form.check_in_opens_before) : null,
     check_in_closes_after: fixed ? intOrNull(form.check_in_closes_after) : null,
     check_out_closes_after: fixed ? Number(form.check_out_closes_after) : null,
+    // The save replaces the pattern: left out = fixed start and no limit. Neither takes null.
+    ...(fixed ? { flexible_start_minutes: Number(form.flexible_start_minutes) } : {}),
+    ...(fixed && checkOutOpens !== null ? { check_out_opens_before: checkOutOpens } : {}),
     missing_out_rule: fixed ? form.missing_out_rule : null,
     open_mode: fixed ? null : form.open_mode,
     open_required_minutes: fixed ? null : hoursToMinutes(form.open_required_hours),

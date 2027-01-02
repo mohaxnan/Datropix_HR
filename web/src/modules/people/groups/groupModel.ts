@@ -59,6 +59,8 @@ export interface GroupValues {
   /** Left out by name (DYNAMIC only): never a member, whatever else holds. */
   excluded: string[];
   manager_employee_id: string;
+  /** Managers beside the main one (only with a main one). */
+  extra_manager_ids: string[];
 }
 
 /** Problems by contract field path → i18n key (people namespace). */
@@ -99,6 +101,7 @@ export function groupValues(group: Group | null): GroupValues {
     added: (group?.people ?? []).filter((person) => person.mode === 'INCLUDE').map((person) => person.employee.id),
     excluded: (group?.people ?? []).filter((person) => person.mode === 'EXCLUDE').map((person) => person.employee.id),
     manager_employee_id: group?.manager?.id ?? '',
+    extra_manager_ids: (group?.extra_managers ?? []).map((person) => person.id),
   };
 }
 
@@ -141,6 +144,8 @@ export function groupInput(values: GroupValues): GroupInput {
     name_en: values.name_en.trim(),
     description: description || null,
     manager_employee_id: values.manager_employee_id || null,
+    // The save replaces the group: what is left out here is deleted there.
+    extra_manager_ids: values.extra_manager_ids,
     ...membershipInput(values),
   };
 }
