@@ -1738,6 +1738,89 @@ async fn who_is_recorded_after_the_lock_has_his_first_days_named() {
     }
 }
 
+/// Of T-0280 S7 and T-0288 S1b together: he joined on 24 February and was recorded after that run was locked; the group counts from the 26th
+/// to the 25th, and his pay is doubled from 16 March in a run that pays a raise from its day. February is paid by the decision alone, a day
+/// of it on this sheet costs the pay of February, and the days of March before the raise keep theirs.
+#[tokio::test]
+async fn a_late_joiner_with_a_raise_inside_the_month_has_every_day_at_its_own_pay() {
+    use payroll::calc::SalaryChangeInMonth;
+    use payroll::calculation_settings::{self, CalculationSettingsInput};
+    use payroll::late_joiners::{self, LateJoinerDecision, LateJoinerDecisionInput};
+    let mut w = world().await;
+    let cut = w.default_group().await;
+    punches(&w, &[]).await;
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    confirm(&w, of_group(&w, cut), "2027-02").await;
+    locked(&w, w.open(cut, "2027-02").await).await;
+    recorded_late(&mut w, day(2, 24)).await;
+    // Only he has punches now: every day but 28 February and 3 March.
+    let others = std::mem::take(&mut w.people);
+    w.people = vec![others[3]];
+    punches(&w, &[(0, day(2, 28)), (0, day(3, 3))]).await;
+    w.people = others;
+    paid_from(&w, 3, day(3, 16), 600_000).await;
+    let from_its_day = CalculationSettingsInput {
+        salary_change_in_month: Some(SalaryChangeInMonth::FromItsDay),
+        ..CalculationSettingsInput::default()
+    };
+    let hr = caller(&w.hr);
+    calculation_settings::set(&w.module, &hr, &meta(), None, &from_its_day)
+        .await
+        .unwrap();
+    confirm(&w, of_group(&w, cut), "2027-03").await;
+    let march = w.open(cut, "2027-03").await;
+    w.calculate(march).await;
+    let owed = late_joiners::list(&w.module, &hr, march).await.unwrap();
+    let [february] = &owed.items[..] else {
+        panic!("{:?}", owed.items)
+    };
+    let decision = LateJoinerDecisionInput {
+        month: "2027-02".into(),
+        decision: LateJoinerDecision::Pay,
+        check: february.check.clone(),
+        reason: None,
+    };
+    let at = (march, w.people[3]);
+    let decided = late_joiners::decide(&w.module, &hr, &meta(), at, &decision)
+        .await
+        .unwrap();
+    w.calculate(march).await;
+
+    let his = slip(&w, march, 3).await;
+    assert_eq!(counted(&his), Some(span(day(2, 26), day(3, 25))));
+    assert_eq!(days(&his), (2, 0));
+    // Both days at 3 000.00: one of February, and one of March before the raise.
+    assert_eq!(amount(&his, "ABSENCE"), 2 * 10_000);
+    // Fifteen of the thirty-one days of March at the old pay.
+    assert_eq!(amount(&his, "BASIC"), 600_000);
+    assert_eq!(amount(&his, "SALARY_CHANGE_BASIC"), -145_161);
+    let [change] = &his.facts.salary_changes[..] else {
+        panic!("{:?}", his.facts.salary_changes)
+    };
+    assert_eq!(change.effective_from.as_naive(), day(3, 16));
+    assert_eq!((change.days, change.days_without_contract), (15, 0));
+    assert_eq!(
+        (change.monthly_wage_before, change.monthly_wage_now),
+        (300_000, 600_000)
+    );
+    // February as the locked run would have paid it, once.
+    let paid: i64 = his
+        .lines
+        .iter()
+        .filter(|line| {
+            line.earlier_month
+                .as_ref()
+                .is_some_and(|of| of.month == "2027-02")
+        })
+        .map(|line| line.amount)
+        .sum();
+    assert!(paid > 0);
+    assert_eq!(paid, decided.total.halalas());
+    w.db.drop_database().await;
+}
+
 /// He is left out of the confirmed sheet and joined on the 10th. When his first day is corrected to an earlier one, the new days belong to
 /// the same sheet: they wait there as his other days do (q1096-8).
 #[tokio::test]
