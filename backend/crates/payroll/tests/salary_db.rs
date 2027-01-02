@@ -2682,6 +2682,83 @@ async fn the_difference_of_a_raise_is_a_correction_like_any_other() {
     w.db.drop_database().await;
 }
 
+/// q0162-4: every correction of a payslip keeps the insurance facts its shares were calculated with. A correction takes the shares
+/// back, a raise and a day typed after it leave them so and say the same facts, whatever the payslip said.
+#[tokio::test]
+async fn a_raise_and_what_follows_keep_the_insurance_facts_that_stand() {
+    let w = world().await;
+    let january = w.calculated("2027-01").await;
+    w.move_to(january, RunStatus::Locked).await;
+    let regime: serde_json::Value = serde_json::from_str(&w.payslip(january).await).unwrap();
+    let regime = regime["gosi_regime"].as_str().unwrap().to_owned();
+    let registered_now = async |registered: bool| {
+        let sql = if registered {
+            "UPDATE employees SET gosi_registered = true, gosi_applies_from = $2 WHERE id = $1"
+        } else {
+            "UPDATE employees SET gosi_registered = false, gosi_applies_from = $2 WHERE id = $1"
+        };
+        w.execute(sql, w.person, day(2027, 1, 1)).await;
+    };
+    let preview = async |draft: &PayslipCorrectionDraft| {
+        corrections::preview(&w.module, &caller(&w.hr), january, w.person, draft)
+            .await
+            .unwrap()
+    };
+    let correct = async |draft: PayslipCorrectionDraft| {
+        let input = PayslipCorrectionInput {
+            check: preview(&draft).await.check,
+            draft,
+            reason: "Synthetic reason".to_owned(),
+            consent_on: None,
+        };
+        corrections::create(
+            &w.module,
+            &caller(&w.hr),
+            &meta(),
+            january,
+            w.person,
+            &input,
+        )
+        .await
+        .unwrap()
+    };
+
+    registered_now(false).await;
+    let first = correct(PayslipCorrectionDraft::default()).await;
+    assert!(first.insurance_fact_changed);
+
+    let mut input = w.form(day(2027, 1, 1)).await;
+    input.basic_salary = Money::from_halalas(720_000);
+    input.check = Some(w.preview_as(&w.hr, w.person, &input).await.unwrap().check);
+    let raised = w.change(&input).await.unwrap();
+    assert_eq!(raised.differences.len(), 1);
+
+    // Registered again: the shares stay as the raise left them, so no fact behind them changed.
+    registered_now(true).await;
+    let data = preview(&PayslipCorrectionDraft::default()).await;
+    assert!(!data.insurance_fact_changed);
+    let typed = PayslipCorrectionDraft {
+        start_from: None,
+        ..one_day_on_paid("WORK_DAYS_ADDED")
+    };
+    let third = correct(typed).await;
+    assert!(!third.insurance_fact_changed);
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let kept: Vec<(i32, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT seq, gosi_regime, gosi_reduction FROM payroll_payslip_corrections WHERE run_id = $1 ORDER BY seq",
+    )
+    .bind(january)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    let not_registered = Some("NOT_REGISTERED".to_owned());
+    let all = [1, 2, 3].map(|seq| (seq, Some(regime.clone()), not_registered.clone()));
+    assert_eq!(kept, all);
+    w.db.drop_database().await;
+}
+
 /// T-0280 S7 (q1057-7): the payslip of the month knows one pay, the raise that was saved later made two of it. A day typed on
 /// what was paid has no price then, neither the average nor the lower pay.
 #[tokio::test]

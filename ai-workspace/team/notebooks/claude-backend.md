@@ -38,9 +38,18 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- T-0291 S-A2 (0161): insurance facts hold from a month. `employees_for_period` resolves them for its `from`, so every pay path is
+  right without knowing it: never read `gosi_registered` or `gosi_case` of `employees` directly for a past month. The branch split is
+  only shown, never calculated with. `sheet_dates()` of the api is `payroll::time_locks::RecordFollows`, so an employee update can answer
+  409 PAYROLL_BUSY.
 - 2027-01-02 T-0290 S-A (#1059, legal limits of the end-of-service rules, no migration) and T-0291 S-A (#1064, migration 0153, insurance facts of a person): pushed as drafts, not compiled
   locally, CI run 53268118690 and 53269009793. Traps: the shares of a person come from `payroll::gosi::of_person`, never from `terms_on` alone; people tells payroll of a changed fact through the port
   `OpenPayRuns`; a change of `gosi_prior_periods` now needs `gosi_change_reason`, so #1064 is released together with its page.
+- 2027-01-02 T-0290 rules of the end of service (#1059, #1079, migration 0166). A version is corrected in `eos_rule_corrections`, never changed; read rules only through
+  `rule_versions::rules_on` (in force) or `used` (what a settlement was calculated with). Traps: a settlement already sent is compared with its own rules, never with today's;
+  only a rejected or withdrawn approval makes it a draft again, a returned one does not; a field that is `Option` with `skip_serializing_if` is nullable AND optional in the
+  contract; a CHECK with `BETWEEN` inside an AND prints other brackets after a restore (the restore drill is red): write `>= AND <=`; every struct literal in unit tests of
+  `correction_pdf.rs` needs a new field too.
 - 2027-01-02 T-0280 overtime editor (#1039), overtime in the run or by hand (#1042, migration 0146, on top of #1039) and the rest of the run page (#1044, migration 0147, from main): written, NOT compiled,
   they wait for the build slot. Traps: overtime of a month is priced over ALL its hours, by hand = all − what the run pays (`EmployeeMonth::overtime_by_hand`); the sheets' overtime has no entry, so its way is kept in
   `payroll_runs.sheet_overtime_way`; every `PayrollRun { .. }` literal in unit tests needs a new field, also in `reports/src/handover.rs`; a new tenant table goes into `tests/isolation/src/registry.rs`,
@@ -2279,6 +2288,10 @@
   closed month is a correction of that payslip (T-0203), so who made it, one run at a time, skipped and deleted runs and the final settlement came for free. (2) Every key of a tenant table needs an `FkProbe`
   in `tests/isolation/src/registry.rs`, also one added to an old table. (3) A `check` over what was shown must leave out ids and codes that are made at writing: a preview that rolls back makes others. (4) Money
   that moves to another line is a change for everything that compares lines by code (`changed_codes`): ask each reader. (5) Four slices on top of each other without a compiler cost three CI rounds for three one-line errors.
+- 2027-01-02 T-0290 S-C settlement settings (branch `task/T-0290-settlement-settings-server`, migration 0156). Lessons: (1) a setting without an effect says so in the answer itself (`not_in_effect`), not
+  only on the page. (2) Allowances are chosen by item code, not by id: HOUSING and OTHER of the contract have no row. NEXT: S-D, the list (migration 0157).
+- 2027-01-02 T-0290 S-D list of settlements (branch `task/T-0290-settlement-list-server`, migration 0157). Lessons: (1) a list ordered by people: take the ids in order from `people` and join them
+  WITH ORDINALITY; the place moves when somebody new comes, so the cursor looks it up again. (2) A query parameter that becomes a list is a comma-separated string: a client's repeated parameter is no list here.
 - 2027-01-02 T-0288 S1 cut-off day of a pay group (branch `task/T-0288-s1-cutoff-server`, migration 0154). Lessons: (1) "every day counted once" comes from how the days are worked out (the day after the last covered one),
   not from a check. (2) A ceiling on what attendance takes is set in every place that builds a month of calculation (`within_the_salary`: run, preview, leave lines). (3) "Nothing changes without it" = one stored payslip of everything
   (`whole_payslip_db.rs`), written by the code before. NEXT: S2 (own sheet of the group, 0163), S2b, S2c, S3.

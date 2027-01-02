@@ -6,6 +6,14 @@ import type { Payslip } from './payrollTypes';
 type Facts = Payslip['facts'];
 export type OutsideItem = NonNullable<Facts['outside_run']>[number];
 
+/** What one person is to be paid by hand, and apart from it what was too much: one never lowers the other (s3m4-1). One amount = one code. */
+export function byHandSums(items: ReadonlyArray<Pick<OutsideItem, 'code' | 'amount'>> | undefined): { toPay: number; excess: number } {
+  const byCode = new Map<string, number>();
+  for (const { code, amount } of items ?? []) byCode.set(code, (byCode.get(code) ?? 0) + amount);
+  const sums = [...byCode.values()];
+  return { toPay: sums.reduce((sum, amount) => sum + Math.max(0, amount), 0), excess: sums.reduce((sum, amount) => sum + Math.max(0, -amount), 0) };
+}
+
 /** The overtime of this month that is paid by hand, with its hours; null: none. */
 export const outsideOvertime = (facts: Pick<Facts, 'outside_run'> | undefined): OutsideItem | null => facts?.outside_run?.find(({ code }) => code === 'OVERTIME') ?? null;
 

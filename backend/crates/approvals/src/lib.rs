@@ -183,6 +183,8 @@ pub struct DecideAttempt<'a> {
     pub decision: requests::Decision,
     /// No step of the path comes after this one: an approval here approves the request (T-0228).
     pub last_step: bool,
+    /// Who decides (also when it is for somebody else); `None` = the system.
+    pub decider: Option<Uuid>,
 }
 
 /// What a [`DecideGuard`] sees of a request sent again: codes and ids only.
@@ -247,7 +249,7 @@ pub trait TakenBack: Send + Sync {
 }
 
 /// Types whose steps nobody takes over on an engine without their module's [`StandInGuard`].
-const NEED_STAND_IN_GUARD: &[&str] = &["payroll_run"];
+const NEED_STAND_IN_GUARD: &[&str] = &["payroll_run", "eos_settlement"];
 
 /// The engine: database, org directory, clock and the owning modules' cancel and decide guards.
 /// Cheap to clone.

@@ -46,6 +46,8 @@ function submittedFacts(request: ApprovalRequest) {
     // Additions to pay by hand outside the run, in none of its totals; only when there are any (T-0280 S3f).
     outsidePeople: value('outside_run_people', 'count')?.n ?? null,
     outsideTotal: value('outside_run_total', 'money')?.halalas ?? null,
+    excessPeople: value('outside_run_excess_people', 'count')?.n ?? null,
+    excessTotal: value('outside_run_excess', 'money')?.halalas ?? null,
   };
 }
 
@@ -218,6 +220,8 @@ function Figures({ facts, run, entity: fromRun }: { facts: Facts; run: FromRun |
     ...(facts.earlierTotal ? [{ label: t('approval.earlierTotal'), value: <Sar halalas={facts.earlierTotal} unit /> }] : []),
     ...(facts.outsidePeople ? [{ label: t('approval.outsidePeople'), value: <span className="tabular-nums">{facts.outsidePeople}</span> }] : []),
     ...(facts.outsideTotal || (facts.outsidePeople && facts.outsideTotal === 0) ? [{ label: t('approval.outsideTotal'), value: <Sar halalas={facts.outsideTotal} unit /> }] : []),
+    ...(facts.excessPeople ? [{ label: t('approval.excessPeople'), value: <span className="tabular-nums">{facts.excessPeople}</span> }] : []),
+    ...(facts.excessTotal ? [{ label: t('approval.excessTotal'), value: <Sar halalas={facts.excessTotal} unit /> }] : []),
   ];
   return (
     <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">

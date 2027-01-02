@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import type { PayrollRun } from '../payrollTypes';
-import { GROUP_STATES, type StepPeople, alertOf, barOf, currentMonthOf, daysOf, employeesIn, employeesOf, filterRuns, hasState, isPutOff, mayBeLate, isWeekend, monthSteps, putOff, readGroupState, rowOf, rowsOf, startOf, statusOf, stepPeopleOf } from './landingModel';
+import { GROUP_STATES, type StepPeople, alertOf, barOf, currentMonthOf, daysOf, daysToPay, employeesIn, employeesOf, filterRuns, hasState, isPutOff, mayBeLate, isWeekend, monthSteps, putOff, readGroupState, rowOf, rowsOf, startOf, statusOf, stepPeopleOf } from './landingModel';
 
 const TODAY = '2026-12-29';
 const group = (id: string, active = true) => ({ id, legal_entity_id: 'e', name_ar: id, name_en: null, is_default: false, active }) as PayGroup;
@@ -34,6 +34,34 @@ describe('may the month be started', () => {
     // Only this month itself is unrun: that is what the start button is for.
     expect(alertOf(row([], '2026-12', '2026-12'), '2026-12')).toBeNull();
     expect(alertOf(row([...open, run('2026-12')]), '2026-12')).toBeNull();
+  });
+});
+
+describe('how near the pay day is', () => {
+  const left = (runs: PayrollRun[], payDate: string | null, month = '2026-12', unrun: string | null = null, employees: number | null = null) => daysToPay(row(runs, month, unrun), payDate, month, TODAY, employees);
+  const draft = [run('2026-12', { status: 'DRAFT' })];
+
+  it('is said from three days before, on the day, and after it', () => {
+    expect([left(draft, '2027-01-02'), left(draft, '2027-01-01'), left(draft, TODAY), left(draft, '2026-12-27')]).toEqual([null, 3, 0, -2]);
+    expect(left(draft, null)).toBeNull();
+  });
+
+  it('is said of a month that is not finished or not paid, and of no other', () => {
+    expect(left([], '2026-12-27')).toBe(-2);
+    expect(left([run('2026-12', { status: 'REVIEWED' })], '2026-12-27')).toBe(-2);
+    const paid = (state: string) => run('2026-12', { payment: { state } } as Partial<PayrollRun>);
+    expect(left([paid('NOT_STARTED')], '2026-12-27')).toBe(-2);
+    // Nothing is claimed about a payment nobody follows.
+    for (const done of [paid('DONE'), run('2026-12'), run('2026-12', { nobody_to_pay: true }), run('2026-12', { status: 'SKIPPED' })]) expect(left([done], '2026-12-27')).toBeNull();
+  });
+
+  it('a month never run is late only when it has people to pay (q1084-3)', () => {
+    expect(left([], '2026-11-27', '2026-11')).toBeNull();
+    expect(left([], '2026-11-27', '2026-11', '2026-10')).toBeNull();
+    expect(left([], '2026-11-27', '2026-11', '2026-11')).toBe(-32);
+    expect(left([], '2026-12-27', '2026-12', null, 0)).toBeNull();
+    expect(left([], '2026-12-27', '2026-12', null, 4)).toBe(-2);
+    expect(daysToPay(rowOf(group('g'), [], '2026-12', null, true), '2026-12-27', '2026-12', TODAY)).toBeNull();
   });
 });
 
