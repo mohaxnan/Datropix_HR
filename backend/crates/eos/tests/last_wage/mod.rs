@@ -508,3 +508,136 @@ async fn the_order_of_the_parts_says_nothing() {
     assert!(!warned(&read, code));
     w.db.drop_database().await;
 }
+
+/// As `people::employees::update` writes a move.
+async fn move_to(w: &World, employee: Uuid, entity: Uuid, on: NaiveDate) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date, changes) \
+         SELECT tenant_id, id, 'TRANSFER', $3, jsonb_build_array(jsonb_build_object('field', 'legal_entity_id', \
+           'before', legal_entity_id, 'after', $2::uuid)) FROM employees WHERE id = $1",
+    )
+    .bind(employee)
+    .bind(entity)
+    .bind(on)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE employees SET legal_entity_id = $2 WHERE id = $1")
+        .bind(employee)
+        .bind(entity)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn pay_group(w: &World, entity: Uuid, default: bool) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let id = sqlx::query_scalar(
+        "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar, is_default) \
+         VALUES ($1, $2, CASE WHEN $3 THEN 'الافتراضية' ELSE 'مجموعة' END, $3) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(entity)
+    .bind(default)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn place(w: &World, employee: Uuid, (entity, group): (Uuid, Uuid), from: NaiveDate) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month) \
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(entity)
+    .bind(group)
+    .bind(from)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// q1125-6, q1125-7: the wage is worked out with the formulas of the group he was in on his last working day, 2026-12-10, in his legal
+/// entity of that day. A move after it changes nothing, also when he is placed in a group of the new one from the same month on.
+#[tokio::test]
+async fn a_move_after_the_last_day_changes_no_wage() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة أخرى', 'Synthetic Two') RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    // The housing of 2,500.00 times 2 and 3 in the first legal entity, times 4 and 5 in the other.
+    let old = (w.entity, pay_group(&w, w.entity, false).await);
+    let new = (other, pay_group(&w, other, false).await);
+    let old_default = pay_group(&w, w.entity, true).await;
+    let new_default = pay_group(&w, other, true).await;
+    for (group, text) in [
+        (old_default, "FIXED_AMOUNT * 2"),
+        (old.1, "FIXED_AMOUNT * 3"),
+        (new_default, "FIXED_AMOUNT * 4"),
+        (new.1, "FIXED_AMOUNT * 5"),
+    ] {
+        rule(&w, Some(group), "HOUSING", text).await;
+    }
+    let (after, on, before) = (date(2026, 12, 11), date(2026, 12, 10), date(2026, 12, 9));
+    let (january, december) = (date(2026, 1, 1), date(2026, 12, 1));
+    // Moved on, in a group of the first before, in a group of the other from December on, the housing that counts.
+    for (code, moved, was_placed, is_placed, times) in [
+        ("M1", after, false, false, 2),
+        ("M2", after, true, false, 3),
+        ("M3", after, false, true, 2),
+        ("M4", after, true, true, 3),
+        ("M5", on, true, false, 4),
+        ("M6", before, true, false, 4),
+        ("M7", before, true, true, 5),
+    ] {
+        let worker = two_years(&w, code).await;
+        if was_placed {
+            place(&w, worker, old, january).await;
+        }
+        let draft = settle(&w, worker, TerminationType::ContractEnd).await;
+        let stayed = if was_placed { 3 } else { 2 };
+        let wage = |times: i64| 1_000_000 + times * 250_000;
+        assert_eq!(draft.wage_base.halalas(), wage(stayed), "{code}");
+
+        move_to(&w, worker, other, moved).await;
+        if is_placed {
+            place(&w, worker, new, december).await;
+        }
+        let read = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+        let changed = warned(&read, settlements::WAGE_CHANGED);
+        assert_eq!(changed, times != stayed, "{code}");
+        let terms = RecalculateInput::default();
+        let again = settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &terms)
+            .await
+            .unwrap();
+        assert_eq!(again.wage_base.halalas(), wage(times), "{code}");
+        assert_eq!(again.award_amount.halalas(), wage(times), "{code}");
+        let owed = report(&w).await;
+        let owed = owed.iter().find(|item| item.employee_id == worker).unwrap();
+        assert_eq!((owed.wage_base, owed.award), (wage(times), wage(times)));
+        // The employer on the paper is that of the same day.
+        let paper = settlements::document(&w.eos, &hr, draft.id).await.unwrap();
+        let employer = if moved > on {
+            "Synthetic Co"
+        } else {
+            "Synthetic Two"
+        };
+        assert_eq!(paper.legal_entity.name_en, employer, "{code}");
+    }
+    w.db.drop_database().await;
+}

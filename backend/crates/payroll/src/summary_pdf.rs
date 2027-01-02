@@ -546,6 +546,7 @@ mod tests {
             name_en: format!("Item {code}"),
             amount: halalas(amount),
             employee_count: people,
+            loan_types: Vec::new(),
         };
         RunSummary {
             run_id: Uuid::nil(),
