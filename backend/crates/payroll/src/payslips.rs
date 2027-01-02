@@ -666,9 +666,9 @@ pub struct PayslipEmployee {
     /// His business unit (T-0278 S10); null when none is set.
     pub business_unit_name_ar: Option<String>,
     pub business_unit_name_en: Option<String>,
-    /// The pay group that paid him until the month before, when this run is the first one of its group for him (T-0280 S5): he was
-    /// moved. Null for everybody else, and for somebody who joined in this month. Only in the payslips of a run; every other list
-    /// sends null.
+    /// The pay group of his latest payslip in an earlier locked run, when it is another one than this run's (T-0280 S5): he was moved.
+    /// Null for everybody else, also when no earlier payslip of him is here. Only in the payslips of a run; every other list sends
+    /// null.
     pub moved_from_group: Option<PayslipMovedFrom>,
     /// Only in the payslips of a run, only when asked for (`with_identity`), and only for a reader with company-wide
     /// `people.employee.read`, who sees the same in the employee file (T-0278 S10); left out for everybody else, managers of a
@@ -908,10 +908,6 @@ pub async fn list_as(
         // None: every group of the company.
         let seen = groups_with(&mut tx, caller, GroupRight::View).await?;
         for person in &mut employees {
-            // Who joined in this month had no salary before it.
-            if person.hire_date.as_naive() >= run.period_start.as_naive() {
-                continue;
-            }
             person.moved_from_group = moved.get(&person.employee_id).map(|group| {
                 let shown = seen.as_ref().is_none_or(|seen| seen.contains(&group.id));
                 if !shown {

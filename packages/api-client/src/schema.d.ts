@@ -5200,7 +5200,7 @@ export interface paths {
         };
         /**
          * @description The rows that the last saved file of entries of this run did not save, and why: row number, employee number and reason
-         *     codes, never an amount, a name or a note. Replaced by the next saved file, and empty once the run was locked; while it is
+         *     codes, never an amount, a name or a note. Replaced by the next saved file, and empty once the run was locked and 30 days after the file was saved; while it is
          *     sent or approved they are not shown. The counts are `last_entry_file` of the run.
          *     Needs `payroll.run.edit_amounts`, as the upload. 404 unknown run.
          */
@@ -14169,7 +14169,10 @@ export interface components {
         };
         /** @description One row that was not saved. */
         EntryFileRefusal: {
-            /** @description As typed in the file; null when the cell was empty or held no number. */
+            /**
+             * @description As typed in the file; null when the cell was empty or held something that is no employee number, such as a name, an
+             *     identity number or an IBAN.
+             */
             employee_code: string | null;
             /** @description Why, as in `problems` of the check. */
             problems: components["schemas"]["FieldError"][];
@@ -14182,7 +14185,7 @@ export interface components {
         /** @description The refused rows of the last saved file of a run. */
         EntryFileRefusals: {
             at: components["schemas"]["Timestamp"] | null;
-            /** @description In the order of the file. Empty when every row was taken, and when the run was locked since. */
+            /** @description In the order of the file. Empty when every row was taken, when the run was locked since, and 30 days after the file was saved. */
             items: components["schemas"]["EntryFileRefusal"][];
         };
         /** @description One filled row of the file. Rows of the template where nothing was typed are left out. */

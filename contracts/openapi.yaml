@@ -15536,7 +15536,7 @@ paths:
       operationId: listRefusedPayrollEntries
       description: |-
         The rows that the last saved file of entries of this run did not save, and why: row number, employee number and reason
-        codes, never an amount, a name or a note. Replaced by the next saved file, and empty once the run was locked; while it is
+        codes, never an amount, a name or a note. Replaced by the next saved file, and empty once the run was locked and 30 days after the file was saved; while it is
         sent or approved they are not shown. The counts are `last_entry_file` of the run.
         Needs `payroll.run.edit_amounts`, as the upload. 404 unknown run.
       parameters:
@@ -43049,7 +43049,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/EntryFileRefusal"
-          description: In the order of the file. Empty when every row was taken, and when the run was locked since.
+          description: In the order of the file. Empty when every row was taken, when the run was locked since, and 30 days after the file was saved.
     EntryFileRefusal:
       type: object
       description: One row that was not saved.
@@ -43061,7 +43061,9 @@ components:
           description: The row number in Excel (the headers are row 1).
         employee_code:
           type: [string, "null"]
-          description: As typed in the file; null when the cell was empty or held no number.
+          description: |-
+            As typed in the file; null when the cell was empty or held something that is no employee number, such as a name, an
+            identity number or an IBAN.
         problems:
           type: array
           items:
@@ -45763,9 +45765,9 @@ components:
           oneOf:
             - $ref: "#/components/schemas/PayslipMovedFrom"
               description: |-
-                The pay group that paid him until the month before, when this run is the first one of its group for him (T-0280 S5):
-                he was moved. Null for everybody else, and for somebody who joined in this month. Only in the payslips of a run;
-                every other list sends null.
+                The pay group of his latest payslip in an earlier locked run, when it is another one than this run's (T-0280 S5): he
+                was moved. Null for everybody else, also when no earlier payslip of him is here. Only in the payslips of a run; every
+                other list sends null.
             - type: "null"
         identity:
           oneOf:
