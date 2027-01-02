@@ -151,7 +151,7 @@ describe('the name of an addition or a deduction', () => {
 
   it('the ready penalty says that the system may take a recorded one by itself (s3m-1)', async () => {
     const { user, dialog, type } = await openDialog(setup());
-    await user.type(type, 'خصم جزاء');
+    await user.type(type, 'خصم جزائي');
     expect(await within(dialog).findByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
     await user.clear(type);
     await user.type(type, 'تسوية يدوية');

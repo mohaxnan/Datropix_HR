@@ -677,7 +677,7 @@ describe('adding in the column of an item', () => {
   it('a penalty typed by hand: the drawer says that a recorded one may be taken as well (s3m-1)', async () => {
     const api = await setup({ entries: [{ who: 0 }] });
     const { user } = api.show();
-    await user.click((await api.row(1)).getByRole('button', { name: /^أضف: خصم جزاء/ }));
+    await user.click((await api.row(1)).getByRole('button', { name: /^أضف: خصم جزائي/ }));
     expect(await within(await screen.findByRole('dialog')).findByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
   });
 

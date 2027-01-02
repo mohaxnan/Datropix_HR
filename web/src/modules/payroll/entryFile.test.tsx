@@ -195,7 +195,7 @@ describe('entries from one Excel file', () => {
     const { db, start, file } = setup();
     const { user } = await start();
     await openDialog(user);
-    await pick(user, file([0, 'خصم,غياب,50,,'], [1, 'خصم,خصم جزاء,20,,'], [2, 'خصم,عجز الصندوق,5,,'], ['X99', 'خصم,غياب,5,,']));
+    await pick(user, file([0, 'خصم,غياب,50,,'], [1, 'خصم,خصم جزائي,20,,'], [2, 'خصم,عجز الصندوق,5,,'], ['X99', 'خصم,غياب,5,,']));
     await dialog().findByRole('region', { name: '3 صفوف جاهزة للحفظ' });
     // Each once: not at the plain row, and not at the one that is refused.
     expect(dialog().getAllByText(/^قد يخصم النظام الغياب بنفسه/)).toHaveLength(1);
