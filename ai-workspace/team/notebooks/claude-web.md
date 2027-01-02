@@ -2388,3 +2388,4 @@
 - Pictures with the keyboard: after a choice in a list wait until the field has the focus again, or the first keys are lost.
 - zsh: `$C:refs/...` applies the modifier `:r`; write `${C}:refs/...`.
 - 2027-01-02: run page part 5 (`task/T-0280-s5-run-page-rest-web`). Something that opens the next dialog from a drawer waits until the drawer has given the focus back (an effect with a timeout after closing), or the focus is lost later. `HttpResponse.error()` in the mock client is INTERNAL, not NETWORK: a lost answer is `isUnsure` of `correctionModel`, never one code. An upload in the mock keeps its refused rows per set of handlers, the counts on the run.
+- 2027-01-02: S7a (`task/T-0280-s7a-joiner-choice-web`). A setting that the server replaces as a whole must be sent back with every field it has, also one the page does not show. After a lost answer keep the id that was found and look for every text that was sent, not only the last one.
