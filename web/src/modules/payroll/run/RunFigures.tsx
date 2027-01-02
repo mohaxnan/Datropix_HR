@@ -1,5 +1,5 @@
-import { ArrowLeftIcon } from 'lucide-react';
-import { Fragment, type ReactNode, useState } from 'react';
+import { ArrowLeftIcon, FunnelIcon } from 'lucide-react';
+import { Fragment, type ReactNode, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import type { LoadState } from '@/lib/apiResult';
@@ -9,12 +9,15 @@ import { shiftMonth } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { runGroupTotals } from '../groupedTable';
 import { formatSar } from '../payrollModel';
-import type { PayrollRun, RunColumns } from '../payrollTypes';
+import type { PayrollRun, PayslipEmployee, RunColumns } from '../payrollTypes';
 import { Sar } from '../payrollUi';
-import type { RunSummaryData } from '../RunSummary';
-import type { TableDesign } from '../tableView';
+import { type RunSummaryData, useRunSummary } from '../RunSummary';
+import { factText } from '../runSelectionModel';
+import { type FilterOptions, type Filters, type TableDesign, validFilters } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { OutsideApart } from '../OutsideRun';
+import { chosenText, figureOptions, queryOf } from './figuresFilter';
+import { FilterDrawer } from './FilterDrawer';
 import { LoansApart } from './LoansApart';
 import { LineButton, RunLine } from './RunLine';
 import { type Part, type RunCost, type Segment, costItems, costOf, costTotals, differsFromRun, inPayOrder, partTotal, percentChange, segmentsOf } from './runPageModel';
@@ -41,20 +44,7 @@ interface Figure {
  * comes from the one answer the table is made of (`/columns`), so the two always belong together; the cost (T-0278 S3)
  * is one answer of its own, the summary, of the people the run pays.
  */
-export function RunFigures({
-  run,
-  columns,
-  summary,
-  summaryLoading,
-  comparisonFailed,
-  onCompareAgain,
-  design,
-  outdated,
-  refreshing,
-  leftOut,
-  onSummary,
-  onNewer,
-}: {
+interface FiguresProps {
   run: PayrollRun;
   columns: LoadState<RunColumns | null>;
   /** The run summary: its cost, and the last locked run before this month; null = not for this reader, or not known (yet). */
@@ -74,6 +64,113 @@ export function RunFigures({
   onSummary: (() => void) | null;
   /** The figures are of another calculation than the page: read the run again. */
   onNewer: () => void;
+}
+
+/**
+ * The figures of the whole run, or of the people their own filter finds (T-0280 S5). That filter is apart from the one of
+ * the table, is remembered nowhere and always stands over the figures in words. Its sums are the server's: nothing is added here.
+ */
+export function RunFigures({ people, ...props }: FiguresProps & { /** What each person of the run is filtered by; undefined = not read (yet). */ people: ReadonlyMap<string, PayslipEmployee> | undefined }) {
+  const { t, i18n } = usePayrollTranslation();
+  const pick = usePick();
+  const { run, summary, design } = props;
+  const [chosen, setChosen] = useState<Filters>({});
+  const [choosing, setChoosing] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  // Who reads only the totals of the run as an approver may ask for no part of it. The old view never had the filter.
+  const offers = design === 'new' && summary !== null && !summary.breakdown_withheld && people !== undefined && people.size > 0;
+  const options = useMemo<FilterOptions>(
+    () => (offers ? figureOptions(people, (person, fact) => factText(person, fact, pick, t), { notRecorded: t('view.notRecorded'), nonSaudi: t('view.nonSaudi') }, i18n.language) : {}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `pick` and `t` follow the language
+    [offers, people, i18n.language],
+  );
+  const filters = validFilters(chosen, options);
+  const query = queryOf(filters);
+  const on = Object.keys(query).length > 0;
+  const part = useRunSummary({ id: run.id, calculated_at: on ? run.calculated_at : null }, query);
+  const found = on && part.state.status === 'ready' ? part.state.data : null;
+  const count = Object.values(filters).reduce((sum, values) => sum + values.length, 0);
+  const clear = () => {
+    setChosen({});
+    // The button that was pressed goes with the filter.
+    button.current?.focus();
+  };
+  const tool = offers ? (
+    <Button ref={button} type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
+      <FunnelIcon aria-hidden="true" />
+      {t('runPage.figures.filter')}
+      {count > 0 ? <span className="tabular-nums">{`(${count})`}</span> : null}
+    </Button>
+  ) : null;
+  const about = on ? (
+    <div role="status" data-figures-filter="" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card bg-muted px-4 py-2.5 text-sm">
+      <span className="min-w-0 wrap-anywhere">
+        {found ? <strong className="font-semibold">{t('runPage.figures.filtered', { n: found.counts.included, all: summary?.counts.included ?? people?.size ?? 0 })} </strong> : null}
+        {chosenText(filters, options, (fact) => t(`facts.${fact}`), t('common.comma')).join(' · ')}
+      </span>
+      <Button type="button" variant="ghost" size="sm" className="ms-auto max-md:h-11" onClick={clear}>
+        {t('runPage.figures.filterClear')}
+      </Button>
+    </div>
+  ) : null;
+  return (
+    <>
+      {on ? (
+        <Figures
+          {...props}
+          tool={tool}
+          about={about}
+          part={part.state.status === 'failed' ? { failed: part.reload } : {}}
+          columns={part.state.status === 'loading' ? { status: 'loading' } : { status: 'ready', data: found && columnsOf(found) }}
+          summary={found}
+          summaryLoading={part.state.status === 'loading'}
+          comparisonFailed={false}
+          leftOut={found?.counts.left_out ?? 0}
+        />
+      ) : (
+        <Figures {...props} tool={tool} about={null} part={null} />
+      )}
+      {choosing ? <FilterDrawer title={t('runPage.figures.filterTitle')} about={t('runPage.figures.filterAbout')} filters={filters} options={options} onFilters={setChosen} onClose={() => setChoosing(false)} /> : null}
+    </>
+  );
+}
+
+/** The figures of some people in the shape of those of the run. */
+const columnsOf = (summary: RunSummaryData): RunColumns => ({
+  run_id: summary.run_id,
+  calculated_at: summary.calculated_at,
+  columns: inPayOrder(summary.by_item),
+  totals: summary.totals,
+  rows: [],
+  items_nobody_has: [],
+  outside_run: summary.outside_run_items,
+  outside_run_total: summary.outside_run ?? undefined,
+  outside_run_left_out: summary.outside_run_left_out ?? undefined,
+});
+
+function Figures({
+  run,
+  columns,
+  summary,
+  summaryLoading,
+  comparisonFailed,
+  onCompareAgain,
+  design,
+  outdated,
+  refreshing,
+  leftOut,
+  onSummary,
+  onNewer,
+  tool,
+  about,
+  part,
+}: FiguresProps & {
+  /** Opens the filter of the figures. */
+  tool: ReactNode;
+  /** Whom they are of. */
+  about: ReactNode;
+  /** They are of some people of the run; `failed` reads them again. Null = of the whole run. */
+  part: { failed?: () => void } | null;
 }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
@@ -83,6 +180,23 @@ export function RunFigures({
       <InlineMessage tone="info" role="status" className="mb-6">
         {t('run.notCalculated')}
       </InlineMessage>
+    );
+  }
+  if (part?.failed) {
+    return (
+      <section aria-label={t('totals.label')} className="mb-8">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h2 className="text-lg font-semibold">{t('runPage.figures.title')}</h2>
+          {tool}
+        </div>
+        {about}
+        <InlineMessage tone="danger" role="alert">
+          <p>{t('runPage.figures.filterFailed')}</p>
+          <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={part.failed}>
+            {t('approval.retry')}
+          </Button>
+        </InlineMessage>
+      </section>
     );
   }
   const read = columns.status === 'ready' ? columns.data : null;
@@ -117,7 +231,7 @@ export function RunFigures({
   return (
     <section aria-label={t('totals.label')} className="mb-8">
       {/* While the new figures are read the old ones stay: that is no reason to refresh. */}
-      {apart || (!refreshing && totals && differsFromRun(totals, run)) ? (
+      {apart || (!part && !refreshing && totals && differsFromRun(totals, run)) ? (
         <RunLine tone="warning" className="mb-4" actions={<LineButton onClick={onNewer}>{t('runPage.figures.refresh')}</LineButton>}>
           {t('runPage.figures.newer')}
         </RunLine>
@@ -130,8 +244,14 @@ export function RunFigures({
             <ArrowLeftIcon className="ltr:rotate-180" aria-hidden="true" />
           </Button>
         ) : null}
-        {cost && !loading ? <FigureSwitch wanted={wanted} onWanted={setWanted} /> : null}
+        {tool || (cost && !loading) ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {tool}
+            {cost && !loading ? <FigureSwitch wanted={wanted} onWanted={setWanted} /> : null}
+          </div>
+        ) : null}
       </div>
+      {about}
       {loading ? (
         <Waiting old={old} label={t('totals.splitLoading')} />
       ) : old ? (
@@ -150,7 +270,7 @@ export function RunFigures({
       {showsCost ? <p className="mt-3 text-sm text-muted-foreground">{t('runPage.figures.costOf', { count: cost.people })}</p> : null}
       {showsCost ? <LoansApart loans={cost.loans} className="mt-1" /> : null}
       <OutsideApart total={read ? read.outside_run_total : summary?.outside_run} items={read ? read.outside_run : summary?.outside_run_items} leftOut={read ? read.outside_run_left_out : summary?.outside_run_left_out} className="mt-1" />
-      {leftOut > 0 && !showsCost ? <p className="mt-3 text-sm text-muted-foreground">{t('runPage.figures.withLeftOut', { count: leftOut })}</p> : null}
+      {leftOut > 0 && !showsCost ? <p className="mt-3 text-sm text-muted-foreground">{part ? t('runPage.figures.withLeftOutPart', { n: leftOut }) : t('runPage.figures.withLeftOut', { count: leftOut })}</p> : null}
       {/* The month is said only where it is not the one before, which everybody expects. */}
       {!old && previous && previous.month !== shiftMonth(run.month, -1) ? (
         <p className="mt-1 text-sm text-muted-foreground">{t('runPage.figures.against', { month: monthLabel(previous.month) })}</p>

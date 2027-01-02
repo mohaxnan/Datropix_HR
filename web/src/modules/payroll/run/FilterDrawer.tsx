@@ -7,10 +7,10 @@ import { CheckRow, DrawerSection } from './drawerParts';
 import { SideDrawer } from './SideDrawer';
 
 /**
- * Whom the table shows (T-0278 S4): of one fact any of the ticked values is enough, and everything ticked counts
+ * Whom the table, or the figures above it (`title`, `about`), show (T-0278 S4): of one fact any of the ticked values is enough, and everything ticked counts
  * together. It is about all people of the run, not one page of them, and nothing changes before it is applied.
  */
-export function FilterDrawer({ filters, options, onFilters, checks, onClose }: { filters: Filters; options: FilterOptions; onFilters: (next: Filters) => void; checks: readonly FilterCheck[]; onClose: () => void }) {
+export function FilterDrawer({ title, about, filters, options, onFilters, checks = [], onClose }: { title?: string; about?: string; filters: Filters; options: FilterOptions; onFilters: (next: Filters) => void; checks?: readonly FilterCheck[]; onClose: () => void }) {
   const { t } = usePayrollTranslation();
   const [wanted, setWanted] = useState(filters);
   const [on, setOn] = useState<ReadonlySet<string>>(() => new Set(checks.filter((check) => check.on).map(({ name }) => name)));
@@ -23,7 +23,8 @@ export function FilterDrawer({ filters, options, onFilters, checks, onClose }: {
     setWanted((prev) => ({ ...prev, [fact]: ticked ? [...(prev[fact] ?? []), value] : (prev[fact] ?? []).filter((one) => one !== value) }));
   return (
     <SideDrawer
-      title={t('tools.filter.title')}
+      title={title ?? t('tools.filter.title')}
+      description={about}
       onClose={onClose}
       footer={
         <>
@@ -36,7 +37,7 @@ export function FilterDrawer({ filters, options, onFilters, checks, onClose }: {
         </>
       }
     >
-      <div className="border-b border-border pb-3">
+      <div className="border-b border-border pb-3 empty:hidden">
         {checks.map(({ name, label, off }) => (
           <CheckRow
             key={name}

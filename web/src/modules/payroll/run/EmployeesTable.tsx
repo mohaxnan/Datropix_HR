@@ -268,13 +268,14 @@ export function EmployeesTable({
   );
   const insured = all.some((payslip) => payslip.social_insurance);
   const options: FilterOptions = Object.fromEntries(
-    FILTER_FACTS.filter((fact) => offered.includes(fact)).map((fact) => [
+    // The bank is sent for this alone: it is no column, and another reader has no such filter.
+    FILTER_FACTS.filter((fact) => (fact === 'bank' ? [...people.values()].some(({ bank }) => bank !== undefined) : offered.includes(fact))).map((fact) => [
       fact,
       filterOptions(
         all.map(({ employee_id: id }) => people.get(id)),
         fact,
-        (person) => factText(person, fact, pick, t),
-        { notRecorded: t('view.notRecorded'), nonSaudi: t('view.nonSaudi') },
+        (person) => (fact === 'bank' ? (person.bank ? pick(person.bank.name_ar ?? person.bank.name_en, person.bank.name_en) : null) : factText(person, fact, pick, t)),
+        { notRecorded: t(fact === 'bank' ? 'view.noBank' : 'view.notRecorded'), nonSaudi: t('view.nonSaudi') },
         i18n.language,
       ),
     ]),

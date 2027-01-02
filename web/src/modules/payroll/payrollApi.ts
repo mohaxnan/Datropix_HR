@@ -300,7 +300,7 @@ export const payrollApi = {
   /** Who added, changed or deleted the amounts entered for one person, and why (T-0278 S3). */
   entryHistory: (client: ApiClient, runId: string, employeeId: string) =>
     client.GET('/v1/payroll/runs/{run_id}/employees/{employee_id}/entry-history', { params: ofPayslip(runId, employeeId) }),
-  listPayslips: (client: ApiClient, runId: string, query: { limit?: number; cursor?: string; with_identity?: boolean; employee_id?: string } = {}) =>
+  listPayslips: (client: ApiClient, runId: string, query: { limit?: number; cursor?: string; with_identity?: boolean; with_bank?: boolean; employee_id?: string } = {}) =>
     draft(client).GET<PayslipPage>('/v1/payroll/runs/{run_id}/payslips', {
       params: { ...run(runId), query: compact({ limit: PAYROLL_MAX_PAGE, ...query }) },
     }),

@@ -1719,7 +1719,8 @@
       "deductions": "Items of deductions"
     },
     "missing_one": "1 column you chose isn't shown because this run doesn't have that item. It returns when a run has it.",
-    "missing_other": "{{count}} columns you chose aren't shown because this run doesn't have those items. They return when a run has them."
+    "missing_other": "{{count}} columns you chose aren't shown because this run doesn't have those items. They return when a run has them.",
+    "noBank": "No known bank"
   },
   "wide": {
     "layout": {
@@ -3240,7 +3241,14 @@
       "noBefore": "There is no earlier locked run to compare with.",
       "unknownBefore": "This amount is not known for the {{month}} run.",
       "showMore": "Show more ({{n}})",
-      "showLess": "Show less"
+      "showLess": "Show less",
+      "filter": "Filter summary",
+      "filterTitle": "Whose figures are these?",
+      "filterAbout": "Only the figures of the summary change, not the table under them.",
+      "filterClear": "Figures of the whole run",
+      "filterFailed": "The figures of these people could not be loaded.",
+      "filtered": "Figures of {{n}} of the {{all}} people in the run.",
+      "withLeftOutPart": "These figures include those of them who are left out and not paid: {{n}}."
     },
     "table": {
       "title": "Salary details of all employees",

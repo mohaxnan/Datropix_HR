@@ -127,7 +127,7 @@ export function sorted<Row>(rows: readonly Row[], down: boolean, valueOf: (row: 
 
 // --- filters ---------------------------------------------------------------------------------------
 
-export const FILTER_FACTS = ['payment', 'nationality', 'location', 'department', 'jobTitle', 'employmentKind'] as const;
+export const FILTER_FACTS = ['payment', 'bank', 'nationality', 'location', 'department', 'jobTitle', 'employmentKind'] as const;
 export type FilterFact = (typeof FILTER_FACTS)[number];
 /** The values wanted of each fact: one of them is enough, and every fact counts. Remembered per person (`run/tableAddress.ts`), and always said over the table. */
 export type Filters = Partial<Record<FilterFact, readonly string[]>>;
@@ -143,6 +143,7 @@ export function filterKey(person: PayslipEmployee | undefined, fact: FilterFact)
   if (!person) return NOT_RECORDED;
   if (fact === 'payment') return payMethodOf(person);
   if (fact === 'nationality') return person.nationality || NOT_RECORDED;
+  if (fact === 'bank') return person.bank?.code || NOT_RECORDED;
   if (fact === 'employmentKind') return person.employment_kind || NOT_RECORDED;
   const [ar, en] = factNames(person, fact);
   return ar || en ? JSON.stringify([ar, en]) : NOT_RECORDED;

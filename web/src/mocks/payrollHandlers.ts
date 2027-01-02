@@ -714,7 +714,8 @@ const SUMMARY_METHODS: ReadonlyArray<Schemas['PaymentMethod']> = ['BANK_TRANSFER
  * and net per payment method (every method, fixed order), and the latest LOCKED run of the same legal entity before
  * this month with the change. `left_out` = the run's exclusions (S7, `salaryHoldsMock`).
  */
-export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Payslip[]): Schemas['RunSummary'] {
+export function runSummaryOf(db: PayrollDb, run: PayrollRun, all: readonly Payslip[], finds?: (slip: Payslip) => boolean): Schemas['RunSummary'] {
+  const slips = finds ? all.filter(finds) : all;
   const { columns, totals, outside_run: outside_run_items, outside_run_total: outside_run, outside_run_left_out } = runColumnsOf(db, run.id, slips);
   const methodOf = (slip: Payslip) => rowFacts(db, slip).payment_method;
   const by_payment_method = SUMMARY_METHODS.map((method) => {
@@ -724,7 +725,8 @@ export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Pay
   const previousRun = db.runs
     .filter((other) => other.legal_entity_id === run.legal_entity_id && other.status === 'LOCKED' && other.month < run.month)
     .sort((a, b) => b.month.localeCompare(a.month))[0];
-  const counts = { included: slips.length, left_out: exclusionsOf(db, run, (slip) => rowFacts(db, slip)).total };
+  const leftOutIds = new Set(exclusionsOf(db, run, (slip) => rowFacts(db, slip)).groups.flatMap(({ people }) => people.map(({ employee }) => employee.employee_id)));
+  const counts = { included: slips.length, left_out: finds ? slips.filter((slip) => leftOutIds.has(slip.employee_id)).length : exclusionsOf(db, run, (slip) => rowFacts(db, slip)).total };
   // The people a run pays, and what they cost (T-0278).
   const paidOf = (one: PayrollRun, all: readonly Payslip[]) => {
     const out = new Set(exclusionsOf(db, one, (slip) => rowFacts(db, slip)).groups.flatMap(({ people }) => people.map(({ employee }) => employee.employee_id)));
@@ -733,7 +735,7 @@ export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Pay
   };
   const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, outside_run, outside_run_items, outside_run_left_out, by_item: columns, by_payment_method, calculated_at: run.calculated_at, ...paidOf(run, slips) };
   if (!previousRun) return { ...base, counts, previous: null, change: null };
-  const before = db.payslips.get(previousRun.id) ?? [];
+  const before = (db.payslips.get(previousRun.id) ?? []).filter((slip) => !finds || finds(slip));
   const then = runColumnsOf(db, previousRun.id, before).totals;
   const beforeOf = new Map(before.map((slip) => [slip.employee_id, slip]));
   const nowIds = new Set(slips.map((slip) => slip.employee_id));
@@ -972,6 +974,26 @@ const bankOfIban = (iban: string | null | undefined) => {
 };
 
 /** `employees[]` of the payslip list: what is recorded today (T-0198 item 5). */
+const HEAD_OFFICE = '5b000000-0000-4000-8000-000000000001';
+
+/** `bank` of a person (`with_bank`): without the number. */
+function bankFact(db: PayrollDb, id: string): PayslipEmployee['bank'] {
+  const employee = db.people.employees.find((one) => one.id === id);
+  const bank = bankOfIban(storedDetails(db.people, id).salary_destination === 'BANK_ACCOUNT_KSA' ? employee?.iban : null);
+  return bank.bank_name_en ? { code: bankCode(employee!.iban!), name_ar: bank.bank_name_ar ?? null, name_en: bank.bank_name_en } : null;
+}
+const bankCode = (iban: string) => iban.slice(4, 6);
+
+/** The people a filter of the summary finds: every named fact, each by one of its values. */
+function foundBy(db: PayrollDb, query: URLSearchParams): (slip: Payslip) => boolean {
+  const wanted = (name: string) => query.get(name)?.split(',') ?? null;
+  return (slip) => {
+    const facts = rowFacts(db, slip);
+    const own = { department_id: facts.org_unit_id, location_id: facts.work_location_id, job_title_id: facts.job_title_id, nationality: facts.nationality, payment: facts.salary_destination === 'CASH' ? 'CASH' : facts.payment_method, employment_kind: facts.employment_kind };
+    return Object.entries(own).every(([name, value]) => wanted(name)?.some((one) => one === (value ?? 'NONE') || (one === 'NON_SAUDI' && !!value && value !== 'SAU')) ?? true);
+  };
+}
+
 function rowFacts(db: PayrollDb, slip: Payslip, withIdentity = false): PayslipEmployee {
   const employee = db.people.employees.find((candidate) => candidate.id === slip.employee_id);
   const unit = db.people.orgUnits.find((candidate) => candidate.id === employee?.org_unit_id);
@@ -985,6 +1007,9 @@ function rowFacts(db: PayrollDb, slip: Payslip, withIdentity = false): PayslipEm
     employee_code: slip.employee_code,
     full_name_ar: employee?.full_name_ar,
     full_name_en: employee?.full_name_en,
+    org_unit_id: unit?.id ?? null,
+    job_title_id: position?.id ?? null,
+    work_location_id: HEAD_OFFICE,
     org_unit_name_ar: unit?.name_ar ?? null,
     org_unit_name_en: unit?.name_en ?? null,
     job_title_ar: position?.title_ar ?? null,
@@ -1271,13 +1296,14 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (!run) return error(404, 'NOT_FOUND');
       return HttpResponse.json({ ...runColumnsOf(db, run.id, db.payslips.get(run.id) ?? []), calculated_at: run.calculated_at });
     }),
-    http.get('*/v1/payroll/runs/:runId/summary', ({ params }) => {
+    http.get('*/v1/payroll/runs/:runId/summary', ({ params, request }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       const slips = db.payslips.get(run.id);
       if (!run.calculated_at || !slips) return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CALCULATED' }]);
       // Withheld like `by_payment_method` (T-0244 S8): only a payroll reader is answered here, so always sent.
-      return HttpResponse.json({ ...runSummaryOf(db, run, slips), ...peopleShares(db, run, slips) });
+      const finds = foundBy(db, new URL(request.url).searchParams);
+      return HttpResponse.json({ ...runSummaryOf(db, run, slips, finds), ...peopleShares(db, run, slips.filter(finds)) });
     }),
     http.get('*/v1/payroll/runs/:runId/payslips', ({ params, request }) => {
       const run = findRun(String(params.runId));
@@ -1288,7 +1314,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const { id, name_ar, name_en } = MOCK_LEGAL_ENTITIES.find((entity) => entity.id === run.legal_entity_id)!;
       return HttpResponse.json({
         ...page,
-        employees: page.items.map((slip) => ({ ...rowFacts(db, slip, url.searchParams.get('with_identity') === 'true'), end_date: db.people.employees.find(({ id }) => id === slip.employee_id)?.end_date ?? null })),
+        employees: page.items.map((slip) => ({ ...rowFacts(db, slip, url.searchParams.get('with_identity') === 'true'), ...(url.searchParams.get('with_bank') === 'true' && !db.hidesIdentity ? { bank: bankFact(db, slip.employee_id) } : {}), end_date: db.people.employees.find(({ id }) => id === slip.employee_id)?.end_date ?? null })),
         establishment: { legal_entity_id: id, name_ar, name_en, gosi_registration_no: '900000001' },
       });
     }),
