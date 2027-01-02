@@ -1271,7 +1271,7 @@ export interface paths {
         /** @description Needs `tasks.rule.manage`. Every task of the company, those that are off included: by module in the order of the codes, then by Arabic name. The first read gives the company a few ready tasks as examples (`ready_made`), done by the HR admins: it changes, switches off or removes them like its own, and a removed one does not come back. */
         get: operations["listCompanyTasks"];
         put?: never;
-        /** @description Needs `tasks.rule.manage`. A new task, on from the start. 400 every problem: `name_ar` / `name_en` (3–200 characters) REQUIRED, TOO_SHORT, TOO_LONG, UNKNOWN_PLACEHOLDER (only `{employee}`, `{record_number}` and `{date}` may stand in braces; `{employee}` becomes the name of whom the request is about); `details` TOO_LONG (4000); `due_days` OUT_OF_RANGE (0–365, 3 when left out); `assignee.kind` NOT_ALLOWED (only PERSON or ROLE); `assignee.membership_id` / `assignee.role_id` REQUIRED, NOT_FOUND, NOT_ALLOWED (the id of the other kind); `assignee.membership_id` HAS_LEFT (his last working day has passed). Audited. */
+        /** @description Needs `tasks.rule.manage`. A new task, on from the start. 400 every problem: `name_ar` / `name_en` (3–200 characters) REQUIRED, TOO_SHORT, TOO_LONG, UNKNOWN_PLACEHOLDER (only `{employee}`, `{record_number}` and `{date}` may stand in braces; `{employee}` becomes the name of whom the request is about); `details` TOO_LONG (4000); `due_days` OUT_OF_RANGE (0–365, 3 when left out); `assignee.kind` NOT_ALLOWED (only PERSON or ROLE); `assignee.membership_id` / `assignee.role_id` REQUIRED, NOT_FOUND, NOT_ALLOWED (the id of the other kind); `assignee.membership_id` HAS_LEFT (his last working day has passed). `assignee` null = nobody yet (then `assignee.missing` is true and `assignee.stand_in` says who gets the task meanwhile). Audited. */
         post: operations["createCompanyTask"];
         delete?: never;
         options?: never;
@@ -12847,7 +12847,8 @@ export interface components {
         };
         /** @description A new task, or the new content of one (`version` is required then). `assignee.kind` is PERSON or ROLE. */
         CompanyTaskInput: {
-            assignee: components["schemas"]["TaskAssigneeSpec"];
+            /** @description Null = nobody yet, named later. Such a task may stand on any approval path, also one in use: until somebody is named it opens for the HR admins, or the owners when no HR admin is active. Never left out (400), so an edit does not clear it by accident. */
+            assignee: components["schemas"]["TaskAssigneeSpec"] | null;
             details?: string | null;
             /** Format: int32 */
             due_days?: number | null;
@@ -31523,7 +31524,7 @@ export interface components {
         TaskCommentUpdateInput: {
             body: string;
         };
-        /** @description Who does a task, and what happens when he is not there. A named person who has left (his access is off, or his last working day has passed) gets no task: it opens in the pool of `stand_in`, the HR admins, or the owners when no HR admin is active. The log of the rules then says ASSIGNEE_FALLBACK. A role that nobody active holds keeps its task in the pool (`missing` true, `stand_in` null). */
+        /** @description Who does a task, and what happens when he is not there. A named person who has left (his access is off, or his last working day has passed) gets no task: it opens in the pool of `stand_in`, the HR admins, or the owners when no HR admin is active. The log of the rules then says ASSIGNEE_FALLBACK. A role that nobody active holds keeps its task in the pool (`missing` true, `stand_in` null). Kind PERSON with `person` null = nobody is named yet: the task opens for `stand_in` too. */
         TaskDoer: {
             kind: components["schemas"]["TaskAssigneeKind"];
             /** @description Nobody would do it today. */

@@ -806,6 +806,39 @@ async fn only_who_manages_rules_may_and_another_company_sees_none_of_it() {
 }
 
 #[tokio::test]
+async fn a_task_nobody_is_named_for_yet_opens_for_hr_until_somebody_is() {
+    let w = world().await;
+    let task = add(&w, "مهمة بلا مسؤول", &Value::Null).await;
+    assert!(task.assignee.person.is_none() && task.assignee.role.is_none());
+    assert!(task.assignee.missing);
+    assert_eq!(task.assignee.stand_in.as_ref().unwrap().code, "hr_admin");
+    set(&w, w.path_a, &[task.id], 0).await.unwrap();
+    let id = request(&w, w.path_a).await;
+    let says = forecast(&w, id).await.items.remove(0).doer;
+    assert_eq!(says, task.assignee);
+    approve(&w, id).await;
+    assert_eq!(titles(&w, &w.admin).await, ["مهمة بلا مسؤول"]);
+
+    // Named later: he gets what opens from then on. He can be taken off again.
+    let named = change(&w, &task, &person(&w.first)).await.unwrap();
+    assert!(!named.assignee.missing);
+    approved(&w, w.path_a).await;
+    assert_eq!(titles(&w, &w.first).await.len(), 1);
+    assert_eq!(titles(&w, &w.admin).await.len(), 1);
+    let cleared = change(&w, &named, &Value::Null).await.unwrap();
+    assert!(cleared.assignee.missing && cleared.assignee.person.is_none());
+
+    // An edit that says nothing about the assignee is refused, and so is a person who is not named.
+    let silent = json!({"module": "TRIPS", "name_ar": "مهمة", "name_en": "Task"});
+    assert!(serde_json::from_value::<CompanyTaskInput>(silent).is_err());
+    let unnamed = change(&w, &cleared, &json!({"kind": "PERSON"}))
+        .await
+        .unwrap_err();
+    assert_eq!(details(&unnamed), [("assignee.membership_id", "REQUIRED")]);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
 async fn a_draft_type_is_deleted_with_the_tasks_of_its_paths() {
     let w = world().await;
     let engine = Approvals::new(
