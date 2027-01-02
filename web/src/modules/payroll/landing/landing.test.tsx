@@ -295,7 +295,7 @@ it('the status card is put off and brought back; the money that waits stays in v
 });
 
 describe('the status card', () => {
-  const check = (stopped: number) => HttpResponse.json({ stopped_count: stopped, employee_count: 5, items: [], month_notes: [], open_differences: [] } as unknown as { items: string[] });
+  const check = (stopped: number, notes: string[] = []) => HttpResponse.json({ stopped_count: stopped, employee_count: 5, items: [], month_notes: notes, open_differences: [] } as unknown as { items: string[] });
   const refused = (status: 403 | 500, code: 'FORBIDDEN' | 'INTERNAL') => HttpResponse.json({ error: { code, message: 'x', request_id: 'r', details: [] } }, { status });
 
   it.each([
@@ -317,8 +317,26 @@ describe('the status card', () => {
     await user.click(card.getByRole('button', { name: 'افحص الآن' }));
     expect(await card.findByText(sentence)).toHaveTextContent(FRESH.name_ar);
     expect(card.getByText('ما فُحص (1 من 2): لا راتب موقوف')).toBeInTheDocument();
+    // The word is of a part, and says so (q1098-4).
+    expect(card.queryByText('جيد')).toBeNull();
+    expect(card.getByText('جيد (لما فُحص فقط)')).toBeInTheDocument();
     expect(asked).toEqual([LIVE.id, FRESH.id]);
     expect(card.getAllByRole('link', { name: 'تفاصيل' })).toHaveLength(1);
+  });
+
+  it('nobody stopped and the attendance sheet not confirmed: never good, and the sentence with the name (q1098-1)', async () => {
+    let notes = ['ATTENDANCE_NOT_CONFIRMED'];
+    const api = setup([http.get('*/v1/payroll/months/check', ({ request }) => check(0, new URL(request.url).searchParams.get('legal_entity_id') === FRESH.id ? notes : []))]);
+    const { user } = show(api);
+    const card = within(await screen.findByRole('region', { name: /^حالة مسير الرواتب/ }));
+    await user.click(card.getByRole('button', { name: 'افحص الآن' }));
+    expect(await card.findByText(/كشف حضور هذا الشهر لم يُؤكد/)).toHaveTextContent(new RegExp(`^${FRESH.name_ar}: `));
+    expect(card.queryByText(/جيد/)).toBeNull();
+    expect(card.getByText('متوسط')).toBeInTheDocument();
+    notes = [];
+    await user.click(card.getByRole('button', { name: 'افحص مرة أخرى' }));
+    expect(await card.findByText('جيد')).toBeInTheDocument();
+    expect(card.queryByText(/لم يُؤكد/)).toBeNull();
   });
 
   it('adds up what the entities answer', async () => {

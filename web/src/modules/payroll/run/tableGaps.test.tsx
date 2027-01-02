@@ -4,7 +4,7 @@ import { HttpResponse, type RequestHandler, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
-import { calculate, createPayrollDb, createPayrollHandlers, runSummaryOf } from '@/mocks/payrollHandlers';
+import { calculate, createPayrollDb, createPayrollHandlers, runSummaryOf, sendRun } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { leaveOut } from '@/mocks/salaryHoldsMock';
@@ -125,6 +125,30 @@ describe('who is shown', () => {
     await user.click(within(warning).getByRole('button'));
     expect((await dialog.findByText('المستبعدون')).nextElementSibling).toHaveTextContent(/^0$/);
     await waitFor(() => expect(dialog.getByRole('button', { name: submit })).toBeEnabled());
+  });
+
+  it('a sending whose answer was lost is found out, not sent or refused again (q1098-6); the drawer names the run (q1098-7)', async () => {
+    let posts = 0;
+    const holder: { api?: ReturnType<typeof setup> } = {};
+    const api = setup({
+      extra: [
+        http.post('*/v1/payroll/runs/:runId/review', () => {
+          posts += 1;
+          sendRun(holder.api!.db, holder.api!.run);
+          return HttpResponse.error();
+        }),
+      ],
+    });
+    holder.api = api;
+    const { user } = api.show();
+    await table();
+    const dialog = await askToSend(user);
+    expect(document.querySelector('[data-which-run]')).toHaveTextContent(/ · .*\d{4}/);
+    await waitFor(() => expect(dialog.getByRole('button', { name: submit })).toBeEnabled());
+    await user.click(dialog.getByRole('button', { name: submit }));
+    expect(await screen.findByText('أُرسل المسير للموافقة.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(posts).toBe(1);
   });
 
   it('a dash stands for all his amounts and days, while his calculated pay stays in the totals', async () => {

@@ -3461,11 +3461,20 @@
       "checking": "Checking who is paid and who is left out…",
       "failed": "Who is left out of the run could not be checked. The run is not sent before that is checked.",
       "netHidden": "Your rights do not show the net of the employees paid.",
-      "whole": "The employees and the net are of the whole run, which may hold people who are left out and not paid. Your rights do not show how many."
+      "whole": "The employees and the net are of the whole run, which may hold people who are left out and not paid. Your rights do not show how many.",
+      "failedApprove": "We could not check who is left out of the run. It cannot be approved before that.",
+      "failedOther": "We could not check who is left out of the run."
     },
     "approve": "Approve the run",
     "reject": "Reject the run",
-    "return": "Send back for changes"
+    "return": "Send back for changes",
+    "decided": {
+      "APPROVE": "Your decision was recorded: approved.",
+      "REJECT": "Your decision was recorded: rejected.",
+      "RETURN": "Your decision was recorded: returned for changes.",
+      "late": "Your decision is saved, and the run has not changed its state yet. It will in a moment; no other decision is needed.",
+      "again": "Refresh"
+    }
   },
   "landing": {
     "title": "Payroll",
@@ -3573,7 +3582,8 @@
         "good": "Good",
         "fair": "Fair",
         "poor": "Needs review"
-      }
+      },
+      "ofPart": "{{text}} (only what was checked)"
     },
     "group": {
       "title": "Payroll of {{group}}",

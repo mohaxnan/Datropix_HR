@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { type ApiFailure, callApi, isUnsure } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import type { Decision } from '@/modules/approvals/approvalsTypes';
@@ -37,7 +37,6 @@ import { isNobodyToPay } from '../payGroups/PayGroupUi';
 import { payrollApi } from '../payrollApi';
 import { actionsFor } from '../payrollModel';
 import type { PayrollRun } from '../payrollTypes';
-import { Sar } from '../payrollUi';
 import { ReturnLine, type RunRequest, type RunReturn } from '../ReturnedRun';
 import { type LoadedRunAttendance, readRepeats, sheetRefusalOf, twiceRefusalOf } from '../runAttendance';
 import { SheetLinks } from '../RunAttendanceBlock';
@@ -49,6 +48,7 @@ import { maySkip } from '../skip/skipModel';
 import { isTrial, trialRefusalOf } from '../trial/trialModel';
 import { TrialRefusalMessage } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { PaidDoubt, WhichRun, paidFacts } from './PaidFacts';
 import type { PaidFigures } from './paidFigures';
 import { readPayslips } from './payslips';
 import type { RunData } from './runData';
@@ -56,6 +56,7 @@ import { useRunFiles } from './runFiles';
 import { LineButton, RunLine } from './RunLine';
 import { DrawerForm, FactRows } from './SideDrawer';
 import { useRunDirectory } from './runDirectory';
+import { useDecision } from './useDecision';
 import { useGroupRights, useRunRights } from '../groupRights';
 
 /** Only for whom a sent run waits for: its own chunk. */
@@ -81,6 +82,7 @@ export interface PageItem {
 export function RunActions({
   header,
   run,
+  entityName,
   returned,
   request,
   pageItems,
@@ -108,6 +110,8 @@ export function RunActions({
   /** The head of the page around the buttons made here. */
   header: (actions: { main: ReactNode; menu: ReactNode }) => ReactNode;
   run: PayrollRun;
+  /** Whose run it is. */
+  entityName: string;
   returned: RunReturn;
   /** What the run was sent with: whether it waits for the reader. */
   request: RunRequest;
@@ -157,6 +161,8 @@ export function RunActions({
   const [confirmSend, setConfirmSend] = useState(false);
   const [sendFailure, setSendFailure] = useState<ApiFailure | null>(null);
   const [deciding, setDeciding] = useState<Decision | null>(null);
+  const decision = useDecision(run, { onRun: (now) => onChanged(now, null), onRequest: request.reload });
+  const linesRef = useRef<HTMLDivElement>(null);
   const [deleting, setDeleting] = useState(false);
   const [reopening, setReopening] = useState(false);
   const [skipping, setSkipping] = useState(false);
@@ -248,7 +254,9 @@ export function RunActions({
       }
       const people = latePeopleOf(outcome.failure);
       if (!people && !outcome.failure.details.some((detail) => detail.field === 'run' && detail.code === 'ENTRIES_CHANGED')) {
-        setSendFailure(outcome.failure);
+        const now = await sentAnyway(outcome.failure);
+        if (now) sent(now);
+        else setSendFailure(outcome.failure);
         return false;
       }
       setConfirmSend(false);
@@ -258,11 +266,24 @@ export function RunActions({
       else setSendRefused((prev) => ({ count: (prev?.count ?? 0) + 1, calculatedAt }));
       return false;
     }
+    sent(outcome.data);
+    return false;
+  }
+
+  function sent(now: PayrollRun) {
     setConfirmSend(false);
     setTwice(null);
     setSendRefused(null);
-    onChanged(outcome.data, t('run.done.reviewed'));
-    return false;
+    onChanged(now, t('run.done.reviewed'));
+  }
+
+  /** The answer was lost, or says only that the run is another one by now: it may have been sent (q1098-6). Null = it was not, or nobody can tell. */
+  async function sentAnyway(failure: ApiFailure): Promise<PayrollRun | null> {
+    if (!isUnsure(failure) && failure.code !== 'CONFLICT') return null;
+    setBusy('review');
+    const fresh = await callApi(() => payrollApi.getRun(client, run.id));
+    setBusy(null);
+    return fresh.ok && fresh.data.status === 'REVIEWED' && fresh.data.approval_request_id !== run.approval_request_id ? fresh.data : null;
   }
 
   async function lock() {
@@ -320,7 +341,7 @@ export function RunActions({
   const calculateWords = busy === 'calculate' ? t('run.calculating') : run.status === 'DRAFT' ? t('run.calculate') : t(stuck ? 'run.processAgain' : 'run.recalculate');
   const asked = waitsForApproval && request.state.status === 'ready' && request.state.data?.request.id === run.approval_request_id ? request.state.data : null;
   /** It is his turn: he decides here, as on the page of the request. The server says so and judges it again. */
-  const mayDecide = asked?.can_decide === true;
+  const mayDecide = asked?.can_decide === true && !decision.isTaken(asked.request);
   // The one next step of the run: calculate it, send it, open its approval, lock it, pay it.
   let main: ReactNode = null;
   if (maySend) {
@@ -384,7 +405,7 @@ export function RunActions({
     next.current = open;
   };
   const steps = [
-    asked?.can_return ? (
+    asked?.can_return && !decision.isTaken(asked.request) ? (
       <DropdownMenuItem key="return" onSelect={() => afterMenu(() => setDeciding('RETURN'))}>
         <CornerUpLeftIcon className="ltr:-scale-x-100" aria-hidden="true" />
         {t('runPage.return')}
@@ -494,7 +515,7 @@ export function RunActions({
   return (
     <>
       {header({ main, menu })}
-      <div data-run-lines="" className="flex flex-col gap-2 not-empty:mb-4">
+      <div ref={linesRef} tabIndex={-1} data-run-lines="" className="outline-none flex flex-col gap-2 not-empty:mb-4">
         <ReturnLine run={run} returned={returned} onDetails={onReturnDetails} />
         {waitsForSheet ? (
           // Not sent or not locked, because the attendance sheet of the month is open: what to do, in its order (T-0149).
@@ -509,11 +530,40 @@ export function RunActions({
             <span className="font-semibold">{t('send.refusedTitle')}</span> {t('send.refused')}
           </RunLine>
         ) : null}
+        {decision.isLate ? (
+          <RunLine key="decided" tone="info" actions={<LineButton onClick={decision.readAgain}>{t('runPage.decided.again')}</LineButton>}>
+            {t('runPage.decided.late')}
+          </RunLine>
+        ) : null}
         {lines}
         <CalculateFailure failure={calculateFailure} />
         {deciding && asked ? (
           <Suspense fallback={null}>
-            <RunDecision run={run} request={asked.request} decision={deciding} onClose={() => setDeciding(null)} onDecided={request.reload} onRun={onChanged} />
+            <RunDecision
+              run={run}
+              entityName={entityName}
+              request={asked.request}
+              decision={deciding}
+              paid={paid}
+              onPaidAgain={() => {
+                onPaidAgain();
+                void rereadRun();
+              }}
+              onClose={() => setDeciding(null)}
+              onStale={() => {
+                setDeciding(null);
+                decision.readAgain();
+              }}
+              onDecided={(next) => {
+                setDeciding(null);
+                onChanged(run, t(`runPage.decided.${deciding}`));
+                void decision.decided(asked.request, next);
+                // The button that asked is gone with the question.
+                requestAnimationFrame(() => {
+                  if (document.activeElement === document.body) linesRef.current?.focus();
+                });
+              }}
+            />
           </Suspense>
         ) : null}
         {reopening ? (
@@ -578,8 +628,10 @@ export function RunActions({
           >
             {isRunBusy(sendFailure) ? <RunBusy at="send" /> : null}
             <TrialRefusalMessage failure={sendFailure} run={run} />
+            <WhichRun run={run} entityName={entityName} />
             <PaidDoubt
               paid={paid}
+              failed={t('runPage.paid.failed')}
               onRetry={() => {
                 onPaidAgain();
                 void rereadRun();
@@ -641,33 +693,6 @@ export function RunActions({
       </div>
     </>
   );
-}
-
-/** Whom the run pays and the net they get, then how many are left out; nothing while that is not known. */
-function paidFacts(paid: PaidFigures, t: ReturnType<typeof usePayrollTranslation>['t']): Array<{ label: string; value: ReactNode }> {
-  if (paid.state === 'checking' || paid.state === 'failed') return [];
-  const count = (n: number) => <span className="tabular-nums">{n}</span>;
-  return [
-    { label: t(paid.state === 'known' ? 'runPage.paid.people' : 'totals.employees'), value: count(paid.people) },
-    { label: t('totals.net'), value: paid.net === null ? '—' : <Sar halalas={paid.net} unit /> },
-    ...(paid.state === 'known' ? [{ label: t('runPage.paid.leftOut'), value: count(paid.leftOut) }] : []),
-  ];
-}
-
-/** What is not known about those figures. */
-function PaidDoubt({ paid, onRetry }: { paid: PaidFigures; onRetry: () => void }) {
-  const { t } = usePayrollTranslation();
-  if (paid.state === 'checking') return <p role="status" className="text-sm text-muted-foreground">{t('runPage.paid.checking')}</p>;
-  if (paid.state === 'failed') {
-    return (
-      <InlineMessage tone="warning" role="alert" className="flex flex-wrap items-center justify-between gap-2">
-        <p>{t('runPage.paid.failed')}</p>
-        <LineButton onClick={onRetry}>{t('approval.retry')}</LineButton>
-      </InlineMessage>
-    );
-  }
-  const text = paid.state === 'whole' ? t('runPage.paid.whole') : paid.net === null ? t('runPage.paid.netHidden') : null;
-  return text ? <p className="text-sm text-muted-foreground">{text}</p> : null;
 }
 
 /** Before sending: by name, whose amount may be wrong. The other warnings are only counted. */
