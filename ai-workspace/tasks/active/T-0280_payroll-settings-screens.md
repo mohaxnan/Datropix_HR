@@ -1136,3 +1136,15 @@ the days before joining first.
   - The link to the additions carries the group, as the one to the deductions.
   - Checks: focused tests, tsc, lint, private paths. Not run: the full suite, CI, a real server.
   - Review rows of #1053 done: who is chosen and not in the list on screen is counted, named and can be left out, and everybody is named before the move (q1053-1); the month limit comes only from the answer that named the month itself, and no month can be asked for before it (-2); the reason names the group it is about (-3). The list says how many of the group are chosen. Checks: payGroups, calcSettings and tools tests, tsc, lint, private paths. Not run: the full suite, CI, a real server.
+
+### S7 (b) web: the days of annual leave in columns of their own (claude-web, 2027-01-02)
+
+Branch `task/T-0280-s7b-paid-leave-lines-web`, on #1053 and on the server of #1054. Draft PR, waits for CI and one reviewer.
+
+- The choice stands beside the one of the days before joining: in the customise drawer of the run table, and on the page of the calculation settings. It holds for the runs created from now on and changes no total.
+- The run table has "annual leave: basic salary" beside the basic salary and "annual leave: allowances" after the allowances, each with its explanation. The amount's drawer says the days (half a day too) and the share of each allowance. The payslip page names each line as its PDF.
+- Not shown, because the server does not send it yet: the rate of a day and the dates.
+- Half a day is shown as half a day in every line that counts days; before, the web showed the rounded number of an absence or an unpaid leave.
+- The source of an amount of the days before joining is that of its component now.
+- q1051-7: after a save without an answer, leaving the choice says "not known", not "not saved".
+- Checks: 671 tests (calcSettings, run, payroll, payRunTable, amountPanel), tsc, lint, private paths, pictures in both languages and on a phone (mock). Not run: the full suite, CI, a real server.

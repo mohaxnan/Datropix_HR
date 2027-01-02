@@ -98,6 +98,8 @@ export function AmountDrawer({
   /** Its formula could not be worked out: there is no line, and nobody entered it by hand either. */
   const stopped = !withheld && lines.length === 0 && payslip.facts.formula_stops?.some(({ code }) => code === line.code) === true;
   const source = lines[0] ? lineSource(lines[0], entries, payslip.facts) : stopped ? 'component' : 'entered';
+  /** The days of several allowances, some of the contract and some added to it: no one source for the sum. */
+  const mixed = isPartOfComponent(line.code) && new Set(lines.map((one) => lineSource(one, entries, payslip.facts))).size > 1;
   /** The entries of the month could not be read. */
   const unread = month.entries.state.status === 'failed';
   const byHand = source === 'entered' || source === 'sheetAndEntered';
@@ -130,7 +132,7 @@ export function AmountDrawer({
         ]
       : []),
     ...(quantity?.rate_bp != null ? [{ label: t('drawer.rate'), value: <bdi dir="ltr">{(quantity.rate_bp / 100).toFixed(2)}%</bdi> }] : []),
-    ...(stopped || sourceless || withheld ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
+    ...(stopped || sourceless || withheld || mixed ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
   ];
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
   // Of several entries each says its own value; one alone says the calculated amount when it is another.

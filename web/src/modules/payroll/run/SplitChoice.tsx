@@ -49,7 +49,7 @@ export function SplitSection({ choice }: { choice: ReturnType<typeof useSplitCho
       {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={choice.reload} headingLevel={3} /> : null}
       {settings
         ? shown.map((split) => (
-            <fieldset key={split} aria-describedby={`${id}-${split}`} className="mt-1 text-sm">
+            <fieldset key={split} aria-describedby={`${id}-${split}`} className="mt-3 text-sm first-of-type:mt-1">
               <legend className="font-semibold">{t(`calc.${split}.title`)}</legend>
               {offeredOf(settings, split).map((value) => (
                 <label key={value} className="flex cursor-pointer items-start gap-3 py-1.5 max-md:min-h-11">
