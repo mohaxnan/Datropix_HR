@@ -395,6 +395,44 @@ impl EosRules {
         below
     }
 
+    /// The values that give more than the Labour Law asks for, named as in [`EosRules::below_legal_minimum`]: a correction that
+    /// lowers one of them takes something the company had given (q1079-5).
+    pub fn above_legal_minimum(&self) -> Vec<String> {
+        let law = default_rules();
+        let mut above = Vec::new();
+        let mut more = |field: &str, yes: bool| {
+            if yes {
+                above.push(field.to_owned());
+            }
+        };
+        more("days_per_year", self.days_per_year < law.days_per_year);
+        more("first_years", self.first_years < law.first_years);
+        more(
+            "first_rate_bp",
+            self.first_years > 0 && self.first_rate_bp > law.first_rate_bp,
+        );
+        more("after_rate_bp", self.after_rate_bp > law.after_rate_bp);
+        more(
+            "leave_days_per_month",
+            self.leave_days_per_month < law.leave_days_per_month,
+        );
+        // In the years of this version: a shorter year is named by itself.
+        let law = EosRules {
+            days_per_year: self.days_per_year,
+            ..law
+        };
+        more("resignation_tiers", law.resigning_gives_less_than(self));
+        for (termination, policy) in &self.awards {
+            let yes = match termination.default_policy() {
+                AwardPolicy::None => *policy != AwardPolicy::None,
+                AwardPolicy::ResignationTiers => *policy == AwardPolicy::Full,
+                AwardPolicy::Full => false,
+            };
+            more(&format!("awards.{}", termination.db_value()), yes);
+        }
+        above
+    }
+
     /// Is there a number of days after which a resignation pays a smaller part than under `law`? The part changes only at a
     /// tier of one of the two, on that day or on the day after it, each in its own years.
     fn resigning_gives_less_than(&self, law: &EosRules) -> bool {
@@ -1012,6 +1050,42 @@ mod tests {
             r.resignation_tiers = vec![tier(0, 0, 1, false)];
         });
         assert_eq!(all.len(), 7);
+    }
+
+    /// q1079-5: what gives more is named, so that a correction which lowers it can be seen before it is saved.
+    #[test]
+    fn a_value_above_the_law_is_named() {
+        let above = |change: fn(&mut EosRules)| {
+            let mut rules = default_rules();
+            change(&mut rules);
+            rules.above_legal_minimum()
+        };
+        assert!(above(|_| {}).is_empty());
+        assert_eq!(above(|r| r.days_per_year = 360), ["days_per_year"]);
+        assert_eq!(above(|r| r.first_years = 4), ["first_years"]);
+        assert_eq!(above(|r| r.first_rate_bp = 5_001), ["first_rate_bp"]);
+        assert_eq!(above(|r| r.after_rate_bp = 10_001), ["after_rate_bp"]);
+        assert_eq!(
+            above(|r| r.leave_days_per_month = 29),
+            ["leave_days_per_month"]
+        );
+        assert_eq!(
+            above(|r| r.resignation_tiers = vec![tier(0, 1, 1, false)]),
+            ["resignation_tiers"]
+        );
+        let full = |r: &mut EosRules| {
+            for policy in r.awards.values_mut() {
+                *policy = AwardPolicy::Full;
+            }
+        };
+        assert_eq!(
+            above(full),
+            [
+                "awards.ART_80_DISMISSAL",
+                "awards.RESIGNATION",
+                "awards.PROBATION"
+            ]
+        );
     }
 
     /// More than the law is the company's choice.

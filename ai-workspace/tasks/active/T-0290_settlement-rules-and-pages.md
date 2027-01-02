@@ -66,6 +66,8 @@ formulas, settings, the last month inside the settlement, leave settlements) get
 - q1059-9: a version is corrected for its own day, with a reason; new table `eos_rule_corrections` (0166), so the files of the slice
   are also the migration, `tests/isolation`, the table seeds of `crates/db/tests` and the restore drill. Every version can be corrected,
   not only one below the law. Before the save `used_by` says how many settlements used it; one already sent says RULES_CORRECTED.
+- q1079-1 to -5: the file of the liability report names what is below the law; the report returns the version it used and whether it is
+  a correction; the same-day words are the same everywhere; RULES_CORRECTED says what to do; `above_law` names what gives more than the law.
 
 ## Evidence
 - See the log.

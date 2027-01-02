@@ -1,5 +1,6 @@
 import { PlusIcon, Trash2Icon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { controlClasses, Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -10,7 +11,8 @@ import { cn } from '@/lib/utils';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { useEosTranslation } from '@/modules/eos/useEosTranslation';
 import { useRuleValueName } from '@/modules/eos/useRuleValueName';
-import { type AwardPolicy, type EosRulesInput, type EosRulesVersion, LAW, type RuleErrors, type RuleValues, SHARES, USES, isSaved, nextAfter, policiesOf, readRules, refusedRules, sameRules, standing, startFrom, usedOn, versionOn } from './eosRulesModel';
+import { type AwardPolicy, type EosRules, type EosRulesInput, type EosRulesVersion, LAW, type NumberField, type RuleErrors, type RuleForm, type RuleValues, SHARES, USES, differing, isSaved, nextAfter, policiesOf, readRules, rebased, refusedRules, sameRules, standing, takenBack, usedOn, versionOn } from './eosRulesModel';
+import { percentOf, useTierText } from './eosRulesText';
 
 /**
  * A new version of the end-of-service rules (`POST /v1/eos/rules`), with the legal minimum beside every value. Versions are
@@ -41,9 +43,9 @@ export function EosRuleDialog({
   const nameOf = useRuleValueName();
   const [corrected, setCorrected] = useState(correct);
   const reasonRef = useRef<HTMLTextAreaElement>(null);
-  const [start, setStart] = useState(() => (correct ? startFrom(correct, correct.effective_from) : startFrom(versionOn(versions, today), '')));
-  const [values, setValues] = useState<RuleValues>(start.values);
-  const [touched, setTouched] = useState(false);
+  const [form, setForm] = useState<RuleForm>(() => (correct ? rebased(correct, correct.effective_from) : rebased(versionOn(versions, today), '')));
+  const { values } = form;
+  const [counts, setCounts] = useState<'reading' | 'read' | 'old'>('reading');
   const [errors, setErrors] = useState<RuleErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -54,26 +56,53 @@ export function EosRuleDialog({
     setFailure(null);
     setNotice(null);
   }
-  /** Most versions change one value of the one before: until a value is typed, the form shows the version of the chosen day. */
-  function chooseDay(day: string) {
-    if (!touched && day) {
-      const next = startFrom(versionOn(versions, day), day);
-      setStart(next);
-      setValues(next.values);
-    } else setValues((now) => ({ ...now, effective_from: day }));
-    forget((key) => key !== 'effective_from');
+  /** Every value that was not typed is the one of the version this one follows on `day`, or corrects. */
+  function rebase(list: readonly EosRulesVersion[], day: string) {
+    setForm((now) => rebased(versionOn(list, day || today), day, now));
   }
+  function chooseDay(day: string) {
+    rebase(versions, day);
+    // A word on a value may be settled by another base.
+    forget(() => false);
+  }
+  /** The list as the server has it now, under the form. */
+  function takeList(list: EosRulesVersion[]) {
+    onFresh(list);
+    if (!corrected) rebase(list, values.effective_from);
+  }
+  // The counts, and the version itself, may have moved since the page was read.
+  useEffect(() => {
+    let here = true;
+    void callApi(() => client.GET('/v1/eos/rules')).then((list) => {
+      if (!here) return;
+      setCounts(list.ok ? 'read' : 'old');
+      if (!list.ok) return;
+      onFresh(list.data.items);
+      const newest = correct ? standing(list.data.items).find((one) => one.effective_from === correct.effective_from) : undefined;
+      if (newest) setCorrected(newest);
+      setForm((now) => rebased(newest ?? versionOn(list.data.items, now.values.effective_from || today), now.values.effective_from, now));
+    });
+    return () => {
+      here = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the form opens
+  }, [client]);
   // The button that turns the form into a correction goes away with it: the focus goes to what is asked next.
   useEffect(() => {
     if (corrected && !correct) reasonRef.current?.focus();
   }, [corrected, correct]);
-  function set(change: Partial<RuleValues>) {
-    setTouched(true);
-    setValues((now) => ({ ...now, ...change }));
+  function set(field: string, change: Partial<RuleValues>) {
+    setForm((now) => ({ values: { ...now.values, ...change }, typed: [...new Set([...now.typed, field])], raised: now.raised.filter((one) => one !== field) }));
     // The values of the award hang together: a word on one may be settled by another.
     forget((key) => key === 'effective_from');
   }
-  const setTier = (index: number, change: Partial<RuleValues['tiers'][number]>) => set({ tiers: values.tiers.map((tier, at) => (at === index ? { ...tier, ...change } : tier)) });
+  /** The button goes away with its tier: the focus goes to the tier before it, or to the button that adds one. */
+  function removeTier(index: number) {
+    const inside = document.activeElement?.closest('fieldset');
+    flushSync(() => set('resignation_tiers', { tiers: values.tiers.filter((_, at) => at !== index) }));
+    inside?.querySelector<HTMLElement>(`[name="tier.${index - 1}"], [name="add-tier"]`)?.focus();
+  }
+  const setTier = (index: number, change: Partial<RuleValues['tiers'][number]>) => set('resignation_tiers', { tiers: values.tiers.map((tier, at) => (at === index ? { ...tier, ...change } : tier)) });
 
   async function submit(): Promise<boolean> {
     const { input, errors: wrong } = readRules(values, corrected);
@@ -101,7 +130,7 @@ export function EosRuleDialog({
       onSaved(list.data.items, input);
       return false;
     }
-    if (list.ok) onFresh(list.data.items);
+    if (list.ok) takeList(list.data.items);
     if (lost) {
       setNotice(list.ok ? 'notSaved' : 'unknown');
       return false;
@@ -118,14 +147,16 @@ export function EosRuleDialog({
   }
 
   const error = (key: string) => (errors[key] ? t(`hub.eos.add.error.${errors[key]}`) : undefined);
-  const number = (key: 'days_per_year' | 'first_years' | 'first_rate_bp' | 'after_rate_bp' | 'leave_days_per_month') => (
+  const number = (key: NumberField) => (
     <Field label={t(`hub.eos.add.${key}`)} hint={t(`hub.eos.add.law.${key}`)} error={error(key)} required>
-      {(control) => <Input {...control} name={key} inputMode="decimal" value={values[key]} disabled={saving} onChange={({ target }) => set({ [key]: target.value })} />}
+      {(control) => <Input {...control} name={key} inputMode="decimal" value={values[key]} disabled={saving} onChange={({ target }) => set(key, { [key]: target.value })} />}
     </Field>
   );
   const day = values.effective_from;
   const taken = corrected ? undefined : standing(versions).find((one) => one.effective_from === day);
   const used = corrected ? usedOn(versions, corrected) : null;
+  const base = corrected ?? versionOn(versions, day || today);
+  const less = corrected ? takenBack(corrected, values) : [];
   const next = day ? nextAfter(versions, day) : null;
   const shareText = (share: string) => (share === '0/1' ? t('hub.eos.add.nothing') : share === '1/1' ? t('hub.eos.add.whole') : share);
   const open = Object.keys(LAW.awards).filter((type) => policiesOf(type).length > 1);
@@ -151,7 +182,7 @@ export function EosRuleDialog({
                 value={values.reason}
                 disabled={saving}
                 onChange={({ target }) => {
-                  setValues((now) => ({ ...now, reason: target.value }));
+                  setForm((now) => ({ ...now, values: { ...now.values, reason: target.value } }));
                   forget((key) => key !== 'correction_reason');
                 }}
               />
@@ -190,6 +221,7 @@ export function EosRuleDialog({
             disabled={saving}
             onClick={() => {
               setCorrected(taken);
+              setForm((now) => rebased(taken, taken.effective_from, now));
               forget(() => false);
             }}
           >
@@ -202,14 +234,19 @@ export function EosRuleDialog({
           <h3 id="eos-used" className="mb-2 font-semibold">
             {t('hub.eos.correct.used')}
           </h3>
-          {USES.some((key) => used[key] > 0) ? (
+          {counts === 'read' ? null : (
+            <p role="status" className="mb-2 text-muted-foreground">
+              {t(`hub.eos.correct.counts.${counts}`)}
+            </p>
+          )}
+          {counts === 'reading' ? null : USES.some((key) => used[key] > 0) ? (
             <dl className="flex flex-col gap-2">
               {USES.filter((key) => used[key] > 0).map((key) => (
                 <div key={key} className="grid grid-cols-2 gap-x-3 sm:grid-cols-3">
                   <dt className="font-medium">
                     {t(`hub.eos.correct.use.${key}`)} <span className="tabular-nums">{used[key]}</span>
                   </dt>
-                  <dd className="text-muted-foreground sm:col-span-2">{t(key === 'drafts' ? 'hub.eos.correct.takes' : 'hub.eos.correct.keeps')}</dd>
+                  <dd className="text-muted-foreground sm:col-span-2">{t(`hub.eos.correct.${key === 'drafts' ? 'takes' : key === 'sent' ? 'keepsSent' : 'keeps'}`)}</dd>
                 </div>
               ))}
             </dl>
@@ -218,11 +255,23 @@ export function EosRuleDialog({
           )}
         </section>
       ) : null}
-      {start.raised.length > 0 ? (
+      <div role="status" aria-live="polite" className="empty:hidden">
+        {less.length > 0 ? (
+          <InlineMessage tone="warning">
+            <p>{t('hub.eos.correct.takenBack')}</p>
+            <ul className="list-disc ps-5">
+              {less.map((field) => (
+                <li key={field}>{nameOf(field)}</li>
+              ))}
+            </ul>
+          </InlineMessage>
+        ) : null}
+      </div>
+      {form.raised.length > 0 ? (
         <InlineMessage tone="warning">
           <p>{t(corrected ? 'hub.eos.correct.raised' : 'hub.eos.add.raised')}</p>
           <ul className="list-disc ps-5">
-            {start.raised.map((field) => (
+            {form.raised.map((field) => (
               <li key={field}>{nameOf(field)}</li>
             ))}
           </ul>
@@ -263,7 +312,7 @@ export function EosRuleDialog({
                   )}
                 </Field>
                 <Field label={t('hub.eos.add.years')} error={error(`tier.${index}`)} required>
-                  {(control) => <Input {...control} inputMode="numeric" value={tier.years} disabled={saving} onChange={({ target }) => setTier(index, { years: target.value })} />}
+                  {(control) => <Input {...control} name={`tier.${index}`} inputMode="numeric" value={tier.years} disabled={saving} onChange={({ target }) => setTier(index, { years: target.value })} />}
                 </Field>
               </>
             )}
@@ -280,7 +329,7 @@ export function EosRuleDialog({
                 )}
               </Field>
               {index > 0 ? (
-                <Button type="button" variant="outline" size="icon" aria-label={t('hub.eos.add.removeTier', { number: index + 1 })} disabled={saving} onClick={() => set({ tiers: values.tiers.filter((_, at) => at !== index) })}>
+                <Button type="button" variant="outline" size="icon" aria-label={t('hub.eos.add.removeTier', { number: index + 1 })} disabled={saving} onClick={() => removeTier(index)}>
                   <Trash2Icon aria-hidden="true" />
                 </Button>
               ) : null}
@@ -288,7 +337,7 @@ export function EosRuleDialog({
           </div>
         ))}
         {values.tiers.length < 10 ? (
-          <Button type="button" variant="outline" className="self-start" disabled={saving} onClick={() => set({ tiers: [...values.tiers, { years: '', exceeding: false, share: '1/1' }] })}>
+          <Button type="button" name="add-tier" variant="outline" className="self-start" disabled={saving} onClick={() => set('resignation_tiers', { tiers: [...values.tiers, { years: '', exceeding: false, share: '1/1' }] })}>
             <PlusIcon aria-hidden="true" />
             {t('hub.eos.add.addTier')}
           </Button>
@@ -300,7 +349,7 @@ export function EosRuleDialog({
           {open.map((type) => (
             <Field key={type} label={eos(`type.${type}`)} hint={t('hub.eos.add.law.award', { policy: t(`hub.eos.policy.${LAW.awards[type]}`) })} error={error(`awards.${type}`)}>
               {(control) => (
-                <Select {...control} value={values.awards[type]} disabled={saving} onChange={({ target }) => set({ awards: { ...values.awards, [type]: target.value as AwardPolicy } })}>
+                <Select {...control} value={values.awards[type]} disabled={saving} onChange={({ target }) => set(`awards.${type}`, { awards: { ...values.awards, [type]: target.value as AwardPolicy } })}>
                   {policiesOf(type).map((policy) => (
                     <option key={policy} value={policy}>
                       {t(`hub.eos.policy.${policy}`)}
@@ -318,6 +367,46 @@ export function EosRuleDialog({
         {number('leave_days_per_month')}
         <p className="text-sm text-muted-foreground">{t('hub.eos.add.leaveWage')}</p>
       </fieldset>
+      {base ? <Changes base={base} values={values} /> : null}
     </FormDialog>
+  );
+}
+
+/** Every value that differs from the version this one corrects or follows, old and new, before it is saved. */
+function Changes({ base, values }: { base: EosRulesVersion; values: RuleValues }) {
+  const { t } = useAdminTranslation();
+  const dates = useDateFormatters();
+  const nameOf = useRuleValueName();
+  const tierText = useTierText();
+  const { rules, fields } = differing(base, values);
+  const list = (items: readonly string[]) => items.join(t('settings.list_separator'));
+  const text = (from: EosRules, field: string): string => {
+    const type = field.split('.')[1];
+    if (type) return t(`hub.eos.policy.${from.awards[type] ?? LAW.awards[type]}`);
+    if (field === 'resignation_tiers') return list(from.resignation_tiers.map(tierText));
+    if (field === 'wage_components' || field === 'leave_wage_components') return list(from[field].map((part) => t(`hub.eos.component.${part}`)));
+    const value = from[field as NumberField];
+    return field === 'first_rate_bp' || field === 'after_rate_bp' ? percentOf(value) : String(value);
+  };
+  return (
+    <section aria-labelledby="eos-changes" className="rounded-card border border-border p-4 text-sm">
+      <h3 id="eos-changes" className="mb-2 font-semibold">
+        {t('hub.eos.changes.title', { date: dates.civil(base.effective_from) })}
+      </h3>
+      {fields.length === 0 ? <p className="text-muted-foreground">{t('hub.eos.changes.none')}</p> : null}
+      <dl className="flex flex-col gap-3 empty:hidden">
+        {fields.map((field) => (
+          <div key={field}>
+            <dt className="font-medium">{nameOf(field)}</dt>
+            <dd className="text-muted-foreground">
+              {t('hub.eos.changes.old')} {text(base.rules, field)}
+            </dd>
+            <dd>
+              {t('hub.eos.changes.new')} {text(rules, field)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }

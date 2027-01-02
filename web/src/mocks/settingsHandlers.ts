@@ -1,5 +1,5 @@
 import type { Schemas } from '@datropix/api-client';
-import { LAW, belowLaw } from '@/modules/settings/eosRulesModel';
+import { LAW, aboveLaw, belowLaw } from '@/modules/settings/eosRulesModel';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { LoanEntitiesMock } from './loanEntityHandlers';
 import { PUNCH_REMINDER_KEYS } from '@/modules/settings/settingsModel';
@@ -120,7 +120,7 @@ const HALF_DAY_ATTENDANCE_READY: boolean = false;
 
 /** Settings hub, setup checklist, company settings, GOSI rates and EOS rules (T-0146w). */
 export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan policy of these settings. */ loans?: { advanceEnabled: boolean; entities: LoanEntitiesMock }; /** Told whether whole formulas of overtime can be written. */ payItems?: { wholeFormula: boolean } } = {}): RequestHandler[] {
-  let eosRules: Schemas['EosRulesVersion'][] = [{ id: '00000000-0000-4000-8000-0000000000e0', effective_from: '2005-01-01', rules: EOS_RULES, below_law: [], used_by: { drafts: 2, sent: 1, confirmed: 0, paid: 3 }, needs_verification: true, created_at: '2026-01-01T00:00:00Z' }];
+  let eosRules: Schemas['EosRulesVersion'][] = [{ id: '00000000-0000-4000-8000-0000000000e0', effective_from: '2005-01-01', rules: EOS_RULES, below_law: [], above_law: [], used_by: { drafts: 2, sent: 1, confirmed: 0, paid: 3 }, needs_verification: true, created_at: '2026-01-01T00:00:00Z' }];
   let settings = defaults();
   const tellOthers = () => {
     const value = (key: string) => settings.find((s) => s.key === key)?.value;
@@ -245,7 +245,7 @@ export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan
       const below = belowLaw(input.rules);
       if (below.length > 0) return refuse(400, 'VALIDATION_FAILED', below.map((field) => ({ field: `rules.${field}`, code: 'BELOW_LEGAL_MINIMUM' })));
       const reason = input.correction_reason?.trim();
-      const added = { effective_from: input.effective_from, rules: input.rules, id: crypto.randomUUID(), below_law: [], used_by: { drafts: 0, sent: 0, confirmed: 0, paid: 0 }, needs_verification: false, created_at: new Date().toISOString() };
+      const added = { effective_from: input.effective_from, rules: input.rules, id: crypto.randomUUID(), below_law: [], above_law: aboveLaw(input.rules), used_by: { drafts: 0, sent: 0, confirmed: 0, paid: 0 }, needs_verification: false, created_at: new Date().toISOString() };
       if (input.replaces_id) {
         const old = eosRules.find((one) => one.id === input.replaces_id);
         if (!old) return refuse(400, 'VALIDATION_FAILED', [{ field: 'replaces_id', code: 'NOT_FOUND' }]);
