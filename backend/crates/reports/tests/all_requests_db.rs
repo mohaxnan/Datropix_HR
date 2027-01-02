@@ -184,6 +184,7 @@ impl World {
             &meta(),
             created.id,
             &ChainInput {
+                after_actions: None,
                 name: "Only path".into(),
                 priority: 0,
                 condition: None,

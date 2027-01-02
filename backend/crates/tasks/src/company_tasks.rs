@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 
 use access::Caller;
-use approvals::config::{PathName, path_names};
+use approvals::config::{PathName, path_names, requests_wait_on};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
@@ -37,6 +37,8 @@ pub const TASK_REMOVED: Action = Action::new("tasks.company_task.remove");
 
 /// 409 `task`: the task stands on an approval path.
 pub const IN_USE: &str = "IN_USE";
+/// Requests still wait on a removed path that opens the task.
+pub const WAITING_REQUESTS: &str = "WAITING_REQUESTS";
 /// 409 `role_code`: a company task gives its work to the role.
 pub const ROLE_ON_TASK: &str = "ROLE_ON_TASK";
 /// Due days of a task that says nothing about them.
@@ -686,7 +688,8 @@ async fn finish(
 }
 
 /// Removes a task from the list. 409 `task` IN_USE while an approval path opens it: take it off the path
-/// first, or switch it off. The tasks it opened stay. Its row names nobody any more, so it does not keep a
+/// first, or switch it off. 409 `task` WAITING_REQUESTS while requests still wait on a removed path that opens it.
+/// The tasks it opened stay. Its row names nobody any more, so it does not keep a
 /// role from being deleted (q0179-1). Audited.
 pub async fn remove(
     module: &Tasks,
@@ -701,19 +704,28 @@ pub async fn remove(
         .await?;
     caller.require(&mut tx, RULE_MANAGE).await?;
     let before = to_change(&mut tx, id, version).await?;
-    let used: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM approval_chain_tasks WHERE tenant_id = $1 AND company_task_id = $2)",
+    let chains: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT r.chain_id FROM approval_chain_tasks u \
+         JOIN task_rules r ON r.tenant_id = u.tenant_id AND r.id = u.rule_id \
+         WHERE u.tenant_id = $1 AND u.company_task_id = $2 AND r.chain_id IS NOT NULL",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(id)
-    .fetch_one(&mut *tx)
+    .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("check the use of a company task"))?;
-    if used {
+    if !path_names(&mut tx, &chains).await?.is_empty() {
         return Err(conflict(
             "An approval path opens this task. Take it off the path first, or switch the task off.",
             "task",
             IN_USE,
+        ));
+    }
+    if requests_wait_on(&mut tx, &chains).await? {
+        return Err(conflict(
+            "Requests still wait on a removed approval path that opens this task. Remove it after they are decided, or switch the task off.",
+            "task",
+            WAITING_REQUESTS,
         ));
     }
     sqlx::query(

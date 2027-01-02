@@ -8754,6 +8754,64 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - "approvals"
+      operationId: "deleteApprovalChain"
+      parameters:
+        - name: "chain_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "expected_version"
+          in: "query"
+          description: "The `version` of the chain the person saw (q569-1). Another one now: 409 `expected_version` STALE_VERSION and nothing changes. Omitted = not checked; a path reorder always sends it."
+          required: false
+          schema:
+            type: "integer"
+            format: "int32"
+      responses:
+        "204":
+          description: "Taken off the list of its type for good. Requests that wait on it go on and keep the tasks and the actions it had. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named."
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/chains/{chain_id}/copy:
+    post:
+      tags:
+        - "approvals"
+      operationId: "copyApprovalChain"
+      parameters:
+        - name: "chain_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChainCopyInput"
+        required: true
+      responses:
+        "201":
+          description: "The new chain: the same conditions, steps, priority and tasks, switched off. Checked like a new chain: 400 names a stored step that is refused today."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chain"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/approvals/delegations:
     get:
       tags:
@@ -9158,7 +9216,7 @@ paths:
             type: "string"
       responses:
         "200":
-          description: "The form fields of that version."
+          description: "The form fields of that version. Of a built-in type: fields stored on it earlier, which are kept but not in use."
           content:
             application/json:
               schema:
@@ -9188,7 +9246,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409)."
+          description: "The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). 400 `fields` NOT_ALLOWED for a built-in type: its module asks what it needs."
           content:
             application/json:
               schema:
@@ -9212,7 +9270,7 @@ paths:
             format: "uuid"
       responses:
         "204":
-          description: "The unpublished draft is discarded; the published version stays."
+          description: "The unpublished draft is discarded; the published version stays. 400 `fields` NOT_ALLOWED for a built-in type: what is stored there is kept."
         default:
           description: "Any error, in the standard error format."
           content:
@@ -27469,7 +27527,8 @@ paths:
       description: >-
         Needs `tasks.rule.manage`. Takes a task off the list for good; the tasks it opened stay. 409 `task`
         IN_USE while an approval path opens it, also a draft path (`used_by` names them): take it off the path
-        first, or switch the task off. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or
+        first, or switch the task off. 409 `task` WAITING_REQUESTS while requests still wait on a removed path
+        that opens it. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or
         removed. Audited.
       parameters:
         - name: task_id
@@ -39133,7 +39192,7 @@ components:
         attachment_count:
           type: "integer"
           format: "int64"
-          description: "How many files are attached to the request itself."
+          description: "How many files are attached to the request itself. 0 in the opened request for the person it is about when somebody else sent it: its files are withheld from him."
         form_version:
           type:
             - "integer"
@@ -39240,6 +39299,7 @@ components:
         - "priority"
         - "condition"
         - "steps"
+        - "after_actions"
         - "people"
         - "active"
         - "version"
@@ -39273,7 +39333,12 @@ components:
           type: "array"
           items:
             $ref: "#/components/schemas/ChainPerson"
-          description: "Everybody the steps name (`membership_id`, `reassign_to_membership_id`), each person once (T-0236)."
+          description: "Everybody the steps (`membership_id`, `reassign_to_membership_id`) and the actions name, each person once (T-0236)."
+        after_actions:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AfterAction"
+          description: "What is done once a request on this path is approved (T-0236). A path of a pay group has none."
         updated_at:
           $ref: "#/components/schemas/Timestamp"
         version:
@@ -39293,12 +39358,22 @@ components:
           format: "uuid"
         active:
           type: "boolean"
-          description: "False: he is no active user of the company any more, so he can take no step."
+          description: "False: he is no active user of the company any more, so he can take no step and is told nothing."
         person:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/EmployeeRef"
           description: "Null for a user without an employee record."
+    ChainCopyInput:
+      type: "object"
+      description: "The name of a copied chain."
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+          description: "1–200 characters."
+      additionalProperties: false
     ChainInput:
       type: "object"
       description: "A chain (create and full replace)."
@@ -39327,6 +39402,67 @@ components:
           items:
             $ref: "#/components/schemas/StepSpec"
           description: "1–20 ordered steps."
+        after_actions:
+          type:
+            - "array"
+            - "null"
+          items:
+            $ref: "#/components/schemas/AfterAction"
+          description: "Up to 10, done in this order once a request on this path is approved (400 `after_actions…` TOO_MANY / REQUIRED / NOT_FOUND / INVALID_VALUE). Left out or null: none on a new path, and a changed path keeps those it has."
+      additionalProperties: false
+    AfterActionKind:
+      type: "string"
+      description: "NOTICE = a notification in the app. EMAIL = the same notification and an e-mail about it."
+      enum:
+        - "NOTICE"
+        - "EMAIL"
+    AfterActionTo:
+      type: "object"
+      description: "Who an action tells; at least one of them. Whoever is no active user of the company at the approval is told nothing."
+      properties:
+        requester:
+          type: "boolean"
+          description: "Who sent the request."
+        subject:
+          type: "boolean"
+          description: "The person the request is about, when he is a user."
+        manager:
+          type: "boolean"
+          description: "The direct manager of that person."
+        role_codes:
+          type: "array"
+          items:
+            type: "string"
+          description: "Up to 10 role codes: their members company-wide."
+        membership_ids:
+          type: "array"
+          items:
+            type: "string"
+            format: "uuid"
+          description: "Up to 20 people of the company."
+      additionalProperties: false
+    AfterAction:
+      type: "object"
+      description: |-
+        One thing a path does after the approval (T-0236). The request takes a copy of the actions when it is approved: a later change of the path changes neither who is told nor a text that somebody has. Nobody is told the same thing twice; an action without a text adds no second notification for somebody the request already told.
+        EMAIL is sent also when the company does not mail approvals, but only when the company sends e-mail at all, and it follows what the person chose for his e-mail (off, this kind muted, a digest). The e-mail has fixed words and a link; the text is read in the app.
+      required:
+        - "kind"
+        - "to"
+      properties:
+        kind:
+          $ref: "#/components/schemas/AfterActionKind"
+        to:
+          $ref: "#/components/schemas/AfterActionTo"
+        text_ar:
+          type:
+            - "string"
+            - "null"
+          description: "1–500 characters, shown under the notification; null = the fixed words only. Never part of the e-mail."
+        text_en:
+          type:
+            - "string"
+            - "null"
       additionalProperties: false
     ChainPage:
       type: "object"
@@ -40194,6 +40330,7 @@ components:
         - "lifecycle"
         - "published_form_version"
         - "has_draft_form"
+        - "takes_fields"
         - "audience"
         - "submit_limit"
         - "requester_can_cancel"
@@ -40248,7 +40385,10 @@ components:
           description: "The form version employees fill; null = never published (or a type without a form)."
         has_draft_form:
           type: "boolean"
-          description: "An unpublished form draft exists (the designer's \"unpublished changes\" bar)."
+          description: "An unpublished form draft exists (the designer's \"unpublished changes\" bar). Always false for a built-in type."
+        takes_fields:
+          type: "boolean"
+          description: "false for a built-in type, by its module or its code: it takes no form fields."
         audience:
           $ref: "#/components/schemas/Audience"
         submit_limit:
@@ -40264,7 +40404,7 @@ components:
         fields_count:
           type: "integer"
           format: "int32"
-          description: "Fields of the published form (0 without one)."
+          description: "Fields of the published form (0 without one, and for a built-in type)."
         chains_count:
           type: "integer"
           format: "int32"
@@ -40530,6 +40670,9 @@ components:
       properties:
         notify_subject_on_approve:
           type: "boolean"
+          description: |-
+            Default true. The person a request is about is told of the approval when somebody else sent it;
+            who sent his own is told as the requester.
         notify_manager_on_approve:
           type: "boolean"
           description: "The subject's direct manager."
@@ -40546,6 +40689,7 @@ components:
           description: "Up to 20 specific people (memberships), told on approval."
         notify_subject_on_reject:
           type: "boolean"
+          description: "Default true. The same for a refusal."
       additionalProperties: false
     Audience:
       type: "object"
@@ -40664,7 +40808,7 @@ components:
           type: "array"
           items:
             $ref: "#/components/schemas/FormField"
-          description: "The published fields (for a built-in type: its extra fields only)."
+          description: "The published fields (none for a built-in type)."
         limit_reached:
           type: "boolean"
           description: "The submit limit refuses a new request now."
@@ -46969,6 +47113,12 @@ components:
             APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real
             days since the handover when the notification was written (T-0140). APPROVAL_REMINDER: the days
             since the request was sent.
+        message_no:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "REQUEST_APPROVED: the action of the approval path that sent it (T-0236); its text is the notification's `message`, read live."
         period:
           type:
             - string
@@ -47033,6 +47183,19 @@ components:
           type: string
         full_name_en:
           type: string
+    NotificationMessage:
+      type: object
+      description: What the company wrote for a notification (T-0236), read live; at least one of the two.
+      required: [ text_ar, text_en ]
+      properties:
+        text_ar:
+          type:
+            - string
+            - "null"
+        text_en:
+          type:
+            - string
+            - "null"
     Notification:
       type: object
       required: [ id, kind, entity_type, entity_id, employee, params, read, created_at ]
@@ -47070,6 +47233,13 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/NotificationEmployee"
           description: Who got the step instead (APPROVAL_STEP_TAKEN with HANDED_OVER); left out as `actor`.
+        message:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NotificationMessage"
+          description: >-
+            What the company wrote for it (REQUEST_APPROVED from an action of the approval path, T-0236): show it under
+            the sentence. Left out when it wrote nothing.
         params:
           $ref: "#/components/schemas/NotificationParams"
         read:

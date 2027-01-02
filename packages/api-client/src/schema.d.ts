@@ -652,6 +652,22 @@ export interface paths {
         get?: never;
         put: operations["updateApprovalChain"];
         post?: never;
+        delete: operations["deleteApprovalChain"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/chains/{chain_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["copyApprovalChain"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1372,7 +1388,7 @@ export interface paths {
         /** @description Needs `tasks.rule.manage`. The new content of a task, the checks as on create; an assignee who has left meanwhile may stay as he is. Counts for every approval path that opens the task, for the tasks opened from now on: a task that is open keeps its words and who does it. `version` is required (400 `version` REQUIRED); 409 `version` STATE_CHANGED when it is stale. 404 unknown or removed. Audited. */
         put: operations["updateCompanyTask"];
         post?: never;
-        /** @description Needs `tasks.rule.manage`. Takes a task off the list for good; the tasks it opened stay. 409 `task` IN_USE while an approval path opens it, also a draft path (`used_by` names them): take it off the path first, or switch the task off. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or removed. Audited. */
+        /** @description Needs `tasks.rule.manage`. Takes a task off the list for good; the tasks it opened stay. 409 `task` IN_USE while an approval path opens it, also a draft path (`used_by` names them): take it off the path first, or switch the task off. 409 `task` WAITING_REQUESTS while requests still wait on a removed path that opens it. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or removed. Audited. */
         delete: operations["removeCompanyTask"];
         options?: never;
         head?: never;
@@ -11902,6 +11918,35 @@ export interface components {
          * @enum {string}
          */
         ActorKind: "USER" | "SYSTEM" | "PLATFORM";
+        /**
+         * @description One thing a path does after the approval (T-0236). The request takes a copy of the actions when it is approved: a later change of the path changes neither who is told nor a text that somebody has. Nobody is told the same thing twice; an action without a text adds no second notification for somebody the request already told.
+         *     EMAIL is sent also when the company does not mail approvals, but only when the company sends e-mail at all, and it follows what the person chose for his e-mail (off, this kind muted, a digest). The e-mail has fixed words and a link; the text is read in the app.
+         */
+        AfterAction: {
+            kind: components["schemas"]["AfterActionKind"];
+            /** @description 1–500 characters, shown under the notification; null = the fixed words only. Never part of the e-mail. */
+            text_ar?: string | null;
+            text_en?: string | null;
+            to: components["schemas"]["AfterActionTo"];
+        };
+        /**
+         * @description NOTICE = a notification in the app. EMAIL = the same notification and an e-mail about it.
+         * @enum {string}
+         */
+        AfterActionKind: "NOTICE" | "EMAIL";
+        /** @description Who an action tells; at least one of them. Whoever is no active user of the company at the approval is told nothing. */
+        AfterActionTo: {
+            /** @description The direct manager of that person. */
+            manager?: boolean;
+            /** @description Up to 20 people of the company. */
+            membership_ids?: string[];
+            /** @description Who sent the request. */
+            requester?: boolean;
+            /** @description Up to 10 role codes: their members company-wide. */
+            role_codes?: string[];
+            /** @description The person the request is about, when he is a user. */
+            subject?: boolean;
+        };
         /** @description Who is told after the final decision (the requester always is). In-app notices carry the type and the request only, never answers. */
         AfterApproval: {
             /** @description The subject's direct manager. */
@@ -11910,7 +11955,12 @@ export interface components {
             notify_membership_ids?: string[];
             /** @description Up to 10 role codes; their members company-wide are told on approval. */
             notify_role_codes?: string[];
+            /**
+             * @description Default true. The person a request is about is told of the approval when somebody else sent it;
+             *     who sent his own is told as the requester.
+             */
             notify_subject_on_approve?: boolean;
+            /** @description Default true. The same for a refusal. */
             notify_subject_on_reject?: boolean;
         };
         Alert: {
@@ -12050,7 +12100,7 @@ export interface components {
             assignee_role_code: string | null;
             /**
              * Format: int64
-             * @description How many files are attached to the request itself.
+             * @description How many files are attached to the request itself. 0 in the opened request for the person it is about when somebody else sent it: its files are withheld from him.
              */
             attachment_count?: number;
             /**
@@ -12932,7 +12982,7 @@ export interface components {
             code: string;
             description_ar: string | null;
             description_en: string | null;
-            /** @description The published fields (for a built-in type: its extra fields only). */
+            /** @description The published fields (none for a built-in type). */
             fields: components["schemas"]["FormField"][];
             /** Format: int32 */
             form_version: number | null;
@@ -13290,12 +13340,14 @@ export interface components {
         CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP" | "ART_91_MONTHLY_DAMAGE_CAP" | "OBJECTION_PENDING" | "OBJECTION_WINDOW" | "NO_CONTRACT" | "CONSENT_MISSING";
         Chain: {
             active: boolean;
+            /** @description What is done once a request on this path is approved (T-0236). A path of a pay group has none. */
+            after_actions: components["schemas"]["AfterAction"][];
             condition: Record<string, never> | null;
             created_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             id: string;
             name: string;
-            /** @description Everybody the steps name (`membership_id`, `reassign_to_membership_id`), each person once (T-0236). */
+            /** @description Everybody the steps (`membership_id`, `reassign_to_membership_id`) and the actions name, each person once (T-0236). */
             people: components["schemas"]["ChainPerson"][];
             /** Format: int32 */
             priority: number;
@@ -13309,9 +13361,16 @@ export interface components {
              */
             version: number;
         };
+        /** @description The name of a copied chain. */
+        ChainCopyInput: {
+            /** @description 1–200 characters. */
+            name: string;
+        };
         /** @description A chain (create and full replace). */
         ChainInput: {
             active: boolean;
+            /** @description Up to 10, done in this order once a request on this path is approved (400 `after_actions…` TOO_MANY / REQUIRED / NOT_FOUND / INVALID_VALUE). Left out or null: none on a new path, and a changed path keeps those it has. */
+            after_actions?: components["schemas"]["AfterAction"][] | null;
             /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. The facts a condition may read, with their types and operators: `GET /v1/approvals/request-types/{request_type_id}/condition-facts`. */
             condition?: Record<string, never> | null;
             /** @description 1–200 characters. */
@@ -13331,7 +13390,7 @@ export interface components {
         };
         /** @description A person the steps of a path name. */
         ChainPerson: {
-            /** @description False: he is no active user of the company any more, so he can take no step. */
+            /** @description False: he is no active user of the company any more, so he can take no step and is told nothing. */
             active: boolean;
             /** Format: uuid */
             membership_id: string;
@@ -22236,6 +22295,8 @@ export interface components {
             kind: components["schemas"]["NotificationKind"];
             /** @description The legal entity it is about (a payroll run, T-0191); left out when there is none. */
             legal_entity?: null | components["schemas"]["NotificationLegalEntity"];
+            /** @description What the company wrote for it (REQUEST_APPROVED from an action of the approval path, T-0236): show it under the sentence. Left out when it wrote nothing. */
+            message?: null | components["schemas"]["NotificationMessage"];
             params: components["schemas"]["NotificationParams"];
             read: boolean;
         };
@@ -22263,6 +22324,11 @@ export interface components {
             id: string;
             name_ar: string;
             name_en: string;
+        };
+        /** @description What the company wrote for a notification (T-0236), read live; at least one of the two. */
+        NotificationMessage: {
+            text_ar: string | null;
+            text_en: string | null;
         };
         NotificationPage: {
             items: components["schemas"]["Notification"][];
@@ -22297,6 +22363,11 @@ export interface components {
             legal_entity_id?: string | null;
             /** @description LETTER_READY: the letter type code. */
             letter_type: string | null;
+            /**
+             * Format: int32
+             * @description REQUEST_APPROVED: the action of the approval path that sent it (T-0236); its text is the notification's `message`, read live.
+             */
+            message_no?: number | null;
             /**
              * Format: int32
              * @description APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real
@@ -27908,10 +27979,10 @@ export interface components {
             enabled: boolean;
             /**
              * Format: int32
-             * @description Fields of the published form (0 without one).
+             * @description Fields of the published form (0 without one, and for a built-in type).
              */
             fields_count: number;
-            /** @description An unpublished form draft exists (the designer's "unpublished changes" bar). */
+            /** @description An unpublished form draft exists (the designer's "unpublished changes" bar). Always false for a built-in type. */
             has_draft_form: boolean;
             /** Format: uuid */
             id: string;
@@ -27930,6 +28001,8 @@ export interface components {
             requester_can_cancel: boolean;
             submit_limit: components["schemas"]["SubmitLimit"];
             submit_mode: components["schemas"]["SubmitMode"];
+            /** @description false for a built-in type, by its module or its code: it takes no form fields. */
+            takes_fields: boolean;
             updated_at: components["schemas"]["Timestamp"];
         };
         /**
@@ -36624,6 +36697,73 @@ export interface operations {
             };
         };
     };
+    deleteApprovalChain: {
+        parameters: {
+            query?: {
+                /** @description The `version` of the chain the person saw (q569-1). Another one now: 409 `expected_version` STALE_VERSION and nothing changes. Omitted = not checked; a path reorder always sends it. */
+                expected_version?: number;
+            };
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Taken off the list of its type for good. Requests that wait on it go on and keep the tasks and the actions it had. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    copyApprovalChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChainCopyInput"];
+            };
+        };
+        responses: {
+            /** @description The new chain: the same conditions, steps, priority and tasks, switched off. Checked like a new chain: 400 names a stored step that is refused today. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Chain"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     setChainTasks: {
         parameters: {
             query?: never;
@@ -37303,7 +37443,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The form fields of that version. */
+            /** @description The form fields of that version. Of a built-in type: fields stored on it earlier, which are kept but not in use. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -37338,7 +37478,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). */
+            /** @description The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). 400 `fields` NOT_ALLOWED for a built-in type: its module asks what it needs. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -37369,7 +37509,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The unpublished draft is discarded; the published version stays. */
+            /** @description The unpublished draft is discarded; the published version stays. 400 `fields` NOT_ALLOWED for a built-in type: what is stored there is kept. */
             204: {
                 headers: {
                     [name: string]: unknown;

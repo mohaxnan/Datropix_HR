@@ -23,6 +23,7 @@
 //! Every API service opens the caller's tenant transaction, checks permission / authority FIRST,
 //! writes history and its audit event in the same transaction.
 
+pub mod after_actions;
 pub mod audience;
 pub mod bulk;
 pub mod chain;
@@ -273,6 +274,19 @@ pub trait TakenBack: Send + Sync {
     ) -> org::OrgFuture<'a, HashMap<Uuid, DateTime<Utc>>>;
 }
 
+/// What another module hangs on an approval path (the tasks it opens): a copy of the path brings it along, in the same
+/// transaction (T-0236). It stays on a removed path, for the requests that still wait on it.
+pub trait ChainPart: Send + Sync {
+    /// Path `to` was just made by `by` as a copy of `from`.
+    fn copied<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        from: Uuid,
+        to: Uuid,
+        by: Uuid,
+    ) -> GuardFuture<'a>;
+}
+
 /// Types whose steps nobody takes over on an engine without their module's [`StandInGuard`].
 const NEED_STAND_IN_GUARD: &[&str] = &["payroll_run", "eos_settlement"];
 
@@ -290,6 +304,8 @@ pub struct Approvals {
     pub taken_back: Vec<Arc<dyn TakenBack>>,
     /// Told of each approval by a person that approved a request.
     pub last_approvals: Vec<Arc<dyn LastApproval>>,
+    /// Told when a path is copied.
+    pub chain_parts: Vec<Arc<dyn ChainPart>>,
 }
 
 impl Approvals {
@@ -303,6 +319,7 @@ impl Approvals {
             stand_in_guards: Vec::new(),
             taken_back: Vec::new(),
             last_approvals: Vec::new(),
+            chain_parts: Vec::new(),
         }
     }
 
@@ -334,6 +351,12 @@ impl Approvals {
     /// Adds somebody who is told of the approval that approves a request; the api adds one per decision, with what the approver said.
     pub fn with_last_approval(mut self, told: Arc<dyn LastApproval>) -> Self {
         self.last_approvals.push(told);
+        self
+    }
+
+    /// Adds what a module hangs on a path (wired by the composition root).
+    pub fn with_chain_part(mut self, part: Arc<dyn ChainPart>) -> Self {
+        self.chain_parts.push(part);
         self
     }
 

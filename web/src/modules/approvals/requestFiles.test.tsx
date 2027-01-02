@@ -170,13 +170,12 @@ describe('the designer', () => {
     expect(screen.queryByTestId('attachments-file')).toBeNull();
   });
 
-  it('does not offer it in a built-in type', async () => {
+  it('a built-in type offers no field at all', async () => {
     const { db, client } = mockApi();
     const type = db.types.find((one) => one.module)!;
     window.history.replaceState(null, '', `/admin/request-types/${type.id}?tab=form`);
-    const { user } = en(<RequestTypeDesigner id={type.id} />, client);
-    await user.click(await screen.findByRole('button', { name: 'Add field' }));
-    expect(await screen.findByRole('menuitem', { name: 'Employee' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Attachment' })).toBeNull();
+    en(<RequestTypeDesigner id={type.id} />, client);
+    expect(await screen.findByText(/fields come from the module itself/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add field' })).toBeNull();
   });
 });
