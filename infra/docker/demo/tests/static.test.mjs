@@ -452,3 +452,127 @@ test('a chosen password is never replaced, another refusal is never retried, and
   assert.equal(always.code, 1);
   assert.equal(always.sent['tenant.admin'].length, 5);
 });
+
+// A write that really fails halfway: the child may write files of 1 KiB at most (`ulimit -f`), the env file is larger.
+async function withLargeEnv(use) {
+  const { mkdtempSync, writeFileSync, readdirSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { spawnSync } = await import('node:child_process');
+  const tmp = mkdtempSync(join(tmpdir(), 'demo-env-'));
+  try {
+    const envFile = join(tmp, 'demo.env');
+    const text = `${Array.from({ length: 80 }, (_, i) => `DEMO_LINE_${i}=${'v'.repeat(24)}`).join('\n')}\n`;
+    writeFileSync(envFile, text, { mode: 0o600 });
+    const bash = (script, ...args) => spawnSync('bash', ['-c', script, 'bash', ...args], { encoding: 'utf8' });
+    await use({ envFile, text, bash, files: () => readdirSync(tmp) });
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+test('setEnv: a write that fails leaves the env file whole; a good one keeps it owner-only', async () => {
+  const { statSync } = await import('node:fs');
+  await withLargeEnv(async ({ envFile, text, bash, files }) => {
+    const code = `import(process.argv[1]).then((m) => m.setEnv(process.argv[2], 'DEMO_NEW', 'x')).catch((e) => { console.error(e.message); process.exit(1); })`;
+    const script = (limit) => `${limit} exec "$1" -e "$2" "$3" "$4"`;
+    const args = [process.execPath, code, join(dir, 'keycloak-password.mjs'), envFile];
+    const failed = bash(script('ulimit -f 1;'), ...args);
+    assert.ok(failed.status !== 0, 'the write was expected to fail');
+    assert.equal(readFileSync(envFile, 'utf8'), text);
+    const good = bash(script(''), ...args); // also clears a half-written file of the failed try
+    assert.equal(good.status, 0, good.stderr);
+    assert.equal(readFileSync(envFile, 'utf8'), `${text}DEMO_NEW=x\n`);
+    assert.equal(statSync(envFile).mode & 0o777, 0o600);
+    assert.deepEqual(files(), ['demo.env']);
+  });
+});
+
+test('demo-up set_if_missing: a write that fails stops it and leaves the env file whole', async () => {
+  const body = /^set_if_missing\(\) \{\n[\s\S]*?^\}$/m.exec(up)[0];
+  await withLargeEnv(async ({ envFile, text, bash, files }) => {
+    const script = (limit) => `set -euo pipefail; umask 077; die() { echo "$1" >&2; exit 1; }; env_file="$1"\n${body}\n${limit}\nset_if_missing DEMO_NEW x; echo went-on`;
+    const failed = bash(script("trap '' XFSZ; ulimit -f 1"), envFile);
+    assert.notEqual(failed.status, 0);
+    assert.doesNotMatch(failed.stdout, /went-on/);
+    assert.match(failed.stderr, /could not be written/);
+    assert.equal(readFileSync(envFile, 'utf8'), text);
+    assert.deepEqual(files(), ['demo.env']);
+    const good = bash(script(''), envFile);
+    assert.equal(good.status, 0, good.stderr);
+    assert.equal(readFileSync(envFile, 'utf8'), `${text}DEMO_NEW=x\n`);
+    assert.equal(bash(script(''), envFile).status, 0); // already set: nothing added
+    assert.equal(readFileSync(envFile, 'utf8'), `${text}DEMO_NEW=x\n`);
+  });
+});
+
+// The real upgrade() against a stub Keycloak and a stub compose command. `answer(username, attempt)` = the error code of
+// a refused password, a status number, or null (accepted).
+async function runUpgrade(answer) {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { createServer } = await import('node:http');
+  const { DEMO_USERS } = await import('../demo-users.mjs');
+  const tmp = mkdtempSync(join(tmpdir(), 'demo-upgrade-'));
+  const envFile = join(tmp, 'demo.env');
+  const before = { DEMO_KC_ADMIN_PASSWORD: 'x', ...Object.fromEntries(DEMO_USERS.map((u, i) => [u.password, `${i}`.repeat(24)])) };
+  writeFileSync(envFile, Object.entries(before).map(([k, v]) => `${k}=${v}\n`).join(''));
+  writeFileSync(join(tmp, 'realm.json'), '{}');
+  writeFileSync(join(tmp, 'compose.sh'), 'case "$*" in *to_regclass*) echo t ;; *pg_dump*) echo dump ;; esac\n');
+  const sent = {};
+  const server = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    const reply = (status, json) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(json)); };
+    const { pathname, searchParams } = new URL(request.url, 'http://kc');
+    if (pathname.endsWith('/token')) return reply(200, { access_token: 't' });
+    if (pathname.endsWith('/partialImport')) return reply(200, { added: JSON.parse(body).users.length });
+    if (pathname.endsWith('/users')) return reply(200, [{ id: `id-${searchParams.get('username')}` }]);
+    const username = /\/users\/id-([^/]+)/.exec(pathname)?.[1];
+    if (pathname.endsWith('/reset-password')) {
+      (sent[username] ??= []).push(JSON.parse(body).value);
+      const result = answer(username, sent[username].length);
+      if (typeof result === 'number') return reply(result, {});
+      return result ? reply(400, { error: result, error_description: body }) : reply(200, {});
+    }
+    return reply(200, username ? { username } : {});
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const printed = [];
+  const consoleError = console.error;
+  console.error = (line) => printed.push(line);
+  try {
+    const outcome = await upgradeModule.upgrade({
+      envFile, kc: `http://127.0.0.1:${server.address().port}`, realmFile: join(tmp, 'realm.json'), state: join(tmp, 'state'),
+      compose: ['bash', join(tmp, 'compose.sh')],
+    }).catch((error) => error);
+    const saved = Object.fromEntries(readFileSync(envFile, 'utf8').split('\n').filter(Boolean).map((l) => l.split('=')));
+    return { outcome, before, saved, sent, printed: `${printed.join('\n')}\n${outcome.message ?? ''}` };
+  } finally {
+    console.error = consoleError;
+    server.closeAllConnections();
+    server.close();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+test('realm upgrade: a password refused by chance is drawn again and saved', async () => {
+  const r = await runUpgrade((username, attempt) => (username === 'tenant.admin' && attempt === 1 ? BLACKLISTED : null));
+  assert.equal(r.outcome, 'rebuilt', r.printed);
+  const [first, second] = r.sent['tenant.admin'];
+  assert.equal(first, r.before.DEMO_TENANT_ADMIN_PASSWORD);
+  assert.notEqual(second, first);
+  assert.deepEqual(r.saved, { ...r.before, DEMO_TENANT_ADMIN_PASSWORD: second });
+  for (const password of r.sent['tenant.admin']) assert.ok(!r.printed.includes(password));
+});
+
+test('realm upgrade that fails after a redraw: the env file has the old passwords again, as in the backup', async () => {
+  const r = await runUpgrade((username, attempt) => {
+    if (username === 'tenant.admin' && attempt === 1) return BLACKLISTED;
+    return username === 'employee.demo' ? 500 : null;
+  });
+  assert.equal(r.sent['tenant.admin'].length, 2);
+  assert.match(r.outcome.message, /HTTP 500[\s\S]*Restore it:/);
+  assert.deepEqual(r.saved, r.before);
+  assert.match(r.printed, /DEMO_TENANT_ADMIN_PASSWORD in the env file is the old one again/);
+  for (const password of r.sent['tenant.admin']) assert.ok(!r.printed.includes(password));
+});

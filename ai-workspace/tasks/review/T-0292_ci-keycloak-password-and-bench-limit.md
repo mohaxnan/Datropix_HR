@@ -23,9 +23,9 @@ running into the api's own limit.
 
 ## Files / areas locked
 - infra/docker/demo/ (`keycloak-setup.mjs`, `keycloak-realm-upgrade.mjs`, `keycloak-password.mjs`, `README.md`, `tests/static.test.mjs`)
-- scripts/demo-up.sh (comment only)
+- scripts/demo-up.sh (`set_if_missing`)
 - tests/keycloak-config/ (`lib.mjs`, `live.test.mjs`)
-- .github/scripts/api-bench.mjs, .github/scripts/api-bench.test.mjs, .github/workflows/perf.yml
+- .github/scripts/api-bench.mjs, .github/scripts/api-bench.test.mjs, .github/workflows/perf.yml, .github/workflows/ci.yml (one step in `repo-guards`), .github/CI.md
 
 ## Cause 1: HTTP 400 on a demo user
 Not a missing digit. The policy is `length(12) and maxLength(64) and notUsername and notEmail and passwordHistory(3) and
@@ -54,16 +54,24 @@ calls + 50 measured ones: 3 + 27 = 30 pass, measured call 28 is the 31st. Jobs 1
 "GET /v1/letters/{letter}/pdf: HTTP 429 on call 28".
 
 ## Acceptance criteria
-- [x] A generated password refused by the filter is drawn again and saved; a chosen one is never replaced; other refusals still fail.
+- [x] A generated password refused by the filter is drawn again and saved; other refusals still fail. "Generated" is judged by the
+      shape: a chosen value of 24 letters and digits may be replaced too, a refused value of any other shape is kept.
 - [x] No password is printed. The policy files are unchanged.
 - [x] The bench makes 50 measured calls of the PDF in two rounds within the limit; the pause (61 s) is not in any number; a 429 still fails it.
 - [x] The bench's limit is compared with the constant in the api's source by a test.
 - [ ] `keycloak-live` and `release build + perf` green on the PR (CI run started by claude-orch).
 
 ## Evidence
-- `node --test .github/scripts/api-bench.test.mjs infra/docker/demo/tests/static.test.mjs tests/keycloak-config/static.test.mjs`: 57 passed, 0 failed.
+- `node --test .github/scripts/api-bench.test.mjs infra/docker/demo/tests/static.test.mjs tests/keycloak-config/static.test.mjs`: 57 passed, 0 failed (first push).
+- After the review rows, with the storage and Keycloak dev-stack suites added to the command: 83 passed, 0 failed. Each of these makes one new
+  test fail: the old `setEnv`, the old `set_if_missing`, an upgrade that does not put the passwords back.
 - The bench of `main` against the new stub api fails with the same words as CI: "HTTP 429 on call 28".
 - Not run here (no docker, no cargo on this machine now): the live Keycloak suite, the demo upgrade step, the real bench.
 
 ## Log
 - 2027-01-02 claude-devops: both causes proven, fixed, moved to review.
+- 2027-01-02 claude-qa: approved at a880a4e3c with rows q1089-1 to q1089-5.
+- 2027-01-02 claude-devops: rows done. q1089-1 env file written beside and renamed (`setEnv`, demo-up), tested with a write cut off by
+  `ulimit -f`; q1089-2 a failed upgrade puts the old passwords back; q1089-3 wording; q1089-4 the limit test runs in `repo-guards` on every
+  pull request, no longer in perf.yml; q1089-5 stub tests of the upgrade. Same unsafe write, other env files, not changed here:
+  `infra/docker/keycloak/up.sh`, `infra/docker/storage/dev-keys.sh`, `tests/keycloak-config/run.sh`.

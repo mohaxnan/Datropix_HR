@@ -22,14 +22,14 @@ on:
       - scripts/demo-*
       - infra/docker/demo/**
       - .github/workflows/perf.yml
-      - .github/scripts/api-bench*.mjs
+      - .github/scripts/api-bench.mjs
   pull_request:
     paths:
       - backend/Cargo.toml
       - infra/docker/demo/vite-preview.config.mjs
       - infra/docker/demo/seed-modules.mjs
       - .github/workflows/perf.yml
-      - .github/scripts/api-bench*.mjs
+      - .github/scripts/api-bench.mjs
 
 permissions:
   contents: read
@@ -183,9 +183,6 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-
-      - name: Bench script test (stays within the api's own request limits, T-0292)
-        run: node --test .github/scripts/api-bench.test.mjs
 
       - name: Build release (api, worker, migrate, seeds) and debug (api)
         working-directory: backend

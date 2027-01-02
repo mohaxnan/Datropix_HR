@@ -3,11 +3,12 @@
 // The realm policy asks for 12 to 64 characters, no digit or symbol class. What refuses a random password is
 // `passwordBlacklist`: Keycloak keeps the list in a Bloom filter, which also matches about 1 in 2,200 passwords that
 // are NOT on the list (measured for the 41 entries of datropix-v1.txt; card T-0292). Only Keycloak can say which.
-// So: when it refuses a GENERATED password for that reason, draw another one and save it. The policy stays as it is,
-// and a value that does not look generated (somebody chose it) is never replaced.
+// So: when it refuses a generated password for that reason, draw another one and save it. The policy stays as it is.
+// "Generated" is judged by the shape alone (isGenerated): a chosen value of that shape may be replaced too, and the new
+// one is saved. A refused value of any other shape is kept, and the script stops and names it.
 
 import { randomInt } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const BLACKLISTED = 'invalidPasswordBlacklistedMessage'; // `error` of Keycloak's 400 body
@@ -32,11 +33,28 @@ export async function keycloakError(method, path, response) {
   return error;
 }
 
-/** Writes NAME=value into the env file (replaces the line, owner-only file). */
+/**
+ * Writes NAME=value into the env file (replaces the line, owner-only file). The new file is written beside the old one
+ * and then renamed over it: when the write fails (disk full), the old file with every other password is still whole.
+ */
 export function setEnv(envFile, name, value) {
   const lines = readFileSync(envFile, 'utf8').split(/\r?\n/).filter((l) => l !== '' && !l.startsWith(`${name}=`));
   lines.push(`${name}=${value}`);
-  writeFileSync(envFile, `${lines.join('\n')}\n`, { mode: 0o600 });
+  const next = `${envFile}.tmp`;
+  rmSync(next, { force: true });
+  try {
+    const fd = openSync(next, 'wx', 0o600);
+    try {
+      writeFileSync(fd, `${lines.join('\n')}\n`);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(next, envFile);
+  } catch (error) {
+    rmSync(next, { force: true });
+    throw new Error(`${envFile} could not be written (${error.code ?? error.message}); it is unchanged`);
+  }
 }
 
 /**
@@ -53,7 +71,7 @@ export async function withAcceptedPassword({ envFile, name, value, send }) {
       if (!isGenerated(current)) throw new Error(`${error.message}: choose another ${name} in ${envFile}`);
       current = generatePassword();
       setEnv(envFile, name, current);
-      console.error(`keycloak: the blacklist filter refused the generated ${name} by chance; a new one is in the env file`);
+      console.error(`keycloak: the blacklist filter refused ${name} by chance; a new one is in the env file`);
     }
   }
 }

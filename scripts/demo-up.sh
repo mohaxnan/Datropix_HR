@@ -150,9 +150,12 @@ touch "$env_file"
 gen() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24; }
 set_if_missing() {
   if ! grep -Eq "^$1=.+" "$env_file"; then
-    grep -Ev "^$1=$" "$env_file" >"$env_file.tmp" || true
+    # The whole new file beside the old one, then a rename: a failed write (disk full) leaves the old file whole.
+    if ! { awk -v empty="$1=" '$0 != empty' "$env_file" && printf '%s=%s\n' "$1" "$2"; } >"$env_file.tmp"; then
+      rm -f "$env_file.tmp"
+      die "$env_file could not be written (disk full?); it is unchanged"
+    fi
     mv "$env_file.tmp" "$env_file"
-    printf '%s=%s\n' "$1" "$2" >>"$env_file"
     echo "generated $1"
   fi
 }

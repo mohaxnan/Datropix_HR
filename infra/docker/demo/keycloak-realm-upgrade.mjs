@@ -25,7 +25,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { DEMO_LAST_NAME, DEMO_USERS, demoEmail } from './demo-users.mjs';
-import { keycloakError, withAcceptedPassword } from './keycloak-password.mjs';
+import { keycloakError, setEnv, withAcceptedPassword } from './keycloak-password.mjs';
 
 const REALM = 'datropix';
 const FINGERPRINT_FILE = 'realm-datropix.sha256';
@@ -79,6 +79,21 @@ function readEnv(envFile) {
     if (match) values[match[1]] = match[2];
   }
   return values;
+}
+
+// After a failed upgrade: the backup holds the old passwords, so the env file gets back every one that was drawn again.
+// Never throws: the caller is about to print how to restore the backup.
+function restorePasswords(envFile, before) {
+  try {
+    const now = readEnv(envFile);
+    for (const { password: name } of DEMO_USERS) {
+      if (before[name] === undefined || now[name] === before[name]) continue;
+      setEnv(envFile, name, before[name]);
+      say(`${name} in the env file is the old one again (it fits the backup)`);
+    }
+  } catch (error) {
+    say(`the env file could not be set back to fit the backup: ${error.message}`);
+  }
 }
 
 function run(compose, args, { stdout = 'pipe', input } = {}) {
@@ -230,6 +245,7 @@ export async function upgrade(options) {
       if (read.json?.username !== user.username) throw new Error(`user ${user.username}: id ${user.id} not found after import`);
     }
   } catch (error) {
+    restorePasswords(options.envFile, env);
     const compose = options.compose.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ');
     throw new Error(`${error.message}
   The upgrade stopped. The Keycloak database from before the upgrade is in: ${backupPath}
