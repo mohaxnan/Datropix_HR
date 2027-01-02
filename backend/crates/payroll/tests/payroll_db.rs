@@ -6516,7 +6516,7 @@ async fn assert_out_of_date(w: &World, run: Uuid, employee: &str, reason: &str) 
         page.unwrap().items
     };
     let before = slips().await;
-    assert_eq!(state(w, run).await, (RunStatus::Calculated, false));
+    assert_eq!(state(w, run).await.0, RunStatus::Calculated);
     let error = payroll::runs::review(&w.module, &hr, &meta(), run)
         .await
         .unwrap_err();
@@ -6563,6 +6563,7 @@ async fn a_run_is_not_sent_when_anything_changed_its_pay() {
     let paid_out = "UPDATE loans SET disbursed_on = DATE '2026-11-05', disbursement_method = 'CASH', \
                     disbursement_recorded_at = now() WHERE tenant_id = $1 AND employee_id = $2";
     elsewhere(&w, &[paid_out], w.saudi).await;
+    assert!(state(&w, run).await.1, "the run says so before it is sent");
     assert_out_of_date(&w, run, "SAU01", "LOAN_CHANGED").await;
     assert_eq!(loan_line().await, Some(30_000));
 
@@ -6587,6 +6588,7 @@ async fn a_run_is_not_sent_when_anything_changed_its_pay() {
 
     // The wage: the contract, a recurring component, a first contract.
     set_basic_salary(&w, w.saudi, 1_100_000).await;
+    assert!(state(&w, run).await.1);
     assert_out_of_date(&w, run, "SAU01", "WAGE_CHANGED").await;
     payroll::components::create(
         &w.module,
@@ -6612,6 +6614,7 @@ async fn a_run_is_not_sent_when_anything_changed_its_pay() {
 
     // Leave, punches, a penalty.
     approved_leave(&w, w.expat, "unpaid", "2026-11-17", "2026-11-18").await;
+    assert!(state(&w, run).await.1);
     assert_out_of_date(&w, run, "EGY01", "LEAVE_CHANGED").await;
     punch(&w, w.expat, 19, 5, "IN").await;
     punch(&w, w.expat, 19, 14, "OUT").await;
@@ -6629,7 +6632,9 @@ async fn a_run_is_not_sent_when_anything_changed_its_pay() {
         w.saudi,
     )
     .await;
+    assert!(state(&w, run).await.1);
     assert_out_of_date(&w, run, "SAU01", "PENALTY_CHANGED").await;
+    assert!(!state(&w, run).await.1, "the calculation answers it");
 
     // Joined earlier, left before the end of the month, moved to another legal entity.
     let joined =

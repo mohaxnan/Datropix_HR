@@ -177,7 +177,7 @@ pub async fn list(
     Ok(ViolationCategoryList { items })
 }
 
-/// Needs `discipline.rule.manage` (company-wide). 409 DUPLICATE code. Audited.
+/// Needs `discipline.rule.manage` (company-wide). 409 DUPLICATE `code`, `name_ar` or `name_en`: lists show the names only. Audited.
 pub async fn create(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -203,6 +203,7 @@ pub async fn create(
         name_ar: input.name_ar.trim().to_owned(),
         name_en: input.name_en.trim().to_owned(),
     };
+    refuse_same_names(&mut tx, &created, None).await?;
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO discipline_categories (tenant_id, code, name_ar, name_en) VALUES ($1, $2, $3, $4) \
          ON CONFLICT (tenant_id, code) DO NOTHING RETURNING id",
@@ -233,7 +234,8 @@ pub async fn create(
     Ok(created)
 }
 
-/// Needs `discipline.rule.manage` (company-wide). Other names for it. 404 unknown code. Audited.
+/// Needs `discipline.rule.manage` (company-wide). Other names for it. 404 unknown code, 409 DUPLICATE `name_ar` or `name_en` for a
+/// name that changes into that of another one. Audited.
 pub async fn update(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -252,12 +254,14 @@ pub async fn update(
         return Err(AppError::validation(problems));
     }
     ensure_setup(&mut tx).await?;
+    hold_all(&mut tx).await?;
     let (id, before) = find_locked(&mut tx, code).await?;
     let after = ViolationCategory {
         code: before.code.clone(),
         name_ar: input.name_ar.trim().to_owned(),
         name_en: input.name_en.trim().to_owned(),
     };
+    refuse_same_names(&mut tx, &after, Some(&before)).await?;
     sqlx::query(
         "UPDATE discipline_categories SET name_ar = $3, name_en = $4 WHERE tenant_id = $1 AND id = $2",
     )
@@ -328,6 +332,61 @@ pub async fn delete(
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// One after the other: two people never give the same name at the same moment. A rule may still be saved meanwhile ([`keep`]).
+async fn hold_all(tx: &mut TenantTx) -> Result<(), AppError> {
+    sqlx::query(
+        "SELECT 1 FROM discipline_categories WHERE tenant_id = $1 ORDER BY id FOR NO KEY UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("hold the violation categories"))?;
+    Ok(())
+}
+
+/// 409 for each name of `category` that another one has, whatever its capital letters. A name that stays as it was `before` is
+/// not asked about: two that were the same already are told apart one at a time.
+async fn refuse_same_names(
+    tx: &mut TenantTx,
+    category: &ViolationCategory,
+    before: Option<&ViolationCategory>,
+) -> Result<(), AppError> {
+    hold_all(tx).await?;
+    let (same_ar, same_en): (bool, bool) = sqlx::query_as(
+        "SELECT COALESCE(bool_or(lower(btrim(name_ar)) = lower($3)), false), \
+                COALESCE(bool_or(lower(btrim(name_en)) = lower($4)), false) \
+         FROM discipline_categories WHERE tenant_id = $1 AND code <> $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&category.code)
+    .bind(&category.name_ar)
+    .bind(&category.name_en)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("look for a category with the same name"))?;
+    let new_ar = before.is_none_or(|before| before.name_ar != category.name_ar);
+    let new_en = before.is_none_or(|before| before.name_en != category.name_en);
+    let mut fields = Vec::new();
+    if same_ar && new_ar {
+        fields.push("name_ar");
+    }
+    if same_en && new_en {
+        fields.push("name_en");
+    }
+    let Some((first, rest)) = fields.split_first() else {
+        return Ok(());
+    };
+    let mut error = conflict(
+        "Another category has this name already.",
+        first,
+        "DUPLICATE",
+    );
+    error
+        .details
+        .extend(rest.iter().map(|field| field_error(field, "DUPLICATE")));
+    Err(error)
 }
 
 /// A code nobody chose (the random half of a UUIDv7): people see the names.

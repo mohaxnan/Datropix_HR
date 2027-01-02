@@ -692,6 +692,15 @@ async fn a_direct_take_back_closes_the_change_that_waits() {
     .await
     .unwrap();
     assert_eq!(approval.request.status, RequestStatus::Cancelled);
+    // It was the manager's turn: he still opens it and reads that it is over (T-0290).
+    let read = async |who: &Principal, id: Uuid| {
+        approvals::requests::get(&w.leave.approvals, &caller(who), id).await
+    };
+    let his = read(&w.manager, waiting.approval_request_id).await.unwrap();
+    assert_eq!(his.request.status, RequestStatus::Cancelled);
+    assert!(!his.can_decide && !his.facts_withheld);
+    let last = his.history.last().unwrap();
+    assert_eq!(last.reason.as_deref(), Some("leave_taken_back"));
     assert_eq!(taken(&w).await, (0, 0));
     assert_eq!(
         refusal(send(&w, &w.staff, leave.id, &until(dec(20))).await),

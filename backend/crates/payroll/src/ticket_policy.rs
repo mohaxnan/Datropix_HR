@@ -110,8 +110,12 @@ pub struct TicketPolicyInput {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct TicketCostInput {
-    /// 0 to 10,000,000 SAR.
-    pub amount: Money,
+    /// 0 to 10,000,000 SAR; null empties it: no cost is written any more, which is not a cost of 0. An
+    /// approved request keeps its amount; one that still waits has none until a cost is written.
+    // Without the field it is a mistake, not an emptying.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub amount: Option<Money>,
     /// The `version` of the policy the caller read.
     pub expected_version: i32,
 }
@@ -321,7 +325,8 @@ pub async fn set(
 }
 
 /// Needs `payroll.component.manage`. 404 for a code that is no country; 400 `amount` OUT_OF_RANGE; 409 `expected_version`
-/// STALE_VERSION. Audited with the old and the new cost; the same again changes nothing.
+/// STALE_VERSION. Without an amount the cost is taken away (T-0290, migration 0192). Audited with the old and the new cost; the same
+/// again changes nothing.
 pub async fn set_cost(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -333,8 +338,8 @@ pub async fn set_cost(
     if !people::countries::is_known_country(nationality) {
         return Err(AppError::not_found());
     }
-    let after = input.amount.halalas();
-    if !(0..=MAX_COST).contains(&after) {
+    let after = input.amount.map(Money::halalas);
+    if after.is_some_and(|amount| !(0..=MAX_COST).contains(&amount)) {
         return Err(invalid("amount", "OUT_OF_RANGE"));
     }
     let (id, _) = hold(&mut tx, input.expected_version).await?;
@@ -347,17 +352,24 @@ pub async fn set_cost(
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("read a ticket cost"))?;
-    if before != Some(after) {
-        sqlx::query(
-            "INSERT INTO payroll_ticket_costs (tenant_id, nationality, amount) VALUES ($1, $2, $3) \
-             ON CONFLICT (tenant_id, nationality) DO UPDATE SET amount = EXCLUDED.amount",
-        )
-        .bind(tenant)
-        .bind(nationality)
-        .bind(after)
-        .execute(&mut *tx)
-        .await
-        .map_err(query_failed("save a ticket cost"))?;
+    if before != after {
+        let save = match after {
+            Some(amount) => sqlx::query(
+                "INSERT INTO payroll_ticket_costs (tenant_id, nationality, amount) VALUES ($1, $2, $3) \
+                 ON CONFLICT (tenant_id, nationality) DO UPDATE SET amount = EXCLUDED.amount",
+            )
+            .bind(tenant)
+            .bind(nationality)
+            .bind(amount),
+            None => sqlx::query(
+                "DELETE FROM payroll_ticket_costs WHERE tenant_id = $1 AND nationality = $2",
+            )
+            .bind(tenant)
+            .bind(nationality),
+        };
+        save.execute(&mut *tx)
+            .await
+            .map_err(query_failed("save a ticket cost"))?;
         sqlx::query(
             "UPDATE payroll_ticket_policies SET version = version + 1 WHERE tenant_id = $1",
         )

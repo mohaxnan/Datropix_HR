@@ -203,7 +203,9 @@ pub struct PayrollRun {
     pub warning_count: i32,
     /// An entry changed after the calculation, or sending or locking the run was refused because the pay
     /// changed: the totals are out of date and the run cannot be sent for approval until it is
-    /// calculated again. False is no promise: the inputs are checked when the run is sent and locked (T-0217).
+    /// calculated again. False is no promise: the inputs are checked when the run is sent and locked (T-0217). Also true
+    /// once something was decided after the calculation that may move the pay of somebody in it: a penalty or an objection, a
+    /// leave, a custody charge, a loan, a contract, a new pay item (T-0290).
     pub needs_recalculation: bool,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub calculated_at: Option<Timestamp>,
@@ -761,6 +763,29 @@ pub(crate) async fn outdated(
     tx: &mut TenantTx,
     calculated: &[Uuid],
 ) -> Result<HashSet<Uuid>, AppError> {
+    let mut found = other_rules(tx, calculated).await?;
+    found.extend(crate::changed_since::outdated(tx, calculated).await?);
+    Ok(found)
+}
+
+/// Is `run` marked, or calculated by rules that are no longer those of the company? What only MAY have moved its pay
+/// ([`crate::changed_since`]) is left to the second calculation, which names the people.
+async fn surely_outdated(tx: &mut TenantTx, run: &PayrollRun) -> Result<bool, AppError> {
+    if !run.needs_recalculation {
+        return Ok(false);
+    }
+    let marked: bool = sqlx::query_scalar(
+        "SELECT needs_recalculation FROM payroll_runs WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the mark of a run"))?;
+    Ok(marked || !other_rules(tx, &[run.id]).await?.is_empty())
+}
+
+async fn other_rules(tx: &mut TenantTx, calculated: &[Uuid]) -> Result<HashSet<Uuid>, AppError> {
     let mut found = crate::overtime::outdated(tx, calculated).await?;
     found.extend(attendance_month::outdated(tx, calculated).await?);
     found.extend(crate::name_join::runs_with_joined(tx, calculated).await?);
@@ -3230,7 +3255,7 @@ async fn review_once(
     crate::trial::refuse_sending(&run)?;
     let mark = audit::trail::mark(&mut tx).await?;
     let unconfirmed = attendance_month::gate(&mut tx, &run, accepts.unconfirmed).await?;
-    if run.needs_recalculation {
+    if surely_outdated(&mut tx, &run).await? {
         return Err(entries_changed());
     }
     let repeats_accepted =

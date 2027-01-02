@@ -253,7 +253,8 @@ pub struct PayrollTransferInput {
     pub way: SalaryPaymentWay,
     /// 1–5,000.
     pub payslips: Vec<SalaryPaymentTarget>,
-    /// 400 OUT_OF_RANGE: before the run's month or more than a year after it.
+    /// 400 OUT_OF_RANGE: before the run's month or more than a year after it; PAST_DATE: before today in Saudi Arabia while the
+    /// transfer is not paid (one that is recorded with `paid` may have it).
     #[serde(default)]
     pub planned_on: Option<CivilDate>,
     /// It is paid already: the transfer is PAID at once. 400 as `paid.paid_on`, `paid.reason`, `paid.reference`.
@@ -295,7 +296,7 @@ pub struct PayrollTransferCancelInput {
 pub struct PayrollTransferDayInput {
     /// 409 STALE when it changed since it was read.
     pub expected_version: i32,
-    /// Null takes the day away. 400 OUT_OF_RANGE as in PayrollTransferInput.
+    /// Null takes the day away. 400 OUT_OF_RANGE, PAST_DATE as in PayrollTransferInput; the day it has already is no mistake.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub planned_on: Option<CivilDate>,
 }
@@ -1108,6 +1109,15 @@ fn check_planned(planned_on: Option<NaiveDate>, run: &PayrollRun) -> Result<(), 
     }
 }
 
+/// Nobody plans to pay on a day that is over. What was paid already may say what had been planned, so old transfers can be
+/// recorded as they were.
+fn check_ahead(planned_on: Option<NaiveDate>, today: NaiveDate) -> Result<(), AppError> {
+    if planned_on.is_some_and(|day| day < today) {
+        return Err(invalid("planned_on", "PAST_DATE"));
+    }
+    Ok(())
+}
+
 async fn check_cash(tx: &mut TenantTx, way: SalaryPaymentWay) -> Result<(), AppError> {
     if way == SalaryPaymentWay::Cash && !tenancy::settings::pays_wages_in_cash(tx).await? {
         return Err(invalid("way", "CASH_NOT_EXEMPT"));
@@ -1251,6 +1261,9 @@ pub async fn create(
     let month_start = run.period_start.as_naive();
     let planned_on = input.planned_on.map(|day| day.as_naive());
     check_planned(planned_on, &run)?;
+    if input.paid.is_none() {
+        check_ahead(planned_on, module.today())?;
+    }
     let paid = input
         .paid
         .as_ref()
@@ -1618,7 +1631,7 @@ pub async fn cancel(
 }
 
 /// Needs `payroll.run.manage`. Another planned day for a PREPARED transfer, or none. 404 unknown transfer; 409 `state`
-/// NOT_PREPARED, `expected_version` STALE; 400 `planned_on` OUT_OF_RANGE. Audited.
+/// NOT_PREPARED, `expected_version` STALE; 400 `planned_on` OUT_OF_RANGE, PAST_DATE. Audited.
 pub async fn change_day(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -1636,6 +1649,9 @@ pub async fn change_day(
     require_prepared(&transfer)?;
     if transfer.version != input.expected_version {
         return Err(stale());
+    }
+    if planned_on != transfer.planned_on {
+        check_ahead(planned_on, module.today())?;
     }
     let (_, before) = shown(&mut tx, caller, transfer_id).await?;
     sqlx::query(

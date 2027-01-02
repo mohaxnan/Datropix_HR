@@ -24974,7 +24974,9 @@ export interface components {
             /**
              * @description An entry changed after the calculation, or sending or locking the run was refused because the pay
              *     changed: the totals are out of date and the run cannot be sent for approval until it is
-             *     calculated again. False is no promise: the inputs are checked when the run is sent and locked (T-0217).
+             *     calculated again. False is no promise: the inputs are checked when the run is sent and locked (T-0217). Also true
+             *     once something was decided after the calculation that may move the pay of somebody in it: a penalty or an objection, a
+             *     leave, a custody charge, a loan, a contract, a new pay item (T-0290).
              */
             needs_recalculation: boolean;
             net_total: components["schemas"]["Money"];
@@ -25618,7 +25620,7 @@ export interface components {
              * @description 409 STALE when it changed since it was read.
              */
             expected_version: number;
-            /** @description Null takes the day away. 400 OUT_OF_RANGE as in PayrollTransferInput. */
+            /** @description Null takes the day away. 400 OUT_OF_RANGE, PAST_DATE as in PayrollTransferInput; the day it has already is no mistake. */
             planned_on: components["schemas"]["CivilDate"] | null;
         };
         /** @description A transfer with everybody it has or had. */
@@ -25638,7 +25640,7 @@ export interface components {
             paid?: components["schemas"]["PayrollTransferPaid"] | null;
             /** @description 1–5,000. */
             payslips: components["schemas"]["SalaryPaymentTarget"][];
-            /** @description 400 OUT_OF_RANGE: before the run's month or more than a year after it. */
+            /** @description 400 OUT_OF_RANGE: before the run's month or more than a year after it; PAST_DATE: before today in Saudi Arabia while the transfer is not paid (one that is recorded with `paid` may have it). */
             planned_on?: components["schemas"]["CivilDate"] | null;
             way: components["schemas"]["SalaryPaymentWay"];
         };
@@ -33927,8 +33929,8 @@ export interface components {
         };
         /** @description The cost of a ticket for one nationality. */
         TicketCostInput: {
-            /** @description 0 to 10,000,000 SAR. */
-            amount: components["schemas"]["Money"];
+            /** @description 0 to 10,000,000 SAR; null empties it: no cost is written any more, which is not a cost of 0. An approved request keeps its amount; one that still waits has none until a cost is written. */
+            amount: components["schemas"]["Money"] | null;
             /**
              * Format: int32
              * @description The `version` of the policy the caller read.
@@ -40098,7 +40100,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new category. Needs `discipline.rule.manage`. 409 `code` DUPLICATE; 400 `name_ar` or `name_en` INVALID_LENGTH (both are needed). */
+            /** @description The new category. Needs `discipline.rule.manage`. 409 `code` DUPLICATE, `name_ar` and `name_en` DUPLICATE (another category has the name, whatever its capital letters); 400 `name_ar` or `name_en` INVALID_LENGTH (both are needed). */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -40133,7 +40135,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The category with its new names; also one that came with the system. Needs `discipline.rule.manage`. */
+            /** @description The category with its new names; also one that came with the system. Needs `discipline.rule.manage`. 409 `name_ar` and `name_en` DUPLICATE: a name that changes into that of another category. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -52377,7 +52379,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The policy after the change of one cost. 404 for a code that is no country; 400 `amount` OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited with the old and the new cost. */
+            /** @description The policy after the change of one cost. With `amount` null the cost is emptied: none is written any more. 404 for a code that is no country; 400 `amount` OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited with the old and the new cost. */
             200: {
                 headers: {
                     [name: string]: unknown;
