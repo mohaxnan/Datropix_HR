@@ -6102,6 +6102,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/payment-blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRunPaymentBlocks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/payments": {
         parameters: {
             query?: never;
@@ -6543,6 +6559,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPayrollTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/unskip": {
         parameters: {
             query?: never;
@@ -6606,6 +6638,70 @@ export interface paths {
         get?: never;
         put: operations["setTicketCost"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPayrollTransfers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/transfers/{transfer_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollTransfer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["changePayrollTransferDay"];
+        trace?: never;
+    };
+    "/v1/payroll/transfers/{transfer_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelPayrollTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/transfers/{transfer_id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["payPayrollTransfer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -23017,6 +23113,50 @@ export interface components {
             rate_bp: number | null;
             unit: components["schemas"]["LineUnit"] | null;
         };
+        /** @description A salary of a block. */
+        PaymentBlockPerson: {
+            amount: components["schemas"]["Money"];
+            employee: components["schemas"]["PayslipEmployee"];
+            /** @description The caller's own salary: somebody else pays it. */
+            is_own: boolean;
+            /** @description The month of the payslip, `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            payslip_id: string;
+            problems: components["schemas"]["PaymentProblem"][];
+            /**
+             * Format: uuid
+             * @description The run of the payslip; of an earlier month not the one that was asked for.
+             */
+            run_id: string;
+            status: components["schemas"]["SalaryPaymentStatus"];
+            /**
+             * Format: uuid
+             * @description The live transfer that has it. Null: it is still open, or it was recorded before there were transfers.
+             */
+            transfer_id: string | null;
+            /**
+             * Format: int32
+             * @description Send it back as `expected_version`, as in RunPaymentItem.
+             */
+            version: number;
+        };
+        /**
+         * @description NOT_PAID: nobody is paid yet. PARTLY: some are paid, somebody is not or says that nothing arrived. PAID: everybody is.
+         * @enum {string}
+         */
+        PaymentBlockState: "NOT_PAID" | "PARTLY" | "PAID";
+        /** @description How the blocks lead to the net of the run: `blocks` = `net_total` − `below_zero` − `with_later` + `earlier`. Without the last three it is the net. */
+        PaymentBlockTotals: {
+            /** @description Net pay below zero: the amount is the negative sum. */
+            below_zero: components["schemas"]["RunPaymentSum"];
+            blocks: components["schemas"]["RunPaymentSum"];
+            /** @description Unpaid salaries of earlier months that are paid with this run. */
+            earlier: components["schemas"]["RunPaymentSum"];
+            net_total: components["schemas"]["Money"];
+            /** @description They go with a later salary. */
+            with_later: components["schemas"]["RunPaymentSum"];
+        };
         /**
          * @description Where a person's salary goes as the payroll reads it (T-0244 S8).
          * @enum {string}
@@ -23033,6 +23173,11 @@ export interface components {
          * @enum {string}
          */
         PaymentMethod: "BANK_TRANSFER" | "NO_BANK_ACCOUNT";
+        /**
+         * @description What stands in the way of a payment; it is repaired in the employee's file. NO_ACCOUNT: no account, or not complete. NO_ID_NUMBER: the bank file leaves him out. REGISTRATION_UNKNOWN: nobody recorded whether he is registered in the social insurance. OTHER_WAY_NOW: he is in a prepared transfer, and his file names another way by now.
+         * @enum {string}
+         */
+        PaymentProblem: "NO_ACCOUNT" | "NO_ID_NUMBER" | "REGISTRATION_UNKNOWN" | "OTHER_WAY_NOW";
         /**
          * @description How an addition, an allowance or a deduction reaches the employee. IN_RUN: with the salary, in the payroll run.
          *     OUTSIDE_RUN: by hand, outside the run. BOTH: the one or the other, chosen each time. The last two only for an
@@ -24050,6 +24195,158 @@ export interface components {
             name_ar?: string | null;
             name_en?: string | null;
         };
+        /** @description Salaries that are paid together: one way, one day (T-0261). It records what somebody does at the bank or by hand; the system sends no money. */
+        PayrollTransfer: {
+            allowed_actions: components["schemas"]["PayrollTransferAction"][];
+            /** @description Their sum. */
+            amount: components["schemas"]["Money"];
+            cancel_reason: string | null;
+            cancelled_at: components["schemas"]["Timestamp"] | null;
+            cancelled_by: components["schemas"]["EmployeeRef"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            /** @description Null for a user without an employee record, as the two below. */
+            created_by: components["schemas"]["EmployeeRef"] | null;
+            /** @description The last bank file made of it. */
+            file_exported_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            legal_entity_id: string;
+            legal_entity_name_ar: string;
+            legal_entity_name_en: string;
+            /** @description Of the run it is paid with, `YYYY-MM`. */
+            month: string;
+            /**
+             * Format: int64
+             * @description Counts up in the company.
+             */
+            number: number;
+            /** @description When it was marked paid. */
+            paid_at: components["schemas"]["Timestamp"] | null;
+            paid_by: components["schemas"]["EmployeeRef"] | null;
+            paid_on: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            pay_group_id: string;
+            pay_group_name_ar: string;
+            pay_group_name_en: string | null;
+            /**
+             * Format: int64
+             * @description Those it has; of a cancelled one those it had when it was cancelled.
+             */
+            people: number;
+            /** @description The day the money is to be there, when somebody said so. */
+            planned_on: components["schemas"]["CivilDate"] | null;
+            /** @description What was written when it was marked paid. HR only. */
+            reason: string | null;
+            /** @description Made by recordRunPayments, from payments recorded for people and not for a block. */
+            recorded_singly: boolean;
+            /** @description The number of the bank. HR only. */
+            reference: string | null;
+            /** Format: uuid */
+            run_id: string;
+            state: components["schemas"]["PayrollTransferState"];
+            /**
+             * Format: int32
+             * @description Send it back as `expected_version`.
+             */
+            version: number;
+            way: components["schemas"]["SalaryPaymentWay"];
+        };
+        /**
+         * @description What the caller may do with a transfer now.
+         * @enum {string}
+         */
+        PayrollTransferAction: "PAY" | "CANCEL" | "CHANGE_DAY" | "EXPORT";
+        /** @description Cancels a transfer: all its salaries are to be paid again. It brings no money back. */
+        PayrollTransferCancelInput: {
+            /**
+             * Format: int32
+             * @description 409 STALE when it changed since it was read.
+             */
+            expected_version: number;
+            /** @description 10–300 characters (LENGTH). HR only. */
+            reason: string;
+        };
+        /** @description Another day for a PREPARED transfer. */
+        PayrollTransferDayInput: {
+            /**
+             * Format: int32
+             * @description 409 STALE when it changed since it was read.
+             */
+            expected_version: number;
+            /** @description Null takes the day away. 400 OUT_OF_RANGE as in PayrollTransferInput. */
+            planned_on: components["schemas"]["CivilDate"] | null;
+        };
+        /** @description A transfer with everybody it has or had. */
+        PayrollTransferDetail: {
+            /** @description By employee code. The masked account and identity numbers are in listPayslips. */
+            people: components["schemas"]["PayrollTransferPerson"][];
+            transfer: components["schemas"]["PayrollTransfer"];
+        };
+        /** @description A transfer of a block: the whole rest of it or some of its people. Without `paid` it is PREPARED and holds its salaries: nobody pays or moves them elsewhere. The caller's own salary is left out and named in the answer. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, IN_TRANSFER, CARRIED, NOTHING_TO_PAY, OTHER_WAY (he is in another block now), STALE. 400 `payslips` REQUIRED, TOO_MANY, OWN_SALARY (only himself); `way` NOT_ALLOWED (NO_WAY, CHEQUE), CASH_NOT_EXEMPT. */
+        PayrollTransferInput: {
+            /**
+             * Format: uuid
+             * @description One per opened form, sent again with every retry. With other content: 409 `idempotency_key` KEY_REUSED.
+             */
+            idempotency_key: string;
+            /** @description It is paid already: the transfer is PAID at once. 400 as `paid.paid_on`, `paid.reason`, `paid.reference`. */
+            paid?: components["schemas"]["PayrollTransferPaid"] | null;
+            /** @description 1–5,000. */
+            payslips: components["schemas"]["SalaryPaymentTarget"][];
+            /** @description 400 OUT_OF_RANGE: before the run's month or more than a year after it. */
+            planned_on?: components["schemas"]["CivilDate"] | null;
+            way: components["schemas"]["SalaryPaymentWay"];
+        };
+        /** @description A page of transfers, the newest first. */
+        PayrollTransferPage: {
+            items: components["schemas"]["PayrollTransfer"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description That the money was given or sent, BEFORE this is saved. */
+        PayrollTransferPaid: {
+            /** @description From the first day of the run's month (DATE_BEFORE_MONTH) to today in Saudi Arabia (FUTURE_DATE). */
+            paid_on: components["schemas"]["CivilDate"];
+            /** @description 10–300 characters (LENGTH). HR only. */
+            reason: string;
+            /** @description The number of the bank, up to 60 characters (TOO_LONG). */
+            reference?: string | null;
+        };
+        /** @description Marks a PREPARED transfer paid. */
+        PayrollTransferPayInput: {
+            /**
+             * Format: int32
+             * @description 409 STALE when it changed since it was read.
+             */
+            expected_version: number;
+            paid: components["schemas"]["PayrollTransferPaid"];
+        };
+        /** @description A salary of a transfer. */
+        PayrollTransferPerson: {
+            amount: components["schemas"]["Money"];
+            employee: components["schemas"]["PayslipEmployee"];
+            left: components["schemas"]["TransferLeave"] | null;
+            left_at: components["schemas"]["Timestamp"] | null;
+            month: string;
+            /** Format: uuid */
+            payslip_id: string;
+            /** Format: uuid */
+            run_id: string;
+            /** @description Where it is now; null once it left the transfer. */
+            status: components["schemas"]["SalaryPaymentStatus"] | null;
+        };
+        /** @description The transfer after a change, and the page of its run. */
+        PayrollTransferResult: {
+            /** @description The caller himself, when his own salary was among them: it stays in the rest and somebody else pays it. */
+            left_out: components["schemas"]["EmployeeRef"][];
+            page: components["schemas"]["RunPaymentBlocks"];
+            transfer: components["schemas"]["PayrollTransfer"];
+        };
+        /**
+         * @description PREPARED: the people are chosen, nothing is paid. PAID. CANCELLED: its salaries are free again.
+         * @enum {string}
+         */
+        PayrollTransferState: "PREPARED" | "PAID" | "CANCELLED";
         /** @description A business trip of one employee to one city (T-0270). */
         PayrollTrip: {
             allowances: components["schemas"]["PayrollTripAllowances"];
@@ -27627,6 +27924,38 @@ export interface components {
             name_ar: string;
             name_en: string | null;
         };
+        /** @description The salaries of a run with one way of payment. Always `to_pay` = `paid` + `not_received` + `prepared` + `rest`. */
+        RunPaymentBlock: {
+            /** @description The caller may prepare a transfer of this block or mark it paid now. False for NO_WAY and CHEQUE, and for CASH without the recorded exemption. */
+            may_transfer: boolean;
+            /** @description Recorded as paid, but these employees say that nothing arrived. */
+            not_received: components["schemas"]["RunPaymentSum"];
+            /** @description Paid, whether the employee answered or not. */
+            paid: components["schemas"]["RunPaymentSum"];
+            /** @description By employee code. */
+            people: components["schemas"]["PaymentBlockPerson"][];
+            /** @description In a prepared transfer, not paid yet. */
+            prepared: components["schemas"]["RunPaymentSum"];
+            /** @description Neither paid nor in a transfer. */
+            rest: components["schemas"]["RunPaymentSum"];
+            state: components["schemas"]["PaymentBlockState"];
+            to_pay: components["schemas"]["RunPaymentSum"];
+            /** @description The live ones, the newest first. The cancelled ones are in listPayrollTransfers. */
+            transfers: components["schemas"]["PayrollTransfer"][];
+            way: components["schemas"]["SalaryPaymentWay"];
+        };
+        /** @description The payment page of a locked run (T-0261). Every salary to pay is in exactly one block, and in one live transfer at most. */
+        RunPaymentBlocks: {
+            /** @description Those that have somebody, in the order of SalaryPaymentWay. */
+            blocks: components["schemas"]["RunPaymentBlock"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+            /** @description Of the whole run, as in RunPaymentSummary. NOT_TRACKED: no blocks. */
+            state: components["schemas"]["RunPaymentState"];
+            totals: components["schemas"]["PaymentBlockTotals"];
+        };
         /** @description The salaries of earlier months that are paid with a run. Always `to_pay` = `due` + `paid` + `not_received`. */
         RunPaymentEarlier: {
             due: components["schemas"]["RunPaymentSum"];
@@ -27664,6 +27993,11 @@ export interface components {
              */
             run_id?: string;
             status: components["schemas"]["SalaryPaymentStatus"];
+            /**
+             * Format: uuid
+             * @description The live transfer that has it (T-0261). With DUE it is prepared: `allowed_actions` has neither RECORD nor CARRY. Always sent.
+             */
+            transfer_id?: string | null;
             /**
              * Format: int32
              * @description Send it back as `expected_version`. 0 = nothing was ever recorded; grows with every change.
@@ -28421,6 +28755,11 @@ export interface components {
             /** @description 10–300 characters (LENGTH). HR only. */
             reason: string;
         };
+        /**
+         * @description How a salary of a run is paid (T-0261). WAGE_FILE: to his account in the Kingdom, registered in the social insurance; so is one whose registration is not recorded. DIRECT: to his account in the Kingdom, recorded as not registered. ABROAD: to an account abroad. PAYROLL_CARD. CASH. NO_WAY: his account is not complete; he is paid once it is. CHEQUE: only salaries recorded so before.
+         * @enum {string}
+         */
+        SalaryPaymentWay: "WAGE_FILE" | "DIRECT" | "PAYROLL_CARD" | "ABROAD" | "CASH" | "NO_WAY" | "CHEQUE";
         /** @description The last answer to a payment: the money arrived, or it did not. For HR only. */
         SalaryReceipt: {
             at: components["schemas"]["Timestamp"];
@@ -30845,10 +31184,10 @@ export interface components {
             schedule_version: number;
         };
         /**
-         * @description Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150).
+         * @description Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150). IN_TRANSFER: a prepared transfer has him, ask for its file (T-0261).
          * @enum {string}
          */
-        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID" | "WITH_LATER_SALARY" | "CASH" | "MISSING_ACCOUNT" | "SPLIT_MISMATCH";
+        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID" | "WITH_LATER_SALARY" | "CASH" | "MISSING_ACCOUNT" | "SPLIT_MISMATCH" | "IN_TRANSFER";
         /**
          * @description STARTTLS = connect, then upgrade (ports 587, 25, 2525); TLS = TLS from the first byte (port 465). Plain SMTP is never a choice.
          * @enum {string}
@@ -32100,6 +32439,11 @@ export interface components {
             week_start: components["schemas"]["CivilDate"];
         };
         /**
+         * @description Why a salary is not in a transfer any more. CANCELLED: with the whole transfer. UNDONE: its payment was taken back alone. OWN_SALARY: the one who marked the transfer paid does not pay himself.
+         * @enum {string}
+         */
+        TransferLeave: "CANCELLED" | "UNDONE" | "OWN_SALARY";
+        /**
          * @description The result of the last test mail, reset to UNTESTED when the server is saved.
          * @enum {string}
          */
@@ -33005,6 +33349,11 @@ export interface components {
             /** @description Employees of the run; omit for everyone. 400 `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN. */
             employee_ids?: string[] | null;
             language?: null | components["schemas"]["FileLanguage"];
+            /**
+             * Format: uuid
+             * @description Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED). 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED. Without it, people of a prepared transfer are left out (IN_TRANSFER).
+             */
+            transfer_id?: string | null;
             value_date?: null | components["schemas"]["CivilDate"];
             wage_type?: null | components["schemas"]["WageType"];
         };
@@ -47300,6 +47649,37 @@ export interface operations {
             };
         };
     };
+    getRunPaymentBlocks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The salaries of a LOCKED run by way of payment, with the transfers of each and how the sums lead to the net of the run (T-0261). Needs payroll.run.read. 404 unknown run; 409 `status` RUN_NOT_LOCKED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPaymentBlocks"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listRunPayments: {
         parameters: {
             query?: never;
@@ -48285,6 +48665,41 @@ export interface operations {
             };
         };
     };
+    createPayrollTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTransferInput"];
+            };
+        };
+        responses: {
+            /** @description Prepares a transfer of a block, or records it as paid at once: all of its people or nobody, without the caller himself. Each paid salary is recorded as by recordRunPayments. Needs payroll.run.manage. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED; the other refusals are in PayrollTransferInput. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTransferResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     unskipPayrollRun: {
         parameters: {
             query?: never;
@@ -48436,6 +48851,182 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TicketPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayrollTransfers: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size; default 50. */
+                limit?: number;
+                /** @description The month of the run, `YYYY-MM`. */
+                month?: string;
+                pay_group_id?: string;
+                run_id?: string;
+                state?: components["schemas"]["PayrollTransferState"];
+                way?: components["schemas"]["SalaryPaymentWay"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The log of transfers of all runs the caller may see, the newest first, the cancelled ones too. Salaries recorded before there were transfers are not in it. Needs payroll.run.read, or a role in a pay group for the transfers of its runs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTransferPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transfer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A transfer with everybody it has or had. Needs payroll.run.read. 404 unknown transfer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTransferDetail"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    changePayrollTransferDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transfer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTransferDayInput"];
+            };
+        };
+        responses: {
+            /** @description Another planned day for a PREPARED transfer. Needs payroll.run.manage. 404 unknown transfer; 409 `state` NOT_PREPARED. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTransferResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelPayrollTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transfer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTransferCancelInput"];
+            };
+        };
+        responses: {
+            /** @description Cancels a PREPARED or PAID transfer with a reason: every salary of it is to be paid again, a loan paid with one waits again, and the transfer stays in the log. All of it or nothing. Needs payroll.run.manage. 404 unknown transfer; 409 `state` CANCELLED; 409 `people[<employee id>]` RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED (take the signed sheet back first), LOAN_REPAID; 400 `people` OWN_SALARY (a paid one has the caller's own salary). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTransferResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    payPayrollTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transfer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTransferPayInput"];
+            };
+        };
+        responses: {
+            /** @description Marks a PREPARED transfer paid, with the day and a reason. The caller's own salary leaves it, stays to be paid, and is named in the answer. Needs payroll.run.manage. 404 unknown transfer; 409 `state` NOT_PREPARED; 400 `people` OWN_SALARY (it has only himself), `way` CASH_NOT_EXEMPT. The same answer for the same save sent again. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTransferResult"];
                 };
             };
             /** @description Any error, in the standard error format. */
