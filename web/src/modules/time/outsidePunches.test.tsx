@@ -1,7 +1,7 @@
 import { addDays, todayCivilDate } from '@datropix/date-utils';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { seedOutsidePunches } from '@/mocks/outsidePunchHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
@@ -17,8 +17,6 @@ import { outsideRangeError, refusedAcceptance, waitingByDay } from './outsidePun
 import { TIME_PATHS, readPunchesQuery } from './paths';
 import { saudiDateOf } from './timeModel';
 import type { OutsidePunch } from './timeTypes';
-
-vi.setConfig({ testTimeout: 15_000 });
 
 const TODAY = todayCivilDate();
 

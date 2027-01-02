@@ -1,5 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { until } from '@/test/until';
 import { navigate } from '../router';
 import { deferredControl } from './deferredControl';
 
@@ -38,7 +39,7 @@ describe('deferredControl (q785-5)', () => {
       </div>,
     );
 
-    await vi.waitFor(() => expect(screen.queryByTestId('placeholder')).toBeNull());
+    await until(() => expect(screen.queryByTestId('placeholder')).toBeNull());
     expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
     expect(screen.getByText('Page content')).toBeInTheDocument();
     expect(load).toHaveBeenCalledTimes(1);

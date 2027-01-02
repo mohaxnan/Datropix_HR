@@ -1,6 +1,11 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
+import { WAIT_LIMIT } from './until';
+
+// How long findBy… and waitFor wait before they give up (default 1000 ms): a loaded CI machine needs more for the first drawing of a
+// page or of a part loaded on demand. Nothing waits longer for it when the answer comes. Together with `testTimeout` (vite.config.ts).
+configure({ asyncUtilTimeout: WAIT_LIMIT });
 
 // jsdom lacks APIs that Radix and Motion probe for.
 if (!window.matchMedia) {

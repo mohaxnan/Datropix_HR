@@ -228,13 +228,13 @@ describe('the example line in the form', () => {
     const api = setup();
     const { user } = open(api, '&item=UNPAID_LEAVE');
     // (6,000 + 1,500) ÷ 30 × 1 day.
-    expect(await screen.findByText(/^يُخصم من الراتب: 250\.00/, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByText(/^يُخصم من الراتب: 250\.00/)).toBeInTheDocument();
     await user.clear(example().getByRole('textbox', { name: 'عدد الأيام' }));
     await user.type(example().getByRole('textbox', { name: 'عدد الأيام' }), '2');
-    expect(await screen.findByText(/^يُخصم من الراتب: 500\.00/, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByText(/^يُخصم من الراتب: 500\.00/)).toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox', { name: /^يُحسب بناء على/ }), 'FORMULA');
     await toBasic(user);
-    expect(await screen.findByText(/^يُخصم من الراتب: 400\.00/, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByText(/^يُخصم من الراتب: 400\.00/)).toBeInTheDocument();
     // The formula was without a part in between: what is typed here stays.
     expect(example().getByRole('textbox', { name: 'عدد الأيام' })).toHaveValue('2');
     expect(api.writes).toEqual([]);
@@ -242,7 +242,7 @@ describe('the example line in the form', () => {
 
   it('asks nothing with a number it cannot use, and says so at the field', async () => {
     const { user } = open(setup(), '&item=LATE');
-    await screen.findByText(/^يُخصم من الراتب: /, {}, { timeout: 3000 });
+    await screen.findByText(/^يُخصم من الراتب: /);
     const hours = example().getByRole('textbox', { name: 'عدد الساعات' });
     await user.clear(hours);
     await user.type(hours, '40');
@@ -252,7 +252,7 @@ describe('the example line in the form', () => {
 
   it('of days, a month has 30 at most', async () => {
     const { user } = open(setup(), '&item=UNPAID_LEAVE');
-    await screen.findByText(/^يُخصم من الراتب: /, {}, { timeout: 3000 });
+    await screen.findByText(/^يُخصم من الراتب: /);
     const days = example().getByRole('textbox', { name: 'عدد الأيام' });
     await user.clear(days);
     await user.type(days, '31');
@@ -266,7 +266,7 @@ describe('the example line in the form', () => {
     expect(off.response.status).toBe(200);
     open(api, '&item=UNPAID_LEAVE');
     // 6,000 ÷ 30 × 1 day.
-    expect(await screen.findByText(/^يُخصم من الراتب: 200\.00/, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByText(/^يُخصم من الراتب: 200\.00/)).toBeInTheDocument();
     expect(example().getAllByRole('textbox')).toHaveLength(2);
   });
 });

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWebApiClient } from '@/lib/api';
+import { until } from '@/test/until';
 import { createFilesApi } from './filesApi';
 
 /** A network that a test drives by hand. */
@@ -54,7 +55,7 @@ async function upload() {
   const onProgress = vi.fn();
   const abort = new AbortController();
   const result = createFilesApi(client, 'synthetic_record').upload('f-1', file, { signal: abort.signal, onProgress });
-  await vi.waitFor(() => expect(FakeXhr.last?.sent).toBe(file));
+  await until(() => expect(FakeXhr.last?.sent).toBe(file));
   return { xhr: FakeXhr.last, onProgress, abort, result };
 }
 

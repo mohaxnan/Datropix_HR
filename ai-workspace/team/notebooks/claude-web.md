@@ -2553,3 +2553,7 @@
 - `words.items` has only the allowances in use. The switched-off ones of saved versions come as `items_off` with the formulas; `useOffAllowances` gives them already with the mark in the name: give them as `known.items`, and the field marks them as ITEM_OFF.
 - An unchanged saved formula with such a one is no mistake: no red, no preview request (the server refuses it).
 - In the mock `partsOf('#HOUSING')` is an allowance; `off` lists those switched off.
+## 2027-01-02 — steady web tests (T-0285)
+- Limits stand in one place: `web/src/test/until.ts` (`WAIT_LIMIT`, used by `setup.ts`) and `testTimeout` in `web/vite.config.ts`. `vi.waitFor` keeps its own 1000 ms: use `until` instead.
+- After a `findBy` for one part, another part may still be missing (who reads, the run, a `lazy()` part): wait for it too, no `getBy`. To find such places, answer one request late in `mockApiClient.ts` and run the folder.
+- With `/v1/leave/me` late, up to 38 tests in `payroll/run/loans` still press «تعديل السلفة» or «تخطّي قسط هذا الشهر» at once (`loanDrawer.test.tsx`, `loansAndTools.test.tsx`); the kit is repaired.

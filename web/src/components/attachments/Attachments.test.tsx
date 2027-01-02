@@ -12,7 +12,6 @@ const OWNER = '0a000000-0000-4000-8000-000000000001';
 const OTHER = '0a000000-0000-4000-8000-000000000002';
 const TYPE = 'synthetic_record';
 /** The first question about the check comes after 2 seconds. */
-const CHECKED = { timeout: 4000 };
 const saved: Array<{ name: string; href: string }> = [];
 
 beforeEach(() => {
@@ -70,7 +69,7 @@ describe('attachments control', () => {
     expect(await screen.findByText('Being checked')).toBeVisible();
     expect(within(row('receipt.pdf')).queryByRole('button', { name: /^Open/ })).toBeNull();
 
-    const openButton = await screen.findByRole('button', { name: 'Open receipt.pdf' }, CHECKED);
+    const openButton = await screen.findByRole('button', { name: 'Open receipt.pdf' });
     // The link lives for 60 seconds, so it is asked for at the click and not before.
     expect(db.links.size).toBe(0);
     await user.click(openButton);
@@ -183,7 +182,7 @@ describe('attachments control', () => {
     expect(await within(row('unclear.pdf')).findByText('Being checked')).toBeVisible();
     expect(screen.queryByRole('button', { name: /^Open/ })).toBeNull();
     expect(row('unclear.pdf')).toHaveFocus();
-    expect(await screen.findByRole('button', { name: 'Open unclear.pdf' }, { timeout: 4000 })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Open unclear.pdf' })).toBeVisible();
   });
 
   it('the run was sent meanwhile: it says so, and nothing was started', async () => {

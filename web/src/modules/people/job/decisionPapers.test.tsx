@@ -8,6 +8,7 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb, employeeId } from '@/mocks/peopleData';
 import { createPeopleHandlers, linkDecisionPapers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
+import { until } from '@/test/until';
 import { EmployeeProfilePage } from '../EmployeeProfilePage';
 import { JobChangesPage } from './JobChangesPage';
 
@@ -96,7 +97,7 @@ describe('the paper of a decision (T-0208)', () => {
     ]);
     const history = within(await screen.findByRole('list', { name: 'Employment history' }));
     expect(history.getByText('Salary change')).toBeInTheDocument();
-    await vi.waitFor(() => expect(history.queryByRole('button')).toBeNull());
+    await until(() => expect(history.queryByRole('button')).toBeNull());
   });
 });
 
@@ -132,7 +133,7 @@ describe('telling people of a salary change (T-0280)', () => {
     await view.user.click(dialog.getByRole('button', { name: 'Tell them' }));
     expect(await dialog.findByText('Choose at least one person.')).toBeInTheDocument();
     const people = dialog.getByRole('combobox', { name: /^Whom to tell/ });
-    await vi.waitFor(() => expect(people.querySelectorAll('option').length).toBeGreaterThan(3));
+    await until(() => expect(people.querySelectorAll('option').length).toBeGreaterThan(3));
     await view.user.selectOptions(people, employeeId(3));
     await view.user.selectOptions(people, MOVING);
     view.db.told = new Set([`${RAISE}:${MOVING}`]);
@@ -155,7 +156,7 @@ describe('telling people of a salary change (T-0280)', () => {
     const view = await history([http.post(NOTIFY, answer)]);
     const dialog = await dialogOf(view);
     const people = dialog.getByRole('combobox', { name: /^Whom to tell/ });
-    await vi.waitFor(() => expect(people.querySelectorAll('option').length).toBeGreaterThan(3));
+    await until(() => expect(people.querySelectorAll('option').length).toBeGreaterThan(3));
     await view.user.selectOptions(people, employeeId(3));
     await view.user.click(dialog.getByRole('button', { name: 'Tell them' }));
     expect(await dialog.findByText(said)).toBeInTheDocument();

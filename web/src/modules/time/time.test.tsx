@@ -4,8 +4,6 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Screen flows with many mocked calls: more than the 5 s default on a busy machine.
-vi.setConfig({ testTimeout: 15_000 });
 import { MOCK_ME, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
 import { createLeaveDb, createLeaveHandlers } from '@/mocks/leaveHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';

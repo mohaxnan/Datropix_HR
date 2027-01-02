@@ -58,7 +58,8 @@ describe('the way of payout on the loan', () => {
     const { user } = api.open();
     expect(await fact('طريقة الصرف')).toHaveTextContent('مع مسير الرواتب');
     expect(await fact('المسير')).toHaveTextContent('ينتظر المسير القادم');
-    expect(screen.getByText(/وتُصرف مع مسير الرواتب القادم.*لا تدفعها خارج النظام/)).toBeInTheDocument();
+    // It is there once it is known who reads the loan; so are the buttons.
+    expect(await screen.findByText(/وتُصرف مع مسير الرواتب القادم.*لا تدفعها خارج النظام/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'سجّل الصرف' })).toBeNull();
 
     const dialog = await openDialog(user);
@@ -79,7 +80,7 @@ describe('the way of payout on the loan', () => {
     const { user } = api.open();
     const link = await screen.findByRole('link', { name: `ينتظر صرف راتب ${label(NOW)}` });
     expect(link).toHaveAttribute('href', `/payroll/runs/${api.run.id}`);
-    expect(screen.getByText(new RegExp(`^السلفة في مسير رواتب ${label(NOW)}، مضافة`))).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`^السلفة في مسير رواتب ${label(NOW)}، مضافة`))).toBeInTheDocument();
     const dialog = await openDialog(user);
     await user.click(dialog.getByRole('radio', { name: /^يدويًا خارج النظام/ }));
     expect(dialog.getByText(`السلفة في مسير رواتب ${label(NOW)}. إن صُرفت يدويًا خرجت منه، ولزم حساب المسير من جديد.`)).toBeInTheDocument();
@@ -209,7 +210,7 @@ describe('words of the review of #1004', () => {
     const api = await setup({ calculated: true });
     const { user } = api.open();
     await screen.findByRole('link', { name: /^ينتظر صرف راتب/ });
-    await user.click(screen.getByRole('button', { name: 'ألغِ السلفة' }));
+    await user.click(await screen.findByRole('button', { name: 'ألغِ السلفة' }));
     expect(within(await screen.findByRole('dialog')).getByText(`السلفة في مسير رواتب ${label(NOW)}. إن أُلغيت خرجت منه، ولزم حساب المسير من جديد.`)).toBeInTheDocument();
   });
 

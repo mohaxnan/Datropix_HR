@@ -41,7 +41,7 @@ describe('the page table', () => {
   it('that does not come the first time is asked for again, and the page opens', async () => {
     failing = 1;
     await start('/');
-    expect(await screen.findByRole('heading', { name: 'the page' }, { timeout: 4000 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'the page' })).toBeInTheDocument();
     expect(asked).toBe(2);
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -49,7 +49,7 @@ describe('the page table', () => {
   it('that never comes is said, with a way to load the app again', async () => {
     failing = Number.POSITIVE_INFINITY;
     await start('/');
-    expect(await screen.findByRole('alert', undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('button')).toBeInTheDocument();
   });
 
@@ -61,7 +61,7 @@ describe('the page table', () => {
   ])('without a session is asked for at %s: %i', async (path, times) => {
     await start(path, false);
     // The page itself stands there: nothing moves on from it any more.
-    await screen.findByRole('heading', { level: 1 }, { timeout: 4000 });
+    await screen.findByRole('heading', { level: 1 });
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(window.location.pathname).toBe(path);
     expect(asked).toBe(times);
