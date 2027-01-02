@@ -80,4 +80,4 @@ export const inTrial = (loan: Pick<Loan, 'id'>, run: Pick<PayrollRun, 'is_trial'
 
 /** Repaid in this run or being repaid; the others are over, or not paid out yet. */
 export const isRunning = (loan: Loan, run: Pick<PayrollRun, 'id'>) => loan.stage === 'REPAYING' || inRun(loan, run).length > 0;
-export const isOver = (loan: Loan) => loan.stage === 'REPAID';
+export const isOver = (loan: Loan) => loan.stage === 'REPAID' || loan.stage === 'FORGIVEN';

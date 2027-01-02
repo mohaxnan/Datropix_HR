@@ -29,6 +29,7 @@ use crate::attendance_month::{AttendanceRates, deducted_minutes, late_rule_of, w
 use crate::calc::{
     EARLY_LEAVE, EmployeeMonth, PayLine, SHORT_HOURS, SICK_LEAVE_REDUCED, SickReduction, calculate,
 };
+use crate::entry_ways::OutsideRunAmount;
 use crate::item_base::{ABSENCE, LATE, MISSING_PUNCH, OVERTIME, UNPAID_LEAVE};
 use crate::item_switches::Switches;
 use crate::payslip_pdf::{PayslipLanguage, month_name};
@@ -84,11 +85,42 @@ pub struct PaidDifference {
     pub sheet_id: Uuid,
     /// Halalas; below zero = taken from the salary. 0: the change is worth nothing, and no line shows it.
     pub amount: i64,
+    /// Halalas: the part for overtime when that month paid it by hand (T-0280). It is not in `amount`, and is shown with the
+    /// amounts outside the run; below zero = he got more by hand than is right now. Not sent when there is none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub by_hand: i64,
     /// `/v1/time/sheet-differences/{id}`.
     pub difference_ids: Vec<Uuid>,
     /// Below zero: the date of the employee's written consent (T-0229). Not sent without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consent_on: Option<CivilDate>,
+}
+
+fn is_zero(amount: &i64) -> bool {
+    *amount == 0
+}
+
+/// The overtime that `differences` settle by hand.
+pub(crate) fn outside_run(differences: &[PaidDifference]) -> Vec<OutsideRunAmount> {
+    differences
+        .iter()
+        .filter(|difference| difference.by_hand != 0)
+        .map(|difference| OutsideRunAmount {
+            code: line_code(&difference.month),
+            name_ar: format!(
+                "فرق العمل الإضافي {}",
+                month_name(&difference.month, PayslipLanguage::Ar)
+            ),
+            name_en: format!(
+                "Overtime difference, {}",
+                month_name(&difference.month, PayslipLanguage::En)
+            ),
+            amount: difference.by_hand,
+            minutes: None,
+            overtime: None,
+            formula: None,
+        })
+        .collect()
 }
 
 /// A difference against the employee that this payslip does not take: it stays owed (T-0229).
@@ -190,6 +222,7 @@ pub(crate) async fn due(
             month: of_month.format("%Y-%m").to_string(),
             sheet_id: differences[0].sheet,
             amount: priced.amount(),
+            by_hand: priced.by_hand(),
             difference_ids: ids,
             consent_on: None,
         });
@@ -206,9 +239,28 @@ struct Priced {
 }
 
 impl Priced {
-    /// Halalas; below zero = taken.
+    /// Halalas; below zero = taken. Without the overtime that is settled by hand.
     fn amount(&self) -> i64 {
+        self.all() - self.by_hand()
+    }
+
+    fn all(&self) -> i64 {
         self.after.pay(&self.policy, &self.rates) - self.before.pay(&self.policy, &self.rates)
+    }
+
+    /// What of it is overtime that its month paid by hand.
+    fn by_hand(&self) -> i64 {
+        if !self.rates.overtime_by_hand {
+            return 0;
+        }
+        let alone = |taken: &Taken| {
+            let taken = Taken {
+                overtime: taken.overtime,
+                ..Taken::default()
+            };
+            taken.pay(&self.policy, &self.rates)
+        };
+        alone(&self.after) - alone(&self.before)
     }
 }
 
@@ -222,7 +274,7 @@ async fn priced(
     differences: &[Uuid],
     unpaid_types: &HashSet<String>,
 ) -> Result<Option<Priced>, AppError> {
-    let Some(rates) = rates_of(tx, employee, month, version).await? else {
+    let Some((rates, entered_overtime)) = rates_of(tx, employee, month, version).await? else {
         return Ok(None);
     };
     let corrected = attendance::sheet::corrected_month(tx, version, employee, differences).await?;
@@ -251,11 +303,19 @@ async fn priced(
         if !switches.absence() {
             taken.absent = 0;
         }
+        // A whole formula can pay the eleventh hour another way than the first: with the hours typed into that run.
+        if rates
+            .bases
+            .get(OVERTIME)
+            .is_some_and(|base| base.own.is_some())
+        {
+            taken.overtime += entered_overtime;
+        }
         taken
     };
     let before = taken(&corrected.before, &lost_before);
     let after = taken(&corrected.after, &lost_after);
-    if moves_an_unknown_base(&rates, &before, &after) {
+    if moves_an_unknown_base(&policy, &rates, &before, &after) {
         return Ok(None);
     }
     Ok(Some(Priced {
@@ -267,7 +327,21 @@ async fn priced(
 }
 
 /// Something between the two moved whose base was not worked out for that month: its worth is not known, never 0.
-fn moves_an_unknown_base(rates: &AttendanceRates, before: &Taken, after: &Taken) -> bool {
+fn moves_an_unknown_base(
+    policy: &SheetPolicy,
+    rates: &AttendanceRates,
+    before: &Taken,
+    after: &Taken,
+) -> bool {
+    // A whole formula of overtime can work for the hours before and not for those after, or the other way round.
+    let unknown_overtime = before.overtime != after.overtime
+        && [before, after].into_iter().any(|taken| {
+            let month = taken.month(policy, rates);
+            month.overtime_problem(month.overtime_minutes).is_some()
+        });
+    if unknown_overtime {
+        return true;
+    }
     let minutes = |taken: &Taken, which: usize| -> i64 {
         taken.minutes.iter().map(|minutes| minutes[which]).sum()
     };
@@ -293,15 +367,15 @@ fn moves_an_unknown_base(rates: &AttendanceRates, before: &Taken, after: &Taken)
 }
 
 /// What one changed day is worth, as a later salary would pay it now (T-0231): halalas, below zero = taken. The
-/// days HR added to one salary add up to its line. None as for [`priced`].
+/// days HR added to one salary add up to its line. With it the part that is settled by hand, 0 without one. None as for [`priced`].
 pub(crate) async fn worth(
     tx: &mut TenantTx,
     day: &attendance::sheet::OpenDay,
     unpaid_types: &HashSet<String>,
-) -> Result<Option<i64>, AppError> {
+) -> Result<Option<(i64, i64)>, AppError> {
     let (employee, month, version) = (day.employee, day.month, day.version);
     let found = priced(tx, employee, month, version, &[day.id], unpaid_types).await?;
-    Ok(found.map(|priced| priced.amount()))
+    Ok(found.map(|priced| (priced.amount(), priced.by_hand())))
 }
 
 type Days = HashMap<NaiveDate, SheetDayValue>;
@@ -329,7 +403,9 @@ impl Taken {
         let mut taken = Taken::default();
         for (date, day) in days {
             match day.status {
-                DayStatus::Absent if !day.absence_excused => taken.absent += 1,
+                DayStatus::Absent if !day.absence_excused && !day.deduction_exempt => {
+                    taken.absent += 1;
+                }
                 DayStatus::OnLeave if is_unpaid(day, unpaid_types) => taken.unpaid_leave += 1,
                 DayStatus::OnLeave => {
                     if let Some(share) = sick_shares.get(date) {
@@ -352,9 +428,13 @@ impl Taken {
 
     /// What a full month with these days pays: the arithmetic of every payslip.
     fn pay(&self, policy: &SheetPolicy, rates: &AttendanceRates) -> i64 {
+        calculate(&self.month(policy, rates)).net
+    }
+
+    fn month(&self, policy: &SheetPolicy, rates: &AttendanceRates) -> EmployeeMonth {
         let (late_minutes, minutes) =
             within_the_day(&self.minutes, rates.weekly_hours, rates.work_days_per_week);
-        calculate(&EmployeeMonth {
+        EmployeeMonth {
             days_in_period: 30,
             employed_days: 30,
             days_before_joining: 0,
@@ -393,8 +473,7 @@ impl Taken {
             minutes,
             // The built-in day rules (T-0251 S1): a difference is priced with 30 days until the settings offer more.
             rules: crate::calc::DayRules::default(),
-        })
-        .net
+        }
     }
 }
 
@@ -451,9 +530,9 @@ async fn rates_of(
     employee: Uuid,
     month: NaiveDate,
     version: Uuid,
-) -> Result<Option<AttendanceRates>, AppError> {
-    let rates: Option<serde_json::Value> = sqlx::query_scalar(
-        "SELECT p.facts->'attendance'->'rates' FROM payroll_payslips p \
+) -> Result<Option<(AttendanceRates, i64)>, AppError> {
+    let found: Option<(serde_json::Value, Option<i64>)> = sqlx::query_as(
+        "SELECT p.facts->'attendance'->'rates', (p.facts->>'overtime_minutes')::bigint FROM payroll_payslips p \
          JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.period_start = $3 \
            AND p.facts->'attendance'->'sheets' @> $4 AND p.facts->'attendance'->'rates' IS NOT NULL \
@@ -466,10 +545,12 @@ async fn rates_of(
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read the wages of an earlier payslip"))?;
-    rates
-        .map(serde_json::from_value)
+    found
+        .map(|(rates, entered)| {
+            let rates = serde_json::from_value(rates).map_err(|_| AppError::internal())?;
+            Ok((rates, entered.unwrap_or(0)))
+        })
         .transpose()
-        .map_err(|_| AppError::internal())
 }
 
 /// The differences a payslip of another run settles.
@@ -628,7 +709,8 @@ async fn passed_months(
 }
 
 /// Tells everybody whose payslip in the locked `run` settles a difference, once per attendance month:
-/// now it is in his salary. No amount, no day and no reason is part of the notice. It names
+/// now it is in his salary. So nobody is told of a difference that is only overtime by hand: his salary has nothing of it, and
+/// nothing here knows whether it was handed over; the payslip shows it. No amount, no day and no reason is part of the notice. It names
 /// the payslip only when he can open it `today` (T-0280).
 pub(crate) async fn notify(tx: &mut TenantTx, run: Uuid, today: NaiveDate) -> Result<(), AppError> {
     let payslips = payslips_of(tx, run, None).await?;
@@ -687,6 +769,7 @@ mod tests {
         overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
         bases: BTreeMap::new(),
         switches: BTreeMap::new(),
+        overtime_by_hand: false,
     };
 
     fn pay(days: &[SheetDayValue]) -> i64 {
@@ -740,6 +823,7 @@ mod tests {
                 lowered_to: None,
             },
             problem: None,
+            own: None,
         };
         let rates = AttendanceRates {
             bases: BTreeMap::from([(ABSENCE.to_owned(), base)]),
@@ -772,9 +856,114 @@ mod tests {
             minutes: vec![[40, 0, 0]],
             ..Taken::default()
         };
-        assert!(moves_an_unknown_base(&unknown, &one, &none));
-        assert!(!moves_an_unknown_base(&unknown, &late, &none));
-        assert!(!moves_an_unknown_base(&rates, &one, &none));
+        let policy = policy(SheetDeductionRule::MinuteRate);
+        let moves = |rates: &AttendanceRates, before: &Taken, after: &Taken| {
+            moves_an_unknown_base(&policy, rates, before, after)
+        };
+        assert!(moves(&unknown, &one, &none));
+        assert!(!moves(&unknown, &late, &none));
+        assert!(!moves(&rates, &one, &none));
+    }
+
+    /// An absence given back and two hours of overtime more: the day in the salary, the hours by hand.
+    #[test]
+    fn overtime_that_was_paid_by_hand_is_settled_by_hand() {
+        let priced = |overtime_by_hand, before: i64, after: i64| {
+            let taken = |absent, hours: i64| Taken {
+                absent,
+                overtime: hours * 60,
+                ..Taken::default()
+            };
+            let priced = Priced {
+                policy: policy(SheetDeductionRule::MinuteRate),
+                rates: AttendanceRates {
+                    overtime_by_hand,
+                    ..RATES
+                },
+                before: taken(1, before),
+                after: taken(0, after),
+            };
+            (priced.amount(), priced.by_hand())
+        };
+        assert_eq!(priced(false, 0, 2), (20_000 + 7_083, 0));
+        assert_eq!(priced(true, 0, 2), (20_000, 7_083));
+        assert_eq!(priced(true, 2, 0), (20_000, -7_083));
+        let difference = |by_hand| PaidDifference {
+            month: "2026-11".to_owned(),
+            sheet_id: Uuid::nil(),
+            amount: 20_000,
+            by_hand,
+            difference_ids: Vec::new(),
+            consent_on: None,
+        };
+        let shown = outside_run(&[difference(0), difference(-7_083)]);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(
+            (shown[0].code.as_str(), shown[0].amount),
+            ("ATTENDANCE_DIFFERENCE_2026_11", -7_083)
+        );
+    }
+
+    /// 1000 ÷ (HOURS − 2): it works for every month but one of two hours, and a difference to or from that one is not known.
+    #[test]
+    fn a_whole_formula_of_overtime_prices_the_hours_before_and_after() {
+        use crate::formula::{Exact, Operator, Part, Sentence, Variable};
+        use crate::item_base::{ItemBase, OwnFormula};
+        use crate::item_rules::LineFormula;
+        let op = |name| Part::Operator { name };
+        let number = |value: &str| Part::Number {
+            value: value.to_owned(),
+        };
+        let parts = vec![
+            number("1000"),
+            op(Operator::DividedBy),
+            Part::Open,
+            Part::Variable {
+                key: Variable::Hours.key().to_owned(),
+            },
+            op(Operator::Minus),
+            number("2"),
+            Part::Close,
+        ];
+        let base = ItemBase {
+            monthly: Exact::ZERO,
+            rule: LineFormula {
+                sentence: Sentence {
+                    ar: String::new(),
+                    en: String::new(),
+                },
+                values: Vec::new(),
+                raised_to: None,
+                lowered_to: None,
+            },
+            problem: None,
+            own: Some(OwnFormula {
+                parts,
+                items: BTreeMap::from([("PHONE".to_owned(), Exact::new(1, 3).unwrap())]),
+            }),
+        };
+        let rates = AttendanceRates {
+            bases: BTreeMap::from([(OVERTIME.to_owned(), base)]),
+            ..RATES
+        };
+        let kept: AttendanceRates =
+            serde_json::from_value(serde_json::to_value(&rates).unwrap()).unwrap();
+        assert_eq!(rates, kept);
+        let hours = |hours: i64| Taken {
+            overtime: hours * 60,
+            ..Taken::default()
+        };
+        let policy = policy(SheetDeductionRule::MinuteRate);
+        // 1000 for 3 hours, 500 for 4; the floor is 35.42 an hour.
+        assert_eq!(
+            hours(4).pay(&policy, &kept) - hours(3).pay(&policy, &kept),
+            -50_000
+        );
+        assert!(!moves_an_unknown_base(&policy, &kept, &hours(3), &hours(4)));
+        assert!(moves_an_unknown_base(&policy, &kept, &hours(2), &hours(3)));
+        assert!(moves_an_unknown_base(&policy, &kept, &hours(3), &hours(2)));
+        // No overtime: nothing to work out.
+        assert!(!moves_an_unknown_base(&policy, &kept, &hours(0), &hours(3)));
     }
 
     #[test]

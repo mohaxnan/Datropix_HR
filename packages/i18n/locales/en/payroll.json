@@ -72,6 +72,7 @@
     "stepDone": "(done)",
     "calculate": "Calculate run",
     "recalculate": "Recalculate",
+    "processAgain": "Process the run again",
     "calculating": "Calculating…",
     "lock": "Lock run",
     "wps": "Bank file (WPS)",
@@ -151,7 +152,7 @@
     "note": "Approver's note",
     "noNote": "The approver didn't write a note.",
     "stepsOpen": "Make the corrections, press “Recalculate” and check the numbers, then send it for approval. It goes out as a new request.",
-    "stepsStuck": "Press “Recalculate” first to open the run. Then make the corrections, recalculate, and send it for approval. It goes out as a new request.",
+    "stepsStuck": "Press “Process the run again” first to open the run. Then make the corrections, recalculate, and send it for approval. It goes out as a new request.",
     "stepsOpening": "The run opens for changes in a moment. Refresh the page, then correct it, recalculate, and send it for approval. It goes out as a new request.",
     "waitForHr": "The run is waiting to be corrected and recalculated. It is then sent as a new request.",
     "stepsSend": "The run was recalculated. Check the numbers, then send it for approval. It goes out as a new request.",
@@ -463,7 +464,13 @@
     "waiting": "Overtime not paid (hours)",
     "noAmount": "The attendance difference of {{month}} is in this salary and does not change the amount.",
     "differenceDays_one": "The 1 day of the difference of {{month}}: what it was, what it is, and why",
-    "differenceDays_other": "The {{count}} days of the difference of {{month}}: what they were, what they are, and why"
+    "differenceDays_other": "The {{count}} days of the difference of {{month}}: what they were, what they are, and why",
+    "missing": "Days with a missing punch",
+    "exempt": {
+      "title": "Exempt days: nothing deducted for attendance",
+      "days_one": "Found on one of the exempt days:",
+      "days_other": "Found on {{count}} of the exempt days:"
+    }
   },
   "warning": {
     "NO_IBAN": "No IBAN: the employee won't be in the WPS file.",
@@ -2826,7 +2833,8 @@
         "gone": "This item was not found. The list shows what is there now.",
         "denied": "You do not have the right to manage payroll runs.",
         "settleOnly": "A loan installment can only be marked as deducted outside this system. Change the loan itself on the loan's page.",
-        "laterRunHolds": "The run of {{month}} already holds a later installment of this loan, so closing this one now would make one month deduct two installments. Delete that run first if it was never sent, or change the loan on the loan's page."
+        "laterRunHolds": "The run of {{month}} already holds a later installment of this loan, so closing this one now would make one month deduct two installments. Delete that run first if it was never sent, or change the loan on the loan's page.",
+        "installmentForgiven": "This installment was forgiven, so no run deducts it. If the amount was deducted outside this system, check the loan with whoever manages it."
       },
       "loanOutcome": "This month's installment was deducted outside this system",
       "loanOutcomeHint": "Only this one installment counts as paid, not the rest of the loan. The loan's other installments keep their months and amounts. A loan installment cannot be waived here: change the loan itself on the loan's page."
@@ -3141,13 +3149,27 @@
         "DAY_BASIS": "Each day employed in the month is paid the wage of a day by the day wage basis, never more than the full salary in total. Example with a basis of 30 days: 16 days = 16 parts of 30 of the salary in any month."
       }
     },
+    "joiner_difference": {
+      "title": "Days before joining",
+      "about": "How the days before joining are shown for somebody who started inside the month.",
+      "not": "It changes neither the gross, the deductions nor the net.",
+      "value": {
+        "IN_PAY": "In the basic salary and the allowances",
+        "OWN_LINES": "In a column of their own"
+      },
+      "valueAbout": {
+        "IN_PAY": "The basic salary and each allowance show the amount paid.",
+        "OWN_LINES": "The basic salary and each allowance show the full month, and what isn't paid for the days before joining stands below zero in a column beside them. An allowance worked out by a formula shows only what is paid."
+      }
+    },
     "run": {
       "title": "This run is calculated with other values than the current setting",
       "line": "{{setting}}: in this run “{{own}}”, in the setting now “{{now}}”.",
       "whyOpen": "The run keeps the values it was created with. To calculate it with the current setting, delete it and create it again.",
       "whyKept": "The run keeps the values it was created with; a change of the setting applies only to the runs created after it.",
       "open": "Payroll calculation settings"
-    }
+    },
+    "unread": "Nothing was saved: the settings in force now couldn't be read before saving. Press save again."
   },
   "runPage": {
     "period": "From {{from}} to {{to}}",
@@ -3257,7 +3279,8 @@
       "filterClear": "Figures of the whole run",
       "filterFailed": "The figures of these people could not be loaded.",
       "filtered": "Figures of {{n}} of the {{all}} people in the run.",
-      "withLeftOutPart": "These figures include those of them who are left out and not paid: {{n}}."
+      "withLeftOutPart": "These figures include those of them who are left out and not paid: {{n}}.",
+      "costOfPart": "This is the cost of those the filter finds and this run pays: {{n}}. The employee share of social insurance is one of the deductions, so it isn't included. Loans paid out and installments taken back aren't part of the cost either."
     },
     "table": {
       "title": "Salary details of all employees",
@@ -3274,7 +3297,10 @@
       "ending": "Service is ending",
       "lastDay": "Last day of service: {{date}}",
       "own": "Custom",
-      "keys": "The left and right arrow keys move between the cells of an employee, those of 0.00 included. Enter opens the cell."
+      "keys": "The left and right arrow keys move between the cells of an employee, those of 0.00 included. Enter opens the cell.",
+      "moved": "Moved employee",
+      "movedFrom": "His last salary before this run was in the group “{{group}}”.",
+      "movedNoName": "His last salary before this run was in another group."
     },
     "tabs": {
       "label": "Who the table shows",
@@ -3865,7 +3891,8 @@
       "closed": "Nothing was saved: the run is no longer open.",
       "stale": "Nothing was saved: somebody else changed this note after you opened it. Close to see its text now.",
       "tooMany": "Not added: there are 100 notes on this person in this run, which is the limit.",
-      "gone": "Nothing was saved: this note was deleted, or the employee is no longer in the run."
+      "gone": "Nothing was saved: this note was deleted, or the employee is no longer in the run.",
+      "unknown": "We don't know whether the note was saved: no answer came. When you press “Save” we check first, so it is never saved twice."
     }
   },
   "tools": {
@@ -3890,14 +3917,22 @@
       "search": "Search columns",
       "noColumn": "No column has this name.",
       "changes_one": "{{count}} change",
-      "changes_other": "{{count}} changes"
+      "changes_other": "{{count}} changes",
+      "split": "How differences are shown",
+      "splitHint": "For everybody who opens this group's runs; the net doesn't change",
+      "splitNext": "Holds for the runs created from now on. This run stays as it was created.",
+      "splitInherited": "The group follows the company's setting now. Choosing another one gives it its own.",
+      "splitSaved": "How differences are shown was saved for the group. It holds for the runs created from now on.",
+      "splitUnsure": "There was no answer, so we don't know whether the way differences are shown was saved. Press save again: repeating it does no harm.",
+      "splitDropped": "The way to show differences that you chose wasn't saved; the group's stays as it was."
     },
     "filter": {
       "title": "Filter the run",
       "entries": "Has additions or deductions this month",
       "clear": "Clear all filters",
       "apply": "Apply",
-      "entriesOff": "The kinds of items couldn't be loaded, so people with additions or deductions can't be picked out now. Refresh the page and try again."
+      "entriesOff": "The kinds of items couldn't be loaded, so people with additions or deductions can't be picked out now. Refresh the page and try again.",
+      "limit": "You reached the limit: {{max}} values of this part. Remove one to choose another."
     },
     "leftOut": {
       "reason": "Reason",
@@ -3974,7 +4009,18 @@
       "wholeShort": "Whole run",
       "compareWhole": "Both months are compared as whole runs, with those left out.",
       "notYet": "This run has no report yet. Calculate it first, then open the report.",
-      "denied": "You have no access to this run's report."
+      "denied": "You have no access to this run's report.",
+      "none": {
+        "FIXED_PAY": "No earnings in this run.",
+        "ADDITION": "No additions in this run.",
+        "DEDUCTION": "No deductions in this run.",
+        "GOSI": "No social insurance in this run.",
+        "EARNING": "No earnings in this run."
+      },
+      "cr": "Commercial registration:",
+      "mhrsd": "Establishment number:",
+      "rounded": "Short amounts such as 1.2M (million) are rounded. Point at one or press it to see it in full.",
+      "gosiTwice": "The employees share is also part of the deductions."
     }
   },
   "runLoans": {
@@ -4007,7 +4053,9 @@
     "none": "No loans being repaid",
     "noneHint": "This run deducts no loan from this employee.",
     "over_one": "1 repaid loan",
+    "overForgiven_one": "1 repaid or forgiven loan",
     "over_other": "{{count}} repaid loans",
+    "overForgiven_other": "{{count}} repaid or forgiven loans",
     "outdated": "Something changed after the last calculation. It enters the run when you calculate it again. Until then the total stays as calculated.",
     "meFailed": "We couldn't check that this is not your own loan, so it cannot be edited now.",
     "tabs": "Parts of the loan",
@@ -4067,7 +4115,8 @@
       "settled": "Paid early",
       "settledEos": "End of service",
       "skipped": "Skipped",
-      "waiting": "Waiting"
+      "waiting": "Waiting",
+      "forgiven": "Forgiven"
     },
     "note": {
       "unsaved": "Not saved yet",
@@ -4699,7 +4748,9 @@
         "ways": {
           "AS_COMPANY": "As the company",
           "FIXED_AMOUNT": "Fixed value",
-          "FORMULA": "Custom formula"
+          "FORMULA": "Custom formula",
+          "BASE": "Change only what the hour is worked out from",
+          "WHOLE": "Write the whole formula"
         },
         "fixedAbout": "The amount written in the pay details of each employee is paid.",
         "companyFixed": "The company pays a fixed value per employee.",
@@ -4735,13 +4786,15 @@
         "about": {
           "TAKEN": "Choose what a day or an hour is worked out from. Only that is written here; the rest of the formula is fixed and shown in the final sentence.",
           "OVERTIME": "Choose what an overtime hour is worked out from. Only that is written here; the rest of the formula is fixed and shown in the final sentence. What is added on the basic hour comes from the employee's overtime policy.",
-          "PENALTY": "Choose what a penalty day is worked out from. Only that is written here; the rest of the formula is fixed and shown in the final sentence."
+          "PENALTY": "Choose what a penalty day is worked out from. Only that is written here; the rest of the formula is fixed and shown in the final sentence.",
+          "OVERTIME_WHOLE": "Choose how overtime is worked out: change only what the hour is worked out from, with the rest of the formula fixed, or write the whole formula."
         },
         "limit": {
           "TAKEN": "Never more is deducted than the same days or minutes at the full wage. When the formula gives more, that limit is deducted.",
           "OVERTIME": "When the overtime hour is worked out from something other than the full wage, the law sets the least it pays: the hour of the full wage and 50% of the hour of the basic salary, on a day of at most 8 hours. When the formula gives less, this is paid.",
           "PENALTY": "It holds for violations recorded after it is saved. Penalties recorded before keep their amount. A penalty day is never more than a day of the full wage.",
-          "OVERTIME_FULL": "The hour is worked out from the full wage now, so the hours of its day follow the setting “How an hour is counted”."
+          "OVERTIME_FULL": "The hour is worked out from the full wage now, so the hours of its day follow the setting “How an hour is counted”.",
+          "OVERTIME_WHOLE": "Whatever the formula is, the law sets the least an overtime hour pays: the hour of the full wage and 50% of the hour of the basic salary, on a day of at most 8 hours. When the formula gives less, this is paid, and the payslip says so. When it cannot be worked out for an employee, the run cannot be sent until that is corrected."
         },
         "group": "Pay group",
         "groupHint": "Choose a group to see what holds for it and to change it for that group alone. What is not set for the group follows the company.",
@@ -4783,7 +4836,15 @@
         "groupsLoading": "Loading the pay groups…",
         "badBase": "The change was not saved, because the stored formula of this deduction is no longer accepted. Correct it in its form, then try again.",
         "openForm": "Open the form of “{{name}}”",
-        "fixedDescription": "The description is not changed here, because it is the same for every pay group. Change it in the setting of the company."
+        "fixedDescription": "The description is not changed here, because it is the same for every pay group. Change it in the setting of the company.",
+        "whole": {
+          "inForce": "The formula in force now",
+          "kept": "Writing the whole formula is switched off in the company settings. This formula stays in force as it is and is not changed here. You can choose “Change only what the hour is worked out from” in place of it.",
+          "keptCompany": "Writing the whole formula is switched off in the company settings. The formula of the company stays in force as it is.",
+          "keptShort": "This formula stays in force. Writing it as a whole is switched off in the settings.",
+          "setting": "The setting for writing the overtime formula",
+          "closed": "Nothing was saved, because writing the whole formula was switched off in the company settings while you worked. Saved now: {{now}}."
+        }
       },
       "pay": {
         "title": "Payment way",
@@ -4845,7 +4906,7 @@
       "order": "The smallest amount cannot be more than the largest.",
       "readOnly": "These limits are changed by those who may manage loans or the company settings.",
       "denied": "The loan policy is not shown to you. Those who may manage loans or the company settings see it.",
-      "kindsAbout": "Financial support the employee asks for, or HR asks for them, paid back from the wage. The general policy applies to every type.",
+      "kindsAbout": "Optional financial support for the employee, whether it is paid back or not.",
       "wageBasis": "Worked out from",
       "types": {
         "add": "Add a loan type",
@@ -5185,7 +5246,13 @@
     },
     "exempt": {
       "title": "Exempt employees",
-      "about": "The days of an exempt employee are not judged: nothing is deducted for lateness, early leave, absence or a missing punch, and no overtime is counted, except for work on a public holiday when his schedule counts overtime.",
+      "about": "Whose salary is not reduced because of attendance. There are two kinds of exemption:",
+      "kind": "Kind of exemption",
+      "allKinds": "All kinds",
+      "kindAbout": {
+        "DEDUCTION_EXEMPT": "Attendance is recorded and overtime counts as for everybody, and nothing is deducted for lateness, early leave, short hours, absence or a missing punch. Unpaid leave is deducted as usual.",
+        "PUNCH_EXEMPT": "The days are not judged: nothing is deducted for lateness, early leave, short hours, absence or a missing punch, and no overtime is counted, except for work on a public holiday when the schedule counts overtime. Unpaid leave is deducted as usual."
+      },
       "more": "Change dates, reasons and reduced Ramadan hours in",
       "moreLink": "Special cases",
       "add": "Add employees",
@@ -5207,7 +5274,7 @@
       "unknown": "An employee whose details you cannot see",
       "noneChosen": "Choose at least one employee.",
       "addTitle": "Exempt employees from deductions",
-      "addAbout": "Whoever is exempt now, or will be from a later day, is not in this list.",
+      "addAbout": "Whoever is exempt now, or will be from a later day, is not in this list. To change the kind, remove the employee from exemption and add him again with the other kind.",
       "from": "From",
       "to": "To",
       "toHint": "Leave it empty to keep the exemption until you remove it.",
@@ -5218,17 +5285,23 @@
       "saving": "Saving: {{at}} of {{of}}",
       "nobody": "There is no employee to add.",
       "removeTitle": "Remove from exemption",
-      "removeAbout": "Their attendance is judged from today on, so deductions and overtime come back. Their earlier days stay as they are.",
+      "removeAbout": "Attendance affects their pay again from today: deductions for everybody, and overtime for whoever was exempt from punching. Their earlier days stay as they are. Every exemption named under an employee ends.",
       "removeList": "Who is removed from exemption",
       "err": {
         "from": "Choose the first day.",
         "to": "The last day is before the first one.",
         "reasonText": "Write the reason in 200 characters or fewer.",
-        "PAST_DATE": "The change touches past days, which needs the right to change them.",
+        "PAST_NOT_ALLOWED": "The change touches past days, which needs the right to change them.",
         "PAYROLL_LOCKED": "The change touches a month whose payroll run is locked.",
         "SHEET_CONFIRMED": "The change touches days of a confirmed attendance sheet.",
         "FORBIDDEN": "You have no right on this employee.",
-        "OTHER": "The server refused this change."
+        "PAYROLL_BUSY": "A payroll run with this employee is being calculated now. Try again in a moment.",
+        "EXEMPTION_TWICE": "The employee has an exemption of the other kind on some of these days. End that one or change the dates.",
+        "OWN_RECORD": "Nobody exempts himself or ends his own exemption. A colleague with the right, or the account owner, does it.",
+        "OUT_OF_REACH": "This employee is outside what you may manage.",
+        "NOT_FOUND": "This employee is no longer there.",
+        "OTHER": "The server refused this change.",
+        "OVERLAPS": "There is already an exemption of this kind on some of these days, with other dates. Look at it in Special cases."
       },
       "result": {
         "refused": "Not changed:",
@@ -5240,11 +5313,7 @@
       "added_one": "One employee was added to the exemption.",
       "added_other": "{{count}} employees were added to the exemption.",
       "removed_one": "One employee was removed from exemption.",
-      "removed_other": "{{count}} employees were removed from exemption.",
-      "endErr": {
-        "PAYROLL_LOCKED": "This exemption began before or in a month whose payroll run is locked, and the system cannot end it yet.",
-        "PAST_DATE": "This exemption began before today, and the system cannot end it yet without the right to change past days."
-      }
+      "removed_other": "{{count}} employees were removed from exemption."
     },
     "hours": {
       "title": "Hour rate policies",
@@ -5460,7 +5529,8 @@
       "MORE": "more than",
       "MORE_OR_EQUAL": "more than or equal to",
       "OPEN": "open bracket",
-      "CLOSE": "close bracket"
+      "CLOSE": "close bracket",
+      "COMMA": "Comma between values"
     },
     "line": {
       "title": "Worked out by the formula",
@@ -5543,6 +5613,28 @@
         "USES_STOPPED_ITEM": "The formula uses an item that could not be worked out for him."
       },
       "locked": "If one of these changes in his attendance of this month, the change is not priced, and you settle it by hand."
+    },
+    "addFunction": "Add a function",
+    "searchFunction": "Search for a function",
+    "noFunction": "There is no function of this name.",
+    "hintWhole": "Type digits and the signs + - * / ( ) = < > here, and add variables and functions from the lists. Names of functions can be typed too, such as IF and ROUND, and a comma stands between the values of a function. Enter sets the number, the arrows move the cursor, Backspace deletes what stands before it.",
+    "onlyWhole": "Only digits, signs and the names of functions are typed here. Add variables from the list.",
+    "dropped": "{{word}} was removed, because it is not the name of a function.",
+    "functionAbout": {
+      "IF": "IF (condition, value when it holds, value when it does not)",
+      "AND": "A condition that holds when all conditions in the brackets hold",
+      "OR": "A condition that holds when one of the conditions in the brackets holds",
+      "NOT": "The opposite of a condition",
+      "MIN": "The lowest of the values in the brackets",
+      "MAX": "The highest of the values in the brackets",
+      "ROUND": "ROUND (value, decimals)",
+      "ROUNDDOWN": "Rounds to the lower one (value, decimals)",
+      "ROUNDUP": "Rounds to the higher one (value, decimals)",
+      "FLOOR": "The nearest whole number that is not above the value",
+      "CEIL": "The nearest whole number that is not below the value",
+      "ABS": "The value without a minus",
+      "MOD": "What is left when the first value is divided by the second",
+      "SQRT": "The square root of the value"
     }
   },
   "oldLine": {
@@ -5555,5 +5647,23 @@
     "note": "Recorded for information and not part of the net. Nothing records here whether it was paid.",
     "total": "Total",
     "also": "With the same name {{amount}} SAR is to be paid to this employee by hand outside the run and is not in this amount. It is in the list of what was entered."
+  },
+  "lastFile": {
+    "title": "Last uploaded file",
+    "details": "View details",
+    "accepted": "Accepted",
+    "refused": "Refused",
+    "already": "Saved before",
+    "at": "Uploaded on",
+    "by": "Uploaded by",
+    "acceptedLast": "Entries accepted in the last file",
+    "hint": "These rows weren't saved. Correct them in your file and upload it again: what was saved isn't added twice.",
+    "uploadFixed": "Upload the corrected file",
+    "uploadOther": "Upload another file",
+    "noRight": "Only people who can enter amounts in this run can see the refused rows.",
+    "closed": "Refused rows are shown only while the run is open.",
+    "moved": "The last file changed or the run was closed since this page was opened. Refresh the page to see where it stands now.",
+    "gone": "The refused rows are not shown now: they show for 30 days after the upload, while the run is open. Upload your file again to see what is refused.",
+    "noCode": "The employee number is empty or isn't one"
   }
 }

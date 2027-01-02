@@ -76,7 +76,14 @@ Worked out by hand (7,200.00 a month, all basic, contract day 8 hours; 2 hours o
 - Built: the real day is the contract's (weekly hours ÷ work days), as every late minute is priced today. Open: the hours of his schedule on that very day would be exact for somebody with days of different length. That is a
   change for everybody, with or without a policy, so it is not part of this card.
 - Built: a new employee is in no policy by himself; the default, else his contract, holds for him.
-- Open for the web: the payslip page explains the overtime hour from `day_rule`; with `policy_hours` it has to say the policy, and `raised_to` when it is there.
+- Web (claude-web, 2027-01-02), branch `task/T-0285-hour-policies-web`:
+  - [x] Top of the first tab of the attendance policies page: table, form, employees, delete; "as in the contract" is the first row while no policy is the default. The setting of the overtime day stays below it and says for whom it holds.
+  - [x] Of the people only the changes are sent; who leaves another policy is said before and after. After a lost answer, a change of somebody else or a deleted policy, what was typed stays.
+  - [x] q1060-1: the payslip explains the overtime hour by the hours of the policy (`policy_hours`), and says when the amount was raised to the law (`raised_to`).
+  - [x] q1060-2, -3: the form and the page say that pay items whose formula uses the hours of a day change too, and that a move counts for every whole month not sent yet.
+  - [x] q1048-3: a number of people the server does not say is shown as not counted.
+  - [ ] A real server: nothing was run against one.
+  - Checks on 51cc20d7f with the web: full web suite 283 files, 5,174 tests; i18n 32; typecheck, lint, build. Mock data only, CI not run. Pictures (ar/en, 1440/390) are with claude-web, taken before the two sentences of q1060-2 and -3 were added.
 
 ## Hand-off (always current)
 Server, draft PR from `task/T-0285-hour-policies-server` on #1048. Migration 0150 (its row in the payroll AREA.md; the signature of claude-db is open).
@@ -85,8 +92,13 @@ Server, draft PR from `task/T-0285-hour-policies-server` on #1048. Migration 015
   `calc.rs`, one in `attendance_difference.rs`; rows in the permission matrix and the isolation suite.
 - With it, q1048-3: `people_count` of the months overview is null for a month after the one the group runs next, for a reader without `payroll.run.manage` or `people.employee.read`. The web takes it as a number in
   `payroll/landing/landingData.ts`: claude-web adapts it in the web part.
-- Meets the editor of the overtime formula (#1039, #1042): `overtime_values()` there must take `overtime_day_of_his()` in place of `overtime_day(self.overtime_day)`.
-- Next: first CI run; web part; q1032-6 and q1032-7 once #1032 is in this branch.
+- With the editor of the overtime formula (T-0280 S3n): `hours_in_day` of a whole formula is the hours of the policy, at most 8, and the legal floor holds as for everybody.
+- Merged with the joined branch of 0143 to 0147. Here as well: q1032-6, q1032-7, q1034-8 (card T-0284).
+- Review of #1060: approved at 85883d855, 0150 signed. Rows: q1060-2 and -3 are in the text of the API (a policy also changes an allowance whose formula uses the hours of a day; a move counts for the whole of every month
+  not yet sent), q1060-4 in `hour_policies_db` (changed between sending and lock) and `sheet_pay_db` (lateness through a run), q1060-5 in AREA.md.
+- **Deploy note and step for the release list (q1060-6), T-0285 (0150).** 1. Replace every api and worker, 2. see that none of the release before runs, 3. only then may any company add an hour policy, and the web part of T-0285 is
+  live by then (today's page explains the overtime hour from `day_rule`, which is false for somebody with a policy, q1060-1). The release before prices a run without policies. Nothing in the program enforces it.
+- Next: CI on the merged head; web part.
 
 ## Related
 T-0280 S5, T-0251, ADR-0018

@@ -677,6 +677,20 @@ describe('my own month', () => {
     expect(within(await screen.findByRole('dialog')).getByText(/the difference is reviewed for a later salary/)).toBeInTheDocument();
   });
 
+  it('exempt from deductions: what was found is there and costs nothing, also in the confirmed totals (T-0284)', async () => {
+    const setup = setUp();
+    setup.time.deductionExempt = (id) => id === setup.people.employees[0]!.id;
+    setup.drop(0, DAYS[2]!);
+    await confirmNow(setup);
+    const { section } = await mine(setup);
+    const days = within(section).getByRole('list', { name: 'Days with nothing deducted for attendance' });
+    expect(within(days).getByRole('listitem')).toHaveTextContent(/Absence/);
+    expect(within(section).queryByRole('heading', { name: 'Days to check' })).toBeNull();
+    expect(within(section).getByText('Days exempt from deductions').nextElementSibling).toHaveTextContent(/^\d+$/);
+    expect(within(section).getByText(/found on the exempt days are in the numbers above/)).toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: /^Request a correction: / })).toBeNull();
+  });
+
   it('leaves the rest of the page in place when it cannot be read', async () => {
     const failing = http.get('*/v1/me/attendance-months/:month', () =>
       HttpResponse.json({ error: { code: 'INTERNAL', message: '', request_id: null, details: [] } }, { status: 500 }),

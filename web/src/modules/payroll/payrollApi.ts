@@ -229,6 +229,8 @@ export const payrollApi = {
     client.POST('/v1/payroll/runs/{run_id}/entries-excel', { params: { ...run(runId), query: { check } }, ...excelBody(content) }),
   refusedEntryRows: (client: ApiClient, runId: string, content: ArrayBuffer) =>
     client.POST('/v1/payroll/runs/{run_id}/entries-excel/refused', { params: run(runId), parseAs: 'blob', ...excelBody(content) }),
+  /** The refused rows of the last saved file, while the run is open (T-0280 S5). */
+  refusedRowsOfLastFile: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/entries-excel/refused', { params: run(runId) }),
   /** The names to offer for an addition or a deduction; `q` = the letters typed so far. */
   /** `payGroupId`: how each addition is paid there (T-0280 S3f); without it as the company states it. */
   entryNames: (client: ApiClient, kind: EntryKind, q: string, payGroupId?: string) =>
@@ -262,8 +264,9 @@ export const payrollApi = {
   /** Replaces what the company, or the pay group, states about one of them. */
   setAttendanceItem: (client: ApiClient, code: string, payGroupId: string | null, body: AttendanceItemInput) =>
     client.PUT('/v1/payroll/attendance-items/{code}', { params: { path: { code }, query: { pay_group_id: payGroupId ?? undefined } }, body }),
-  checkAttendanceBase: (client: ApiClient, code: string, base: AttendanceItem['base']) =>
-    client.POST('/v1/payroll/attendance-items/{code}/base-check', { params: { path: { code } }, body: { base } }),
+  /** What is wrong with a base, or with a whole formula of overtime, without saving it. */
+  checkAttendanceBase: (client: ApiClient, code: string, written: { base: AttendanceItem['base'] } | { formula: AttendanceItem['base'] }) =>
+    client.POST('/v1/payroll/attendance-items/{code}/base-check', { params: { path: { code } }, body: written }),
   /** The annual ticket policy with the cost per nationality (T-0282). */
   ticketPolicy: (client: ApiClient) => client.GET('/v1/payroll/ticket-policy'),
   setTicketPolicy: (client: ApiClient, body: TicketPolicyInput) => client.PUT('/v1/payroll/ticket-policy', { body }),

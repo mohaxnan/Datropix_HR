@@ -5,12 +5,21 @@
 //! The company writes the BASE only; the frame around it belongs to the program, is stored with it and shown
 //! ([`crate::item_base`]). The pay group wins over the company; where neither states anything the base is the full wage (of a
 //! penalty the basic salary).
+//!
+//! **The whole formula of overtime** can be written where the company's setting
+//! [`tenancy::settings::OVERTIME_WHOLE_FORMULA`] is on: the frame too, with every function the engine has. The setting opens the
+//! writing and nothing else. Switched off, a formula that stands goes on being paid and is shown; it can be replaced by a base or
+//! taken back, not by another whole one.
+//!
 //! A base is made of the full wage, the basic salary and allowances in use: at most 60 parts and 10 brackets inside each other. What only says how many days or hours are taken off is not offered in it.
 //!
 //! **The law holds over it**: no line takes more than the same days at the full wage ([`crate::item_base::at_its_base`]).
 //!
 //! **A penalty** is fixed when it is recorded and told to the employee: its base (built in: the basic salary) is read then, and a
 //! change reaches no penalty that is recorded. **Overtime** has a floor in place of the limit ([`crate::calc`]).
+//!
+//! **The payment way** ([`crate::entry_ways`]): overtime is paid in the run or by hand outside it (T-0280 S3o). The others are always
+//! in the run.
 //!
 //! Stored in `payroll_item_settings` as a DEDUCTION (overtime: an ADDITION) with the code of its payslip line. A
 //! change marks the calculated runs it reaches; a run that was sent, or was ever locked, keeps what it was calculated with.
@@ -33,18 +42,29 @@ use crate::calc::{EARLY_LEAVE, SHORT_HOURS};
 use crate::company_names::lock_open_runs;
 use crate::components::hold_allowance_codes;
 use crate::entry_names::label;
+use crate::entry_ways::{EntryPaymentWay, ItemWays};
 use crate::formula::{Formula, Limits, Part, Problem, Variable, Vocabulary};
-use crate::item_base::{self, ABSENCE, BASE_ITEMS, MISSING_PUNCH, PENALTY, kind_of};
+use crate::item_base::{
+    self, ABSENCE, BASE_ITEMS, MISSING_PUNCH, OF_A_BASE, OVERTIME, PENALTY, RunFormula, kind_of,
+};
 use crate::item_settings::{
     self, FormulaCheck, FormulaWords, ITEM_SETTING_UPDATED, ItemFormula, NOT_OFFERED, Names,
-    Stated, allowances, known_group, mark_runs, names_of,
+    PaymentWay, Stated, allowances, known_group, mark_runs, names_of, offered_payment_ways,
+    present,
 };
 use crate::item_switches::{rule_in, setting_key, taking};
 use crate::pay_items::{MAX_DESCRIPTION, PayItem, PayItemCalculation, PayItemKind, text_of};
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, invalid, query_failed};
 
-/// What a base may name beside the allowances.
-const OF_A_BASE: [Variable; 2] = [Variable::FullPackage, Variable::BasicSalary];
+/// What the whole formula of overtime may name beside the allowances: what its frame names.
+const OF_OVERTIME: [Variable; 6] = [
+    Variable::FullPackage,
+    Variable::BasicSalary,
+    Variable::DaysInMonth,
+    Variable::HoursInDay,
+    Variable::Rate,
+    Variable::Hours,
+];
 
 /// A deduction that attendance or leave works out, a disciplinary penalty or overtime, for the company or for one pay group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -86,13 +106,35 @@ pub struct AttendanceItem {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub setting_key: Option<String>,
     /// What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
-    /// the full wage, of a penalty the basic salary.
+    /// the full wage, of a penalty the basic salary. Empty with `whole_formula`.
     pub base: Vec<Part>,
     /// Not stated here: a pay group follows the company, the company the built-in base.
     pub base_inherited: bool,
     /// The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage, and no
     /// hour of overtime pays less than the hour of the full wage and half the hour of the basic salary.
     pub formula: ItemFormula,
+    /// The company wrote all of `formula` itself and not only a base. Only for OVERTIME. It is in force also while
+    /// `may_write_formula` is false: switching the setting off changes nobody's pay. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub whole_formula: bool,
+    /// Another `formula` can be sent: OVERTIME, while the setting `payroll.overtime_whole_formula` is on. False with
+    /// `whole_formula` true: show the formula; a `base` with `formula` null can replace it, and null for both takes it
+    /// back. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub may_write_formula: bool,
+    /// How overtime reaches the employee; of the others always IN_RUN. What is paid by hand is in no net pay and no bank file.
+    /// Always sent, as the next three.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payment_way: PaymentWay,
+    /// Of `default_payment_way` too. Not stated here: a pay group follows the company, the company IN_RUN.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payment_way_inherited: bool,
+    /// The way of the overtime of the attendance sheets, and of an entry when none is chosen.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub default_payment_way: EntryPaymentWay,
+    /// The ways that can be sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub offered_payment_ways: Vec<PaymentWay>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -102,9 +144,14 @@ pub struct AttendanceItemList {
     pub items: Vec<AttendanceItem>,
     /// What a base may be made of: the same for every item.
     pub base_words: FormulaWords,
+    /// What the whole formula of overtime may be made of, beside numbers, operators and functions. Null while the setting
+    /// `payroll.overtime_whole_formula` is off. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub formula_words: Option<FormulaWords>,
 }
 
-/// What the company or the pay group states about the item from now on. It replaces what was stated.
+/// What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` stays as it
+/// is when it is left out.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -117,32 +164,126 @@ pub struct AttendanceItemInput {
     /// At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force.
     #[serde(default)]
     pub base: Option<Vec<Part>>,
+    /// The whole formula in place of a base: at most 400 parts. NOT_OFFERED where `may_write_formula` is false, but the one that
+    /// stands here can be sent again. NOT_ALLOWED together with `base`. A formula that is the frame around a base is saved as that
+    /// base.
+    /// While a whole formula stands here this field is always said (left out: REQUIRED), so none is removed unsaid. Null takes it
+    /// back.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Vec<Part>>))]
+    #[serde(default, deserialize_with = "present")]
+    pub formula: Option<Option<Vec<Part>>>,
+    /// Left out: as it is now. Null: not stated here any more. Another one than `offered_payment_ways` says is NOT_OFFERED. A change
+    /// reaches a calculated run with its next calculation, never a run that was sent or locked, and no entry that exists.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<PaymentWay>))]
+    #[serde(default, deserialize_with = "present")]
+    pub payment_way: Option<Option<PaymentWay>>,
+    /// Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run.
+    #[serde(default)]
+    pub default_payment_way: Option<EntryPaymentWay>,
     /// The company's words about the item, up to 500 characters; an empty text removes them. Null or left out: they stay as they
     /// are. NOT_OFFERED for a pay group.
     #[serde(default)]
     pub description: Option<String>,
 }
 
-/// A base to look at without saving it.
+/// A base, or a whole formula, to look at without saving it: one of the two.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct AttendanceItemCheckInput {
-    pub base: Vec<Part>,
+    /// REQUIRED without `formula`.
+    #[serde(default)]
+    pub base: Option<Vec<Part>>,
+    /// NOT_OFFERED where `may_write_formula` is false, NOT_ALLOWED together with `base`.
+    #[serde(default)]
+    pub formula: Option<Vec<Part>>,
 }
 
-fn vocabulary(allowances: &[PayItem]) -> Vocabulary {
+/// What somebody writes, with the name of its field.
+#[derive(Clone, Copy)]
+enum Written<'a> {
+    Base(&'a [Part]),
+    Formula(&'a [Part]),
+}
+
+impl<'a> Written<'a> {
+    /// None: neither. Both: `formula` NOT_ALLOWED.
+    fn of(
+        base: Option<&'a Vec<Part>>,
+        formula: Option<&'a Vec<Part>>,
+    ) -> Result<Option<Self>, AppError> {
+        match (base, formula) {
+            (Some(_), Some(_)) => Err(invalid("formula", "NOT_ALLOWED")),
+            (Some(base), None) => Ok(Some(Written::Base(base))),
+            (None, Some(formula)) => Ok(Some(Written::Formula(formula))),
+            (None, None) => Ok(None),
+        }
+    }
+
+    const fn field(self) -> &'static str {
+        match self {
+            Written::Base(_) => "base",
+            Written::Formula(_) => "formula",
+        }
+    }
+
+    const fn limits(self) -> Limits {
+        match self {
+            Written::Base(_) => Limits::BASE,
+            Written::Formula(_) => Limits::WHOLE,
+        }
+    }
+
+    fn problems(self, allowances: &[PayItem]) -> Vec<Problem> {
+        let (parts, variables) = match self {
+            Written::Base(base) => (base, OF_A_BASE.to_vec()),
+            Written::Formula(formula) => (formula, OF_OVERTIME.to_vec()),
+        };
+        Formula::read(
+            parts,
+            self.limits(),
+            Some(&vocabulary(allowances, variables)),
+        )
+        .err()
+        .unwrap_or_default()
+    }
+
+    /// As it is stored. None for an item without a base.
+    fn whole(self, code: &str) -> Option<Vec<Part>> {
+        match self {
+            Written::Base(base) => item_base::whole(code, base),
+            Written::Formula(formula) => Some(formula.to_vec()),
+        }
+    }
+
+    /// Its start, as long as it may be: a list that is too long is not read out.
+    fn shortened(self) -> Self {
+        let cut = |parts: &'a [Part]| &parts[..parts.len().min(self.limits().parts)];
+        match self {
+            Written::Base(base) => Written::Base(cut(base)),
+            Written::Formula(formula) => Written::Formula(cut(formula)),
+        }
+    }
+}
+
+fn vocabulary(allowances: &[PayItem], variables: Vec<Variable>) -> Vocabulary {
     Vocabulary {
-        variables: OF_A_BASE.to_vec(),
+        variables,
         items: item_settings::items_in_use(allowances),
         own: String::new(),
     }
 }
 
-fn problems_of(base: &[Part], known: &Vocabulary) -> Vec<Problem> {
-    Formula::read(base, Limits::BASE, Some(known))
-        .err()
-        .unwrap_or_default()
+/// Another whole formula of `code` can be written now.
+async fn may_write_formula(tx: &mut TenantTx, code: &str) -> Result<bool, AppError> {
+    Ok(code == OVERTIME && tenancy::settings::overtime_whole_formula(tx).await?)
+}
+
+/// What is stated here is a whole formula, not the frame around a base.
+fn stands_whole(code: &str, own: &Stated) -> bool {
+    let parts = own.formula.as_deref();
+    let written = parts.and_then(|parts| item_base::written(code, parts));
+    matches!(written, Some(RunFormula::Whole(_)))
 }
 
 fn known(code: &str) -> Result<&'static str, AppError> {
@@ -187,11 +328,15 @@ async fn source_here(
     Ok(chosen.unwrap_or(policy.attendance_source))
 }
 
+/// What an answer needs beside the rows: the names of the items, the policy, where attendance is taken from, and whether another
+/// whole formula can be written.
+type Around<'a> = (&'a Names, SheetPolicy, SheetAttendanceSource, bool);
+
 fn answer(
     code: &str,
     pay_group_id: Option<Uuid>,
     (company, group): &(Stated, Stated),
-    (names, mut policy, source): (&Names, SheetPolicy, SheetAttendanceSource),
+    (names, mut policy, source, may_write_formula): Around<'_>,
 ) -> Result<AttendanceItem, AppError> {
     let own = if pay_group_id.is_some() {
         group
@@ -204,16 +349,19 @@ fn answer(
         .cloned()
         .or_else(built_in)
         .ok_or_else(AppError::internal)?;
-    let base = item_base::base_in(code, &parts)
-        .ok_or_else(|| {
-            tracing::error!(item = %code, "the stored base of an attendance item does not read");
-            AppError::internal()
-        })?
-        .to_vec();
+    let written = item_base::written(code, &parts).ok_or_else(|| {
+        tracing::error!(item = %code, "the stored base of an attendance item does not read");
+        AppError::internal()
+    })?;
+    let (base, whole_formula) = match &written {
+        RunFormula::Base(base) => (base.parts().to_vec(), false),
+        RunFormula::Whole(_) => (Vec::new(), true),
+    };
     let of_company = match rule_in(&mut policy, code) {
         Some(rule) => *rule == taking(code),
         None => company.enabled.unwrap_or(true),
     };
+    let paid = own.ways.or(company.ways).unwrap_or(ItemWays::BUILT_IN);
     let (name_ar, name_en) = label(code).ok_or_else(AppError::internal)?;
     Ok(AttendanceItem {
         code: code.to_owned(),
@@ -235,6 +383,12 @@ fn answer(
             sentence: crate::formula::sentence(&parts, code, names),
             parts,
         },
+        whole_formula,
+        may_write_formula,
+        payment_way: paid.way,
+        payment_way_inherited: own.ways.is_none(),
+        default_payment_way: paid.default,
+        offered_payment_ways: offered_payment_ways(kind_of(code)).to_vec(),
     })
 }
 
@@ -256,23 +410,28 @@ pub async fn list(
     let source = source_here(&mut tx, pay_group_id, &policy).await?;
     let mut items = Vec::with_capacity(BASE_ITEMS.len());
     for code in BASE_ITEMS {
+        let writes = may_write_formula(&mut tx, code).await?;
         let stated = item_settings::read(&mut tx, kind_of(code), code, pay_group_id).await?;
         items.push(answer(
             code,
             pay_group_id,
             &stated,
-            (&names, policy, source),
+            (&names, policy, source, writes),
         )?);
     }
+    let formula_words = may_write_formula(&mut tx, OVERTIME)
+        .await?
+        .then(|| item_settings::words_of(&OF_OVERTIME, allowances.clone(), "", Limits::WHOLE));
     tx.commit().await?;
     Ok(AttendanceItemList {
         items,
+        formula_words,
         base_words: item_settings::words_of(&OF_A_BASE, allowances, "", Limits::BASE),
     })
 }
 
-/// Needs `payroll.component.manage`. Every problem of a base, and the whole formula with it in words; nothing is saved. 404
-/// unknown item.
+/// Needs `payroll.component.manage`. Every problem of a base or of a whole formula, and the whole formula in words; nothing is
+/// saved. 404 unknown item. 400 `base` REQUIRED; `formula` NOT_ALLOWED or NOT_OFFERED.
 pub async fn check(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -285,12 +444,18 @@ pub async fn check(
         .await?;
     caller.require(&mut tx, COMPONENT_MANAGE).await?;
     let code = known(code)?;
+    let written = Written::of(input.base.as_ref(), input.formula.as_ref())?
+        .ok_or_else(|| invalid("base", "REQUIRED"))?;
+    if matches!(written, Written::Formula(_)) && !may_write_formula(&mut tx, code).await? {
+        return Err(invalid("formula", NOT_OFFERED));
+    }
     let allowances = allowances(module, &mut tx).await?;
     tx.commit().await?;
-    let problems = problems_of(&input.base, &vocabulary(&allowances));
-    // A list that is too long is not read out.
-    let said = &input.base[..input.base.len().min(Limits::BASE.parts)];
-    let parts = item_base::whole(code, said).ok_or_else(AppError::internal)?;
+    let problems = written.problems(&allowances);
+    let parts = written
+        .shortened()
+        .whole(code)
+        .ok_or_else(AppError::internal)?;
     Ok(FormulaCheck::of(
         &problems,
         crate::formula::sentence(&parts, code, &names_of(&allowances)),
@@ -298,7 +463,9 @@ pub async fn check(
 }
 
 /// Needs `payroll.component.manage`. What the company (`pay_group_id` None) or one pay group states about the item from now on.
-/// 404 unknown item or pay group. 400 `enabled` NOT_OFFERED; `description` TOO_LONG, INVALID_VALUE or NOT_OFFERED; `base` or `base.<place of the part>` with a [`crate::formula::ProblemCode`]. 409 `expected_version`
+/// 404 unknown item or pay group. 400 `enabled`, `payment_way` NOT_OFFERED; `default_payment_way` NOT_ALLOWED; `description` TOO_LONG,
+/// INVALID_VALUE or NOT_OFFERED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED;
+/// `base`, `formula` or either with `.<place of the part>` and a [`crate::formula::ProblemCode`]. 409 `expected_version`
 /// STALE_VERSION. Audited.
 pub async fn set(
     module: &Payroll,
@@ -334,31 +501,53 @@ pub async fn set(
     if input.enabled.is_some() && !may_switch(code, pay_group_id) {
         return Err(invalid("enabled", NOT_OFFERED));
     }
+    let ways = match (input.payment_way, input.default_payment_way) {
+        (Some(Some(way)), _) if !offered_payment_ways(kind_of(code)).contains(&way) => {
+            return Err(invalid("payment_way", NOT_OFFERED));
+        }
+        (Some(Some(way)), default) => Some(ItemWays::of(way, default)?),
+        (_, Some(_)) => return Err(invalid("default_payment_way", "NOT_ALLOWED")),
+        (Some(None), None) => None,
+        // A client that does not know of it changes nothing of it.
+        (None, None) => own.ways,
+    };
+    let writes = may_write_formula(&mut tx, code).await?;
+    let formula = input.formula.as_ref().and_then(Option::as_ref);
+    let written = Written::of(input.base.as_ref(), formula)?;
+    // A client that does not know of whole formulas would remove the one that stands without a word.
+    if input.formula.is_none() && stands_whole(code, own) {
+        return Err(invalid("formula", "REQUIRED"));
+    }
+    // The one that stands may be sent again with a change of something else.
+    if let Some(Written::Formula(formula)) = written
+        && !writes
+        && own.formula.as_deref() != Some(formula)
+    {
+        return Err(invalid("formula", NOT_OFFERED));
+    }
     let description = match input.description.as_deref() {
         Some(_) if pay_group_id.is_some() => return Err(invalid("description", NOT_OFFERED)),
         Some(text) => text_of(Some(text), "description", MAX_DESCRIPTION)?,
         None => own.description.clone(),
     };
     let allowances = allowances(module, &mut tx).await?;
-    if let Some(base) = &input.base {
-        let problems = problems_of(base, &vocabulary(&allowances));
+    if let Some(written) = written {
+        let problems = written.problems(&allowances);
         if !problems.is_empty() {
-            let detail = |problem: &Problem| item_settings::as_detail("base", problem);
+            let detail = |problem: &Problem| item_settings::as_detail(written.field(), problem);
             return Err(AppError::validation(problems.iter().map(detail).collect()));
         }
     }
-    let formula = input
-        .base
-        .as_ref()
-        .and_then(|base| item_base::whole(code, base));
+    let formula = written.and_then(|written| written.whole(code));
     let names = names_of(&allowances);
     let policy = sheet_policy(&mut tx).await?;
     let source = source_here(&mut tx, pay_group_id, &policy).await?;
-    let shown = (&names, policy, source);
+    let shown = (&names, policy, source, writes);
     let was = answer(code, pay_group_id, &before, shown)?;
     let switched = own.enabled != input.enabled;
+    let paid_otherwise = own.ways != ways;
     let repriced = own.formula != formula;
-    if !repriced && !switched && own.description == description {
+    if !repriced && !switched && !paid_otherwise && own.description == description {
         tx.commit().await?;
         return Ok(was);
     }
@@ -366,12 +555,15 @@ pub async fn set(
         &mut tx,
         code,
         pay_group_id,
-        (input.enabled, formula.as_deref(), description.as_deref()),
+        (input.enabled, formula.as_deref(), ways),
+        description.as_deref(),
     )
     .await?;
     let item = (kind_of(code), code);
-    if code != PENALTY && (repriced || switched) {
-        mark_runs(&mut tx, item, pay_group_id, switched).await?;
+    if code != PENALTY && (repriced || switched || paid_otherwise) {
+        // A group with a formula of its own may still take the way of the company.
+        let every_group = switched || paid_otherwise;
+        mark_runs(&mut tx, item, pay_group_id, every_group).await?;
     }
     let after = item_settings::read(&mut tx, kind_of(code), code, pay_group_id).await?;
     let now = answer(code, pay_group_id, &after, shown)?;
@@ -384,7 +576,8 @@ async fn write(
     tx: &mut TenantTx,
     code: &str,
     pay_group_id: Option<Uuid>,
-    (enabled, formula, description): (Option<bool>, Option<&[Part]>, Option<&str>),
+    (enabled, formula, ways): (Option<bool>, Option<&[Part]>, Option<ItemWays>),
+    description: Option<&str>,
 ) -> Result<(), AppError> {
     let parts = formula
         .map(serde_json::to_value)
@@ -392,9 +585,10 @@ async fn write(
         .map_err(|_| AppError::internal())?;
     sqlx::query(
         "INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, calculation, formula, enabled, \
-         description) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+         payment_way, default_way, description) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
          ON CONFLICT ON CONSTRAINT payroll_item_settings_scope DO UPDATE SET \
              calculation = EXCLUDED.calculation, formula = EXCLUDED.formula, enabled = EXCLUDED.enabled, \
+             payment_way = EXCLUDED.payment_way, default_way = EXCLUDED.default_way, \
              description = EXCLUDED.description",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -404,6 +598,11 @@ async fn write(
     .bind(formula.map(|_| PayItemCalculation::Formula.as_db()))
     .bind(parts)
     .bind(enabled)
+    .bind(ways.map(|ways| ways.way.as_db()))
+    .bind(
+        ways.filter(|ways| ways.way == PaymentWay::Both)
+            .map(|ways| ways.default.as_db()),
+    )
     .bind(description)
     .execute(&mut **tx)
     .await
@@ -422,7 +621,9 @@ async fn record(
     let shown = |item: &AttendanceItem| {
         json!({
             "enabled": item.enabled, "enabled_inherited": item.enabled_inherited, "formula": item.formula,
-            "base_inherited": item.base_inherited, "description": item.description,
+            "base_inherited": item.base_inherited, "whole_formula": item.whole_formula, "payment_way": item.payment_way,
+            "payment_way_inherited": item.payment_way_inherited, "default_payment_way": item.default_payment_way,
+            "description": item.description,
         })
     };
     let mut stated = shown(after);

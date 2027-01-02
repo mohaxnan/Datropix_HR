@@ -14,8 +14,8 @@ import { ForChosenEmployee } from '@/modules/people/ForChosenEmployee';
 import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
 import { ConsentWaiting } from './ConsentWaiting';
 import { loansApi } from './loansApi';
-import { paidByRun, regularInstallment, toPayOut } from './loansModel';
-import { LoanStageBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
+import { paidByRun, regularInstallment, toPayOut, wasPaidOut } from './loansModel';
+import { ForgivenLine, LoanStageBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
 import type { Loan, LoanStage, LoanSummary } from './loanTypes';
 import { MissingConsentLine } from './MissingConsent';
 import { LOANS_PATHS } from './paths';
@@ -24,7 +24,7 @@ import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
 
 type Filter = 'ALL' | LoanStage;
-const FILTERS: Filter[] = ['ALL', 'AWAITING_APPROVAL', 'AWAITING_PAYOUT', 'REPAYING', 'REPAID', 'REJECTED', 'CANCELLED'];
+const FILTERS: Filter[] = ['ALL', 'AWAITING_APPROVAL', 'AWAITING_PAYOUT', 'REPAYING', 'REPAID', 'FORGIVEN', 'REJECTED', 'CANCELLED'];
 
 /** The next installment while repaying; before that, the plan that was asked for. */
 function InstallmentCell({ loan }: { loan: Loan }) {
@@ -124,7 +124,7 @@ function LoansTable({
                   {/* Nobody pays it by hand. */}
                   {paidByRun(loan) ? <span className="mt-1 block text-xs text-muted-foreground">{t('payout.way.inRun')}</span> : null}
                 </td>
-                <td data-label={t('col.repaid')} className={tdClasses}>{loan.stage === 'REPAYING' || loan.stage === 'REPAID' ? <RepaidBar loan={loan} /> : '—'}</td>
+                <td data-label={t('col.repaid')} className={tdClasses}>{wasPaidOut(loan) ? <RepaidBar loan={loan} /> : '—'}<ForgivenLine loan={loan} /></td>
                 <td data-label={t('col.outstanding')} className={`${moneyClasses} font-semibold`}><OutstandingCell loan={loan} /></td>
               </tr>
             );
@@ -138,6 +138,15 @@ function LoansTable({
               </th>
               <td className={moneyClasses}><Money halalas={summary.outstanding_total} unit /></td>
             </tr>
+            {summary.forgiven_total ? (
+              <tr>
+                <th scope="row" colSpan={5} className={thClasses}>
+                  {t('col.totalForgiven')}
+                  <span className="block text-xs font-normal text-muted-foreground">{t('col.forgivenNotRepaid')}</span>
+                </th>
+                <td className={moneyClasses}><Money halalas={summary.forgiven_total} unit /></td>
+              </tr>
+            ) : null}
             {summary.awaiting_payout > 0 ? (
               <tr>
                 <th scope="row" colSpan={5} className={thClasses}>
@@ -208,7 +217,7 @@ function MyLoans({ employeeId }: { employeeId: string }) {
         </>
       )}
       {requesting ? (
-        <RequestLoanDialog onBehalf={false} ownId={employeeId} onDoubt={list.reload} onClose={() => setRequesting(false)} onCreated={(loan) => navigate(LOANS_PATHS.loan(loan.id))} />
+        <RequestLoanDialog onBehalf={false} ownId={employeeId} onDoubt={list.reload} onClose={() => setRequesting(false)} onCreated={(loan, changed) => navigate(LOANS_PATHS.requested(loan, changed))} />
       ) : null}
     </>
   );
@@ -253,9 +262,9 @@ export function LoansPage() {
             employee={employee}
             onDoubt={list.reload}
             onClose={clear}
-            onCreated={(loan) => {
+            onCreated={(loan, changed) => {
               clear();
-              navigate(LOANS_PATHS.loan(loan.id));
+              navigate(LOANS_PATHS.requested(loan, changed));
             }}
           />
         )}
@@ -283,7 +292,7 @@ export function LoansPage() {
         </>
       )}
       {requesting ? (
-        <RequestLoanDialog onBehalf onDoubt={list.reload} onClose={() => setRequesting(false)} onCreated={(loan) => navigate(LOANS_PATHS.loan(loan.id))} />
+        <RequestLoanDialog onBehalf onDoubt={list.reload} onClose={() => setRequesting(false)} onCreated={(loan, changed) => navigate(LOANS_PATHS.requested(loan, changed))} />
       ) : null}
     </>
   );

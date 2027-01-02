@@ -550,6 +550,19 @@ pub trait PayrollLocks: Send + Sync {
     ) -> CalendarFuture<'a, sheet::DifferenceHolder> {
         Box::pin(async { Ok(sheet::DifferenceHolder::Free) })
     }
+
+    /// The days `from..=to` (None = open) of `employee` are judged or deducted by another rule from now on: every calculated pay
+    /// run of his with one of them has to be calculated again (T-0284). 409 `PAYROLL_BUSY` (field `month`) while one is being
+    /// processed; the transaction stays usable then. A run that was sent is not touched.
+    fn attendance_changed<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _employee: Uuid,
+        _from: NaiveDate,
+        _to: Option<NaiveDate>,
+    ) -> CalendarFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// No payroll (tests, and a deployment without the payroll module).

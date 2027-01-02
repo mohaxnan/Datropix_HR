@@ -34,10 +34,14 @@ use serde::{Deserialize, Serialize};
 use tenancy::settings::OvertimeDayRule;
 use uuid::Uuid;
 
-use crate::formula::Exact;
-use crate::formula::Variable;
+use crate::components::MAX_AMOUNT;
 use crate::formula::exact::Rounding;
-use crate::item_base::{self, ItemBase, MISSING_PUNCH, OVERTIME, at_its_base, value_of};
+use crate::formula::{
+    Exact, Formula, Limits, LineProblem, Part, Value, Values, Variable, work_out_line,
+};
+use crate::item_base::{
+    self, ItemBase, MISSING_PUNCH, OVERTIME, OwnFormula, at_its_base, value_of,
+};
 
 /// The longest day the default overtime rule divides by (the ministry's guide, T-0218).
 const EIGHT_HOURS: i128 = 8 * 60;
@@ -395,7 +399,8 @@ pub struct OvertimeBasis {
     pub hourly_basic: i64,
     /// The part of the hourly basic wage paid on top, in basis points: 5000 = 50 %.
     pub premium_bp: i32,
-    /// What one hour of overtime pays.
+    /// What one hour of overtime pays. With `whole_formula` an average: the amount of the line over its hours. The formula can pay
+    /// one hour more than another.
     pub hour_amount: i64,
     /// The hours of his hour policy when the run was calculated, 3 to 12 (T-0285); `day_minutes` counts at most 8 of them, and
     /// `day_rule` did not matter. Not sent when he had none.
@@ -405,6 +410,10 @@ pub struct OvertimeBasis {
     /// `formula` on the line, its `raised_to` says it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raised_to: Option<i64>,
+    /// The company wrote the whole formula (T-0280): `formula` on the line says how the hours were priced, and the wages here
+    /// are those of the full and the basic wage, which it may use or not. Not sent otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole_formula: bool,
 }
 
 /// One GOSI rate version as the calculation needs it.
@@ -1136,6 +1145,7 @@ impl EmployeeMonth {
             hour_amount: priced(with_premium, 60),
             policy_hours: self.policy_hours,
             raised_to: None,
+            whole_formula: false,
         };
         let amount = priced(with_premium, self.overtime_minutes);
         let line = PayLine {
@@ -1149,7 +1159,10 @@ impl EmployeeMonth {
             )
         };
         if let Some(base) = self.bases.get(OVERTIME) {
-            return self.overtime_at(line, base);
+            return match &base.own {
+                Some(own) => self.overtime_by(line, base, own),
+                None => self.overtime_at(line, base),
+            };
         }
         // A policy longer than his real day may give less than the law.
         let least = self.least_overtime(self.overtime_minutes);
@@ -1162,6 +1175,121 @@ impl EmployeeMonth {
                 raised_to: Some(least),
                 ..basis
             }),
+            ..line
+        }
+    }
+
+    /// What a formula of overtime may ask about the hour, beside the wages.
+    fn overtime_values(&self, minutes: i64) -> [(Variable, Exact); 4] {
+        let exact = |over: i128, under: i128| Exact::new(over, under).unwrap_or(Exact::ZERO);
+        let (day, days) = self.overtime_day_of_his();
+        let premium = self.overtime_premium_bp.max(LEGAL_OVERTIME_PREMIUM_BP);
+        [
+            (Variable::HoursInDay, exact(day, days * 60)),
+            (
+                Variable::Rate,
+                exact(WHOLE_BP + i128::from(premium), WHOLE_BP),
+            ),
+            (Variable::BasicSalary, Exact::from_halalas(self.basic)),
+            (Variable::Hours, exact(i128::from(minutes), 60)),
+        ]
+    }
+
+    /// The values of a whole formula of overtime for `minutes`. The month has 30 days, as in the frame.
+    fn own_overtime_values(&self, minutes: i64) -> BTreeMap<Variable, Exact> {
+        let month = i64::try_from(DAYS_PER_MONTH_BASIS).unwrap_or(30);
+        self.overtime_values(minutes)
+            .into_iter()
+            .chain([
+                (
+                    Variable::FullPackage,
+                    Exact::from_halalas(self.monthly_wage()),
+                ),
+                (Variable::DaysInMonth, Exact::whole(month)),
+            ])
+            .collect()
+    }
+
+    /// What the company's whole formula gives for `minutes` of overtime, before the floor.
+    fn own_overtime(&self, own: &OwnFormula, minutes: i64) -> Result<i64, LineProblem> {
+        let formula = Formula::read(&own.parts, Limits::WHOLE, None)
+            .map_err(|_| LineProblem::ValueMissing)?;
+        let values = Values {
+            variables: self
+                .own_overtime_values(minutes)
+                .into_iter()
+                .map(|(variable, value)| (variable, Value::Number(value)))
+                .collect(),
+            items: own.items.clone(),
+        };
+        let (_, amount) = work_out_line(&formula, &values)?;
+        if amount > MAX_AMOUNT {
+            return Err(LineProblem::AboveMaximum);
+        }
+        Ok(amount)
+    }
+
+    /// What `minutes` of overtime beside those of the run are worth that are paid by hand (T-0280 S3o): what all hours of the month
+    /// pay, less what the hours in the run pay. A line in form only, it is never one of the payslip. None without such minutes.
+    pub(crate) fn overtime_by_hand(&self, minutes: i64) -> Option<PayLine> {
+        if minutes <= 0 {
+            return None;
+        }
+        let in_run = if self.overtime_minutes > 0 {
+            self.overtime_line().amount
+        } else {
+            0
+        };
+        let all = EmployeeMonth {
+            overtime_minutes: self.overtime_minutes + minutes,
+            ..self.clone()
+        }
+        .overtime_line();
+        Some(PayLine {
+            amount: (all.amount - in_run).max(0),
+            quantity: Some(minutes),
+            ..all
+        })
+    }
+
+    /// Why `minutes` of overtime cannot be priced for him. A whole formula can work for some hours and not for others.
+    pub(crate) fn overtime_problem(&self, minutes: i64) -> Option<LineProblem> {
+        let base = self.bases.get(OVERTIME).filter(|_| minutes > 0)?;
+        base.problem.or_else(|| {
+            let own = base.own.as_ref()?;
+            self.own_overtime(own, minutes).err()
+        })
+    }
+
+    /// `line` by the company's whole formula, never below [`Self::least_overtime`] (T-0280 S3n). Where the formula cannot be
+    /// worked out the line is the least and the caller stops it ([`Self::overtime_problem`]).
+    fn overtime_by(&self, line: PayLine, base: &ItemBase, own: &OwnFormula) -> PayLine {
+        let least = self.least_overtime(self.overtime_minutes);
+        let amount = self
+            .own_overtime(own, self.overtime_minutes)
+            .unwrap_or(least);
+        let paid = amount.max(least);
+        let mut rule = base.rule.clone();
+        let mut values = self.own_overtime_values(self.overtime_minutes);
+        for part in &own.parts {
+            // Each once.
+            if let Part::Variable { key } = part
+                && let Some(variable) = Variable::from_key(key)
+                && let Some(value) = values.remove(&variable)
+            {
+                rule.values.push(value_of(variable, value));
+            }
+        }
+        rule.raised_to = (amount < least).then_some(least);
+        let hours = i128::from(self.overtime_minutes.max(1));
+        PayLine {
+            amount: paid,
+            overtime: line.overtime.map(|basis| OvertimeBasis {
+                hour_amount: mul_div(i128::from(paid), 60, hours),
+                whole_formula: true,
+                ..basis
+            }),
+            formula: Some(rule),
             ..line
         }
     }
@@ -1200,19 +1328,7 @@ impl EmployeeMonth {
         let at = |minutes: i64| monthly.and_then(|monthly| priced(monthly, minutes));
         let amount = at(self.overtime_minutes).unwrap_or(least);
         let mut rule = base.rule.clone();
-        let basic = Exact::from_halalas(self.basic);
-        for (variable, value) in [
-            (Variable::HoursInDay, exact(day, days * 60)),
-            (
-                Variable::Rate,
-                exact(WHOLE_BP + i128::from(premium), WHOLE_BP),
-            ),
-            (Variable::BasicSalary, basic),
-            (
-                Variable::Hours,
-                exact(i128::from(self.overtime_minutes), 60),
-            ),
-        ] {
+        for (variable, value) in self.overtime_values(self.overtime_minutes) {
             let value = value_of(variable, value);
             // The base may have named the basic salary already.
             if rule
@@ -1732,6 +1848,7 @@ mod tests {
                 hour_amount: 9_521,
                 policy_hours: None,
                 raised_to: None,
+                whole_formula: false,
             })
         );
         assert!(
@@ -1838,6 +1955,7 @@ mod tests {
     #[test]
     fn a_base_is_priced_with_the_hours_of_the_policy() {
         let base = ItemBase {
+            own: None,
             monthly: Exact::whole(3_600),
             rule: crate::item_rules::LineFormula {
                 sentence: crate::formula::Sentence {

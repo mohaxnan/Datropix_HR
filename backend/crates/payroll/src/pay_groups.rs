@@ -966,6 +966,53 @@ pub(crate) async fn groups_of_people(
         .collect())
 }
 
+/// A pay group by name.
+pub(crate) struct NamedGroup {
+    pub id: Uuid,
+    pub name_ar: String,
+    pub name_en: Option<String>,
+}
+
+/// Who of `employees` was paid by another group before: by employee, the group of his latest payslip in an earlier locked run that is
+/// no trial. Read from what was paid, not from the placements: somebody who changed his legal entity is in the default group of the
+/// new one without being placed. Nobody is here whose latest earlier payslip is of the run's group, or who has none.
+pub(crate) async fn moved_into(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, NamedGroup>, AppError> {
+    let rows: Vec<(Uuid, Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT last.employee_id, g.id, g.name_ar, g.name_en FROM ( \
+           SELECT DISTINCT ON (p.employee_id) p.employee_id, r.pay_group_id FROM payroll_payslips p \
+             JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+           WHERE p.tenant_id = $1 AND p.employee_id = ANY($2) AND r.status = 'LOCKED' AND NOT r.is_trial \
+             AND r.period_start < $3 \
+           ORDER BY p.employee_id, r.period_start DESC, r.locked_at DESC) last \
+         JOIN payroll_pay_groups g ON g.tenant_id = $1 AND g.id = last.pay_group_id \
+         WHERE g.id <> $4",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(run.period_start.as_naive())
+    .bind(run.pay_group_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find who was moved into a pay group"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(employee, id, name_ar, name_en)| {
+            (
+                employee,
+                NamedGroup {
+                    id,
+                    name_ar,
+                    name_en,
+                },
+            )
+        })
+        .collect())
+}
+
 /// Who a run makes a payslip for: the employees of its legal entity employed in its month (only `only` when given)
 /// whose group in that month is the run's group.
 pub(crate) async fn crew(

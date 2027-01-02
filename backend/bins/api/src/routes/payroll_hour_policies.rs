@@ -60,7 +60,7 @@ pub struct HourPolicyEmployeesQuery {
     tag = "payroll",
     operation_id = "listHourPolicies",
     responses(
-        (status = 200, description = "The hour rate policies of the company: how many hours a day has when an hour is priced (T-0285). Empty, or none of them the default: the contract decides for everybody who was not placed, weekly hours over work days, as before. Overtime: the wage over 30 and over the hours of the policy, at most 8, and never below what the law gives. Lateness, early leave and short hours: over the hours of the policy or of his day by the contract, whichever is longer. Needs payroll.run.read.", body = HourPolicyList),
+        (status = 200, description = "The hour rate policies of the company: how many hours a day has when an hour is priced (T-0285). Empty, or none of them the default: the contract decides for everybody who was not placed, weekly hours over work days, as before. Overtime: the wage over 30 and over the hours of the policy, at most 8, and never below what the law gives. Lateness, early leave and short hours: over the hours of the policy or of his day by the contract, whichever is longer. The formula of an allowance that uses the hours of a day takes those of the policy too, so an allowance can change with it. Needs payroll.run.read.", body = HourPolicyList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -81,7 +81,7 @@ pub async fn list_hour_policies(
     operation_id = "createHourPolicy",
     request_body = HourPolicyInput,
     responses(
-        (status = 201, description = "The new policy, and who left another one for it. Calculated runs are marked for a new calculation; a run that was sent or ever locked keeps its hours. 400 `name_ar`, `name_en` REQUIRED, TOO_LONG, INVALID_VALUE; `hours` OUT_OF_RANGE; `employee_ids` TOO_MANY; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company); `all_employees` INVALID_VALUE (together with `employee_ids`). 409 `name_ar`, `name_en` NAME_TAKEN; `hours` HOURS_TAKEN. Needs payroll.component.manage. Audited.", body = HourPolicySaved),
+        (status = 201, description = "The new policy, and who left another one for it. Calculated runs are marked for a new calculation; a run that was sent or ever locked keeps its hours. There is no date: whoever is placed has the hours for the whole of every month that was not sent yet, its days before the change included. 400 `name_ar`, `name_en` REQUIRED, TOO_LONG, INVALID_VALUE; `hours` OUT_OF_RANGE; `employee_ids` TOO_MANY; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company); `all_employees` INVALID_VALUE (together with `employee_ids`). 409 `name_ar`, `name_en` NAME_TAKEN; `hours` HOURS_TAKEN. Needs payroll.component.manage. Audited.", body = HourPolicySaved),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -104,7 +104,7 @@ pub async fn create_hour_policy(
     params(HourPolicyPath),
     request_body = HourPolicyUpdate,
     responses(
-        (status = 200, description = "The policy after the change, and who left another one for it. Its people stay but for those who are added and removed. 404 unknown policy; 400 `add_employee_ids`, `remove_employee_ids` TOO_MANY, `[n]` DUPLICATE; `add_employee_ids[n]` NOT_FOUND; `remove_employee_ids` INVALID_VALUE (somebody is in both); 409 `expected_version` STALE_VERSION; else as createHourPolicy. Needs payroll.component.manage. Audited.", body = HourPolicySaved),
+        (status = 200, description = "The policy after the change, and who left another one for it. Its people stay but for those who are added and removed. As with createHourPolicy, a move counts for the whole of every month that was not sent yet. 404 unknown policy; 400 `add_employee_ids`, `remove_employee_ids` TOO_MANY, `[n]` DUPLICATE; `add_employee_ids[n]` NOT_FOUND; `remove_employee_ids` INVALID_VALUE (somebody is in both); 409 `expected_version` STALE_VERSION; else as createHourPolicy. Needs payroll.component.manage. Audited.", body = HourPolicySaved),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

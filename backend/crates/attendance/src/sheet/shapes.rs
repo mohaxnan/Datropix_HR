@@ -221,6 +221,10 @@ pub struct SheetTotals {
     /// Covered by approved short absences; in none of the minutes above (T-0207).
     pub excused_minutes: i64,
     pub missing_punch_days: i64,
+    /// Days on which he is exempt from attendance deductions (T-0284). Their absences, minutes and missing punches are in the
+    /// numbers here and cost nothing. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub deduction_exempt_days: i64,
     /// Accepted by a decision or by the work pattern.
     pub overtime_accepted_minutes: i64,
     pub overtime_refused_minutes: i64,
@@ -241,6 +245,7 @@ impl SheetTotals {
         self.waived_minutes += other.waived_minutes;
         self.excused_minutes += other.excused_minutes;
         self.missing_punch_days += other.missing_punch_days;
+        self.deduction_exempt_days += other.deduction_exempt_days;
         self.overtime_accepted_minutes += other.overtime_accepted_minutes;
         self.overtime_refused_minutes += other.overtime_refused_minutes;
         self.overtime_waiting_minutes += other.overtime_waiting_minutes;
@@ -398,6 +403,10 @@ pub struct SheetItem {
     pub short_minutes: i64,
     /// Minutes company policy deducts for this day, before the monthly late allowance.
     pub deducted_minutes: i64,
+    /// He is exempt from attendance deductions on this day (T-0284): it keeps its result, nothing is deducted, and its absence
+    /// and its missing punch need no decision. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub deduction_exempt: bool,
     /// Late, early-leave and short minutes an approved short absence covers; not in the minutes above
     /// (T-0207). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]

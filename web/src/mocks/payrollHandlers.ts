@@ -47,7 +47,8 @@ import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, payGroupsOf, refu
 import { createTrialHandlers } from './payrollTrialHandlers';
 import { type EntryHistoryMock, createEntryHistoryMock, entryHistoryHandlers, noteEntry, reasonProblem } from './payrollEntryHistoryMock';
 import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExportMock';
-import { paidAllowances, waysOfItem } from './formulaMock';
+import { overtimeFormula } from './attendanceItemsMock';
+import { overtimeByFormula, paidAllowances, waysOfItem } from './formulaMock';
 import { createSalaryChangeHandlers, payOn } from './salaryChangeMock';
 import { createSkipHandlers } from './payrollSkipHandlers';
 import type { RunLoans } from './runLoans';
@@ -80,6 +81,8 @@ const GOSI_CAP = 4_500_000;
 export type HeldByRun = Partial<Record<'loan_installments' | 'loan_payouts' | 'penalties' | 'refunds' | 'corrections' | 'attendance_differences', number>>;
 
 export interface PayrollDb {
+  /** Who was moved into the group of his run this month, and from which (T-0280 S5). */
+  movedFrom?: Map<string, NonNullable<PayslipEmployee['moved_from_group']>>;
   /** The uploaded files (`filesHandlers`), when the screen shows the files of the entries. */
   files: FilesDb | null;
   people: PeopleDb;
@@ -357,10 +360,11 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     earn('BASIC', contract.basic_salary);
     const entered = new Map<string, number>();
     for (const { code, amount } of componentsIn(db, employee.id, run.period_end, run.period_end)) entered.set(code, (entered.get(code) ?? 0) + amount);
-    const { paid, stops } = paidAllowances(db, { period_end: run.period_end, pay_group_id: groupIdOfRun(db, run) }, contract, entered, (code) => {
+    const nameOf = (code: string) => {
       const named = db.components.find((one) => one.code === code) ?? printedName(code);
       return { name_ar: named.name_ar, name_en: named.name_en ?? named.name_ar };
-    });
+    };
+    const { paid, stops } = paidAllowances(db, { period_end: run.period_end, pay_group_id: groupIdOfRun(db, run) }, contract, entered, nameOf);
     const pay = ({ code, halalas, formula }: (typeof paid)[number]) =>
       formula ? lines.push({ code, kind: 'EARNING', amount: halalas, quantity: null, unit: null, rate_bp: null, formula }) : earn(code, halalas);
     for (const one of paid) if (one.code === 'HOUSING') pay(one);
@@ -399,10 +403,14 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     if (paidMinutes > 0) {
       // Art. 107: hourly total wage + 50 % of the hourly basic, on 30 days × 8 hours.
       const halves = monthly * 2 + contract.basic_salary;
+      const least = round((halves * paidMinutes) / (2 * 240 * 60));
+      const written = overtimeFormula(db.payItems, groupIdOfRun(db, run) ?? '');
+      const by = written && overtimeByFormula(db, written, { wage: monthly, basic: contract.basic_salary, minutes: paidMinutes, least, nameOf, amountOf: (code) => paid.find((one) => one.code === code)?.halalas ?? 0 });
       lines.push({
         code: 'OVERTIME',
         kind: 'EARNING',
-        amount: round((halves * paidMinutes) / (2 * 240 * 60)),
+        amount: by?.amount ?? least,
+        ...(by ? { formula: by.formula } : {}),
         quantity: paidMinutes,
         unit: 'MINUTES',
         rate_bp: null,
@@ -415,7 +423,8 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
           hourly_wage: round(monthly / 240),
           hourly_basic: round(contract.basic_salary / 240),
           premium_bp: 5000,
-          hour_amount: round(halves / 480),
+          hour_amount: by ? round((by.amount * 60) / paidMinutes) : round(halves / 480),
+          ...(by ? { whole_formula: true } : {}),
         },
       });
     }
@@ -1025,8 +1034,9 @@ function rowFacts(db: PayrollDb, slip: Payslip, withIdentity = false): PayslipEm
     employment_kind: contractOf(db, slip.employee_id)?.employment_kind ?? 'FULL_TIME',
     business_unit_name_ar: business?.name_ar ?? null,
     business_unit_name_en: business?.name_en ?? null,
-    // Only the payslip list fills it in.
+    // Only the payslip list fills them in.
     end_date: null,
+    moved_from_group: null,
     ...(!withIdentity || db.hidesIdentity
       ? {}
       : db.damagedIdentity?.has(slip.employee_id)
@@ -1317,7 +1327,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const { id, name_ar, name_en } = MOCK_LEGAL_ENTITIES.find((entity) => entity.id === run.legal_entity_id)!;
       return HttpResponse.json({
         ...page,
-        employees: page.items.map((slip) => ({ ...rowFacts(db, slip, url.searchParams.get('with_identity') === 'true'), ...(url.searchParams.get('with_bank') === 'true' && !db.hidesIdentity ? { bank: bankFact(db, slip.employee_id) } : {}), end_date: db.people.employees.find(({ id }) => id === slip.employee_id)?.end_date ?? null })),
+        employees: page.items.map((slip) => ({ ...rowFacts(db, slip, url.searchParams.get('with_identity') === 'true'), ...(url.searchParams.get('with_bank') === 'true' && !db.hidesIdentity ? { bank: bankFact(db, slip.employee_id) } : {}), end_date: db.people.employees.find(({ id }) => id === slip.employee_id)?.end_date ?? null, moved_from_group: db.movedFrom?.get(slip.employee_id) ?? null })),
         establishment: { legal_entity_id: id, name_ar, name_en, gosi_registration_no: '900000001' },
       });
     }),

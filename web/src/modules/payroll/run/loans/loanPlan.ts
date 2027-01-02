@@ -36,7 +36,7 @@ export interface Plan {
   skipped: SkippedRow[];
   /** Every skip, the latest last: one is not shown while an installment stands in its month, and is again once that one goes. */
   skips: SkippedRow[];
-  /** The months with a deducted or settled installment, in order. */
+  /** The months with a deducted, settled or forgiven installment, in order. */
   closed: string[];
 }
 
@@ -77,7 +77,7 @@ export const isEarlyPayment = (item: LoanInstallment, all: readonly LoanInstallm
   item.status === 'SETTLED' && all.some((other) => other.schedule_version === item.schedule_version && other.due_month === item.due_month && other.seq > item.seq);
 
 export function planOf(loan: Pick<Loan, 'installments' | 'skipped_months'>): Plan {
-  const closed = loan.installments.filter((item) => item.status === 'DEDUCTED' || (item.status === 'SETTLED' && !isEarlyPayment(item, loan.installments)));
+  const closed = loan.installments.filter((item) => item.status === 'DEDUCTED' || item.status === 'FORGIVEN' || (item.status === 'SETTLED' && !isEarlyPayment(item, loan.installments)));
   const skipped = (loan.skipped_months ?? []).map((skip): SkippedRow => ({ id: skip.id, month: skip.month, amount: skip.skipped_amount, canUndo: skip.can_undo, stored: skip }));
   return {
     open: loan.installments

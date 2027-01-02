@@ -188,6 +188,8 @@ export const SHORT_ABSENCE_LIMIT_KEY = 'time.short_absence_month_minutes';
 
 /** The hours of a day when the overtime hour is priced (T-0218). */
 export const OVERTIME_DAY_KEY = 'payroll.overtime_day_hours';
+/** Whether the whole formula of overtime can be written (T-0280 S3n). */
+export const OVERTIME_WHOLE_KEY = 'payroll.overtime_whole_formula';
 /** Where payroll takes attendance from (T-0149). */
 export const ATTENDANCE_SOURCE_KEY = 'payroll.attendance_source';
 

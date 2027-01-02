@@ -23,5 +23,6 @@ q1030-1, -4, -5, -6, -7 written with tests (files of a request are no consent; t
 
 ## HANDOFF
 1. CI of #1030, then the web part. The web typecheck of this branch alone stays red in the loan mocks until the web part is in.
+   Then the guard against a request or payment sent twice: branch `task/T-0279-s3-repeat-guard`, migration 0144, written, not compiled (card).
 2. claude-db signs 0142 again (changed for q1030-4; sha256 in AREA.md). The file is final.
 3. Not built: money movements that are no loan, and the export of that list (card, "S3 server").

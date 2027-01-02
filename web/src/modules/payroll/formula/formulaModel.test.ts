@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Draft, type FormulaPart, type Vocabulary, commit, insert, isolated, moveTo, offeredVariables, partText, problemsOf, remove, sameParts, sentenceOf, step, type, withNamesApart } from './formulaModel';
+import { type Draft, type FormulaPart, type Vocabulary, commit, insert, insertFunction, isLoose, isolated, moveTo, offeredVariables, partText, problemsOf, remove, sameParts, sentenceOf, step, type, withNamesApart } from './formulaModel';
 
 const variable = (key: string, texts: unknown[] = []) => ({ key, name_ar: key, name_en: key, texts }) as Vocabulary['words']['variables'][number];
 const known: Vocabulary = {
@@ -91,6 +91,21 @@ describe('typing', () => {
   });
   it('takes nothing of what cannot be typed', () => {
     for (const text of ['1,000', 'abc', '1.2.', '5%']) expect(type(start(), text)).toBeNull();
+  });
+  it('of a whole formula: functions by their names, commas and comparisons (T-0280 S3n)', () => {
+    const whole = (text: string) => type(start(), text, true);
+    expect(commit(whole('max(5,round(2.5،1))')!).parts).toEqual(parts('MAX ( 5 , ROUND ( 2.5 , 1 ) )'));
+    expect(commit(whole('5>=2')!).parts.map((part) => 'name' in part && part.name)).toEqual([false, 'MORE_OR_EQUAL', false]);
+    expect(commit(whole('5<2=1')!).parts.map((part) => 'name' in part && part.name)).toEqual([false, 'LESS', false, 'EQUAL', false]);
+    expect(commit(whole('true')!).parts).toEqual([{ type: 'BOOLEAN', value: true }]);
+    // ROUND is a name already, and the start of others.
+    expect(whole('round')).toMatchObject({ parts: [], typed: 'ROUND' });
+    expect(commit(whole('ROUNDUP(')!).parts).toEqual(parts('ROUNDUP ('));
+    for (const text of ['x', 'maxi', 'ro(', 'ma 5', 'max5', 'hours']) expect(whole(text)).toBeNull();
+    expect(isLoose(whole('ma')!)).toBe(true);
+    expect(isLoose(whole('max')!)).toBe(false);
+    expect(commit(whole('ma')!).parts).toEqual([]);
+    expect(insertFunction({ parts: parts('5 +'), at: 2, typed: '' }, { type: 'FUNCTION', name: 'MIN' })).toEqual({ parts: parts('5 + MIN ( )'), at: 4, typed: '' });
   });
   it('puts a part where the cursor stands, after the number that is being typed', () => {
     const draft: Draft = { parts: parts('days + days'), at: 2, typed: '4' };

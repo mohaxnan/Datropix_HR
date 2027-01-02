@@ -318,7 +318,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
 }
 
 type SummaryLine = {
-  key: 'absent' | 'excused' | 'leave' | 'late' | 'early' | 'short' | 'missing' | 'accepted' | 'refused' | 'excluded' | 'people';
+  key: 'absent' | 'excused' | 'leave' | 'late' | 'early' | 'short' | 'missing' | 'exempt' | 'accepted' | 'refused' | 'excluded' | 'people';
   show: (from: SheetSummary) => string;
   count: (from: SheetSummary) => number;
   /** Shown at zero too. */
@@ -360,6 +360,7 @@ function Summary({
       { key: 'early', show: (s) => text.duration(s.early_leave_minutes), count: (s) => s.early_leave_minutes },
       { key: 'short', show: (s) => text.duration(s.short_minutes), count: (s) => s.short_minutes },
       { key: 'missing', show: (s) => days(s.missing_punch_days), count: (s) => s.missing_punch_days },
+      { key: 'exempt', show: (s) => days(s.deduction_exempt_days), count: (s) => s.deduction_exempt_days },
       {
         key: 'accepted',
         show: (s) => withPeople(text.duration(s.overtime_accepted_minutes), s.overtime_people),
@@ -396,6 +397,7 @@ function Summary({
           </div>
         ))}
       </dl>
+      {numbers && summary && summary.deduction_exempt_days > 0 ? <p className="text-sm">{t('people.exemptNote')}</p> : null}
       {summary ? null : <InlineMessage tone="info">{t('confirm.large')}</InlineMessage>}
       {numbers && sheet.counts.open_items > 0 ? (
         <InlineMessage tone="warning">{t('confirm.left', { count: sheet.counts.open_items })}</InlineMessage>
