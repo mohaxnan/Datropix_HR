@@ -10,6 +10,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { ThemeScopeProvider } from '@/lib/themeScope';
 import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { RiyalText } from '@/modules/payroll/RiyalText';
+import { firstMonthOf } from '@/modules/payroll/run/loans/loanPlan';
 import { readLoans } from '@/modules/payroll/run/loans/runLoans';
 import { useLoanTitle } from '@/modules/payroll/run/loans/useLoanTitle';
 import { PersonHead } from '@/modules/payroll/run/SideDrawer';
@@ -154,7 +155,7 @@ function LoansTable({ loans, caption, titleOf, edits, onOpen }: { loans: readonl
       ),
       rest: money(loan.outstanding, paid),
       monthly: money(loan.monthly_amount, !ended),
-      first: month(loan.first_deduction_month),
+      first: month(firstMonthOf(loan)),
       last: month(loan.last_deduction_month),
       way: loan.payout_way ? t(`payout.way.${loan.payout_way}`) : '—',
       status: <LoanStageBadge stage={loan.stage} />,

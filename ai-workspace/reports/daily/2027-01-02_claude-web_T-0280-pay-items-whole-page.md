@@ -3,9 +3,12 @@
 - Branch `task/T-0280-pay-items-whole-page-web`, draft PR on `task/T-0280-joined-0152`. Before it, as a commit of its own: `b89136cb7` (branch `task/T-0280-steady-first-wait-web`), the formula field and the steady tests.
 - What was done and what is left: card, section S3p (rows s3p-1 to s3p-4). The tables and pictures are private evidence, with claude-orch.
 - Cause of the red CI test: the settings page loads its sections late, and the first wait of a test file paid for that import. Found on the way: keys pressed right after a choice from a list of the formula field were lost; it takes the keyboard at once now.
+- Also demo-n1 (words of the special cases page) and demo-n2 (first month of a forgiven loan).
 
 ## Checks
-CHECKS
+- On this branch: payroll settings, formula, approvals and ui 766 passed (before the two demo rows); loans 327, run page 40, time 404, i18n 32 passed; typecheck, lint, build with budget.
+- The full web suite was started twice and stopped before its end, because the tree changed. Four tests failed in those runs while the machine was busy: two in `run/runPage.test.tsx`, one in `run/tools.test.tsx`, one in `employeePay.test.tsx` (an old test, repaired in 78b8588e6). All three files pass when run by themselves on this branch. A whole run is still to come; its result stands in the PR.
+- Not run: CI, a real server.
 
 ## HANDOFF
 - Needs one reviewer.

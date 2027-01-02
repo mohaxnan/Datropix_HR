@@ -12,7 +12,7 @@ import { EmployeeLoans } from './EmployeeLoans';
 vi.setConfig({ testTimeout: 30_000 });
 const ALL = [...EVERY, PERMISSION.loansDisburse, PERMISSION.loansRequestOnBehalf];
 
-async function setup({ extra = [], codes = ALL, of = 2, lost }: { lost?: (request: Request) => boolean; extra?: RequestHandler[]; codes?: readonly string[]; of?: number } = {}) {
+async function setup({ extra = [], codes = ALL, of = 2, lost, prepare }: { /** Changes the loans before the screen reads them. */ prepare?: (api: Awaited<ReturnType<typeof setupRun>>) => void;  lost?: (request: Request) => boolean; extra?: RequestHandler[]; codes?: readonly string[]; of?: number } = {}) {
   const sent: Array<{ path: string; body: unknown }> = [];
   const note = http.post('*/v1/loans*', () => undefined);
   const watch = http.post('*/v1/loans/:id/:what', async ({ request, params }) => {
@@ -20,6 +20,7 @@ async function setup({ extra = [], codes = ALL, of = 2, lost }: { lost?: (reques
     return undefined;
   });
   const api = await setupRun({ extra: () => [watch, note, ...extra], lost });
+  prepare?.(api);
   const person = api.people.employees[of]!;
   const view = renderScreen(<EmployeeLoans person={{ ...person, active: true }} />, { client: api.client, permissions: grantedPermissions([...codes]) });
   return { ...api, ...view, person, sent };
@@ -96,6 +97,33 @@ describe('the list in his file', () => {
     expect(row(api.long.id).getByText('تجهيز المنزل')).toBeInTheDocument();
     const payouts = within(screen.getByRole('table', { name: /^ما صُرف من سلف/ }));
     expect(payouts.getAllByRole('row')).toHaveLength(api.loans.loans.filter((loan) => loan.employee_id === api.person.id).length + 1);
+  });
+
+  it('a loan that was forgiven after an early payment, before a month took anything, began with its first month (demo-n2)', async () => {
+    const api = await setup({
+      prepare: ({ long }) => {
+        const [one] = long.installments;
+        const part = (seq: number, month: number, schedule_version: number, status: 'CANCELLED' | 'SETTLED' | 'FORGIVEN', state: 'RESCHEDULED' | 'SETTLED_EARLY' | 'FORGIVEN') => ({ ...one!, seq, due_month: at(month), schedule_version, status, state });
+        Object.assign(long, {
+          first_month: at(-2),
+          status: 'COMPLETED',
+          stage: 'FORGIVEN',
+          completed_via: 'FORGIVEN',
+          forgiven: 50_000,
+          outstanding: 0,
+          next_installment: null,
+          first_deduction_month: at(0),
+          last_deduction_month: at(0),
+          // Three months, the first two paid early in one sum, the third forgiven.
+          installments: [part(1, -2, 1, 'CANCELLED', 'RESCHEDULED'), part(2, -1, 1, 'CANCELLED', 'RESCHEDULED'), part(3, 0, 1, 'CANCELLED', 'RESCHEDULED'), part(4, 0, 2, 'SETTLED', 'SETTLED_EARLY'), part(5, 0, 2, 'FORGIVEN', 'FORGIVEN')],
+        });
+      },
+    });
+    await list();
+    const cells = row(api.long.id).getAllByRole('cell').map((cell) => cell.textContent);
+    expect(cells.slice(4, 6)).toEqual([label(at(-2)), label(at(0))]);
+    const drawer = await open(api);
+    expect(drawer.getAllByText(label(at(-2))).length).toBeGreaterThan(0);
   });
 
   it('is not there without the right to read loans, and only read without the right to manage them', async () => {

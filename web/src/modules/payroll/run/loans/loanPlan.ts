@@ -76,6 +76,17 @@ const isOpen = (item: LoanInstallment) => item.status === 'SCHEDULED';
 export const isEarlyPayment = (item: LoanInstallment, all: readonly LoanInstallment[]) =>
   item.status === 'SETTLED' && all.some((other) => other.schedule_version === item.schedule_version && other.due_month === item.due_month && other.seq > item.seq);
 
+/**
+ * The first month of the deductions, for a list. Of a loan that was forgiven before a month took anything the server names the first
+ * month that was forgiven; after an early payment that is a later one than the schedule began with.
+ */
+export function firstMonthOf(loan: Pick<Loan, 'installments' | 'forgiven' | 'first_deduction_month'>): string | null {
+  const months = loan.installments.filter((item) => !isEarlyPayment(item, loan.installments));
+  const nothingTaken = months.every((item) => item.status === 'FORGIVEN' || item.status === 'CANCELLED');
+  const began = loan.forgiven && nothingTaken ? months.map((item) => item.due_month).sort()[0] : undefined;
+  return began ?? loan.first_deduction_month ?? null;
+}
+
 export function planOf(loan: Pick<Loan, 'installments' | 'skipped_months'>): Plan {
   const closed = loan.installments.filter((item) => item.status === 'DEDUCTED' || item.status === 'FORGIVEN' || (item.status === 'SETTLED' && !isEarlyPayment(item, loan.installments)));
   const skipped = (loan.skipped_months ?? []).map((skip): SkippedRow => ({ id: skip.id, month: skip.month, amount: skip.skipped_amount, canUndo: skip.can_undo, stored: skip }));

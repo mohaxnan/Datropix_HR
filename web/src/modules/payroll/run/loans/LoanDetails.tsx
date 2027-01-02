@@ -26,7 +26,7 @@ import { RiyalText } from '../../RiyalText';
 import { type Unread, useUnread } from '../../unread';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type Fact, FactRows, SideDrawer } from '../SideDrawer';
-import { type LoanChange, type Plan, type Staged, applyAll, lastMonth, planOf, withChange, withoutChange } from './loanPlan';
+import { type LoanChange, type Plan, type Staged, applyAll, firstMonthOf, lastMonth, planOf, withChange, withoutChange } from './loanPlan';
 import { LoanSchedule, useChangeText, useRefusalText } from './LoanSchedule';
 import { OriginalRequest } from './OriginalRequest';
 import { type SaveResult, saveChanges } from './saveLoan';
@@ -425,7 +425,7 @@ function Info({ loan, month, paying, own, children }: { loan: Loan; month: strin
           },
         ]
       : []),
-    { label: t('runLoans.info.first'), value: !moves ? monthLabel(scheduleStart(loan)) : paying ? t('runLoans.info.afterMonth', { month: monthLabel(paying) }) : t('runLoans.info.afterRun') },
+    { label: t('runLoans.info.first'), value: !moves ? monthLabel((loan.forgiven ? firstMonthOf(loan) : null) ?? scheduleStart(loan)) : paying ? t('runLoans.info.afterMonth', { month: monthLabel(paying) }) : t('runLoans.info.afterRun') },
     ...(last && !moves ? [{ label: t('runLoans.info.last'), value: monthLabel(last) }] : []),
   ];
   return (
