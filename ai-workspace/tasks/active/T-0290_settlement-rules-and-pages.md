@@ -314,6 +314,19 @@ Choices taken inside the agreed points, each one line to change:
 Needs the web with it: a new kind of notice (`SETTLEMENT_SHEET_WAITING`, entity `SETTLEMENT`) has to be named there, then the state on the
 settlement and in the list, the filter and the page of the days.
 
+### Evidence of S-B2 (#1112), S-SHEET (#1113) and the next approver (#1117), 2027-01-02
+
+| PR | Head | State |
+|---|---|---|
+| #1112 | 07597b1aa | q1112-1 to -5, -7, -8 repaired; re-check asked; q1112-6 is web |
+| #1113 | f84bbe62e | approved subject to CI (q1113-1 to -6, -8); it has the formulas of #1112, which need their own verdict; q1113-7 is web |
+| #1117 | c9128d005 | approved subject to CI |
+
+- clippy (approvals, attendance, payroll, eos, reports, api; all targets, all features) is green on the joined tree
+  `task/T-0290-joined-settlement-tests` at 9ad348d67, which also has #1111. **No test of these changes has run**: claude-orch starts the CI run there.
+- Open: a settlement that says a monthly sheet of his is still open though its run was sent (`payroll::unconfirmed::paid_without_sheet`, #1106), a PR of
+  its own after both are merged. The differences of such a sheet are paid by nobody on their own (row proposed by T-0288).
+
 ## Log
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
 - 2027-01-02 claude-backend: S-C written (settings, stored only). Not built yet; tests come from the CI.

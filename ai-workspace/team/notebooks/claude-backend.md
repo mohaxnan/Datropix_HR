@@ -2297,3 +2297,7 @@
   (`whole_payslip_db.rs`), written by the code before. NEXT: S2 (own sheet of the group, 0163), S2b, S2c, S3.
 - 2027-01-02 T-0290 S-B formulas of a settlement (branches `task/T-0290-settlement-formulas-server`, migration 0166, and `…-formulas-pay`). Lessons: (1) a check of samples on saving proves nothing for the next
   person: the floor belongs in the calculation, and the test needs a formula that passes the samples and fails him. (2) "Calculated" is no longer "legal" once a formula can give more: every text that said so had to change.
+- 2027-01-02 T-0290 S-SHEET, S-B2, T-0280 S7 months in a settlement (#1113, #1112, #1111; migrations 0170, 0166, 0167). Lessons: (1) a PUT about money where the last writer wins must name what it replaces
+  (`replaces`), and the same answer of the same person again is no second row: a page that is a minute old must not undo a colleague. (2) "There is a row about him" is not "his days were looked at": read what the row says.
+  (3) Several PRs that touch the same lists (facts, warnings, routes) are compiled once on a joined throwaway tree; repairs go to their own branches first. (4) Without debug info clippy of six crates took about a minute and 1.1 GB.
+  NEXT: `reports/daily/2027-01-02_claude-backend_T-0290-sheet-formulas-months.md`.
