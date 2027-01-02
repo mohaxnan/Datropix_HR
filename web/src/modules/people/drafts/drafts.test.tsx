@@ -220,6 +220,32 @@ describe('when somebody else was there', () => {
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(db.drafts.drafts[0]!.id));
   });
 
+  it('saved again as a new person, he keeps no number that was shown only in part, and is asked for it', async () => {
+    const stored = { ...full, step: 'person', national_id: '******7001', iqama_number: '******0001', iban: '********************7519' };
+    const { user, db } = await openSteps({ draft: stored });
+    db.drafts.drafts = [];
+    await user.type(await screen.findByLabelText(/^الجوال$/), '0500000001');
+    await user.click(screen.getByRole('button', { name: 'احفظ' }));
+    await user.click(await screen.findByRole('button', { name: 'احفظه من جديد' }));
+    expect(await screen.findAllByText(/كان هذا الرقم ظاهراً جزئياً/)).not.toHaveLength(0);
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('name', 'id_number'));
+    expect(document.activeElement).toHaveValue('');
+    expect(db.drafts.drafts).toEqual([]);
+    await user.type(document.activeElement!, '1000007001');
+    await user.click(screen.getByRole('button', { name: 'احفظه من جديد' }));
+    await waitFor(() => expect(db.drafts.drafts[0]?.data).toMatchObject({ mobile: '0500000001', national_id: '1000007001', iqama_number: null, iban: null }));
+  });
+
+  it('a save keeps the second identity number and the Hijri birth date as they were stored', async () => {
+    // The stored day is not the one our calendar would give: only the stored pair may go back.
+    const birth_date = { gregorian: '1990-12-10', hijri: '1411-05-21', calendar_source: 'HIJRI' } as const;
+    const { user, db } = await openSteps({ draft: { ...full, step: 'person', iqama_number: '2000000001', birth_date } });
+    await user.type(await screen.findByLabelText(/^الجوال$/), '0500000001');
+    await user.click(screen.getByRole('button', { name: 'احفظ' }));
+    await waitFor(() => expect(db.drafts.drafts[0]!.data.mobile).toBe('0500000001'));
+    expect(db.drafts.drafts[0]!.data).toMatchObject({ national_id: full.national_id, iqama_number: '2000000001', birth_date });
+  });
+
   it('asks before a link of the app leaves what is not saved', async () => {
     const { user, db } = await openSteps();
     await user.type(screen.getByLabelText(/الاسم الأول \(عربي\)/), 'ريم');

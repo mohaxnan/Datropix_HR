@@ -50,6 +50,7 @@ describe('group form ↔ contract (T-0172)', () => {
       name_en: 'Operations',
       description: null,
       manager_employee_id: C,
+      extra_manager_ids: [],
       kind: 'DYNAMIC',
       rules: group.rules,
       people: [
@@ -57,6 +58,44 @@ describe('group form ↔ contract (T-0172)', () => {
         { employee_id: B, mode: 'EXCLUDE' },
       ],
     });
+  });
+
+  // T-0243: the save is a full replace, so a manager the form does not send is a manager deleted.
+  it('keeps the extra managers of a group when something else is edited', () => {
+    const group: Group = {
+      id: 'g1',
+      name_ar: 'العمليات',
+      name_en: 'Operations',
+      description: null,
+      kind: 'STATIC',
+      rules: { include: [], exclude: [] },
+      people: [{ employee: ref(A), mode: 'INCLUDE' }],
+      manager: ref(C),
+      extra_managers: [ref(A), ref(B)],
+      member_count: 1,
+      version: 4,
+    };
+    expect(groupInput({ ...groupValues(group), name_en: 'Field operations' }).extra_manager_ids).toEqual([A, B]);
+  });
+
+  // The server knows two fields more than the form offered: what they hold must survive a save.
+  it('keeps a condition on everybody under a manager and one on a company field', () => {
+    const rules = {
+      include: [
+        {
+          conditions: [
+            { field: 'UNDER_EMPLOYEE' as const, ids: [C] },
+            { field: 'CUSTOM_FIELD' as const, field_id: 'f1', values: ['north'] },
+          ],
+        },
+      ],
+      exclude: [],
+    };
+    const group: Group = {
+      id: 'g1', name_ar: 'أ', name_en: 'A', description: null, kind: 'DYNAMIC', rules, people: [], manager: null, extra_managers: [], member_count: 1, version: 1,
+    };
+    expect(groupInput(groupValues(group)).rules).toEqual(rules);
+    expect(checkGroup(groupValues(group))).toEqual({});
   });
 
   it('sends only the members each field reads; months typed in Arabic digits', () => {

@@ -9,7 +9,7 @@ import {
   TriangleAlertIcon,
   UserCogIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link, navigate } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
@@ -25,7 +25,7 @@ import { Badge, FilterTabs, Notice, usePick } from '@/modules/approvals/approval
 import { addDays } from '@datropix/date-utils';
 import { TIME_PATHS } from './paths';
 import { scheduleApi } from './scheduleApi';
-import { SAUDI_WEEK, formToInput, inUseCount, patternToForm, periodsToDays, effectivePeriods } from './scheduleModel';
+import { SAUDI_WEEK, alikePeriods, dayLengths, punchWindows, checkOutIsCut, WINDOW_MAX_MINUTES, formToInput, inUseCount, patternToForm, periodsToDays, effectivePeriods } from './scheduleModel';
 import type { PatternKind, WorkPattern } from './scheduleTypes';
 import { ConfirmDialog, PatternSwatch, RefusalMessage, useClock, useHours, usePatterns } from './scheduleUi';
 import { LegacyAssignmentsView } from './AssignmentLog';
@@ -106,6 +106,116 @@ export function usePatternSummary() {
   };
 }
 
+/** The clock times of a pattern whose days are alike, each with a mark when it ends the next day. */
+function PatternTimes({ pattern }: { pattern: WorkPattern }) {
+  const { t } = useScheduleTranslation();
+  const clock = useClock();
+  const periods = alikePeriods(pattern);
+  if (!periods) return null;
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
+      {periods.map((period) => (
+        <span key={period.seq} className="inline-flex flex-wrap items-center gap-1">
+          {clock.period(period.start_time, period.end_time, false)}
+          {period.ends_next_day ? <span className={CHIP}>{t('patterns.cell.nextDay')}</span> : null}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+const CHIP = 'inline-flex items-center rounded-badge border border-border bg-muted px-2 py-0.5 text-xs text-foreground';
+
+/** What a pattern asks beyond its times: how long a day is, how far the start may move, and when each punch counts. */
+function PatternCells({ pattern }: { pattern: WorkPattern }) {
+  const { t } = useScheduleTranslation();
+  const hours = useHours();
+  const clock = useClock();
+  const length = dayLengths(pattern);
+  const windows = punchWindows(pattern);
+  const fixed = pattern.kind === 'FIXED';
+  const flexible = pattern.flexible_start_minutes ?? 0;
+  const opens = pattern.check_out_opens_before ?? null;
+  const none = (
+    <span className="text-muted-foreground">
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">{t('patterns.cell.none')}</span>
+    </span>
+  );
+  const at = ({ time, day }: { time: string; day: number }) =>
+    `${clock.time(time)}${day > 0 ? ` ${t('patterns.summary.nextDay')}` : day < 0 ? ` ${t('patterns.cell.dayBefore')}` : ''}`;
+  const chips = (from: string, until: string) => (
+    <span className="flex flex-col items-start gap-1">
+      <span className={CHIP}>{from}</span>
+      <span className={CHIP}>{until}</span>
+    </span>
+  );
+  return (
+    <>
+      <PatternCell label={t('patterns.col.duration')} className="lg:col-span-2">
+        {length === null ? (
+          none
+        ) : (
+          <span className="tabular-nums">
+            {length.min === length.max
+              ? hours(length.min)
+              : t('patterns.cell.hoursFromTo', { from: hours(length.min), to: hours(length.max) })}
+            {pattern.open_mode === 'WEEKLY' ? ` ${t('patterns.cell.aWeek')}` : ''}
+            {length.rest > 0 ? <span className="block text-xs text-muted-foreground">{t('patterns.cell.rest', { n: length.rest })}</span> : null}
+          </span>
+        )}
+      </PatternCell>
+      <PatternCell label={t('patterns.col.flexible')} className="lg:col-span-1">
+        {fixed && flexible > 0 ? t('common.minutes', { n: flexible }) : none}
+      </PatternCell>
+      <PatternCell label={t('patterns.col.checkIn')} className="lg:col-span-2">
+        {!fixed
+          ? none
+          : chips(
+              windows ? t('patterns.cell.from', { time: at(windows.in_from) }) : t('patterns.cell.beforeStart', { n: pattern.check_in_opens_before }),
+              pattern.check_in_closes_after === null
+                ? t('patterns.cell.noEnd')
+                : windows
+                  ? t('patterns.cell.until', { time: at(windows.in_until!) })
+                  : t('patterns.cell.afterStart', { n: flexible + pattern.check_in_closes_after }),
+            )}
+      </PatternCell>
+      <PatternCell label={t('patterns.col.checkOut')} className="lg:col-span-2">
+        {!fixed
+          ? none
+          : chips(
+              opens === null
+                ? t('patterns.cell.noStart')
+                : windows
+                  ? t('patterns.cell.from', { time: at(windows.out_from!) })
+                  : t('patterns.cell.beforeEnd', { n: opens }),
+              windows
+                ? t('patterns.cell.until', { time: at(windows.out_until) })
+                : t(checkOutIsCut(pattern) ? 'patterns.cell.afterEndCut' : 'patterns.cell.afterEnd', { n: flexible + pattern.check_out_closes_after, hours: WINDOW_MAX_MINUTES / 60 }),
+            )}
+      </PatternCell>
+    </>
+  );
+}
+
+/** What the server stores for an open check-in end, and how late a check-in still counts then: a flexible start adds to it. */
+const STORED_CHECK_IN_END = 240;
+
+function DefaultCheckInEnd({ flexible }: { flexible: number }) {
+  const { t } = useScheduleTranslation();
+  return <p>{flexible > 0 ? t('patterns.defaultConfirm.checkInEndFlexible', { n: STORED_CHECK_IN_END + flexible }) : t('patterns.defaultConfirm.checkInEnd')}</p>;
+}
+
+/** One cell; its column's name is written beside it where there is no head row (phone), and read out everywhere. */
+function PatternCell({ label, className, children }: { label: string; className: string; children: ReactNode }) {
+  return (
+    <div className={`col-span-12 flex gap-2 sm:col-span-6 lg:block ${className}`}>
+      <span className="shrink-0 text-muted-foreground lg:sr-only">{label}: </span>
+      {children}
+    </div>
+  );
+}
+
 type Pending =
   | { action: 'default' | 'deactivate'; pattern: WorkPattern }
   | { action: 'blocked'; pattern: WorkPattern; people: number }
@@ -118,6 +228,7 @@ function PatternsList() {
   const permissions = usePermissions();
   const today = useTodayCivilDate();
   const summary = usePatternSummary();
+  const daysLabel = useDaysLabel();
   const [status, setStatus] = useState<StatusFilter>('active');
   const [kind, setKind] = useState<KindFilter>('all');
   const [search, setSearch] = useState('');
@@ -229,12 +340,13 @@ function PatternsList() {
         <section aria-label={t('patterns.caption')} className="overflow-hidden rounded-card border border-border bg-card">
           <div
             aria-hidden="true"
-            className="hidden bg-muted px-4 py-3 text-sm font-medium text-muted-foreground md:grid md:grid-cols-12 md:gap-4"
+            className="hidden bg-muted px-4 py-3 text-sm font-medium text-muted-foreground lg:grid lg:grid-cols-12 lg:gap-4"
           >
             <span className="col-span-4">{t('patterns.col.name')}</span>
-            <span className="col-span-2">{t('patterns.col.kind')}</span>
-            <span className="col-span-4">{t('patterns.col.summary')}</span>
-            <span className="col-span-2">{t('patterns.col.people')}</span>
+            <span className="col-span-2">{t('patterns.col.duration')}</span>
+            <span className="col-span-1">{t('patterns.col.flexible')}</span>
+            <span className="col-span-2">{t('patterns.col.checkIn')}</span>
+            <span className="col-span-2">{t('patterns.col.checkOut')}</span>
           </div>
           <ul className="divide-y divide-border">
             {shown.map((pattern) => {
@@ -243,29 +355,46 @@ function PatternsList() {
                 <li
                   key={pattern.id}
                   aria-label={name}
-                  className="grid grid-cols-12 gap-x-3 gap-y-1 px-4 py-3 text-sm md:items-center md:gap-4"
+                  className="grid grid-cols-12 gap-x-3 gap-y-2 px-4 py-3 text-sm lg:items-start lg:gap-4"
                 >
-                  <div className="col-span-10 flex min-w-0 flex-wrap items-center gap-2 md:col-span-4">
-                    <PatternSwatch color={pattern.color} />
-                    {canManage ? (
-                      <Link href={TIME_PATHS.pattern(pattern.id)} className="font-medium underline-offset-4 hover:underline">
-                        {name}
-                      </Link>
-                    ) : (
-                      <span className="font-medium">{name}</span>
-                    )}
-                    {pattern.is_default ? (
-                      <Badge tone="info" icon={StarIcon}>
-                        {t('patterns.default')}
-                      </Badge>
-                    ) : null}
-                    {!pattern.active ? (
-                      <Badge tone="muted" icon={CalendarClockIcon}>
-                        {t('patterns.status.inactive')}
-                      </Badge>
-                    ) : null}
+                  <div className="col-span-10 flex min-w-0 gap-2 lg:col-span-4">
+                    <PatternSwatch color={pattern.color} className="mt-1" />
+                    <div className="flex min-w-0 flex-col items-start gap-1">
+                      <PatternTimes pattern={pattern} />
+                      <div className="flex flex-wrap items-center gap-2">
+                        {canManage ? (
+                          <Link href={TIME_PATHS.pattern(pattern.id)} className="font-medium underline-offset-4 hover:underline">
+                            {name}
+                          </Link>
+                        ) : (
+                          <span className="font-medium">{name}</span>
+                        )}
+                        {pattern.is_default ? (
+                          <Badge tone="info" icon={StarIcon}>
+                            {t('patterns.default')}
+                          </Badge>
+                        ) : null}
+                        {!pattern.active ? (
+                          <Badge tone="muted" icon={CalendarClockIcon}>
+                            {t('patterns.status.inactive')}
+                          </Badge>
+                        ) : null}
+                        {pattern.warnings.length > 0 ? (
+                          <Badge tone="warning" icon={TriangleAlertIcon}>
+                            {t('patterns.warnings', { count: pattern.warnings.length })}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                        <span>{pattern.kind === 'FIXED' ? t('patterns.kind.fixed') : t('patterns.kind.open')}</span>
+                        <span>{alikePeriods(pattern) ? daysLabel(pattern.work_days) : summary(pattern)}</span>
+                        <span className="tabular-nums" title={t('patterns.peopleHint')}>
+                          {t('patterns.people', { count: pattern.people_count })}
+                        </span>
+                      </p>
+                    </div>
                   </div>
-                  <div className="col-span-2 justify-self-end md:order-last md:col-span-1">
+                  <div className="col-span-2 justify-self-end lg:order-last lg:col-span-1">
                     {canManage ? (
                       <PatternMenu
                         pattern={pattern}
@@ -278,22 +407,7 @@ function PatternsList() {
                       />
                     ) : null}
                   </div>
-                  <span className="col-span-12 text-muted-foreground md:col-span-2 md:text-foreground">
-                    {pattern.kind === 'FIXED' ? t('patterns.kind.fixed') : t('patterns.kind.open')}
-                  </span>
-                  <span className="col-span-12 min-w-0 md:col-span-4">
-                    {summary(pattern)}
-                    {pattern.warnings.length > 0 ? (
-                      <span className="ms-2 inline-flex">
-                        <Badge tone="warning" icon={TriangleAlertIcon}>
-                          {t('patterns.warnings', { count: pattern.warnings.length })}
-                        </Badge>
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="col-span-12 tabular-nums md:col-span-1" title={t('patterns.peopleHint')}>
-                    {t('patterns.people', { count: pattern.people_count })}
-                  </span>
+                  <PatternCells pattern={pattern} />
                 </li>
               );
             })}
@@ -309,6 +423,7 @@ function PatternsList() {
           onClose={() => setPending(null)}
         >
           <p>{t('patterns.defaultConfirm.text', { name: pick(pending.pattern.name_ar, pending.pattern.name_en) })}</p>
+          {pending.pattern.kind === 'FIXED' && pending.pattern.check_in_closes_after === null ? <DefaultCheckInEnd flexible={pending.pattern.flexible_start_minutes ?? 0} /> : null}
         </ConfirmDialog>
       ) : null}
       {pending?.action === 'deactivate' ? (

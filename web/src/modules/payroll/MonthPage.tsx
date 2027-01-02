@@ -20,6 +20,7 @@ import { payrollApi } from './payrollApi';
 import { useLegalEntities } from './payrollUi';
 import { useMonthCheck } from './useMonthCheck';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import '@/modules/payroll/words/work';
 
 /** `/payroll/month` — what stops or changes a salary this month, and the next step of the month (T-0202). */
 export function MonthPage() {

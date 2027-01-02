@@ -1,11 +1,13 @@
-import { ListChecksIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon, TriangleAlertIcon, UsersIcon, UsersRoundIcon } from 'lucide-react';
+import { EllipsisVerticalIcon, EyeIcon, ListChecksIcon, PencilIcon, PlusIcon, RefreshCwIcon, SearchXIcon, Trash2Icon, TriangleAlertIcon, UsersIcon, UsersRoundIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
-import { InlineMessage } from '@/components/ui/field';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
+import { InfoMark } from '@/components/ui/info-mark';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
@@ -13,7 +15,7 @@ import { isStaleVersion } from '../job/jobForm';
 import { PEOPLE_PATHS } from '../paths';
 import { Badge, useBilingual } from '../peopleUi';
 import { usePeopleTranslation } from '../usePeopleTranslation';
-import { isInUse } from './groupModel';
+import { GROUP_ORDERS, type GroupOrder, isInUse, listedGroups, countUses } from './groupModel';
 import { type GroupSummary, groupsApi } from './groupsApi';
 import { GroupUsesList } from './groupUi';
 
@@ -22,7 +24,6 @@ export function GroupsPage() {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const { can } = usePermissions();
-  const { pick, other, otherLang } = useBilingual();
   const search = useLocationSearch();
   const { state, reload } = useApiLoad(() => groupsApi.list(client), [client]);
   const [deleting, setDeleting] = useState<GroupSummary | null>(null);
@@ -54,60 +55,7 @@ export function GroupsPage() {
       ) : empty ? (
         <EmptyState icon={UsersRoundIcon} title={t('groups.emptyTitle')} description={t('groups.empty')} action={mayWrite ? add : null} />
       ) : (
-        <ul aria-label={t('groups.title')} className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {state.data.items.map((group) => {
-            const name = pick(group.name_ar, group.name_en);
-            return (
-              <li key={group.id} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <h2 className="text-base font-semibold">
-                      <Link href={PEOPLE_PATHS.group(group.id)} className="underline-offset-4 hover:underline">
-                        {name}
-                      </Link>
-                    </h2>
-                    <bdi lang={otherLang} className="self-start text-xs text-muted-foreground">
-                      {other(group.name_ar, group.name_en)}
-                    </bdi>
-                  </div>
-                  <Badge tone="info" icon={group.kind === 'DYNAMIC' ? RefreshCwIcon : ListChecksIcon}>
-                    {t(`groups.kind.${group.kind}`)}
-                  </Badge>
-                </div>
-                {group.description ? <p className="text-sm text-muted-foreground">{group.description}</p> : null}
-                <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                  {group.member_count === 0 ? (
-                    <Badge tone="warning" icon={TriangleAlertIcon}>
-                      {t('groups.nobody')}
-                    </Badge>
-                  ) : group.member_count === null ? null : (
-                    <span className="inline-flex items-center gap-1">
-                      <UsersIcon className="size-4" aria-hidden="true" />
-                      {t('groups.memberCount', { n: group.member_count })}
-                    </span>
-                  )}
-                  <span className="text-muted-foreground">
-                    {group.manager ? t('groups.managerIs', { name: pick(group.manager.full_name_ar, group.manager.full_name_en) }) : t('groups.noManager')}
-                  </span>
-                </p>
-                {mayWrite ? (
-                  <div className="flex flex-wrap gap-1">
-                    <Button asChild variant="ghost" size="sm">
-                      <Link href={PEOPLE_PATHS.group(group.id)}>
-                        <PencilIcon aria-hidden="true" />
-                        {t('common.edit')} <span className="sr-only">{name}</span>
-                      </Link>
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setDeleting(group)}>
-                      <Trash2Icon aria-hidden="true" />
-                      {t('groups.delete.action')} <span className="sr-only">{name}</span>
-                    </Button>
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+        <GroupCards groups={state.data.items} mayWrite={mayWrite} onDelete={setDeleting} />
       )}
       {deleting ? (
         <DeleteGroupDialog
@@ -126,6 +74,188 @@ export function GroupsPage() {
         />
       ) : null}
     </>
+  );
+}
+
+/** The uses of this many groups are read with the list; the others when asked (one call per group: the list has none). */
+const USES_READ = 30;
+
+/** One wide card for each group, with a search, an order and the count of what is shown. */
+function GroupCards({ groups, mayWrite, onDelete }: { groups: readonly GroupSummary[]; mayWrite: boolean; onDelete: (group: GroupSummary) => void }) {
+  const { t } = usePeopleTranslation();
+  const { locale } = useBilingual();
+  const [query, setQuery] = useState('');
+  const [order, setOrder] = useState<GroupOrder>('NAME');
+  const shown = listedGroups(groups, { query, order, locale });
+  const readAtOnce = new Set(groups.slice(0, USES_READ).map((group) => group.id));
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Field className="sm:col-span-2" label={t('groups.list.search')}>
+          {(control) => <Input {...control} type="search" name="q" autoComplete="off" value={query} onChange={(event) => setQuery(event.target.value)} />}
+        </Field>
+        <Field label={t('groups.list.order')}>
+          {(control) => (
+            <Select {...control} name="order" value={order} onChange={(event) => setOrder(event.target.value as GroupOrder)}>
+              {GROUP_ORDERS.map((value) => (
+                <option key={value} value={value}>
+                  {t(`groups.list.orderBy.${value}`)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      </div>
+      {shown.length === 0 ? (
+        <EmptyState icon={SearchXIcon} title={t('groups.list.noneTitle')} description={t('groups.list.none')} />
+      ) : (
+        <ul aria-label={t('groups.title')} className="flex flex-col gap-3">
+          {shown.map((group) => (
+            <GroupCard key={group.id} group={group} mayWrite={mayWrite} usesAtOnce={readAtOnce.has(group.id)} onDelete={() => onDelete(group)} />
+          ))}
+        </ul>
+      )}
+      <p role="status" className="text-sm text-muted-foreground tabular-nums">
+        {t('groups.list.count', { shown: shown.length, total: groups.length })}
+      </p>
+    </div>
+  );
+}
+
+/** The group and how many it holds, what can be done with it, and one row of facts: its kind, who manages it, where it is used. */
+function GroupCard({ group, mayWrite, usesAtOnce, onDelete }: { group: GroupSummary; mayWrite: boolean; usesAtOnce: boolean; onDelete: () => void }) {
+  const { t } = usePeopleTranslation();
+  const { pick, other, otherLang } = useBilingual();
+  const name = pick(group.name_ar, group.name_en);
+  const others = group.extra_managers;
+  return (
+    <li aria-label={name} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <h2 className="text-base font-semibold">
+              <Link href={PEOPLE_PATHS.group(group.id)} className="underline-offset-4 hover:underline">
+                {name}
+              </Link>
+            </h2>
+            <bdi lang={otherLang} className="text-xs text-muted-foreground">
+              {other(group.name_ar, group.name_en)}
+            </bdi>
+          </div>
+          <p className="inline-flex items-center gap-1 text-sm text-muted-foreground tabular-nums">
+            <UsersIcon className="size-4" aria-hidden="true" />
+            {group.member_count === null ? t('groups.list.countHidden') : t('groups.list.employees', { n: group.member_count })}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {mayWrite ? (
+            <Button asChild size="sm" variant="outline">
+              <Link href={PEOPLE_PATHS.groupPeople(group.id)}>
+                <PlusIcon aria-hidden="true" />
+                {t('groups.list.addMember')} <span className="sr-only">{name}</span>
+              </Link>
+            </Button>
+          ) : null}
+          <Button asChild size="sm" variant="outline">
+            <Link href={PEOPLE_PATHS.group(group.id)}>
+              <EyeIcon aria-hidden="true" />
+              {t('groups.list.details')} <span className="sr-only">{name}</span>
+            </Link>
+          </Button>
+          {mayWrite ? <GroupMenu group={group} name={name} onDelete={onDelete} /> : null}
+        </div>
+      </div>
+      {group.description ? <p className="line-clamp-2 text-sm text-muted-foreground">{group.description}</p> : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <Badge tone="info" icon={group.kind === 'DYNAMIC' ? RefreshCwIcon : ListChecksIcon}>
+          {t(`groups.kind.${group.kind}`)}
+        </Badge>
+        {group.member_count === 0 ? (
+          <Badge tone="warning" icon={TriangleAlertIcon}>
+            {t('groups.nobody')}
+          </Badge>
+        ) : null}
+        <span className="text-muted-foreground">
+          {group.manager ? t('groups.managerIs', { name: pick(group.manager.full_name_ar, group.manager.full_name_en) }) : t('groups.noManager')}{' '}
+          {others.length > 0 ? (
+            <span title={others.map((person) => pick(person.full_name_ar, person.full_name_en)).join(t('groups.list.separator'))}>
+              {t('groups.list.moreManagers', { count: others.length })}
+            </span>
+          ) : null}
+        </span>
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
+          <span className="text-muted-foreground">{t('groups.list.uses')}</span> <UsesCell id={group.id} name={name} atOnce={usesAtOnce} />
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function GroupMenu({ group, name, onDelete }: { group: GroupSummary; name: string; onDelete: () => void }) {
+  const { t } = usePeopleTranslation();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" size="icon" variant="ghost" aria-label={t('groups.list.actionsOf', { name })}>
+          <EllipsisVerticalIcon aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem asChild>
+          <Link href={PEOPLE_PATHS.group(group.id)}>
+            <PencilIcon aria-hidden="true" />
+            {t('common.edit')}
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onDelete}>
+          <Trash2Icon aria-hidden="true" />
+          {t('groups.delete.action')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function UsesCell({ id, name, atOnce }: { id: string; name: string; atOnce: boolean }) {
+  const { t } = usePeopleTranslation();
+  const [asked, setAsked] = useState(atOnce);
+  if (asked) return <Uses id={id} name={name} />;
+  return (
+    <Button type="button" size="sm" variant="ghost" onClick={() => setAsked(true)}>
+      {t('groups.list.showUses')}
+    </Button>
+  );
+}
+
+/** Where one group is used: a chip with the count per kind, and a mark that lists the settings with their links. */
+function Uses({ id, name }: { id: string; name: string }) {
+  const { t } = usePeopleTranslation();
+  const client = useApiClient();
+  const { state, reload } = useApiLoad(() => groupsApi.uses(client, id), [client, id]);
+  if (state.status === 'loading') return <span className="text-muted-foreground">{t('groups.list.usesLoading')}</span>;
+  if (state.status === 'failed') {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1 text-muted-foreground">
+        {t('groups.list.usesFailed')}
+        <Button type="button" size="sm" variant="ghost" onClick={reload}>
+          {t('groups.list.usesRetry')}
+        </Button>
+      </span>
+    );
+  }
+  const uses = state.data.items;
+  if (uses.length === 0) return <span className="text-muted-foreground">{t('groups.list.unused')}</span>;
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {countUses(uses).map(({ kind, count }) => (
+        <span key={kind} className="inline-flex items-center gap-1 rounded-badge border border-border bg-muted px-2 py-0.5 text-xs font-medium">
+          {t(`groups.list.useKind.${kind}`)} <bdi className="tabular-nums">{count}</bdi>
+        </span>
+      ))}
+      <InfoMark label={t('groups.list.usesOf', { name })}>
+        <GroupUsesList uses={uses} />
+      </InfoMark>
+    </span>
   );
 }
 

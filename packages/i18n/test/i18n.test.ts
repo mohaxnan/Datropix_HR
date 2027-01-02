@@ -140,6 +140,9 @@ describe('resources', () => {
     // "kind (count)" in the mail log (T-0173 S4): the kind's name comes from another string.
     'notifications:email.log.content_item',
     'sheet:bulk.title',
+    // "action: name" and "name: reason" (T-0264 S4): both parts come from other strings.
+    'people:invitations.actionFor',
+    'people:invitations.leftOut',
   ]);
 
   it.each(Object.keys(lazy) as Array<keyof typeof lazy>)(

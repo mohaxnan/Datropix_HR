@@ -50,6 +50,7 @@ import {
   stepOf,
   switchContract,
   takeSaved,
+  asNewPerson,
   toDraftData,
   unsavable,
   valuesFromDraft,
@@ -184,6 +185,15 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
   async function save(at: DraftStep, asNew = false): Promise<EmployeeDraft | null> {
     setFailure(null);
     setNotice(false);
+    const fresh = asNew ? asNewPerson(values, draft?.data ?? null) : null;
+    const [asked] = fresh?.again ?? [];
+    if (fresh && asked) {
+      // Asked before the save: the saved person opens anew, without what was said here.
+      setValues(fresh.values);
+      setRefused((prev) => ({ ...prev, ...Object.fromEntries(fresh.again.map((field) => [field, 'draft.gone.number'])) }));
+      show(stepOf(asked), asked);
+      return null;
+    }
     const bad = unsavable(values);
     const [first] = problemsOf('check', bad);
     if (first) {
@@ -193,7 +203,7 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
     }
     setBusy('saving');
     const known = asNew ? null : draft;
-    const data = toDraftData(values, at);
+    const data = toDraftData(values, at, fresh ? fresh.stored : draft?.data);
     const outcome = await callApi(() => (known ? draftsApi.update(client, known.id, known.version, data) : draftsApi.create(client, data)));
     if (!outcome.ok) {
       await refusal(outcome.failure, known?.id ?? null);

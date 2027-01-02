@@ -82,6 +82,19 @@ export function fromForm(values: FormValues): DraftValues {
 
 export const emptyDraft = () => fromForm(emptyValues());
 
+/** Numbers a read shows only in part (`*` for the rest). The server knows them again in the same draft only. */
+const MASKED_FIELDS = ['id_number', 'passport_number', 'iban'] as const satisfies readonly DraftField[];
+
+/** What can be saved as a new person, and the numbers that have to be typed again for it. */
+export function asNewPerson(values: DraftValues, stored: EmployeeDraftData | null): { values: DraftValues; stored: EmployeeDraftData | null; again: DraftField[] } {
+  const again = MASKED_FIELDS.filter((field) => values[field].includes('*'));
+  return {
+    values: { ...values, ...Object.fromEntries(again.map((field) => [field, ''])) },
+    stored: stored && { ...stored, national_id: null, iqama_number: null },
+    again,
+  };
+}
+
 /** Switching the contract on proposes its usual values once; switching it off keeps what was typed until saving. */
 export function switchContract(values: DraftValues, on: boolean): DraftValues {
   const next = { ...values, with_contract: on ? 'yes' : '' };
@@ -91,9 +104,12 @@ export function switchContract(values: DraftValues, on: boolean): DraftValues {
 
 const orNull = <T extends string>(value: T) => (value.trim() === '' ? null : value);
 
-/** What the server keeps. Call it only when `unsavable` found nothing. */
-export function toDraftData(values: DraftValues, step: DraftStep): EmployeeDraftData {
-  const input = toInput(values);
+/**
+ * What the server keeps. Call it only when `unsavable` found nothing. `stored`: the draft as it was read; the save
+ * replaces it, so a Hijri birth date and a second number the form does not show go back from there.
+ */
+export function toDraftData(values: DraftValues, step: DraftStep, stored: EmployeeDraftData | null = null): EmployeeDraftData {
+  const input = toInput(values, stored);
   const iqama = values.id_type === 'IQAMA';
   return {
     step,
@@ -112,7 +128,7 @@ export function toDraftData(values: DraftValues, step: DraftStep): EmployeeDraft
     mobile: input.mobile,
     national_id: input.national_id,
     // An empty text keeps the choice "iqama" while its number is missing; the server reads it as missing.
-    iqama_number: iqama ? (input.iqama_number ?? '') : null,
+    iqama_number: iqama ? (input.iqama_number ?? '') : input.iqama_number,
     passport_number: input.passport_number,
     iban: input.iban,
     hire_date: orNull(input.hire_date),

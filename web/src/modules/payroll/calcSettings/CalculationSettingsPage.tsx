@@ -11,6 +11,8 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { calcSettingsApi } from './calcSettingsApi';
 import { CalcSettingsForm } from './CalcSettingsForm';
 import { useGroupRights } from '../groupRights';
+import '@/modules/payroll/words/settings';
+import '@/modules/payroll/words/work';
 
 /**
  * `/payroll/calculation-settings` — how the wage of a day and a month worked in part are calculated (T-0251 S1), for

@@ -18,6 +18,7 @@ import { BasisFields, MAX_BASIS_NOTE, basisOf, basisPatch } from './NameBasis';
 import type { CompanyEntryName, EntryNamesJoined } from './payrollTypes';
 import { tdClasses, thClasses, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import '@/modules/payroll/words/settings';
 
 type Shown = 'current' | 'stopped';
 /** One thing to do to a name. */
