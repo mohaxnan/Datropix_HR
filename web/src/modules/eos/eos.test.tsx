@@ -550,7 +550,7 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     expect(await screen.findByText(en)).toBeInTheDocument();
   });
 
-  it('a confirmed settlement keeps what is still to be done, without "before sending"; a cancelled one does not (q1012-6)', async () => {
+  it('a confirmed settlement keeps what is still to be done, without "before sending"; a cancelled one only his open attendance (q1012-6)', async () => {
     const { client, db, people } = mockApi();
     const draft = await draftFor(client, people.employees[0]!.id);
     Object.assign(db.settlements[0]!, { status: 'CONFIRMED', warnings: ['NET_NEGATIVE', 'ATTENDANCE_DIFFERENCES_OPEN'] });
@@ -565,7 +565,7 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions });
     await screen.findAllByText(/ملغاة/);
     expect(screen.queryByText(/اتفق مع الموظف على سداد الفرق/)).toBeNull();
-    expect(screen.queryByRole('link', { name: 'اعرض فروقاته المفتوحة' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'اعرض فروقاته المفتوحة' })).toBeInTheDocument();
   });
 
   it('shows the custody read-only once sent, and “none” when nothing is out', async () => {

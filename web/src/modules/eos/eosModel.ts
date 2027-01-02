@@ -337,14 +337,17 @@ export const isLoanPayoutInPayroll = (failure: Refusal): boolean => failure.deta
  */
 const CLOSED_FACTS: readonly string[] = ['CUSTODY_WAIVED', 'GROUP_FORMULA_RAISED', 'GROUP_FORMULA_STOPPED', 'LOANS_IN_PAYROLL', 'NO_ANNUAL_LEAVE_TYPE', 'NOTICE_OWED_NOT_DEDUCTED', 'PAID_BEFORE_LAST_DAY'];
 
-/** What is still to be done once it is confirmed: agree how the employee pays the rest, and look after his open differences. */
-const LEFT_TO_DO: readonly string[] = ['NET_NEGATIVE', 'ATTENDANCE_DIFFERENCES_OPEN', 'PAID_WITHOUT_SHEET'];
+/** The state of now, whatever became of the settlement: also once it is paid or cancelled. */
+const STATE_OF_NOW: readonly string[] = ['ATTENDANCE_DIFFERENCES_OPEN', 'PAID_WITHOUT_SHEET', 'BUSINESS_TRIPS_UNPAID'];
+
+/** What is still to be done once it is confirmed: agree how the employee pays the rest, and see that no trip is paid twice. */
+const LEFT_TO_DO: readonly string[] = ['NET_NEGATIVE', 'BUSINESS_TRIP_BY_HAND'];
 
 /** The warnings to show: a draft whose rules were below the law and corrected since says both in one. A confirmed or cancelled settlement says nothing of what was to be done before. */
 export function shownWarnings(s: Pick<Settlement, 'status' | 'warnings' | 'notice_and_compensation_confirmed'>): string[] {
   if (s.status === 'DRAFT' && s.warnings.includes('RULES_BELOW_LAW')) return s.warnings.filter((code) => code !== 'RULES_CORRECTED');
   if (s.status === 'DRAFT' || s.status === 'PENDING_APPROVAL') return s.warnings;
-  return s.warnings.filter((code) => CLOSED_FACTS.includes(code) || (s.status === 'CONFIRMED' && LEFT_TO_DO.includes(code)) || (code === 'NOTICE_AND_COMPENSATION_BOTH' && s.notice_and_compensation_confirmed));
+  return s.warnings.filter((code) => CLOSED_FACTS.includes(code) || STATE_OF_NOW.includes(code) || (s.status === 'CONFIRMED' && LEFT_TO_DO.includes(code)) || (code === 'NOTICE_AND_COMPENSATION_BOTH' && s.notice_and_compensation_confirmed));
 }
 
 /** A value of the rules version is below the legal minimum (409 `rules`, T-0290): it is not sent under that version. */

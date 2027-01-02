@@ -148,6 +148,7 @@ export function MonthAlert({ id, alert, group, name, month, tasks, ownPage = fal
             ? t('landing.alert.unrun', { open: monthLabel(alert.month) })
             : t('landing.alert.unknown', { month: monthLabel(month) })}
         {alert.kind === 'unrun' && alert.closed ? <span className="mt-1 block text-xs font-normal">{t('groups.unrun.laterRun', { month: monthLabel(alert.month) })}</span> : null}
+        {alert.kind === 'unrun' && alert.more.length > 0 ? <span className="mt-1 block text-xs font-normal">{t('landing.alert.unrunMore', { months: alert.more.map(monthLabel).join(t('common.comma')) })}</span> : null}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {ownPage ? null : (

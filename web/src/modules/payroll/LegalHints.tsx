@@ -2,6 +2,7 @@ import { InfoIcon } from 'lucide-react';
 import { type ReactNode, createContext, useContext, useMemo } from 'react';
 import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
+import { takenLine } from './entryName';
 import { PAYROLL_PATHS } from './paths';
 import { formatSar } from './payrollModel';
 import type { EntryLegalWarning, RunEntry } from './payrollTypes';
@@ -52,6 +53,13 @@ export function LegalHint({ entry }: { entry: RunEntry }) {
       </span>
     </p>
   );
+}
+
+/** An addition typed for a business trip of somebody whose approved trip comes into a run by itself: he could be paid twice. */
+export function TripTwiceHint({ entry }: { entry: RunEntry }) {
+  const { t } = usePayrollTranslation();
+  const twice = entry.kind === 'ADDITION' ? takenLine(entry.also_taken_by_system) : null;
+  return twice ? <p className="mt-1 min-w-52 text-xs text-warning-fg">{t(`names.twice.${twice}`)}</p> : null;
 }
 
 /** One quiet line above the run's tabs, with the way to the entries. */

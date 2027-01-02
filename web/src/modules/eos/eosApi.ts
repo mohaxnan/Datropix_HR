@@ -1,3 +1,4 @@
+import type { SettlementDifferenceInput } from './differences/differencesModel';
 import type { ApiClient } from '@datropix/api-client';
 import type { Act } from './attendance/attendanceModel';
 import type { ListQuery } from './list/settlementFilters';
@@ -77,6 +78,9 @@ export const eosApi = {
   /** How one month from before is settled; `replaces` names the answer it takes the place of. The same again by the same person changes nothing. */
   answerMonth: (client: ApiClient, id: string, month: string, body: EarlierMonthAnswerInput) =>
     client.PUT('/v1/eos/settlements/{settlement_id}/earlier-months/{month}', { params: { path: { settlement_id: id, month } }, body }),
+  /** Takes one changed attendance day into the draft or leaves it out. The same choice again changes nothing. */
+  chooseDifference: (client: ApiClient, id: string, differenceId: string, body: SettlementDifferenceInput) =>
+    client.PUT('/v1/eos/settlements/{settlement_id}/attendance-differences/{difference_id}', { params: { path: { settlement_id: id, difference_id: differenceId } }, body }),
   addRemark: (client: ApiClient, id: string, body: SettlementRemarkInput) => client.POST('/v1/eos/settlements/{settlement_id}/remarks', { params: one(id), body }),
   changeRemark: (client: ApiClient, id: string, remarkId: string, body: SettlementRemarkUpdate) =>
     client.PUT('/v1/eos/settlements/{settlement_id}/remarks/{remark_id}', { params: { path: { settlement_id: id, remark_id: remarkId } }, body }),

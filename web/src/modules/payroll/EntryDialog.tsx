@@ -254,7 +254,7 @@ export function EntryDialog({
   /** What the attendance sheet pays by itself (T-0149): an entry for the same hours would be paid on top. */
   const fromSheet = useSheetOvertime(overtime ? (run?.id ?? null) : null);
   /** The calculation takes this by itself: written here as well, it is taken twice. */
-  const double = values.kind === 'DEDUCTION' ? (takenLine(names.items.find((one) => one.code === code)?.also_taken_by_system) ?? takenAlready(values.name)) : null;
+  const double = values.kind === 'DEDUCTION' ? (takenLine(names.items.find((one) => one.code === code)?.also_taken_by_system) ?? takenAlready(values.name)) : editing && code === editing.code ? takenLine(editing.also_taken_by_system) : null;
   const isNew = !overtime && !inDays && !code && names.settled && values.name.trim() !== '';
   // How an addition is paid (T-0280 S3f): the ways of the item in this pay group, and the one this entry has already.
   const asksWay = overtime || (values.kind === 'ADDITION' && !inDays);

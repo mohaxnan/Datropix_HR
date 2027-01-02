@@ -7,8 +7,9 @@ import { PAYROLL_PATHS } from '../../paths';
 import type { PayItem, PayItemSetting } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type GroupState, type GroupSwitch, changeGroupSwitch } from './groupSwitch';
-import { Alert, useTrouble } from './itemTrouble';
+import { Alert, BUSINESS_TRIP, useTrouble } from './itemTrouble';
 import { useAtOnce } from './useAtOnce';
+import { REFUSED } from './useItemForm';
 
 /** Turns an addition or a deduction on or off for one pay group, or follows the company again (`to` null). */
 export function GroupSwitchDialog({ item: listed, atOnce, read, state: opened, to, name, group, onClose, onSaved, onGone }: { item: PayItem; /** Without the question. */ atOnce: boolean; /** The list of the company, read again. */ read: () => Promise<readonly PayItem[] | null>; /** How it stands in the list. */ state: GroupState; to: GroupSwitch; name: string; group: { id: string; name: string }; onClose: () => void; onSaved: (setting: PayItemSetting) => void; onGone: () => void }) {
@@ -19,7 +20,7 @@ export function GroupSwitchDialog({ item: listed, atOnce, read, state: opened, t
   const [state, setState] = useState(opened);
   const [saving, setSaving] = useState(false);
   const [runs, setRuns] = useState<ReadonlyArray<{ id: string; month: string }> | null>(null);
-  const trouble = useTrouble({ SWITCH_LOCKED: 'paySettings.items.refused.locked' });
+  const trouble = useTrouble({ SWITCH_LOCKED: REFUSED.SWITCH_LOCKED!, IN_OPEN_TRIPS: REFUSED.IN_OPEN_TRIPS! });
   const company = item.stopped_at === null;
   const on = to ?? company;
 
@@ -50,6 +51,7 @@ export function GroupSwitchDialog({ item: listed, atOnce, read, state: opened, t
   const effects = [
     to === null ? t(company ? 'paySettings.items.turn.asCompanyOn' : 'paySettings.items.turn.asCompanyOff', { group: group.name }) : t('paySettings.items.turn.onlyGroup', { group: group.name }),
     t(on ? 'paySettings.items.groupSwitch.on' : 'paySettings.items.groupSwitch.off'),
+    ...(!on && item.code === BUSINESS_TRIP ? [t('paySettings.items.switch.offTrips')] : []),
     t(on ? 'paySettings.items.switch.onKeeps' : 'paySettings.items.groupSwitch.keeps'),
   ];
   return (

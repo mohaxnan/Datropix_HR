@@ -3230,7 +3230,7 @@ async fn review_once(
     }
     let repeats_accepted =
         attendance_month::refuse_paying_twice(&mut tx, &run, accepts.repeats).await?;
-    let changed = crate::inputs::changed_since_calculation(module, &mut tx, &run).await?;
+    let changed = crate::inputs::changed_since_calculation(module, &mut tx, caller, &run).await?;
     if !changed.is_empty() {
         mark_stale(&mut tx, &run).await?;
         let employees: BTreeSet<&str> = changed.iter().map(|d| d.field.as_str()).collect();
@@ -3443,7 +3443,8 @@ async fn lock_once(
     } else if let Some(moved) = attendance_month::moved_since_sent(&mut tx, &run).await? {
         Some(moved)
     } else {
-        let changed = crate::inputs::changed_since_calculation(module, &mut tx, &run).await?;
+        let changed =
+            crate::inputs::changed_since_calculation(module, &mut tx, caller, &run).await?;
         if changed.is_empty() {
             // A court decision was ended after the run was sent (T-0229).
             crate::sending::over_half_at_the_lock(&mut tx, &run).await?

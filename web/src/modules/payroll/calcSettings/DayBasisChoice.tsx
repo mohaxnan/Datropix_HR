@@ -7,8 +7,8 @@ import { Choice } from './Choice';
 import { type CalculationSettings, EXAMPLE_WAGE, dayExample, fixedDays, offeredOf } from './calcSettingsModel';
 import { useValueText } from './calcSettingsUi';
 
-// What the monthly salary is divided by (T-0286): the days of the calendar, or a fixed number of days chosen inside its card. A way
-// "by parts" gets its own card here when the server has it.
+// What the monthly salary is divided by (T-0286): the days of the calendar, or a fixed number of days chosen inside its card. The way
+// "by parts" is a choice of the part month, in PartMonthChoice.tsx.
 
 /** `picked`: the basis chosen now, null = as the company (`companyBasis`, null = not known). `lead`: the choice before the others. */
 export function DayBasisChoice({ settings, picked, companyBasis, lead, onPick }: { settings: CalculationSettings; picked: string | null; companyBasis: string | null; lead?: ReactNode; onPick: (basis: string) => void }) {

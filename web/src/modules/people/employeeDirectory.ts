@@ -18,6 +18,8 @@ export interface EmployeeDirectory {
   truncated: boolean;
   /** `company`: everyone the caller may read; `team`: his own reporting line only. */
   scope: 'company' | 'team';
+  /** The company list has only the employees the caller may read, not everybody. */
+  limited?: boolean;
 }
 
 /** Up to this many employees for pickers and name lookups (a lookup-by-ids endpoint is backlog w118-2). */
@@ -39,7 +41,7 @@ export async function loadEmployeeDirectory(
       return {
         response: all.response,
         error: all.error,
-        data: all.data && { items: all.data.items, truncated: all.data.page.has_more, scope: 'company' },
+        data: all.data && { items: all.data.items, truncated: all.data.page.has_more, scope: 'company', limited: all.data.limited },
       };
     }
   }

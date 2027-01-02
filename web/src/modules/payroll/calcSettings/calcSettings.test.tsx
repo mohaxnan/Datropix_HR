@@ -105,6 +105,7 @@ describe('the company settings', () => {
   it('with one value offered: says what is in force and asks nothing', async () => {
     const api = setup();
     api.store.offeredDayBases = ['DAYS_30'];
+    api.store.offeredProrations = ['CALENDAR_DAYS'];
     api.store.offeredJoinerDifferences = ['IN_PAY'];
     api.store.offeredPaidLeaveDifferences = ['IN_PAY'];
     api.store.offeredSalaryChanges = ['WHOLE_MONTH'];
@@ -130,7 +131,7 @@ describe('the company settings', () => {
     expect(screen.queryByText(/قريبًا|قريبا/)).toBeNull();
     // When a change applies.
     expect(screen.getByText('يسري على المسيرات التي تُنشأ بعد الحفظ.')).toBeInTheDocument();
-    expect(screen.getByText(/المسير المفتوح الذي لم يُقفل من قبل يأخذ طريقة احتساب الراتب الجديدة/)).toBeInTheDocument();
+    expect(screen.getByText(/المسير المفتوح الذي لم يُقفل من قبل يأخذ الجديد من «طريقة احتساب الراتب» و«راتب الشهر غير المكتمل»/)).toBeInTheDocument();
     // The company has no "own or inherited".
     expect(screen.queryByText('خاص بهذه المجموعة')).toBeNull();
     expect(screen.queryByText('كما في إعداد الشركة')).toBeNull();
@@ -139,6 +140,7 @@ describe('the company settings', () => {
   it('offers exactly the values the server offers, and saves the chosen one', async () => {
     const api = setup();
     api.store.offeredDayBases = ['DAYS_30', 'CALENDAR_DAYS'];
+    api.store.offeredProrations = ['CALENDAR_DAYS'];
     const { user } = await open(api);
     const day = card(DAY_BASIS);
     expect(day.getAllByRole('radio').map((radio) => radio.closest('label')!.textContent)).toEqual([
@@ -221,6 +223,7 @@ describe('the company settings', () => {
   it('renders in English, left to right', async () => {
     const api = setup();
     api.store.offeredDayBases = ['DAYS_30', 'CALENDAR_DAYS'];
+    api.store.offeredProrations = ['CALENDAR_DAYS'];
     await open(api, { locale: 'en' });
     expect(document.documentElement).toHaveAttribute('dir', 'ltr');
     expect(screen.getByRole('heading', { level: 1, name: 'Payroll calculation settings' })).toBeInTheDocument();
@@ -404,6 +407,91 @@ describe('the four ways to divide the salary (T-0286)', () => {
   });
 });
 
+describe('a part month by the wage of a day and the days of service (T-0287)', () => {
+  const PARTS = 'أجر اليوم × أيام الخدمة حسب التقويم';
+  const PARTS_26 = 'أجر اليوم × أيام الخدمة، بحد أقصى 26 يومًا';
+  const example = () => screen.findByRole('group', { name: /ولم يكمل الشهر$/ });
+  const rows = async () => within(await example()).getAllByRole('row').slice(1).map((row) => row.textContent);
+
+  it('is chosen for a pay group with its number of days, shown in amounts before it is saved, and kept by another change', async () => {
+    const api = setup();
+    const { user } = await open(api, { group: api.factory.id });
+    const part = card(PART_MONTH);
+    await user.click(part.getByRole('radio', { name: PARTS }));
+    // 6,000 by 30: 16 days of a month of 31 are 16 x 200.
+    await waitFor(async () => expect(await rows()).toContainEqual(expect.stringMatching(/^باشر يوم 16\s*16\s*3,200\.00$/)));
+    const days = part.getByRole('combobox', { name: 'أيام الخدمة' });
+    expect(within(days).getAllByRole('option').map((option) => option.textContent)).toEqual(['حسب التقويم', '24 يومًا بحد أقصى', '26 يومًا بحد أقصى', '30 يومًا بشكل ثابت']);
+    await user.selectOptions(days, 'BY_PARTS_26');
+    // 26 x 200 is less than 30 of the 31 days: the page says what is paid instead, and why.
+    await waitFor(async () => expect(await rows()).toContainEqual(expect.stringMatching(/^باشر يوم 2\s*30\s*5,806\.45رُفع إلى نصيب أيامه من الشهر$/)));
+    expect(within(await example()).getByText(/^في الحالات المرفوعة يعطي هذا الاختيار وحده أقل/)).toBeInTheDocument();
+    await user.selectOptions(within(await example()).getByRole('combobox', { name: 'أيام الشهر' }), '28');
+    expect(await rows()).toContainEqual(expect.stringMatching(/^آخر يوم له 15/));
+    expect(api.store.previews.at(-1)).toEqual({ pay_group_id: api.factory.id, day_basis: 'DAYS_30', proration: 'BY_PARTS', worked_days: { by: 'FIXED', days: 26 }, monthly_wage: 600_000 });
+    expect(part.getByText('لا يشمل هذا الاختيار حتى الآن ما يُدفع عن أيام الإجازة.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    await waitFor(() => expect(api.store.saved).toHaveLength(1));
+    expect(api.store.saved[0]!.input).toMatchObject({ day_basis: null, proration: 'BY_PARTS', worked_days: { by: 'FIXED', days: 26 } });
+    await waitFor(() => expect(within(part.getByText('المعمول به الآن').closest('dl')!).getByText(PARTS_26)).toBeInTheDocument());
+
+    await user.click(card('الأيام قبل المباشرة').getByRole('radio', { name: 'في عمود مستقل' }));
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    await waitFor(() => expect(api.store.saved).toHaveLength(2));
+    expect(api.store.saved[1]!.input).toMatchObject({ proration: 'BY_PARTS', worked_days: { by: 'FIXED', days: 26 }, joiner_difference: 'OWN_LINES' });
+  });
+
+  it('cannot be chosen with 24 or 26 days, and the two are not sent together', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    const part = card(PART_MONTH);
+    await user.selectOptions(card(DAY_BASIS).getByRole('combobox'), 'DAYS_26');
+    expect(part.getByRole('radio', { name: PARTS })).toBeDisabled();
+    expect(part.getByText(/^غير متاح مع قسمة الراتب على 24 أو 26 يومًا/)).toBeInTheDocument();
+    await user.click(card(DAY_BASIS).getByRole('radio', { name: MONTH_DAYS }));
+    await user.click(part.getByRole('radio', { name: PARTS }));
+    await user.click(card(DAY_BASIS).getByRole('radio', { name: 'على 26 يومًا بشكل ثابت' }));
+    expect(part.getByText(/غيّر أحدهما قبل الحفظ/)).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /ولم يكمل الشهر$/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^لم يُحفظ شيء: «أجر اليوم × أيام الخدمة» غير متاح/);
+    expect(api.store.saved).toEqual([]);
+  });
+
+  it('when a pay group that follows the company would have the two, the refusal says where to look', async () => {
+    const api = setup();
+    api.store.groups.set(api.factory.id, { day_basis: 'DAYS_24', proration: null, joiner_difference: null });
+    const { user } = await open(api);
+    await user.click(card(PART_MONTH).getByRole('radio', { name: PARTS }));
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    await confirm(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/وقد يجتمع الاثنان في مجموعة رواتب/);
+    expect(api.store.saved).toEqual([]);
+  });
+
+  it('an example that cannot be read is said, asked for again, and does not stop the choice', async () => {
+    let fail = true;
+    const api = setup([http.post('*/v1/payroll/calculation-settings/preview', () => (fail ? HttpResponse.error() : undefined))]);
+    const { user } = await open(api);
+    const again = await screen.findByRole('button', { name: 'حاول مرة أخرى' });
+    expect(card(PART_MONTH).getByRole('radio', { name: PARTS })).toBeEnabled();
+    fail = false;
+    await user.click(again);
+    expect(await example()).toBeInTheDocument();
+  });
+
+  it('a reader sees the example of what holds, in English too', async () => {
+    const api = setup();
+    api.store.company = { day_basis: null, proration: 'BY_PARTS', joiner_difference: null };
+    await open(api, { permissions: READER, locale: 'en' });
+    const part = card('Pay of a part month');
+    expect(part.getByText('Wage of a day × days of service by the calendar')).toBeInTheDocument();
+    expect(part.queryByRole('radio')).toBeNull();
+    expect(await part.findByText('Started on day 16')).toBeInTheDocument();
+  });
+});
+
 describe('the settings of one pay group', () => {
   it('marks what follows the company and what is its own, and saves a value of its own and the way back', async () => {
     const api = setup();
@@ -486,6 +574,7 @@ describe('the settings of one pay group', () => {
   it('with one value offered: a group that follows the company has nothing to choose', async () => {
     const api = setup();
     api.store.offeredDayBases = ['DAYS_30'];
+    api.store.offeredProrations = ['CALENDAR_DAYS'];
     api.store.offeredJoinerDifferences = ['IN_PAY'];
     api.store.offeredPaidLeaveDifferences = ['IN_PAY'];
     api.store.offeredSalaryChanges = ['WHOLE_MONTH'];
@@ -550,7 +639,7 @@ describe('the day rules of a run, on its page', () => {
   it('says nothing while the run agrees with the settings of its group', async () => {
     const api = setup();
     const run = api.payroll.runs.at(-1)!;
-    expect(run.day_rules).toEqual({ day_basis: 'DAYS_30', proration: 'CALENDAR_DAYS', joiner_difference: 'IN_PAY', paid_leave_difference: 'IN_PAY', salary_change_in_month: 'WHOLE_MONTH' });
+    expect(run.day_rules).toEqual({ day_basis: 'DAYS_30', proration: 'CALENDAR_DAYS', worked_days: { by: 'CALENDAR', days: null }, joiner_difference: 'IN_PAY', paid_leave_difference: 'IN_PAY', salary_change_in_month: 'WHOLE_MONTH' });
     const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions });
     await screen.findByRole('heading', { level: 1 });
     await openNotes(user);
@@ -568,13 +657,13 @@ describe('the day rules of a run, on its page', () => {
     const note = within(await screen.findByRole('region', { name: 'هذا المسير يُحسب بغير الإعداد الحالي' }));
     expect(note.getByText(`${DAY_BASIS}: في هذا المسير «${DAYS_30}»، وفي الإعداد الآن «${MONTH_DAYS}».`)).toBeInTheDocument();
     expect(note.getAllByRole('listitem')).toHaveLength(1);
-    expect(note.getByText(/يأخذ المسير طريقة احتساب الراتب الحالية عند إعادة حسابه\./)).toBeInTheDocument();
+    expect(note.getByText(/يأخذ المسير القيمة الحالية عند إعادة حسابه في: طريقة احتساب الراتب/)).toBeInTheDocument();
     expect(note.getByRole('link', { name: 'إعدادات حساب الرواتب' })).toHaveAttribute('href', PAYROLL_PATHS.payGroup(run.pay_group_id!));
   });
 
   it.each([
     ['only the method, and the run was locked before', null, /^هذا المسير يبقى على القيم التي أُنشئ بها، ولا يصله الإعداد الجديد\./],
-    ['another setting too, and it takes the method', 'OWN_LINES' as const, /عند إعادة حسابه\. أما بقية الفروق فيبقى فيها على القيم التي أُنشئ بها\./],
+    ['another setting too, and it takes the method', 'OWN_LINES' as const, /عند إعادة حسابه في: طريقة احتساب الراتب\. أما بقية الفروق فيبقى فيها على القيم التي أُنشئ بها\./],
   ])('a run that cannot be opened again says what it takes and what it keeps: %s', async (_, joiner, text) => {
     const api = setup();
     const run = api.payroll.runs.at(-1)!;

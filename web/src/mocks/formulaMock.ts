@@ -9,8 +9,8 @@ import type { PayrollDb } from './payrollHandlers';
  * simplified: the four signs and brackets only, in floating point. Synthetic data only.
  */
 
-/** Ready items that no page fills yet: their switch is locked while it is on (`pay_items::SwitchLock`). */
-export const lockOf = (code: string, on: boolean) => (on && ['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP'].includes(code) ? ('NOT_FILLED' as const) : null);
+/** The ready item that no page fills yet: its switch is locked while it is on (`pay_items::SwitchLock`). */
+export const lockOf = (code: string, on: boolean) => (on && code === 'ADD_READY_EXPENSE_CLAIM' ? ('NOT_FILLED' as const) : null);
 
 interface MockSetting {
   version: number;

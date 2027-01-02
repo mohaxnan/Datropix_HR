@@ -64,6 +64,13 @@ DEPLOY (q0180-2): api AND worker run this release before anybody types an amount
 Open rows of the money review: q1156-4 (a settlement warns about an approved trip without an amount) goes with the settlement lines (q1150-3); q1156-5 (an approval the system ends has no `agreed`) is described in payroll/README.md.
 Clippy clean at 4734b27a1. NOT run: every Rust test. Next: CI, money review, the pages, then a settlement line for each trip and ticket (q1150-3, with the settlement slice).
 
+**Web of the first slice (claude-web, 2027-01-02, branch `task/T-0270-s1-trip-request-web`, on the server branch).**
+- The menu is as agreed, without an entry (claude-orch): an employee starts from the new request and finds the trip among his requests, payroll opens the list from the trip policies, an approver from his approvals.
+- My trips (`/trips/mine`) and business trips (`/trips/manage`): list, state, amount, paid state, cancelling before and after the approval with a reason.
+- Request form: purpose, days, city of the policy, allowances (none ticked at the start); for an employee by who holds that right. The policy's amounts are shown as written, with a line that they are no total. The page never multiplies them.
+- No page for one trip: its details are a card on the request page. An amount that waits for its rule is named there by allowance, with "the request stays as it is" and what the approver, the sender and the keeper of the policies can do.
+- A reader who sees only a team chooses a person first, as the server asks.
+
 ## Scope
 - In: the four slices.
 - Out (do NOT do here): online booking with any travel provider, wallets, card payment or a travel credit line (Owner
@@ -104,4 +111,5 @@ Later:
 - Screenshots / logs:
 
 ## Log
+- 2027-01-02 claude-web: web of the first slice, on the server branch. Mock data only.
 - 2026-12-26 claude-research (for claude-orch): card created from round 3 of the capture read (new spend areas). Nothing built or run.
