@@ -108,15 +108,30 @@ async fn withdraw(w: &World, who: &Principal, id: Uuid) -> Result<Ticket, AppErr
     tickets::withdraw(&w.module, &caller(who), &meta(), id, &input).await
 }
 
-/// The decision of `who` with the guard the api wires, without the job that applies it.
+/// The decision of `who`, who sees the request as it is now.
 async fn answers(
     w: &World,
     who: &Principal,
     ticket: &Ticket,
     decision: Decision,
 ) -> Result<(), AppError> {
+    let amount = read(w, ticket.id).await.amount;
+    answers_seeing(w, who, ticket, decision, amount.map(Money::halalas)).await
+}
+
+/// The decision of `who`, who saw this amount, as the api wires it, without the job that applies it.
+async fn answers_seeing(
+    w: &World,
+    who: &Principal,
+    ticket: &Ticket,
+    decision: Decision,
+    amount: Option<i64>,
+) -> Result<(), AppError> {
+    let seen = payroll::agreed::SeenAmount(amount.map(Money::from_halalas));
     let engine = w.module.attendance.approvals.clone();
-    let engine = engine.with_decide_guard(Arc::new(AmountGuard));
+    let engine = engine
+        .with_decide_guard(Arc::new(AmountGuard))
+        .with_last_approval(Arc::new(seen));
     let id = ticket.approval_request_id.unwrap();
     let seen = approvals::requests::get(&engine, &caller(who), id)
         .await
@@ -368,7 +383,16 @@ async fn without_a_cost_only_the_last_approval_waits_and_a_refusal_frees_the_yea
         read(&w, third.id).await.amount,
         Some(Money::from_halalas(160_000))
     );
-    answers(&w, &other, &third, Decision::Approve)
+    // He approves what he saw (q1151-2).
+    for seen in [None, Some(80_000)] {
+        refused(
+            answers_seeing(&w, &other, &third, Decision::Approve, seen).await,
+            CONFLICT,
+            "seen_amount",
+            "AMOUNT_CHANGED",
+        );
+    }
+    answers_seeing(&w, &other, &third, Decision::Approve, Some(160_000))
         .await
         .unwrap();
     drain(&w).await;
@@ -385,7 +409,7 @@ async fn without_a_cost_only_the_last_approval_waits_and_a_refusal_frees_the_yea
     let terms = done.terms.unwrap();
     assert_eq!((terms.cost.halalas(), terms.tickets), (80_000, 2));
 
-    // The policy changed between the last approval and the job that applies it: approved, nothing is paid, and it says why.
+    // The policy changed between the last approval and the job that applies it: it pays what he saw.
     withdraw(&w, &w.hr, third.id).await.unwrap();
     let fourth = new().await;
     answers(&w, &other, &fourth, Decision::Approve)
@@ -393,14 +417,10 @@ async fn without_a_cost_only_the_last_approval_waits_and_a_refusal_frees_the_yea
         .unwrap();
     policy(&w, TicketPayment::ByContract, None).await;
     drain(&w).await;
-    let without = read(&w, fourth.id).await;
+    let kept = read(&w, fourth.id).await;
     assert_eq!(
-        (without.status, without.amount, without.problem),
-        (
-            TripStatus::Approved,
-            None,
-            Some(TicketProblem::TicketByContractOpen)
-        )
+        (kept.status, kept.amount, kept.problem),
+        (TripStatus::Approved, Some(Money::from_halalas(2)), None)
     );
     w.db.drop_database().await;
 }

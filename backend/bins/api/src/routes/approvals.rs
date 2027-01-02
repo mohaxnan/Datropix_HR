@@ -956,13 +956,49 @@ pub async fn hand_over_request_step(
     Ok(ApiJson(request))
 }
 
+/// The decision on the waiting step.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = DecisionInput)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionBody {
+    pub decision: approvals::requests::Decision,
+    /// The request's `activation` the decider saw; a different current value → 409.
+    pub activation: i32,
+    /// Up to 2000 characters.
+    pub comment: Option<String>,
+    /// The `amount` the decider saw on a business trip or a flight ticket request; omitted or null: he saw none. Read only when this approval
+    /// approves such a request: 409 `seen_amount` AMOUNT_CHANGED when it is another one by now.
+    #[serde(default)]
+    pub seen_amount: Option<kernel::Money>,
+}
+
+/// Decide the waiting step in the approver's place.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = DecideForInput)]
+#[serde(deny_unknown_fields)]
+pub struct DecideForBody {
+    pub decision: approvals::requests::Decision,
+    /// The request's `activation` you saw; a different current value → 409.
+    pub activation: i32,
+    /// 10 to 500 characters. Everybody who may open the request reads it.
+    pub reason: String,
+    /// As in DecisionInput.
+    #[serde(default)]
+    pub seen_amount: Option<kernel::Money>,
+}
+
+/// The engine for one decision: it knows the amount the decider saw.
+fn deciding(state: &AppState, seen: Option<kernel::Money>) -> Approvals {
+    engine(state).with_last_approval(Arc::new(payroll::agreed::SeenAmount(seen)))
+}
+
 #[utoipa::path(
     post,
     path = "/v1/approvals/requests/{request_id}/decide-for",
     tag = "approvals",
     operation_id = "decideRequestFor",
     params(RequestPath),
-    request_body = DecideForInput,
+    request_body = DecideForBody,
     responses(
         (status = 200, description = "The request after your decision in the approver's place; both names stand in its history. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it). 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run), PREPARED_THE_SETTLEMENT (set an amount of the settlement or changed its additions and deductions; the account owner may); `assignee` SEVERAL_APPROVERS (the step waits for a role and more than one person in it can approve it; not when a rule of the request lets none of them approve it), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Audited with both people and the reason.", body = ApprovalRequest),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -973,10 +1009,15 @@ pub async fn decide_request_for(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<RequestPath>,
-    ApiJson(input): ApiJson<DecideForInput>,
+    ApiJson(body): ApiJson<DecideForBody>,
 ) -> Result<ApiJson<ApprovalRequest>, ApiError> {
+    let input = DecideForInput {
+        decision: body.decision,
+        activation: body.activation,
+        reason: body.reason,
+    };
     let request = approvals::stand_in::decide_for(
-        &engine(&state),
+        &deciding(&state, body.seen_amount),
         &caller(&state, principal),
         &meta,
         path.request_id,
@@ -1021,9 +1062,9 @@ pub async fn download_request_pdf(
     tag = "approvals",
     operation_id = "decideRequest",
     params(RequestPath),
-    request_body = DecisionInput,
+    request_body = DecisionBody,
     responses(
-        (status = 200, description = "The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). On an end-of-service settlement, always: PREPARED_THE_SETTLEMENT (you set an amount of it or changed its additions and deductions; the account owner may). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE.", body = ApprovalRequest),
+        (status = 200, description = "The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). On an end-of-service settlement, always: PREPARED_THE_SETTLEMENT (you set an amount of it or changed its additions and deductions; the account owner may). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE. The approval that approves a business trip or a flight ticket request: 409 `seen_amount` AMOUNT_CHANGED (the amount is not the `seen_amount` you sent), 409 `member` CHANGED_THE_AMOUNT (you changed the amount of the trip; the account owner may).", body = ApprovalRequest),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -1032,10 +1073,15 @@ pub async fn decide_request(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<RequestPath>,
-    ApiJson(input): ApiJson<DecisionInput>,
+    ApiJson(body): ApiJson<DecisionBody>,
 ) -> Result<ApiJson<ApprovalRequest>, ApiError> {
+    let input = DecisionInput {
+        decision: body.decision,
+        activation: body.activation,
+        comment: body.comment,
+    };
     let request = approvals::requests::decide(
-        &engine(&state),
+        &deciding(&state, body.seen_amount),
         &caller(&state, principal),
         &meta,
         path.request_id,

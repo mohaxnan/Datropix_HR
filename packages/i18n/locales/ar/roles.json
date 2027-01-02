@@ -79,7 +79,7 @@
     "payroll_trip_read": "عرض رحلات العمل",
     "payroll_trip_request": "طلب رحلة عمل لنفسه",
     "payroll_trip_request_on_behalf": "طلب رحلة عمل نيابةً عن موظف",
-    "payroll_trip_manage": "إلغاء رحلات العمل المعتمدة للموظفين",
+    "payroll_trip_manage": "تعديل مبلغ رحلات العمل للموظفين وإلغاء المعتمدة",
     "payroll_ticket_read": "عرض طلبات تذاكر الطيران",
     "payroll_ticket_request": "طلب تذكرة طيران لنفسه",
     "payroll_ticket_request_on_behalf": "طلب تذكرة طيران نيابةً عن موظف",

@@ -2864,6 +2864,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             HR,
         ),
         case(
+            "PUT",
+            "/v1/payroll/trips/{trip_id}/amount",
+            format!("/v1/payroll/trips/{trip}/amount"),
+            Some(json!({"paid_outside_run": true, "note": "Synthetic note"})),
+            ADMINS,
+        ),
+        case(
             "POST",
             "/v1/payroll/trips/{trip_id}/withdrawal",
             format!("/v1/payroll/trips/{trip}/withdrawal"),

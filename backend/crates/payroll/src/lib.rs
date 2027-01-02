@@ -69,6 +69,7 @@
 //! leave data come only through those crates (`people::payroll`, `attendance::report`,
 //! `leave::payroll`).
 
+pub mod agreed;
 pub mod attendance_difference;
 pub mod attendance_items;
 pub mod attendance_month;
@@ -302,7 +303,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     },
     PermissionDef {
         permission: TRIP_MANAGE,
-        description: "Cancel approved business trips of employees in scope",
+        description: "Change the amount of business trips and cancel approved ones of employees in scope",
         roles: &[DefaultRole::HrAdmin],
     },
     // T-0297: the roles of the same rights on trips; migration 0175 gives them to every role that held those.

@@ -48,13 +48,15 @@ Each one stands in one place of `backend/crates/payroll/src/tickets.rs`.
 - Clippy with warnings as errors, 2027-01-02: whole backend workspace and `tests/isolation`, both clean.
 - All migrations to 0175 and the restore-drill seeds on an empty PostgreSQL 17: no error.
 - Contract against the server: no difference in the ticket parts. Three remain on `SettlementDifferenceLine.choice`; they come from the base branch.
+- Head 1458c9a57 (year repair, join of the second batch at 3ba196780): clippy clean again, 2027-01-02. Approved: money path (claude-db, by reading), rights and isolation at 93f16fb65.
+- Join with the last salary (#1138, q1138-9): branch `task/T-0297-join-last-salary`, 8cc3c503c, not compiled yet.
 - NOT run: every Rust test (`tickets_db.rs`, permission matrix, isolation, restore drill). They run in CI.
 
 ## Rows
 - q297-1 claude-jisr: year of service or calendar year; what "by the contract" reads; full cost for a family member; waiting time; the
   company books or pays.
 - q297-2 The company books the ticket itself: later slice.
-- q297-3 Somebody who leaves and is in no later run keeps an unpaid approved ticket: the final settlement does not know it (as trips, q1128-3).
+- q297-3 Somebody who leaves and is in no later run and an unpaid approved ticket: done, the settlement names it and its ticket item pays it (q1151-3).
 
 ## Log
 - 2027-01-02 claude-backend: card, contract and migration.

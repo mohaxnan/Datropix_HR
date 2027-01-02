@@ -4,8 +4,8 @@
 //!
 //! - **What it pays**: the cost of one ticket for his nationality times the number of tickets ([`crate::ticket_policy`]), written into the
 //!   request once, when the approval is applied. The last approval is refused while there is no amount ([`AmountGuard`]); earlier steps,
-//!   a refusal and a return are never stopped. Should the policy change between the approval and the job that applies it, the request is
-//!   approved without an amount and says why; nothing is paid for it.
+//!   a refusal and a return are never stopped. The approval keeps the amount the approver saw ([`crate::agreed`]),
+//!   whatever changes before the job applies it.
 //! - **Which family members**: their number only. It is at most what the policy allows and what his file has for travel tickets
 //!   ([`DependantPurpose::TravelTicket`]).
 //! - **Which year**: the calendar year of today, and one request of an employee for it. A policy "by the contract" is refused: no
@@ -411,7 +411,7 @@ macro_rules! select_tickets {
     () => {
         "SELECT t.id, t.employee_id, t.year, t.family_members, t.status, t.approval_request_id, t.requested_by_membership_id, \
              t.decided_at, t.terms, t.amount, t.amount_problem, t.pay_run_id, t.pay_way, r.period_start AS pay_month, \
-             t.withdrawn_at, t.withdrawn_by_membership_id, t.withdraw_reason, t.created_at \
+             t.withdrawn_at, t.withdrawn_by_membership_id, t.withdraw_reason, t.created_at, t.agreed \
              FROM payroll_ticket_requests t \
              LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id "
     };
@@ -441,6 +441,8 @@ struct Stored {
     payment: Option<TripPayment>,
     withdrawn: Option<(DateTime<Utc>, Uuid, String)>,
     created_at: DateTime<Utc>,
+    /// What the last approval saw.
+    agreed: Option<TicketTerms>,
 }
 
 impl Stored {
@@ -498,6 +500,11 @@ fn stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
             _ => None,
         },
         created_at: row.try_get("created_at")?,
+        agreed: row
+            .try_get::<Option<Value>, _>("agreed")?
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| unknown("unreadable agreed ticket terms"))?,
     })
 }
 
@@ -604,8 +611,13 @@ async fn shown(
                         .get(&ticket.employee_id)
                         .is_some_and(|to| began <= *to)
                 });
-            let (problem, terms, amount) = match ticket.status {
-                TripStatus::Pending => {
+            let (problem, terms, amount) = match (ticket.status, ticket.agreed) {
+                // Approved a moment ago; the job has not applied it yet.
+                (TripStatus::Pending, Some(agreed)) => {
+                    let amount = agreed.amount();
+                    (None, Some(agreed), Some(amount))
+                }
+                (TripStatus::Pending, None) => {
                     match today.terms(ticket.employee_id, ticket.family_members) {
                         Ok(terms) => {
                             let amount = terms.amount();
@@ -1051,6 +1063,30 @@ pub async fn withdraw(
 
 // --- the approval --------------------------------------------------------------------------------------------------------
 
+/// The approval approved the request: the approver saw `seen`, and that is what it pays ([`crate::agreed`]).
+pub(crate) async fn agree(tx: &mut TenantTx, id: Uuid, seen: Option<i64>) -> Result<(), AppError> {
+    let Some(ticket) = hold(tx, id)
+        .await?
+        .filter(|ticket| ticket.status == TripStatus::Pending)
+    else {
+        return Ok(());
+    };
+    // Refused here too: an approval of an earlier step is the last one when the steps after it are passed.
+    let terms = Today::of(tx, &[ticket.employee_id])
+        .await?
+        .terms(ticket.employee_id, ticket.family_members)
+        .map_err(|problem| conflict(problem.words(), "ticket", problem.code()))?;
+    crate::agreed::as_seen(Some(terms.amount()), seen)?;
+    sqlx::query("UPDATE payroll_ticket_requests SET agreed = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .bind(serde_json::to_value(&terms).map_err(|_| AppError::internal())?)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("write what was approved of a ticket request"))?;
+    Ok(())
+}
+
 /// The decide guard of ticket requests: the LAST approval is refused while there is no amount.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AmountGuard;
@@ -1129,14 +1165,16 @@ pub(crate) async fn decide(
     let Some(ticket) = hold(tx, id).await?.filter(waits) else {
         return Ok(false);
     };
-    let (terms, problem) = if status == TripStatus::Approved {
-        let today = Today::of(tx, &[ticket.employee_id]).await?;
-        match today.terms(ticket.employee_id, ticket.family_members) {
-            Ok(terms) => (Some(terms), None),
-            Err(problem) => (None, Some(problem)),
+    let (terms, problem) = match (status, ticket.agreed.clone()) {
+        (TripStatus::Approved, Some(agreed)) => (Some(agreed), None),
+        (TripStatus::Approved, None) => {
+            let today = Today::of(tx, &[ticket.employee_id]).await?;
+            match today.terms(ticket.employee_id, ticket.family_members) {
+                Ok(terms) => (Some(terms), None),
+                Err(problem) => (None, Some(problem)),
+            }
         }
-    } else {
-        (None, None)
+        _ => (None, None),
     };
     let amount = terms.as_ref().map(TicketTerms::amount);
     sqlx::query(

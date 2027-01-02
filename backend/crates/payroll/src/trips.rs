@@ -2,15 +2,16 @@
 //! and its approvals request (type [`APPROVAL_TYPE_CODE`]) in one transaction; who decides is the approval chain of the company, and
 //! the decision comes back through [`crate::decision`].
 //!
-//! - **What it pays** comes from his trip policy ([`crate::trip_policies`], [`crate::trip_amount`]) and is written into the trip once,
-//!   when the approval is applied. The last approval is refused while there is no amount ([`AmountGuard`]): no policy, no such city in
-//!   it, or a rule that is not settled. Earlier steps, a refusal and a return are never stopped. Should the policy change between the
-//!   approval and the job that applies it, the trip is approved without an amount and says why; nothing is paid for it.
+//! - **What it pays** is the amount of his trip policy for the days of the trip ([`crate::trip_policies`], [`crate::trip_amount`]), or what
+//!   HR typed in its place ([`set_amount`]). It is worked out at each reading until the approval, which keeps the amount the approver saw
+//!   ([`crate::agreed`]); the job that applies the approval writes it into the trip. A trip without a policy is approved too; HR types its
+//!   amount before or after. Whoever changed an amount does not give the last approval ([`AmountGuard`]).
+//! - **Paid outside payroll**, when HR says so: no run pays it.
 //! - **How it is paid**: [`crate::trip_pay`]. The next calculation of an open run takes it.
 //! - **Its days** need no attendance from the approval on ([`attendance::trips`]).
 //! - **Cancelled** ([`withdraw`]): an approved trip comes off an open run, and its days need attendance again. A run that was sent,
 //!   approved or locked keeps what it carries, so the trip is refused then. One that waits is cancelled in its approval request.
-//! - Purpose and reason are free text under RLS: never logged, in a notice, in the audit log or in the request.
+//! - Purpose, note and reason are free text under RLS: never logged, in a notice, in the audit log or in the request.
 //!
 //! Lock order: the open runs, then the trip, then the people and sheets of its days; a calculation has its run, then the trips.
 
@@ -38,7 +39,7 @@ use crate::entry_ways::EntryPaymentWay;
 use crate::open_payments::needle;
 use crate::payments::month_of;
 use crate::trip_amount::{
-    Offer, TripAllowance, TripAllowances, TripDays, TripProblem, TripTerms, offer, open_allowances,
+    TripAllowances, TripDays, TripProblem, TripTerms, TripWorking, terms_of, working,
 };
 use crate::trip_pay::BUSINESS_TRIP;
 use crate::trip_policies::{
@@ -53,6 +54,8 @@ use crate::{
 /// The approvals request type of business trips.
 pub const APPROVAL_TYPE_CODE: &str = "business_trip";
 pub const SUBMITTED: Action = Action::new("payroll.trip.submit");
+/// HR typed an amount, marked the trip as paid outside payroll, or took that back.
+pub const AMOUNT_SET: Action = Action::new("payroll.trip.amount");
 pub const DECIDED: Action = Action::new("payroll.trip.decide");
 pub const WITHDRAWN: Action = Action::new("payroll.trip.withdraw");
 
@@ -62,6 +65,8 @@ pub const IN_PAYROLL: &str = "IN_PAYROLL";
 const ENTITY_TYPE: &str = "payroll_trip";
 /// Most days of one trip (migration 0173 CHECK), and how far from today it can start.
 const MAX_DAYS: i64 = 366;
+/// Highest amount that is typed, in halalas (migration 0180 CHECK).
+const MAX_AMOUNT: i64 = 1_000_000_000;
 const RECORD_STATE_CHANGED: EventType = EventType::from_static("record.state_changed");
 
 /// The built-in type with its default chain: HR. Who decides is the company's own setting.
@@ -148,6 +153,24 @@ pub struct TripWithdrawal {
     pub reason: String,
 }
 
+/// What HR said about the amount of a trip, when and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(as = PayrollTripAmountChange))]
+pub struct TripAmountChange {
+    /// Typed in place of the policy's amount; null: the amount was left as it is.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub amount: Option<Money>,
+    /// He got the amount outside payroll, so no run pays it and no settlement names it.
+    pub paid_outside_run: bool,
+    pub note: String,
+    pub at: Timestamp,
+    /// Null: a user without an employee file.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub by: Option<EmployeeRef>,
+    pub by_membership_id: Uuid,
+}
+
 /// A business trip of one employee to one city (T-0270).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -158,28 +181,35 @@ pub struct Trip {
     pub city: TripCity,
     pub first_day: CivilDate,
     pub last_day: CivilDate,
-    /// From the first day to the last, both counted. For reading only: no amount is worked out from it here.
+    /// From the first day to the last, both counted. How many are paid: `working`.
     pub calendar_days: i32,
     pub purpose: String,
     pub allowances: TripAllowances,
     pub status: TripStatus,
-    /// PENDING: why it cannot be approved now. APPROVED or WITHDRAWN: his policy changed at the moment of the approval, so there is no
-    /// amount and nothing is paid. Null: nothing stops it.
+    /// Why there is no amount: the policy gives none and nobody typed one. It stops no approval; nothing is paid until somebody types it.
+    /// Null: there is an amount, or the trip was never approved.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub problem: Option<TripProblem>,
-    /// With `problem` TRIP_AMOUNT_RULE_OPEN of a waiting trip the allowances that stop the approval; otherwise empty.
-    pub open_allowances: Vec<TripAllowance>,
-    /// false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds
+    /// false: `terms`, `working`, `amount`, `amount_change` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds
     /// `payroll.run.read` on him. A list shows a step nothing more than his rights.
     pub amounts_shown: bool,
-    /// Null also while the trip waits and `problem` is NO_TRIP_POLICY or CITY_NOT_IN_POLICY, and for a trip that was never approved.
+    /// Null also when no trip policy has him or it does not have the city, and for a trip that was never approved.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub terms: Option<TripTerms>,
-    /// While it waits: what it pays if it is approved now, null while `problem` says why not. Frozen at the approval.
+    /// How the policy's amount is worked out from `terms`; `working.total` is the proposal. Null with `terms`.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub working: Option<TripWorking>,
+    /// What it pays: the amount HR typed, otherwise `working.total`. While it waits: as of now; the decision sends it as `seen_amount`.
+    /// From the approval on it stays. Null while `problem` says why.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
-    /// Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first
-    /// month or a later one, unless a settlement pays it (`in_settlement`).
+    /// Null: nobody changed anything.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub amount_change: Option<TripAmountChange>,
+    /// The caller has the right to use `setPayrollTripAmount` on this trip as it is now.
+    pub may_change_amount: bool,
+    /// Null while no run carries it: an approved trip with an amount above 0 that was not paid outside payroll enters the next
+    /// calculation of an open run of its first month or a later one, unless a settlement pays it (`in_settlement`).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub payment: Option<TripPayment>,
     /// A settlement of his that is not cancelled has the item of business trips, so no payroll run takes this trip while `payment` is null:
@@ -223,7 +253,9 @@ pub struct TripPage {
 #[cfg_attr(feature = "openapi", schema(as = PayrollTripChoice))]
 pub struct TripChoice {
     pub city: TripCity,
-    /// What the policy pays there; null for a caller who may not see it.
+    /// His policy has it. false: the trip can be asked for, and HR types what it pays.
+    pub in_policy: bool,
+    /// What the policy pays there for a day; null for a caller who may not see it, and for a city his policy does not have.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub destination: Option<TripDestination>,
 }
@@ -237,17 +269,14 @@ pub struct TripForm {
     /// Business trips are switched off in the pay items, for the company or his pay group of this month: no trip can be asked for
     /// (409 TRIPS_STOPPED).
     pub stopped: bool,
-    /// Null: no trip policy has him, so no trip can be asked for (409 NO_TRIP_POLICY).
+    /// Null: no trip policy has him. He can ask for a trip, and HR types what it pays.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub policy: Option<TripPolicyRef>,
     /// Of the policy.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub stay_basis: Option<TripStayBasis>,
-    /// The cities of his policy, in the order of the policy.
+    /// The cities of his policy, in the order of the policy, then the other trip cities of the company by name.
     pub destinations: Vec<TripChoice>,
-    /// The allowances whose amount for several days is not settled yet: a trip that has one of them, where the policy pays more than 0
-    /// for it, can be asked for but not approved (TRIP_AMOUNT_RULE_OPEN).
-    pub open_allowances: Vec<TripAllowance>,
 }
 
 /// A new business trip.
@@ -259,7 +288,7 @@ pub struct TripInput {
     /// Omit for yourself (your user must be linked to an employee).
     #[serde(default)]
     pub employee_id: Option<Uuid>,
-    /// A city of his trip policy.
+    /// A trip city of the company.
     pub city_id: Uuid,
     pub first_day: CivilDate,
     /// May be the first day.
@@ -279,8 +308,26 @@ pub struct TripWithdrawInput {
     pub reason: String,
 }
 
+/// What HR says about the amount of a trip; it replaces what was said before.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(as = PayrollTripAmountInput))]
+#[serde(deny_unknown_fields)]
+pub struct TripAmountInput {
+    /// What the trip pays, 0 to 10,000,000 SAR. Null or omitted: what the policy gives.
+    #[serde(default)]
+    pub amount: Option<Money>,
+    /// He got it outside payroll: no run pays it.
+    pub paid_outside_run: bool,
+    /// 3–300 characters; who may see the amount reads it. Required with an amount or `paid_outside_run`, otherwise ignored.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct TripFilter {
+    /// Only approved trips without an amount that were not paid outside payroll: somebody has to type it.
+    pub needs_amount: bool,
     pub employee_id: Option<Uuid>,
     pub status: Option<TripStatus>,
     /// Part of the name or the employee number.
@@ -295,18 +342,20 @@ macro_rules! select_trips {
         "SELECT t.id, t.employee_id, t.city_id, c.name AS city_name, t.first_day, t.last_day, t.purpose, t.accommodation, \
              t.transport, t.food, t.status, t.approval_request_id, t.requested_by_membership_id, t.decided_at, t.terms, t.amount, \
              t.amount_problem, t.pay_run_id, t.pay_way, r.period_start AS pay_month, t.withdrawn_at, t.withdrawn_by_membership_id, \
-             t.withdraw_reason, t.created_at \
+             t.withdraw_reason, t.created_at, t.typed_amount, t.paid_outside_run, t.amount_note, t.amount_set_at, \
+             t.amount_set_by_membership_id, t.agreed \
              FROM payroll_trips t \
              JOIN payroll_trip_cities c ON c.tenant_id = t.tenant_id AND c.id = t.city_id \
              LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id "
     };
 }
 
-/// Which trips a list shows: $2 one employee, $3 a status, $4 the employees a search found.
+/// Which trips a list shows: $2 one employee, $3 a status, $4 the employees a search found, $5 only those that need an amount.
 macro_rules! listed {
     () => {
         "WHERE t.tenant_id = $1 AND ($2::uuid IS NULL OR t.employee_id = $2) AND ($3::text IS NULL OR t.status = $3) \
-         AND ($4::uuid[] IS NULL OR t.employee_id = ANY($4)) "
+         AND ($4::uuid[] IS NULL OR t.employee_id = ANY($4)) \
+         AND (NOT $5 OR (t.status = 'APPROVED' AND t.amount IS NULL AND NOT t.paid_outside_run)) "
     };
 }
 
@@ -328,6 +377,29 @@ struct Stored {
     payment: Option<TripPayment>,
     withdrawn: Option<(DateTime<Utc>, Uuid, String)>,
     created_at: DateTime<Utc>,
+    change: Option<Change>,
+    /// What the last approval saw.
+    agreed: Option<Figure>,
+}
+
+/// [`TripAmountChange`] as it is stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Change {
+    typed: Option<i64>,
+    outside: bool,
+    note: String,
+    at: DateTime<Utc>,
+    by: Uuid,
+}
+
+/// What a trip pays, or why there is no amount.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Figure {
+    /// Of the policy; `None`: it has nothing to say.
+    terms: Option<TripTerms>,
+    /// Halalas.
+    amount: Option<i64>,
+    problem: Option<TripProblem>,
 }
 
 fn stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
@@ -388,6 +460,25 @@ fn stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
             _ => None,
         },
         created_at: row.try_get("created_at")?,
+        change: match (
+            row.try_get::<Option<String>, _>("amount_note")?,
+            row.try_get::<Option<DateTime<Utc>>, _>("amount_set_at")?,
+            row.try_get::<Option<Uuid>, _>("amount_set_by_membership_id")?,
+        ) {
+            (Some(note), Some(at), Some(by)) => Some(Change {
+                typed: row.try_get("typed_amount")?,
+                outside: row.try_get("paid_outside_run")?,
+                note,
+                at,
+                by,
+            }),
+            _ => None,
+        },
+        agreed: row
+            .try_get::<Option<Value>, _>("agreed")?
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| unknown("unreadable agreed trip amount"))?,
     })
 }
 
@@ -419,8 +510,31 @@ async fn hold(tx: &mut TenantTx, id: Uuid) -> Result<Option<Stored>, AppError> {
 }
 
 impl Stored {
-    fn offer(&self, policy: Option<&TripPolicySummary>) -> Offer {
-        offer(policy, self.city.id, self.allowances, self.days)
+    /// What it would pay if it were approved now, by `policy`, the one he has today.
+    fn figure(&self, policy: Option<&TripPolicySummary>) -> Result<Figure, AppError> {
+        let typed = self.change.as_ref().and_then(|change| change.typed);
+        let (terms, problem) = match terms_of(policy, self.city.id) {
+            Ok(terms) => (Some(terms), None),
+            Err(problem) => (None, Some(problem)),
+        };
+        let amount = match (typed, &terms) {
+            (Some(typed), _) => Some(typed),
+            (None, Some(terms)) => Some(self.working(terms)?.total.halalas()),
+            (None, None) => None,
+        };
+        Ok(Figure {
+            terms,
+            amount,
+            problem: problem.filter(|_| amount.is_none()),
+        })
+    }
+
+    fn working(&self, terms: &TripTerms) -> Result<TripWorking, AppError> {
+        working(terms, self.allowances, self.days)
+    }
+
+    fn outside(&self) -> bool {
+        self.change.as_ref().is_some_and(|change| change.outside)
     }
 
     fn fact_days(&self) -> attendance::sheet::FactDays {
@@ -433,10 +547,11 @@ impl Stored {
 }
 
 impl Stored {
-    /// Approved with an amount, and no run carries it.
+    /// Approved with an amount, not paid outside payroll, and no run carries it.
     fn waits_for_a_run(&self) -> bool {
         self.status == TripStatus::Approved
             && self.payment.is_none()
+            && !self.outside()
             && self.amount.is_some_and(|amount| amount > 0)
     }
 }
@@ -605,6 +720,7 @@ async fn shown(
         [
             Some(trip.requested_by),
             trip.withdrawn.as_ref().map(|(_, by, _)| *by),
+            trip.change.as_ref().map(|change| change.by),
         ]
     });
     let named: HashSet<Uuid> = people.iter().copied().chain(members.flatten()).collect();
@@ -631,22 +747,28 @@ async fn shown(
                 && settled
                     .get(&trip.employee_id)
                     .is_some_and(|to| trip.days.first.as_naive() <= *to);
-            let (problem, open_allowances, terms, amount) = match trip.status {
-                TripStatus::Pending => {
-                    let offer = trip.offer(policies.get(&trip.employee_id));
-                    let (amount, refusal) = match offer.amount {
-                        Ok(amount) => (Some(amount), None),
-                        Err(refusal) => (None, Some(refusal)),
-                    };
-                    (
-                        refusal.as_ref().map(|refusal| refusal.problem),
-                        refusal.map(|refusal| refusal.open).unwrap_or_default(),
-                        offer.terms,
-                        amount,
-                    )
+            let (problem, terms, amount) = match (trip.status, &trip.agreed) {
+                // Approved a moment ago; the job has not applied it yet.
+                (TripStatus::Pending, Some(agreed)) => {
+                    (agreed.problem, agreed.terms.clone(), agreed.amount)
                 }
-                _ => (trip.problem, Vec::new(), trip.terms, trip.amount),
+                (TripStatus::Pending, None) => {
+                    let figure = trip.figure(policies.get(&trip.employee_id))?;
+                    (figure.problem, figure.terms, figure.amount)
+                }
+                _ => (trip.problem, trip.terms.clone(), trip.amount),
             };
+            let working = terms
+                .as_ref()
+                .map(|terms| trip.working(terms))
+                .transpose()?;
+            let may_change_amount = viewer.sees_amounts(caller, trip.employee_id, subject)
+                && viewer.own != Some(trip.employee_id)
+                && viewer.manages(caller, subject)
+                && match trip.status {
+                    TripStatus::Pending => trip.agreed.is_none(),
+                    status => status == TripStatus::Approved,
+                };
             Ok(Trip {
                 id: trip.id,
                 employee: refs
@@ -662,10 +784,21 @@ async fn shown(
                 allowances: trip.allowances,
                 status: trip.status,
                 problem,
-                open_allowances,
                 amounts_shown,
                 terms: terms.filter(|_| amounts_shown),
+                working: working.filter(|_| amounts_shown),
                 amount: amount.filter(|_| amounts_shown).map(Money::from_halalas),
+                amount_change: trip.change.filter(|_| amounts_shown).map(|change| {
+                    TripAmountChange {
+                        amount: change.typed.map(Money::from_halalas),
+                        paid_outside_run: change.outside,
+                        note: change.note,
+                        at: Timestamp::from_datetime(change.at),
+                        by: refs.get(&change.by).cloned(),
+                        by_membership_id: change.by,
+                    }
+                }),
+                may_change_amount,
                 payment: trip.payment.filter(|_| amounts_shown),
                 in_settlement,
                 may_withdraw,
@@ -696,6 +829,21 @@ async fn show_one(
     shown.pop().ok_or_else(AppError::internal)
 }
 
+/// The trip cities of the company, by name.
+async fn all_cities(tx: &mut TenantTx) -> Result<Vec<TripCity>, AppError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, name FROM payroll_trip_cities WHERE tenant_id = $1 ORDER BY name_key, id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the trip cities"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name)| TripCity { id, name })
+        .collect())
+}
+
 // --- services ------------------------------------------------------------------------------------------------------------
 
 /// What a new trip can be, by the trip policy he has today. The rights of [`submit`]. 400 `employee_id` NOT_LINKED.
@@ -721,27 +869,40 @@ pub async fn form(
         .await?
         .pop()
         .ok_or_else(AppError::internal)?;
+    let cities = all_cities(&mut tx).await?;
     tx.commit().await?;
+    let of_policy = policy
+        .as_ref()
+        .map(|policy| policy.destinations.clone())
+        .unwrap_or_default();
+    let others: Vec<TripChoice> = cities
+        .into_iter()
+        .filter(|city| of_policy.iter().all(|place| place.city_id != city.id))
+        .map(|city| TripChoice {
+            city,
+            in_policy: false,
+            destination: None,
+        })
+        .collect();
     Ok(TripForm {
         employee,
         stopped,
-        open_allowances: policy.as_ref().map(open_allowances).unwrap_or_default(),
         stay_basis: policy.as_ref().map(|policy| policy.stay_basis),
         policy: policy.as_ref().map(|policy| TripPolicyRef {
             id: policy.id,
             name: policy.name.clone(),
         }),
-        destinations: policy
-            .map(|policy| policy.destinations)
-            .unwrap_or_default()
+        destinations: of_policy
             .into_iter()
             .map(|place| TripChoice {
                 city: TripCity {
                     id: place.city_id,
                     name: place.city_name.clone(),
                 },
+                in_policy: true,
                 destination: sees.then_some(place),
             })
+            .chain(others)
             .collect(),
     })
 }
@@ -766,8 +927,8 @@ fn format_errors(input: &TripInput, today: NaiveDate) -> Vec<kernel::FieldError>
 
 /// Asks for a trip: for oneself with `payroll.trip.request`, for another employee with `payroll.trip.request_on_behalf` on him. The
 /// approvals permissions apply as well. 400 `employee_id` NOT_LINKED, `first_day` OUT_OF_RANGE, `last_day` BEFORE_FIRST_DAY / TOO_LONG,
-/// `purpose` INVALID_LENGTH; 409 `employee_id` TRIPS_STOPPED (the item is off for him) / NO_TRIP_POLICY, `city_id` CITY_NOT_IN_POLICY, `first_day` TRIP_OVERLAPS / NOT_EMPLOYED.
-/// An amount rule that is open refuses nothing here. Audited.
+/// `purpose` INVALID_LENGTH, `city_id` NOT_FOUND; 409 `employee_id` TRIPS_STOPPED (the item is off for him), `first_day` TRIP_OVERLAPS /
+/// NOT_EMPLOYED. Without a policy, or its city, the trip has no amount until HR types it. Audited.
 pub async fn submit(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -802,29 +963,15 @@ pub async fn submit(
             "NOT_EMPLOYED",
         ));
     }
-    let policy = of_employees(&mut tx, &[employee.id])
-        .await?
-        .remove(&employee.id);
     let days = TripDays {
         first: input.first_day,
         last: input.last_day,
     };
-    let offer = offer(policy.as_ref(), input.city_id, input.allowances, days);
-    let problem = offer.amount.err().map(|refusal| refusal.problem);
-    let Some(terms) = offer.terms else {
-        return Err(match problem {
-            Some(TripProblem::CityNotInPolicy) => conflict(
-                "The business trip policy of this employee does not have this city.",
-                "city_id",
-                TripProblem::CityNotInPolicy.code(),
-            ),
-            _ => conflict(
-                "No business trip policy has this employee, so nobody knows what the trip pays. Put him into a policy first.",
-                "employee_id",
-                TripProblem::NoTripPolicy.code(),
-            ),
-        });
-    };
+    let city = all_cities(&mut tx)
+        .await?
+        .into_iter()
+        .find(|city| city.id == input.city_id)
+        .ok_or_else(|| invalid("city_id", "NOT_FOUND"))?;
     let overlaps: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM payroll_trips WHERE tenant_id = $1 AND employee_id = $2 \
          AND status IN ('PENDING', 'APPROVED') AND first_day <= $4 AND last_day >= $3)",
@@ -861,7 +1008,7 @@ pub async fn submit(
     .await
     .map_err(query_failed("insert a business trip"))?;
     let mut facts = json!({
-        "city": terms.destination.city_name, "first_day": input.first_day.to_string(),
+        "city": city.name, "first_day": input.first_day.to_string(),
         "last_day": input.last_day.to_string(), "days": days.calendar(),
     });
     if let Some(codes) = input.allowances.codes() {
@@ -979,6 +1126,7 @@ pub async fn list(
         .bind(employee)
         .bind(status)
         .bind(&found)
+        .bind(filter.needs_amount)
         .fetch_one(&mut *tx)
         .await
         .map_err(query_failed("count business trips"))?;
@@ -986,12 +1134,13 @@ pub async fn list(
     let rows = sqlx::query(concat!(
         select_trips!(),
         listed!(),
-        "AND ($5::date IS NULL OR (t.first_day, t.id) < ($5, $6)) ORDER BY t.first_day DESC, t.id DESC LIMIT $7"
+        "AND ($6::date IS NULL OR (t.first_day, t.id) < ($6, $7)) ORDER BY t.first_day DESC, t.id DESC LIMIT $8"
     ))
     .bind(tenant)
     .bind(employee)
     .bind(status)
     .bind(&found)
+    .bind(filter.needs_amount)
     .bind(after_day)
     .bind(after_id)
     .bind(i64::from(page.limit) + 1)
@@ -1087,7 +1236,7 @@ pub async fn withdraw(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("cancel a business trip"))?;
-    if trip.amount.is_some_and(|amount| amount > 0) {
+    if trip.amount.is_some_and(|amount| amount > 0) && !trip.outside() {
         let on = crate::trip_pay::Stale::Withdrawn(run);
         crate::trip_pay::ask_for_calculation(&mut tx, trip.employee_id, trip.days.first, on)
             .await?;
@@ -1129,11 +1278,226 @@ pub async fn withdraw(
     Ok(answer)
 }
 
+/// Says what a trip pays: an amount in place of the policy's, and whether he got it outside payroll. Needs `payroll.trip.manage` and
+/// `payroll.run.read` on him.
+///
+/// - While it waits: any time before the last approval. Whoever did it does not give the last approval, the account owner excepted.
+/// - Approved without an amount: the amount once, by somebody who neither asked for the trip nor decided it, the account owner excepted:
+///   no approver sees it any more, only who approves the run.
+/// - Approved: that it was paid outside payroll, or not after all. It comes off an open run, which then asks for a new calculation.
+///
+/// 400 `amount` OUT_OF_RANGE, `note` INVALID_LENGTH; 403 `trip_id` OWN_RECORD; 409 `status` NOT_OPEN (refused, cancelled) / BEING_APPROVED
+/// (the last approval was given a moment ago: read it again), `amount` ALREADY_APPROVED, `member` PARTY_TO_THE_TRIP, `status`
+/// [`IN_PAYROLL`] / BANK_FILE_EXPORTED. The same again changes nothing. Audited with the amounts, without the note.
+pub async fn set_amount(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &TripAmountInput,
+) -> Result<Trip, AppError> {
+    let (typed, note) = checked_amount(input)?;
+    let me = caller.principal.membership_id;
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, TRIP_MANAGE).await?;
+    let trip = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    let employee = require_on_employee(&mut tx, caller, TRIP_MANAGE, trip.employee_id).await?;
+    require_on_employee(&mut tx, caller, RUN_READ, trip.employee_id).await?;
+    if employee.membership_id == Some(me) {
+        return Err(AppError {
+            code: ErrorCode::Forbidden,
+            message: "Nobody sets the amount of his own trip.".to_owned(),
+            details: vec![field_error("trip_id", "OWN_RECORD")],
+        });
+    }
+    // The runs before the trip, as a calculation takes them.
+    lock_open_runs(&mut tx).await?;
+    let trip = hold(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    let before = (
+        trip.change.as_ref().and_then(|change| change.typed),
+        trip.outside(),
+    );
+    let after = (typed, input.paid_outside_run);
+    let same_note = note.as_deref() == trip.change.as_ref().map(|change| change.note.as_str());
+    if before == after && same_note {
+        let answer = show_one(module, &mut tx, caller, id).await?;
+        tx.commit().await?;
+        return Ok(answer);
+    }
+    let types_it = before.0 != after.0;
+    match trip.status {
+        TripStatus::Pending => {
+            // The approval of a moment ago: its job has not run yet.
+            let waits = match trip.approval_request_id {
+                Some(request) => matches!(
+                    approvals::requests::status_of(&mut tx, request).await?,
+                    Some(
+                        approvals::requests::RequestStatus::InApproval
+                            | approvals::requests::RequestStatus::Returned
+                    )
+                ),
+                None => true,
+            };
+            if trip.agreed.is_some() || !waits {
+                return Err(conflict(
+                    "This trip was decided a moment ago. Read it again.",
+                    "status",
+                    "BEING_APPROVED",
+                ));
+            }
+        }
+        TripStatus::Approved if types_it => may_type_late(&mut tx, &trip, typed, me).await?,
+        TripStatus::Approved => {}
+        _ => {
+            return Err(conflict(
+                "This trip was refused or cancelled, so it pays nothing.",
+                "status",
+                "NOT_OPEN",
+            ));
+        }
+    }
+    let run = trip.payment.as_ref().map(|payment| payment.run_id);
+    let comes_off = run.filter(|_| input.paid_outside_run);
+    if let Some(run) = comes_off {
+        crate::trip_pay::may_let_go(&mut tx, run).await?;
+    }
+    let approved = trip.status == TripStatus::Approved;
+    sqlx::query(
+        "UPDATE payroll_trips SET typed_amount = $3, paid_outside_run = $4, amount_note = $5, \
+           amount_set_at = CASE WHEN $5::text IS NOT NULL THEN now() END, \
+           amount_set_by_membership_id = CASE WHEN $5::text IS NOT NULL THEN $6::uuid END, \
+           amount = CASE WHEN $7 THEN $3 ELSE amount END, amount_problem = CASE WHEN $7 THEN NULL ELSE amount_problem END, \
+           pay_run_id = CASE WHEN $4 THEN NULL ELSE pay_run_id END, pay_way = CASE WHEN $4 THEN NULL ELSE pay_way END \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(typed)
+    .bind(input.paid_outside_run)
+    .bind(&note)
+    .bind(me)
+    .bind(approved && types_it)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("set the amount of a business trip"))?;
+    let pays = typed.or(trip.amount).is_some_and(|amount| amount > 0);
+    if approved && pays && before != after {
+        let why = if input.paid_outside_run {
+            crate::trip_pay::Stale::Withdrawn(run)
+        } else {
+            crate::trip_pay::Stale::Approved
+        };
+        crate::trip_pay::ask_for_calculation(&mut tx, trip.employee_id, trip.days.first, why)
+            .await?;
+    }
+    let said = |(amount, outside): (Option<i64>, bool)| json!({ "typed_amount": amount, "paid_outside_run": outside });
+    let actor = Actor::from_principal(&caller.principal);
+    let values = (Some(said(before)), said(after));
+    record(&mut tx, &actor, meta, AMOUNT_SET, id, values).await?;
+    let answer = show_one(module, &mut tx, caller, id).await?;
+    tx.commit().await?;
+    Ok(answer)
+}
+
+/// The amount in halalas and the note; no note when nothing is changed by hand.
+fn checked_amount(input: &TripAmountInput) -> Result<(Option<i64>, Option<String>), AppError> {
+    let typed = input.amount.map(Money::halalas);
+    if typed.is_some_and(|amount| !(0..=MAX_AMOUNT).contains(&amount)) {
+        return Err(invalid("amount", "OUT_OF_RANGE"));
+    }
+    if typed.is_none() && !input.paid_outside_run {
+        return Ok((None, None));
+    }
+    let note = input.note.as_deref().unwrap_or_default().trim();
+    if !(3..=300).contains(&note.chars().count()) {
+        return Err(invalid("note", "INVALID_LENGTH"));
+    }
+    Ok((typed, Some(note.to_owned())))
+}
+
+/// May `me` type the amount of a trip that was approved without one?
+async fn may_type_late(
+    tx: &mut TenantTx,
+    trip: &Stored,
+    typed: Option<i64>,
+    me: Uuid,
+) -> Result<(), AppError> {
+    if trip.amount.is_some() || typed.is_none() {
+        return Err(conflict(
+            "The amount of this trip was approved and stays. Cancel the trip and ask for it again, or mark it as paid outside payroll.",
+            "amount",
+            "ALREADY_APPROVED",
+        ));
+    }
+    let party = match trip.approval_request_id {
+        Some(request) => approvals::requests::is_party(tx, request, me)
+            .await?
+            .unwrap_or_default(),
+        None => trip.requested_by == me,
+    };
+    if party && !crate::stand_in::is_account_owner(tx, me).await? {
+        return Err(conflict(
+            "This trip was approved without an amount. Somebody who neither asked for it nor decided it types the amount, or the account owner.",
+            "member",
+            "PARTY_TO_THE_TRIP",
+        ));
+    }
+    Ok(())
+}
+
 // --- the approval --------------------------------------------------------------------------------------------------------
 
-/// The decide guard of trips: the LAST approval is refused while the trip has no amount.
+/// 409 `member`: he changed what this trip pays, so somebody else gives the last approval.
+pub const CHANGED_THE_AMOUNT: &str = "CHANGED_THE_AMOUNT";
+
+/// The decide guard of trips: whoever changed the amount by hand, or took that back, does not give the LAST approval, the account owner
+/// excepted. A trip without an amount is approved.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AmountGuard;
+
+async fn refuse_changer(tx: &mut TenantTx, id: Uuid, member: Uuid) -> Result<(), AppError> {
+    let changed = audit::actors::of(tx, ENTITY_TYPE, &[id], &[AMOUNT_SET]).await?;
+    if !changed.contains(&member) || crate::stand_in::is_account_owner(tx, member).await? {
+        return Ok(());
+    }
+    Err(conflict(
+        "Whoever changed the amount of a trip does not give its last approval. Another approver of this step decides it, or it is handed to \
+         another person.",
+        "member",
+        CHANGED_THE_AMOUNT,
+    ))
+}
+
+/// The approval of `decider` approved the trip: he saw `seen`, and that is what it pays ([`crate::agreed`]).
+pub(crate) async fn agree(
+    tx: &mut TenantTx,
+    id: Uuid,
+    decider: Uuid,
+    seen: Option<i64>,
+) -> Result<(), AppError> {
+    let Some(trip) = hold(tx, id)
+        .await?
+        .filter(|trip| trip.status == TripStatus::Pending)
+    else {
+        return Ok(());
+    };
+    // Asked again here: an approval of an earlier step is the last one when the steps after it are passed.
+    refuse_changer(tx, id, decider).await?;
+    let policies = of_employees(tx, &[trip.employee_id]).await?;
+    let figure = trip.figure(policies.get(&trip.employee_id))?;
+    crate::agreed::as_seen(figure.amount, seen)?;
+    sqlx::query("UPDATE payroll_trips SET agreed = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .bind(serde_json::to_value(&figure).map_err(|_| AppError::internal())?)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("write what was approved of a business trip"))?;
+    Ok(())
+}
 
 impl approvals::DecideGuard for AmountGuard {
     fn check<'a>(
@@ -1142,23 +1506,22 @@ impl approvals::DecideGuard for AmountGuard {
         attempt: approvals::DecideAttempt<'a>,
     ) -> approvals::GuardFuture<'a> {
         Box::pin(async move {
-            let (APPROVAL_TYPE_CODE, approvals::requests::Decision::Approve, true, Some(id)) = (
+            let (APPROVAL_TYPE_CODE, approvals::requests::Decision::Approve, true) = (
                 attempt.request_type_code,
                 attempt.decision,
                 attempt.last_step,
-                attempt.entity_ref,
             ) else {
                 return Ok(());
             };
-            let Some(trip) = load(tx, id).await? else {
-                return Ok(());
-            };
-            let policies = of_employees(tx, &[trip.employee_id]).await?;
-            trip.offer(policies.get(&trip.employee_id))
-                .amount
-                .map(|_| ())
-                .map_err(|refusal| refusal.as_error())
+            match (attempt.entity_ref, attempt.decider) {
+                (Some(id), Some(member)) => refuse_changer(tx, id, member).await,
+                _ => Ok(()),
+            }
         })
+    }
+
+    fn judges_people(&self) -> bool {
+        true
     }
 }
 
@@ -1191,7 +1554,8 @@ impl approvals::TakenBack for TakenBackTrips {
     }
 }
 
-/// Applies the decision of `approval` (job [`crate::decision`]). On an approval the policy's words and the amount are written down,
+/// Applies the decision of `approval` (job [`crate::decision`]). On an approval the policy's words and the amount the approver saw are
+/// written down,
 /// its days leave attendance, and a calculated run that could carry it asks for a new calculation. False: no waiting trip of this
 /// approval, so an event that comes twice does nothing.
 pub(crate) async fn decide(
@@ -1212,12 +1576,14 @@ pub(crate) async fn decide(
     };
     let approved = status == TripStatus::Approved;
     let (terms, amount, problem) = if approved {
-        let policies = of_employees(tx, &[trip.employee_id]).await?;
-        let offer = trip.offer(policies.get(&trip.employee_id));
-        match offer.amount {
-            Ok(amount) => (offer.terms, Some(amount), None),
-            Err(refusal) => (None, None, Some(refusal.problem)),
-        }
+        let figure = match &trip.agreed {
+            Some(agreed) => agreed.clone(),
+            None => {
+                let policies = of_employees(tx, &[trip.employee_id]).await?;
+                trip.figure(policies.get(&trip.employee_id))?
+            }
+        };
+        (figure.terms, figure.amount, figure.problem)
     } else {
         (None, None, None)
     };
@@ -1240,7 +1606,7 @@ pub(crate) async fn decide(
     .await
     .map_err(query_failed("decide a business trip"))?;
     if approved {
-        if amount.is_some_and(|amount| amount > 0) {
+        if amount.is_some_and(|amount| amount > 0) && !trip.outside() {
             let on = crate::trip_pay::Stale::Approved;
             crate::trip_pay::ask_for_calculation(tx, trip.employee_id, trip.days.first, on).await?;
         }
@@ -1364,7 +1730,7 @@ mod tests {
                 json!(problem.code())
             );
         }
-        for allowance in TripAllowance::ALL {
+        for allowance in crate::trip_amount::TripAllowance::ALL {
             assert_eq!(
                 serde_json::to_value(allowance).unwrap(),
                 json!(allowance.code())

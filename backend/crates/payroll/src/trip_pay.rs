@@ -75,6 +75,8 @@ struct Kind {
     unpaid: &'static str,
     /// Of the employee $2, approved with an amount and on no run.
     free: &'static str,
+    /// Of the employee $2, approved without an amount that somebody has to type.
+    no_amount: &'static str,
     /// Does a run that is not locked, or was locked after $3, carry one of the employee $2?
     on_a_run: &'static str,
     /// Carried by the run $2, of the employee $3.
@@ -87,35 +89,40 @@ struct Kind {
 }
 
 /// `$from`: the first day a run has to reach. `$to`: the last one. `$began`: the day it counts from for a settlement that pays it by hand.
+/// `$open`: what else keeps a run from paying it.
 macro_rules! kind {
-    (@to_pay $table:literal, $from:literal, $began:literal, $lock:literal) => {
+    (@to_pay $table:literal, $from:literal, $began:literal, $open:literal, $lock:literal) => {
         concat!(
             "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way, ", $began, " FROM ", $table, " \
-             WHERE tenant_id = $1 AND status = 'APPROVED' AND amount > 0 \
+             WHERE tenant_id = $1 AND status = 'APPROVED' AND amount > 0", $open, " \
                AND (pay_run_id = $2 OR (pay_run_id IS NULL AND NOT $3 AND ", $from, " <= $4)) \
              ORDER BY decided_at, id", $lock
         )
     };
-    ($code:expr, $table:literal, $from:literal, $to:literal, $began:literal) => {
+    ($code:expr, $table:literal, $from:literal, $to:literal, $began:literal, $open:literal) => {
         Kind {
             code: $code,
-            read: kind!(@to_pay $table, $from, $began, ""),
-            lock: kind!(@to_pay $table, $from, $began, " FOR UPDATE"),
+            read: kind!(@to_pay $table, $from, $began, $open, ""),
+            lock: kind!(@to_pay $table, $from, $began, $open, " FOR UPDATE"),
             unpaid: concat!(
                 "SELECT DISTINCT t.employee_id FROM ", $table, " t \
                  LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
-                 WHERE t.tenant_id = $1 AND t.employee_id = ANY($2) AND t.status = 'APPROVED' AND t.amount > 0 \
+                 WHERE t.tenant_id = $1 AND t.employee_id = ANY($2) AND t.status = 'APPROVED' AND t.amount > 0", $open, " \
                    AND (t.pay_run_id IS NULL OR r.status <> 'LOCKED')"
             ),
             free: concat!(
                 "SELECT id, ", $from, ", ", $to, ", ", $began, ", amount FROM ", $table, " \
-                 WHERE tenant_id = $1 AND employee_id = $2 AND status = 'APPROVED' AND amount > 0 AND pay_run_id IS NULL \
+                 WHERE tenant_id = $1 AND employee_id = $2 AND status = 'APPROVED' AND amount > 0", $open, " AND pay_run_id IS NULL \
                  ORDER BY 2, id"
+            ),
+            no_amount: concat!(
+                "SELECT count(*) FROM ", $table, " \
+                 WHERE tenant_id = $1 AND employee_id = $2 AND status = 'APPROVED' AND amount IS NULL", $open
             ),
             on_a_run: concat!(
                 "SELECT EXISTS (SELECT 1 FROM ", $table, " t \
                    JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
-                 WHERE t.tenant_id = $1 AND t.employee_id = $2 AND t.status = 'APPROVED' AND t.amount > 0 \
+                 WHERE t.tenant_id = $1 AND t.employee_id = $2 AND t.status = 'APPROVED' AND t.amount > 0", $open, " \
                    AND (r.status <> 'LOCKED' OR r.locked_at > $3))"
             ),
             carried: concat!(
@@ -148,7 +155,8 @@ const TRIPS: Kind = kind!(
     "payroll_trips",
     "first_day",
     "last_day",
-    "first_day"
+    "first_day",
+    " AND NOT paid_outside_run"
 );
 /// The year began before he asked: somebody who left, came back and asks for the same year is not paid by the settlement he had before.
 const TICKETS: Kind = kind!(
@@ -156,7 +164,8 @@ const TICKETS: Kind = kind!(
     "payroll_ticket_requests",
     "make_date(year, 1, 1)",
     "make_date(year, 12, 31)",
-    "GREATEST(make_date(year, 1, 1), (created_at AT TIME ZONE 'Asia/Riyadh')::date)"
+    "GREATEST(make_date(year, 1, 1), (created_at AT TIME ZONE 'Asia/Riyadh')::date)",
+    ""
 );
 /// Always in this order, so that two calculations lock the rows in the same one.
 const KINDS: [Kind; 2] = [TRIPS, TICKETS];
@@ -307,6 +316,8 @@ pub struct FreeRequest {
 pub struct Unpaid {
     /// No run has them, by their first day.
     pub free: Vec<FreeRequest>,
+    /// How many more are approved without an amount: nobody pays them until somebody types it.
+    pub no_amount: i64,
     /// He is in no later run, so none will take them.
     pub no_run: bool,
     /// A run carries one of his and may still pay it, or was locked after the `since` of the caller.
@@ -332,6 +343,14 @@ pub async fn unpaid_of(
         .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("read the unpaid requests of a leaver"))?;
+    let no_amount: i64 = sqlx::query_scalar(kind.no_amount)
+        .bind(tenant)
+        .bind(employee_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed(
+            "count the requests of a leaver without an amount",
+        ))?;
     let carried: bool = sqlx::query_scalar(kind.on_a_run)
         .bind(tenant)
         .bind(employee_id)
@@ -354,6 +373,7 @@ pub async fn unpaid_of(
                 amount: Money::from_halalas(amount),
             })
             .collect(),
+        no_amount,
         no_run,
         carried,
     })

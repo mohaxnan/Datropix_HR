@@ -57,6 +57,12 @@ up in the reference first: whether its amounts are multiplied by the days of the
 **Server of the first slice (claude-backend, 2027-01-02, branch `task/T-0270-s1-trip-request-server`, migration 0173).** Request through the company's chain, amount frozen at the approval, the run carries it once,
 cancelling, days without punches. The amount of each allowance stays open (claude-orch: no rule of our own), so a trip with an amount above 0 cannot be approved yet. Left for later: several legs, arranging tasks, class, booking.
 
+**Step 2, the amount (claude-backend, 2027-01-02, branch `task/T-0270-trip-amount-server`, PR #1156, migration 0180 signed).** The server proposes the daily amount of the policy by the days; HR may type another one with a
+note, or mark the trip as paid outside payroll. A trip without a policy is approved and HR types its amount. Whoever changed the amount does not give the last approval. The approver approves the amount he saw (q1151-2), for trips and tickets.
+Our own choices: the travel days of the policy are a limit of the paid days (0 = none); nothing is rounded; nobody sets the amount of his own trip; after an approval without an amount only somebody who neither asked nor decided types it.
+DEPLOY (q0180-2): api AND worker run this release before anybody types an amount or marks a trip as paid outside; the worker before it would pay the policy's amount. The page goes out together with the server: approving needs `seen_amount`.
+Clippy clean at 4734b27a1. NOT run: every Rust test. Next: CI, money review, the pages, then a settlement line for each trip and ticket (q1150-3, with the settlement slice).
+
 ## Scope
 - In: the four slices.
 - Out (do NOT do here): online booking with any travel provider, wallets, card payment or a travel credit line (Owner
