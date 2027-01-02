@@ -532,7 +532,7 @@ async fn an_approver_who_left_or_who_sent_the_run_hands_his_step_on() {
     assert_eq!(active, [false, true]);
 
     let (run_a, run_b) = (calculated(&w, a).await, calculated(&w, b).await);
-    for (run, reason) in [(run_a, "no_actor"), (run_b, "self_actor")] {
+    for (run, reason) in [(run_a, "chosen_person_left"), (run_b, "self_actor")] {
         let detail = request(&w, sent(&w, run).await).await;
         // The sender is the only HR admin, so the step goes to the owner, with a line that says why.
         assert_eq!(

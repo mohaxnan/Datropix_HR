@@ -3,12 +3,19 @@
 //! their descriptor ([`crate::kinds::REQUEST_KINDS`], `money`, T-0234); this module holds the rules.
 //!
 //! On such a type:
-//! - no step may say AUTO_APPROVE (neither as its timeout nor as its actor, T-0236), and the last step
-//!   may not say AUTO_SKIP or `if_no_actor` SKIP (refused when a chain is saved, created with the
-//!   type, or published); an AUTO_APPROVE actor stored around the rule waits for HR admin instead
-//!   (`engine::first_active`, reason `auto_held`);
-//! - at run time a stored path that still says so (saved before this rule) is treated as ESCALATE:
-//!   the request stays pending with a person and an audit row records it ([`crate::timeout`]).
+//! - no step may be decided by silence: neither AUTO_SKIP nor AUTO_APPROVE after its time limit
+//!   ([`clock_problems`], also for a type that names an amount without moving money, and for a form that
+//!   asks for one: [`never_by_clock`]);
+//! - no step may have AUTO_APPROVE as its actor (T-0236), and the last step may not say `if_no_actor`
+//!   SKIP; an AUTO_APPROVE actor stored around the rule waits for HR admin instead
+//!   (`engine::first_active`, reason `auto_held`).
+//!
+//! On every type the LAST step is never passed by silence either (T-0236): that would approve the request.
+//!
+//! All of it is refused when a chain is saved, created with the type, or published; at run time a stored
+//! path that still says so is treated as ESCALATE: the request stays pending with a person and an audit
+//! row records it ([`crate::timeout`]). Handing the step to a named person (REASSIGN) decides nothing and is
+//! allowed everywhere.
 //!
 //! The same rules hold for a kind that is not money but whose descriptor says `needs_person` (s879-1: the
 //! review of the monthly attendance sheet, the pay gate; s876-4: a resignation): [`needs_person`]. The field error code stays
@@ -110,6 +117,9 @@ pub fn pay_facts(code: &str) -> Option<&'static PayFacts> {
 /// The field error code of a step choice a money type may not use.
 pub const NOT_ALLOWED_FOR_MONEY: &str = "NOT_ALLOWED_FOR_MONEY";
 
+/// The field error code of a last step that silence would pass.
+pub const NOT_ON_LAST_STEP: &str = "NOT_ON_LAST_STEP";
+
 /// Does approving a request of this type move money? By code or by owning module (strict: either): a
 /// type that names the module of a money kind is a money type too.
 pub fn is_money_type(code: &str, module: Option<&str>) -> bool {
@@ -125,6 +135,16 @@ pub fn needs_person(code: &str, module: Option<&str>) -> bool {
     is_money_type(code, module) || crate::kinds::kind(code).is_some_and(|kind| kind.needs_person)
 }
 
+/// Does a request of this type move money or name an amount?
+pub fn carries_money(code: &str, module: Option<&str>) -> bool {
+    is_money_type(code, module) || pay_facts(code).is_some()
+}
+
+/// May no step of this type be decided by silence? A form that asks for an amount adds itself to these.
+pub fn never_by_clock(code: &str, module: Option<&str>) -> bool {
+    carries_money(code, module) || needs_person(code, module)
+}
+
 /// Must a person also reject a request of this kind (s938-2)? Then an AUTO_REJECT step is refused when a
 /// path is saved, and one stored before waits for a person.
 pub fn person_rejects(code: &str) -> bool {
@@ -136,20 +156,31 @@ pub fn is_classified_builtin(code: &str) -> bool {
     crate::kinds::kind(code).is_some()
 }
 
-/// The step choices a money type may not use, as `steps[i].<field>` / NOT_ALLOWED_FOR_MONEY.
-pub fn step_problems(steps: &[StepSpec]) -> Vec<FieldError> {
+/// The time limits by which silence would decide, as `steps[i].on_timeout`: on any step when `never`
+/// (NOT_ALLOWED_FOR_MONEY), else on the last one (NOT_ON_LAST_STEP). An automatic step never waits.
+pub fn clock_problems(steps: &[StepSpec], never: bool) -> Vec<FieldError> {
+    let count = steps.len();
+    steps
+        .iter()
+        .enumerate()
+        .filter(|(_, step)| !step.actor.is_automatic())
+        .filter(|(i, step)| timeout_override(step.on_timeout, i + 1 == count, never).is_some())
+        .map(|(i, _)| {
+            let code = if never {
+                NOT_ALLOWED_FOR_MONEY
+            } else {
+                NOT_ON_LAST_STEP
+            };
+            field_error(format!("steps[{i}].on_timeout"), code)
+        })
+        .collect()
+}
+
+/// The other step choices a money type may not use, as `steps[i].<field>` / NOT_ALLOWED_FOR_MONEY.
+fn step_problems(steps: &[StepSpec]) -> Vec<FieldError> {
     let mut problems = Vec::new();
     for (i, step) in steps.iter().enumerate() {
         let last = i + 1 == steps.len();
-        let auto = match step.on_timeout {
-            OnTimeout::AutoApprove => true,
-            OnTimeout::AutoSkip => last,
-            // A hand-over to a named person approves nothing.
-            OnTimeout::Escalate | OnTimeout::Delegate | OnTimeout::Reassign => false,
-        };
-        if auto {
-            problems.push(refused(i, "on_timeout"));
-        }
         // T-0236: the system never approves a step of money either (rejecting stays allowed).
         if step.actor == StepActor::AutoApprove {
             problems.push(refused(i, "actor"));
@@ -165,13 +196,20 @@ fn refused(index: usize, name: &str) -> FieldError {
     field_error(format!("steps[{index}].{name}"), NOT_ALLOWED_FOR_MONEY)
 }
 
-/// What a path of this type may not say: [`step_problems`] when a person must approve it, and an
-/// AUTO_REJECT step when a person must reject it too. Empty for every other type.
-pub fn problems_of(code: &str, module: Option<&str>, steps: &[StepSpec]) -> Vec<FieldError> {
+/// What a path of this type may not say: [`clock_problems`] on every type, `step_problems` when a person
+/// must approve it, and an AUTO_REJECT step when a person must reject it too. `asks_amount` = the form of
+/// the type has an amount field.
+pub fn problems_of(
+    code: &str,
+    module: Option<&str>,
+    asks_amount: bool,
+    steps: &[StepSpec],
+) -> Vec<FieldError> {
+    let mut problems = clock_problems(steps, asks_amount || never_by_clock(code, module));
     if !needs_person(code, module) {
-        return Vec::new();
+        return problems;
     }
-    let mut problems = step_problems(steps);
+    problems.extend(step_problems(steps));
     if person_rejects(code) {
         let rejecting = steps.iter().enumerate();
         problems.extend(
@@ -183,9 +221,9 @@ pub fn problems_of(code: &str, module: Option<&str>, steps: &[StepSpec]) -> Vec<
     problems
 }
 
-/// [`problems_of`] as a 400 when a person must approve the type ([`needs_person`]); `Ok` otherwise.
+/// [`problems_of`] of a built-in type, as a 400.
 pub fn check_steps(code: &str, module: Option<&str>, steps: &[StepSpec]) -> Result<(), AppError> {
-    let problems = problems_of(code, module, steps);
+    let problems = problems_of(code, module, false, steps);
     if problems.is_empty() {
         Ok(())
     } else {
@@ -193,14 +231,17 @@ pub fn check_steps(code: &str, module: Option<&str>, steps: &[StepSpec]) -> Resu
     }
 }
 
-/// What the timeout job does with `on_timeout` of a step of a money type: AUTO_APPROVE anywhere and
-/// AUTO_SKIP on the last step become ESCALATE (the request never reaches APPROVED by the clock).
-/// `None` = keep the step's choice.
-pub fn timeout_override(on_timeout: OnTimeout, last: bool) -> Option<OnTimeout> {
+/// What the timeout job does instead of passing a step by silence: on the last step, and on any step when
+/// `never` ([`never_by_clock`], or the form asks for an amount), ESCALATE. `None` = keep the step's choice.
+pub fn timeout_override(on_timeout: OnTimeout, last: bool, never: bool) -> Option<OnTimeout> {
     match on_timeout {
-        OnTimeout::AutoApprove => Some(OnTimeout::Escalate),
-        OnTimeout::AutoSkip if last => Some(OnTimeout::Escalate),
-        _ => None,
+        OnTimeout::AutoApprove | OnTimeout::AutoSkip if last || never => Some(OnTimeout::Escalate),
+        // A hand-over to a person approves nothing.
+        OnTimeout::AutoApprove
+        | OnTimeout::AutoSkip
+        | OnTimeout::Escalate
+        | OnTimeout::Delegate
+        | OnTimeout::Reassign => None,
     }
 }
 
@@ -428,28 +469,58 @@ mod tests {
     }
 
     #[test]
-    fn money_steps_refuse_automatic_approval() {
+    fn silence_never_decides_money_nor_the_last_step() {
+        // Nobody found for a step is not silence: it may still be passed over, except the last one.
+        let handed = StepSpec {
+            reassign_to_membership_id: Some(uuid::Uuid::now_v7()),
+            ..step(OnTimeout::Reassign, None)
+        };
         let ok = vec![
-            step(OnTimeout::AutoSkip, Some(IfNoActor::Skip)),
+            step(OnTimeout::Escalate, Some(IfNoActor::Skip)),
             step(OnTimeout::Delegate, None),
-            step(OnTimeout::Escalate, Some(IfNoActor::Escalate)),
+            handed,
         ];
-        assert!(step_problems(&ok).is_empty());
-        let bad = vec![
+        assert!(check_steps("loan", None, &ok).is_ok());
+        let silent = vec![
+            step(OnTimeout::AutoSkip, None),
             step(OnTimeout::AutoApprove, None),
             step(OnTimeout::AutoSkip, Some(IfNoActor::Skip)),
         ];
-        let fields: Vec<String> = step_problems(&bad).into_iter().map(|p| p.field).collect();
-        assert_eq!(
-            fields,
-            [
-                "steps[0].on_timeout",
-                "steps[1].on_timeout",
-                "steps[1].if_no_actor"
-            ]
-        );
-        assert!(check_steps("loan", None, &bad).is_err());
-        assert!(check_steps("leave", Some("leave"), &bad).is_ok());
+        let found =
+            |code: &str, module: Option<&str>, asks_amount: bool| -> Vec<(String, String)> {
+                problems_of(code, module, asks_amount, &silent)
+                    .into_iter()
+                    .map(|problem| (problem.field, problem.code))
+                    .collect()
+            };
+        let all = |names: &[&str]| -> Vec<(String, String)> {
+            names
+                .iter()
+                .map(|name| ((*name).to_owned(), NOT_ALLOWED_FOR_MONEY.to_owned()))
+                .collect()
+        };
+        let clock = [
+            "steps[0].on_timeout",
+            "steps[1].on_timeout",
+            "steps[2].on_timeout",
+        ];
+        let mut money = clock.to_vec();
+        money.push("steps[2].if_no_actor");
+        assert_eq!(found("loan", None, false), all(&money));
+        // It names an amount although it moves none, or its form asks for one.
+        assert_eq!(found("discipline_penalty", None, false), all(&clock));
+        assert_eq!(found("req_0001", None, true), all(&clock));
+        // Every other type: only the last step.
+        for (code, module) in [("leave", Some("leave")), ("req_0001", None)] {
+            assert_eq!(
+                found(code, module, false),
+                [(
+                    "steps[2].on_timeout".to_owned(),
+                    NOT_ON_LAST_STEP.to_owned()
+                )],
+                "{code}"
+            );
+        }
     }
 
     #[test]
@@ -494,17 +565,22 @@ mod tests {
 
     #[test]
     fn stored_paths_escalate_instead_of_approving() {
-        assert_eq!(
-            timeout_override(OnTimeout::AutoApprove, false),
-            Some(OnTimeout::Escalate)
-        );
-        assert_eq!(
-            timeout_override(OnTimeout::AutoSkip, true),
-            Some(OnTimeout::Escalate)
-        );
-        assert_eq!(timeout_override(OnTimeout::AutoSkip, false), None);
-        assert_eq!(timeout_override(OnTimeout::Delegate, true), None);
-        assert_eq!(timeout_override(OnTimeout::Escalate, true), None);
+        for silence in [OnTimeout::AutoApprove, OnTimeout::AutoSkip] {
+            for (last, never) in [(true, false), (false, true), (true, true)] {
+                assert_eq!(
+                    timeout_override(silence, last, never),
+                    Some(OnTimeout::Escalate)
+                );
+            }
+            assert_eq!(timeout_override(silence, false, false), None);
+        }
+        for person in [
+            OnTimeout::Delegate,
+            OnTimeout::Escalate,
+            OnTimeout::Reassign,
+        ] {
+            assert_eq!(timeout_override(person, true, true), None);
+        }
     }
 
     /// Every name is one its module really sends: a renamed fact would be shown to everybody.

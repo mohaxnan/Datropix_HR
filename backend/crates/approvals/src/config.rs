@@ -3,11 +3,13 @@
 //! audited with before/after (spec §10). No delete: a type is disabled, a chain deactivated.
 //! Editing a chain bumps its `version`; running requests keep their own snapshot.
 
+use std::collections::BTreeSet;
+
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Utc};
 use db::{DbError, TenantTx};
-use kernel::{AppError, ErrorCode, PageInfo, Timestamp};
+use kernel::{AppError, EmployeeRef, ErrorCode, PageInfo, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::Row;
@@ -318,11 +320,25 @@ pub struct Chain {
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>, required = true))]
     pub condition: Option<Value>,
     pub steps: Vec<StepSpec>,
+    /// Everybody the steps name (`membership_id`, `reassign_to_membership_id`), each person once (T-0236).
+    pub people: Vec<ChainPerson>,
     pub active: bool,
     /// +1 on every change.
     pub version: i32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+/// A person the steps of a path name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ChainPerson {
+    pub membership_id: Uuid,
+    /// False: he is no active user of the company any more, so he can take no step.
+    pub active: bool,
+    /// Null for a user without an employee record.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub person: Option<EmployeeRef>,
 }
 
 /// The chains of one request type (bounded: always one page), highest priority first.
@@ -543,6 +559,7 @@ pub async fn create_type(
         let (fields, chains) = source
             .map(|source| (source.fields, source.chains))
             .unwrap_or_default();
+        let asks_amount = crate::form::asks_amount(&fields);
         if !fields.is_empty() {
             let book = crate::form::KeyBook::from_versions([fields.as_slice()]);
             let fields = crate::form::normalize_fields(&fields, &book)?;
@@ -555,9 +572,14 @@ pub async fn create_type(
             )
             .await?;
         }
-        // A copied path keeps no automatic approval on a money type (T-0160).
+        // A copied path keeps nothing that silence or the system may not decide (T-0160, T-0236).
         for chain in &chains {
-            crate::money::check_steps(&created.code, created.module.as_deref(), &chain.steps)?;
+            let module = created.module.as_deref();
+            let problems =
+                crate::money::problems_of(&created.code, module, asks_amount, &chain.steps);
+            if !problems.is_empty() {
+                return Err(AppError::validation(problems));
+            }
         }
         insert_chains_with_fallback(&mut tx, created.id, &chains).await?;
         created = find_type(&mut tx, created.id)
@@ -1295,7 +1317,8 @@ pub async fn list_chains(
     find_type(&mut tx, request_type_id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    let items = chains_of(&mut tx, request_type_id).await?;
+    let mut items = chains_of(&mut tx, request_type_id).await?;
+    fill_people(engine, &mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(ChainPage {
         items,
@@ -1333,7 +1356,8 @@ pub async fn create_chain(
     .fetch_one(&mut *tx)
     .await
     .map_err(unique_conflict("priority", "Another active chain of this type has the same priority."))?;
-    let chain = to_chain(&row)?;
+    let mut chain = to_chain(&row)?;
+    fill_people(engine, &mut tx, std::slice::from_mut(&mut chain)).await?;
     record(
         &mut tx,
         caller,
@@ -1411,7 +1435,8 @@ pub async fn update_chain(
     .fetch_one(&mut *tx)
     .await
     .map_err(unique_conflict("priority", "Another active chain of this type has the same priority."))?;
-    let after = to_chain(&row)?;
+    let mut after = to_chain(&row)?;
+    fill_people(engine, &mut tx, std::slice::from_mut(&mut after)).await?;
     record(
         &mut tx,
         caller,
@@ -1549,6 +1574,40 @@ pub(crate) async fn chains_of(
     rows.iter().map(to_chain).collect()
 }
 
+/// Who the steps of these paths name, and whether each of them can still take a step.
+async fn fill_people(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    chains: &mut [Chain],
+) -> Result<(), AppError> {
+    let named_by = |chain: &Chain| -> BTreeSet<Uuid> {
+        chain
+            .steps
+            .iter()
+            .flat_map(|step| [step.membership_id, step.reassign_to_membership_id])
+            .flatten()
+            .collect()
+    };
+    let all: BTreeSet<Uuid> = chains.iter().flat_map(named_by).collect();
+    if all.is_empty() {
+        return Ok(());
+    }
+    let all: Vec<Uuid> = all.into_iter().collect();
+    let active = org::active_members(tx, &all).await?;
+    let names = engine.org.names(tx, &all).await?;
+    for chain in chains {
+        chain.people = named_by(chain)
+            .into_iter()
+            .map(|membership_id| ChainPerson {
+                membership_id,
+                active: active.contains(&membership_id),
+                person: names.get(&membership_id).cloned(),
+            })
+            .collect();
+    }
+    Ok(())
+}
+
 /// A stored chain as a selection candidate. A stored condition always parses (it was validated on
 /// save); if it ever does not, the chain is treated as not matching and the event is logged.
 pub(crate) fn candidate(chain: &Chain) -> ChainCandidate {
@@ -1606,11 +1665,11 @@ async fn validate_chain(
     if let Err(error) = validate_steps(&input.steps) {
         problems.extend(error.details);
     }
-    // Payroll, loans, end of service: a timeout never approves (T-0160). The same for a kind a person must
-    // approve (s879-1).
+    // Silence decides nothing that carries money and never the last step (T-0160, s879-1, T-0236).
     problems.extend(crate::money::problems_of(
         &request_type.code,
         request_type.module.as_deref(),
+        crate::designer::asks_amount(tx, request_type).await?,
         &input.steps,
     ));
     if !problems.is_empty() {
@@ -1815,6 +1874,8 @@ fn to_chain(row: &sqlx::postgres::PgRow) -> Result<Chain, AppError> {
             condition: row.try_get("condition")?,
             steps: serde_json::from_value(steps)
                 .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            // Filled by `fill_people` before a path leaves the crate through the API.
+            people: Vec::new(),
             active: row.try_get("active")?,
             version: row.try_get("version")?,
             created_at: Timestamp::from(created_at),

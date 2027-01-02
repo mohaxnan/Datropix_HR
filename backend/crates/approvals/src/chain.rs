@@ -45,6 +45,14 @@ pub enum StepActor {
     /// The manager of the subject's branch: the head of his work location (T-0236). Nobody → the
     /// step's `if_no_actor`.
     BranchManager,
+    /// The manager of the area of the subject's work location (T-0236 G7a). Nobody → the step's
+    /// `if_no_actor`, as for the two kinds below.
+    AreaManager,
+    /// The manager of the subject's business unit.
+    BusinessUnitManager,
+    /// The main manager of an employee group the subject is a member of today; of several groups the
+    /// oldest one whose manager can approve. Extra managers of a group never approve.
+    GroupManager,
     /// Nobody: the system approves the step the moment it becomes active and the path goes on; after
     /// the last step the request is approved (T-0236). Never on a money type ([`crate::money`]), and
     /// never past a rule of the owning module ([`crate::DecideGuard`]): then the step goes to HR
@@ -68,6 +76,9 @@ impl StepActor {
             StepActor::DepartmentHead => Some(HeadOf::Department),
             StepActor::MainDepartmentHead => Some(HeadOf::MainDepartment),
             StepActor::BranchManager => Some(HeadOf::Branch),
+            StepActor::AreaManager => Some(HeadOf::Area),
+            StepActor::BusinessUnitManager => Some(HeadOf::BusinessUnit),
+            StepActor::GroupManager => Some(HeadOf::Group),
             StepActor::Person
             | StepActor::Role
             | StepActor::DirectManager
@@ -84,17 +95,18 @@ impl StepActor {
 pub enum OnTimeout {
     /// Reassign up: the next manager, then HR_ADMIN, then OWNER.
     Escalate,
-    /// Skip the step (system decision); the last step skipped approves a built-in module's request.
-    /// On a company-defined type (T-0147) a timeout never approves: the last step escalates instead.
+    /// Skip the step (system decision). Never on the last step and never on a path that carries money
+    /// ([`crate::money::clock_problems`]): refused on save, and a stored one escalates.
     AutoSkip,
     /// Reassign to the assignee's active delegate; without one, escalate.
     Delegate,
-    /// Skip the step even when it is the last one, which approves the request: the company's explicit
-    /// choice on this step (T-0147).
+    /// The same as [`OnTimeout::AutoSkip`], with the same limits: silence never approves a request
+    /// (T-0236). Kept for paths stored before.
     AutoApprove,
     /// Hand the step to the named employee of the step (`reassign_to_membership_id`, T-0236). When he
-    /// is a party of the request, has left or holds the step already: ESCALATE. One choice per step,
-    /// so never together with a skip.
+    /// is a party of the request, has left or holds the step already: ESCALATE, and the history names
+    /// him with the reason. Allowed on every step of every path. One choice per step, so never
+    /// together with a skip.
     Reassign,
 }
 
@@ -160,6 +172,9 @@ pub fn validate_steps(steps: &[StepSpec]) -> Result<(), AppError> {
             StepActor::DepartmentHead
             | StepActor::MainDepartmentHead
             | StepActor::BranchManager
+            | StepActor::AreaManager
+            | StepActor::BusinessUnitManager
+            | StepActor::GroupManager
             | StepActor::AutoApprove
             | StepActor::AutoReject => !person && !role && !level,
         };
@@ -518,6 +533,13 @@ mod tests {
                 HeadOf::MainDepartment,
             ),
             (StepActor::BranchManager, "BRANCH_MANAGER", HeadOf::Branch),
+            (StepActor::AreaManager, "AREA_MANAGER", HeadOf::Area),
+            (
+                StepActor::BusinessUnitManager,
+                "BUSINESS_UNIT_MANAGER",
+                HeadOf::BusinessUnit,
+            ),
+            (StepActor::GroupManager, "GROUP_MANAGER", HeadOf::Group),
         ] {
             assert_eq!(actor.head_of(), Some(of));
             assert_eq!(serde_json::to_value(actor).unwrap(), json!(code));
@@ -535,6 +557,9 @@ mod tests {
             StepActor::DepartmentHead,
             StepActor::MainDepartmentHead,
             StepActor::BranchManager,
+            StepActor::AreaManager,
+            StepActor::BusinessUnitManager,
+            StepActor::GroupManager,
             StepActor::AutoApprove,
             StepActor::AutoReject,
         ];
