@@ -52998,6 +52998,63 @@ components:
         name_en:
           type: string
           description: As `name_ar`, in English (the Arabic name when there is no English one).
+        loan_types:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunColumnLoanType"
+          description: |-
+            Only of LOAN_INSTALLMENT, ADVANCE_RECOVERY and LOAN_PAYOUT, and empty for every other item: its parts by loan type,
+            which add up to `amount`. By Arabic name, the part without a type last. Always sent.
+    RunColumnLoanType:
+      type: object
+      description: "A part of a column of a loan: the instalments or payouts of one loan type."
+      required:
+        - loan_type_id
+        - name_ar
+        - name_en
+        - amount
+        - employee_count
+      properties:
+        loan_type_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            Null = what no loan is on record for: an entry typed by hand, or a payslip calculated before the records were kept.
+        name_ar:
+          type: string
+          description: |-
+            The name the type has now; of the part without a type, the name of the column and that it is without one. Two types may
+            carry the same name.
+        name_en:
+          type: string
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: The sum over the run.
+        employee_count:
+          type: integer
+          format: int64
+          description: Payslips with this part.
+    RunRowLoanType:
+      type: object
+      description: One part of a loan column of one person.
+      required:
+        - code
+        - loan_type_id
+        - amount
+      properties:
+        code:
+          type: string
+          description: "The line code: LOAN_INSTALLMENT, ADVANCE_RECOVERY or LOAN_PAYOUT."
+        loan_type_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: Null as in `RunColumnLoanType`.
+        amount:
+          $ref: "#/components/schemas/Money"
     RunColumns:
       type: object
       description: |-
@@ -53166,6 +53223,11 @@ components:
           type: integer
           format: int64
           description: The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
+        loan_types:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunRowLoanType"
+          description: His parts of the columns with `loan_types`, by code; a type he does not have is not here. Always sent.
     RunSummary:
       type: object
       description: The summary of one calculated run (T-0244 slice 1). Integer halalas throughout.
@@ -54047,6 +54109,17 @@ components:
             - $ref: "#/components/schemas/LineKind"
               description: "Only with ITEM: EARNING or DEDUCTION."
             - type: "null"
+        loan_type_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            Only with an ITEM that has `loan_types` in `RunColumn`: the part of this loan type, under its name. Without it and
+            without `loan_type_rest` the whole item.
+        loan_type_rest:
+          type: boolean
+          description: As `loan_type_id`, for the part without a loan type. Default false; never both.
       additionalProperties: false
     RunTableColumnName:
       type: string
@@ -54088,7 +54161,8 @@ components:
         The table to download (card T-0201). Nothing is written when anything is refused: 409 `calculated_at` STALE
         (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
         NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
-        (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column) / DUPLICATE.
+        (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column; `loan_type_id` or
+        `loan_type_rest` with anything but an item of a loan, or both) / DUPLICATE.
       required:
         - calculated_at
         - employee_ids
