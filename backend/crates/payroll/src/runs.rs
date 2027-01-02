@@ -21,6 +21,7 @@ use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, FieldError, Money, PageInfo, PageRequest, Timestamp};
+use people::pay_changes::PayAmounts;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
