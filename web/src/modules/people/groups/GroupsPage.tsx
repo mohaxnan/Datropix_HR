@@ -1,4 +1,4 @@
-import { EllipsisVerticalIcon, ListChecksIcon, PencilIcon, PlusIcon, RefreshCwIcon, SearchXIcon, Trash2Icon, TriangleAlertIcon, UsersRoundIcon } from 'lucide-react';
+import { EllipsisVerticalIcon, EyeIcon, ListChecksIcon, PencilIcon, PlusIcon, RefreshCwIcon, SearchXIcon, Trash2Icon, TriangleAlertIcon, UsersIcon, UsersRoundIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -55,7 +55,7 @@ export function GroupsPage() {
       ) : empty ? (
         <EmptyState icon={UsersRoundIcon} title={t('groups.emptyTitle')} description={t('groups.empty')} action={mayWrite ? add : null} />
       ) : (
-        <GroupsTable groups={state.data.items} mayWrite={mayWrite} onDelete={setDeleting} />
+        <GroupCards groups={state.data.items} mayWrite={mayWrite} onDelete={setDeleting} />
       )}
       {deleting ? (
         <DeleteGroupDialog
@@ -80,10 +80,10 @@ export function GroupsPage() {
 /** The uses of this many groups are read with the list; the others when asked (one call per group: the list has none). */
 const USES_READ = 30;
 
-/** The groups as a table (on a phone one block each), with a search, an order and the count of what is shown. */
-function GroupsTable({ groups, mayWrite, onDelete }: { groups: readonly GroupSummary[]; mayWrite: boolean; onDelete: (group: GroupSummary) => void }) {
+/** One wide card for each group, with a search, an order and the count of what is shown. */
+function GroupCards({ groups, mayWrite, onDelete }: { groups: readonly GroupSummary[]; mayWrite: boolean; onDelete: (group: GroupSummary) => void }) {
   const { t } = usePeopleTranslation();
-  const { pick, other, otherLang, locale } = useBilingual();
+  const { locale } = useBilingual();
   const [query, setQuery] = useState('');
   const [order, setOrder] = useState<GroupOrder>('NAME');
   const shown = listedGroups(groups, { query, order, locale });
@@ -109,76 +109,85 @@ function GroupsTable({ groups, mayWrite, onDelete }: { groups: readonly GroupSum
       {shown.length === 0 ? (
         <EmptyState icon={SearchXIcon} title={t('groups.list.noneTitle')} description={t('groups.list.none')} />
       ) : (
-        <div className="overflow-hidden rounded-card border border-border bg-card">
-          <div aria-hidden="true" className="hidden bg-muted px-4 py-3 text-sm font-medium text-muted-foreground md:grid md:grid-cols-12 md:gap-4">
-            <span className="col-span-4">{t('groups.list.col.name')}</span>
-            <span className="col-span-2">{t('groups.list.col.members')}</span>
-            <span className="col-span-2">{t('groups.list.col.manager')}</span>
-            <span className="col-span-3">{t('groups.list.col.uses')}</span>
-          </div>
-          <ul aria-label={t('groups.title')} className="divide-y divide-border">
-            {shown.map((group) => {
-              const name = pick(group.name_ar, group.name_en);
-              return (
-                <li key={group.id} aria-label={name} className="grid grid-cols-12 gap-x-3 gap-y-2 px-4 py-3 text-sm md:items-center md:gap-4">
-                  <div className="col-span-10 flex min-w-0 flex-col items-start gap-1 md:col-span-4">
-                    <h2 className="text-sm font-semibold">
-                      <Link href={PEOPLE_PATHS.group(group.id)} className="underline-offset-4 hover:underline">
-                        {name}
-                      </Link>
-                    </h2>
-                    <bdi lang={otherLang} className="text-xs text-muted-foreground">
-                      {other(group.name_ar, group.name_en)}
-                    </bdi>
-                    {group.description ? <p className="line-clamp-2 text-xs text-muted-foreground">{group.description}</p> : null}
-                    <Badge tone="info" icon={group.kind === 'DYNAMIC' ? RefreshCwIcon : ListChecksIcon}>
-                      {t(`groups.kind.${group.kind}`)}
-                    </Badge>
-                  </div>
-                  <div className="col-span-2 justify-self-end md:order-last md:col-span-1">
-                    {mayWrite ? <GroupMenu group={group} name={name} onDelete={() => onDelete(group)} /> : null}
-                  </div>
-                  <div className="col-span-12 md:col-span-2">
-                    <span className="text-muted-foreground md:sr-only">{t('groups.list.col.members')}: </span>
-                    {group.member_count === 0 ? (
-                      <Badge tone="warning" icon={TriangleAlertIcon}>
-                        {t('groups.nobody')}
-                      </Badge>
-                    ) : group.member_count === null ? (
-                      <span className="text-muted-foreground">{t('groups.list.countHidden')}</span>
-                    ) : (
-                      <span className="tabular-nums">{group.member_count}</span>
-                    )}
-                  </div>
-                  <div className="col-span-12 min-w-0 md:col-span-2">
-                    <span className="text-muted-foreground md:sr-only">{t('groups.list.col.manager')}: </span>
-                    {group.manager ? (
-                      <>
-                        {pick(group.manager.full_name_ar, group.manager.full_name_en)}
-                        {group.extra_managers.length > 0 ? (
-                          <span className="block text-xs text-muted-foreground" title={group.extra_managers.map((person) => pick(person.full_name_ar, person.full_name_en)).join(t('groups.list.separator'))}>
-                            {t('groups.list.moreManagers', { count: group.extra_managers.length })}
-                          </span>
-                        ) : null}
-                      </>
-                    ) : (
-                      <span className="text-muted-foreground">{t('groups.noManager')}</span>
-                    )}
-                  </div>
-                  <div className="col-span-12 min-w-0 md:col-span-3">
-                    <span className="text-muted-foreground md:sr-only">{t('groups.list.col.uses')}: </span>
-                    <UsesCell id={group.id} name={name} atOnce={readAtOnce.has(group.id)} />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+        <ul aria-label={t('groups.title')} className="flex flex-col gap-3">
+          {shown.map((group) => (
+            <GroupCard key={group.id} group={group} mayWrite={mayWrite} usesAtOnce={readAtOnce.has(group.id)} onDelete={() => onDelete(group)} />
+          ))}
+        </ul>
       )}
       <p role="status" className="text-sm text-muted-foreground tabular-nums">
         {t('groups.list.count', { shown: shown.length, total: groups.length })}
       </p>
     </div>
+  );
+}
+
+/** The group and how many it holds, what can be done with it, and one row of facts: its kind, who manages it, where it is used. */
+function GroupCard({ group, mayWrite, usesAtOnce, onDelete }: { group: GroupSummary; mayWrite: boolean; usesAtOnce: boolean; onDelete: () => void }) {
+  const { t } = usePeopleTranslation();
+  const { pick, other, otherLang } = useBilingual();
+  const name = pick(group.name_ar, group.name_en);
+  const others = group.extra_managers;
+  return (
+    <li aria-label={name} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <h2 className="text-base font-semibold">
+              <Link href={PEOPLE_PATHS.group(group.id)} className="underline-offset-4 hover:underline">
+                {name}
+              </Link>
+            </h2>
+            <bdi lang={otherLang} className="text-xs text-muted-foreground">
+              {other(group.name_ar, group.name_en)}
+            </bdi>
+          </div>
+          <p className="inline-flex items-center gap-1 text-sm text-muted-foreground tabular-nums">
+            <UsersIcon className="size-4" aria-hidden="true" />
+            {group.member_count === null ? t('groups.list.countHidden') : t('groups.list.employees', { n: group.member_count })}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {mayWrite ? (
+            <Button asChild size="sm" variant="outline">
+              <Link href={PEOPLE_PATHS.groupPeople(group.id)}>
+                <PlusIcon aria-hidden="true" />
+                {t('groups.list.addMember')} <span className="sr-only">{name}</span>
+              </Link>
+            </Button>
+          ) : null}
+          <Button asChild size="sm" variant="outline">
+            <Link href={PEOPLE_PATHS.group(group.id)}>
+              <EyeIcon aria-hidden="true" />
+              {t('groups.list.details')} <span className="sr-only">{name}</span>
+            </Link>
+          </Button>
+          {mayWrite ? <GroupMenu group={group} name={name} onDelete={onDelete} /> : null}
+        </div>
+      </div>
+      {group.description ? <p className="line-clamp-2 text-sm text-muted-foreground">{group.description}</p> : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <Badge tone="info" icon={group.kind === 'DYNAMIC' ? RefreshCwIcon : ListChecksIcon}>
+          {t(`groups.kind.${group.kind}`)}
+        </Badge>
+        {group.member_count === 0 ? (
+          <Badge tone="warning" icon={TriangleAlertIcon}>
+            {t('groups.nobody')}
+          </Badge>
+        ) : null}
+        <span className="text-muted-foreground">
+          {group.manager ? t('groups.managerIs', { name: pick(group.manager.full_name_ar, group.manager.full_name_en) }) : t('groups.noManager')}{' '}
+          {others.length > 0 ? (
+            <span title={others.map((person) => pick(person.full_name_ar, person.full_name_en)).join(t('groups.list.separator'))}>
+              {t('groups.list.moreManagers', { count: others.length })}
+            </span>
+          ) : null}
+        </span>
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
+          <span className="text-muted-foreground">{t('groups.list.uses')}</span> <UsesCell id={group.id} name={name} atOnce={usesAtOnce} />
+        </div>
+      </div>
+    </li>
   );
 }
 

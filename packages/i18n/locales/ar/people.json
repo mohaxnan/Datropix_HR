@@ -1656,6 +1656,7 @@
     "reload": "إعادة تحميل المجموعة",
     "reloadList": "إعادة تحميل القائمة",
     "nobody": "لا تضم أحداً اليوم",
+    "managerIs": "مدير المجموعة: {{name}}",
     "noManager": "بلا مدير",
     "noManagerOption": "بلا مدير",
     "choose": "اختر…",
@@ -1840,12 +1841,6 @@
       },
       "noneTitle": "لا توجد نتائج",
       "none": "لا مجموعة بهذا الاسم أو بهذا المدير.",
-      "col": {
-        "name": "المجموعة",
-        "members": "الأعضاء اليوم",
-        "manager": "المدير الرئيسي",
-        "uses": "أين تُستعمل"
-      },
       "countHidden": "العدد غير ظاهر لك",
       "separator": "، ",
       "actionsOf": "إجراءات «{{name}}»",
@@ -1867,7 +1862,11 @@
       "moreManagers_two": "ومديران آخران",
       "moreManagers_few": "و{{count}} مديرين آخرين",
       "moreManagers_many": "و{{count}} مديراً آخر",
-      "moreManagers_other": "و{{count}} مدير آخر"
+      "moreManagers_other": "و{{count}} مدير آخر",
+      "employees": "الموظفون ({{n}})",
+      "addMember": "إضافة عضو",
+      "details": "عرض التفاصيل",
+      "uses": "أين تُستعمل:"
     }
   },
   "structure": {

@@ -44,6 +44,8 @@ export const PEOPLE_PATHS = {
   /** Employee groups (T-0172): the list, one group, a new one. */
   groups: '/people/groups',
   group: (id: string) => `/people/groups/${encodeURIComponent(id)}`,
+  /** The group, opened at the people named in it. */
+  groupPeople: (id: string) => `/people/groups/${encodeURIComponent(id)}?part=people`,
   newGroup: '/people/groups/new',
   importJisr: '/people/import',
   /** Many employee files completed from one Excel file (T-0151 S2); the list's filters come along in the address. */

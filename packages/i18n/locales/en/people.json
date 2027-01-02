@@ -1616,6 +1616,7 @@
     "reload": "Reload the group",
     "reloadList": "Reload the list",
     "nobody": "Holds nobody today",
+    "managerIs": "Group manager: {{name}}",
     "noManager": "No manager",
     "noManagerOption": "No manager",
     "choose": "Choose…",
@@ -1800,12 +1801,6 @@
       },
       "noneTitle": "No results",
       "none": "No group has this name or this manager.",
-      "col": {
-        "name": "Group",
-        "members": "Members today",
-        "manager": "Main manager",
-        "uses": "Where it is used"
-      },
       "countHidden": "You cannot see the count",
       "separator": ", ",
       "actionsOf": "Actions for {{name}}",
@@ -1823,7 +1818,11 @@
       },
       "count": "Results: {{shown}} of {{total}}",
       "moreManagers_one": "and {{count}} more manager",
-      "moreManagers_other": "and {{count}} more managers"
+      "moreManagers_other": "and {{count}} more managers",
+      "employees": "Employees ({{n}})",
+      "addMember": "Add member",
+      "details": "View details",
+      "uses": "Used in:"
     }
   },
   "structure": {

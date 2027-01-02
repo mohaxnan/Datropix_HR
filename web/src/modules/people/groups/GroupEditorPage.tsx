@@ -1,6 +1,6 @@
 import { PlusIcon, Trash2Icon, TriangleAlertIcon, UsersIcon } from 'lucide-react';
-import { type ReactNode, createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { Link, navigate, usePathname } from '@/app/router';
+import { type ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, navigate, useLocationSearch, usePathname } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -133,6 +133,15 @@ function GroupEditor({ group, onReload }: { group: Group | null; onReload: () =>
     setValues((prev) => ({ ...prev, ...patch }));
     setErrors({});
   };
+
+  // "Add member" on the list opens the group here, ready to choose a person.
+  const people = useRef<HTMLFieldSetElement>(null);
+  const atPeople = new URLSearchParams(useLocationSearch()).get('part') === 'people';
+  useEffect(() => {
+    if (!atPeople) return;
+    people.current?.scrollIntoView({ block: 'center' });
+    people.current?.querySelector<HTMLElement>('input, select')?.focus({ preventScroll: true });
+  }, [atPeople]);
 
   // Nothing to save until something differs from what was read.
   const unchanged = group !== null && JSON.stringify(groupInput(values)) === JSON.stringify(groupInput(groupValues(group)));
@@ -267,7 +276,7 @@ function GroupEditor({ group, onReload }: { group: Group | null; onReload: () =>
               </>
             ) : null}
 
-            <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4">
+            <fieldset ref={people} className="flex flex-col gap-3 rounded-card border border-border p-4">
               <legend className="px-1 text-sm font-semibold">{t(values.kind === 'STATIC' ? 'groups.people.members' : 'groups.people.added')}</legend>
               <p className="text-xs text-muted-foreground">{t(values.kind === 'STATIC' ? 'groups.people.membersHint' : 'groups.people.addedHint')}</p>
               <PeoplePicker

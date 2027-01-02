@@ -62,15 +62,19 @@ describe('employee groups list (T-0172)', () => {
     const card = async (name: string) => within((await screen.findByRole('link', { name })).closest('li')!);
     const safety = await card('Safety committee');
     expect(safety.getByText('List of names')).toBeInTheDocument();
-    expect(safety.getByText('2')).toBeInTheDocument();
+    expect(safety.getByText('Employees (2)')).toBeInTheDocument();
+    expect(safety.getByRole('link', { name: 'View details Safety committee' })).toHaveAttribute('href', `/people/groups/${api.people.groups.groups[1]!.id}`);
+    expect(safety.getByRole('link', { name: 'Add member Safety committee' })).toHaveAttribute('href', `/people/groups/${api.people.groups.groups[1]!.id}?part=people`);
     expect(await safety.findByText('Not used')).toBeInTheDocument();
     expect(safety.getByText('No manager')).toBeInTheDocument();
     const operations = await card('Operations past probation');
     expect(operations.getByText('By rules')).toBeInTheDocument();
-    expect(operations.getByText(api.people.employees[0]!.full_name_en)).toBeInTheDocument();
+    expect(operations.getByText(new RegExp(api.people.employees[0]!.full_name_en))).toBeInTheDocument();
     expect(operations.getByText('and 1 more manager')).toHaveAttribute('title', api.people.employees[1]!.full_name_en);
     expect(screen.getByText('Results: 3 of 3')).toBeInTheDocument();
-    expect((await card('Empty one')).getByText('Holds nobody today')).toBeInTheDocument();
+    const empty = await card('Empty one');
+    expect(empty.getByText('Employees (0)')).toBeInTheDocument();
+    expect(empty.getByText('Holds nobody today')).toBeInTheDocument();
   });
 
   it('refuses to delete a group in use and says where it is used; deletes one that is not', async () => {
@@ -170,10 +174,19 @@ describe('employee groups list (T-0172)', () => {
     await screen.findByRole('link', { name: 'Safety committee' });
     expect(screen.queryByRole('link', { name: 'New group' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Actions for/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Add member/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View details Safety committee' })).toBeInTheDocument();
   });
 });
 
 describe('group editor', () => {
+  it('opened from "Add member" it stands at the people of the group, ready to choose one', async () => {
+    const api = mockApi();
+    at(`/people/groups/${api.people.groups.groups[1]!.id}?part=people`);
+    render(<GroupRoutePage />, api);
+    expect(await screen.findByLabelText('Add an employee')).toHaveFocus();
+  });
+
   it('builds a group by unit, shows who is in and why, adds a person by name and saves', async () => {
     const api = mockApi();
     at('/people/groups/new');
