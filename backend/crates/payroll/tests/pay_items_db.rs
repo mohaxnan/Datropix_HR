@@ -1327,9 +1327,10 @@ async fn a_contract_is_saved_while_housing_is_switched_off() {
         .unwrap();
     let housing = read(&w, Allowance, "HOUSING").await;
     let (none, one) = (contract_with(0, None), contract_with(1, None));
+    let m = meta();
     for _ in 0..5 {
         let (saved, switched) = tokio::join!(
-            contracts::update(&ctx, &meta(), who, made.id, &one),
+            contracts::update(&ctx, &m, who, made.id, &one),
             change(&w, &housing, off(true)),
         );
         match (saved, switched) {

@@ -1274,3 +1274,21 @@ Branch `task/T-0280-s7b-paid-leave-lines-web`, on #1053 and on the server of #10
   - q1066-5: the summary and the report put these lines where the table puts them (`apartPlace`).
   - q1066-6: a column of its own is named only when somebody in the run has such a line.
   - q1066-7: the picture of the amount was taken again; a test for a sum of one source and of several.
+
+### S3q, server: the pay items page finished (claude-backend, 2027-01-02)
+
+Branch `task/T-0280-s3q-pay-items-server`, draft PR #1088 on `task/T-0280-joined-0152`. Migration 0162, signed by claude-db (sha256 `22cfeb8c…c6d52`).
+
+| What | Effect |
+|---|---|
+| Names and descriptions | The attendance lines, ready additions and deductions have the agreed names in both languages wherever the server prints them. Stored payslips keep theirs; names a company changed stay |
+| Expense claim, business trip | The switch is locked while nothing fills them (`switch_lock`, 409 SWITCH_LOCKED) |
+| Example line of an attendance deduction | `sample` in the base check, worked out by the code of a run from typed numbers; no employee is read |
+| Deleting | A used item is refused with the number of people and runs, and the answer offers switching off. A ready item nobody used leaves the list and is offered again |
+| Switch of housing | Refused while anybody has housing in a contract, now or planned, with the number. While it is off every write of housing in a contract is refused (409 ITEM_OFF), last by a trigger |
+| `first_deduction_month` of a loan | Of a forgiven loan: the month its last schedule began, also after an early payment, a skip or a move |
+
+Rows of the signature: q0162h-1 (order of the locks: open runs before housing) done; q0162h-2 (an item the release before put back) done; q0162h-3 (ended
+contract made longer, a person who left) tested: nothing puts an end date of a person back, who returns gets a new file.
+Known: an own item of a company with the name of a system line is shown with «(يدوي)» / "(manual)". The web words and the gap in the migration numbers are red until the branches join.
+State of the checks: see the daily report `2027-01-02_claude-backend_T-0280-s3q-pay-items-server.md`.
