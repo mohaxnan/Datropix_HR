@@ -18,7 +18,7 @@ import { useAttendanceItems, useGroupSource } from './attendanceItemChanges';
 import { SWITCHED, type Switched, deductsOf, isSwitched, ruleKeyOf } from './attendanceRules';
 import { reachesNot, switchEffects } from './attendanceEffects';
 import { mayReadSettings, useCompanySettings } from './companySettings';
-import { type AttendanceCode, type AttendanceKind, attendanceItemHref } from './itemPaths';
+import { type AttendanceCode, type AttendanceKind, attendanceItemHref, hasLongRule } from './itemPaths';
 import { ItemsTable, type ItemState, type ItemRow, RowSwitch } from './itemsUi';
 import { lineNames } from './lineNames';
 import { SettingSwitchDialog } from './SettingSwitchDialog';
@@ -225,6 +225,8 @@ function Frame({
     about: (
       <>
         <bdi className="block wrap-anywhere whitespace-pre-line">{itemOf(code)?.description ?? t(`paySettings.items.what.${code}`)}</bdi>
+        {/* Who can open the form reads the whole rule there. */}
+        {!mayChange && hasLongRule(code) ? <span className="mt-1 block text-muted-foreground">{t(`paySettings.items.amount.rulesAbout.${code}`)}</span> : null}
         {notes.map((note) => (note ? <span key={note} className="mt-1 block font-medium">{note}</span> : null))}
       </>
     ),

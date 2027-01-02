@@ -99,31 +99,37 @@ describe('the list in his file', () => {
     expect(payouts.getAllByRole('row')).toHaveLength(api.loans.loans.filter((loan) => loan.employee_id === api.person.id).length + 1);
   });
 
-  it('a loan that was forgiven after an early payment, before a month took anything, began with its first month (demo-n2)', async () => {
+  it.each([
+    ['skipped', -1],
+    ['moved by some months', 3],
+    ['as it was asked for', -2],
+  ])('the first month was %s and then forgiven: the list and the drawer say the same month, that of the server (q1081-1, -2, -5)', async (_, month) => {
     const api = await setup({
       prepare: ({ long }) => {
         const [one] = long.installments;
-        const part = (seq: number, month: number, schedule_version: number, status: 'CANCELLED' | 'SETTLED' | 'FORGIVEN', state: 'RESCHEDULED' | 'SETTLED_EARLY' | 'FORGIVEN') => ({ ...one!, seq, due_month: at(month), schedule_version, status, state });
+        const part = (seq: number, due: number, version: number, status: 'CANCELLED' | 'FORGIVEN', state: 'RESCHEDULED' | 'FORGIVEN') => ({ ...one!, seq, due_month: at(due), schedule_version: version, status, state });
         Object.assign(long, {
           first_month: at(-2),
           status: 'COMPLETED',
           stage: 'FORGIVEN',
           completed_via: 'FORGIVEN',
-          forgiven: 50_000,
+          repaid: 0,
+          forgiven: 100_000,
           outstanding: 0,
           next_installment: null,
-          first_deduction_month: at(0),
-          last_deduction_month: at(0),
-          // Three months, the first two paid early in one sum, the third forgiven.
-          installments: [part(1, -2, 1, 'CANCELLED', 'RESCHEDULED'), part(2, -1, 1, 'CANCELLED', 'RESCHEDULED'), part(3, 0, 1, 'CANCELLED', 'RESCHEDULED'), part(4, 0, 2, 'SETTLED', 'SETTLED_EARLY'), part(5, 0, 2, 'FORGIVEN', 'FORGIVEN')],
+          first_deduction_month: at(month),
+          last_deduction_month: at(month + 1),
+          installments: [part(1, -2, 1, 'CANCELLED', 'RESCHEDULED'), part(2, -1, 1, 'CANCELLED', 'RESCHEDULED'), part(3, month, 2, 'FORGIVEN', 'FORGIVEN'), part(4, month + 1, 2, 'FORGIVEN', 'FORGIVEN')],
         });
       },
     });
     await list();
     const cells = row(api.long.id).getAllByRole('cell').map((cell) => cell.textContent);
-    expect(cells.slice(4, 6)).toEqual([label(at(-2)), label(at(0))]);
+    expect(cells.slice(4, 6)).toEqual([label(at(month)), label(at(month + 1))]);
     const drawer = await open(api);
-    expect(drawer.getAllByText(label(at(-2))).length).toBeGreaterThan(0);
+    const fact = (name: string) => drawer.getByText(name, { selector: 'dt' }).nextElementSibling;
+    expect(fact('بداية الخصم')).toHaveTextContent(label(at(month)));
+    expect(fact('آخر شهر')).toHaveTextContent(label(at(month + 1)));
   });
 
   it('is not there without the right to read loans, and only read without the right to manage them', async () => {

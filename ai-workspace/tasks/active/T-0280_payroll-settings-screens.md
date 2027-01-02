@@ -1180,7 +1180,8 @@ Branch `task/T-0280-pay-items-whole-page-web`, on `task/T-0280-joined-0152`; the
 | 6 | Looks: badge of a working item, light locked switch, distances, the wage multiple of the loan policy as a plain number |
 | 7 | Commit of its own, `b89136cb7`, in joined-0152 already: the formula field takes the keyboard at once after a choice (keys were lost before), and the tests of this page load its sections before the first test |
 | 8 | demo-n1: the page of the special cases names the third kind too, exempt from attendance deductions |
-| 9 | demo-n2: a loan that was forgiven before a month took anything says the month its schedule began, in the employee's file and in the drawer. `first_deduction_month` of the server holds the first month that was forgiven there |
+| 9 | demo-n2: the employee's file and the drawer of a loan both show the first and last month of the server (q1081-1, -2). The right month for a loan that was forgiven before a month took anything comes from the server |
+| 10 | Review rows q1081-3 to -5: the whole rule of overtime and of a missing punch for readers without the form or without the settings; a number of loans that is not shown to the reader is said; tests for skipped and moved months |
 
 | Row | For | What |
 |---|---|---|

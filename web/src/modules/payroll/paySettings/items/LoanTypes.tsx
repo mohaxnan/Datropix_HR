@@ -24,7 +24,8 @@ type Said = { tone: 'success' | 'warning'; text: string };
 export function TypeAbout({ type }: { type: LoanType }) {
   const { t } = usePayrollTranslation();
   const about = type.description ?? (type.ready ? t(`paySettings.loans.what.${type.kind}`) : null);
-  const count = type.loan_count ? t('paySettings.loans.types.count', { n: type.loan_count }) : null;
+  // None is not said; that it is not shown to him is, or it would look like none.
+  const count = type.loan_count === null ? t('paySettings.loans.types.countHidden') : type.loan_count > 0 ? t('paySettings.loans.types.count', { n: type.loan_count }) : null;
   return (
     <>
       {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : null}

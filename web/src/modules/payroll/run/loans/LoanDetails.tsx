@@ -26,7 +26,7 @@ import { RiyalText } from '../../RiyalText';
 import { type Unread, useUnread } from '../../unread';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type Fact, FactRows, SideDrawer } from '../SideDrawer';
-import { type LoanChange, type Plan, type Staged, applyAll, firstMonthOf, lastMonth, planOf, withChange, withoutChange } from './loanPlan';
+import { type LoanChange, type Plan, type Staged, applyAll, lastMonth, planOf, withChange, withoutChange } from './loanPlan';
 import { LoanSchedule, useChangeText, useRefusalText } from './LoanSchedule';
 import { OriginalRequest } from './OriginalRequest';
 import { type SaveResult, saveChanges } from './saveLoan';
@@ -398,8 +398,8 @@ function Info({ loan, month, paying, own, children }: { loan: Loan; month: strin
   const monthLabel = useMonthLabel();
   const heading = useId();
   const next = loan.next_installment;
-  // A forgiven month is in no deduction.
-  const last = loan.forgiven ? (loan.last_deduction_month ?? null) : lastMonth(planOf(loan));
+  // As the list in the employee's file: both months are the server's.
+  const last = loan.last_deduction_month ?? (loan.forgiven ? null : lastMonth(planOf(loan)));
   // A schedule that starts no later than this run is not said: the run that pays the loan moves it.
   const before = month ?? paying;
   const moves = startsAfterRun(loan, paying) && before !== null && scheduleStart(loan) <= before;
@@ -425,7 +425,7 @@ function Info({ loan, month, paying, own, children }: { loan: Loan; month: strin
           },
         ]
       : []),
-    { label: t('runLoans.info.first'), value: !moves ? monthLabel((loan.forgiven ? firstMonthOf(loan) : null) ?? scheduleStart(loan)) : paying ? t('runLoans.info.afterMonth', { month: monthLabel(paying) }) : t('runLoans.info.afterRun') },
+    { label: t('runLoans.info.first'), value: !moves ? monthLabel(loan.first_deduction_month ?? scheduleStart(loan)) : paying ? t('runLoans.info.afterMonth', { month: monthLabel(paying) }) : t('runLoans.info.afterRun') },
     ...(last && !moves ? [{ label: t('runLoans.info.last'), value: monthLabel(last) }] : []),
   ];
   return (

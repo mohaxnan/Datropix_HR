@@ -5010,7 +5010,7 @@
         "renameEffect": "The new name shows on every loan of this type, earlier ones too, and changes no amount.",
         "next": "Once added, this type is offered in a new loan request.",
         "count": "Loans: {{n}}",
-        "none": "No loan of this type",
+        "countHidden": "You do not see how many loans there are of this type.",
         "refused": {
           "used": "This type is not deleted, because at least one loan has it. Turn it off instead.",
           "ready": "Every company has this type, so it is not deleted. Turn it off instead.",

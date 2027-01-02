@@ -66,6 +66,20 @@ async function toBasic(user: User) {
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 describe('the list for the company and a pay group', () => {
+  it('the whole rule of a missing punch is there for everybody: in the list without the form, and in the form without the way to the settings (q1081-3)', async () => {
+    const rule = /^يُخصم اليوم الذي فيه دخول بلا خروج أو العكس/;
+    const reader = open(setup(), '', { codes: ['payroll.run.read'] });
+    await listed();
+    expect(row('MISSING_PUNCH').getAllByText(rule).length).toBeGreaterThan(0);
+    reader.unmount();
+    const writer = open(setup(), '', { codes: ['payroll.run.read', 'payroll.component.manage'] });
+    await listed();
+    expect(row('MISSING_PUNCH').queryByText(rule)).toBeNull();
+    await writer.user.click(row('MISSING_PUNCH').getByRole('link', { name: /^تعديل/ }));
+    expect(await screen.findByText(rule)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'إعدادات الحضور' })).toBeNull();
+  });
+
   it('says what is in force for the group, and which of it is its own', async () => {
     const api = setup();
     await put(api, 'LATE', { expected_version: 0, base: [BASIC], enabled: false }, api.shops.id);

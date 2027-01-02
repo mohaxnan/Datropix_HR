@@ -128,7 +128,12 @@ describe('the line of the loan in the run', () => {
 
   it('a loan that starts later keeps its months: with no note in this run, with a condition while no run has it', async () => {
     const api = await setup();
-    api.car.installments.forEach((item, n) => (item.due_month = at(5 + n)));
+    // As a read gives it: the first and the last month go with the schedule.
+    const startsAt = (start: number) => {
+      api.car.installments.forEach((item, n) => (item.due_month = at(start + n)));
+      Object.assign(api.car, { first_deduction_month: at(start), last_deduction_month: at(start + api.car.installments.length - 1) });
+    };
+    startsAt(5);
     const inRun = api.show();
     let panel = await openDetails(api, inRun.user);
     const says = (name: string, month: string) => expect(panel.getByText(name).parentElement).toHaveTextContent(label(month));
@@ -143,7 +148,7 @@ describe('the line of the loan in the run', () => {
     says('آخر شهر', at(16));
     expect(panel.getByText(/إن لم يكن أول شهر في جدولها بعد ذلك الشهر، تأخرت الأشهر/)).toBeInTheDocument();
     waiting.unmount();
-    api.car.installments.forEach((item, n) => (item.due_month = at(n)));
+    startsAt(0);
     panel = await openDetails(api, api.show().user);
     expect(panel.getByText('بداية الخصم').parentElement).toHaveTextContent('بعد شهر المسير الذي يصرفها');
   });

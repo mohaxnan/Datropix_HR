@@ -121,7 +121,9 @@ describe('which legal entity', () => {
     expect(screen.queryByRole('link', { name: 'إضافة سلفة' })).toBeNull();
     await waitFor(() => expect(document.querySelector('[data-item="LOAN"]')).not.toBeNull());
     // How many loans a type has is for who reads the values of the company.
-    expect(screen.queryByText(/عدد السلف|لا سلف بهذا النوع/)).toBeNull();
+    // Not the same as "none" (q1081-4).
+    expect(screen.getAllByText('عدد السلف بهذا النوع لا يظهر لك.').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^عدد السلف: /)).toBeNull();
     await user.selectOptions(await pick(), SECOND);
     await waitFor(() => expect(wagesNow()).toHaveValue('2'));
   });
