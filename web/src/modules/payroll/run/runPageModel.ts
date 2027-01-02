@@ -42,8 +42,8 @@ const PLACE: Readonly<Record<string, PayPlace>> = { BASIC: 'BASIC', HOUSING: 'HO
 export const payPlaceOf = ({ code, name_ar: ar, name_en: en }: Pick<RunColumn, 'code' | 'name_ar' | 'name_en'>): PayPlace =>
   PLACE[code] ?? (/نقل|مواصلات/.test(ar) || /transport/i.test(en) ? 'TRANSPORT' : /اتصال|جوال|هاتف/.test(ar) || /phone|mobile|communication/i.test(en) ? 'PHONE' : 'OWN');
 
-/** Where the days shown apart stand among the places of a look, which are whole numbers from the basic pay (0) on: those of the basic pay beside it, those of the allowances after them all. */
-export const apartPlace = (code: string): number | undefined => ({ PAID_LEAVE_BASIC: 0.3, JOINER_DIFFERENCE_BASIC: 0.5, SALARY_CHANGE_BASIC: 0.7, PAID_LEAVE_ALLOWANCE: 8, JOINER_DIFFERENCE_ALLOWANCE: 9, SALARY_CHANGE_ALLOWANCE: 10 })[code];
+/** Where the days shown apart stand among the places of a look, which are whole numbers from the basic pay (0) on: those of the basic pay beside it, those of the allowances after them all. The joiner's difference first, then the leave, then the change of pay. */
+export const apartPlace = (code: string): number | undefined => ({ JOINER_DIFFERENCE_BASIC: 0.3, PAID_LEAVE_BASIC: 0.5, SALARY_CHANGE_BASIC: 0.7, JOINER_DIFFERENCE_ALLOWANCE: 8, PAID_LEAVE_ALLOWANCE: 9, SALARY_CHANGE_ALLOWANCE: 10 })[code];
 
 /**
  * The columns with the salary items as people read them: basic, housing, transport, phone, the company's own, and "other"

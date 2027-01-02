@@ -196,11 +196,11 @@ describe('columns', () => {
   });
 
   it('each person has his own view; only column ids are stored, and broken storage gives the standard table', () => {
-    saveView('a', { design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['gross'], extraOld: ['jobTitle', 'diff'], hidden: ['EARNING:HOUSING'], hideEmpty: true, dense: true, sort: { by: 'net', down: true } });
+    saveView('a', { design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['gross'], extraOld: ['jobTitle', 'diff'], hidden: ['EARNING:HOUSING'], hideEmpty: true, hideEmptyOld: false, dense: true, sort: { by: 'net', down: true } });
     expect(window.localStorage.getItem(viewKey('a'))).toBe(
-      '{"since":13,"design":"old","layout":"compact","columns":["net","EARNING:HOUSING"],"extra":["gross"],"extraOld":["jobTitle","diff"],"hidden":["EARNING:HOUSING"],"hideEmpty":true,"dense":true,"sort":{"by":"net","down":true}}',
+      '{"since":13,"design":"old","layout":"compact","columns":["net","EARNING:HOUSING"],"extra":["gross"],"extraOld":["jobTitle","diff"],"hidden":["EARNING:HOUSING"],"hideEmpty":true,"hideEmptyOld":false,"dense":true,"sort":{"by":"net","down":true}}',
     );
-    expect(loadView('a')).toEqual({ design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['gross'], extraOld: ['jobTitle', 'diff'], hidden: ['EARNING:HOUSING'], hideEmpty: true, dense: true, sort: { by: 'net', down: true } });
+    expect(loadView('a')).toEqual({ design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['gross'], extraOld: ['jobTitle', 'diff'], hidden: ['EARNING:HOUSING'], hideEmpty: true, hideEmptyOld: false, dense: true, sort: { by: 'net', down: true } });
     expect(loadView('b')).toEqual(DEFAULT_VIEW);
     expect(DEFAULT_VIEW.layout).toBe('grouped');
     // Nobody signed in: nothing is written, so nothing is shared (q493-2).
@@ -211,13 +211,13 @@ describe('columns', () => {
     // A view kept before T-0235 has no layout: it opens grouped, with the columns kept for the compact table.
     window.localStorage.setItem(viewKey('a'), '{"columns":["net","net","x y",5],"sort":{"by":"nothing"}}');
     // ... and, kept before slice 2, without additions: the table has its standard columns.
-    expect(loadView('a')).toEqual({ design: 'new', layout: 'grouped', columns: ['net'], extra: DEFAULT_VIEW.extra, extraOld: [], hidden: [], hideEmpty: false, dense: false, sort: null });
+    expect(loadView('a')).toEqual({ design: 'new', layout: 'grouped', columns: ['net'], extra: DEFAULT_VIEW.extra, extraOld: [], hidden: [], hideEmpty: false, hideEmptyOld: true, dense: false, sort: null });
     // Only known additions are kept, each once.
     window.localStorage.setItem(viewKey('a'), '{"since":13,"columns":[],"extra":["department","department","payment","net",7],"extraOld":["diff","diff","net"],"design":"other"}');
     expect(loadView('a')).toMatchObject({ design: 'new', extra: ['department', 'payment'], extraOld: ['diff'] });
     // A view of before T-0278 S8 has no `extraOld`: the new standard columns come to what was added, and hidden items stay hidden.
     window.localStorage.setItem(viewKey('a'), '{"design":"old","layout":"grouped","columns":[],"extra":["department","payment"],"hidden":["EARNING:HOUSING"],"dense":true}');
-    expect(loadView('a')).toMatchObject({ design: 'old', extra: [...DEFAULT_VIEW.extra, 'department'], extraOld: ['department', 'payment'], hidden: ['EARNING:HOUSING'], hideEmpty: false, dense: true });
+    expect(loadView('a')).toMatchObject({ design: 'old', extra: [...DEFAULT_VIEW.extra, 'department'], extraOld: ['department', 'payment'], hidden: ['EARNING:HOUSING'], hideEmpty: false, hideEmptyOld: true, dense: true });
     window.localStorage.setItem(viewKey('a'), '{');
     expect(loadView('a')).toEqual(DEFAULT_VIEW);
   });

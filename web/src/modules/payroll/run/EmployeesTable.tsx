@@ -14,7 +14,7 @@ import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { AmountButton, AmountPanel, TotalPanel } from '../AmountPanel';
 import type { ItemGroups } from '../amountParts';
 import { useCarryReason } from '../CarriedForward';
-import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, isAllowance, isOfPayslip, isPayout, isPayInfo, isWithheld, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
+import { type Band, type BandColumns, extraOffered, groupTotal, groupedColumns, groupedItems, isAllowance, isOfPayslip, isPayout, isPayInfo, isWithheld, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
 import { isOpenRun } from '../entryMonth';
 import { isOutside } from '../EntryWayField';
 import { ByHandExcess } from '../OutsideRun';
@@ -55,13 +55,16 @@ import { type FilterCheck, SortButton, TableTools, ariaSort, type useTableView }
 import {
   type ColumnId,
   DEFAULT_VIEW,
+  type ExtraColumn,
   FILTER_FACTS,
   type FilterOptions,
+  type ItemColumn,
   type LinkColumn,
   type SortBy,
   type TotalColumn,
   extraOf,
   filterOptions,
+  hidesEmpty,
   isFactColumn,
   isItemColumn,
   isLinkColumn,
@@ -82,6 +85,7 @@ import { ColumnInfo, CutName, WholeName } from './ColumnHead';
 import { columnRule } from './columnRules';
 import { CustomiseDrawer } from './CustomiseDrawer';
 import { DifferencesDrawer } from './DifferencesDrawer';
+import { emptyFor, withoutEmpty } from './emptyColumns';
 import { isLoanItem, loanNames, takesLoan } from './loans/loanItems';
 import { loanParts, partAmounts, withParts } from './loans/loanParts';
 import { Establishment, NoValue } from './NoValue';
@@ -393,9 +397,23 @@ export function EmployeesTable({
   const extras = extraOffered(offered, previous, split !== null, insured, anyOutside, sendsNotes);
   const amountsInRun = new Set([...printed.filter(({ amount }) => amount !== 0), ...all.flatMap(({ lines }) => lines).filter(({ amount }) => amount !== 0)].map((item) => itemKey(item)));
   const emptyItems = listed.map((item) => itemKey(item)).filter(isItemColumn).filter((id) => !amountsInRun.has(id));
-  const bands = grouped
-    ? groupedColumns({ ...everyItem, split }, extraOf(view).filter((id) => extras.includes(id)), view.hideEmpty ? [...view.hidden, ...emptyItems] : view.hidden, view.design).map((band) => ({ ...band, columns: withParts(band.columns, typesOf) }))
-    : [];
+  const fullBands = (added: readonly ExtraColumn[], hidden: readonly ItemColumn[]) =>
+    groupedColumns({ ...everyItem, split }, added, hidden, view.design).map((band) => ({ ...band, columns: withParts(band.columns, typesOf) }));
+  /** The search or a filter hides somebody of the run: the last row then adds up those of this tab who match. A tab or a page alone never changes it. */
+  const partial = found.length < everybody.length;
+  /** What is typed is of no type of loan: in a split item it belongs to the part without one, which may have no column. */
+  const typedIn = (item: string) => (grouped && typesOf.has(item) ? `${item}:rest` : item);
+  const itemOf = ({ kind, code }: Pick<RunEntry, 'kind' | 'code'>) => typedIn(`${kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING'}:${code}`);
+  const onlyWithAmount = (standard: BandColumns[]) => {
+    const those = partial ? matching : everybody;
+    const ids = new Set(those.map(({ payslip }) => payslip.employee_id));
+    const waits = entered.filter((entry) => ids.has(entry.employee_id) && month.isNew(entry) && !isOutside(entry)).map(itemOf);
+    const every = new Map(fullBands([], []).map(({ band, columns }) => [band, columns.filter(isItemColumn)] as const));
+    return withoutEmpty(standard, every, emptyFor(those.map(({ payslip, amounts }) => ({ amounts, withheld: isWithheld(payslip) })), waits, amountsInRun), waits);
+  };
+  const empties = hidesEmpty(view);
+  const standardBands = grouped ? fullBands(extraOf(view).filter((id) => extras.includes(id)), empties && !old ? [...view.hidden, ...emptyItems] : view.hidden) : [];
+  const bands = empties && old ? onlyWithAmount(standardBands) : standardBands;
   /** Every item under its band, for the drawer that hides them, and how many of them have no column now. */
   const itemBands = groupedColumns({ ...everyItem, split }, [], [], view.design).map(({ band, columns }) => ({ band, items: columns.filter(isItemColumn) }));
   const hiddenItems = grouped ? itemBands.flatMap(({ items: own }) => own).filter((id) => view.hidden.includes(id)).length : 0;
@@ -426,8 +444,6 @@ export function EmployeesTable({
   const page = Math.min(turned?.list === list ? turned.page : pageOfRow(turned ? -1 : rows.findIndex(({ payslip }) => payslip.employee_id === returnTo), pageSize), pages);
   const onPage = pageRows(rows, pageSize, page);
   const onSort = (next: typeof sort) => setView({ ...view, sort: next });
-  /** The search or a filter hides somebody of the run: the last row then adds up those of this tab who match. A tab or a page alone never changes it. */
-  const partial = found.length < everybody.length;
   const clearAll = (then: PeopleTab = tab) => {
     clear(then);
     setChangedOnly(false);
@@ -526,11 +542,8 @@ export function EmployeesTable({
   );
   /** Items that people enter in the run: their cells have a "+". */
   const typedByHand = (item: (typeof listed)[number]) => (split ? !split.fixedPay.includes(item) : true) && (lineSource(item, []) === 'entered' || ENTRY_TYPES.DEDUCTION.some((code) => code === item.code && item.kind === 'DEDUCTION'));
-  /** What is typed is of no type of loan: in a split item it belongs to the part without one, which may have no column. */
-  const typedIn = (item: string) => (grouped && typesOf.has(item) ? `${item}:rest` : item);
   const byHand = new Map(listed.filter(typedByHand).map((item) => [typedIn(itemKey(item)), { code: item.code, kind: kindOf(item) }]));
   /** What is not calculated yet stands at the item it is for, so that its amount never looks up to date; in the total only what has no column. */
-  const itemOf = ({ kind, code }: Pick<RunEntry, 'kind' | 'code'>) => typedIn(`${kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING'}:${code}`);
   const shownByHand = new Set(visible.filter((id) => byHand.has(id)) as string[]);
   const changesOf = (belongs: (item: string) => boolean) =>
     uncalculatedChanges(entered.filter((entry) => belongs(itemOf(entry))), changedEntries.filter(({ entry }) => belongs(itemOf(entry))), payslips.data.calculatedAt, run.needs_recalculation);
