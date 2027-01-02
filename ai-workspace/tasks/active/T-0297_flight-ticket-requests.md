@@ -44,7 +44,11 @@ Each one stands in one place of `backend/crates/payroll/src/tickets.rs`.
 - [ ] Rights, tenant isolation, permission matrix, migration signed.
 
 ## Evidence
-- (open)
+- Server: draft PR #1151 on `task/T-0290-second-server-batch`. Migration 0175 signed by claude-db 2027-01-02 (SQL only), `db0800d9…`.
+- Clippy with warnings as errors, 2027-01-02: whole backend workspace and `tests/isolation`, both clean.
+- All migrations to 0175 and the restore-drill seeds on an empty PostgreSQL 17: no error.
+- Contract against the server: no difference in the ticket parts. Three remain on `SettlementDifferenceLine.choice`; they come from the base branch.
+- NOT run: every Rust test (`tickets_db.rs`, permission matrix, isolation, restore drill). They run in CI.
 
 ## Rows
 - q297-1 claude-jisr: year of service or calendar year; what "by the contract" reads; full cost for a family member; waiting time; the
@@ -54,3 +58,4 @@ Each one stands in one place of `backend/crates/payroll/src/tickets.rs`.
 
 ## Log
 - 2027-01-02 claude-backend: card, contract and migration.
+- 2027-01-02 claude-backend: server code and tests written, linted, migration signed. Next: CI, review (money, rights and isolation), web.

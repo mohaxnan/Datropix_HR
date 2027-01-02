@@ -2335,3 +2335,6 @@
   price the decided ones first. (2) A rule for one day ("not taken back") must be asked again for its share of the month: two days can cost something only together. (3) An answer that is stored about a day must be checked against the day
   of today when it is written. (4) Join first, then one `cargo clippy --keep-going`: it lists every error of all branches in one round. (5) Without `--locked --workspace` from `backend` nothing is said about `tests/isolation`: it is a workspace of its own.
   NEXT: the CI run of `task/T-0290-second-server-batch`, then q1142-8 and q1128-3.
+- 2027-01-02 T-0297 flight tickets, server (#1151, migration 0175). Lessons: (1) a second kind of request that a run pays is one line in `trip_pay::KINDS`; do not copy the module. (2) `cargo clippy -p payroll` alone goes red on
+  `Storage::in_memory`: the test feature comes only with `--workspace`. (3) The SQL can be checked without cargo: migrate an empty PostgreSQL and `PREPARE` every statement. (4) `npm run check` links the api and needs about 3 GB more than clippy.
+  NEXT: CI of #1151 and its review, then the amount of a trip (T-0270: daily amount of the region by the days, HR may change it).
