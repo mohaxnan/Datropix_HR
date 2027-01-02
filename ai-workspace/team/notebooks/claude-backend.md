@@ -2276,3 +2276,5 @@
   closed month is a correction of that payslip (T-0203), so who made it, one run at a time, skipped and deleted runs and the final settlement came for free. (2) Every key of a tenant table needs an `FkProbe`
   in `tests/isolation/src/registry.rs`, also one added to an old table. (3) A `check` over what was shown must leave out ids and codes that are made at writing: a preview that rolls back makes others. (4) Money
   that moves to another line is a change for everything that compares lines by code (`changed_codes`): ask each reader. (5) Four slices on top of each other without a compiler cost three CI rounds for three one-line errors.
+- 2027-01-02 T-0286 slice A, the price of a day (branch `task/T-0286-day-basis-server`, no migration). Lessons: (1) before changing a calculation, save a grid of amounts with the old code and commit it alone, then compare. (2) One
+  divisor cannot serve both directions: what is taken off needs at least 30, what is paid at most 30 (`calc::DayPrice`). (3) Clippy of `-p payroll --all-targets` needs `-p files --all-features` beside it, or `Storage::in_memory` is missing.

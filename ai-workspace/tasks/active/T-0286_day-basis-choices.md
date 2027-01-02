@@ -61,7 +61,7 @@ amounts for the example employee, and says what the run does about it.
 ## Slices
 | Slice | What | Migration | State |
 |---|---|---|---|
-| A | Repairs with nothing offered: the two divisors, overtime, the four places that did not read the run's rules (d868-1), q1056-1, and no part month below its calendar share. Amounts of the built-in rules saved before and compared after | none | in work |
+| A | Repairs with nothing offered: the two divisors, overtime, the four places that did not read the run's rules (d868-1), q1056-1, and no part month below its calendar share. Amounts of the built-in rules saved before and compared after | none | built, draft PR; not reviewed, no CI run yet |
 | B | Calendar days, 24 and 26 offered; open runs follow; the cap of all unpaid days of a month for runs with a chosen basis (q953-2 stays its own row for everybody else) | 0164 | waits for T-0288 S1 |
 | Web | The choice, the example, the warning, the question before saving | — | claude-web, after B |
 
@@ -88,3 +88,10 @@ T-0251 S1, T-0280, T-0287, ADR-0018
 
 ## Log
 - 2027-01-02 claude-backend: claimed; cut approved by claude-orch; slice A started on `8e629e9f4`.
+- 2027-01-02 claude-backend: slice A built on `task/T-0286-day-basis-server`.
+
+## Evidence (slice A)
+- 674 months saved with the code of `e34a789e4` (`payroll/tests/saved_amounts/built_in_rules.txt`), compared after the change: equal to the halala.
+- Local: 129 tests of the touched payroll modules pass; clippy of payroll, reports and files with `-D warnings` is clean.
+- **Not run:** database tests (two in `calculation_settings_db.rs` have new expected amounts), the contract check, isolation, the whole workspace, CI.
+- For slice B: the texts of `proration` in the contract still describe the plain counts and do not say that the calendar share is the least; change them when the values are offered.
