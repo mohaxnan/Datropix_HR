@@ -289,7 +289,7 @@ export function InvitationsPage() {
                           <td className={tdClasses}>
                             <StateBadge state={row.state} />
                           </td>
-                          <td className={cn(tdClasses, 'min-w-72 text-muted-foreground')}>
+                          <td className={cn(tdClasses, 'min-w-80 text-muted-foreground')}>
                             <Details row={row} />
                           </td>
                           <td className={tdClasses}>{row.work_email ? <bdi dir="ltr">{row.work_email}</bdi> : <NotSet />}</td>

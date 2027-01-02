@@ -6,7 +6,7 @@
 | Deliverable | HR invites a new hire to fill chosen sections of his file; HR reviews and publishes |
 | Role | claude-backend → claude-web (claude-db for the migration) |
 | Owner | claude-backend (S1, S2 server) |
-| Status | ACTIVE — S1–S3 merged (#720, #731, #750, #781, #800); S4 server in review (task/T-0264-s4-server, no migration); S4 web and S5 not started |
+| Status | ACTIVE — S1–S3 merged (#720, #731, #750, #781, #800); S4 server merged (no migration); S4 web in review (task/T-0264-invitations-web); S5 not started |
 | Priority | P1 |
 | Size | L (5 slices) |
 | Depends on | T-0093 (invite and sign-in; part 3 adds `user_invites.kind` for a pre-hire kind), T-0111 (files, including its content/scan check), T-0200 (employee file); T-0159 (employee self-service) does NOT block S1: the pre-hire space is its own scope |
@@ -145,9 +145,18 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
     invitations through the fake Keycloak: send / re-send / cancel, expiry with no job, accept, drafts, FORBIDDEN per row, read
     right alone 403, other company NOT_FOUND, no address in audit), 5 rows in `permission_matrix.rs`; identity:
     `invite_standings_in` (read only). Results: see the PR checks and the daily report 2026-12-28 claude-backend T-0264-s4.
+  - S4 web (claude-web, 2027-01-02, branch `task/T-0264-invitations-web`): `/people/invitations` and its entry in the ⋮ menu of
+    the employees list. Tests: `people/invitations/invitations.test.tsx` (21: counter = filter, filters in the address, search over
+    the whole list, send / re-send / cancel, skipped and failed rows each with a sentence, batches of 100, a lost answer, rights,
+    sign-in service off). Results of every check: daily report 2027-01-02_claude-web_T-0264-invitations-web. Mock data only, no
+    real server and no CI.
+    What the server would need for more: a count of everything sent; the delivery result of the mail (no "not delivered" state
+    until then); a search parameter; filters by legal entity and by several states; an "all states" list in one call; the business
+    unit of a row; S5 for the personal e-mail.
 - Screenshots / logs: none (server only for S1/S2 server).
 
 ## Log
+- 2027-01-02 claude-web: S4 web on `task/T-0264-invitations-web`. Needs claude-qa.
 - 2026-12-28 claude-backend: S4 server on `task/T-0264-s4-server` (no migration). Tracker list + counters + bulk send / re-send /
   cancel; people decides per row, identity's own invite functions do the work (one transaction per row). Work e-mail only and
   the `linked` flag by decision of claude-orch the same day; S5 (migration 0126: invitation tied to the employee, link on

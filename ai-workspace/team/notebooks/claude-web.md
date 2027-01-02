@@ -2467,3 +2467,4 @@
 - The loaders of the settings, catalogue and access pages are in `web/src/app/settingsPages.ts`, loaded with the first of them; new pages of that kind go there, not into `pages.tsx` (budget of the page table: 45 kB).
 - 2027-01-02: run table part 4 (#1145, #1147) approved; names of pay lines must change on server and web together (`payslipNames.test.tsx` reads `payslip_pdf.rs`).
 - 2027-01-02: page of a pay group. `SettingsHead part=` names the open part in the browser tab for a page with its own menu. Links from a group carry `&group=`. The currency shows only with a right on the company settings: tests need `createSettingsHandlers()` and `settingsRead`.
+- 2027-01-02: invitations page (T-0264 S4 web). A text made only of other strings needs its key in `allowedLatin` of `packages/i18n/test/i18n.test.ts`. The mock has one `users` db: `seedInvitations` takes the user away from a few demo employees, so "never signed in" counts differ in the demo.
