@@ -441,7 +441,7 @@ async fn an_officer_looks_and_does_not_save_and_another_company_sees_nothing() {
 
 // --- paying by them ------------------------------------------------------------------------------
 
-/// Hired on 2020-01-01 for 9,000 a month (6,000 of it basic) without an end. To his last working day, 2026-12-10, 2535 days.
+/// Hired on 2020-01-01 for 9,000 a month (6,000 of it basic) without an end. To his last working day, 2026-12-10, 2536 days with that day.
 async fn leaver(w: &World) -> Uuid {
     let t = *w.tenant.tenant_id.as_uuid();
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
@@ -478,10 +478,10 @@ async fn leaver(w: &World) -> Uuid {
     employee
 }
 
-/// 9,000 x (5 x 0.5 + 710 / 365), by the rules.
-const BY_RULES: i64 = 4_000_685;
-/// 9,000 x 2535 / 365, a month for every year.
-const BY_FORMULA: i64 = 6_250_685;
+/// 9,000 x (5 x 0.5 + 711 / 365), by the rules.
+const BY_RULES: i64 = 4_003_151;
+/// 9,000 x 2536 / 365, a month for every year.
+const BY_FORMULA: i64 = 6_253_151;
 
 async fn settle(w: &World, employee_id: Uuid, termination_type: TerminationType) -> Settlement {
     let input = SettlementInput {
@@ -603,7 +603,7 @@ async fn a_settlement_pays_by_the_version_of_his_last_working_day() {
     // A resignation has its own formula: none is stated, so the rules pay two thirds.
     cancel(&w, before.id).await;
     let resigned = settle(&w, employee, TerminationType::Resignation).await;
-    assert_eq!(resigned.award_amount.halalas(), 2_667_123);
+    assert_eq!(resigned.award_amount.halalas(), 2_668_767);
     assert!(resigned.formulas.is_empty());
     cancel(&w, resigned.id).await;
     // A reason without an award has none by a formula.
@@ -620,7 +620,7 @@ async fn a_formula_that_is_low_for_him_is_raised_and_his_approver_hears_it() {
     member_with_role(migrator, app, w.tenant, DefaultRole::Owner).await;
     let employee = leaver(&w).await;
     let group = get(&w, &w.hr).await.unwrap().groups[0].pay_group_id;
-    let dip = "IF ( SERVICE_DAYS = 2535 , 1 , AWARD_WAGE * SERVICE_YEARS )";
+    let dip = "IF ( SERVICE_DAYS = 2536 , 1 , AWARD_WAGE * SERVICE_YEARS )";
     let saved = save(&w, &w.hr, group, (Kind::Award, Some(dip)), day(1, 1), None)
         .await
         .unwrap();
@@ -675,8 +675,8 @@ async fn the_amount_of_the_contract_stands_before_the_formula_of_article_77() {
     let employee = leaver(&w).await;
     let group = get(&w, &w.hr).await.unwrap().groups[0].pay_group_id;
     let unlawful = TerminationType::Art77Unlawful;
-    // 9,000 / 2 x 2535 / 365
-    let by_law = 3_125_342;
+    // 9,000 / 2 x 2536 / 365
+    let by_law = 3_126_575;
     let plain = settle(&w, employee, unlawful).await;
     assert_eq!(plain.compensation.halalas(), by_law);
     cancel(&w, plain.id).await;
