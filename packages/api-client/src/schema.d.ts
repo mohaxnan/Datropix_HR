@@ -10835,6 +10835,11 @@ export interface components {
             entry_id: string | null;
             /** @description It was answered in a settlement of his that was cancelled since. It counts until it is answered here. */
             from_cancelled: boolean;
+            /**
+             * Format: uuid
+             * @description Names this answer in `replaces` of another one for the month.
+             */
+            id: string;
             /** @description `YYYY-MM`. */
             month: string;
             reason: string;
@@ -13497,6 +13502,11 @@ export interface components {
             entry_id?: string | null;
             /** @description 10–300 characters after trimming (400 LENGTH). */
             reason: string;
+            /**
+             * Format: uuid
+             * @description The `id` of the answer in `answered_months` that this one replaces; null when the month has none there. Another one is in force by now, or that one is not any more: 409 ANSWERED_MEANWHILE.
+             */
+            replaces?: string | null;
         };
         /** @description The month an EARLIER_MONTH_PAY line pays (T-0280 S7): he had joined, and its run was locked without him. */
         EarlierMonthPay: {
@@ -27454,7 +27464,7 @@ export interface components {
              *     monthly amount of his: he would get or lose it twice. Worked out anew when the settlement or its document is read, until it is
              *     confirmed; in the list as of its calculation), NO_FREE_APPROVER (it waits for its approval, and everybody it waits for had a
              *     hand in its amounts: hand the step to another person, or the account owner decides it; also in the answer of the sending, not
-             *     in the list)., EARLIER_MONTH_OWED
+             *     in the list), EARLIER_MONTH_OWED
              *     (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one is left), EARLIER_MONTH_PAID_LESS (an
              *     addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`).
              */
@@ -36423,7 +36433,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settlement with the answer. PAID_OUTSIDE is possible until it is paid, IN_SETTLEMENT while it is a draft. Answering a month of `answered_months` again replaces the answer. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `month` INVALID_FORMAT, `reason` LENGTH (10 to 300), `entry_id` REQUIRED / NOT_FOUND / NOT_AN_ADDITION / NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT / CANCELLED, `payment` ALREADY_PAID, `month` NOT_OWED, `check` CHANGED (read it again). */
+            /** @description The settlement with the answer. PAID_OUTSIDE is possible until it is paid, IN_SETTLEMENT while it is a draft. Answering a month of `answered_months` again replaces the answer named in `replaces`; the same answer of the same person again changes nothing. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `month` INVALID_FORMAT, `reason` LENGTH (10 to 300), `entry_id` REQUIRED / NOT_FOUND / NOT_AN_ADDITION / NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT / CANCELLED, `payment` ALREADY_PAID, `month` NOT_OWED, `check` CHANGED and `replaces` ANSWERED_MEANWHILE (read it again). */
             200: {
                 headers: {
                     [name: string]: unknown;

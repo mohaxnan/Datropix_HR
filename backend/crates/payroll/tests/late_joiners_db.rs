@@ -760,7 +760,7 @@ async fn whoever_left_is_named_until_somebody_answers() {
     let twin = payslip(&w, january.id, w.people[2]).await;
     execute(
         &w,
-        "UPDATE employees SET end_date = DATE '2027-02-15' WHERE id = $1",
+        "UPDATE employees SET status = 'INACTIVE', end_date = DATE '2027-02-15' WHERE id = $1",
         late,
     )
     .await;
@@ -857,6 +857,7 @@ async fn what_a_settlement_pays_no_run_pays() {
         month: "2027-01",
         paid_by: Some((entry, Money::from_halalas(50_000))),
         reason: REASON,
+        replaces: None,
     };
     // The run that has it is open: the decision is taken back, and the run is calculated again without it.
     late_joiners::answer_for_settlement(&mut tx, by, &meta(), answer)
