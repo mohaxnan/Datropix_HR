@@ -186,7 +186,7 @@ describe('my leave: asking for a change of an approved leave', () => {
     const { user } = openMine(api);
     await user.click(await screen.findByRole('button', { name: /^Ask to cancel the leave: / }));
     const dialog = await screen.findByRole('dialog', { name: 'Ask to cancel the leave' });
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/^Your final settlement already contains these days\. Please ask HR\.$/);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/^Your final settlement already counted this leave, in the salary or in the leave balance\. Please ask HR\.$/);
     expect(within(dialog).queryByRole('button', { name: 'Send for approval' })).not.toBeInTheDocument();
   });
 
@@ -274,7 +274,7 @@ describe('HR and managers', () => {
     window.history.replaceState(null, '', '/leave/balances?tab=changes&status=CANCELLED');
     renderScreen(<LeaveBalancesPage />, { client: api.client, locale: 'en', permissions: grantedPermissions(HR) });
     const table = await screen.findByRole('table', { name: 'Leave change requests' });
-    expect(await within(table).findByText(/Approved, but not applied: .* If the pay must change, add an entry to the next run, or settle the difference by hand if a final settlement is the reason\./)).toBeInTheDocument();
+    expect(await within(table).findByText(/Approved, but not applied: .* If the pay must change, add an entry to the next run\. If the reason is a final settlement .* settle the difference by hand\./)).toBeInTheDocument();
   });
 
   it('the list of changes names the person and filters by kind', async () => {

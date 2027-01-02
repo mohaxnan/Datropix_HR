@@ -18,4 +18,4 @@ Branch `task/T-0153-leave-return-web`, on the server branch `task/T-0153-leave-r
 
 ## Days that a final settlement already counted (SETTLED)
 - Branch `task/T-0153-settled-words-web` (#1192), on the fourth batch. Own words for the employee (ask HR) and for everybody else (what to do with the settlement) in the change dialogs, the preview, the new leave, the direct take-back and the approval page. The texts of `PAYROLL_LOCKED` also fit a final settlement.
-- Open: the server answer for a new leave is not final; the dialog expects the same field and code when sending, and nothing special in the day count. Mock data only, no real server. Results of the checks: in #1192.
+- The server answer at eb213a36c has the same field and code for a new leave, when sending; the day count refuses nothing. After the review (q1192-1, -2): the settlement "counted this leave, in the salary or in the leave balance", and HR reads that a settlement that waits can be returned and the change asked for again. Mock data only, no real server. Results of the checks: in #1192.

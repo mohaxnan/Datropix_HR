@@ -382,7 +382,7 @@
     "toLoanPaper": "Open the loan at the signed paper",
     "consentRefused": "This loan cannot be approved: the employee said no to its deduction, and a paper attached now does not change that. This request cannot be edited: reject it, then a new one with a smaller installment is sent. Your decision was not saved.",
     "insufficientBalance": "The employee's balance no longer covers this request's days: the balance changed, or the request's days were counted again since it was sent. Your decision was not saved. You can reject it or return it for changes, or adjust the balance first.",
-    "settled": "The employee's final settlement already contains these days. If it waits for approval, it has to be returned first. If it is confirmed, the difference is settled by hand. Your decision was not saved. You can reject the request.",
+    "settled": "The employee's final settlement already counted this leave, in the salary or in the leave balance. If it waits for approval, it has to be returned first. If it is confirmed, the difference is settled by hand. Your decision was not saved. You can reject the request.",
     "leaveChange": {
       "LEAVE_CHANGED": "The leave was changed or cancelled since this request was sent. Your decision was not saved. You can reject the request.",
       "LEAVE_OVERLAPS": "With the change, the leave overlaps another leave of the employee. Your decision was not saved. You can reject the request or return it for changes.",
@@ -417,7 +417,7 @@
       "LEAVE_CHANGED": "The leave was changed or cancelled since this request was sent.",
       "LEAVE_OVERLAPS": "With the change, the leave overlaps another leave of the employee.",
       "PAYROLL_LOCKED": "One of the changed days of this sick leave is in a payroll run that was locked.",
-      "SETTLED": "The employee's final settlement already contains these days. If it waits for approval, it has to be returned first. If it is confirmed, the difference is settled by hand.",
+      "SETTLED": "The employee's final settlement already counted this leave, in the salary or in the leave balance. If it waits for approval, it has to be returned first. If it is confirmed, the difference is settled by hand.",
       "LEAVE_LIMIT": "With the extension, the leave is no longer within what its type allows.",
       "STATEMENT_WINDOW_OPEN": "The time for the employee's statement is still running, and no statement has arrived.",
       "INACTIVE": "The employee is no longer active.",
