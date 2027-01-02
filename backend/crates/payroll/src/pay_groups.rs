@@ -966,6 +966,52 @@ pub(crate) async fn groups_of_people(
         .collect())
 }
 
+/// A pay group by name.
+pub(crate) struct NamedGroup {
+    pub id: Uuid,
+    pub name_ar: String,
+    pub name_en: Option<String>,
+}
+
+/// Who of `employees` was placed in the run's group from the run's month on and was paid by another group until then: by employee,
+/// that group. Somebody who was never placed before comes from the default group of the legal entity.
+pub(crate) async fn moved_into(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, NamedGroup>, AppError> {
+    let rows: Vec<(Uuid, Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT m.employee_id, g.id, g.name_ar, g.name_en FROM payroll_pay_group_members m \
+           LEFT JOIN LATERAL (SELECT b.pay_group_id FROM payroll_pay_group_members b \
+             WHERE b.tenant_id = m.tenant_id AND b.employee_id = m.employee_id AND b.from_month < m.from_month \
+             ORDER BY b.from_month DESC LIMIT 1) b ON true \
+           JOIN payroll_pay_groups g ON g.tenant_id = m.tenant_id \
+             AND (g.id = b.pay_group_id \
+               OR (b.pay_group_id IS NULL AND g.is_default AND g.legal_entity_id = m.legal_entity_id)) \
+         WHERE m.tenant_id = $1 AND m.employee_id = ANY($2) AND m.from_month = $3 AND m.pay_group_id = $4 AND g.id <> $4",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(run.period_start.as_naive())
+    .bind(run.pay_group_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find who was moved into a pay group"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(employee, id, name_ar, name_en)| {
+            (
+                employee,
+                NamedGroup {
+                    id,
+                    name_ar,
+                    name_en,
+                },
+            )
+        })
+        .collect())
+}
+
 /// Who a run makes a payslip for: the employees of its legal entity employed in its month (only `only` when given)
 /// whose group in that month is the run's group.
 pub(crate) async fn crew(

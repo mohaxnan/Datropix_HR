@@ -21,7 +21,7 @@ use crate::calc::{DaysX100, GosiTerms, LineKind, PayLine, mul_div};
 use crate::deduction_limit::PayslipDeductionLimit;
 use crate::entry_ways::OutsideRunAmount;
 use crate::gosi::{GosiRegime, terms_on};
-use crate::group_rights::{GroupRight, holds, on_run};
+use crate::group_rights::{GroupRight, groups_with, holds, on_run};
 use crate::one_calculation::{Attempts, stands};
 use crate::pay_group_settings::shown_to_employees;
 use crate::payments::{self, PayslipPayment};
@@ -666,6 +666,10 @@ pub struct PayslipEmployee {
     /// His business unit (T-0278 S10); null when none is set.
     pub business_unit_name_ar: Option<String>,
     pub business_unit_name_en: Option<String>,
+    /// The pay group that paid him until the month before, when this run is the first one of its group for him (T-0280 S5): he was
+    /// moved. Null for everybody else, and for somebody who joined in this month. Only in the payslips of a run; every other list
+    /// sends null.
+    pub moved_from_group: Option<PayslipMovedFrom>,
     /// Only in the payslips of a run, only when asked for (`with_identity`), and only for a reader with company-wide
     /// `people.employee.read`, who sees the same in the employee file (T-0278 S10); left out for everybody else, managers of a
     /// pay group included. Every such answer is recorded in the audit log, without the values.
@@ -675,6 +679,20 @@ pub struct PayslipEmployee {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub identity_unreadable: bool,
+}
+
+/// The pay group somebody was moved from. All three are null for a reader who may not see that group: he learns only that the person
+/// was moved.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipMovedFrom {
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_ar: Option<String>,
+    /// Null also when the group has no English name.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_en: Option<String>,
 }
 
 /// The bank of an account at a bank in the Kingdom, without the number.
@@ -777,6 +795,8 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
             end_date: None,
             business_unit_name_ar,
             business_unit_name_en,
+            // As `end_date`.
+            moved_from_group: None,
             identity: None,
             identity_unreadable: false,
         }
@@ -883,6 +903,28 @@ pub async fn list_as(
             }
         })
         .collect();
+    let moved = crate::pay_groups::moved_into(&mut tx, &run, &ids).await?;
+    if !moved.is_empty() {
+        // None: every group of the company.
+        let seen = groups_with(&mut tx, caller, GroupRight::View).await?;
+        for person in &mut employees {
+            // Who joined in this month had no salary before it.
+            if person.hire_date.as_naive() >= run.period_start.as_naive() {
+                continue;
+            }
+            person.moved_from_group = moved.get(&person.employee_id).map(|group| {
+                let shown = seen.as_ref().is_none_or(|seen| seen.contains(&group.id));
+                if !shown {
+                    return PayslipMovedFrom::default();
+                }
+                PayslipMovedFrom {
+                    id: Some(group.id),
+                    name_ar: Some(group.name_ar.clone()),
+                    name_en: group.name_en.clone(),
+                }
+            });
+        }
+    }
     if reads_people && listing.with_identity {
         let reader = (&caller.principal, meta);
         add_identity(module, &mut tx, reader, run_id, &mut employees).await?;
@@ -1732,6 +1774,7 @@ mod tests {
             day_rules: Default::default(),
             pay_date: None,
             payslips_shared_from: None,
+            last_entry_file: None,
             attendance_source: None,
         }
     }

@@ -327,6 +327,7 @@ pub async fn skip(
         .map_err(query_failed("delete the payslips of a skipped run"))?
         .rows_affected();
     let notes = crate::run_notes::delete_of_run(&mut tx, run.id).await?;
+    crate::entry_file_record::delete_of_run(&mut tx, run.id).await?;
     let from = run.period_start.as_naive();
     let moved =
         loans::postpone_month(&mut tx, &people, from, Some(caller.principal.membership_id)).await?;
