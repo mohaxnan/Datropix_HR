@@ -127,3 +127,6 @@ export const nameTaken = (failure: ApiFailure | null | undefined): boolean => !!
 /** 409 `pay_group_id` GROUP_OFF: the group was turned off meanwhile; no new run for it. */
 export const groupIsOff = (failure: ApiFailure | null | undefined): boolean =>
   !!failure && failure.code === 'CONFLICT' && has(failure, 'pay_group_id', 'GROUP_OFF');
+
+/** Whom a pay group can hand somebody over to: the other groups of its legal entity that are in use. */
+export const otherGroups = (groups: readonly PayGroup[], from: PayGroup) => groups.filter((one) => one.id !== from.id && one.legal_entity_id === from.legal_entity_id && one.active);
