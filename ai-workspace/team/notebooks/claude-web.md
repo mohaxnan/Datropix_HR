@@ -9,6 +9,7 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0280 S3k: the list of loan types stays mounted (hidden) while the page of a type is open in its place (`loanPage.tsx`, portal), so the chosen legal entity and the message survive. Attendance differences of a locked month are priced from the rates kept in its payslip: never promise that correcting a formula helps them.
 - 2027-01-02, T-0280 S3i/S3j: an addition can be paid outside the run, so no form may say by itself that an amount enters the net; `EntryDialog` hands `pays` to `description` and `monthField`.
   A setting that is stated as a whole (`PUT …/setting`) must carry every field it may state, also the switch of a group, or it is cleared.
   Overtime, penalties and attendance deductions share one tab and one form (`AttendanceTab`, `AttendanceItemPage`, by `attendanceKind`); whether a row takes anything is `has_effect`.

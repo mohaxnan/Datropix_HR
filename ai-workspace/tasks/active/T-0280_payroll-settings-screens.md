@@ -769,12 +769,19 @@ Checks: written without a build; the results follow here.
 |---|---|---|
 | 1 | With a pay group chosen each entered item says whether it follows the company or has its own state; it is switched for the group, or follows the company again. Runs that stand in the way are named. Joining and deleting names stay with the company's list | built |
 | 2 | `ItemBase.problem`: the payslip page and the drawer of the person name the items whose formula gives nothing for him, with formula and reason | built |
-| 3 | The whole page beside the build sheet, item by item (private evidence), small gaps repaired here | next |
+| 3 | The whole page beside the build sheet, item by item (private evidence, with claude-orch). Repaired here: the form of a loan type is a page with its own address, like the forms of the other items; "add" stands at the head of the loans card; the checkbox for several loans says that the limit of a loan does not change; icons on the two cards of other expenses | built |
 
 | Row | For | What |
 |---|---|---|
 | s3k-1 | claude-backend, small | The list of pay items does not say the state for a pay group, so the web reads one setting per item, six at a time. `GET /v1/payroll/pay-items?pay_group_id=` with `enabled`, `enabled_inherited` and the version of the setting would be one request |
 | s3k-2 | claude-backend, small | `open_runs` of an item does not say the pay group of a run: before the company's switch the web cannot tell which of them stand in the way, so it asks the server |
+
+| q1031-1 to -6 | done | A later change of attendance in a locked month is not priced from a corrected formula, and the sentence says so; following the company again says whether it is on; the company's switch says that groups with their own differ; "these runs have amounts of it" before the server was asked; correcting an earlier payslip does not look at the switch |
+| s3k-3 | claude-backend | Attendance items (overtime and the deductions) have no description of the company's own; OTHER takes no description either |
+| s3k-4 | claude-backend, when wanted | Two ready deductions are missing (penalty deduction, manual adjustment), and two ready additions wait for their parts (expense claim, business trip) |
+| s3k-5 | claude-backend, small | The full wage has two Arabic names: one in the formulas, one in the loan policy. One of them should go |
+
+Checks (2027-01-02): whole web suite 4902 passed on 1f7953ccb (after it only one entry in an i18n test, the texts of the card and the notebook), i18n 32 passed, tsc, lint, build with budget and private-paths clean. Mock only, no real server.
 
 Merge order: after #1028 and #1023.
 
