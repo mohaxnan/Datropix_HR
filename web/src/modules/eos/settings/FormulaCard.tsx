@@ -1,0 +1,342 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { currentLocale } from '@/app/i18n';
+import { SaveFailureMessage } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { usePick } from '@/modules/approvals/approvalsUi';
+import { FormulaField, FormulaNotes, FormulaSentence } from '@/modules/payroll/formula/FormulaField';
+import { type FormulaPart, type Vocabulary, problemsOf, sameParts, withNamesApart } from '@/modules/payroll/formula/formulaModel';
+import { formatDaysX100 } from '@/modules/leave/leaveModel';
+import { formatSar } from '@/modules/payroll/payrollModel';
+import { eosApi } from '../eosApi';
+import { Money } from '../eosUi';
+import { useEosTranslation } from '../useEosTranslation';
+import { type Said, SaidLine } from './SettingParts';
+import { type FormulaKind, type FormulaSample, type FormulaVersion, type GroupFormulas, type SettlementFormulaBase, type SettlementFormulaInput, type SettlementFormulaPreview, type SettlementFormulas, formulaStands, lastOf, nextAfter, saveAndLook, versionOn, versionsOf } from './settingsModel';
+
+const ASK_AFTER_MS = 600;
+type Way = 'RULES' | 'FORMULA';
+/** What the server refuses about the formula itself. */
+const REFUSED = ['BELOW_LEGAL_MINIMUM', 'CANNOT_BE_WORKED_OUT', 'NOTHING_TO_END'] as const;
+
+/**
+ * One formula of a pay group. Without one the company's rules pay. What is saved is a version from a day on; none is ever changed.
+ * The server says what the formula gives, and whether it is below the law or below the company's rules: nothing is worked out here.
+ */
+export function FormulaCard({
+  base,
+  group,
+  mayChange,
+  disabled,
+  onSaving,
+  onDirty,
+  onNow,
+  onGroup,
+}: {
+  base: SettlementFormulaBase;
+  group: GroupFormulas;
+  mayChange: boolean;
+  /** Something on the page is being saved. */
+  disabled: boolean;
+  onSaving: (saving: boolean) => void;
+  onDirty: (card: string, dirty: boolean) => void;
+  /** Everything was read again. */
+  onNow: (now: SettlementFormulas) => void;
+  /** It was saved: the group as it is now. */
+  onGroup: (now: GroupFormulas) => void;
+}) {
+  const { t, i18n } = useEosTranslation();
+  const client = useApiClient();
+  const dates = useDateFormatters();
+  const today = useTodayCivilDate();
+  const id = useId();
+  const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
+  const kind = base.formula;
+  const versions = versionsOf(group, kind);
+  const [from, setFrom] = useState(today);
+  // What is changed is what would count on that day: also a version of a later day can be replaced or ended.
+  const standing = versionOn(versions, from || today)?.stated ?? null;
+  const stated = standing?.parts ?? null;
+  const [way, setWay] = useState<Way>(stated ? 'FORMULA' : 'RULES');
+  const [parts, setParts] = useState<readonly FormulaPart[]>(stated ?? base.rules_formula.parts);
+  const [saving, setSaving] = useState(false);
+  const [said, setSaid] = useState<Said>(null);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  /** The last try had no answer: this very request may have been stored. */
+  const [doubt, setDoubt] = useState<SettlementFormulaInput | null>(null);
+  /** Letters were dropped from the field, perhaps by the very press on "save". */
+  const dropped = useRef(false);
+
+  const known: Vocabulary = { words: base.words, own: null, items: new Map() };
+  const shown = way === 'FORMULA' ? parts : base.rules_formula.parts;
+  const changed = way !== (stated ? 'FORMULA' : 'RULES') || (way === 'FORMULA' && !sameParts(parts, stated ?? []));
+  const local = way === 'FORMULA' ? problemsOf(parts, known) : [];
+  const { answer, asking, failed } = usePreview(kind, shown, from, local.length === 0);
+  const problems = local.length > 0 ? local : (answer?.problems ?? []).map(({ at, code }) => ({ at, code }));
+  const blocked = way === 'FORMULA' && (problems.length > 0 || asking || (answer !== null && !answer.valid));
+  const until = nextAfter(versions, from);
+
+  useEffect(() => {
+    onDirty(kind, changed);
+    return () => onDirty(kind, false);
+  }, [onDirty, kind, changed]);
+
+  function touch() {
+    setSaid(null);
+    setFailure(null);
+  }
+
+  async function save() {
+    if (dropped.current) {
+      // Said under the field; the next press saves what stands there.
+      dropped.current = false;
+      return;
+    }
+    touch();
+    const wanted: SettlementFormulaInput = { formula: kind, effective_from: from, parts: way === 'FORMULA' ? [...parts] : null, expected_last_id: lastOf(versions)?.id ?? null };
+    const again = doubt !== null && doubt.effective_from === wanted.effective_from && JSON.stringify(doubt.parts) === JSON.stringify(wanted.parts) ? doubt : null;
+    const body = again ?? wanted;
+    setSaving(true);
+    onSaving(true);
+    let saved: GroupFormulas | null = null;
+    const outcome = await saveAndLook<SettlementFormulas | null>(
+      async () => {
+        const sent = await callApi(() => eosApi.saveFormula(client, group.pay_group_id, body));
+        if (sent.ok) saved = sent.data;
+        return sent.ok ? { ok: true, data: null } : sent;
+      },
+      () => callApi(() => eosApi.formulas(client)),
+      (now) => now !== null && formulaStands(now, group.pay_group_id, body),
+      again !== null,
+    );
+    setSaving(false);
+    onSaving(false);
+    setDoubt(outcome.kind === 'unknown' ? body : null);
+    if (outcome.kind === 'refused') {
+      const code = REFUSED.find((one) => outcome.failure.details.some((detail) => detail.field === 'parts' && detail.code === one));
+      if (code) setSaid({ tone: 'danger', text: t(`settings.formula.refused.${code}`) });
+      else setFailure(outcome.failure);
+      return;
+    }
+    if (saved) onGroup(saved);
+    else if (outcome.now) onNow(outcome.now);
+    const tone = outcome.kind === 'saved' ? 'success' : 'warning';
+    setSaid({ tone, text: outcome.kind === 'saved' ? t(`settings.formula.saved.${way}`, { date: dates.civil(from) }) : t(outcome.now ? `settings.formula.${outcome.kind}` : 'settings.formula.unread') });
+  }
+
+  const busy = disabled || saving;
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3 rounded-card border border-border p-4">
+      <div>
+        <h3 id={id} className="text-base font-semibold">
+          {t(`settings.formula.title.${kind}`)}
+        </h3>
+        <p className="text-sm text-muted-foreground">{t(`settings.formula.about.${kind}`)}</p>
+      </div>
+      <Field label={t('settings.formula.way')} required>
+        {(control) => (
+          <Select
+            {...control}
+            className="max-w-sm max-md:h-11"
+            disabled={!mayChange || busy}
+            value={way}
+            onChange={({ target }) => {
+              touch();
+              dropped.current = false;
+              setWay(target.value as Way);
+            }}
+          >
+            <option value="RULES">{t('settings.formula.ways.RULES')}</option>
+            <option value="FORMULA">{t('settings.formula.ways.FORMULA')}</option>
+          </Select>
+        )}
+      </Field>
+      {way === 'FORMULA' && mayChange ? (
+        <FormulaField
+          label={t('settings.formula.label')}
+          known={known}
+          value={parts}
+          problems={problems}
+          checking={failed ? t('settings.formula.unchecked') : null}
+          shown={changed && !asking && local.length === 0}
+          disabled={busy}
+          whole
+          onDropped={(now) => (dropped.current = now)}
+          onChange={(next) => {
+            touch();
+            setParts(next);
+          }}
+        />
+      ) : (
+        <>
+          <FormulaSentence
+            title={way === 'RULES' ? t('settings.formula.rulesAs') : undefined}
+            text={withNamesApart(way === 'RULES' ? base.rules_formula.sentence[language] : (standing?.sentence[language] ?? ''), language)}
+          />
+          {way === 'FORMULA' ? <FormulaNotes known={known} parts={shown} /> : null}
+        </>
+      )}
+      {problems.length === 0 ? <PreviewText kind={kind} article={base.article} byRules={way === 'RULES'} answer={answer} asking={asking} /> : null}
+      {mayChange && (changed || versions.length > 0) ? (
+        <>
+          <Field label={t('settings.formula.from')} hint={t('settings.formula.fromHint')} required>
+            {(control) => (
+              <Input
+                {...control}
+                type="date"
+                className="max-w-sm max-md:h-11"
+                disabled={busy}
+                value={from}
+                onChange={({ target }) => {
+                  touch();
+                  setFrom(target.value);
+                }}
+              />
+            )}
+          </Field>
+          {until && from && changed ? <InlineMessage tone="warning">{t('settings.formula.until', { date: dates.civil(until) })}</InlineMessage> : null}
+        </>
+      ) : null}
+      {failure ? <SaveFailureMessage failure={failure} /> : null}
+      <SaidLine said={said} />
+      {mayChange ? (
+        <Button type="button" className="self-start max-md:h-11" disabled={!changed || blocked || busy || !from} onClick={() => void save()}>
+          {t(saving ? 'settings.saving' : 'settings.save')}
+        </Button>
+      ) : null}
+      {versions.length > 0 ? <Versions versions={versions} today={today} /> : null}
+    </section>
+  );
+}
+
+/** What the server says about these parts and this day, asked once the typing rests. An answer about others is never shown. */
+function usePreview(formula: FormulaKind, parts: readonly FormulaPart[], from: string, ask: boolean) {
+  const client = useApiClient();
+  const [got, setGot] = useState<{ key: string; answer: SettlementFormulaPreview | null } | null>(null);
+  const key = JSON.stringify({ formula, parts, effective_from: from || null });
+  const first = useRef(true);
+  const need = ask && got?.key !== key;
+  useEffect(() => {
+    if (!need) return;
+    let current = true;
+    const timer = setTimeout(
+      () => {
+        void callApi(() => eosApi.previewFormula(client, JSON.parse(key) as { formula: FormulaKind; parts: FormulaPart[]; effective_from: string | null })).then((outcome) => {
+          if (current) setGot({ key, answer: outcome.ok ? outcome.data : null });
+        });
+      },
+      first.current ? 0 : ASK_AFTER_MS,
+    );
+    first.current = false;
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [need, client, key]);
+  const mine = ask && got?.key === key ? got : null;
+  return { answer: mine?.answer ?? null, asking: need, failed: mine !== null && mine.answer === null };
+}
+
+/** The numbers of an example or of a case, in words. */
+function useSampleText(kind: FormulaKind) {
+  const { t } = useEosTranslation();
+  return (sample: FormulaSample) =>
+    [
+      t('settings.formula.sample.wage', { wage: formatSar(sample.monthly_wage), basic: formatSar(sample.basic_salary) }),
+      t('settings.formula.sample.service', { days: sample.service_days.toLocaleString('en-US') }),
+      ...(kind === 'LEAVE_BALANCE' ? [t('settings.formula.sample.leave', { days: formatDaysX100(sample.leave_days_x100 ?? 0) })] : []),
+      ...(kind === 'ART_77' ? [sample.fixed_term ? t('settings.formula.sample.fixed', { days: sample.remaining_contract_days ?? 0 }) : t('settings.formula.sample.open')] : []),
+    ].join(t('settings.formula.sample.and'));
+}
+
+function PreviewText({ kind, article, byRules, answer, asking }: { kind: FormulaKind; article: string; byRules: boolean; answer: SettlementFormulaPreview | null; asking: boolean }) {
+  const { t } = useEosTranslation();
+  const pick = usePick();
+  const sampleText = useSampleText(kind);
+  if (!answer) return asking ? <p role="status" className="text-sm text-muted-foreground">{t('settings.formula.asking')}</p> : null;
+  const { below_law: law, below_rules: rules, example } = answer;
+  return (
+    <div className="flex flex-col gap-2 text-sm" data-preview="">
+      {example ? (
+        <p>
+          {t('settings.formula.example', { sample: sampleText(example.sample) })}{' '}
+          {byRules ? (
+            <strong>
+              <Money halalas={example.by_rules} unit />
+            </strong>
+          ) : example.amount === null ? (
+            <>
+              {pick(example.problem_ar ?? '', example.problem_en ?? '')} {t('settings.formula.rulesPay')}{' '}
+              <strong>
+                <Money halalas={example.paid} unit />
+              </strong>
+            </>
+          ) : (
+            <>
+              {t('settings.formula.gives')}{' '}
+              <strong>
+                <Money halalas={example.amount} unit />
+              </strong>
+              {example.raised ? (
+                <>
+                  {' '}
+                  {t('settings.formula.but')}{' '}
+                  <strong>
+                    <Money halalas={example.by_rules} unit />
+                  </strong>
+                </>
+              ) : null}
+            </>
+          )}
+        </p>
+      ) : null}
+      {!byRules && law ? (
+        <InlineMessage tone="danger" role="alert">
+          <p className="font-medium">{law.amount === null ? t('settings.formula.cannot') : t('settings.formula.belowLaw', { article })}</p>
+          <p>
+            {t('settings.formula.case', { sample: sampleText(law.sample) })}{' '}
+            {law.amount === null ? (law.problem ? t(`settings.formula.stop.${law.problem}`) : null) : t('settings.formula.instead', { amount: formatSar(law.amount), least: formatSar(law.least) })}
+          </p>
+        </InlineMessage>
+      ) : !byRules && rules ? (
+        <InlineMessage tone="warning">
+          <p className="font-medium">{t('settings.formula.belowRules')}</p>
+          <p>
+            {t('settings.formula.case', { sample: sampleText(rules.sample) })}{' '}
+            {rules.amount === null ? (rules.problem ? t(`settings.formula.stop.${rules.problem}`) : null) : t('settings.formula.instead', { amount: formatSar(rules.amount), least: formatSar(rules.least) })}
+          </p>
+        </InlineMessage>
+      ) : null}
+    </div>
+  );
+}
+
+/** Every version, the newest day first. */
+function Versions({ versions, today }: { versions: readonly FormulaVersion[]; today: string }) {
+  const { t, i18n } = useEosTranslation();
+  const dates = useDateFormatters();
+  const pick = usePick();
+  const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer font-medium max-md:py-3">{t('settings.formula.versions', { count: versions.length })}</summary>
+      <ol className="mt-2 flex flex-col divide-y divide-border">
+        {[...versions].reverse().map((version) => (
+          <li key={version.id} className="flex flex-col gap-1 py-2">
+            <p className="font-medium">
+              {t('settings.formula.version', { date: dates.civil(version.effective_from) })}
+              {version.in_force ? ` (${t('settings.formula.inForce')})` : version.replaced ? ` (${t('settings.formula.replaced')})` : version.effective_from > today ? ` (${t('settings.formula.later')})` : ''}
+            </p>
+            <p className="wrap-anywhere">{version.stated ? withNamesApart(version.stated.sentence[language], language) : t('settings.formula.rulesAgain')}</p>
+            <p className="text-xs text-muted-foreground">
+              {t(version.created_by ? 'adjust.by' : 'adjust.byUnknown', { name: version.created_by ? pick(version.created_by.full_name_ar, version.created_by.full_name_en) : '', at: dates.instant(version.created_at) })}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}

@@ -1,6 +1,7 @@
 import type { ApiClient } from '@datropix/api-client';
 import type { Act } from './attendance/attendanceModel';
 import type { ListQuery } from './list/settlementFilters';
+import type { GroupLeavePayInput, SettlementFormulaInput, SettlementFormulaPreviewInput, SettlementSettingsInput } from './settings/settingsModel';
 import type { EarlierMonthAnswerInput, EntryKind, RecalculateInput, SettlementAmountInput, SettlementCustodyInput, SettlementEntryInput, SettlementEntryUpdate, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementRemarkInput, SettlementRemarkUpdate } from './eosTypes';
 
 const one = (id: string) => ({ path: { settlement_id: id } });
@@ -85,6 +86,18 @@ export const eosApi = {
   setAmount: (client: ApiClient, id: string, body: SettlementAmountInput) => client.PUT('/v1/eos/settlements/{settlement_id}/amounts', { params: one(id), body }),
   /** Who set which amount and why, the calculated one first. */
   amountHistory: (client: ApiClient, id: string) => client.GET('/v1/eos/settlements/{settlement_id}/amounts', { params: one(id) }),
+  /** What the company states about settlements, and what leave pay is counted on in each pay group. */
+  settings: (client: ApiClient) => client.GET('/v1/eos/settlement-settings'),
+  saveSettings: (client: ApiClient, body: SettlementSettingsInput) => client.PUT('/v1/eos/settlement-settings', { body }),
+  saveLeavePay: (client: ApiClient, payGroupId: string, body: GroupLeavePayInput) =>
+    client.PUT('/v1/eos/settlement-settings/groups/{pay_group_id}', { params: { path: { pay_group_id: payGroupId } }, body }),
+  /** The formulas each pay group states, every version, with the company's rules written as one. */
+  formulas: (client: ApiClient) => client.GET('/v1/eos/settlement-formulas'),
+  /** What a formula says and gives with the numbers of an example; nothing is saved. */
+  previewFormula: (client: ApiClient, body: SettlementFormulaPreviewInput) => client.POST('/v1/eos/settlement-formulas/preview', { body }),
+  /** A new version of one formula of a pay group, or (null) the company's rules again. Answers the group as it is now. */
+  saveFormula: (client: ApiClient, payGroupId: string, body: SettlementFormulaInput) =>
+    client.POST('/v1/eos/settlement-formulas/groups/{pay_group_id}', { params: { path: { pay_group_id: payGroupId } }, body }),
   /** The data of the printable settlement (employee, employer, draft flag). */
   document: (client: ApiClient, id: string) =>
     client.GET('/v1/eos/settlements/{settlement_id}/document', { params: one(id) }),

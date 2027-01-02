@@ -1,0 +1,239 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { createCustodyDb } from '@/mocks/custodyHandlers';
+import { createEosDb, createEosHandlers } from '@/mocks/eosHandlers';
+import { createLoansDb } from '@/mocks/loansHandlers';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { type SettlementSettingsDb, addFormulaVersion, createSettlementSettingsDb, createSettlementSettingsHandlers, partsOf } from '@/mocks/settlementSettingsMock';
+import { renderScreen } from '@/test/fakeApi';
+import { EosSettlementPage } from '../EosSettlementPage';
+import { eosApi } from '../eosApi';
+import type { Settlement } from '../eosTypes';
+import { FinalSettlementTab } from './FinalSettlementTab';
+import { LeaveSettlementTab } from './LeaveSettlementTab';
+
+// The settlement settings (T-0290 W2, W3): switches saved at once, formulas by version, what leave pay is counted on.
+
+vi.setConfig({ testTimeout: 20_000 });
+
+const A = '11111111-1111-4111-8111-111111111111';
+const B = '22222222-2222-4222-8222-222222222222';
+const group = (id: string, name_ar: string, name_en: string) => ({ id, legal_entity_id: A, name_ar, name_en, is_default: id === A, active: true });
+const GROUPS = [group(A, 'المجموعة الأولى', 'First group'), group(B, 'المجموعة الثانية', 'Second group')];
+const MANAGER = grantedPermissions([PERMISSION.eosRead, PERMISSION.eosRuleManage, PERMISSION.payrollRunRead]);
+const ITEMS = http.get('*/v1/payroll/pay-items', () => HttpResponse.json({ items: [['BASIC', 'الراتب الأساسي', 'Basic salary', null], ['HOUSING', 'بدل السكن', 'Housing allowance', null], ['TRANSPORT', 'بدل النقل', 'Transport allowance', null], ['FOOD', 'بدل طعام', 'Food allowance', '2026-01-01T00:00:00Z']].map(([code, name_ar, name_en, stopped_at]) => ({ code, name_ar, name_en, stopped_at })) }));
+/** Stored, and the answer is lost on the way. */
+const lostOnce = (method: 'put' | 'post', path: string, db: SettlementSettingsDb): RequestHandler => {
+  const inner = createMockApiClient(createSettlementSettingsHandlers(db));
+  return http[method](path, async ({ request, params }) => {
+    const body = (await request.json()) as never;
+    if (method === 'post') await eosApi.saveFormula(inner, String(params.id), body);
+    else await eosApi.saveSettings(inner, body);
+    return HttpResponse.error();
+  }, { once: true });
+};
+
+function open(tab: 'eos' | 'leave', given: Partial<SettlementSettingsDb> = {}, { extra = () => [], locale = 'ar' }: { extra?: (db: SettlementSettingsDb) => RequestHandler[]; locale?: 'ar' | 'en' } = {}) {
+  const db = createSettlementSettingsDb({ groups: () => GROUPS, ...given });
+  const client = createMockApiClient([...extra(db), ITEMS, ...createSettlementSettingsHandlers(db)]);
+  return { db, ...renderScreen(tab === 'eos' ? <FinalSettlementTab /> : <LeaveSettlementTab />, { client, permissions: MANAGER, locale }) };
+}
+const card = async (name: string) => within(await screen.findByRole('region', { name }));
+const AWARD = 'أساس احتساب مكافأة نهاية الخدمة';
+const LEAVE = 'أساس احتساب رصيد الإجازات';
+const SHEET = 'يتطلب الموافقة على كشف الحضور لإتمام المخالصة النهائية';
+
+beforeEach(() => window.history.replaceState(null, '', '/admin/settings/eos?tab=eos'));
+
+describe('the switches', () => {
+  it('are saved at once, and a lost answer is looked up', async () => {
+    const { db, user } = open('eos', {}, { extra: (now) => [lostOnce('put', '*/v1/eos/settlement-settings', now)] });
+    await user.click(await screen.findByRole('switch', { name: SHEET }));
+    expect(await screen.findByText('حُفظ التغيير.')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: SHEET })).toBeChecked();
+    expect(db.settings).toMatchObject({ final_needs_sheet: true, version: 1 });
+  });
+
+  it('say that somebody else was first, and show what stands', async () => {
+    const { db, user } = open('eos');
+    const control = await screen.findByRole('switch', { name: SHEET });
+    db.settings = { ...db.settings, advance_min_days: 5, version: 1 };
+    await user.click(control);
+    expect(await screen.findByText(/غيّر شخص آخر هذه الإعدادات قبلك/)).toBeInTheDocument();
+    expect(control).not.toBeChecked();
+    expect(db.settings.final_needs_sheet).toBe(false);
+  });
+
+  it('without effect are shown as coming, never as active', async () => {
+    open('leave', { settings: { final_needs_sheet: false, leave_needs_sheet: true, advance_min_days: 10, version: 1 } });
+    const control = await screen.findByRole('switch', { name: 'يتطلب الموافقة على كشف الحضور لإتمام تسوية الإجازة' });
+    expect(control).toBeDisabled();
+    expect(control).not.toBeChecked();
+    expect(screen.getAllByText('قريبًا')).toHaveLength(3);
+    expect(screen.getByRole('radio', { name: 'الراتب الأساسي مع بدلات تختارها' })).toBeDisabled();
+  });
+
+  it('of the fewest days saves nothing before the days are chosen, and null when it is turned off', async () => {
+    const { db, user } = open('leave', { notInEffect: [] });
+    const name = 'حد أدنى لأيام الإجازة لطلب راتبها مقدمًا';
+    await user.click(await screen.findByRole('switch', { name }));
+    expect(db.settings.version).toBe(0);
+    await user.selectOptions(screen.getByLabelText('أقل عدد أيام'), '14');
+    await waitFor(() => expect(db.settings.advance_min_days).toBe(14));
+    await waitFor(() => expect(screen.getByRole('switch', { name })).toBeEnabled());
+    await user.click(screen.getByRole('switch', { name }));
+    await waitFor(() => expect(db.settings).toMatchObject({ advance_min_days: null, version: 2 }));
+  });
+});
+
+describe('a formula', () => {
+  it('starts from the rules, is shown with an example, and is saved as a version', async () => {
+    const { db, user } = open('eos');
+    const leave = await card(LEAVE);
+    expect(await leave.findByText(/مثال: أجر شهري 10,000.00/)).toHaveTextContent('5,000.00');
+    expect(leave.getByRole('button', { name: 'احفظ' })).toBeDisabled();
+    await user.selectOptions(leave.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
+    await waitFor(() => expect(leave.getByRole('button', { name: 'احفظ' })).toBeEnabled());
+    await user.click(leave.getByRole('button', { name: 'احفظ' }));
+    expect(await leave.findByText(/حُفظت المعادلة/)).toBeInTheDocument();
+    expect(leave.getByText('نسخة واحدة')).toBeInTheDocument();
+    expect(db.versions.get(A)).toMatchObject([{ formula: 'LEAVE_BALANCE', stated: { parts: partsOf('LEAVE_WAGE / 30 * LEAVE_DAYS') } }]);
+    expect(leave.getByRole('button', { name: 'احفظ' })).toBeDisabled();
+  });
+
+  it('below the law cannot be saved, and the case is told', async () => {
+    const { db, user } = open('eos');
+    const leave = await card(LEAVE);
+    await user.selectOptions(leave.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
+    await user.click(leave.getByLabelText(/^المعادلة/));
+    await user.keyboard('{End}/2{Enter}');
+    expect(await leave.findByRole('alert', {}, { timeout: 4000 })).toHaveTextContent(/أقل من الحد النظامي \(المادة 111.*بدل/);
+    expect(leave.getByRole('button', { name: 'احفظ' })).toBeDisabled();
+    expect(db.versions.size).toBe(0);
+  });
+
+  it('below the rules of the company only warns', async () => {
+    const { db, user } = open('eos', { rules: { leaveDays: 26, firstRate: '0.5' } });
+    addFormulaVersion(db, B, { formula: 'LEAVE_BALANCE', effective_from: '2026-01-01', parts: partsOf('LEAVE_WAGE / 30 * LEAVE_DAYS') });
+    await user.selectOptions(await screen.findByLabelText('مجموعة الرواتب'), B);
+    const leave = await card(LEAVE);
+    expect(await leave.findByText(/أقل من قواعد الشركة\. يمكن حفظها/)).toBeInTheDocument();
+    expect(leave.queryByRole('alert')).toBeNull();
+  });
+
+  it('whose answer is lost is one version, and is said to be saved', async () => {
+    const { db, user } = open('eos', {}, { extra: (now) => [lostOnce('post', '*/v1/eos/settlement-formulas/groups/:id', now)] });
+    const award = await card(AWARD);
+    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
+    await waitFor(() => expect(award.getByRole('button', { name: 'احفظ' })).toBeEnabled());
+    await user.click(award.getByRole('button', { name: 'احفظ' }));
+    expect(await award.findByText(/حُفظت المعادلة/)).toBeInTheDocument();
+    expect(db.versions.get(A)).toHaveLength(1);
+  });
+
+  it('somebody else saved meanwhile: what was typed stays, and nothing is stored over theirs', async () => {
+    const { db, user } = open('eos');
+    const award = await card(AWARD);
+    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
+    await user.click(award.getByLabelText(/^المعادلة/));
+    await user.keyboard('{End}*2{Enter}');
+    await waitFor(() => expect(award.getByRole('button', { name: 'احفظ' })).toBeEnabled(), { timeout: 4000 });
+    addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
+    await user.click(award.getByRole('button', { name: 'احفظ' }));
+    expect(await award.findByText(/حفظ شخص آخر نسخة من هذه المعادلة قبلك/)).toBeInTheDocument();
+    expect(db.versions.get(A)).toHaveLength(1);
+    expect(award.getByText('نسخة واحدة')).toBeInTheDocument();
+    await waitFor(() => expect(award.getByRole('button', { name: 'احفظ' })).toBeEnabled(), { timeout: 4000 });
+    await user.click(award.getByRole('button', { name: 'احفظ' }));
+    await waitFor(() => expect(db.versions.get(A)).toHaveLength(2));
+  });
+
+  it('is ended by the rules of the company, from a day on', async () => {
+    const versions = new Map();
+    const db = createSettlementSettingsDb({ groups: () => GROUPS, versions });
+    addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
+    const { user } = open('eos', { versions, seq: 1 });
+    const award = await card(AWARD);
+    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'RULES');
+    await user.click(award.getByRole('button', { name: 'احفظ' }));
+    expect(await award.findByText(/تُحسب هذه المجموعة بقواعد الشركة\./)).toBeInTheDocument();
+    expect(versions.get(A)).toMatchObject([{}, { stated: null }]);
+  });
+
+  it('typed and not saved: another group asks first', async () => {
+    const { user } = open('eos');
+    const award = await card(AWARD);
+    await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
+    await user.selectOptions(screen.getByLabelText('مجموعة الرواتب'), B);
+    expect(await screen.findByText('كتبت هنا ما لم تحفظه. إن خرجت ضاع.')).toBeInTheDocument();
+    expect(screen.getByLabelText('مجموعة الرواتب')).toHaveValue(A);
+  });
+
+  it('is only read without the right to change it', async () => {
+    open('eos', { mayChange: false }, { locale: 'en' });
+    const award = await card('How the end-of-service award is calculated');
+    expect(award.getByLabelText(/Calculated with/)).toBeDisabled();
+    expect(award.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.getByText(/Only somebody who may manage/)).toBeInTheDocument();
+  });
+});
+
+describe('what leave pay is counted on', () => {
+  it('takes the allowances that are on, and says when it is below the full wage', async () => {
+    const { db, user } = open('leave', { notInEffect: [] });
+    await user.click(await screen.findByRole('radio', { name: 'الراتب الأساسي مع بدلات تختارها' }));
+    const list = within(await screen.findByRole('group', { name: 'البدلات التي تدخل في راتب الإجازة' }));
+    expect(list.getAllByRole('checkbox').map((one) => one.parentElement?.textContent)).toEqual(['بدل السكن', 'بدل النقل']);
+    expect(screen.getByRole('button', { name: 'احفظ' })).toBeDisabled();
+    await user.click(list.getByRole('checkbox', { name: 'بدل السكن' }));
+    await user.click(screen.getByRole('button', { name: 'احفظ' }));
+    expect(await screen.findByText(/أقل من الأجر الكامل الذي يوجبه النظام لمن له: بدل النقل/)).toBeInTheDocument();
+    expect(db.leavePay.get(A)).toEqual({ basis: 'BASIC_PLUS', codes: ['HOUSING'], version: 1 });
+    await user.click(screen.getByRole('radio', { name: 'الراتب الكامل: الأساسي وكل البدلات الثابتة' }));
+    await waitFor(() => expect(db.leavePay.get(A)).toEqual({ basis: 'FULL', codes: [], version: 2 }));
+  });
+});
+
+describe('a settlement calculated with formulas', () => {
+  const sentence = { ar: 'معادلة', en: 'formula' };
+  const used = { version_id: A, effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE'), sentence, problem: null, problem_ar: null, problem_en: null };
+  async function openWith(change: (settlement: Settlement) => Partial<Settlement>) {
+    const people = createPeopleDb({ count: 3 });
+    const db = createEosDb({ loans: createLoansDb({ people }), custody: createCustodyDb({ people }) });
+    const handlers = [...createPeopleHandlers(people), ...createEosHandlers(db)];
+    const made = (await eosApi.create(createMockApiClient(handlers), { employee_id: people.employees[2]!.id, termination_type: 'CONTRACT_END', last_working_day: '2026-06-30' })).data!;
+    const now = { ...made, ...change(made) };
+    const client = createMockApiClient([
+      http.get('*/v1/eos/settlements/:id', () => HttpResponse.json(now)),
+      http.get('*/v1/eos/settlements/:id/document', async () => HttpResponse.json({ ...(await eosApi.document(createMockApiClient(handlers), made.id)).data!, settlement: now })),
+      ...handlers,
+    ]);
+    renderScreen(<EosSettlementPage id={made.id} />, { client, permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.eosRead]), locale: 'en' });
+  }
+
+  it('says what each gave, and that less than the rules is never paid', async () => {
+    await openWith((s) => ({
+      lines: [...s.lines, { code: 'AWARD_BY_FORMULA', kind: 'EARNING', amount: 123_400, quantity: null, unit: null, rate: null, wage_base: null }],
+      warnings: ['GROUP_FORMULA_RAISED'],
+      formulas: [
+        { ...used, formula: 'AWARD', amount: 500_000, by_rules: 376_600, calculated: 500_000, raised: false },
+        { ...used, formula: 'LEAVE_BALANCE', amount: 10_000, by_rules: 20_000, calculated: 20_000, raised: true },
+      ],
+    }));
+    const section = await card('Formulas of the pay group in this settlement');
+    expect(section.getAllByRole('listitem')).toHaveLength(2);
+    expect(section.getByText(/gave less than the company's rules, so/)).toBeInTheDocument();
+    expect(screen.getByText("Added by the formula of the pay group above the company's rules").parentElement).toHaveTextContent('1,234.00');
+    expect(screen.getByText(/gives this employee less than the company's rules/)).toBeInTheDocument();
+  });
+
+  it('does not tell of the Article 77 formula once the amount of the contract was typed', async () => {
+    await openWith(() => ({ contract_compensation: 100_000, formulas: [{ ...used, formula: 'ART_77', amount: 1, by_rules: 2, calculated: 2, raised: true }] }));
+    await screen.findByRole('heading', { name: 'End-of-service award' });
+    expect(screen.queryByText('Formulas of the pay group in this settlement')).toBeNull();
+  });
+});

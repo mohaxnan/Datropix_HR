@@ -53,6 +53,7 @@ import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
 import { createAttendanceMock } from './runAttendanceMock';
 import { createSettingsHandlers } from './settingsHandlers';
+import { createSettlementSettingsDb, createSettlementSettingsHandlers } from './settlementSettingsMock';
 import { createSickReviewHandlers } from './sickReviewMock';
 import { createSheetBoardHandlers } from './sheetBoardHandlers';
 import { createSheetDb, createSheetHandlers } from './sheetHandlers';
@@ -360,6 +361,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),
     ...createEosHandlers(eos),
+    // The settings of settlements and the formulas of the pay groups (T-0290 W2, W3).
+    ...createSettlementSettingsHandlers(createSettlementSettingsDb({ groups: () => payGroupsOf(payroll).groups })),
     ...createExitCasesHandlers(exitCases),
     ...createExitPlansHandlers(exitPlans),
     ...createCustodyHandlers(custody),

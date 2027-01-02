@@ -122,6 +122,13 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
   const entries = [...entriesOf(s)].sort((a, b) => Number(a.kind === 'DEDUCTION') - Number(b.kind === 'DEDUCTION'));
   const charged = s.custody.filter((item) => item.charge !== null);
   const waivedCount = s.custody.length - charged.length;
+  // What a formula of the pay group gives above the company's rules (T-0290 S-B): a part of the calculated amount.
+  const byFormula = (code: string) =>
+    s.lines.filter((line) => line.code === code).map((line) => (
+      <Row key={code} label={t(`line.${code}`)}>
+        <Money halalas={line.amount} />
+      </Row>
+    ));
 
   return (
     <div className="flex flex-col gap-6 text-sm">
@@ -201,6 +208,7 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
           <Row label={t('breakdown.share')}>
             {share === 'OTHER' ? <bdi dir="ltr">{s.award_fraction}</bdi> : t(`share.${share}`)}
           </Row>
+          {byFormula('AWARD_BY_FORMULA')}
           {award.edit ? <EditedRows calculated={award.calculated} paid={award.paid} /> : null}
           <Row label={t(award.edit ? 'breakdown.awardSet' : 'breakdown.awardDue')} strong><Money halalas={s.award_amount} unit /></Row>
         </dl>
@@ -209,6 +217,7 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
       <section aria-labelledby="eos-other" className="break-inside-avoid">
         <h2 id="eos-other" className="mb-2 text-base font-semibold">{t('breakdown.others')}</h2>
         <dl className="divide-y divide-border">
+          {byFormula('LEAVE_BY_FORMULA')}
           {leave.edit ? <EditedRows calculated={leave.calculated} paid={leave.paid} days={formatDaysX100(s.leave_days_x100)} /> : null}
           <Row label={t(leave.edit ? 'breakdown.leaveSet' : 'breakdown.leave', { days: formatDaysX100(s.leave_days_x100) })}>
             <Money halalas={s.leave_encashment} />
