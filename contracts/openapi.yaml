@@ -927,6 +927,60 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/changes:
+    get:
+      tags: [ leave ]
+      operationId: listLeaveChanges
+      parameters:
+        - name: employee_id
+          in: query
+          description: |-
+            One employee (scope-checked). Omit: the whole company with a company-wide `leave.request.read`,
+            otherwise the changes of your own leave.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ PENDING, APPROVED, REJECTED, CANCELLED ]
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ CANCEL, EARLY_RETURN, EXTEND, CONFIRM_RETURN ]
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Requests to change an approved leave, newest first (T-0153)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveChangePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/leave/day-count:
     get:
       tags: [ leave ]
@@ -1421,6 +1475,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/not-back:
+    get:
+      tags: [ leave ]
+      operationId: listLeaveNotBack
+      parameters:
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Who has not confirmed the return from an annual leave that ended, oldest end first (T-0153). Empty while `leave.return_confirmation_required` is false. Only leave that ended since it was switched on, and nobody who is on another approved leave today. A list, never an absence: attendance and pay do not read it. Needs `leave.request.read`: the whole company with a company-wide one, otherwise your own."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveNotBackPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/leave/requests:
     get:
       tags: [ leave ]
@@ -1562,6 +1649,89 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LeaveRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/requests/{leave_request_id}/changes:
+    get:
+      tags: [ leave ]
+      operationId: getLeaveChanges
+      parameters:
+        - name: leave_request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The requests to change this leave, newest first, and which change the reader may send now (T-0153). Needs `leave.request.read` on the employee."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveChangeSheet"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [ leave ]
+      operationId: submitLeaveChange
+      parameters:
+        - name: leave_request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaveChangeInput"
+        required: true
+      responses:
+        "201":
+          description: "The change waits in the approval chain of the type `leave_change`; the leave stays as it was approved until then. Withdraw it with `/v1/approvals/requests/{id}/cancel`. Your own leave needs `leave.request.submit`, another employee `leave.request.submit_on_behalf` with him in scope. Audited. Refusals: 404 unknown leave; 403 without the right on the employee; 409 `status: NOT_APPROVED`, `kind: CHANGE_OPEN` (one waits already), `kind: NOT_OPEN` (the reader may not send this change now: it is not in `follow_ups`), `pay_run: PAYROLL_LOCKED` (sick leave with a changed day in a locked pay run), `end_date: OVERLAPS`; 400 `return_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | IN_FUTURE, `end_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | SPAN_TOO_LONG | NO_LEAVE_DAYS | ABOVE_MAX_DAYS | ABOVE_YEARLY_LIMIT | INSUFFICIENT_BALANCE (the message tells the days left) | AFTER_EMPLOYMENT_END | PAPER_REQUIRED | MANDATORY_AFTER_BIRTH, `reason` REQUIRED | LENGTH."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveChange"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/requests/{leave_request_id}/changes/preview:
+    post:
+      tags: [ leave ]
+      operationId: previewLeaveChange
+      parameters:
+        - name: leave_request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaveChangeInput"
+        required: true
+      responses:
+        "200":
+          description: "What the change would do once approved: days, balance and the pay runs with a changed day. Nothing is written. The same rights and refusals as sending it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveChangePreview"
         default:
           description: Any error, in the standard error format.
           content:
@@ -2507,6 +2677,10 @@ paths:
         reminder is off; minutes before the shift starts, before the late grace ends, before the shift ends and after it
         ended at which an employee who checks in himself gets the in-app notification PUNCH_REMINDER; group ATTENDANCE;
         T-0265) ·
+        `leave.return_confirmation_required` true | false (default; true: after an annual leave the return is confirmed
+        through an approval, the first punch opens it, and who did not is listed, never marked absent) and
+        `leave.follow_up_days` 0–30 (default 2: how many days after its last day a leave can still be extended or its
+        early return sent by the employee; T-0153) ·
         `leave.half_day_enabled` true | false (default: whole days only; with true, a leave type whose
         `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
         attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
@@ -29800,6 +29974,215 @@ components:
           type: string
           description: Why, 10–300 characters. The employee can read it on the leave.
       additionalProperties: false
+    LeaveChange:
+      type: object
+      description: "A request to change an approved leave (T-0153)."
+      required: [ id, leave_request_id, employee_id, leave_type_code, kind, start_date, end_date_before, end_date_after, return_date, days_change_x100, reason, status, opened_by_punch, approval_request_id, requested_by_membership_id, decided_at, created_at ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        leave_request_id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        leave_type_code:
+          type: string
+          description: "`private` for a private type the reader may not see (T-0178)."
+        kind:
+          $ref: "#/components/schemas/LeaveChangeKind"
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: "First day of the leave."
+        end_date_before:
+          $ref: "#/components/schemas/CivilDate"
+          description: "Last day of the leave when the change was sent."
+        end_date_after:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "Last day of the leave with the change; null for CANCEL."
+        return_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "EARLY_RETURN and CONFIRM_RETURN: the first day back at work."
+        days_change_x100:
+          type: integer
+          format: int64
+          description: "Hundredths of a day the leave grows (above 0) or shrinks (below 0)."
+        reason:
+          type: [ string, "null" ]
+          description: "Null when none was given, and for a private type the reader may not see."
+        status:
+          $ref: "#/components/schemas/LeaveStatus"
+          description: "CANCELLED = withdrawn, or closed because HR took the leave back."
+        opened_by_punch:
+          type: boolean
+          description: "The first punch after the leave sent it, not a person."
+        approval_request_id:
+          type: string
+          format: uuid
+          description: "The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`)."
+        requested_by_membership_id:
+          type: string
+          format: uuid
+        decided_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    LeaveChangeInput:
+      type: object
+      required: [ kind ]
+      properties:
+        end_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "EXTEND: the new last day of the leave. Not sent for another kind."
+        kind:
+          $ref: "#/components/schemas/LeaveChangeKind"
+        reason:
+          type: [ string, "null" ]
+          description: "10–300 characters. Needed for CANCEL, and for every change sent for another employee."
+        return_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "EARLY_RETURN: the first day back at work, after the first and not after the last day of the leave. CONFIRM_RETURN: the day he came back, after the last day of the leave and not in the future. Not sent for another kind."
+      additionalProperties: false
+    LeaveChangeKind:
+      type: string
+      description: |-
+        CANCEL = the whole leave. EARLY_RETURN = back at work before the last day; the days from then on return to the
+        balance. EXTEND = a later last day. CONFIRM_RETURN = he is back (annual leave, with
+        `leave.return_confirmation_required`).
+      enum: [ CANCEL, EARLY_RETURN, EXTEND, CONFIRM_RETURN ]
+    LeaveChangePage:
+      type: object
+      description: "A page of requests to change a leave."
+      required: [ items, page ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveChange"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    LeaveChangePreview:
+      type: object
+      description: "What a change would do once approved. Nothing is written."
+      required: [ kind, start_date, end_date_before, end_date_after, days_before_x100, days_after_x100, balance, pay_runs ]
+      properties:
+        kind:
+          $ref: "#/components/schemas/LeaveChangeKind"
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+        end_date_before:
+          $ref: "#/components/schemas/CivilDate"
+        end_date_after:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "Null for CANCEL."
+        days_before_x100:
+          type: integer
+          format: int64
+          description: "Hundredths of a day the leave takes now."
+        days_after_x100:
+          type: integer
+          format: int64
+          description: "Hundredths of a day with the change."
+        balance:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveBalanceChange"
+          description: "Null for a type without a balance (unpaid, marriage, …)."
+        pay_runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeavePayRun"
+          description: "The pay runs with a changed day, oldest first. A LOCKED one is never changed: what it paid is listed for HR (late unpaid leave, or the differences of the confirmed sheet). One that is CALCULATED, REVIEWED or APPROVED must be calculated again when its pay changes."
+    LeaveChangeSheet:
+      type: object
+      description: "The changes of one leave."
+      required: [ leave_request_id, follow_ups, expected_return_date, returned_on, items ]
+      properties:
+        leave_request_id:
+          type: string
+          format: uuid
+        follow_ups:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveChangeKind"
+          description: "What the reader may send now: exactly what the server accepts for the leave as it stands."
+        expected_return_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The first work day of the employee after the last day of the leave."
+        returned_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "The first day back at work, once it was confirmed."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveChange"
+    LeaveNotBack:
+      type: object
+      description: "An annual leave that ended and whose return nobody confirmed."
+      required: [ leave_request_id, employee_id, leave_type_code, start_date, end_date, expected_return_date, first_punch_on, open_change ]
+      properties:
+        leave_request_id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        leave_type_code:
+          type: string
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+        expected_return_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The first work day of the employee after the last day of the leave."
+        first_punch_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "The day of his first punch after the leave; null = none yet."
+        open_change:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveOpenChange"
+          description: "A change that waits for approval."
+    LeaveNotBackPage:
+      type: object
+      description: "A page of leave without a confirmed return."
+      required: [ items, page ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveNotBack"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    LeaveOpenChange:
+      type: object
+      description: "The change of a leave that waits for approval."
+      required: [ id, kind ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/LeaveChangeKind"
     LeaveCancellation:
       type: object
       description: How an approved leave was taken back.
@@ -29953,6 +30336,11 @@ components:
           format: uuid
         end_date:
           $ref: "#/components/schemas/CivilDate"
+        follow_ups:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveChangeKind"
+          description: "What the reader may still send for this leave (T-0153): cancel it, return early, extend it, confirm the return. Empty when nothing. Filled by the list and by one leave; always sent."
         event_date:
           oneOf:
             - type: "null"
@@ -29983,6 +30371,11 @@ components:
             `/v1/files`, owner type `leave_request_paper`, for the employee himself and holders of `leave.paper.open`
             with him in scope; 403 for others who see the request. More papers can be added there while the request is
             PENDING or APPROVED (409 `leave_request_id` REQUEST_CLOSED afterwards); only HR removes one.
+        open_change:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LeaveOpenChange"
+          description: "A change of this leave that waits for approval (T-0153). Left out when none."
         pay_breakdown:
           type: array
           items:
@@ -29991,6 +30384,11 @@ components:
         requested_by_membership_id:
           type: [ string, "null" ]
           format: uuid
+        returned_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "The first day back at work, once it was confirmed (T-0153). Left out otherwise."
         start_date:
           $ref: "#/components/schemas/CivilDate"
         status:

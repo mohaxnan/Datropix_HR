@@ -2770,6 +2770,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLeaveChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/day-count": {
         parameters: {
             query?: never;
@@ -2992,6 +3008,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/not-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLeaveNotBack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/requests": {
         parameters: {
             query?: never;
@@ -3034,6 +3066,38 @@ export interface paths {
         get: operations["previewLeaveCancellation"];
         put?: never;
         post: operations["cancelApprovedLeave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/requests/{leave_request_id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLeaveChanges"];
+        put?: never;
+        post: operations["submitLeaveChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/requests/{leave_request_id}/changes/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewLeaveChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9512,6 +9576,10 @@ export interface paths {
          *     reminder is off; minutes before the shift starts, before the late grace ends, before the shift ends and after it
          *     ended at which an employee who checks in himself gets the in-app notification PUNCH_REMINDER; group ATTENDANCE;
          *     T-0265) ·
+         *     `leave.return_confirmation_required` true | false (default; true: after an annual leave the return is confirmed
+         *     through an approval, the first punch opens it, and who did not is listed, never marked absent) and
+         *     `leave.follow_up_days` 0–30 (default 2: how many days after its last day a leave can still be extended or its
+         *     early return sent by the employee; T-0153) ·
          *     `leave.half_day_enabled` true | false (default: whole days only; with true, a leave type whose
          *     `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
          *     attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
@@ -18575,6 +18643,101 @@ export interface components {
          * @enum {string}
          */
         LeaveCancellationRefusal: "PAYROLL_LOCKED";
+        /** @description A request to change an approved leave (T-0153). */
+        LeaveChange: {
+            /**
+             * Format: uuid
+             * @description The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string;
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int64
+             * @description Hundredths of a day the leave grows (above 0) or shrinks (below 0).
+             */
+            days_change_x100: number;
+            decided_at: null | components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            employee_id: string;
+            /** @description Last day of the leave with the change; null for CANCEL. */
+            end_date_after: null | components["schemas"]["CivilDate"];
+            /** @description Last day of the leave when the change was sent. */
+            end_date_before: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LeaveChangeKind"];
+            /** Format: uuid */
+            leave_request_id: string;
+            /** @description `private` for a private type the reader may not see (T-0178). */
+            leave_type_code: string;
+            /** @description The first punch after the leave sent it, not a person. */
+            opened_by_punch: boolean;
+            /** @description Null when none was given, and for a private type the reader may not see. */
+            reason: string | null;
+            /** Format: uuid */
+            requested_by_membership_id: string;
+            /** @description EARLY_RETURN and CONFIRM_RETURN: the first day back at work. */
+            return_date: null | components["schemas"]["CivilDate"];
+            /** @description First day of the leave. */
+            start_date: components["schemas"]["CivilDate"];
+            /** @description CANCELLED = withdrawn, or closed because HR took the leave back. */
+            status: components["schemas"]["LeaveStatus"];
+        };
+        LeaveChangeInput: {
+            /** @description EXTEND: the new last day of the leave. Not sent for another kind. */
+            end_date?: null | components["schemas"]["CivilDate"];
+            kind: components["schemas"]["LeaveChangeKind"];
+            /** @description 10–300 characters. Needed for CANCEL, and for every change sent for another employee. */
+            reason?: string | null;
+            /** @description EARLY_RETURN: the first day back at work, after the first and not after the last day of the leave. CONFIRM_RETURN: the day he came back, after the last day of the leave and not in the future. Not sent for another kind. */
+            return_date?: null | components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description CANCEL = the whole leave. EARLY_RETURN = back at work before the last day; the days from then on return to the
+         *     balance. EXTEND = a later last day. CONFIRM_RETURN = he is back (annual leave, with
+         *     `leave.return_confirmation_required`).
+         * @enum {string}
+         */
+        LeaveChangeKind: "CANCEL" | "EARLY_RETURN" | "EXTEND" | "CONFIRM_RETURN";
+        /** @description A page of requests to change a leave. */
+        LeaveChangePage: {
+            items: components["schemas"]["LeaveChange"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description What a change would do once approved. Nothing is written. */
+        LeaveChangePreview: {
+            /** @description Null for a type without a balance (unpaid, marriage, …). */
+            balance: null | components["schemas"]["LeaveBalanceChange"];
+            /**
+             * Format: int64
+             * @description Hundredths of a day with the change.
+             */
+            days_after_x100: number;
+            /**
+             * Format: int64
+             * @description Hundredths of a day the leave takes now.
+             */
+            days_before_x100: number;
+            /** @description Null for CANCEL. */
+            end_date_after: null | components["schemas"]["CivilDate"];
+            end_date_before: components["schemas"]["CivilDate"];
+            kind: components["schemas"]["LeaveChangeKind"];
+            /** @description The pay runs with a changed day, oldest first. A LOCKED one is never changed: what it paid is listed for HR (late unpaid leave, or the differences of the confirmed sheet). One that is CALCULATED, REVIEWED or APPROVED must be calculated again when its pay changes. */
+            pay_runs: components["schemas"]["LeavePayRun"][];
+            start_date: components["schemas"]["CivilDate"];
+        };
+        /** @description The changes of one leave. */
+        LeaveChangeSheet: {
+            /** @description The first work day of the employee after the last day of the leave. */
+            expected_return_date: components["schemas"]["CivilDate"];
+            /** @description What the reader may send now: exactly what the server accepts for the leave as it stands. */
+            follow_ups: components["schemas"]["LeaveChangeKind"][];
+            items: components["schemas"]["LeaveChange"][];
+            /** Format: uuid */
+            leave_request_id: string;
+            /** @description The first day back at work, once it was confirmed. */
+            returned_on: null | components["schemas"]["CivilDate"];
+        };
         /**
          * @description Which half of the work day is on leave, as attendance reads it (T-0253 S2; the values of `DayPart`).
          * @enum {string}
@@ -18698,6 +18861,27 @@ export interface components {
              */
             days_per_year: number;
         };
+        /** @description An annual leave that ended and whose return nobody confirmed. */
+        LeaveNotBack: {
+            /** Format: uuid */
+            employee_id: string;
+            end_date: components["schemas"]["CivilDate"];
+            /** @description The first work day of the employee after the last day of the leave. */
+            expected_return_date: components["schemas"]["CivilDate"];
+            /** @description The day of his first punch after the leave; null = none yet. */
+            first_punch_on: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            leave_request_id: string;
+            leave_type_code: string;
+            /** @description A change that waits for approval. */
+            open_change: null | components["schemas"]["LeaveOpenChange"];
+            start_date: components["schemas"]["CivilDate"];
+        };
+        /** @description A page of leave without a confirmed return. */
+        LeaveNotBackPage: {
+            items: components["schemas"]["LeaveNotBack"][];
+            page: components["schemas"]["PageInfo"];
+        };
         /** @description Days of a balance that are not counted, and why. */
         LeaveNotCounted: {
             /**
@@ -18719,6 +18903,12 @@ export interface components {
          * @enum {string}
          */
         LeaveNotCountedReason: "CARRY_OVER_CAP";
+        /** @description The change of a leave that waits for approval. */
+        LeaveOpenChange: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LeaveChangeKind"];
+        };
         /**
          * @description Where a leave type comes from (T-0178). STATUTORY: the labour law, never below its floor. COMPANY: the company's own type.
          * @enum {string}
@@ -18841,6 +19031,8 @@ export interface components {
              *     Always sent.
              */
             event_date?: null | components["schemas"]["CivilDate"];
+            /** @description What the reader may still send for this leave (T-0153): cancel it, return early, extend it, confirm the return. Empty when nothing. Filled by the list and by one leave; always sent. */
+            follow_ups?: components["schemas"]["LeaveChangeKind"][];
             /**
              * @description The half of the day and its clock times, read from the employee's shift when the request was sent (T-0253).
              *     Left out for a request of whole days.
@@ -18857,6 +19049,8 @@ export interface components {
             leave_type_id: string;
             /** @description The note sent with the request; null for a private type the reader may not see (T-0178). */
             note: string | null;
+            /** @description A change of this leave that waits for approval (T-0153). Left out when none. */
+            open_change?: null | components["schemas"]["LeaveOpenChange"];
             /**
              * @description Is there a paper, and can it be opened by those who may? Left out when there is none. Its name and content:
              *     `/v1/files`, owner type `leave_request_paper`, for the employee himself and holders of `leave.paper.open`
@@ -18868,6 +19062,8 @@ export interface components {
             pay_breakdown: components["schemas"]["PayTier"][];
             /** Format: uuid */
             requested_by_membership_id: string | null;
+            /** @description The first day back at work, once it was confirmed (T-0153). Left out otherwise. */
+            returned_on?: null | components["schemas"]["CivilDate"];
             start_date: components["schemas"]["CivilDate"];
             status: components["schemas"]["LeaveStatus"];
             /** @description `LATE_EXAM_REQUEST`: HR sent it later than the notice of the type (exam: 15 days before). Always sent. */
@@ -39807,6 +40003,47 @@ export interface operations {
             };
         };
     };
+    listLeaveChanges: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /**
+                 * @description One employee (scope-checked). Omit: the whole company with a company-wide `leave.request.read`,
+                 *     otherwise the changes of your own leave.
+                 */
+                employee_id?: string;
+                kind?: "CANCEL" | "EARLY_RETURN" | "EXTEND" | "CONFIRM_RETURN";
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requests to change an approved leave, newest first (T-0153). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChangePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     countLeaveDays: {
         parameters: {
             query: {
@@ -40403,6 +40640,40 @@ export interface operations {
             };
         };
     };
+    listLeaveNotBack: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who has not confirmed the return from an annual leave that ended, oldest end first (T-0153). Empty while `leave.return_confirmation_required` is false. Only leave that ended since it was switched on, and nobody who is on another approved leave today. A list, never an absence: attendance and pay do not read it. Needs `leave.request.read`: the whole company with a company-wide one, otherwise your own. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveNotBackPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listLeaveRequests: {
         parameters: {
             query?: {
@@ -40560,6 +40831,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaveRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLeaveChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leave_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requests to change this leave, newest first, and which change the reader may send now (T-0153). Needs `leave.request.read` on the employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChangeSheet"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitLeaveChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leave_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveChangeInput"];
+            };
+        };
+        responses: {
+            /** @description The change waits in the approval chain of the type `leave_change`; the leave stays as it was approved until then. Withdraw it with `/v1/approvals/requests/{id}/cancel`. Your own leave needs `leave.request.submit`, another employee `leave.request.submit_on_behalf` with him in scope. Audited. Refusals: 404 unknown leave; 403 without the right on the employee; 409 `status: NOT_APPROVED`, `kind: CHANGE_OPEN` (one waits already), `kind: NOT_OPEN` (the reader may not send this change now: it is not in `follow_ups`), `pay_run: PAYROLL_LOCKED` (sick leave with a changed day in a locked pay run), `end_date: OVERLAPS`; 400 `return_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | IN_FUTURE, `end_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | SPAN_TOO_LONG | NO_LEAVE_DAYS | ABOVE_MAX_DAYS | ABOVE_YEARLY_LIMIT | INSUFFICIENT_BALANCE (the message tells the days left) | AFTER_EMPLOYMENT_END | PAPER_REQUIRED | MANDATORY_AFTER_BIRTH, `reason` REQUIRED | LENGTH. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChange"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewLeaveChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leave_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveChangeInput"];
+            };
+        };
+        responses: {
+            /** @description What the change would do once approved: days, balance and the pay runs with a changed day. Nothing is written. The same rights and refusals as sending it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChangePreview"];
                 };
             };
             /** @description Any error, in the standard error format. */
