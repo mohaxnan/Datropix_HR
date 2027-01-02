@@ -8,6 +8,7 @@
 // re-set 2026-12-27, PR #785, after the top-bar menus left the start-up JS: entry 91.6 kB, start-up 447.9 kB;
 // lowered 2027-01-02, after the page table got its own chunk: entry 53.1 kB, start-up 402.0 kB. That chunk, `pages-*.js`
 // (46 kB), is fetched beside the session request, so it is not in these numbers and has a budget of its own (q1052-2).
+// Its limit went from 51 to 45 kB when the settings pages got their own list, `settingsPages-*.js` (39.3 kB left).
 // Remedy when it fails: lazy-load the page or the heavy dependency (web/README.md "Bundle budget").
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -16,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 export const CHUNK_BUDGET_BYTES = 500 * 1000;
 export const ENTRY_BUDGET_BYTES = 60 * 1000;
 export const START_UP_BUDGET_BYTES = 445 * 1000;
-export const PAGES_BUDGET_BYTES = 51 * 1000;
+export const PAGES_BUDGET_BYTES = 45 * 1000;
 
 /** Strings only MSW's browser runtime contains; the mock client is `vite --mode mock` only. */
 const MOCK_MARKERS = ['mockServiceWorker', '[MSW]'];
