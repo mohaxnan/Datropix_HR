@@ -1116,6 +1116,28 @@ async fn a_day_that_was_not_taken_back_is_not_given_back() {
     );
 }
 
+/// s8c-1: a locked run took the absence before he left, so after the settlement the day that is put right is given back, on both pages.
+#[tokio::test]
+async fn a_day_that_a_run_took_is_given_back_after_the_settlement() {
+    let w = world().await;
+    let [who] = leavers(&w, ["S970"]).await;
+    let gone = changed(&w, &who, 8, absent()).await;
+    added(&w, gone, 2).await;
+    let december = open_run(&w, "2026-12-01").await;
+    payslip(&w, december, (who.id, "S970"), settles(gone)).await;
+    let states = ["CALCULATED", "REVIEWED", "APPROVED", "LOCKED"];
+    move_run(&w, december, &states).await.unwrap();
+    let draft = draft_of(&w, &who).await;
+    assert!(draft.attendance_lines.is_empty());
+    confirm(&w, &draft).await;
+    changed(&w, &who, 8, overtime(0)).await;
+    assert_eq!(open_beside(&w, draft.id).await, (1, DAY, 0));
+    assert_eq!(
+        listed(&w, &who).await,
+        [(day(2026, 11, 8), OpenDifferenceState::Undecided, Some(DAY))]
+    );
+}
+
 /// An APPROVED trip of `amount`, or one that still waits, carried by `run`.
 async fn trip(w: &World, who: &Leaver, amount: Option<i64>, run: Option<Uuid>) {
     let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)

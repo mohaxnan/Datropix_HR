@@ -33,7 +33,7 @@ async function setup({ together = false, leaver = false } = {}) {
 type Ready = Awaited<ReturnType<typeof setup>>;
 /** From the amount of the payout to the loans of the person. */
 async function openPayouts(api: Ready, user: User) {
-  await user.click((await api.row(api.car.employee_id)).getByRole('button', { name: /\(صرف سلفة/ }));
+  await user.click((await api.row(api.car.employee_id)).getByRole('button', { name: /\(صرف سلفة السيارة/ }));
   await user.click((await drawer('صرف سلفة السيارة')).getByRole('button', { name: 'السلف' }));
   const panel = await drawer('خصومات القروض');
   return within(await panel.findByRole('region', { name: 'سلف تُصرف للموظف' }));
@@ -53,22 +53,28 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('the line of the loan in the run', () => {
-  it('two types share one column with the name of the code; each amount opens with the name of its type', async () => {
+  it('each type has a column of its own, and its amount opens with that name', async () => {
     const api = await setup();
     const { user } = api.show(grantedPermissions(READ));
     const row = await api.row(api.car.employee_id);
-    expect(screen.getByRole('columnheader', { name: /صرف سلفة$/ })).toBeInTheDocument();
-    await user.click(row.getByRole('button', { name: /\(صرف سلفة/ }));
+    expect(screen.getByRole('columnheader', { name: /صرف سلفة السيارة$/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /صرف سلفة الزواج$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /صرف سلفة$/ })).toBeNull();
+    await user.click(row.getByRole('button', { name: /\(صرف سلفة السيارة/ }));
     const panel = await drawer('صرف سلفة السيارة');
     expect(panel.getAllByText(/3,600\.00/).length).toBeGreaterThan(0);
     expect(panel.getByText(/هذا مبلغ سلفة يُصرف للموظف، لا أجر/)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('LOAN_PAYOUT');
   });
 
-  it('two loans of one person: one amount, and each of them in its drawer', async () => {
+  it('two loans of one person: an amount in the column of each, and the drawer of either has both and their sum', async () => {
     const api = await setup({ together: true });
     const { user } = api.show(grantedPermissions(READ));
-    await user.click((await api.row(api.car.employee_id)).getByRole('button', { name: /\(صرف سلفة/ }));
+    const row = await api.row(api.car.employee_id);
+    expect(row.getByRole('button', { name: /\(صرف سلفة السيارة/ })).toHaveTextContent('3,600.00');
+    const marriage = row.getByRole('button', { name: /\(صرف سلفة الزواج/ });
+    expect(marriage).toHaveTextContent('3,600.00');
+    await user.click(marriage);
     const panel = await drawer('صرف سلفة');
     expect(panel.getByText('صرف سلفة السيارة')).toBeInTheDocument();
     expect(panel.getByText('صرف سلفة الزواج')).toBeInTheDocument();

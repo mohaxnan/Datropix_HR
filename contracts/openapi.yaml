@@ -13911,7 +13911,7 @@ paths:
         required: true
       responses:
         "200":
-          description: The group after the change. The named member reads, decides and confirms the attendance sheets of this group only, beside whoever has the permissions, from the next request on and only for a month in which the group has a sheet of its own (`cutoff_day`); null = nobody is named. listTimeSheets shows him the sheets he reviews. His own days stay with somebody else. Needs platform.role.assign, and to hold for the whole company time.attendance.read, time.sheet.review, time.sheet.manage and time.sheet.confirm (403). 409 `expected_version` STALE_VERSION; 400 `membership_id` NOT_FOUND (not an active member). 404 unknown group. Audited.
+          description: The group after the change. The named member reads, decides and confirms the attendance sheets of this group only, beside whoever has the permissions, from the next request on and only for a month in which the group has a sheet of its own (`cutoff_day`); null = nobody is named. listTimeSheets shows him the sheets he reviews. His own days stay with somebody else. Needs platform.role.assign, payroll.run.read for the group (the answer shows its people), and to hold for the whole company time.attendance.read, time.sheet.review, time.sheet.manage and time.sheet.confirm (403). 409 `expected_version` STALE_VERSION; 400 `membership_id` NOT_FOUND (not an active member). 404 unknown group. Audited.
           content:
             application/json:
               schema:
@@ -53194,8 +53194,9 @@ components:
           items:
             $ref: "#/components/schemas/RunDayLeftAlone"
           description: |-
-            Of a run that was opened again after its lock: the days of its month whose leave it does not count, because they have a difference
-            (T-0293). By employee code and day. Always sent.
+            Of a run that was opened again after its lock: the days of its month on which it does not count the leave on record today, because
+            they have a difference about a leave (T-0293). It counts what that difference is measured against: none, or the leave as it was
+            taken before (an unpaid leave that became sick leave, a leave that was taken back). By employee code and day. Always sent.
         differences:
           type: array
           items:
@@ -53270,7 +53271,9 @@ components:
           description: The caller is one of them (T-0278). Always sent.
     RunDayLeftAlone:
       type: object
-      description: "A day whose leave a run does not count, because its attendance difference takes it or somebody answered it (T-0293)."
+      description: |-
+        A day on which a run keeps what its attendance difference is measured against, which may be another leave or none, instead of the leave
+        on record today: a salary takes the rest with the difference, or somebody answered it (T-0293).
       required:
         - employee
         - date
@@ -53533,7 +53536,8 @@ components:
           type: string
           description: |-
             The name the type has now; of the part without a type, the name of the column and that it is without one. Two types may
-            carry the same name.
+            carry the same name. In a column of LOAN_PAYOUT it is the name of the type alone too; the file of the table writes
+            «صرف …» / "… paid out".
         name_en:
           type: string
         amount:
@@ -55379,7 +55383,7 @@ components:
     OpenDifferenceState:
       type: string
       description: >-
-        What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent, locked or skipped without it; once that run is locked (or skipped, T-0244 S5), the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so his final settlement takes it; also one that his settlement was sent with. AFTER_SETTLEMENT: the same, but his final settlement is confirmed without it, so nothing takes it by itself: pay or take it by hand, then mark it as settled outside on the attendance sheet. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
+        What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent, locked or skipped without it; once that run is locked (or skipped, T-0244 S5), the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so his final settlement takes it; also one that his settlement was sent with. AFTER_SETTLEMENT: the same, but his final settlement is confirmed without it, so nothing takes it by itself: pay or take it by hand, then mark it as settled outside on the attendance sheet; one the company does not take back is left as it is. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
       enum: [UNDECIDED, NO_RUN, NOT_IN_RUN, PASSED, CONSENT_MISSING, OVER_LIMIT, FINAL_SETTLEMENT, AFTER_SETTLEMENT, IN_RUN, NOT_PRICED]
     OpenAttendanceDifference:
       type: object
@@ -59245,7 +59249,8 @@ components:
     SettlementDifferenceState:
       type: string
       description: |-
-        TAKEN: it is in the net. LEFT_OUT: HR left it out with a reason. OVERTIME_OPEN: overtime of the day waits for an answer
+        TAKEN: it is in the net. LEFT_OUT: HR left it out with a reason; a later change of
+        the day is measured as if nothing had been paid or taken for it, also when it was settled by hand. OVERTIME_OPEN: overtime of the day waits for an answer
         (`accepted_minutes`). CHANGED: the day changed after the choice; choose again (blocks sending). NOT_PRICED: its month was not paid
         from its sheet or a formula cannot be worked out: settle it with an addition or a deduction and leave it out. NOT_TAKEN_BACK: it is
         against him and the company does not take back attendance differences. IN_REVIEW: its sheet waits for its review.

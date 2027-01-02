@@ -363,6 +363,12 @@ export const payrollApi = {
   monthCheck: (client: ApiClient, query: { legal_entity_id: string; month: string }) =>
     client.GET('/v1/payroll/months/check', { params: { query } }),
   /** Every pay group that is on in one month, on one page (T-0278). */
+  /** What was done with a run, the newest first (T-0280). */
+  runActivity: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/activity', { params: { path: { run_id: runId } } }),
+  /** Whom the next calculation of an open run pays and the last one did not (T-0280). */
+  runAddedPeople: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/added-people', { params: { path: { run_id: runId } } }),
+  /** The pay group and the run of one employee in each month from `from` to `to` (T-0280). */
+  monthsOfEmployee: (client: ApiClient, query: { employee_id: string; from: string; to: string }) => client.GET('/v1/payroll/months/of-employee', { params: { query } }),
   monthOverview: (client: ApiClient, query: { month: string }) => client.GET('/v1/payroll/months/overview', { params: { query } }),
   monthState: (client: ApiClient, query: { legal_entity_id: string; month: string }) =>
     client.GET('/v1/payroll/months/state', { params: { query } }),

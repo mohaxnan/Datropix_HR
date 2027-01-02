@@ -29,6 +29,7 @@ const CODES = {
     'ADVANCE_DISABLED',
     'WAGE_UNKNOWN',
   ],
+  tripAllowance: ['ACCOMMODATION', 'TRANSPORT', 'FOOD'],
   penaltyKind: [
     'WRITTEN_WARNING',
     'DEDUCTION',
@@ -74,6 +75,8 @@ export type FactValue =
   | { kind: 'monthMinutes'; minutes: number; limit: number | null }
   /** A name in both languages (the company's legal entity). */
   | { kind: 'name'; ar: string; en: string }
+  /** A name as the company wrote it, in one language (a city). */
+  | { kind: 'text'; text: string }
   /** Names of one or more choices: keys under `fact.value.` in the approvals strings. */
   | { kind: 'names'; keys: FactCodes[] }
   /** The violation is named by its own record, not by the request. */
@@ -94,6 +97,7 @@ const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const clock = (value: unknown): value is string => typeof value === 'string' && CLOCK.test(value);
 const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const minutesIn = (value: unknown): FactValue | null => (whole(value) ? { kind: 'minutes', minutes: value } : null);
+const written: FactSpec['read'] = (value) => (typeof value === 'string' && value.trim() ? { kind: 'text', text: value } : null);
 const violation = matching(/\S/, () => ({ kind: 'violation' }));
 /** Basis points of the monthly wage (3333 = 33.33%). */
 const share = (value: unknown): FactValue | null =>
@@ -117,6 +121,7 @@ export const FACT_LABELS = [
   'deduction_total',
   'net_total',
   'left_out_people',
+  'raises_without_past_count',
   'paid_net_total',
   'attendance_left_out_people',
   'attendance_left_out_days',
@@ -195,6 +200,10 @@ export const FACT_LABELS = [
   'overtime_worked',
   'custody_kind',
   'custody_category',
+  'trip_city',
+  'trip_first_day',
+  'trip_last_day',
+  'trip_allowances',
 ] as const;
 type FactLabel = (typeof FACT_LABELS)[number];
 
@@ -246,6 +255,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     // Whom the run pays and their net, as sent (T-0288 S2c). A request of before has neither: its net is of the whole run.
     { key: 'paid_net_total', label: 'paid_net_total', read: money, line: true, lineLabel: true },
     { key: 'left_out_people', label: 'left_out_people', read: count, line: (all) => all.left_out_people !== 0, lineLabel: true },
+    // Raises whose closed months were left unpaid on purpose: who approves from the list reads of them too (q1140-3). Absent = none, or an older request.
+    { key: 'raises_without_past_count', label: 'raises_without_past_count', read: count, line: (all) => all.raises_without_past_count !== 0, unless: (all) => all.raises_without_past_count === 0, lineLabel: true },
     { key: 'net_total', label: 'net_total', read: money, line: (all) => money(all.paid_net_total) === null, lineLabel: true },
     // Said by the server only when there are any.
     { key: 'attendance_unconfirmed_people', label: 'attendance_unconfirmed_people', read: count },
@@ -326,6 +337,14 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'settle_amount', label: 'settle_amount', read: money, line: true },
     { key: 'effect', label: 'settle_effect', read: names('settleEffect') },
     { key: 'intended_on', label: 'intended_on', read: date },
+  ],
+  // Where, when and with which allowances; what it pays is on its own card (T-0270).
+  business_trip: [
+    { key: 'city', label: 'trip_city', read: written, line: true },
+    { key: 'first_day', label: 'trip_first_day', read: date, line: true },
+    { key: 'last_day', label: 'trip_last_day', read: date },
+    { key: 'days', label: 'days', read: count, line: true, lineLabel: true },
+    { key: 'allowances', label: 'trip_allowances', read: names('tripAllowance') },
   ],
   custody_request: [
     { key: 'kind', label: 'custody_kind', read: names('custodyKind') },

@@ -24,6 +24,8 @@ export function useSettableGroups() {
   const several = new Set(groups.map(({ legal_entity_id }) => legal_entity_id)).size > 1;
   return {
     groups: hasOwnGroups(groups) ? groups.filter(({ active }) => active) : NO_GROUPS,
+    /** Every group in use, also the only one. */
+    everyGroup: groups.filter(({ active }) => active),
     loading: load.state.status === 'loading',
     failed: load.state.status === 'failed',
     reload: load.reload,

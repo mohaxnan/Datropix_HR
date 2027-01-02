@@ -131,7 +131,7 @@ fn status_label(status: RunStatus, ar: bool) -> String {
     match status {
         RunStatus::Draft => pick(ar, "مسودة", "Draft"),
         RunStatus::Calculated => pick(ar, "محسوب", "Calculated"),
-        RunStatus::Reviewed => pick(ar, "مرسل للاعتماد", "Sent for approval"),
+        RunStatus::Reviewed => pick(ar, "مرسل للموافقة", "Sent for approval"),
         RunStatus::Approved => pick(ar, "معتمد", "Approved"),
         RunStatus::Locked => pick(ar, "مقفل", "Locked"),
         RunStatus::Skipped => pick(ar, "شهر بلا مسير", "Skipped"),
@@ -214,7 +214,7 @@ impl Paper<'_> {
         let banner = if self.run.is_trial {
             pick(
                 ar,
-                "مسير تجريبي — لا يُرسل للاعتماد ولا يُقفل ولا يُصرف",
+                "مسير تجريبي — لا يُرسل للموافقة ولا يُقفل ولا يُصرف",
                 "TRIAL RUN — never sent for approval, locked or paid",
             )
         } else if self.run.status != RunStatus::Locked {
@@ -695,7 +695,7 @@ mod tests {
         assert_eq!(paper["lang"], "ar");
         assert_eq!(
             paper["banner"],
-            "مسير تجريبي — لا يُرسل للاعتماد ولا يُقفل ولا يُصرف"
+            "مسير تجريبي — لا يُرسل للموافقة ولا يُقفل ولا يُصرف"
         );
         let sections = paper["sections"].as_array().unwrap();
         assert_eq!(sections.len(), 8);

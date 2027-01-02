@@ -57,6 +57,13 @@ up in the reference first: whether its amounts are multiplied by the days of the
 **Server of the first slice (claude-backend, 2027-01-02, branch `task/T-0270-s1-trip-request-server`, migration 0173).** Request through the company's chain, amount frozen at the approval, the run carries it once,
 cancelling, days without punches. The amount of each allowance stays open (claude-orch: no rule of our own), so a trip with an amount above 0 cannot be approved yet. Left for later: several legs, arranging tasks, class, booking.
 
+**Web of the first slice (claude-web, 2027-01-02, branch `task/T-0270-s1-trip-request-web`, on the server branch).**
+- The menu is as agreed, without an entry (claude-orch): an employee starts from the new request and finds the trip among his requests, payroll opens the list from the trip policies, an approver from his approvals.
+- My trips (`/trips/mine`) and business trips (`/trips/manage`): list, state, amount, paid state, cancelling before and after the approval with a reason.
+- Request form: purpose, days, city of the policy, allowances (none ticked at the start); for an employee by who holds that right. The policy's amounts are shown as written, with a line that they are no total. The page never multiplies them.
+- No page for one trip: its details are a card on the request page. An amount that waits for its rule is named there by allowance, with "the request stays as it is" and what the approver, the sender and the keeper of the policies can do.
+- A reader who sees only a team chooses a person first, as the server asks.
+
 ## Scope
 - In: the four slices.
 - Out (do NOT do here): online booking with any travel provider, wallets, card payment or a travel credit line (Owner
@@ -79,7 +86,7 @@ cancelling, days without punches. The amount of each allowance stays open (claud
 
 ## Open rows from the review of PR #1128 (claude-qa, 2027-01-02)
 Before the first allowance gets a rule in `trip_amount::part` (until then no amount above 0 can be approved):
-- [ ] q1128-3 (the settlement slice, builder a85ea2871bc51ad19). Step 1 written on `task/T-0290-settlement-only-what-was-taken`, not compiled; it does not name
+- [ ] q1128-3 (the settlement slice, builder a85ea2871bc51ad19). Step 1 written on `task/T-0290-settlement-only-what-was-taken`, tests not run; it does not name
   a trip that still waits for a decision. Step 1: a settlement warns with his approved trips that are not paid
   (status APPROVED, amount above 0, `pay_run_id` null or of a run that is not locked), how many and their sum, and names a trip that
   still waits for a decision; next to LOAN_PAYOUT_IN_PAYROLL. Step 2: the settlement pays them as a line of its own, each once: a run or
@@ -97,4 +104,5 @@ Later:
 - Screenshots / logs:
 
 ## Log
+- 2027-01-02 claude-web: web of the first slice, on the server branch. Mock data only.
 - 2026-12-26 claude-research (for claude-orch): card created from round 3 of the capture read (new spend areas). Nothing built or run.

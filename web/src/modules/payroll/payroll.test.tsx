@@ -424,16 +424,16 @@ describe('Payslip', () => {
       Object.assign(slip.facts, { words: undefined, component_names: undefined }, facts);
       const view = renderScreen(<PayslipPage runId={run.id} employeeId={employee.id} />, { client, locale });
       const table = await screen.findByRole('table', { name: locale === 'ar' ? 'الاستحقاقات' : 'Earnings' });
-      const heads = within(table).getAllByRole('rowheader').map(({ textContent }) => textContent).filter((text) => /^(فرق الأيام|Days before|JOINER)/.test(text ?? ''));
+      const heads = within(table).getAllByRole('rowheader').map(({ textContent }) => textContent).filter((text) => /^(فرق تناسب|New joiner|JOINER)/.test(text ?? ''));
       view.unmount();
       return heads;
     };
-    const ar = 'فرق الأيام قبل المباشرة: ';
-    expect(await names({ words: 2 }, 'ar')).toEqual(['الراتب الأساسي', 'بدل سكن', 'بدل مواصلات', 'البدلات'].map((name) => ar + name));
-    expect(await names({ words: 1 }, 'ar')).toEqual(['الراتب الأساسي', 'بدل السكن', 'بدل النقل', 'البدلات'].map((name) => ar + name));
-    const en = 'Days before joining: ';
-    expect(await names({ words: 2 }, 'en')).toEqual(['basic salary', 'Housing', 'Transportation', 'allowances'].map((name) => en + name));
-    expect(await names({ words: 1, component_names: [{ code: 'TRANSPORT', name_ar: 'بدل سيارة', name_en: 'Car allowance' }] }, 'en')).toEqual(['basic salary', 'Housing allowance', 'Car allowance', 'allowances'].map((name) => en + name));
+    const ar = 'فرق تناسب الموظف الجديد';
+    expect(await names({ words: 2 }, 'ar')).toEqual(['', 'بدل سكن', 'بدل مواصلات', 'البدلات'].map((name) => ar + (name && `: ${name}`)));
+    expect(await names({ words: 1 }, 'ar')).toEqual(['', 'بدل السكن', 'بدل النقل', 'البدلات'].map((name) => ar + (name && `: ${name}`)));
+    const en = 'New joiner proration';
+    expect(await names({ words: 2 }, 'en')).toEqual(['', 'Housing', 'Transportation', 'allowances'].map((name) => en + (name && `: ${name}`)));
+    expect(await names({ words: 1, component_names: [{ code: 'TRANSPORT', name_ar: 'بدل سيارة', name_en: 'Car allowance' }] }, 'en')).toEqual(['', 'Housing allowance', 'Car allowance', 'allowances'].map((name) => en + (name && `: ${name}`)));
   });
 
   it('shows the lines in Arabic and prints', async () => {

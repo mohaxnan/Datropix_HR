@@ -28,7 +28,7 @@ use crate::calc::{
 };
 use crate::columns::{Groups, OutsideSum, RunColumnGroup};
 use crate::group_rights::{GroupRight, on_run};
-use crate::loan_columns::{is_of_loans, rest_name};
+use crate::loan_columns::{is_of_loans, paid_out_name, rest_name};
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
 use crate::payslips::{Payslip, free_names, payslips_of, previous_run_id, words_of};
 use crate::print_table::{Column, Printed, figure};
@@ -117,9 +117,26 @@ impl RunTableColumn {
         }
     }
 
-    /// Where its name is kept: an item by its code, a loan type by its id, the part without one beside the item.
+    /// A loan paid out, not one taken back.
+    fn is_payout(&self) -> bool {
+        self.code.as_deref() == Some(loans::run_payout::LINE_CODE)
+    }
+
+    /// Its name when it is of the loan type `name`. A payout says that it is one, whichever columns stand beside it: the type alone
+    /// names its instalments (q1145-4).
+    fn name_of_type(&self, name: &str, ar: bool) -> String {
+        if self.is_payout() {
+            paid_out_name(name, ar)
+        } else {
+            name.to_owned()
+        }
+    }
+
+    /// Where its name is kept: an item by its code, a loan type by its id and whether it is paid out or taken back, the part without
+    /// a type beside the item.
     fn name_key(&self) -> String {
         match self.loan_type_id {
+            Some(id) if self.is_payout() => format!("{id}:paid"),
             Some(id) => id.to_string(),
             None if self.loan_type_rest => {
                 format!("{}:rest", self.code.as_deref().unwrap_or_default())
@@ -302,14 +319,13 @@ async fn prepare(
             .into_iter()
             .map(|name| (name.code, if ar { name.name_ar } else { name.name_en }))
             .collect();
-    for id in input
-        .columns
-        .iter()
-        .filter_map(|column| column.loan_type_id)
-    {
+    for column in &input.columns {
+        let Some(id) = column.loan_type_id else {
+            continue;
+        };
         let (name_ar, name_en) = groups.loan_types.name(id).ok_or_else(AppError::internal)?;
         let name = if ar { name_ar } else { name_en };
-        items.insert(id.to_string(), name.to_owned());
+        items.insert(column.name_key(), column.name_of_type(name, ar));
     }
     for column in input.columns.iter().filter(|column| column.loan_type_rest) {
         let code = column.code.as_deref().unwrap_or_default();
@@ -824,9 +840,9 @@ fn headers(
 /// note, they hold those days.
 fn joiner_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Option<String> {
     let text = if ar {
-        "عمود البند المفرد هنا (الراتب الأساسي أو بدل بعينه) لشهر كامل، ولا يظهر في هذا الملف عمود فرق الأيام قبل المباشرة لمن باشر خلال الشهر."
+        "عمود البند المفرد هنا (الراتب الأساسي أو بدل بعينه) لشهر كامل، ولا يظهر في هذا الملف عمود «فرق تناسب الموظف الجديد» لمن باشر خلال الشهر."
     } else {
-        "The column of a single item (basic pay or one allowance) is of a full month here; the column with the days before joining is not in this file."
+        "The column of a single item (basic pay or one allowance) is of a full month here; the column “New joiner proration” is not in this file."
     };
     part_is_missing(shown, columns, is_joiner_difference).then(|| text.to_owned())
 }
@@ -834,9 +850,9 @@ fn joiner_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Opti
 /// The same of the days of annual leave that a run shows on lines of their own (T-0280 S7).
 fn leave_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Option<String> {
     let text = if ar {
-        "عمود البند المفرد هنا (الراتب الأساسي أو بدل بعينه) بدون أيام الإجازة السنوية المدفوعة، ولا يظهر عمودها في هذا الملف."
+        "عمود البند المفرد هنا (الراتب الأساسي أو بدل بعينه) بدون أيام الإجازة السنوية المدفوعة، وعمودها («تسوية راتب الإجازة» أو «بدلات تداخل الإجازات») لا يظهر في هذا الملف."
     } else {
-        "The column of a single item (basic pay or one allowance) is without the paid days of annual leave here; their column is not in this file."
+        "The column of a single item (basic pay or one allowance) is without the paid days of annual leave here; their column (“Leave salary adjustment” or “Overlapping leave allowances”) is not in this file."
     };
     part_is_missing(shown, columns, is_paid_leave).then(|| text.to_owned())
 }
@@ -844,9 +860,9 @@ fn leave_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Optio
 /// The same of the days before a salary change inside the month (T-0280 S7).
 fn change_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Option<String> {
     let text = if ar {
-        "عمود البند المفرد هنا (الراتب الأساسي أو بدل بعينه) بالراتب بعد تغييره خلال الشهر، ولا يظهر في هذا الملف عمود فرق الأيام قبل التغيير."
+        "عمود البند المفرد هنا (الراتب الأساسي أو بدل بعينه) بالراتب بعد تغييره خلال الشهر، ولا يظهر في هذا الملف عمود «تسوية زيادة الرواتب بأثر رجعي» الذي فيه فرق الأيام قبل التغيير."
     } else {
-        "The column of a single item (basic pay or one allowance) is at the pay after the salary change inside the month here; the column with the days before it is not in this file."
+        "The column of a single item (basic pay or one allowance) is at the pay after the salary change inside the month here; the column “Retroactive salary increase adjustment” with the difference of the days before it is not in this file."
     };
     part_is_missing(shown, columns, is_salary_change).then(|| text.to_owned())
 }
@@ -941,7 +957,7 @@ fn notes(
     }
     if run.is_trial {
         notes.push(pick(
-            "مسير تجريبي: لا يُرسل للاعتماد ولا يُقفل ولا يُصرف.".to_owned(),
+            "مسير تجريبي: لا يُرسل للموافقة ولا يُقفل ولا يُصرف.".to_owned(),
             "TRIAL RUN: never sent for approval, locked or paid.".to_owned(),
         ));
     } else if !matches!(run.status, RunStatus::Approved | RunStatus::Locked) {
@@ -1602,6 +1618,34 @@ mod tests {
         }
     }
 
+    /// q1145-4: the payout of a loan type says that it is one, beside its instalments and alone.
+    #[test]
+    fn the_payout_of_a_loan_type_has_a_name_of_its_own() {
+        let of_type = |code: &str, kind: LineKind| RunTableColumn {
+            loan_type_id: Some(Uuid::from_u128(7)),
+            ..item(code, kind)
+        };
+        let payout = of_type("LOAN_PAYOUT", LineKind::Earning);
+        let installment = of_type("LOAN_INSTALLMENT", LineKind::Deduction);
+        for (ar, name, paid) in [
+            (true, "سلفة سيارة", "صرف سلفة سيارة"),
+            (false, "Car loan", "Car loan paid out"),
+        ] {
+            let columns = [payout.clone(), installment.clone()];
+            let names: BTreeMap<String, String> = columns
+                .iter()
+                .map(|column| (column.name_key(), column.name_of_type(name, ar)))
+                .collect();
+            let heads = |columns: &[RunTableColumn]| -> Vec<String> {
+                let heads = headers(columns, &names, ar).into_iter().skip(2);
+                heads.map(|(text, _)| text).collect()
+            };
+            assert_eq!(heads(&columns), [paid, name]);
+            assert_eq!(heads(&columns[..1]), [paid]);
+            assert_eq!(heads(&columns[1..]), [name]);
+        }
+    }
+
     /// T-0278 S7: the full month's pay, the days before joining in columns of their own, and the row still adds up. A file
     /// without those columns says so.
     #[test]
@@ -1633,11 +1677,11 @@ mod tests {
         assert_eq!(cells[0] + cells[1], cells[4]);
         let names = BTreeMap::from([(
             "JOINER_DIFFERENCE_BASIC".to_owned(),
-            "Days before joining: basic salary".to_owned(),
+            "New joiner proration".to_owned(),
         )]);
         assert_eq!(
             headers(std::slice::from_ref(&basic), &names, false)[2].0,
-            "Of basic: Days before joining: basic salary"
+            "Of basic: New joiner proration"
         );
         assert_eq!(
             headers(std::slice::from_ref(&allowance), &names, false)[2].0,

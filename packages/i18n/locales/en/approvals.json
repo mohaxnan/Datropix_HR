@@ -363,6 +363,11 @@
     "decided_APPROVE": "Your decision was recorded: approved.",
     "decided_REJECT": "Your decision was recorded: rejected.",
     "decided_RETURN": "Your decision was recorded: returned for changes.",
+    "trip": {
+      "TRIP_AMOUNT_RULE_OPEN": "This trip cannot get its final approval now: the rule for the amount of one or more of its allowances is not set yet. Your decision was not saved and the request stays as it is. The trip on the request page says which allowances, and who can do what.",
+      "NO_TRIP_POLICY": "This trip cannot get its final approval now: the employee is in no trip policy any more. Your decision was not saved and the request stays as it is. Add the employee to a policy, then approve it.",
+      "CITY_NOT_IN_POLICY": "This trip cannot get its final approval now: its city is not in the employee's policy any more. Your decision was not saved and the request stays as it is. Add the city to the policy, then approve it."
+    },
     "consentRequired": "This loan cannot get its final approval: the deduction is above the limit from which the employee's consent is asked for, and there is none. The employee answers from their own account, or a paper they signed is attached to the loan. Your decision was not saved.",
     "toLoanPaper": "Open the loan at the signed paper",
     "consentRefused": "This loan cannot be approved: the employee said no to its deduction, and a paper attached now does not change that. This request cannot be edited: reject it, then a new one with a smaller installment is sent. Your decision was not saved.",
@@ -382,7 +387,10 @@
       "INACTIVE": "The employee is no longer active.",
       "DECISION_TOO_LATE": "The time limit to impose this penalty has passed (Labour Law, Article 69), so nobody can approve it any more. What remains is to reject it.",
       "EARLIER_MONTH_UNDECIDED": "An earlier month was not paid to the employee and nobody decided about it. Somebody who manages settlements says on the settlement how it was settled; then it can be approved.",
-      "EARLIER_MONTH_NOT_PAID": "A payroll run was to pay an earlier month of the employee, and no run that pays it was sent yet. It can be approved once that run is sent, or once somebody who manages settlements says how the month was settled."
+      "EARLIER_MONTH_NOT_PAID": "A payroll run was to pay an earlier month of the employee, and no run that pays it was sent yet. It can be approved once that run is sent, or once somebody who manages settlements says how the month was settled.",
+      "NO_TRIP_POLICY": "The employee is in no trip policy any more, so what the trip pays is not known. They are added to a policy, then the request can be approved.",
+      "CITY_NOT_IN_POLICY": "The city of the trip is not in the employee's policy any more, so what it pays is not known. The city is added to the policy, then the request can be approved.",
+      "TRIP_AMOUNT_RULE_OPEN": "The rule for the amount of one or more allowances of this trip is not set yet, and nobody is paid a guessed amount."
     },
     "next": {
       "ANOTHER_APPROVER": "Another approver of this step can approve it.",
@@ -1188,6 +1196,10 @@
       "overtime_minutes_number": "Overtime asked for, in minutes",
       "custody_kind": "Request",
       "custody_category": "Category",
+      "trip_city": "City",
+      "trip_first_day": "First day of the trip",
+      "trip_last_day": "Last day of the trip",
+      "trip_allowances": "Allowances asked for",
       "custody_type": "Requested type",
       "wanted_on": "Needed from",
       "expected_return_on": "Expected return",
@@ -1219,12 +1231,13 @@
       "settlement_deductions": "Deductions put in by hand",
       "earlier_months_paid_less": "The additions for earlier months are below the amount decided for them by",
       "earlier_months_in_settlement": "Earlier months to be paid by an addition of this settlement",
+      "earlier_months_paid_outside": "Earlier months paid in another way or with nothing owed",
+      "raises_without_past_count": "Raises recorded without paying earlier months",
       "attendance_to_pay": "Attendance differences of closed months paid in the settlement",
       "attendance_to_take": "Attendance differences of closed months deducted in the settlement",
       "attendance_days_left_out": "Days with attendance differences left out of the settlement with a reason",
       "attendance_left_out_to_pay": "Attendance differences in favour of the employee, left out of the settlement",
-      "attendance_left_out_to_take": "Attendance differences against the employee, left out of the settlement",
-      "earlier_months_paid_outside": "Earlier months paid in another way or with nothing owed"
+      "attendance_left_out_to_take": "Attendance differences against the employee, left out of the settlement"
     },
     "record": {
       "note": "Note with the request",
@@ -1308,6 +1321,11 @@
         "FEWER_INSTALLMENTS": "Fewer installments of the same amount",
         "SMALLER_INSTALLMENTS": "The same number at a lower amount"
       },
+      "tripAllowance": {
+        "ACCOMMODATION": "Accommodation",
+        "TRANSPORT": "Transport",
+        "FOOD": "Food"
+      },
       "custodyKind": {
         "ISSUE": "Request an item",
         "RETURN": "Return an item"
@@ -1359,7 +1377,8 @@
       "eos_settlement": "After that, the settlement is a draft again: correct and recalculate it on its page, then send it for approval as a new request.",
       "short_absence": "After that, ask for a new short absence with the right time from the short absence page.",
       "overtime_request": "After that, ask for the overtime again with the right length from the overtime requests page.",
-      "custody_request": "After that, send a new custody request from the My custody page."
+      "custody_request": "After that, send a new custody request from the My custody page.",
+      "business_trip": "After that, ask for the trip again with the right details from the business trips page."
     },
     "typeFailed": "The request type couldn't be loaded, so the details can't be changed now. If you send the request, it goes with its current details.",
     "retry": "Try again",

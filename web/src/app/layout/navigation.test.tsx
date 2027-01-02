@@ -189,6 +189,9 @@ describe('the side menu (T-0281)', () => {
     expect(section('/loans/mine')).toBe('nav.approvals.group');
     expect(section('/payroll/runs/some-run')).toBe('nav.payroll.section');
     expect(section('/me/schedule')).toBe('nav.time.group');
+    // No link of their own (T-0270): reached from the requests and from the trip policies.
+    expect(section('/trips/mine')).toBe('nav.approvals.group');
+    expect(section('/trips/manage')).toBe('nav.payroll.section');
     expect(section('/nowhere')).toBeUndefined();
   });
 

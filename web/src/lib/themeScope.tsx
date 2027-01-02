@@ -11,6 +11,15 @@ export const ThemeScopeProvider = ScopeContext.Provider;
 /** The scope this part is shown in. Dialogs and menus open outside the page, so they ask here and carry it themselves. */
 export const useThemeScope = () => useContext(ScopeContext);
 
+/** How switches and dropdowns look: `settings` is the look of the approved payroll settings; nothing = that of every other page. */
+export type ControlLook = 'settings';
+
+const LookContext = createContext<ControlLook | undefined>(undefined);
+
+/** Set once, by the app shell, around a page of the payroll settings. A context, so that dialogs and drawers have it too. */
+export const ControlLookProvider = LookContext.Provider;
+export const useControlLook = () => useContext(LookContext);
+
 /** The settings home and the payroll settings (T-0280): the pay groups and the payroll sections. They have the look of payroll. */
 export const isPaySettingsPath = (path: string): boolean =>
   /^\/(payroll\/(pay-groups|calculation-settings)|admin\/settings\/(payroll|pay-components|eos|social-insurance))(\/|$)|^\/admin\/settings\/?$/.test(path);

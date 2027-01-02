@@ -18,8 +18,8 @@ import { inPayOrder } from './runPageModel';
 vi.setConfig({ testTimeout: 40_000 });
 
 const permissions = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
-const BASIC = 'الإجازة السنوية: الراتب الأساسي';
-const ALLOWANCES = 'الإجازة السنوية: البدلات';
+const BASIC = 'تسوية راتب الإجازة';
+const ALLOWANCES = 'بدلات تداخل الإجازات';
 
 /** The second employee is on leave for three days and a half. */
 function setup(shown: 'IN_PAY' | 'OWN_LINES') {
@@ -68,7 +68,7 @@ describe('the days of annual leave, shown apart', () => {
     await user.click(row.getByRole('button', { name: new RegExp(formatSar(sum).replace('.', '\\.')) }));
     const drawer = within(await screen.findByRole('dialog', { name: ALLOWANCES }));
     expect(drawer.getByText('3.5 يوم')).toBeInTheDocument();
-    expect(drawer.getByText('الإجازة السنوية: بدل سكن')).toBeInTheDocument();
+    expect(drawer.getByText('بدلات تداخل الإجازات: بدل سكن')).toBeInTheDocument();
   });
 
   it('names the source of a sum from one place, and none for a sum from several (q1066-7)', async () => {
@@ -106,7 +106,7 @@ describe('the days of annual leave, shown apart', () => {
     expect(within(await screen.findByRole('row', { name: new RegExp(`^${BASIC}`) })).getByText('3.5 يوم')).toBeInTheDocument();
     view.unmount();
     renderScreen(<PayslipPage runId={run.id} employeeId={who} />, { client, permissions, locale: 'en' });
-    expect(await screen.findByRole('row', { name: /^Annual leave: basic salary 3\.5 days/ })).toBeInTheDocument();
-    expect(screen.getByRole('row', { name: /^Annual leave: Housing/ })).toBeInTheDocument();
+    expect(await screen.findByRole('row', { name: /^Leave salary adjustment 3\.5 days/ })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /^Overlapping leave allowances: Housing/ })).toBeInTheDocument();
   });
 });

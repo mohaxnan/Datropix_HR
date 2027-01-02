@@ -39,7 +39,8 @@ function DifferentRules({ runId, rules, payGroupId, canReopen }: { runId: string
   const changed = differsFrom(rules, settings);
   if (changed.length === 0) return null;
   /** Those an open run that was never locked takes when it is calculated again (T-0286). */
-  const follows = changed.filter((setting) => takesSetting(settings, runId, setting)).length;
+  const taken = changed.filter((setting) => takesSetting(settings, runId, setting));
+  const follows = taken.length;
   return (
     <section aria-labelledby="run-day-rules" className="mb-4 rounded-input border border-info-border bg-info-bg px-4 py-3 text-sm text-info-fg">
       <h2 id="run-day-rules" className="font-semibold">
@@ -57,7 +58,7 @@ function DifferentRules({ runId, rules, payGroupId, canReopen }: { runId: string
         ))}
       </ul>
       <p className="mt-1">
-        {follows ? t('calc.run.whyFollows') : null} {follows === changed.length ? null : t(canReopen ? 'calc.run.whyOpen' : follows ? 'calc.run.whyKeptOthers' : 'calc.run.whyKept')}{' '}
+        {follows ? t('calc.run.whyFollows', { settings: taken.map((setting) => t(`calc.${setting}.title`)).join(t('common.comma')) }) : null} {follows === changed.length ? null : t(canReopen ? 'calc.run.whyOpen' : follows ? 'calc.run.whyKeptOthers' : 'calc.run.whyKept')}{' '}
         <Link href={PAYROLL_PATHS.payGroup(payGroupId)} className="underline underline-offset-4">
           {t('calc.run.open')}
         </Link>

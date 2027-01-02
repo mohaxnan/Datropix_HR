@@ -2,6 +2,8 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { Select } from '@/components/ui/field';
+import { Switch } from '@/components/ui/switch';
 import { grantedPermissions, PermissionsProvider } from '@/lib/permissions';
 import { Badge } from '@/modules/approvals/approvalsUi';
 import { Sar } from '@/modules/payroll/payrollUi';
@@ -25,10 +27,12 @@ function open(path: string, dialog = false, codes?: readonly string[]) {
       <AppShell currentPath={path}>
         <Badge tone="success" icon={CheckIcon}>حالة</Badge>
         <Sar halalas={125000} unit />
+        <Switch aria-label="مفتاح" />
         {dialog ? (
           <Dialog open>
             <DialogContent closeLabel="إغلاق" aria-describedby={undefined}>
               <DialogTitle>نافذة</DialogTitle>
+              <Select aria-label="قائمة" className="w-auto" disabled />
             </DialogContent>
           </Dialog>
         ) : null}
@@ -104,5 +108,24 @@ describe('the payroll look', () => {
   it.each(['/people/employees', '/payroll/runs/r1'])('has no tabs above %s', (path) => {
     open(path);
     expect(screen.queryByRole('navigation', { name: /^صفحات/ })).toBeNull();
+  });
+
+  const controls = () => ({ off: document.querySelector('[data-slot="switch"]')!, list: screen.getByRole('combobox', { name: 'قائمة' }) });
+  it.each(['/admin/settings/pay-components', '/payroll/pay-groups', '/payroll/calculation-settings'])('on %s an off switch is white and a list has its chevron inside, also in a dialog', (path) => {
+    open(path, true);
+    const { off, list } = controls();
+    expect(off).toHaveClass('bg-card', 'border-input');
+    expect(off).not.toHaveClass('bg-input');
+    expect(list).toHaveClass('appearance-none', 'border-border', 'w-full');
+    expect(list.parentElement).toHaveClass('w-auto');
+    expect(list.nextElementSibling).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it.each(['/payroll/runs', '/admin/settings/general', '/people/employees'])('on %s both stay as they were', (path) => {
+    open(path, true);
+    const { off, list } = controls();
+    expect(off).toHaveClass('bg-input');
+    expect(list).toHaveClass('border-input', 'w-auto');
+    expect(list).not.toHaveClass('appearance-none');
   });
 });

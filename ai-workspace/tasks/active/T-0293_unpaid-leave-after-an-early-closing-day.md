@@ -1,6 +1,6 @@
 # T-0293 — Unpaid leave on days after an early closing day is never taken
 
-- **Status:** in progress; approved by reading (q1137-1, -6); clippy clean with the batch; no test run yet
+- **Status:** written, in the final PR #1139 (from #1137, 0497fca9c); approved by reading (q1137-1, -6); clippy clean at cd84afdc3; its tests run first in the CI of #1139
 - **Agent role:** claude-backend
 - **Found by:** the re-check of T-0288 S2d; the rule is on `main` too
 
@@ -34,7 +34,7 @@ The sheet keeps no day after its closing day. `verdict` in `attendance/src/sheet
 - `PayrollLocks::leave_taken`, `SheetPorts`, `Known::at_lock`, `late_leave`; `priced_at` and `Stored::against` use the leave that was taken.
 - One day of leave is taken by exactly one of the run, a difference or a correction (q1137-1, rule of claude-orch). A day with a difference belongs to it, whatever HR answered (`attendance/src/sheet/taken.rs`): a correction from the data of today and a run that was opened again count the leave the difference is measured against. Who was paid without the sheet is covered too (q1137-2).
 - What was taken is the leave at the lock, or at the last standing correction that changed the days of its line, UNPAID_LEAVE or SICK_LEAVE_REDUCED, each for itself (q1137-6). So a day a correction took opens no difference.
-- A run that was opened again names the days it leaves alone: `days_left_alone` of `getPayrollRunAttendance`. The web part is not built: on the page of the run, per employee the day and the answer, while the list is not empty.
+- A run that was opened again names the days it leaves alone: `days_left_alone` of `getPayrollRunAttendance`. Web: branch `task/T-0293-days-left-alone-web`, in the attendance panel of the run page (`RunAttendanceBlock.tsx`), per employee the day and the answer, while the list is not empty; not seen on a real server. The words say that the leave of the day changed after the lock and that the run counts the day as it was before (q1146-1, q1146-2): the answer does not say which leave was counted. The contract text of `days_left_alone` has the same gap, for a server builder.
 - A leave that is paid in full opens nothing. A half day is not seen: a confirmed sheet stores no half yet, and the company switch for half days is refused.
 - The runs of the sheet are held while such a day is judged: 409 PAYROLL_BUSY, or the job tries again.
 
@@ -46,3 +46,7 @@ The sheet keeps no day after its closing day. `verdict` in `attendance/src/sheet
 - Open row q1137-7: a correction keeps the time it is written, not the time it read the month. A leave approved in between, less than a second, on a day nobody judges before the month ends looks taken. The start of its transaction is no repair: a leave the correction did see would look untaken.
 - A leave that is decided in the very moment a correction of that payslip is stored is refused with PAYROLL_BUSY, and the job tries again.
 - Taking back an approved leave with a day in a locked run is refused (PAYROLL_LOCKED), so this is about late approvals.
+
+## Hand-off
+- q1146-1 (#1148): the contract said that the run counts no leave on the days of `days_left_alone`. It counts what the difference is measured against, which is another leave when an unpaid leave became sick leave or was taken back. Text only.
+- Open: CI of #1139, row q1137-7, the web part of `days_left_alone`, T-0294.

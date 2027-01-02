@@ -1,6 +1,8 @@
 // Form building blocks: one look for text inputs and native selects, and one way to wire a field's
 // label, help text and error (`aria-describedby`, `aria-invalid`) — ux/README.md "Validation".
+import { ChevronDownIcon } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useId } from 'react';
+import { useControlLook } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
 
 /** Visible keyboard focus for focusable containers (tab panels, scroll regions) — WCAG 2.4.7. */
@@ -18,8 +20,20 @@ export function Input({ className, ...props }: ComponentProps<'input'>) {
   return <input className={cn(controlClasses, className)} {...props} />;
 }
 
+/**
+ * In the payroll settings the border is light and the chevron stands inside, off the edge. The chevron and the text say that
+ * it is a control, so the border may be lighter than 3:1 (WCAG 1.4.11); a wrong value keeps its red border.
+ */
 export function Select({ className, ...props }: ComponentProps<'select'>) {
-  return <select className={cn(controlClasses, className)} {...props} />;
+  const look = useControlLook();
+  if (look !== 'settings') return <select className={cn(controlClasses, className)} {...props} />;
+  return (
+    // The place and the size belong to the box; the control fills it.
+    <span className={cn('relative inline-flex w-full align-middle', className)}>
+      <select className={cn(controlClasses, 'appearance-none border-border', className, 'm-0 w-full max-w-none min-w-0 pe-9')} {...props} />
+      <ChevronDownIcon aria-hidden="true" className={cn('pointer-events-none absolute inset-y-0 end-3 my-auto size-4', props.disabled && 'opacity-60')} />
+    </span>
+  );
 }
 
 export interface FieldControlProps {

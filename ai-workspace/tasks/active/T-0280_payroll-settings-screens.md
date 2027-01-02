@@ -1588,7 +1588,7 @@ Branch `task/T-0280-s7j-kind-and-tell-web`, on part 5 (#1126), with the server o
 - After the review of #1126: q1126-1 (the author does not vanish for an allowance outside the company's list), q1126-2 (the days of a second change count since the first), q1126-3 (a leaver whom only an earlier open run still covers).
 - Small gap: the list gives an allowance only as `allowance:<code>`. One that is in no payslip of the run shows its code.
 - After the review of #1132: q1132-1 (the request itself, where a run is approved, shows the same line and panel, and says when the list cannot be read), q1132-2 and -3 (a sent or approved month is not called locked and paid; a later change "covers" a month), q1132-4 (each raise says that its amounts are those recorded with it, and that a later change for the same day is the one paid). The list already takes the names of allowances that the server of S7k sends (`allowance_names`).
-- **Open, server (q1132-5):** an approver who may not open the run learns of these raises only if the request carries their count among its facts. Until then the form promises the reason only to an approver who may open the run.
+- q1132-5: closed with the fact `raises_without_past_count` of the request, for who may not open the run and for who approves from the inbox list too; see "Run table" below.
 - Tests: `run/salary/changeKind.test.tsx`, `people/job/decisionPapers.test.tsx`, `notifications.test.tsx`, `salaryModel.test.ts`. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
 
 ### Months of every group, log of a run, search by employee (claude-backend, 2027-01-02)
@@ -1607,3 +1607,67 @@ Branch `task/T-0280-months-groups-log-server`, on `task/T-0280-joined-0162`. Ser
 **Open rows:**
 - q1133-5: `getPayrollMonthState` counts the waiting requests of the whole legal entity for the default group, the overview only those of the group. The two can show different numbers for the same group.
 - q1133-7: whoever decides through a role or a delegation does not see the earlier comments in the log of the run (`reason_withheld`), though he sees them in the request itself.
+
+### Months page and log of a run, web (claude-web, 2027-01-02)
+
+Branch `task/T-0280-months-log-web`, on `task/T-0280-joined-payroll-web`. Web of the server slice "Months of every group, log of a run, search by employee". Draft PR, waits for CI and one reviewer.
+
+- One read of the month overview gives every group its steps, whom it waits for, the months it never ran and its salaries in order. The reads per legal entity (`months/state`) are gone from this page.
+- Menu of a run, in the list and on the run page: the activity log by day, and who was added since the last calculation, new ones and those moved here apart. Of a run that was sent the panel says that it covers them only if it comes back (q1133-6).
+- The search takes the name or number of an employee too: it names the group that pays him in the month and leads to his payslip. A payslip is not called paid (q1133-2). Only for who may read employees.
+- The status card shows the salaries in order of the last calculation before anybody asks for a check. Groups without a calculation are named, and a group with an earlier month that is not finished keeps it from "good".
+- q1133-1: nothing on the page says that no month is missing. q1133-3: a month never run is no longer called unpaid, here, in the refusals of a new run and on the page of the month. q1133-4: months after this one are not listed.
+- Tests: `landing/months.test.tsx`, cases in `landing.test.tsx` and `landingModel.test.ts`.
+
+**Open:** a month in which nobody was placed is named nowhere (q1133-1, server).
+
+Review of #1141 (text of the employee search, and q1141-1, -3, -4, -5): done in the web. A closed or skipped run no longer says "yet"; a trial is not in the share and its payslip is called a trial; locked and skipped runs are named as not in the share; "no group pays him" is never said, because the page cannot know whether the server told this reader everything. Open rows:
+- **q1141-2** the stored health does not name a group whose attendance sheet is not confirmed; the card after a check does. The overview already sends the step.
+- **q1141-6** closed, see the run table part below.
+
+### Run table: names, cut-off date in the list, a column for each type of loan (claude-web, 2027-01-02)
+
+Branch `task/T-0280-run-table-names-web`, on `task/T-0280-months-log-web` with the server of `task/T-0280-run-facts-loan-columns`. Draft PR, waits for CI and one reviewer.
+
+- The difference columns have the names payroll people know; what each holds is in the help of the column. The same names stand on the payslip and in the drawers of the web.
+- The list of the groups on the months page has the cut-off date, as the other view has.
+- A loan item with more than one type of loan in the run has a column for each type, with the server's amounts and sums; what is of no type stands last under the server's name. One type stays one column. The item is hidden or shown as one. A cell leads to the loans, or to the whole item under its own name. The file is asked for the same columns. Only the grouped table of a wide screen splits; the short table and the phone keep the whole item.
+- q1140-3: the request, the decision dialog and the row of the inbox say how many raises were recorded without paying earlier months. The form of a raise says that everybody who approves sees the number, and the reason only who may view the run.
+
+**Open, server:** (a) PDF, Excel and `/columns` still print the old names of the difference lines (`payslip_pdf.rs`: `JOINER_*`, `CHANGE_*`, `LEAVE_*`, `SYSTEM_LABELS`; the notes in `run_table.rs`). Until they follow, the screen and the file differ. (b) In the file the payout and the installment of one type have the same name, the type alone; the screen says "paid out" for the first. (c) The employee columns for labels and document number: the server has no labels on an employee and sends no such number with a run, so nothing was built.
+
+With the server batch of `task/T-0287-joined-batch-server`: the employee search says when the run left somebody out although he has a payslip (`left_out`), and the panel of added people goes by the status the server sends with its answer (`run_status`). A draft counts from its opening, also after a skip was taken back (q1141-6).
+
+Review of #1145: q1145-1 and q1145-3 (the notes of a part month for every proration rule) come from `task/T-0287-part-month-web`, joined here. q1145-2: the difference of a salary cut is called "salary change adjustment", on the payslip and in the drawer by the line itself (above zero = a cut), and for the column when the run has a cut. The server's names need the same rule. q1145-4 (a file with only the payout column of a loan type) is answered on the server in `5e442985d`. That review also found point (b) above smaller: with both columns in the file, the server writes the group before equal names. The full suite of the web batch then found `loanPayout.test.tsx` (now one column for each type, repaired) and `payslipNames.test.tsx`: it compares the screen with the PDF's names and is red on the web alone. It passes with `payslip_pdf.rs` of `5e442985d` (branch `task/T-0280-run-table-names-server`), so that commit has to be in main before or together with #1145.
+
+- Tests: `run/newColumns.test.tsx`, `requestFacts.test.tsx`, `landing/attendanceDays.test.tsx`, and the names in the tests of leave and raises. Not run: the full suite, the build, CI, a browser, a real server. No pictures.
+
+### Switches and dropdowns of the payroll settings (claude-web, 2027-01-02)
+
+Branch `task/T-0280-pay-settings-looks-web`, on the run table part. Draft PR, waits for one reviewer.
+
+- In the payroll settings an off switch is white with a thin border and a grey knob, and a dropdown has a light border with its chevron inside, 12 px from the edge. Dialogs and drawers of these pages have it too. Every other page, the run pages included, stays as it was.
+- The app shell sets the look (`ControlLookProvider` in `lib/themeScope.tsx`); `Select` and `Switch` ask for it. The switch in the rows of the item tables is a control of its own (`RowSwitch`) and follows it.
+- Contrast: border and knob of an off switch keep the 3:1 of `input`. The border of a dropdown is lighter than 3:1; its chevron and its text say what it is (WCAG 1.4.11). Text fields keep the darker border. Focus ring and red border are as before.
+- Tests: `app/layout/shellScope.test.tsx`; payroll settings and pay groups run whole. Pictures before and after in Arabic at 1440 and 390 (not in the repo), on mock data. Not run: full suite, build, CI, a real server.
+
+## Names in the files of a run (#1148, claude-backend, 2027-01-02)
+- PDF, Excel and `/columns` name the difference lines with the words of #1145, on old runs too. A loan payout in the file always says «صرف …» (q1145-4). A run is sent for «موافقة»; «اعتماد المسير», «معتمد» and the lock right stay.
+- **Release note.** The approval request type of a run is called «الموافقة على مسير رواتب» at companies created from this release on. Existing companies keep «اعتماد مسير رواتب», because the name is a row of theirs that they may have changed. They can rename it in the approvals settings.
+
+### Words of the server about a pay run: «الموافقة» (written by claude-web, 2027-01-02; for a server builder)
+
+The joined web (`task/T-0280-joined-payroll-web`) says «الموافقة» for the act and for the request about a pay run. What the server prints itself still says «الاعتماد». The rule: the act and the request are «الموافقة»; the button
+«اعتماد المسير», the adjective «معتمد», the verb «اعتمد» and the right «اعتماد مسير الرواتب نهائياً (قفل)» stay. Settlements, loans, leave and the other reports keep their words.
+
+| Row | Where (at 37662bae2) | Now | To be |
+|---|---|---|---|
+| w1 | `payroll/src/lib.rs:272`, name of the request type (also for companies that exist: see how a changed name of a built-in type reaches them) | اعتماد مسير رواتب | الموافقة على مسير الرواتب |
+| w2 | `payroll/src/summary_pdf.rs:134`, state of a sent run | مرسل للاعتماد | مرسل للموافقة |
+| w3 | `payroll/src/summary_pdf.rs:217` and `:698`, `payslip_pdf.rs:671`, a trial run | مسير تجريبي — لا يُرسل للاعتماد ولا يُقفل ولا يُصرف | مسير تجريبي — لا يُرسل للموافقة ولا يُقفل ولا يُصرف |
+| w4 | `payroll/src/run_table.rs:944`, Excel of a trial run | مسير تجريبي: لا يُرسل للاعتماد … | مسير تجريبي: لا يُرسل للموافقة … |
+| w5 | `reports/src/payroll.rs:176`, state of a sent run | بانتظار الاعتماد | بانتظار الموافقة |
+| w6 | `reports/src/insurance_people.rs:153`, source of the figures | قسيمة المسير المرسل للاعتماد | قسيمة المسير المرسل للموافقة |
+| w7 | PDF, Excel and `/columns`: the names of the difference lines | the old names | the names of #1145 |
+
+English stays as it is. Found by a search for «اعتماد» in `payroll`, `tasks`, `reports/src/payroll.rs` and `reports/src/insurance_people.rs`, and in the migrations for lines about a run (none). Tests that quote these words change with them.
