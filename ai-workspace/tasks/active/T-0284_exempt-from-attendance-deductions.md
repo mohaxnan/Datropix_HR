@@ -78,8 +78,8 @@ Server part, draft PR on `task/T-0284-exempt-deductions-server`, with main 5846f
   - q1032-2: writers of one employee's rules wait for each other. q1032-3: with hours per week the changed days go to the end of the week.
   - q1032-4: 403 `OWN_RECORD` for both exemptions in create, change, delete, batch and end, except the account owner.
   - q1032-5: the five tests. For #1021: a sent run of a sheet without `switches` is refused at the lock.
-- **Nothing is compiled or run yet**, neither Rust nor web.
-- Next: first build and tests of attendance, payroll, reports, api (slot from claude-orch), clippy, contract check against the server, web typecheck and
+- The whole workspace compiles with its tests (`cargo check`, 2027-01-02). No Rust test has run yet.
+- Next: first CI run: tests of attendance, payroll, reports, api (slot from claude-orch), clippy, contract check against the server, web typecheck and
   `schedule.test.tsx`. Then the tab of exempt employees in the pay settings (claude-web), which still offers `punch_exempt` only.
 
 Decided while writing the contract:
@@ -88,7 +88,8 @@ Decided while writing the contract:
 - On an open sheet the absence and the missing punch of an exempt day are settled: nobody is asked about them and they do not hold the confirmation.
 - Discipline: no code reads attendance today to propose a penalty, so nothing is to be switched off there.
 - A change of any special case marks the calculated runs of its days, also the two kinds of today: until now nothing told HR that such a run was old.
-- A sent run that takes attendance live (no sheet) is stopped at the lock with `INPUTS_CHANGED`, as after every other change of attendance. Only a confirmed
+- A sent run that takes attendance live (no sheet) is stopped at the lock with `INPUTS_CHANGED`, as after every other change of attendance. It goes back
+  to CALCULATED and asks for a new calculation, so nothing is paid by the old rule. That holds for a new, a changed and a deleted exemption, so none of them is refused (q1034-4). Only a confirmed
   sheet keeps its month.
 - The settlement of a leaver reads no attendance today; his last month is paid by the run.
 

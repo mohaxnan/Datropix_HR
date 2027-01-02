@@ -1991,25 +1991,35 @@ async fn an_exemption_behind_a_sent_live_run_stops_it_at_the_lock() {
     let w = world().await;
     source(&w, "LIVE").await;
     let run = run_of(&w, MONTH).await;
-    send(&w, run).await.unwrap();
-    exempt(&w, w.late, false, (1, 30)).await.unwrap();
-    let sent = payroll::runs::get(&w.module, &caller(&w.hr), run)
-        .await
-        .unwrap();
-    assert_eq!(sent.status, RunStatus::Reviewed);
-    let error = approve_and_lock(&w, run).await.unwrap_err();
-    assert_eq!(
-        refusal(&error),
-        [
-            ("run", "INPUTS_CHANGED"),
-            ("employee:E5", "ATTENDANCE_CHANGED")
-        ]
-    );
-    let back = payroll::runs::get(&w.module, &caller(&w.hr), run)
-        .await
-        .unwrap();
-    assert_eq!(back.status, RunStatus::Calculated);
-    assert!(back.needs_recalculation);
+    // Begun behind the sent run, then taken back behind the next sending (q1034-4).
+    let mut rule = None;
+    for _ in 0..2 {
+        send(&w, run).await.unwrap();
+        match rule.take() {
+            None => rule = Some(exempt(&w, w.late, false, (1, 30)).await.unwrap().id),
+            Some(id) => attendance::rules::delete(&w.time, &caller(&w.owner), &meta(), id)
+                .await
+                .unwrap(),
+        }
+        let sent = payroll::runs::get(&w.module, &caller(&w.hr), run)
+            .await
+            .unwrap();
+        assert_eq!(sent.status, RunStatus::Reviewed);
+        let error = approve_and_lock(&w, run).await.unwrap_err();
+        assert_eq!(
+            refusal(&error),
+            [
+                ("run", "INPUTS_CHANGED"),
+                ("employee:E5", "ATTENDANCE_CHANGED")
+            ]
+        );
+        let back = payroll::runs::get(&w.module, &caller(&w.hr), run)
+            .await
+            .unwrap();
+        assert_eq!(back.status, RunStatus::Calculated);
+        assert!(back.needs_recalculation);
+        calculate(&w, run).await;
+    }
     w.db.drop_database().await;
 }
 
