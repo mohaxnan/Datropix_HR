@@ -153,9 +153,11 @@ pub struct SettlementSalaryMonth {
     pub lines: Vec<PayLine>,
     /// The company's names of the codes in `lines` that are its own, as they were at the calculation (those of a payslip).
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
     pub component_names: Vec<PayComponentName>,
     /// The words of ours the other lines are named with: `words` of a payslip's facts.
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
     pub words: u8,
     /// What a court hold keeps of this month; it is a line of `lines`.
     pub held_amount: Money,
