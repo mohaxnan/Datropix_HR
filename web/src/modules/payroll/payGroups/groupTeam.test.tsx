@@ -337,7 +337,7 @@ describe('the payroll managers of a pay group', () => {
 describe('who may change them', () => {
   it('a reader without the rights sees both lists without any control', async () => {
     const api = setup();
-    Object.assign(api.store, { mayApproval: false, assigns: [] });
+    Object.assign(api.store, { mayApproval: false, mayReviewer: false, assigns: [] });
     Object.assign(api.team, { on: true, approvers: [a, gone], managers: [{ membership_id: b, role: 'RUN_EXECUTOR' }] });
     await open(api, [PERMISSION.payrollRunRead]);
     expect(chain().getAllByRole('listitem').map((row) => row.textContent)).toEqual([expect.stringContaining('علي المثالي'), expect.stringMatching(/وليد المثالي.*لم يعد له دخول/)]);

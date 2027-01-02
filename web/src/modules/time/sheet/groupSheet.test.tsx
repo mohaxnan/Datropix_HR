@@ -178,7 +178,8 @@ describe('leaving the whole sheet out of pay', () => {
     await user.click(send);
     expect(await screen.findByText(/^The whole sheet was left out of pay/)).toBeInTheDocument();
     expect(setup.seen.find(({ path }) => path.endsWith('/confirm'))!.body).toEqual({ facts_key: expect.any(String), left_out: true, reason: 'The devices were down' });
-    expect(screen.getByText(/left out of pay$/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Sheet history/ }));
+    expect(await screen.findByText(/left out of pay$/)).toBeInTheDocument();
   });
 
   it('who stands on the sheet himself is told that somebody else has to do it', async () => {
