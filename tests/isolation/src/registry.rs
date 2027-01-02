@@ -1414,6 +1414,19 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                     LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
         ),
     },
+    // T-0294 (0178): a locked payslip that HR left as it was paid.
+    TenantTable {
+        name: "public.payroll_late_leave_left",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id) \
+             INSERT INTO payroll_late_leave_left (tenant_id, run_id, employee_id, days_x100, amount, facts_digest, reason, \
+                    left_by_membership_id) \
+             SELECT r.tenant_id, r.id, e.id, 100, -100, repeat('a', 64), 'Synthetic ' || p.marker, m.id FROM r, e, p, \
+                    LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
+        ),
+    },
     // T-0280 S3m-3 (0148): an amount of a run that was paid by hand.
     TenantTable {
         name: "public.payroll_outside_payments",
@@ -3671,6 +3684,33 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "UPDATE payroll_late_joiners SET taken_back_by_membership_id = $1::uuid, taken_back_at = now(), \
                     taken_back_reason = 'Synthetic probe' WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM payroll_late_joiners WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_late_leave_left.payroll_late_leave_left_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_late_leave_left (tenant_id, run_id, employee_id, days_x100, amount, facts_digest, reason, left_by_membership_id) \
+                    SELECT $2, $1::uuid, e.id, 100, -100, repeat('a', 64), 'Synthetic reason', $3 FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_late_leave_left.payroll_late_leave_left_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_late_leave_left (tenant_id, run_id, employee_id, days_x100, amount, facts_digest, reason, left_by_membership_id) \
+                    SELECT $2, r.id, $1::uuid, 100, -100, repeat('a', 64), 'Synthetic reason', $3 FROM payroll_runs r WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    // Of a run with no such row: the index of the standing one would answer before the key.
+    FkProbe {
+        constraint: "public.payroll_late_leave_left.payroll_late_leave_left_left_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_late_leave_left (tenant_id, run_id, employee_id, days_x100, amount, facts_digest, reason, left_by_membership_id) \
+                    SELECT $2, r.id, e.id, 100, -100, repeat('a', 64), 'Synthetic reason', $1::uuid FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id \
+                    WHERE r.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM payroll_late_leave_left l \
+                    WHERE l.tenant_id = r.tenant_id AND l.run_id = r.id) LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_late_leave_left.payroll_late_leave_left_ended_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_late_leave_left SET ended_by_membership_id = $1::uuid, ended_at = now() WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_late_leave_left WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
     },
     FkProbe {
         constraint: "public.payroll_outside_payments.payroll_outside_payments_run_fk",

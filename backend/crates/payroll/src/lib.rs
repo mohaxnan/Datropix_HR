@@ -37,6 +37,7 @@
 //! - [`corrections`] — the correction of one locked payslip: paid, right, difference; paid by the next
 //!   open run as a line that names its month (T-0203);
 //! - [`sick_review`] — locked payslips that took too much for sick leave, a list for HR (T-0228);
+//! - [`late_unpaid_leave`] — locked payslips that took another unpaid leave than is right today, on days no sheet settles (T-0294, 0178);
 //! - [`month`] — before the run: who will not be paid, or not rightly, and the next step (T-0202);
 //! - [`month_overview`] — every pay group of a month on one page: people, run, step, what blocks it (T-0278);
 //! - [`employee_months`] — which group and run an employee is in, month by month (T-0280);
@@ -114,6 +115,7 @@ pub mod item_settings;
 pub(crate) mod item_switches;
 pub mod last_salary;
 pub mod late_joiners;
+pub mod late_unpaid_leave;
 mod legal_limits;
 pub mod loan_columns;
 pub mod month;

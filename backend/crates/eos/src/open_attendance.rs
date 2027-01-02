@@ -6,6 +6,8 @@
 //! - **Differences**: changed days that neither a run nor the settlement has ([`DIFFERENCES_OPEN`], `attendance_differences`): those the
 //!   settlement cannot price or that wait for an answer, and those that became known later. HR settles them; the overtime that waits is said
 //!   in minutes, for it is in no amount.
+//! - **Late unpaid leave** that no sheet settles and nobody answered ([`LATE_UNPAID_LEAVE`], `late_unpaid_leave`, T-0294): HR corrects that
+//!   payslip, or leaves it.
 //! - **Trips** that are approved and that no run pays any more, each with its days, and their sum (`unpaid_trips`, q1128-3); all of them as soon
 //!   as the settlement pays a month of his salary, also one that the open run of that month still carries (q1138-9). Somebody takes
 //!   them into the settlement ([`crate::settlement_requests`], q1150-3): each is an addition of its own then, and no longer named here. The trip
@@ -15,28 +17,35 @@
 //! - All are worked out anew at each reading, in every state of the settlement: a sheet can be confirmed, and a day can change, after he was
 //!   paid (q1139-1). They stop nothing and change no amount.
 
+use std::sync::Arc;
+
 use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money};
+use leave::calendar::LeaveCalendar;
 use payroll::last_salary;
 use payroll::open_differences::{self, InSettlement};
 use payroll::runs::EntryKind;
 use payroll::settlement_differences::SettlementDifferenceState;
 use payroll::trip_pay::{self, FreeRequest};
-use payroll::unconfirmed;
+use payroll::{Payroll, late_unpaid_leave, unconfirmed};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::query_failed;
+use crate::leavers::KnownLeavers;
 use crate::settlement_differences;
 use crate::settlement_requests;
 use crate::settlements::{Settlement, SettlementStatus};
+use crate::{Eos, query_failed};
 
 /// Warning: changed attendance days of his that neither a run nor the settlement has.
 pub const DIFFERENCES_OPEN: &str = "ATTENDANCE_DIFFERENCES_OPEN";
 
 /// Warning: a monthly sheet of his is open although his run was sent without it.
 pub const PAID_WITHOUT_SHEET: &str = "PAID_WITHOUT_SHEET";
+
+/// Warning: locked payslips of his that took another unpaid leave than is right today.
+pub const LATE_UNPAID_LEAVE: &str = "LATE_UNPAID_LEAVE";
 
 /// Warning: approved business trips of his that neither a payroll run nor this settlement pays.
 pub const TRIPS_UNPAID: &str = "BUSINESS_TRIPS_UNPAID";
@@ -122,8 +131,13 @@ pub struct UnconfirmedSheet {
     pub to: CivilDate,
 }
 
-/// Fills `unconfirmed_sheets`, `attendance_differences`, `unpaid_trips` and `unpaid_tickets` of a settlement that is read on its own, and says the warnings.
-pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
+/// Fills `unconfirmed_sheets`, `attendance_differences`, `late_unpaid_leave`, `unpaid_trips` and `unpaid_tickets` of a settlement that is read
+/// on its own, and says their warnings.
+pub(crate) async fn say(
+    module: &Eos,
+    tx: &mut TenantTx,
+    s: &mut Settlement,
+) -> Result<(), AppError> {
     let last_day = s.last_working_day.as_naive();
     let handled = settlement_differences::handled(&s.attendance_lines);
     let lines = s.attendance_lines.iter();
@@ -145,6 +159,16 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
     } else {
         (say_trips(tx, s).await?, say_tickets(tx, s).await?)
     };
+    // It asks the correction of a payslip what it would move.
+    let payroll = Payroll::new(
+        module.database.clone(),
+        module.approvals.clock.clone(),
+        Arc::new(LeaveCalendar),
+        None,
+    )
+    .with_leavers(Arc::new(KnownLeavers));
+    let late = late_unpaid_leave::sum_of_person(&payroll, tx, s.employee_id);
+    s.late_unpaid_leave = Box::pin(late).await?;
     s.unconfirmed_sheets = unconfirmed::paid_without_sheet(tx, s.employee_id, last_day)
         .await?
         .into_iter()
@@ -161,6 +185,7 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
     let said = [
         DIFFERENCES_OPEN,
         PAID_WITHOUT_SHEET,
+        LATE_UNPAID_LEAVE,
         TRIPS_UNPAID,
         TRIPS_NO_AMOUNT,
         TRIP_BY_HAND,
@@ -170,6 +195,9 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
     s.warnings.retain(|w| !said.contains(&w.as_str()));
     if s.attendance_differences.is_some() {
         s.warnings.push(DIFFERENCES_OPEN.to_owned());
+    }
+    if s.late_unpaid_leave.is_some() {
+        s.warnings.push(LATE_UNPAID_LEAVE.to_owned());
     }
     if !s.unconfirmed_sheets.is_empty() {
         s.warnings.push(PAID_WITHOUT_SHEET.to_owned());

@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use access::Caller;
-use chrono::{Months, NaiveDate};
+use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, EmployeeRef, PageInfo, PageRequest};
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::group_rights::{GroupRight, holds, on_group};
 use crate::open_payments::{matches, needle};
 use crate::pay_groups::{default_group, employee_groups_at, find, month_of};
-use crate::run_people::{FilterNames, RunPeople, RunPeopleText};
+use crate::run_people::{FilterNames, RunPeople, RunPeopleText, values};
 use crate::runs::RunStatus;
 use crate::{Payroll, RUN_MANAGE, invalid, query_failed};
 
@@ -41,6 +41,8 @@ pub struct PayGroupMemberFilter {
     pub who: PayGroupPeopleFilter,
     /// Part of the name or the employee number.
     pub q: Option<String>,
+    /// Only whom one of these groups pays in that month: ids, comma-separated.
+    pub from_groups: Option<String>,
     /// Only these people, by their record of today.
     pub people: RunPeopleText,
 }
@@ -55,6 +57,9 @@ const FILTERS: FilterNames = FilterNames {
     business_unit: "business_unit_id",
     insurance: "insurance",
 };
+
+/// What the request calls [`PayGroupMemberFilter::from_groups`].
+const FROM_GROUPS: &str = "from_pay_group_id";
 
 /// A move that is stored already and has not begun in that month.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -127,6 +132,11 @@ pub(crate) struct NextMonths {
     never_ran: NaiveDate,
 }
 
+/// The month a group without a run runs first: this one.
+pub(crate) fn first_of_new_group(today: NaiveDate) -> NaiveDate {
+    today.with_day(1).unwrap_or(today)
+}
+
 impl NextMonths {
     /// One query, however many groups there are.
     pub(crate) async fn of(
@@ -134,7 +144,6 @@ impl NextMonths {
         groups: &[Uuid],
         today: NaiveDate,
     ) -> Result<Self, AppError> {
-        use chrono::Datelike;
         let latest: Vec<(Uuid, NaiveDate, String)> = sqlx::query_as(
             "SELECT DISTINCT ON (pay_group_id) pay_group_id, period_start, status FROM payroll_runs \
              WHERE tenant_id = $1 AND pay_group_id = ANY($2) AND NOT is_trial ORDER BY pay_group_id, period_start DESC",
@@ -153,7 +162,7 @@ impl NextMonths {
         };
         Ok(NextMonths {
             of: latest.into_iter().map(next).collect(),
-            never_ran: today.with_day(1).unwrap_or(today),
+            never_ran: first_of_new_group(today),
         })
     }
 
@@ -217,7 +226,7 @@ fn movable_from(
 /// `payroll.run.manage` or `people.employee.read`: the others get no `movable_from` and no month after the next run
 /// (q1048-1). 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (after that month, for them),
 /// `q` TOO_LONG, a filter of `people` INVALID_VALUE (also an org unit, a work location or a business unit the company does not have) or
-/// TOO_MANY.
+/// TOO_MANY; `from_pay_group_id` the same (INVALID_VALUE also for a group of another legal entity).
 pub async fn list(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -227,6 +236,9 @@ pub async fn list(
 ) -> Result<PayGroupPersonPage, AppError> {
     let wanted = needle(filter.q.as_deref())?;
     let only = RunPeople::read_named(&filter.people, &FILTERS)?;
+    let from_groups: Vec<Uuid> = values(FROM_GROUPS, filter.from_groups.as_deref(), |id| {
+        id.parse().ok()
+    })?;
     let month = filter
         .month
         .as_deref()
@@ -264,6 +276,15 @@ pub async fn list(
         }
     }
     let entity = group.legal_entity_id;
+    if !from_groups.is_empty() {
+        let known = crate::pay_groups::all(&mut tx, Some(entity)).await?;
+        if !from_groups
+            .iter()
+            .all(|id| known.iter().any(|one| one.id == *id))
+        {
+            return Err(invalid(FROM_GROUPS, "INVALID_VALUE"));
+        }
+    }
     let knows_leavers = knows_leavers(&mut tx, caller).await?;
     let month = match month {
         Some(month) if knows_leavers => month,
@@ -290,6 +311,10 @@ pub async fn list(
     let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
     let groups = employee_groups_at(&mut tx, entity, month, &ids).await?;
     people.retain(|person| (groups.get(&person.id) == Some(&pay_group_id)) == members);
+    if !from_groups.is_empty() {
+        let of = |id: &Uuid| groups.get(id).is_some_and(|one| from_groups.contains(one));
+        people.retain(|person| of(&person.id));
+    }
 
     if !only.everybody() {
         let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();

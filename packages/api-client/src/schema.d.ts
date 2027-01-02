@@ -4974,6 +4974,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/late-unpaid-leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLateUnpaidLeave"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/late-unpaid-leave/{run_id}/{employee_id}/left": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Leaves the payslip as it was paid, with a reason. It holds for exactly these days and this amount: when one of them changes, the row
+         *     is OPEN again by itself. Needs `payroll.run.manage`. Nobody leaves his own, the account owner excepted: 403 `employee_id` OWN_RECORD.
+         *     404 no such row. 400 `reason` LENGTH. 409 `check` CHANGED (other days or another amount now: read the list again), `state` LEFT
+         *     (somebody left it already). Audited, without the reason.
+         */
+        put: operations["leaveLateUnpaidLeave"];
+        post?: never;
+        /**
+         * @description Takes it back: the row is OPEN again. Needs `payroll.run.manage`; 403 `employee_id` OWN_RECORD as for leaving it; 404 no such row, or
+         *     nobody left it. Audited.
+         */
+        delete: operations["takeBackLeftUnpaidLeave"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/months/check": {
         parameters: {
             query?: never;
@@ -18688,6 +18730,101 @@ export interface components {
         };
         /** @enum {string} */
         LaterSalaryKind: "SALARY_CHANGE" | "CONTRACT" | "ALLOWANCE";
+        /** @description A locked payslip that took another unpaid leave than is right today, on days no attendance sheet settles. */
+        LateUnpaidLeave: {
+            /** @description What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right name. Null when it cannot be worked out. The preview of the correction has the figures that count. */
+            amount: components["schemas"]["Money"] | null;
+            /** @description The mark of these days and this amount, to send back as `check`. */
+            check: string;
+            /** @description Only the days that differ, oldest first. */
+            days: components["schemas"]["LateUnpaidLeaveDay"][];
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description Only with LEFT, else null. */
+            left: components["schemas"]["LateUnpaidLeaveLeft"] | null;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`, of the run. */
+            month: string;
+            /** @description The caller's own row, and he is not the account owner: somebody else leaves it or takes that back. */
+            own_record: boolean;
+            /**
+             * Format: int64
+             * @description The sum of `right_x100` of `days`.
+             */
+            right_days_x100: number;
+            /**
+             * Format: uuid
+             * @description Correct it at `/v1/payroll/runs/{run_id}/payslips/{employee.id}/corrections`.
+             */
+            run_id: string;
+            state: components["schemas"]["LateUnpaidLeaveState"];
+            /**
+             * Format: int64
+             * @description The sum of `taken_x100` of `days`, in hundredths of a day.
+             */
+            taken_days_x100: number;
+            /** @description Who pays or takes it once the payslip is corrected. */
+            waits_for: components["schemas"]["PayslipCorrectionWaitsFor"];
+        };
+        /** @description A day that was paid another way than is right today. */
+        LateUnpaidLeaveDay: {
+            date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description What is right today.
+             */
+            right_x100: number;
+            /**
+             * Format: int64
+             * @description What the salary took of the day for unpaid leave, in hundredths: 0, 50 or 100.
+             */
+            taken_x100: number;
+        };
+        /** @description Leaves a row as it was paid. */
+        LateUnpaidLeaveInput: {
+            /** @description `check` of the row that was read. */
+            check: string;
+            /** @description 10 to 300 characters after trimming (400 `reason` LENGTH). Kept with who and when. */
+            reason: string;
+        };
+        /** @description Why HR left a row, who and when. */
+        LateUnpaidLeaveLeft: {
+            at: components["schemas"]["Timestamp"];
+            /** @description Null when he is no employee. */
+            by: components["schemas"]["EmployeeRef"] | null;
+            reason: string;
+        };
+        LateUnpaidLeavePage: {
+            /** @description The oldest month first, then by employee code. */
+            items: components["schemas"]["LateUnpaidLeave"][];
+            page: components["schemas"]["PageInfo"];
+            /** @description Of everything that matches the filter, on every page. */
+            sum: components["schemas"]["LateUnpaidLeaveSum"];
+        };
+        /**
+         * @description OPEN: nobody decided, so correct the payslip or leave it with a reason. LEFT: HR left it as it was paid (`left`).
+         * @enum {string}
+         */
+        LateUnpaidLeaveState: "OPEN" | "LEFT";
+        /** @description How many payslips are open, and their amounts on both sides. */
+        LateUnpaidLeaveSum: {
+            /** Format: int64 */
+            count: number;
+            /** @description In favour of employees, 0 or above. */
+            to_pay: components["schemas"]["Money"];
+            /** @description Against employees, 0 or below. */
+            to_take: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Payslips without an amount: they are in no sum.
+             */
+            without_amount: number;
+            /**
+             * Format: int64
+             * @description Payslips whose amount is 0: nothing is owed on either side.
+             */
+            without_effect: number;
+        };
         /**
          * @description ACCRUED = earned by the request's last day; FULL_YEAR = the whole leave year of the last day (T-0252 S2, S3).
          * @enum {string}
@@ -22875,8 +23012,12 @@ export interface components {
             name_en?: string | null;
         };
         PayGroupList: {
+            /** @description ISO 4217: the currency of every group, that of the company (`SAR` in v1). Always sent. */
+            currency?: string;
             /** @description By legal entity, the default group first, then by Arabic name. */
             items: components["schemas"]["PayGroup"][];
+            /** @description `YYYY-MM`: the month a group that is made now runs first, in whatever legal entity. Somebody whose month is opened in his present group already comes into it later (`movable_from` of the people). Always sent. */
+            new_group_month?: string;
         };
         /** @description One payroll manager of the group. */
         PayGroupManager: {
@@ -23386,7 +23527,11 @@ export interface components {
              * @description The `version` that was read.
              */
             expected_version: number;
-            /** @description Needed with FORMULA (REQUIRED), NOT_ALLOWED without it. At most 400 parts. */
+            /**
+             * @description Needed with FORMULA (REQUIRED), NOT_ALLOWED without it. At most 400 parts.
+             *     The item's own code in it means the amount entered for the employee, as FIXED_AMOUNT does, and cannot loop. Items that use
+             *     each other in a circle are refused (CIRCLE).
+             */
             formula?: components["schemas"]["FormulaPart"][] | null;
             /** @description For an addition also OUTSIDE_RUN or BOTH. Entries that exist keep their way. */
             payment_way?: components["schemas"]["PaymentWay"] | null;
@@ -23911,6 +24056,8 @@ export interface components {
              *     start.
              */
             items: components["schemas"]["PayrollCheckPerson"][];
+            /** @description Locked payslips of earlier months of this legal entity that took another unpaid leave than is right today and that nobody answered (T-0294): `/v1/payroll/late-unpaid-leave`. They stop nothing. Always sent. */
+            late_unpaid_leave?: components["schemas"]["LateUnpaidLeaveSum"];
             /** Format: uuid */
             legal_entity_id: string;
             /** @description `YYYY-MM`. */
@@ -29708,6 +29855,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             last_working_day: components["schemas"]["CivilDate"];
+            /** @description Locked payslips of his that took another unpaid leave than is right today and that nobody answered (warning LATE_UNPAID_LEAVE, T-0294): `/v1/payroll/late-unpaid-leave`. Not in `net_amount`: a correction of the payslip brings it here. Filled where `attendance_differences` is; null when there is none. Always sent. */
+            late_unpaid_leave?: components["schemas"]["LateUnpaidLeaveSum"] | null;
             /** @description Calculated from the leave balance. Always sent. */
             leave_calculated?: components["schemas"]["Money"];
             /**
@@ -29849,6 +29998,8 @@ export interface components {
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they
              *     are not in `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
+             *     LATE_UNPAID_LEAVE (`late_unpaid_leave`: an unpaid leave his salaries do not show, or show and should not; its amounts say what is still
+             *     open, 0 where the salary took the day as an absence already; it stops nothing),
              *     ATTENDANCE_CHOICE_OUTDATED (a day changed after somebody chose about its difference: blocks sending until he chooses again, line
              *     CHANGED), ATTENDANCE_OVERTIME_BY_HAND (a TAKEN line has `by_hand`, or a NOT_TAKEN_BACK one has it in his favour: HR settles that
              *     part by hand), ATTENDANCE_DIFFERENCES_CHANGED (one of `attendance_lines` was worth
@@ -45998,6 +46149,116 @@ export interface operations {
             };
         };
     };
+    listLateUnpaidLeave: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                employee_id?: string;
+                legal_entity_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description The month of the payslip (`YYYY-MM`). */
+                month?: string;
+                /** @description Part of the name or the employee code (at most 100 characters). */
+                q?: string;
+                /** @description OPEN (default) or LEFT. */
+                state?: "OPEN" | "LEFT";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Locked payslips that took another unpaid leave than is right today, on days no attendance sheet settles: leave that was approved after the lock, or taken back after it (T-0294). The oldest month first, also of people who left. A day with an attendance difference is never here. Nothing is taken by itself: correct the payslip (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`), and the row is gone, or leave it with a reason. Needs payroll.run.read. 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LateUnpaidLeavePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    leaveLateUnpaidLeave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LateUnpaidLeaveInput"];
+            };
+        };
+        responses: {
+            /** @description The row, left as it was paid. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LateUnpaidLeave"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    takeBackLeftUnpaidLeave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The row, open again. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LateUnpaidLeave"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getPayrollMonthCheck: {
         parameters: {
             query: {
@@ -46595,6 +46856,8 @@ export interface operations {
                 cursor?: string;
                 /** @description FULL_TIME or PART_TIME of the contract, comma-separated. */
                 employment_type?: string;
+                /** @description Only whom one of these groups pays in that month: ids of groups of the same legal entity, comma-separated, at most 100 (400 INVALID_VALUE, TOO_MANY). */
+                from_pay_group_id?: string;
                 /** @description REGISTERED or NOT_REGISTERED, comma-separated: whether the wage registered at GOSI is recorded in the employee's file (T-0280 S6b). */
                 insurance?: string;
                 /** @description Items per page (1-200, default 50). */

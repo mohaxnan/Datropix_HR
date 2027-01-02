@@ -2359,3 +2359,6 @@
 - 2027-01-02 T-0290 S-F1 repairs: a trigger function may have been replaced since the migration that made it (`payroll_runs_check_skip`: 0101, then 0110 per pay group). Before CREATE OR REPLACE take the body of the NEWEST migration that names it: `grep -n 'FUNCTION <name>' backend/migrations/*.sql`.
   every lock before the savepoint. (2) Then anything a run settles besides its own month has to be named as not payable here, or it is paid twice. (3) New facts of a request also belong in `bins/api/ops/builtin_request_facts.sql`.
   NEXT: CI, signature of 0176, money review.
+- 2027-01-02 T-0294 late unpaid leave of a month without a sheet (#1158, migration 0178) and the gaps of the pay groups (#1159). Lessons: (1) an amount that a list shows for a correction must come from the correction itself: a daily wage
+  times the days was false where live attendance had taken the day as an absence. (2) A new field of a struct breaks the unit tests that build it: search all `Struct {` also below `mod tests`. (3) A date in the contract is `$ref: CivilDate` or
+  `Timestamp`, never `type: string`. (4) Look at `df` during a build turn: others fill the disk too. NEXT: the `rust` job of the third batch; the fixed deduction amount waits on `task/T-0280-fixed-deduction-server` for a word of claude-orch.

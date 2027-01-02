@@ -6,7 +6,8 @@ use approvals::stand_in::{DecideForInput, decide_for};
 use attendance::compute::DayStatus;
 use attendance::sheet::SheetDayValue;
 use eos::open_attendance::{
-    DIFFERENCES_OPEN, TICKET_BY_HAND, TICKETS_UNPAID, TRIP_BY_HAND, TRIPS_NO_AMOUNT, TRIPS_UNPAID,
+    DIFFERENCES_OPEN, LATE_UNPAID_LEAVE, TICKET_BY_HAND, TICKETS_UNPAID, TRIP_BY_HAND,
+    TRIPS_NO_AMOUNT, TRIPS_UNPAID,
 };
 use eos::settlement_amounts::{self as amounts, SettlementEntryInput, SettlementEntryUpdate};
 use eos::settlement_differences::{self as differences, CHOICE_OUTDATED, DIFFERENCES_CHANGED};
@@ -964,6 +965,62 @@ async fn an_answer_about_overtime_that_is_gone_is_not_written() {
     .await
     .unwrap();
     assert_eq!(audited["accepted_minutes"], Value::Null);
+}
+
+/// T-0294: an unpaid leave that no salary of his took stands in a field of its own, beside the attendance differences. It stops nothing, and
+/// the settlement takes nothing by itself.
+#[tokio::test]
+async fn a_late_unpaid_leave_is_named_beside_the_differences() {
+    let w = world().await;
+    let id = employee(&w, "S960", "INDEFINITE").await;
+    let run = open_run(&w, "2026-11-01").await;
+    // Paid without a sheet.
+    payslip(&w, run, (id, "S960"), Value::Null).await;
+    move_run(&w, run, &["CALCULATED", "REVIEWED", "APPROVED", "LOCKED"])
+        .await
+        .unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    sqlx::query(
+        "UPDATE employees SET end_date = DATE '2026-11-30', status = 'INACTIVE' WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let who = Leaver {
+        id,
+        version: Uuid::nil(),
+    };
+    let draft = draft_of(&w, &who).await;
+    let before = read(&w, draft.id).await;
+    assert!(!warned(&before, LATE_UNPAID_LEAVE) && before.late_unpaid_leave.is_none());
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let stored = sqlx::query(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, id, code, DATE '2026-11-29', DATE '2026-11-30', 2, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = 'unpaid' ORDER BY effective_from DESC LIMIT 1",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(stored.rows_affected(), 1);
+    tx.commit().await.unwrap();
+
+    let named = read(&w, draft.id).await;
+    assert!(warned(&named, LATE_UNPAID_LEAVE) && !warned(&named, DIFFERENCES_OPEN));
+    assert_eq!(named.attendance_differences, None);
+    let sum = named.late_unpaid_leave.unwrap();
+    // This payslip keeps no wage, so the payslip is counted and has no amount.
+    assert_eq!((sum.count, sum.without_amount), (1, 1));
+    assert_eq!(named.net_amount, before.net_amount);
+    submit(&w, draft.id).await.unwrap();
+    w.db.drop_database().await;
 }
 
 /// HR added them to the salary of December, `hours` ago.

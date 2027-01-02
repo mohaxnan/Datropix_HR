@@ -209,7 +209,7 @@ fn one_of<T>(values: &[T], is: impl Fn(&T) -> bool) -> bool {
     values.is_empty() || values.iter().any(is)
 }
 
-fn values<T>(
+pub(crate) fn values<T>(
     field: &str,
     text: Option<&str>,
     read: impl Fn(&str) -> Option<T>,
