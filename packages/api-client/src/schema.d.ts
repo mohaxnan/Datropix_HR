@@ -19586,6 +19586,17 @@ export interface components {
             name_en: string;
             overtime?: components["schemas"]["OvertimeBasis"] | null;
         };
+        /** @description Overtime of a closed month that was paid by hand, and follows the new pay too. No payroll run pays this, HR does, by hand. */
+        OutsideRunDifference: {
+            /** @description At the pay that is recorded before the change. */
+            before: components["schemas"]["Money"];
+            /** @description What is still to be paid by hand; below zero when these hours are worth less now. */
+            difference: components["schemas"]["Money"];
+            /** Format: int64 */
+            minutes: number;
+            /** @description At the new pay. */
+            now: components["schemas"]["Money"];
+        };
         /**
          * @description How the amount of an OVERTIME line was calculated (T-0218). All money in halalas:
          *     `hourly_wage = monthly_wage / month_days / day hours`, `hourly_basic` the same from the basic wage,
@@ -24961,7 +24972,7 @@ export interface components {
         SalaryDestination: "BANK_ACCOUNT_KSA" | "PAYROLL_CARD" | "FOREIGN_BANK_ACCOUNT" | "CASH";
         /** @description One item of a closed month that the new pay moves. */
         SalaryDifferenceItem: {
-            /** @description At the pay before the change. */
+            /** @description At the pay that is recorded before the change. `paid_differs` of the month says when that is not what was paid. */
             before: components["schemas"]["Money"];
             /** @description The earning or the deduction. What belongs to an earning (the days before joining) is counted in it. */
             code: string;
@@ -24986,6 +24997,10 @@ export interface components {
             items: components["schemas"]["SalaryDifferenceItem"][];
             /** @description `YYYY-MM`. */
             month: string;
+            /** @description His overtime of that month that was paid by hand, when the new pay moves it. It is not in `difference` and in no total. Not sent otherwise. */
+            outside_run?: components["schemas"]["OutsideRunDifference"];
+            /** @description True when the month was paid with other amounts than the pay that is recorded today gives. The raise does not settle that gap, a correction of the payslip does. Always sent. */
+            paid_differs?: boolean;
             /** Format: uuid */
             run_id: string;
         };
@@ -39176,7 +39191,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description What a salary change would owe for months that are closed. Nothing is stored. Each month that a LOCKED run of his legal entity paid him in, from `effective_from` on, is worked out at the pay before and at the new pay, from the days and minutes its payslip counted; amounts that somebody typed, loans and penalties do not move, and social insurance is not in the sum. A change that starts in a LOCKED or SKIPPED month cannot be saved yet: it is shown only. Needs what the change needs, and refuses what it refuses, except that `reason` is not read; also 409 `effective_from` MONTH_CLOSED only for a month that is REVIEWED or APPROVED, TOO_MANY_CLOSED_MONTHS (more than 12), LAST_MONTH_CLOSED (he left, and his last month is closed), FORMULA_STOPPED or NOT_IN_RUN (with `closed_month:<YYYY-MM>`), and 409 `salary` LOWERED_IN_CLOSED_MONTH (with `closed_month:<YYYY-MM>` for each month that would be paid less). */
+            /** @description What a salary change would owe for months that are closed. Nothing is stored. Each month that a LOCKED run of his legal entity paid him in, from `effective_from` on, is worked out at the pay before and at the new pay, from the days and minutes its payslip counted; amounts that somebody typed, loans, penalties and the differences of other months do not move, and social insurance is not in the sum. Before is the pay that is recorded today, not what was paid; a month where the two differ has `paid_differs`. Overtime that was paid by hand is in `outside_run` of its month and in no sum, and HR pays it by hand. A change that starts in a LOCKED or SKIPPED month cannot be saved yet: it is shown only. Needs what the change needs, and refuses what it refuses, except that `reason` is not read; also 409 `effective_from` MONTH_CLOSED only for a month that is REVIEWED or APPROVED, TOO_MANY_CLOSED_MONTHS (more than 12), LAST_MONTH_CLOSED (he left, and his last month is closed), FORMULA_STOPPED or NOT_IN_RUN (with `closed_month:<YYYY-MM>`), and 409 `salary` LOWERED_IN_CLOSED_MONTH (with `closed_month:<YYYY-MM>` for each month that would be paid less). */
             200: {
                 headers: {
                     [name: string]: unknown;
