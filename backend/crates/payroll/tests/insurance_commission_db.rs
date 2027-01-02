@@ -1,4 +1,4 @@
-//! The fixed monthly commission in the contribution wage (T-0291 S-E, migration 0173): counted only from the version on that says so, for
+//! The fixed monthly commission in the contribution wage (T-0291 S-E, migration 0169): counted only from the version on that says so, for
 //! its own law, never in a locked month; and a new rate version asks for a new calculation. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

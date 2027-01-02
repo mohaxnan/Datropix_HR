@@ -804,7 +804,7 @@ RECALCULATED. Every file of an operation is removed `KEPT_DAYS` (7) after it was
   entered or null. The payslip keeps them (`facts.gosi_branches`) and `social_insurance.branches` splits the two shares it has:
   whole halalas rounded down, the branch with the highest rate (the first of equal ones) takes the rest. No share is counted from them.
 - Another nationality, or another birth date of a Saudi, marks the calculated runs (`time_locks::RecordFollows`).
-- The fixed monthly commission in the contribution wage (T-0291 S-E, 0173): a rate version says whether it counts
+- The fixed monthly commission in the contribution wage (T-0291 S-E, 0169): a rate version says whether it counts
   (`GosiRate.counts_commission`), each law for itself; left out = as the version before. A ready version has no word on it
   (`carry_commission`): never read the column without it. `gosi::in_month` puts the amount entered for him into `GosiTerms.commission`, before the bounds and the days; the
   payslip keeps it in `facts.insurable_commission`. A commission typed into a run never counts (question for counsel). A version that

@@ -1,4 +1,4 @@
--- 0173 — T-0291 S-E: a version of the GOSI rates says whether the fixed monthly commission counts in the contribution wage.
+-- 0169 — T-0291 S-E: a version of the GOSI rates says whether the fixed monthly commission counts in the contribution wage.
 --
 -- payroll_gosi_rates + counts_commission    true = the contribution wage is basic + housing + the monthly amount of the ready allowance
 --                                           COMMISSION_ALLOWANCE; false = basic + housing, as before this file. Every existing row
@@ -14,7 +14,7 @@
 -- that says true without the commission, so such a version is entered only after every api and worker runs this release.
 -- Rollback: drop the column; the versions stay and count basic + housing again. Locked months keep their payslips.
 --
--- Written by claude-backend (card T-0291 S-E, 0173 given by claude-orch); the claude-db sign-off and the hash are in AREA.md.
+-- Written by claude-backend (card T-0291 S-E, 0169 given by claude-orch); the claude-db sign-off and the hash are in AREA.md.
 
 ALTER TABLE payroll_gosi_rates
     ADD COLUMN counts_commission boolean NOT NULL DEFAULT false;
