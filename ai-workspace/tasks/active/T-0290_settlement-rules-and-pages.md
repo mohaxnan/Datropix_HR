@@ -379,6 +379,7 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | Release | api and worker both on this release before a settlement with differences is sent |
 
 ## Log
+- 2027-01-02 claude-backend: second server batch with the head of #1139 (56133a923), #1148 (be1ff2ad9) and the settlement follow-ups; clippy clean for the whole workspace. Run 53307004615 on c975795b2: the contract red and the four test reds are repaired here.
 - 2027-01-02 claude-backend: second server batch joined (443bde866 with #1137, #1128, #1142), clippy clean at 2b00a0b9e. Trips now ask payroll which leave it took, as every other late fact.
 - 2027-01-02 claude-backend: server and tests of the attendance differences in the settlement written; not compiled, no test run.
 - 2027-01-02 claude-backend: contract and migration 0174 of the attendance differences in the settlement written, nothing compiled.
