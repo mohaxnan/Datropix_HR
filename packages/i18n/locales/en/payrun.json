@@ -131,6 +131,7 @@
     "rules": "The penalty rules"
   },
   "figures": {
-    "moved": "In the {{month}} run the pay of earlier months is part of the additions, so this amount is not compared with it."
+    "moved": "In the {{month}} run the pay of earlier months is part of the additions, so this amount is not compared with it.",
+    "unread": "The items of this run are not known now, so this amount is not compared with the {{month}} run."
   }
 }

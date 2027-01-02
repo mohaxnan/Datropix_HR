@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { ThemeScopeProvider } from '@/lib/themeScope';
@@ -14,7 +14,7 @@ import { PayrollRunPage } from '../PayrollRunPage';
 import { fileColumns } from '../amountParts';
 import { formatSar, isBasicPay, itemKey, payslipColumns } from '../payrollModel';
 import type { PayLine, Payslip } from '../payrollTypes';
-import { isItemColumn } from '../tableView';
+import { DEFAULT_VIEW, isItemColumn, saveView } from '../tableView';
 
 // Pay of earlier months in the salary and the allowances (T-0278): one code, up to three columns.
 vi.setConfig({ testTimeout: 40_000 });
@@ -36,7 +36,7 @@ const give = (slip: Payslip, run: { gross_total: number; net_total: number }, ..
 };
 const PARTED = [pay(50_000, 'BASIC'), pay(20_000, 'ALLOWANCES'), pay(7_000, null), pay(11_000, 'BASIC', 'CORRECTION_ADDED'), pay(3_000, 'ALLOWANCES', 'CORRECTION_ADDED')];
 
-function setup({ now = PARTED, then = [] }: { now?: PayLine[]; then?: PayLine[] } = {}) {
+function setup({ now = PARTED, then = [], unread = false }: { now?: PayLine[]; then?: PayLine[]; /** The columns of this run cannot be read. */ unread?: boolean } = {}) {
   vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
   const people = createPeopleDb({ count: 6 });
   const db = createPayrollDb({ people });
@@ -47,7 +47,10 @@ function setup({ now = PARTED, then = [] }: { now?: PayLine[]; then?: PayLine[] 
   const last = db.runs.filter((one) => one.status === 'LOCKED' && one.month < run.month && one.legal_entity_id === run.legal_entity_id).sort((a, b) => b.month.localeCompare(a.month))[0]!;
   if (then.length > 0) give(db.payslips.get(last.id)![0]!, last, ...then);
   const read: string[] = [];
-  const spy = http.get('*/v1/payroll/runs/:run/columns', ({ params }) => void read.push(String(params.run)));
+  const spy = http.get('*/v1/payroll/runs/:run/columns', ({ params }) => {
+    read.push(String(params.run));
+    return unread && params.run === run.id ? HttpResponse.error() : undefined;
+  });
   const client = createMockApiClient([spy, ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
   const show = (locale: 'ar' | 'en' = 'ar') => renderScreen(<ThemeScopeProvider value="payroll"><PayrollRunPage runId={run.id} /></ThemeScopeProvider>, { client, permissions: HR, locale });
   return { db, run, slip, last, read, show };
@@ -87,6 +90,22 @@ describe('the pay of earlier months', () => {
     expect(drawer).toHaveTextContent('500.00');
     expect(drawer).not.toHaveTextContent('200.00');
     expect(drawer).not.toHaveTextContent('770.00');
+  });
+
+  it('two lines of one part have the name of their column in the drawer of the old look, not the one of another part (q1196-3)', async () => {
+    const named = (amount: number, part: Part | null, name: string): PayLine => ({ ...pay(amount, part, 'CORRECTION_ADDED'), name_ar: name, name_en: name });
+    const api = setup({ now: [named(1_000, 'ALLOWANCES', 'زيادة السكن'), named(2_000, 'ALLOWANCES', 'زيادة النقل'), named(4_000, null, 'ساعات'), named(5_000, null, 'أيام')] });
+    saveView('member-1', { ...DEFAULT_VIEW, design: 'old' });
+    const { user } = api.show();
+    await table();
+    await waitFor(() => expect(columns()).toContain('EARNING:CORRECTION_ADDED/ALLOWANCES'));
+    await user.click(document.querySelector<HTMLElement>(`tr[data-employee="${api.slip.employee_id}"] [data-person-button]`)!);
+    const drawer = within(await screen.findByRole('dialog'));
+    const row = (amount: string) => drawer.getAllByRole('button').find((one) => one.textContent!.includes(amount) && one.closest('li'))!;
+    expect(row('30.00')).toHaveTextContent('البدلات');
+    expect(row('90.00')).not.toHaveTextContent('البدلات');
+    await user.click(row('30.00'));
+    expect(await screen.findByRole('dialog', { name: /البدلات/ })).toHaveTextContent('30.00');
   });
 
   it('a payslip calculated before has one column, among the additions', async () => {
@@ -136,6 +155,16 @@ describe('against the last run (q1198-3)', () => {
     for (const then of [[pay(90_000, 'BASIC')], []]) {
       const { unmount } = setup({ then }).show();
       await waitFor(async () => expect(await change('earnings')).toHaveTextContent(/%/));
+      unmount();
+    }
+  });
+
+  it('without the columns of this run the salary and the additions are not compared, and it says why (q1196-2)', async () => {
+    for (const then of [[pay(90_000, null)], []]) {
+      const { unmount } = setup({ then, unread: true }).show();
+      await waitFor(async () => expect(await change('earnings')).toHaveAttribute('title', expect.stringMatching(/^بنود هذا المسير غير معروفة الآن، فلا يُقارن هذا المبلغ بمسير/)));
+      for (const key of ['earnings', 'additions']) expect(await change(key)).toHaveTextContent(/^— بنود هذا المسير/);
+      for (const key of ['deductions', 'cost']) expect(await change(key)).toHaveTextContent(/%/);
       unmount();
     }
   });

@@ -1331,6 +1331,7 @@ export function EmployeesTable({
           leftOut={isLeftOut(panel.id) ? leftOutReason(panel.id) : null}
           changes={changes}
           lineLabel={lineLabel}
+          itemLabels={itemLabels}
           onAdd={addFor(panel.id, panel.name)}
           onItem={(item, label) => openItem(panel.id, item, label)}
           listItems={!wide}

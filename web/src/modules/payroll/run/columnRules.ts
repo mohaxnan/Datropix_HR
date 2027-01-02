@@ -138,7 +138,7 @@ export function columnRule(id: ColumnId, rules: DayRules, allowance?: 'amount' |
         ...(rules?.joiner_difference === 'OWN_LINES' ? [...(inRun('JOINER_DIFFERENCE_ALLOWANCE') ? ['allowance.ownColumn'] : []), ...shownToLeaver(rules)] : partOfMonth(rules)),
         ...withoutLeave(rules, 'allowance.leaveColumn', inRun('PAID_LEAVE_ALLOWANCE')),
         ...fromItsDay(rules, 'allowance.changeColumn', inRun('SALARY_CHANGE_ALLOWANCE')),
-        'basic.unpaidDays',
+        'allowance.unpaidDays',
       ];
   }
 }

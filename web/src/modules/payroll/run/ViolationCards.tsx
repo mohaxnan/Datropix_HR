@@ -21,9 +21,9 @@ import { type PricedViolation, isDayRounded, violationAmounts } from './violatio
 export const violationsOf = (payslip: Pick<Payslip, 'facts'>, code: string): PayslipSource[] => (payslip.facts.sources ?? []).filter((one) => one.code === code && one.record_kind === 'VIOLATION');
 
 /** The amounts that lead to what the run takes: a day's wage, the penalty, what an objection left of it, and what was taken before. */
-export function useWorkingFacts(): (violation: PricedViolation, taken: number | null) => Fact[] {
+export function useWorkingFacts(): (violation: PricedViolation, record: Pick<PayslipSource, 'amount' | 'code'>) => Fact[] {
   const { t } = usePayrunTranslation();
-  return (violation, taken) => violationAmounts(violation, taken).map(({ key, halalas }) => ({ label: t(`violation.${key}`), value: <Sar halalas={halalas} unit /> }));
+  return (violation, { amount, code }) => violationAmounts(violation, amount, code === 'DISCIPLINARY_REFUND').map(({ key, halalas }) => ({ label: t(`violation.${key}`), value: <Sar halalas={halalas} unit /> }));
 }
 
 /** How a day's wage came about, for a penalty that takes money. */
@@ -65,7 +65,7 @@ function ViolationCard({ record, n, several, label, whose }: { record: PayslipSo
           {several ? ` (${n})` : null}
         </Button>
       ) : null}
-      {open ? <ViolationDrawer id={record.record_id} taken={record.amount} whose={whose} onClose={() => setOpen(false)} /> : null}
+      {open ? <ViolationDrawer record={record} whose={whose} onClose={() => setOpen(false)} /> : null}
     </section>
   );
 }
@@ -87,7 +87,7 @@ function Worked({ record, bare }: { record: PayslipSource; bare: boolean }) {
   }
   return (
     <>
-      <FactRows facts={[...ends.amount, { label: t('record.penalty'), value: penalty(state.data.penalty) }, ...working(state.data, record.amount), ...ends.basis]} bare={bare} />
+      <FactRows facts={[...ends.amount, { label: t('record.penalty'), value: penalty(state.data.penalty) }, ...working(state.data, record), ...ends.basis]} bare={bare} />
       <DayNote violation={state.data} />
     </>
   );
