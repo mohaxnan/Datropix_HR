@@ -46,7 +46,7 @@ describe('what attendance still holds about a leaver (#1127)', () => {
     expect(screen.getByText('Against the employee:')).toHaveTextContent('67.00');
     expect(screen.getByText('Against the employee:')).not.toHaveTextContent('-');
     expect(screen.getByText('Days without an amount, so in none of the amounts here: 1.')).toBeInTheDocument();
-    expect(screen.getByText('Nothing pays or deducts them by itself: HR settles them by hand.')).toBeInTheDocument();
+    expect(screen.getByText('What no later payroll run of this employee takes is not paid or deducted by itself: HR settles it by hand.')).toBeInTheDocument();
   });
 
   it('overtime paid by hand is said although the two sums are 0 (q1127-4)', async () => {
@@ -54,6 +54,20 @@ describe('what attendance still holds about a leaver (#1127)', () => {
     expect(await screen.findByText('Overtime paid by hand, in favour of the employee:')).toHaveTextContent('250.00');
     expect(screen.getByText('Overtime paid by hand above what is right, against the employee:')).toHaveTextContent(/: 40\.00/);
     expect(screen.queryByText('In favour of the employee:')).toBeNull();
+  });
+
+  it('once it is paid nobody looks any more: the page does not say that they are still open (B1 of #1139)', async () => {
+    const payment = { id: 'p1', paid_on: '2026-04-05', method: 'BANK_TRANSFER', reference: 'TRF-1', amount: 1, note: null, recorded_at: '2026-04-05T08:00:00Z', recorded_by: null } as unknown as Settlement['payment'];
+    show({ payment, warnings: ['ATTENDANCE_DIFFERENCES_OPEN'], attendance_differences: null });
+    expect(await screen.findByText(/^When this settlement was last calculated.*They may have been settled since/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Attendance differences of this employee are in no payroll run/)).toBeNull();
+    expect(screen.queryByText(/HR settles it by hand/)).toBeNull();
+  });
+
+  it('days that have no amount at all are said, and that overtime may still wait (q1139-3)', async () => {
+    show({ warnings: ['ATTENDANCE_DIFFERENCES_OPEN'], attendance_differences: { count: 2, to_pay: 0, to_take: 0, without_amount: 0 } });
+    expect(await screen.findByText('Days that changed: 2. They have no amount now.')).toBeInTheDocument();
+    expect(screen.getByText('If overtime of these days waits for a decision, it is in none of the amounts here.')).toBeInTheDocument();
   });
 
   it('names the sheets that are still open; only that of a legal entity has a page, for who reads attendance', async () => {

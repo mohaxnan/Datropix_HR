@@ -29,6 +29,8 @@ export function OpenDifferences({ settlement: s }: { settlement: Settlement }) {
         );
       })}
       {sum.without_amount > 0 ? <span className="block">{t('openAttendance.noAmount', { number: sum.without_amount })}</span> : null}
+      {AMOUNTS.every(([, field]) => !sum[field]) && sum.without_amount === 0 ? <span className="block">{t('openAttendance.nothingYet', { number: sum.count })}</span> : null}
+      <span className="block">{t('openAttendance.overtime')}</span>
       <span className="block">{t('openAttendance.byHand')}</span>
     </span>
   );

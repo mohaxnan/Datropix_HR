@@ -145,7 +145,8 @@
     "GROUP_FORMULA_RAISED": "The formula of the pay group gives this employee less than the company's rules, so the calculated amount is what the rules give.",
     "GROUP_FORMULA_STOPPED": "The formula of the pay group cannot be worked out for this employee, so the calculated amount is what the company's rules give.",
     "PAID_WITHOUT_SHEET": "A payroll run with this employee was sent before the attendance sheet of its month was confirmed, and the sheet is still open. What it will show is not known yet, and this net has no amount for it:",
-    "differencesNow": "Attendance differences of this employee are in no payroll run, and not in this net amount."
+    "differencesNow": "Attendance differences of this employee are in no payroll run, and not in this net amount.",
+    "differencesAfterConfirmed": "When this settlement was last calculated, attendance differences of this employee were in no payroll run, and they are not in this net amount. They may have been settled since: the list of open differences shows what is left, so check it before paying or deducting anything."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -1527,11 +1528,13 @@
     "toPay": "In favour of the employee:",
     "toTake": "Against the employee:",
     "noAmount": "Days without an amount, so in none of the amounts here: {{number}}.",
-    "byHand": "Nothing pays or deducts them by itself: HR settles them by hand.",
+    "byHand": "What no later payroll run of this employee takes is not paid or deducted by itself: HR settles it by hand.",
     "days": "days from {{from}} to {{to}}",
     "open": "Open the sheet",
     "group": "sheet of a pay group",
     "handToPay": "Overtime paid by hand, in favour of the employee:",
-    "handToTake": "Overtime paid by hand above what is right, against the employee:"
+    "handToTake": "Overtime paid by hand above what is right, against the employee:",
+    "nothingYet": "Days that changed: {{number}}. They have no amount now.",
+    "overtime": "If overtime of these days waits for a decision, it is in none of the amounts here."
   }
 }

@@ -314,6 +314,9 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                     ? t('warning.wageChangedSent')
                     : warning === 'RULES_CORRECTED' && s.status === 'PENDING_APPROVAL'
                       ? t('warning.rulesCorrectedSent')
+                    : warning === 'ATTENDANCE_DIFFERENCES_OPEN' && !s.attendance_differences
+                      ? // Kept from the last calculation: once it is paid, and right after a change, nobody looked whether they are still open.
+                        t('warning.differencesAfterConfirmed')
                     : warning === 'ATTENDANCE_DIFFERENCES_OPEN' && s.status === 'CONFIRMED'
                       ? t('warning.differencesNow')
                       : t(`warning.${warning}`, { defaultValue: warning })}
