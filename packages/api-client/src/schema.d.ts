@@ -25775,6 +25775,11 @@ export interface components {
              *     counts as paid. Always sent.
              */
             payment_reversals?: components["schemas"]["SettlementPaymentReversal"][];
+            /**
+             * @description What of that version gives less than the Labour Law, each with its article, as calculated (warning RULES_BELOW_LAW,
+             *     T-0290). Not sent when nothing does; a draft from before gets it with its next calculation.
+             */
+            rules_below_law?: components["schemas"]["EosRuleBelowLaw"][];
             /** @description The rules version used. */
             rules_effective_from: components["schemas"]["CivilDate"];
             service: components["schemas"]["ServicePeriod"];
@@ -25798,7 +25803,8 @@ export interface components {
             wage_parts?: components["schemas"]["SettlementWagePart"][] | null;
             /**
              * @description LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
-             *     NO_CONTRACT (blocks sending), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+             *     NO_CONTRACT (blocks sending), RULES_BELOW_LAW (`rules_below_law`: blocks sending until a lawful rules version starts on
+             *     or before the last working day and after the one used, then recalculate), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
              *     they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
@@ -34408,7 +34414,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (the rules version of his last working day gives less than the Labour Law, the articles in the message, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
             200: {
                 headers: {
                     [name: string]: unknown;

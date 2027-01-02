@@ -50,10 +50,11 @@ formulas, settings, the last month inside the settlement, leave settlements) get
   award policy of each reason.
 
 ## Open
-1. A new settlement on a last day that falls under a saved version below the law is still calculated with that version. Proposal:
-   a warning on the draft that stops the sending until a lawful version starts on or before that day. It needs words on the page.
-2. Commissions always count in the wage; leaving them out by a recorded agreement (Art. 86) is not built.
-3. How many saved versions are below a limit in real companies was not checked: nobody looked at live data.
+1. Decided by claude-orch and built: a draft under a version below the law says RULES_BELOW_LAW with the articles and is not
+   sent (409 `rules`) until a lawful version starts after that one and on or before the last day. The page needs its words.
+   Left: a last day that is the very day such a version starts has no way out, for two versions never start on one day.
+2. Commissions always count in the wage; leaving them out by a recorded agreement (Art. 86) is not built (decided).
+3. Saved versions below a limit are named by `below_law`; live data was not looked at.
 
 ## Evidence
 - See the log.

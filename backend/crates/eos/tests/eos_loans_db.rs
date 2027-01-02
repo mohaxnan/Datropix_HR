@@ -1145,6 +1145,10 @@ async fn audited_decisions(w: &World, action: &str, id: Uuid) -> Vec<String> {
     statuses
 }
 
+fn says_below_law(settlement: &eos::settlements::Settlement) -> bool {
+    settlement.warnings.iter().any(|w| w == "RULES_BELOW_LAW")
+}
+
 /// T-0290: a version saved before the legal limits were checked stays in force as it was saved and is listed with what
 /// is below; the same values are refused in a new version; a settlement keeps the version it was calculated with.
 #[tokio::test]
@@ -1204,6 +1208,19 @@ async fn rules_below_the_law_are_refused_and_saved_ones_are_listed() {
     .await
     .unwrap();
     assert_eq!(settlement.award_amount.halalas(), 320_000);
+    assert_eq!(settlement.rules_below_law, old.below_law);
+    assert!(says_below_law(&settlement));
+    let refused = eos::settlements::submit(&w.eos, &hr, &meta(), settlement.id)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(refused.details[0].field, "rules");
+    assert_eq!(refused.details[0].code, "RULES_BELOW_LAW");
+    assert!(refused.message.contains("rules.first_rate_bp (Art. 84)"));
+    let draft = eos::settlements::get(&w.eos, &hr, settlement.id)
+        .await
+        .unwrap();
+    assert_eq!(draft.status, SettlementStatus::Draft);
 
     // The same values again, in a new version: refused, each with its field, the articles in the text.
     let next = CivilDate::from_naive(date(2026, 3, 1));
@@ -1271,4 +1288,14 @@ async fn rules_below_the_law_are_refused_and_saved_ones_are_listed() {
         kept.rules_effective_from,
         CivilDate::from_naive(date(2026, 1, 1))
     );
+
+    // Calculated again it follows the lawful version: half a month, and it can be sent.
+    let sent = eos::settlements::submit(&w.eos, &hr, &meta(), settlement.id)
+        .await
+        .unwrap();
+    assert_eq!(sent.status, SettlementStatus::PendingApproval);
+    assert_eq!(sent.award_amount.halalas(), 400_000);
+    assert_eq!(sent.rules_effective_from, next);
+    assert_eq!(sent.rules_below_law, vec![]);
+    assert!(!says_below_law(&sent));
 }

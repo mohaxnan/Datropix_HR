@@ -157,7 +157,7 @@ pub struct ResignationTier {
 }
 
 /// One value of a rules version that gives the employee less than the Labour Law (T-0290).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EosRuleBelowLaw {
     /// The value inside `rules`: `first_rate_bp`, `resignation_tiers`, `awards.RETIREMENT` …
