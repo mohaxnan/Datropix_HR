@@ -61,6 +61,19 @@ describe('what attendance still holds about a leaver (#1127)', () => {
     expect(screen.queryByText(/vertime of these days/)).toBeNull();
   });
 
+  it('salaries with another unpaid leave than is right now: both directions, what to do, and the way there for who may read runs (T-0294)', async () => {
+    const patch: Partial<Settlement> = { warnings: ['LATE_UNPAID_LEAVE'], late_unpaid_leave: { count: 3, to_pay: 20_000, to_take: -50_000, without_amount: 1 } };
+    const first = show(patch, { permissions: [P.eosRead, P.payrollRunRead] });
+    expect(await screen.findByText('In favour of the employee:')).toHaveTextContent('200.00');
+    expect(screen.getByText('Against the employee:')).toHaveTextContent('500.00');
+    expect(screen.getByText('Salaries without an amount, so in none of the amounts here: 1.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Show these salaries' }).getAttribute('href')).toMatch(/^\/payroll\/late-unpaid-leave\?employee=/);
+    first.unmount();
+    show(patch);
+    expect(await screen.findByText(/^Correct the payslip to settle the difference/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Show these salaries' })).toBeNull();
+  });
+
   it('trips no run pays: how many and how much, and an addition only while it is a draft', async () => {
     const patch = { warnings: ['BUSINESS_TRIPS_UNPAID', 'BUSINESS_TRIP_BY_HAND'], unpaid_trips: { count: 2, amount: 90_000 } };
     const draft = show({ ...patch, status: 'DRAFT' });

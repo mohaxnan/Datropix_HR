@@ -13,7 +13,7 @@ import { articleOf, formatYears, fractionKey, rateBp, shownWarnings, wagePartsOf
 import type { Settlement, SettlementStatus, SettlementWagePart } from './eosTypes';
 import { entriesOf, partOf } from './adjust/adjustModel';
 import { SHEET_WARNINGS } from './attendance/attendanceModel';
-import { OpenDifferences, OpenSheets, UnpaidTrips } from './attendance/OpenAttendance';
+import { LateLeave, OpenDifferences, OpenSheets, UnpaidTrips } from './attendance/OpenAttendance';
 import { useDuration } from '@/modules/time/timeUi';
 import { DIFFERENCE_WARNINGS, outsideOf, takenOf } from './differences/differencesModel';
 import { useCause } from './differences/useCause';
@@ -384,6 +384,7 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                   </>
                 ) : null}
                 {warning === 'ATTENDANCE_DIFFERENCES_OPEN' ? <OpenDifferences settlement={s} /> : null}
+                {warning === 'LATE_UNPAID_LEAVE' ? <LateLeave settlement={s} /> : null}
                 {warning === 'BUSINESS_TRIPS_UNPAID' ? <UnpaidTrips settlement={s} /> : null}
                 {warning === 'PAID_WITHOUT_SHEET' ? <OpenSheets settlement={s} /> : null}
                 {/* The changed days themselves are in payroll's list, for whoever may read payroll (T-0231). */}

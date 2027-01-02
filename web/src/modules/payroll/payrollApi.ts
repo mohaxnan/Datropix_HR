@@ -1,5 +1,6 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
 import { type CallOutcome, type ClientResult, NETWORK_FAILURE, failureFromResponse } from '@/lib/apiResult';
+import type { LateLeaveQuery } from './lateLeave/lateLeaveModel';
 import type { OutsidePaymentInput, OutsidePaymentTakeBackInput } from './outsidePayments/outsidePaymentsModel';
 import type { SalaryCarryInput, SalaryPaymentInput, SalaryPaymentUndoInput, SalaryReceiptInput } from './payments/paymentsModel';
 import type {
@@ -373,6 +374,12 @@ export const payrollApi = {
   monthState: (client: ApiClient, query: { legal_entity_id: string; month: string }) =>
     client.GET('/v1/payroll/months/state', { params: { query } }),
   underpaidSickLeave: (client: ApiClient) => client.GET('/v1/payroll/underpaid-sick-leave'),
+  /** Locked payslips that took another unpaid leave than is right now (T-0294), and the two answers of HR beside correcting the payslip. */
+  lateUnpaidLeave: (client: ApiClient, query: LateLeaveQuery = {}) => client.GET('/v1/payroll/late-unpaid-leave', { params: { query: compact({ limit: PAYROLL_PAGE_SIZE, ...query }) } }),
+  leaveLateUnpaidLeave: (client: ApiClient, runId: string, employeeId: string, body: Schemas['LateUnpaidLeaveInput']) =>
+    client.PUT('/v1/payroll/late-unpaid-leave/{run_id}/{employee_id}/left', { params: { path: { run_id: runId, employee_id: employeeId } }, body }),
+  takeBackLateUnpaidLeave: (client: ApiClient, runId: string, employeeId: string) =>
+    client.DELETE('/v1/payroll/late-unpaid-leave/{run_id}/{employee_id}/left', { params: { path: { run_id: runId, employee_id: employeeId } } }),
   /** Attendance differences that no locked salary has paid or taken, over all months, the oldest day first (T-0231). */
   openDifferences: (client: ApiClient, query: OpenDifferencesQuery = {}) =>
     client.GET('/v1/payroll/open-differences', { params: { query: compact({ limit: PAYROLL_PAGE_SIZE, ...query }) } }),

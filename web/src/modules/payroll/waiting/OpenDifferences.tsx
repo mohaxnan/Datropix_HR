@@ -35,7 +35,7 @@ import {
 } from './waitingModel';
 
 /** How many, and the two sums: for the employees and against them are never set off against each other. */
-export function DifferenceSums({ sum }: { sum: OpenDifferenceSum }) {
+export function DifferenceSums({ sum }: { sum: Pick<OpenDifferenceSum, 'count' | 'to_pay' | 'to_take' | 'without_amount'> }) {
   const { t } = usePayrollTranslation();
   return (
     <dl className="mb-4 flex flex-wrap gap-x-8 gap-y-2 text-sm">

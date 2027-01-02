@@ -6668,5 +6668,70 @@
     "from": "From group",
     "otherGroup": "Another group",
     "sinceSent": "The run was sent for approval. It covers them only if it comes back and is calculated again. The last calculation did not have them: {{at}}."
+  },
+  "lateLeave": {
+    "title": "Unpaid leave its salary did not count",
+    "subtitle": "Locked salaries that took another unpaid leave than is right now: leave approved after the run was locked, or leave that was taken off and cancelled afterwards.",
+    "todo": "Nothing is taken or paid by itself. For each salary: correct the payslip, or leave it as it was paid and write the reason.",
+    "amountAbout": "The amount is the daily wage of that payslip times the days. You see the final amount before you save the correction.",
+    "line_one": "1 locked salary took another unpaid leave than is right now",
+    "line_other": "{{count}} locked salaries took another unpaid leave than is right now",
+    "lineUnknown": "Locked salaries may have taken another unpaid leave than is right now: they could not be counted",
+    "monthHint": "From earlier months. They do not stop this run, and are not in it before their payslips are corrected.",
+    "all": "Show these salaries",
+    "ofPerson": "Only the salaries of {{name}} are shown.",
+    "ofOnePerson": "Only the salaries of one employee are shown.",
+    "state": {
+      "label": "State",
+      "OPEN": "Waiting for a decision",
+      "LEFT": "Left as paid"
+    },
+    "month": "Month of the salary",
+    "salaryOf": "Salary of {{month}}",
+    "days": "Days",
+    "reason": "Reason",
+    "part": {
+      "none": "nothing",
+      "half": "half a day",
+      "whole": "a whole day"
+    },
+    "dayWas": "The salary took for it: {{taken}}. Right is: {{due}}.",
+    "daysWere": "The salary took for each of them: {{taken}}. Right is: {{due}}.",
+    "noAmount": "Amount not known: the daily wage of this payslip could not be worked out.",
+    "waits": {
+      "NEXT_RUN": "Once the payslip is corrected, the difference goes into a coming run.",
+      "FINAL_SETTLEMENT": "The employee has left: once the payslip is corrected, the difference goes into the final settlement."
+    },
+    "leftBy": "Left by {{name}}, {{at}}",
+    "own": "This is your own salary, so a colleague decides about it.",
+    "emptyTitle": "No salary waits for a decision",
+    "empty": "Every locked salary took the unpaid leave that is right now, or was decided on.",
+    "emptyLeftTitle": "No salary was left",
+    "emptyLeft": "Salaries that were left as they were paid are listed here, with the reason.",
+    "noneFoundTitle": "Nothing found",
+    "leave": {
+      "open": "Leave as paid",
+      "title": "Leave the salary of {{name}} for {{month}} as it was paid",
+      "about": "The reason is kept with your name and the time. It holds for these days and this amount only: when one of them changes, the salary is in the list again. You can take it back.",
+      "hint": "{{min}} to {{max}} characters.",
+      "submit": "Leave as paid",
+      "done": "The salary of {{name}} for {{month}} was left as it was paid."
+    },
+    "back": {
+      "open": "Take back",
+      "title": "Put the salary of {{name}} for {{month}} back in the list",
+      "about": "The salary waits for a decision again. No amount changes.",
+      "submit": "Put it back",
+      "done": "The salary of {{name}} for {{month}} waits for a decision again."
+    },
+    "stays": {
+      "toPay": "Not paid to the employee while it is left:",
+      "toTake": "Not taken from the employee while it is left:"
+    },
+    "moved": {
+      "changed": "The days or the amount changed after you opened the page, so nothing was saved. Check what is shown now.",
+      "already": "Somebody else left this salary before you, so your reason was not saved. It is under “Left as paid”.",
+      "gone": "This salary is not here as it was: its payslip was corrected, the leave changed, or it was decided on. The list is up to date now."
+    }
   }
 }

@@ -153,7 +153,8 @@
     "differencesNow": "Attendance differences of this employee are in no payroll run, and not in this net amount.",
     "differencesAfterConfirmed": "When this settlement was last calculated, attendance differences of this employee were in no payroll run, and they are not in this net amount. They may have been settled since: the list of open differences shows what is left, so check it before paying or deducting anything.",
     "BUSINESS_TRIPS_UNPAID": "This employee has approved business trips that no payroll run has paid or will pay. This settlement does not count them by itself.",
-    "BUSINESS_TRIP_BY_HAND": "This settlement has an addition named as a business trip, and an approved trip of this employee is not paid yet. Check that the trip is not paid twice."
+    "BUSINESS_TRIP_BY_HAND": "This settlement has an addition named as a business trip, and an approved trip of this employee is not paid yet. Check that the trip is not paid twice.",
+    "LATE_UNPAID_LEAVE": "Salaries of this employee took another unpaid leave than is right now, and the difference is not in this net amount."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -1552,7 +1553,10 @@
     "overtimeWaiting": "Overtime of these days that waits for a decision, in none of the amounts here: {{time}}.",
     "trips": "Trips: {{number}}. Together:",
     "tripsDraft": "To pay them, add their amount here or pay them outside the settlement. This note stays after you add it.",
-    "tripsOutside": "HR pays them outside this settlement, unless an addition here already holds them."
+    "tripsOutside": "HR pays them outside this settlement, unless an addition here already holds them.",
+    "lateLeaveNoAmount": "Salaries without an amount, so in none of the amounts here: {{number}}.",
+    "lateLeaveHow": "Correct the payslip to settle the difference, or leave it as it was paid and write the reason.",
+    "lateLeaveLink": "Show these salaries"
   },
   "differences": {
     "title": "Attendance differences",

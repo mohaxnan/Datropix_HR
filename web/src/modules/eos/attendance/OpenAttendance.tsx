@@ -1,6 +1,7 @@
 import { Link } from '@/app/router';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { PAYROLL_PATHS } from '@/modules/payroll/paths';
 import { TIME_PATHS } from '@/modules/time/paths';
 import { useDuration, useMonthLabel } from '@/modules/time/timeUi';
 import type { Settlement } from '../eosTypes';
@@ -78,6 +79,34 @@ export function UnpaidTrips({ settlement: s }: { settlement: Settlement }) {
         </span>
       ) : null}
       <span className="block">{t(s.status === 'DRAFT' ? 'openAttendance.tripsDraft' : 'openAttendance.tripsOutside')}</span>
+    </span>
+  );
+}
+
+/** Salaries of his that took another unpaid leave than is right now (T-0294): none of it is in this settlement before the payslip is corrected. */
+export function LateLeave({ settlement: s }: { settlement: Settlement }) {
+  const { t } = useEosTranslation();
+  const mayRead = usePermissions().can(PERMISSION.payrollRunRead);
+  const sum = s.late_unpaid_leave;
+  return (
+    <span className="block">
+      {sum && sum.to_pay !== 0 ? (
+        <span className="block">
+          {t('openAttendance.toPay')} <Money halalas={sum.to_pay} unit />
+        </span>
+      ) : null}
+      {sum && sum.to_take !== 0 ? (
+        <span className="block">
+          {t('openAttendance.toTake')} <Money halalas={Math.abs(sum.to_take)} unit />
+        </span>
+      ) : null}
+      {sum && sum.without_amount > 0 ? <span className="block">{t('openAttendance.lateLeaveNoAmount', { number: sum.without_amount })}</span> : null}
+      <span className="block">{t('openAttendance.lateLeaveHow')}</span>
+      {mayRead ? (
+        <Link href={PAYROLL_PATHS.lateUnpaidLeave({ employee: s.employee_id })} className="font-medium underline underline-offset-4">
+          {t('openAttendance.lateLeaveLink')}
+        </Link>
+      ) : null}
     </span>
   );
 }

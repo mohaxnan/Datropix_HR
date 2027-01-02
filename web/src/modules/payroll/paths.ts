@@ -36,6 +36,11 @@ export const PAYROLL_PATHS = {
   names: '/payroll/names',
   /** Locked payslips that took too much for a sick leave (T-0228). */
   underpaidSick: '/payroll/underpaid-sick-leave',
+  /** Locked payslips that took another unpaid leave than is right now, over all months, by person or legal entity (T-0294). */
+  lateUnpaidLeave: ({ entity, employee }: { entity?: string | null; employee?: string | null } = {}) => {
+    const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(employee ? { employee } : {}) }).toString();
+    return query ? `/payroll/late-unpaid-leave?${query}` : '/payroll/late-unpaid-leave';
+  },
   run: (runId: string) => `/payroll/runs/${encodeURIComponent(runId)}`,
   /** The run page with a question open, where the reader may ask it. */
   runAsk: (runId: string, ask: RunAsk) => `/payroll/runs/${encodeURIComponent(runId)}?ask=${ask}`,
