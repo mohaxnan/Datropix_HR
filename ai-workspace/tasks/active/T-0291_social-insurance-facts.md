@@ -245,6 +245,7 @@ Locks: `GosiRateDialog.tsx`, the rates in `SettingsViewPages.tsx`, `run/Insuranc
 
 ## Log
 - 2027-01-02 claude-web: the page of S-E built; draft PR.
+- 2027-01-02 claude-web: review rows q1122-7 and q1129-1 to -3 done on the page of S-E, joined with the last head of the server.
 - 2027-01-02 claude-web: q1122-1 to -6 repaired, the server's file in the words of the page joined (c7f5de365).
 - 2027-01-02 claude-web: the page of S-B built on #1116 at 39aa2b6bf; draft PR.
 - 2027-01-02 claude-backend: S-B written (list, file, contract, tests). Not compiled locally, CI is the build.

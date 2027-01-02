@@ -52,6 +52,9 @@ export function GosiRatesPage({ def, framed = false }: ViewProps) {
   const [choice, setChoice] = useState<Omit<CommissionChoice, 'regime'> | null>(null);
   const [start, setStart] = useState<CommissionChoice>();
   const others = choice && state.status === 'ready' ? REGIMES.filter((regime) => (versionOn(state.data.items, regime, choice.effective_from)?.counts_commission ?? choice.counts_commission) !== choice.counts_commission) : [];
+  // A scheme has one version a day: where there is one from that same day, another would be refused.
+  const sameDay = choice && state.status === 'ready' ? others.filter((regime) => versionOn(state.data.items, regime, choice.effective_from)?.effective_from === choice.effective_from) : [];
+  const offered = others.filter((regime) => !sameDay.includes(regime));
   useEffect(() => rememberRecent('SOCIAL_INSURANCE'), []);
 
   return (
@@ -88,9 +91,12 @@ export function GosiRatesPage({ def, framed = false }: ViewProps) {
       </div>
       {choice && others.length > 0 && !adding ? (
         <InlineMessage tone="info" className="mb-4 flex flex-col items-start gap-2.5">
-          <p>{t(`hub.gosi.commission.${choice.counts_commission ? 'othersOff' : 'othersOn'}`, { date: dates.civil(choice.effective_from) })}</p>
+          {offered.length > 0 ? <p>{t(`hub.gosi.commission.${choice.counts_commission ? 'othersOff' : 'othersOn'}`, { date: dates.civil(choice.effective_from) })}</p> : null}
+          {sameDay.map((regime) => (
+            <p key={regime}>{t(`hub.gosi.commission.${choice.counts_commission ? 'sameDayOff' : 'sameDayOn'}`, { regime: t(`hub.gosi.regime.${regime}`), date: dates.civil(choice.effective_from) })}</p>
+          ))}
           <div className="flex flex-wrap gap-2">
-            {others.map((regime) => (
+            {offered.map((regime) => (
               <Button
                 key={regime}
                 type="button"
