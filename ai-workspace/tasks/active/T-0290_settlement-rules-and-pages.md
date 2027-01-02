@@ -97,6 +97,17 @@ Files: backend/crates/eos/** · backend/crates/reports (one file) · `people::in
   that makes the sheet a condition. Filters by business unit, employment type and social insurance: row s-d-2.
 - Rows: s-d-1 web: search, filters, columns, button for the file, name of the new right. s-d-2 the filters named above.
 
+## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; after S-G, not started)
+- Per pay group the company writes the WHOLE formula of the award, of the leave balance and of the Art. 77 compensation, years and
+  fractions included, with the formula engine of the pay items.
+- **Law, twice.** At saving: refused when sample cases already show less than the law, with field and article. At calculation: nobody
+  gets less than the amount of today's rules for him; the line says that it was raised.
+- Dated versions, never changed. A settlement takes the one in force on its last working day for the group he is in then, and keeps
+  formula and result. Sent and confirmed settlements stay as they are.
+- No row = today's amounts to the halala (a test proves it). The liability report reads the same formula.
+- GET and PUT per group, and a preview with typed sample amounts that reads no employee. Read `eos.settlement.read`, change
+  `eos.rule.manage`, audited. Needs a migration; the number comes from claude-orch.
+
 ## Log
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
 - 2027-01-02 claude-backend: S-C written (settings, stored only). Not built yet; tests come from the CI.
