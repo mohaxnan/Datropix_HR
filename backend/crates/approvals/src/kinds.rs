@@ -277,8 +277,9 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
             on_returned: true,
         },
     },
-    // A business trip (T-0270): approved, it is paid by his trip policy. No amount is in the request: the trip says it to who may
-    // see it.
+    // A business trip (T-0270): approved, it is paid by his trip policy. No amount is in the request, so none is named in its pay facts: the
+    // trip says it to who may see it. The tasks crate matches by module, so the record is the one of payroll, as for a loan change; the
+    // id of a trip is no run's, so a decided trip touches no task of a run.
     RequestKindDescriptor {
         code: "business_trip",
         module: "payroll",
@@ -286,10 +287,10 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         needs_person: false,
         person_rejects: false,
         reader_right: None,
-        pay_facts: None,
+        pay_facts: pay("payroll.run.read", true, &[]),
         share_fact: None,
         condition_facts: &["city", "first_day", "last_day", "days", "allowances"],
-        record_type: None,
+        record_type: Some("PAYROLL_RUN"),
         task_event: None,
         decision: DecisionJob {
             job: "payroll.run.decided",
