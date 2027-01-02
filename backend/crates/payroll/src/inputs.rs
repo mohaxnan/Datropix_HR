@@ -540,6 +540,7 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                outside_run: Vec::new(),
                 words: 1,
             },
             warnings: vec![],

@@ -622,6 +622,7 @@ async fn transport_by(w: &World, formula: Option<serde_json::Value>) {
         expected_version: now.version,
         enabled: Some(true),
         payment_way: None,
+        default_payment_way: None,
         calculation: Some(if formula.is_some() {
             PayItemCalculation::Formula
         } else {
@@ -846,7 +847,7 @@ async fn a_switched_off_deduction_is_found_and_not_taken() {
     let off = set("LATE", Some(group), 0, Some(false), None)
         .await
         .unwrap();
-    assert!(!off.enabled && off.may_switch && !off.may_switch_on);
+    assert!(!off.enabled && off.may_switch && off.may_switch_on);
     recalculate(&w, run).await;
     let now = payslip_of(&w, run, absent).await;
     assert_eq!(amount(&now, "ABSENCE"), None);

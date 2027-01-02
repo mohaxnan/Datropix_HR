@@ -164,11 +164,54 @@ pub fn decide_guard(clock: Arc<dyn Clock>) -> Arc<dyn approvals::DecideGuard> {
     Arc::new(case::StatementWindowGuard { clock })
 }
 
+/// The monthly wage whose thirtieth is the day of a penalty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MonthlyWage {
+    /// The basic salary: nobody chose another one.
+    Basic,
+    /// Halalas.
+    Of(i64),
+    /// The chosen base cannot be worked out for him: the basic salary counts, and the proposal says so.
+    NotWorkedOut,
+}
+
+pub type PenaltyWageFuture<'a> =
+    std::pin::Pin<Box<dyn Future<Output = Result<MonthlyWage, AppError>> + Send + 'a>>;
+
+/// What the company chose to price a penalty from (payroll depends on discipline, so it comes in through this port; T-0280). It
+/// is read while a violation is recorded or previewed: a recorded penalty keeps its amount.
+pub trait PenaltyWage: Send + Sync {
+    /// Of `employee`, whose contract covers `on`, the day of the violation.
+    fn monthly<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: &'a people::payroll::PayrollEmployee,
+        on: NaiveDate,
+    ) -> PenaltyWageFuture<'a>;
+}
+
+/// Always the basic salary: without payroll, as in unit tests.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BasicSalary;
+
+impl PenaltyWage for BasicSalary {
+    fn monthly<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: &'a people::payroll::PayrollEmployee,
+        _: NaiveDate,
+    ) -> PenaltyWageFuture<'a> {
+        Box::pin(async { Ok(MonthlyWage::Basic) })
+    }
+}
+
 /// The module: database, the approvals engine (with the people directory) and the clock.
 #[derive(Clone)]
 pub struct Discipline {
     pub database: Database,
     pub approvals: Approvals,
+    /// What a day of a penalty is priced from; the api wires `payroll::full_month::PenaltyWages`.
+    pub penalty_wage: Arc<dyn PenaltyWage>,
 }
 
 impl Discipline {
@@ -179,7 +222,14 @@ impl Discipline {
             approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock)
                 .with_cancel_guard(cancel_guard()),
             database,
+            penalty_wage: Arc::new(BasicSalary),
         }
+    }
+
+    #[must_use]
+    pub fn with_penalty_wage(mut self, wage: Arc<dyn PenaltyWage>) -> Self {
+        self.penalty_wage = wage;
+        self
     }
 
     /// Today in Saudi Arabia.

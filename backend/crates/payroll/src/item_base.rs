@@ -12,6 +12,10 @@
 //! share Art. 117 leaves unpaid). A result above it is lowered to it, and the line says so
 //! ([`LineFormula::lowered_to`]). A lower base only ever takes less.
 //!
+//! **Overtime** is the one item that is paid. Its floor is Art. 107: the hour of the full wage and half the hour of the basic
+//! salary on top, with a day of at most 8 hours. What a base gives below it is raised to it ([`LineFormula::raised_to`],
+//! [`crate::calc`]).
+//!
 //! **Kept.** The base of a run is kept with its formulas ([`crate::item_rules`]), and what it is for one person with the rates of
 //! his attendance, so that a later difference or correction of the month is priced the same way.
 
@@ -22,17 +26,22 @@ use crate::calc::{
     WHOLE_DAY_BP,
 };
 use crate::formula::exact::Rounding;
-use crate::formula::{Exact, Formula, Limits, Operator, Part, Variable, in_frame};
+use crate::formula::{Exact, Formula, Limits, LineProblem, Operator, Part, Variable, in_frame};
 use crate::item_rules::{LineFormula, LineFormulaValue};
+use crate::pay_items::PayItemKind;
 
 pub const ABSENCE: &str = "ABSENCE";
 pub const UNPAID_LEAVE: &str = "UNPAID_LEAVE";
 pub const LATE: &str = "LATE";
 /// A day with a missing punch that somebody settled as not worked.
 pub const MISSING_PUNCH: &str = "MISSING_PUNCH";
+pub const OVERTIME: &str = "OVERTIME";
+/// A disciplinary penalty. Its base is read by the discipline module when a violation is recorded, never by a run
+/// ([`crate::full_month::PenaltyWages`]).
+pub const PENALTY: &str = "DISCIPLINARY_DEDUCTION";
 
 /// The items that have a base, in the order they are shown.
-pub const BASE_ITEMS: [&str; 7] = [
+pub const BASE_ITEMS: [&str; 9] = [
     UNPAID_LEAVE,
     SICK_LEAVE_REDUCED,
     ABSENCE,
@@ -40,7 +49,18 @@ pub const BASE_ITEMS: [&str; 7] = [
     EARLY_LEAVE,
     SHORT_HOURS,
     MISSING_PUNCH,
+    PENALTY,
+    OVERTIME,
 ];
+
+/// Whether an item adds to the pay or takes from it: how its setting is stored.
+pub fn kind_of(code: &str) -> PayItemKind {
+    if code == OVERTIME {
+        PayItemKind::Addition
+    } else {
+        PayItemKind::Deduction
+    }
+}
 
 /// What one person's day or hour of an item is priced from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +71,10 @@ pub struct ItemBase {
     pub monthly: Exact,
     /// The whole formula in words, with the values that do not depend on how many days or hours are taken off.
     pub rule: LineFormula,
+    /// The base could not be worked out for this person: `monthly` is 0 and means nothing. A later change of such a day or hour
+    /// is not priced. Not sent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<LineProblem>,
 }
 
 /// The frame of an item; None stands for the base. None for an item without one.
@@ -65,7 +89,7 @@ fn frame(code: &str) -> Option<Vec<Option<Part>>> {
     let (by, times) = (op(Operator::DividedBy), op(Operator::Times));
     let days = var(Variable::DaysInMonth);
     Some(match code {
-        ABSENCE | UNPAID_LEAVE | MISSING_PUNCH => {
+        ABSENCE | UNPAID_LEAVE | MISSING_PUNCH | PENALTY => {
             vec![open, None, by, days, close, times, var(Variable::Days)]
         }
         SICK_LEAVE_REDUCED => vec![
@@ -94,6 +118,34 @@ fn frame(code: &str) -> Option<Vec<Option<Part>>> {
             times,
             var(Variable::Hours),
         ],
+        // ((base / days / hours) + (rate - 1) * (basic / days) / hours) * hours of overtime.
+        OVERTIME => vec![
+            open.clone(),
+            open.clone(),
+            None,
+            by.clone(),
+            days.clone(),
+            by.clone(),
+            var(Variable::HoursInDay),
+            close.clone(),
+            op(Operator::Plus),
+            open.clone(),
+            var(Variable::Rate),
+            op(Operator::Minus),
+            Some(Part::Number { value: "1".into() }),
+            close.clone(),
+            times.clone(),
+            open,
+            var(Variable::BasicSalary),
+            by.clone(),
+            days,
+            close.clone(),
+            by,
+            var(Variable::HoursInDay),
+            close,
+            times,
+            var(Variable::Hours),
+        ],
         _ => return None,
     })
 }
@@ -103,10 +155,15 @@ pub fn whole(code: &str, base: &[Part]) -> Option<Vec<Part>> {
     frame(code).map(|frame| in_frame(&frame, base))
 }
 
-/// The base that is built in: the full wage.
-pub fn built_in() -> Vec<Part> {
+/// The base that is built in: the full wage; of a penalty the basic salary, as it always was.
+pub fn built_in(code: &str) -> Vec<Part> {
+    let base = if code == PENALTY {
+        Variable::BasicSalary
+    } else {
+        Variable::FullPackage
+    };
     vec![Part::Variable {
-        key: Variable::FullPackage.key().to_owned(),
+        key: base.key().to_owned(),
     }]
 }
 
@@ -259,7 +316,7 @@ mod tests {
             assert_eq!(base_in(code, &whole(code, &[]).unwrap()), None);
             assert_eq!(base_in(code, &base), None);
         }
-        assert!(whole("OVERTIME", &base).is_none() && whole("TRANSPORT", &base).is_none());
+        assert!(whole("TRANSPORT", &base).is_none());
     }
 
     #[test]
@@ -276,6 +333,7 @@ mod tests {
                 raised_to: None,
                 lowered_to: None,
             },
+            problem: None,
         };
         let json = serde_json::to_value(&base).unwrap();
         assert_eq!(json["monthly"], "10000/3");

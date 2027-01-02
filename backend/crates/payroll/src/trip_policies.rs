@@ -1055,13 +1055,20 @@ fn audit_parts(
         let mut value = match n {
             0 => policy.clone(),
             _ if some.is_empty() => return None,
-            _ => json!({"part": n + 1}),
+            _ => json!({}),
         };
         value[*list] = json!(some);
         Some(value)
     };
     (0..parts)
-        .map(|n| (side(&before, n), side(&after, n)))
+        .map(|n| {
+            let (mut before, mut after) = (side(&before, n), side(&after, n));
+            // On one side only: the audit drops what is the same on both.
+            if let Some(value) = after.as_mut().or(before.as_mut()).filter(|_| n > 0) {
+                value["part"] = json!(n + 1);
+            }
+            (before, after)
+        })
         .collect()
 }
 
@@ -1206,6 +1213,13 @@ mod tests {
         assert_eq!(parts[0].1.as_ref().unwrap()["employee_count"], 10_000);
         assert!(parts[1..].iter().all(|(_, after)| after.is_none()));
         assert_eq!(parts[1].0.as_ref().unwrap()["part"], 2);
+        // With more on both sides the number stands on one, or the audit would drop it as unchanged.
+        let both = audit_parts(
+            Some(("employees_removed", policy.as_json(), &policy.employees)),
+            Some(("employees_added", policy.as_json(), &policy.employees)),
+        );
+        assert!(both[1].0.as_ref().unwrap().get("part").is_none());
+        assert_eq!(both[1].1.as_ref().unwrap()["part"], 2);
         // Without employees there is still a row.
         let empty = checked("A", &[], &[]).unwrap();
         let parts = audit_parts(None, Some(("employee_ids", empty.as_json(), &[])));

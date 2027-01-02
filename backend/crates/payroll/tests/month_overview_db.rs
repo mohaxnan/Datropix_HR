@@ -581,6 +581,7 @@ async fn held_and_leaving_people_count_as_the_calculated_run_counts_them() {
         idempotency_key: None,
         consent_on: None,
         reason: None,
+        payment_way: None,
     };
     payroll::runs::add_entry(&w.module, &hr, &meta(), run.id, &rest)
         .await

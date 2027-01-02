@@ -25,7 +25,7 @@ use crate::devices::binding::{self, BindingDecision};
 use crate::overtime_request::{self, OvertimeRequestStatus};
 use crate::sheet::{FactDays, SheetDifferenceCause, fact_changed};
 use crate::short_absence::{self, ShortAbsenceStatus};
-use crate::{AbsenceCalendar, MODULE};
+use crate::{AbsenceCalendar, MODULE, NoPayrollLocks, PayrollLocks};
 
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("time.correction.decided");
@@ -78,6 +78,14 @@ pub async fn apply(
     calendar: &dyn AbsenceCalendar,
     job: &JobContext,
 ) -> Result<Applied, JobFailure> {
+    apply_with((calendar, &NoPayrollLocks), job).await
+}
+
+/// [`apply`] where payroll says what a pay group takes (T-0280).
+pub(crate) async fn apply_with(
+    (calendar, payroll): (&dyn AbsenceCalendar, &dyn PayrollLocks),
+    job: &JobContext,
+) -> Result<Applied, JobFailure> {
     let payload: Payload = job.payload_as()?;
     let status = match payload.event_type.as_str() {
         "request.approved" => CorrectionStatus::Approved,
@@ -104,7 +112,7 @@ pub async fn apply(
     .map_err(failed)?;
     if current.is_none() {
         return absence_decided(
-            calendar,
+            (calendar, payroll),
             tx,
             (correction_id, payload.event.request_id),
             status,
@@ -154,7 +162,7 @@ pub async fn apply(
 
 /// The decision is about a short absence, an overtime request, or nothing known here.
 async fn absence_decided(
-    calendar: &dyn AbsenceCalendar,
+    ports: (&dyn AbsenceCalendar, &dyn PayrollLocks),
     mut tx: db::TenantTx,
     ids: (Uuid, Uuid),
     status: CorrectionStatus,
@@ -174,14 +182,14 @@ async fn absence_decided(
         ),
         CorrectionStatus::Pending => return Ok(Applied::Ignored),
     };
-    let decided = short_absence::decide(calendar, &mut tx, ids, status)
+    let decided = short_absence::decide(ports, &mut tx, ids, status)
         .await
         .map_err(|error| {
             tracing::error!(code = ?error.code, "a short absence was not decided");
             JobFailure::retry("a short absence was not decided")
         })?;
     if !decided {
-        return overtime_decided(calendar, tx, ids, overtime).await;
+        return overtime_decided(ports.0, tx, ids, overtime).await;
     }
     tx.commit().await?;
     tracing::info!(short_absence_id = %ids.0, status = status.db_value(), "short absence decided");

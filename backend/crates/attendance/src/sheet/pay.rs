@@ -19,6 +19,7 @@ use sqlx::Row;
 use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
 
+use super::switches::{self, SheetSwitches};
 use super::{SheetDayValue, days_in, reconcile, records_with, scope_of};
 use crate::compute::DayStatus;
 use crate::{Attendance, query_failed};
@@ -53,6 +54,8 @@ pub struct PayDays {
     pub entity: Uuid,
     /// Oldest first; none when he is left out.
     pub days: Vec<(NaiveDate, SheetDayValue)>,
+    /// What his pay group stated when the sheet was confirmed (T-0280). None: an open sheet, or one confirmed before 0140.
+    pub switches: Option<SheetSwitches>,
     /// HR left him out, or the confirmed sheet does not know him (recorded after the confirmation).
     pub left_out: bool,
 }
@@ -120,9 +123,14 @@ pub async fn pay_month(
             left_out |= days.is_empty()
                 && judged.is_some()
                 && version.is_some_and(|version| !version.without_effect);
+            let switches = records
+                .switches
+                .as_ref()
+                .map(|of| of.get(&person.id).copied().unwrap_or_default());
             month.people.entry(person.id).or_default().push(PayDays {
                 entity,
                 days,
+                switches,
                 left_out,
             });
         }
@@ -344,8 +352,10 @@ pub async fn open_days(tx: &mut TenantTx, entity: Option<Uuid>) -> Result<Vec<Op
 /// A person's month as it was settled before some differences and after them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CorrectedMonth {
-    /// The policy of the confirmed sheet.
+    /// The policy of the confirmed sheet, with what his pay group stated then.
     pub policy: SheetPolicy,
+    /// The version knows what his pay group stated; false before 0140.
+    pub switches_kept: bool,
     pub confirmed_at: DateTime<Utc>,
     /// A day that is missing was paid in full, without any effect of attendance.
     pub before: HashMap<NaiveDate, SheetDayValue>,
@@ -362,19 +372,22 @@ pub async fn corrected_month(
     differences: &[Uuid],
 ) -> Result<Option<CorrectedMonth>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let version_row: Option<(Value, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT policy, confirmed_at FROM time_sheet_versions WHERE tenant_id = $1 AND id = $2",
+    let version_row: Option<(Value, DateTime<Utc>, bool, Option<Value>)> = sqlx::query_as(
+        "SELECT policy, confirmed_at, switches IS NOT NULL, switches->($3::uuid::text) \
+         FROM time_sheet_versions WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant)
     .bind(version)
+    .bind(employee)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read the policy of a confirmed sheet"))?;
-    let Some((policy, confirmed_at)) = version_row else {
+    let Some((policy, confirmed_at, switches_kept, own)) = version_row else {
         return Ok(None);
     };
     let read = |_: serde_json::Error| AppError::internal();
     let policy: SheetPolicy = serde_json::from_value(policy).map_err(read)?;
+    let own: Option<SheetSwitches> = own.map(switches::read).transpose()?;
     let known = reconcile::confirmed_days(tx, version, employee).await?;
     let rows: Vec<(Uuid, NaiveDate, Value)> = sqlx::query_as(
         "SELECT id, work_date, day_after FROM time_sheet_differences \
@@ -401,7 +414,8 @@ pub async fn corrected_month(
         after.insert(date, value);
     }
     Ok(Some(CorrectedMonth {
-        policy,
+        policy: own.unwrap_or_default().over(policy),
+        switches_kept,
         confirmed_at,
         before,
         after,

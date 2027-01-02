@@ -51,6 +51,7 @@ pub async fn transport_only_in_a_full_month(
         expected_version: now.version,
         enabled: Some(true),
         payment_way: None,
+        default_payment_way: None,
         calculation: Some(PayItemCalculation::Formula),
         formula: Some(serde_json::from_value(formula).unwrap()),
     };
