@@ -31,8 +31,8 @@ use crate::attendance_month::{
     AttendanceRates, RaisedRates, deducted_minutes, late_rule_of, within_the_day,
 };
 use crate::calc::{
-    EARLY_LEAVE, EmployeeMonth, PayLine, SHORT_HOURS, SICK_LEAVE_REDUCED, SickReduction,
-    WHOLE_DAY_BP, calculate,
+    DAY_X100, DaysBefore, EARLY_LEAVE, EmployeeMonth, PayBefore, PayLine, SHORT_HOURS,
+    SICK_LEAVE_REDUCED, SickReduction, WHOLE_DAY_BP, calculate,
 };
 use crate::entry_ways::OutsideRunAmount;
 use crate::item_base::{ABSENCE, LATE, MISSING_PUNCH, OVERTIME, UNPAID_LEAVE};
@@ -317,10 +317,19 @@ async fn priced_at(
         switches.over(corrected.policy)
     };
     let taken = |days: &Days, lost: &Shares| {
-        let mut taken = Taken::of(&policy, days, unpaid_types, lost);
-        if !switches.absence() {
-            taken.absent = 0;
-        }
+        let of = |only: Option<&PayBefore>| {
+            let chosen = days
+                .iter()
+                .filter(|(day, _)| only.is_none_or(|one| one.has(**day)));
+            let chosen: Days = chosen.map(|(day, value)| (*day, value.clone())).collect();
+            let mut taken = Taken::of(&policy, &chosen, unpaid_types, lost);
+            if !switches.absence() {
+                taken.absent = 0;
+            }
+            taken
+        };
+        let mut taken = of(None);
+        taken.before_month = rates.before_month.iter().map(|one| of(Some(one))).collect();
         // A whole formula can pay the eleventh hour another way than the first: with the hours typed into that run.
         if rates
             .bases
@@ -502,6 +511,8 @@ struct Taken {
     overtime: i64,
     /// [`AttendanceRates::days_beside`] without the sick days of `sick`.
     beside: i64,
+    /// The days of each of [`AttendanceRates::before_month`] alone; they are counted above too (T-0288).
+    before_month: Vec<Taken>,
 }
 
 impl Taken {
@@ -534,6 +545,32 @@ impl Taken {
 
     fn unpaid_sick_days(&self) -> i64 {
         self.sick.get(&WHOLE_DAY_BP).copied().unwrap_or(0)
+    }
+
+    fn sick_reductions(&self) -> Vec<SickReduction> {
+        self.sick
+            .iter()
+            .map(|(share, days)| SickReduction {
+                days: *days,
+                deducted_bp: *share,
+            })
+            .collect()
+    }
+
+    fn as_days_before(&self, pay: &PayBefore, rates: &AttendanceRates) -> DaysBefore {
+        let (late_minutes, minutes) =
+            within_the_day(&self.minutes, rates.weekly_hours, rates.work_days_per_week);
+        DaysBefore {
+            pay: pay.clone(),
+            absent_x100: self.absent * DAY_X100,
+            unpaid_leave_x100: self.unpaid_leave * DAY_X100,
+            same_day_halves: 0,
+            not_worked_days: self.not_worked,
+            sick_reduced: self.sick_reductions(),
+            late_minutes,
+            minutes,
+            overtime_minutes: self.overtime,
+        }
     }
 
     /// Days without any pay.
@@ -579,20 +616,19 @@ impl Taken {
             late_minutes,
             unpaid_leave_days: self.unpaid_leave,
             days_x100: None,
-            sick_reduced: self
-                .sick
-                .iter()
-                .map(|(share, days)| SickReduction {
-                    days: *days,
-                    deducted_bp: *share,
-                })
-                .collect(),
+            sick_reduced: self.sick_reductions(),
             overtime_minutes: self.overtime,
             days_added: 0,
             // On both sides, so they cost nothing here; they only take the days of the lower pay before the others.
             days_deducted: self.beside,
             additions: Vec::new(),
             deductions: Vec::new(),
+            days_before: rates
+                .before_month
+                .iter()
+                .zip(&self.before_month)
+                .map(|(pay, taken)| taken.as_days_before(pay, rates))
+                .collect(),
             gosi: None,
             late_rule: late_rule_of(policy),
             overtime_day: rates.overtime_day,
@@ -922,6 +958,7 @@ mod tests {
         switches: BTreeMap::new(),
         stretches: Vec::new(),
         days_beside: 0,
+        before_month: Vec::new(),
         overtime_by_hand: false,
     };
 
@@ -1037,6 +1074,7 @@ mod tests {
             bases: BTreeMap::new(),
             stretches: vec![stretch(15, 600_000), stretch(15, 900_000)],
             days_beside: 15,
+            before_month: Vec::new(),
             settled: Vec::new(),
         };
         assert_eq!(RATES.at(&raise).days_beside, 15);

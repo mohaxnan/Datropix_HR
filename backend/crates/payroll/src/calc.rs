@@ -31,6 +31,8 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
+use chrono::NaiveDate;
+use kernel::CivilDate;
 use serde::{Deserialize, Serialize};
 use tenancy::settings::OvertimeDayRule;
 use uuid::Uuid;
@@ -556,6 +558,8 @@ pub struct EmployeeMonth {
     /// The days of his employment in the month before his pay changed, with the pay of those days; only when `rules` pay a
     /// change from its day. What is above is the pay after the last change (T-0280 S7).
     pub earlier_pay: Vec<EarlierPay>,
+    /// Days of the month before that this month counts and that had another pay (T-0288). Every count of this month has them too.
+    pub days_before: Vec<DaysBefore>,
     /// Sick days paid below the full wage (Art. 117), one entry per tier; never also in
     /// `absent_days` or `unpaid_leave_days`.
     pub sick_reduced: Vec<SickReduction>,
@@ -597,6 +601,57 @@ pub struct EarlierPay {
     pub bases: BTreeMap<String, ItemBase>,
     /// BASIC, HOUSING, OTHER and the code of each recurring component of those days.
     pub components: BTreeMap<String, EarlierAmount>,
+}
+
+/// Days of the month before with the pay in force on them, which is another one than this month pays (T-0288).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayBefore {
+    pub from: CivilDate,
+    pub to: CivilDate,
+    /// Halalas: the full monthly wage then.
+    pub monthly_wage: i64,
+    /// Halalas: the monthly wage a day or a minute taken off then is priced from.
+    pub days_wage: i64,
+    /// Halalas.
+    pub monthly_basic: i64,
+    /// What a day or an hour of an item was priced from then when it is not `days_wage`, by the code of its line. Not sent when
+    /// there is none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bases: BTreeMap<String, ItemBase>,
+}
+
+impl PayBefore {
+    /// The pay of `month`, which was read for these days.
+    pub fn of(month: &EmployeeMonth, (from, to): (NaiveDate, NaiveDate)) -> Self {
+        PayBefore {
+            from: CivilDate::from_naive(from),
+            to: CivilDate::from_naive(to),
+            monthly_wage: month.monthly_wage(),
+            days_wage: month.wage_of_days(),
+            monthly_basic: month.basic,
+            bases: month.bases.clone(),
+        }
+    }
+
+    pub(crate) fn has(&self, day: NaiveDate) -> bool {
+        (self.from.as_naive()..=self.to.as_naive()).contains(&day)
+    }
+}
+
+/// What was not worked on the days of a [`PayBefore`]: each is priced from the pay of its own day (T-0288). The day rules, the
+/// divisor and the hours of his day are those of the month that counts them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DaysBefore {
+    pub pay: PayBefore,
+    pub absent_x100: i64,
+    pub unpaid_leave_x100: i64,
+    pub same_day_halves: i64,
+    pub not_worked_days: i64,
+    pub sick_reduced: Vec<SickReduction>,
+    pub late_minutes: i64,
+    pub minutes: AttendanceMinutes,
+    pub overtime_minutes: i64,
 }
 
 /// Days of a month in their order with the pay that was in force on them (T-0280 S7).
@@ -749,15 +804,15 @@ impl Calculated {
 
 /// Lines that are pay not earned (no work, no pay) rather than deductions from the wage due. Sick
 /// days belong here: Art. 117 itself sets the wage of the day at 75 % or zero, so the rest was never
-/// due and is not an Art. 92 deduction from a wage (T-0169).
+/// due and is not an Art. 92 deduction from a wage (T-0169). In the order of a payslip.
 const NOT_EARNED: [&str; 7] = [
     "ABSENCE",
+    MISSING_PUNCH,
     "UNPAID_LEAVE",
     SICK_LEAVE_REDUCED,
     "LATE",
     EARLY_LEAVE,
     SHORT_HOURS,
-    MISSING_PUNCH,
 ];
 
 /// The line codes of minutes the attendance sheet deducts (T-0149).
@@ -1148,6 +1203,185 @@ impl EmployeeMonth {
         self.earlier_pay = earlier;
     }
 
+    /// The month with what fell on its own days alone, and one month for each of [`Self::days_before`] with its pay. A count that was
+    /// corrected since is never split into more than it is. The late minutes that are free are used in the order of the days.
+    fn by_pay(&self) -> (EmployeeMonth, Vec<EmployeeMonth>) {
+        let mut own = EmployeeMonth {
+            days_before: Vec::new(),
+            ..self.clone()
+        };
+        let mut before = Vec::with_capacity(self.days_before.len());
+        for days in &self.days_before {
+            let part = |wanted: i64, left: i64| wanted.clamp(0, left.max(0));
+            let absent = part(days.absent_x100, own.absent_x100());
+            let unpaid = part(days.unpaid_leave_x100, own.unpaid_leave_x100());
+            let halves = part(days.same_day_halves, own.same_day_halves());
+            let not_worked_days = part(days.not_worked_days, own.not_worked_days);
+            let late_minutes = part(days.late_minutes, own.late_minutes);
+            let minutes = AttendanceMinutes {
+                early_leave: part(days.minutes.early_leave, own.minutes.early_leave),
+                short: part(days.minutes.short, own.minutes.short),
+            };
+            let mut sick_reduced = Vec::new();
+            for sick in &days.sick_reduced {
+                let same = |one: &&mut SickReduction| one.deducted_bp == sick.deducted_bp;
+                for left in own.sick_reduced.iter_mut().filter(same).take(1) {
+                    let days = part(sick.days, left.days);
+                    left.days -= days;
+                    sick_reduced.push(SickReduction { days, ..*sick });
+                }
+            }
+            let mut then = EmployeeMonth {
+                earlier_pay: Vec::new(),
+                basic: days.pay.monthly_basic,
+                housing: 0,
+                other: days.pay.monthly_wage - days.pay.monthly_basic,
+                recurring: Vec::new(),
+                by_formula: BTreeMap::new(),
+                bases: days.pay.bases.clone(),
+                days_wage: Some(days.pay.days_wage),
+                not_worked_days,
+                late_minutes,
+                minutes,
+                sick_reduced,
+                days_deducted: 0,
+                ..own.clone()
+            };
+            then.set_days(absent, unpaid, halves);
+            own.set_days(
+                own.absent_x100() - absent,
+                own.unpaid_leave_x100() - unpaid,
+                own.same_day_halves() - halves,
+            );
+            own.not_worked_days -= not_worked_days;
+            own.late_minutes -= late_minutes;
+            own.minutes.early_leave -= minutes.early_leave;
+            own.minutes.short -= minutes.short;
+            let free = own.late_rule.allowance_minutes.max(0);
+            own.late_rule.allowance_minutes = free - free.min(late_minutes);
+            before.push(then);
+        }
+        (own, before)
+    }
+
+    /// The pay of the days before the month, for a payslip to keep: a day that changes later is priced as this month priced it.
+    pub(crate) fn pay_before(&self) -> Vec<PayBefore> {
+        self.days_before.iter().map(|one| one.pay.clone()).collect()
+    }
+
+    /// What attendance and leave take off, each at the pay of its day: two days of other pay are still one line, which then has no
+    /// printed steps.
+    fn not_earned_lines(&self) -> Vec<PayLine> {
+        if self.days_before.is_empty() {
+            return self.lines_of_days();
+        }
+        let (own, before) = self.by_pay();
+        let mut lines = own.lines_of_days();
+        for more in before.iter().flat_map(EmployeeMonth::lines_of_days) {
+            let same = |line: &&mut PayLine| line.code == more.code && line.rate_bp == more.rate_bp;
+            let Some(line) = lines.iter_mut().find(same) else {
+                lines.push(more);
+                continue;
+            };
+            line.amount += more.amount;
+            line.quantity = line.quantity.zip(more.quantity).map(|(one, two)| one + two);
+            if let Some((one, two)) = days_x100_of(line).zip(days_x100_of(&more))
+                && (line.quantity_x100.is_some() || more.quantity_x100.is_some())
+            {
+                let both = one + two;
+                line.quantity = Some(both / DAY_X100);
+                line.quantity_x100 = (both % DAY_X100 != 0).then_some(both);
+            }
+            line.formula = None;
+        }
+        lines.sort_by_key(|line| NOT_EARNED.iter().position(|code| *code == line.code));
+        lines
+    }
+
+    /// [`Self::not_earned_lines`] of a month with one pay.
+    fn lines_of_days(&self) -> Vec<PayLine> {
+        // What minutes, and sick days paid in part, are priced from.
+        let wage = i128::from(self.wage_of_minutes());
+        let mut lines: Vec<PayLine> = Vec::new();
+        lines.extend(
+            self.unpaid_days_line("ABSENCE", self.absent_x100())
+                .map(|absence| PayLine {
+                    // A day never costs more than its wage: see `same_day_excess`.
+                    amount: (absence.amount - self.same_day_excess()).max(0),
+                    ..absence
+                }),
+        );
+        lines.extend(self.unpaid_days_line(MISSING_PUNCH, self.not_worked_days * DAY_X100));
+        lines.extend(self.unpaid_days_line("UNPAID_LEAVE", self.unpaid_leave_x100()));
+        for sick in &self.sick_reduced {
+            if sick.days <= 0 || sick.deducted_bp <= 0 {
+                continue;
+            }
+            let wage = if sick.deducted_bp == WHOLE_DAY_BP {
+                i128::from(self.wage_of_days())
+            } else {
+                wage
+            };
+            let amount = mul_div(
+                wage,
+                i128::from(sick.days) * i128::from(sick.deducted_bp),
+                self.day_divisor() * 10_000,
+            );
+            lines.push(PayLine {
+                rate_bp: Some(sick.deducted_bp),
+                ..counted(
+                    SICK_LEAVE_REDUCED,
+                    LineKind::Deduction,
+                    amount,
+                    sick.days,
+                    LineUnit::Days,
+                )
+            });
+        }
+        let chargeable = (self.late_minutes - self.late_rule.allowance_minutes.max(0)).max(0);
+        if self.late_rule.by_minute && chargeable > 0 {
+            lines.push(counted(
+                "LATE",
+                LineKind::Deduction,
+                self.minutes_at(wage, chargeable),
+                chargeable,
+                LineUnit::Minutes,
+            ));
+        }
+        for (code, minutes) in [
+            (EARLY_LEAVE, self.minutes.early_leave),
+            (SHORT_HOURS, self.minutes.short),
+        ] {
+            if minutes > 0 {
+                let amount = self.minutes_at(wage, minutes);
+                lines.push(counted(
+                    code,
+                    LineKind::Deduction,
+                    amount,
+                    minutes,
+                    LineUnit::Minutes,
+                ));
+            }
+        }
+        lines
+            .into_iter()
+            .map(|line| self.at_own_base(line))
+            .collect()
+    }
+
+    /// So far at the full wage, which is the most the law allows. Overtime has a floor in place of a limit.
+    fn at_own_base(&self, line: PayLine) -> PayLine {
+        match self.bases.get(&line.code) {
+            Some(base) if line.kind == LineKind::Deduction => at_its_base(
+                line,
+                base,
+                self.rules.day_divisor(self.days_in_period),
+                self.hours_taken_off(),
+            ),
+            _ => line,
+        }
+    }
+
     /// (wage a day taken off is priced from, days) of each stretch of his employment in the month, the lowest wage first; the
     /// days in hundredths.
     fn stretches(&self) -> Vec<(i64, i64)> {
@@ -1189,7 +1423,14 @@ impl EmployeeMonth {
         if self.earlier_pay.is_empty() {
             return 0;
         }
-        self.days_deducted + self.unpaid_sick_days()
+        let sick_before: i64 = self
+            .days_before
+            .iter()
+            .flat_map(|one| &one.sick_reduced)
+            .filter(|sick| sick.deducted_bp == WHOLE_DAY_BP)
+            .map(|sick| sick.days)
+            .sum();
+        self.days_deducted + (self.unpaid_sick_days() - sick_before).max(0)
     }
 
     /// What the days before the change move: for each component the pay of those days less what the new pay counts for them, by
@@ -1285,6 +1526,9 @@ impl EmployeeMonth {
     /// the month nobody says here on which days they fell, so all of them together are laid on the days of the lowest wage
     /// first, and each costs the average of that: together never more than those days were paid (T-0280 S7).
     pub(crate) fn wage_of_days(&self) -> i64 {
+        if !self.days_before.is_empty() {
+            return self.by_pay().0.wage_of_days();
+        }
         let last = self.days_wage.unwrap_or_else(|| self.monthly_wage());
         if self.earlier_pay.is_empty() {
             return last;
@@ -1354,6 +1598,12 @@ impl EmployeeMonth {
         self.earlier_pay
             .iter()
             .map(|then| (then.monthly_wage, then.basic))
+            .chain(
+                self.days_before
+                    .iter()
+                    .filter(|one| one.overtime_minutes > 0)
+                    .map(|one| (one.pay.monthly_wage, one.pay.monthly_basic)),
+            )
             .chain([now])
             .max_by_key(|(wage, basic)| {
                 i128::from(*wage) * WHOLE_BP + i128::from(*basic) * i128::from(premium_bp)
@@ -1861,8 +2111,14 @@ fn hold_to(lines: &mut [PayLine], salary: i64) -> i64 {
     let mut left = over;
     for line in lines.iter_mut().rev().filter(not_earned) {
         let less = left.min(line.amount);
-        line.amount -= less;
-        left -= less;
+        if less > 0 {
+            line.amount -= less;
+            left -= less;
+            // The printed steps end at what is taken.
+            if let Some(rule) = &mut line.formula {
+                rule.lowered_to = Some(line.amount);
+            }
+        }
     }
     over
 }
@@ -1896,9 +2152,6 @@ fn at_most_all_of(fixed: i64, lines: &mut [PayLine]) {
 
 /// Calculates one employee's month.
 pub fn calculate(input: &EmployeeMonth) -> Calculated {
-    // What minutes, and sick days paid in part, are priced from. Whole days, overtime and added days read theirs on their own.
-    let wage = i128::from(input.wage_of_minutes());
-
     // Earnings: fixed components (pro rata), overtime, one-off additions.
     let mut lines = input.fixed_lines();
     let fixed: i64 = lines.iter().map(|line| line.amount).sum();
@@ -1924,67 +2177,8 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
 
     // Deductions: absence, unpaid leave, sick days below full pay, late, one-off deductions, GOSI
     // employee share.
-    lines.extend(
-        input
-            .unpaid_days_line("ABSENCE", input.absent_x100())
-            .map(|absence| PayLine {
-                // A day never costs more than its wage: see `same_day_excess`.
-                amount: (absence.amount - input.same_day_excess()).max(0),
-                ..absence
-            }),
-    );
-    lines.extend(input.unpaid_days_line(MISSING_PUNCH, input.not_worked_days * DAY_X100));
-    lines.extend(input.unpaid_days_line("UNPAID_LEAVE", input.unpaid_leave_x100()));
-    for sick in &input.sick_reduced {
-        if sick.days <= 0 || sick.deducted_bp <= 0 {
-            continue;
-        }
-        let wage = if sick.deducted_bp == WHOLE_DAY_BP {
-            i128::from(input.wage_of_days())
-        } else {
-            wage
-        };
-        let amount = mul_div(
-            wage,
-            i128::from(sick.days) * i128::from(sick.deducted_bp),
-            input.day_divisor() * 10_000,
-        );
-        lines.push(PayLine {
-            rate_bp: Some(sick.deducted_bp),
-            ..counted(
-                SICK_LEAVE_REDUCED,
-                LineKind::Deduction,
-                amount,
-                sick.days,
-                LineUnit::Days,
-            )
-        });
-    }
-    let chargeable = (input.late_minutes - input.late_rule.allowance_minutes.max(0)).max(0);
-    if input.late_rule.by_minute && chargeable > 0 {
-        lines.push(counted(
-            "LATE",
-            LineKind::Deduction,
-            input.minutes_at(wage, chargeable),
-            chargeable,
-            LineUnit::Minutes,
-        ));
-    }
-    for (code, minutes) in [
-        (EARLY_LEAVE, input.minutes.early_leave),
-        (SHORT_HOURS, input.minutes.short),
-    ] {
-        if minutes > 0 {
-            let amount = input.minutes_at(wage, minutes);
-            lines.push(counted(
-                code,
-                LineKind::Deduction,
-                amount,
-                minutes,
-                LineUnit::Minutes,
-            ));
-        }
-    }
+    lines.extend(input.not_earned_lines());
+    let first_by_hand = lines.len();
     if input.days_deducted > 0 {
         lines.push(counted(
             WORK_DAYS_DEDUCTED,
@@ -1997,20 +2191,8 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
     for (code, amount) in &input.deductions {
         lines.push(line(code, LineKind::Deduction, *amount));
     }
-    // So far at the full wage, which is the most the law allows.
-    let mut lines: Vec<PayLine> = lines
-        .into_iter()
-        .map(|line| match input.bases.get(&line.code) {
-            // Overtime is worked out above, with a floor in place of a limit.
-            Some(base) if line.kind == LineKind::Deduction => at_its_base(
-                line,
-                base,
-                input.rules.day_divisor(input.days_in_period),
-                input.hours_taken_off(),
-            ),
-            _ => line,
-        })
-        .collect();
+    let by_hand = lines.split_off(first_by_hand);
+    lines.extend(by_hand.into_iter().map(|line| input.at_own_base(line)));
     let not_taken = if input.within_the_salary {
         // Holds what the next one holds, and says what it left out.
         hold_to(&mut lines, fixed)
@@ -2081,6 +2263,7 @@ pub(crate) fn joiner_lines(joiner_difference: JoinerDifference) -> Vec<PayLine> 
         days_before_joining: 15,
         paid_leave_x100: 0,
         earlier_pay: Vec::new(),
+        days_before: Vec::new(),
         basic: 1_000_000,
         housing: 250_000,
         other: 0,
@@ -2152,6 +2335,7 @@ pub(crate) fn leave_lines(paid_leave_difference: PaidLeaveDifference) -> Vec<Pay
         minutes: AttendanceMinutes::default(),
         paid_leave_x100: 10 * DAY_X100,
         earlier_pay: Vec::new(),
+        days_before: Vec::new(),
         rules: DayRules {
             paid_leave_difference,
             ..DayRules::default()
@@ -2173,6 +2357,7 @@ mod tests {
             days_before_joining: 0,
             paid_leave_x100: 0,
             earlier_pay: Vec::new(),
+            days_before: Vec::new(),
             basic: 1_000_000,
             housing: 250_000,
             other: 50_000,

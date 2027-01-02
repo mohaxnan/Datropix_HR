@@ -500,6 +500,19 @@ pub trait PayrollLocks: Send + Sync {
         to: NaiveDate,
     ) -> CalendarFuture<'a, bool>;
 
+    /// A LOCKED payroll run that pays one of `employees`, who belong to `legal_entities`, covers a day of `from..=to` (T-0288). An
+    /// implementation that knows no pay groups answers for the legal entities.
+    fn locked_of<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        _employees: &'a [Uuid],
+        legal_entities: &'a [Uuid],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> CalendarFuture<'a, bool> {
+        self.locked(tx, legal_entities, from, to)
+    }
+
     /// The pay run of `legal_entity` and the month that starts on `month`, the furthest one (T-0149).
     /// `hold` keeps the run from moving until the caller's transaction ends; 409 `PAYROLL_BUSY`
     /// (field `month`) while the run is being processed. None unless the implementation knows runs.

@@ -28,9 +28,9 @@ use uuid::Uuid;
 
 use crate::attendance_month::{self, Basis, Entered, RunMonth};
 use crate::calc::{
-    self, Calculated, EarlierPay, EmployeeMonth, LineKind, PaidLeaveDifference, PayLine,
-    SalaryChangeInMonth, SickReduction, calculate, deduction_budget, manual_deductions,
-    monthly_penalty_cap,
+    self, Calculated, DaysBefore, EarlierPay, EmployeeMonth, LineKind, PaidLeaveDifference,
+    PayBefore, PayLine, SalaryChangeInMonth, SickReduction, calculate, deduction_budget,
+    manual_deductions, monthly_penalty_cap,
 };
 use crate::company_names::{self, EntryLegalWarning};
 use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differences};
@@ -2136,11 +2136,45 @@ pub(crate) async fn months_of(
     let reading = attendance_month::reading_of(tx, run, basis).await?;
     // The days each of them is counted for; the salary stays that of the month (T-0288).
     let windows = crate::windows::of_people(tx, run, &employees, reading.source()).await?;
+    let last_days = crate::components::last_paid_days(&employees, to);
+    let recurring = crate::components::recurring_on(tx, &last_days).await?;
+    // The pay of the days before a change inside the month, where the run pays a change from its day (T-0280 S7).
+    let mut earlier = match run.day_rules.salary_change_in_month {
+        SalaryChangeInMonth::WholeMonth => HashMap::new(),
+        SalaryChangeInMonth::FromItsDay => {
+            crate::earlier_pay::stretches(tx, &employees, from, to).await?
+        }
+    };
+    // The days of the month before that had another pay than this month: each is priced from its own (T-0288).
+    let mut before =
+        crate::earlier_pay::of_days_before(tx, &windows.before_month(&employees)).await?;
+    for employee in &employees {
+        let one_pay = !earlier.contains_key(&employee.id);
+        let now = employee.contract.as_ref().map(|contract| PayAmounts {
+            basic_salary: contract.basic_salary,
+            housing_allowance: contract.housing_allowance,
+            other_allowances: contract.other_allowances,
+        });
+        let allowances = recurring.get(&employee.id).map_or(&[][..], Vec::as_slice);
+        if let Some(stretches) = before.get_mut(&employee.id) {
+            stretches.retain(|(_, then)| {
+                !(one_pay && Some(then.pay) == now && then.recurring == allowances)
+            });
+        }
+    }
+    let rounds = before.values().map(Vec::len).max().unwrap_or(0);
+    let alone: Vec<attendance_month::DaysOf> = (0..rounds)
+        .map(|round| {
+            let days = before.iter();
+            days.filter_map(|(id, stretches)| Some((*id, stretches.get(round)?.0)))
+                .collect()
+        })
+        .collect();
     let mut month_read = attendance_month::read(
         module,
         tx,
         run,
-        (&facts, &crew, &windows),
+        (&facts, &crew, &windows, &alone),
         &settings,
         (basis, reading, switches),
     )
@@ -2164,21 +2198,38 @@ pub(crate) async fn months_of(
     let paid_leave = match run.day_rules.paid_leave_difference {
         PaidLeaveDifference::InPay => HashMap::new(),
         PaidLeaveDifference::OwnLines => {
-            leave::payroll::annual_paid_days_x100(tx, &employed).await?
+            // These lines split the pay of the month, so they have the days of the month and not those the run counts (T-0288).
+            let of_month: Vec<(Uuid, NaiveDate, NaiveDate)> = employees
+                .iter()
+                .map(|e| {
+                    let last = e.end_date.map_or(to, |end| end.min(to));
+                    (e.id, e.hire_date.max(from), last)
+                })
+                .filter(|(_, first, last)| first <= last)
+                .collect();
+            leave::payroll::annual_paid_days_x100(tx, &of_month).await?
         }
     };
     month_read
-        .leave_as_confirmed(module, tx, &mut unpaid, &mut sick)
+        .leave_as_confirmed(module, tx, None, &mut unpaid, &mut sick)
         .await?;
-    let last_days = crate::components::last_paid_days(&employees, to);
-    let recurring = crate::components::recurring_on(tx, &last_days).await?;
-    // The pay of the days before a change inside the month, where the run pays a change from its day (T-0280 S7).
-    let mut earlier = match run.day_rules.salary_change_in_month {
-        SalaryChangeInMonth::WholeMonth => HashMap::new(),
-        SalaryChangeInMonth::FromItsDay => {
-            crate::earlier_pay::stretches(tx, &employees, from, to).await?
+    // (unpaid leave, sick days) of the days before the month, alone.
+    let mut leave_before = Vec::with_capacity(rounds);
+    for (round, of) in alone.iter().enumerate() {
+        let mut unpaid = HashMap::new();
+        for (employee, (first, last)) in of {
+            unpaid.extend(leave::payroll::unpaid_days_x100(tx, &[*employee], *first, *last).await?);
         }
-    };
+        let days: Vec<(Uuid, NaiveDate, NaiveDate)> = of
+            .iter()
+            .map(|(id, (first, last))| (*id, *first, *last))
+            .collect();
+        let mut sick = leave::payroll::sick_reduced_days(tx, &days).await?;
+        month_read
+            .leave_as_confirmed(module, tx, Some(round), &mut unpaid, &mut sick)
+            .await?;
+        leave_before.push((unpaid, sick));
+    }
     let rules = crate::item_rules::of_run(tx, run.id, run.pay_group_id, kept).await?;
     let policy_hours = crate::hour_policies::of_run(tx, run.id, &ids, kept).await?;
     let item_names = crate::item_rules::names_of(&crate::components::current_names(tx).await?);
@@ -2287,6 +2338,7 @@ pub(crate) async fn months_of(
             days_before_joining,
             paid_leave_x100: paid_leave.get(&employee.id).copied().unwrap_or(0),
             earlier_pay: Vec::new(),
+            days_before: Vec::new(),
             basic: contract.basic_salary,
             housing: contract.housing_allowance,
             other: contract.other_allowances,
@@ -2311,15 +2363,7 @@ pub(crate) async fn months_of(
             } else {
                 crate::calc::DaysX100::kept(0, unpaid_leave_x100, 0)
             },
-            sick_reduced: sick
-                .get(&employee.id)
-                .into_iter()
-                .flatten()
-                .map(|tier| SickReduction {
-                    days: i64::from(tier.days),
-                    deducted_bp: leave::law::FULL_PAY_BP - tier.pay_bp,
-                })
-                .collect(),
+            sick_reduced: sick_reductions(sick.get(&employee.id)),
             overtime_minutes: overtime_minutes + attendance.overtime_minutes - by_hand,
             days_added,
             days_deducted,
@@ -2338,23 +2382,51 @@ pub(crate) async fn months_of(
         if let Some(month) = &mut month {
             let entered = month.clone();
             facts.formula_stops = spoken_rules.apply(month);
-            let mut before = Vec::new();
+            let mut earlier_pay = Vec::new();
             for stretch in earlier.remove(&employee.id).unwrap_or_default() {
-                let mut then = EmployeeMonth {
-                    basic: stretch.pay.basic_salary,
-                    housing: stretch.pay.housing_allowance,
-                    other: stretch.pay.other_allowances,
-                    recurring: stretch.recurring,
-                    ..entered.clone()
-                };
+                let days = stretch.days;
+                let mut then = stretch.month(&entered);
                 for stop in spoken_rules.apply(&mut then) {
                     if !facts.formula_stops.contains(&stop) {
                         facts.formula_stops.push(stop);
                     }
                 }
-                before.push(EarlierPay::of(&then, stretch.days));
+                earlier_pay.push(EarlierPay::of(&then, days));
             }
-            month.set_earlier_pay(before);
+            month.set_earlier_pay(earlier_pay);
+            for (round, (days, stretch)) in before
+                .remove(&employee.id)
+                .into_iter()
+                .flatten()
+                .enumerate()
+            {
+                let mut then = stretch.month(&entered);
+                for stop in spoken_rules.apply(&mut then) {
+                    if !facts.formula_stops.contains(&stop) {
+                        facts.formula_stops.push(stop);
+                    }
+                }
+                let alone = month_read.person_before(round, employee.id);
+                let (late_minutes, minutes) =
+                    alone.to_deduct(month.weekly_hours, work_days_per_week);
+                let (unpaid, sick) = leave_before.get(round).map_or((0, None), |(unpaid, sick)| {
+                    (
+                        unpaid.get(&employee.id).copied().unwrap_or(0),
+                        sick.get(&employee.id),
+                    )
+                });
+                month.days_before.push(DaysBefore {
+                    pay: PayBefore::of(&then, days),
+                    absent_x100: if takes_absence { alone.absent_x100 } else { 0 },
+                    unpaid_leave_x100: unpaid,
+                    same_day_halves: alone.unpaid_half_absent_days,
+                    not_worked_days: alone.not_worked_days,
+                    sick_reduced: sick_reductions(sick),
+                    late_minutes,
+                    minutes,
+                    overtime_minutes: alone.overtime_minutes,
+                });
+            }
             facts.outside_run.extend(
                 month
                     .overtime_by_hand(by_hand)
@@ -2404,6 +2476,17 @@ pub(crate) async fn months_of(
         policy_hours,
         sheet_overtime,
     })
+}
+
+fn sick_reductions(tiers: Option<&Vec<leave::law::PayTier>>) -> Vec<SickReduction> {
+    tiers
+        .into_iter()
+        .flatten()
+        .map(|tier| SickReduction {
+            days: i64::from(tier.days),
+            deducted_bp: leave::law::FULL_PAY_BP - tier.pay_bp,
+        })
+        .collect()
 }
 
 /// [`calculate_in`] with the attendance of the month read as `basis` says.

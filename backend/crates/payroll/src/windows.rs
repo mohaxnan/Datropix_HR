@@ -30,7 +30,7 @@ use crate::group_rights::{GroupRight, on_group};
 use crate::pay_group_settings::{self, PayGroupSettings, pay_date};
 use crate::pay_groups::month_of;
 use crate::runs::{PayrollRun, RunStatus};
-use crate::{Payroll, conflict, invalid, query_failed};
+use crate::{Payroll, conflict, field_error, invalid, query_failed};
 
 pub const WINDOW_SET: Action = Action::new("payroll.pay_group.set_window");
 
@@ -46,6 +46,8 @@ pub const SHEET_IS_MONTHLY: &str = "SHEET_IS_MONTHLY";
 pub const GROUP_RUN_OPEN: &str = "GROUP_RUN_OPEN";
 /// 409 detail code: the run of that month was sent, or was locked before.
 pub const GROUP_RUN_SENT: &str = "GROUP_RUN_SENT";
+/// 409 `month`: the next month of somebody was counted already, in another pay group, from another day than the one after.
+pub const NEXT_MONTH_COUNTED: &str = "NEXT_MONTH_COUNTED";
 /// 409 detail code: the group has a run of a later month, which begins where this one ended.
 pub const LATER_MONTH_OPENED: &str = "LATER_MONTH_OPENED";
 
@@ -55,7 +57,7 @@ const MONTHS_AHEAD: u32 = 12;
 /// Windows of a preview.
 const PREVIEW_MONTHS: usize = 3;
 
-type Span = (NaiveDate, NaiveDate);
+pub(crate) type Span = (NaiveDate, NaiveDate);
 
 // --- what is sent ---------------------------------------------------------------------------------------------------
 
@@ -269,6 +271,9 @@ pub(crate) async fn store(
     let ends = ends_of(tx, group).await?;
     let window = ends.window(last.map(|last| (last.month, last.to)), month, trial);
     let stored = (window != (month, month_end(month))).then_some(window);
+    if !trial {
+        refuse_counted_after(tx, group, month, window.1).await?;
+    }
     let (from, to) = stored.unzip();
     sqlx::query(
         "UPDATE payroll_runs SET window_from = $3, window_to = $4, \
@@ -283,6 +288,58 @@ pub(crate) async fn store(
     .await
     .map_err(query_failed("store the days a run counts"))?;
     Ok(())
+}
+
+/// 409 `month` [`NEXT_MONTH_COUNTED`], with a detail `employee:<id>` for each of them, when `group` would count the month starting
+/// `month` up to `to` and the next month of one of its people was counted already, by the sent or locked run of another group, from
+/// another day than the one after: days of his would be counted twice, or never.
+async fn refuse_counted_after(
+    tx: &mut TenantTx,
+    group: Uuid,
+    month: NaiveDate,
+    to: NaiveDate,
+) -> Result<(), AppError> {
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT e.id, e.legal_entity_id FROM payroll_runs r \
+         JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id \
+         JOIN employees e ON e.tenant_id = p.tenant_id AND e.id = p.employee_id \
+         WHERE r.tenant_id = $1 AND r.period_start = $3 AND NOT r.is_trial AND r.pay_group_id <> $2 \
+           AND r.status IN ('REVIEWED', 'APPROVED', 'LOCKED') AND e.hire_date <= $4 AND (e.end_date IS NULL OR e.end_date > $4) \
+           AND COALESCE((p.facts->'attendance'->'window'->>'from')::date, r.period_start) <> $4 + 1 ORDER BY e.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group)
+    .bind(after(month))
+    .bind(to)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which days of the next month were counted"))?;
+    let mut of_entity: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+    for (employee, entity) in rows {
+        of_entity.entry(entity).or_default().push(employee);
+    }
+    let mut his = Vec::new();
+    for (entity, people) in of_entity {
+        let groups = crate::pay_groups::employee_groups_at(tx, entity, month, &people).await?;
+        his.extend(
+            people
+                .into_iter()
+                .filter(|one| groups.get(one) == Some(&group)),
+        );
+    }
+    if his.is_empty() {
+        return Ok(());
+    }
+    let mut error = conflict(
+        "The payroll run of the next month, in another pay group, counted days of somebody of this group from another day on. Set the last day of this month to the day before that, or open that run again first.",
+        "month",
+        NEXT_MONTH_COUNTED,
+    );
+    error.details.extend(
+        his.iter()
+            .map(|one| field_error(format!("employee:{one}"), NEXT_MONTH_COUNTED)),
+    );
+    Err(error)
 }
 
 /// [`store`] for the trial runs of `group`.
@@ -324,6 +381,21 @@ impl PeopleWindows {
         let first = employee.hire_date.max(from);
         let last = employee.end_date.map_or(to, |end| end.min(to));
         (first <= last).then_some((first, last))
+    }
+
+    /// The days before the month that are counted for each of `employees`, inside his employment; nobody without one.
+    pub(crate) fn before_month(
+        &self,
+        employees: &[PayrollEmployee],
+    ) -> Vec<(Uuid, NaiveDate, NaiveDate)> {
+        let end = self.month.0.pred_opt().unwrap_or(self.month.0);
+        employees
+            .iter()
+            .filter_map(|one| {
+                let (first, last) = self.employed(one)?;
+                (first <= end).then_some((one.id, first, last.min(end)))
+            })
+            .collect()
     }
 
     /// `employees` by the days they are counted for.
@@ -705,7 +777,7 @@ pub async fn preview(
 
 /// Sets the last day counted in one month, for this month only. Needs `payroll.component.manage`, or the role PAYROLL_ADMIN in the
 /// group. 404 unknown group; 400 `month` INVALID_FORMAT or OUT_OF_RANGE (more than a year ahead), `to` OUT_OF_RANGE (not a day of
-/// that month); 409 `expected_version` STALE_VERSION, `month` [`LATER_MONTH_OPENED`] or [`GROUP_RUN_SENT`], `to`
+/// that month); 409 `expected_version` STALE_VERSION, `month` [`LATER_MONTH_OPENED`], [`GROUP_RUN_SENT`] or [`NEXT_MONTH_COUNTED`], `to`
 /// [`SHEET_IS_MONTHLY`]. An open run of the month has to be calculated again. Audited with the old and the new day.
 pub async fn set_window(
     module: &Payroll,
@@ -766,6 +838,9 @@ pub async fn set_window(
         write(&mut tx, pay_group_id, month, to).await?;
         if let Some(run) = open {
             store(&mut tx, run, pay_group_id, month, false).await?;
+        } else {
+            let end = ends_of(&mut tx, pay_group_id).await?.of(month);
+            refuse_counted_after(&mut tx, pay_group_id, month, end).await?;
         }
         store_trials(&mut tx, pay_group_id).await?;
         let day = |day: Option<NaiveDate>| json!({ "month": month_of(month), "to": day });

@@ -16,6 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use attendance::compute::{AttendanceTotals, DayStatus};
+use attendance::report::JudgedDay;
 use attendance::sheet::{PayDays, PayMonth, PaySheet, SheetDayValue};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
@@ -31,14 +32,14 @@ use uuid::Uuid;
 
 use crate::attendance_difference::{self, DueDifferences, PaidDifference, WaitingDifference};
 use crate::calc::{
-    AttendanceMinutes, DAY_X100, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, LateRule,
+    AttendanceMinutes, DAY_X100, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, LateRule, PayBefore,
     SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, WageStretch, day_minutes,
 };
 use crate::item_base::{ItemBase, LATE, UNPAID_LEAVE};
 use crate::item_switches::Switches;
 use crate::payslips::{CarriedLine, CarryReason, Payslip, payslips_of};
 use crate::runs::PayrollRun;
-use crate::windows::{PayslipWindow, PeopleWindows};
+use crate::windows::{PayslipWindow, PeopleWindows, Span};
 use crate::{Payroll, conflict, field_error, query_failed};
 
 /// Warning: a sheet of the month is open, so these numbers are a trial. Also the 409 of sending.
@@ -183,6 +184,10 @@ pub struct AttendanceRates {
     /// the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub days_beside: i64,
+    /// The days of the month before that this month counted and that had another pay, with that pay (T-0288): such a day is taken
+    /// off, and priced when it changes later, by it. Not sent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before_month: Vec<PayBefore>,
     /// The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overtime_by_hand: bool,
@@ -203,6 +208,8 @@ pub(crate) struct RaisedRates {
     /// As in [`AttendanceRates`]: a raise that splits the month lays these days on the lower pay, which its payslip did not.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub days_beside: i64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before_month: Vec<PayBefore>,
     /// The differences of this month that salaries had settled before the raise. The correction pays what they are worth more
     /// now, so a run that prices them again keeps the pay from before it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -219,6 +226,7 @@ impl RaisedRates {
             bases: month.bases.clone(),
             stretches: month.wage_stretches(),
             days_beside: month.unpaid_beside_the_sheet(),
+            before_month: month.pay_before(),
             settled: Vec::new(),
         }
     }
@@ -239,6 +247,7 @@ impl AttendanceRates {
             bases: raise.bases.clone(),
             stretches: raise.stretches.clone(),
             days_beside: raise.days_beside,
+            before_month: raise.before_month.clone(),
             ..self
         }
     }
@@ -507,6 +516,9 @@ pub(crate) struct Entered {
     pub sheet_by_hand: bool,
 }
 
+/// Some days of each person.
+pub(crate) type DaysOf = HashMap<Uuid, Span>;
+
 /// The attendance of everybody in a run.
 pub(crate) struct RunMonth {
     reading: Reading,
@@ -518,6 +530,8 @@ pub(crate) struct RunMonth {
     pub unrecorded: bool,
     month_warnings: Vec<&'static str>,
     people: HashMap<Uuid, Attended>,
+    /// The days of the n-th `before` of [`read`] alone; they are in `people` too (T-0288).
+    before: Vec<HashMap<Uuid, Attended>>,
     /// What payroll states over the policy of the sheet and the company's settings (T-0280 S3d).
     switches: Switches,
     differences: DueDifferences,
@@ -526,11 +540,12 @@ pub(crate) struct RunMonth {
 
 /// Reads the days of `run` for `people`, each for his own (`windows`, T-0288). `crew` = everybody it pays: whether anybody
 /// punched is asked about them all, also when only one person is read (T-0203). The confirmed sheet is for the calendar month.
+/// `before`: days that are also counted alone.
 pub(crate) async fn read(
     module: &Payroll,
     tx: &mut TenantTx,
     run: &PayrollRun,
-    (people, crew, windows): (&[EmployeeFacts], &[Uuid], &PeopleWindows),
+    (people, crew, windows, before): (&[EmployeeFacts], &[Uuid], &PeopleWindows, &[DaysOf]),
     settings: &CompanySettings,
     (basis, reading, switches): (Basis, Reading, Switches),
 ) -> Result<RunMonth, AppError> {
@@ -551,6 +566,7 @@ pub(crate) async fn read(
         unrecorded: false,
         month_warnings: Vec::new(),
         people: HashMap::new(),
+        before: vec![HashMap::new(); before.len()],
         switches,
         differences: DueDifferences::default(),
         warnings: HashMap::new(),
@@ -567,19 +583,36 @@ pub(crate) async fn read(
                 last >= from && !attendance::punches::any_punch(tx, crew, from, to).await?;
             if last >= from && !month.unrecorded {
                 month.computed_to = Some(last);
-                let before = reading == Reading::Before;
+                let as_before = reading == Reading::Before;
                 let late = month.switches.of(LATE);
                 let late_rule = LateRule {
                     by_minute: late.unwrap_or(settings.late_deduction_by_minute),
                     allowance_minutes: i64::from(settings.late_allowance_minutes),
                 };
+                let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
                 for ((from, _), ids) in windows.groups(ids.iter().copied()) {
                     let his = people.iter().filter(|person| ids.contains(&person.id));
                     let his: Vec<EmployeeFacts> = his.cloned().collect();
                     let days = (from, last);
-                    month
-                        .people
-                        .extend(live(module, tx, &his, days, late_rule, before).await?);
+                    let computed = attendance::report::compute_judged(
+                        &module.attendance,
+                        tx,
+                        &his,
+                        days.0,
+                        days.1,
+                    )
+                    .await?;
+                    let count = |days: &[JudgedDay], only: Option<Span>| {
+                        live(days, only, late_rule, as_before, &unpaid_types)
+                    };
+                    for (employee, days) in &computed {
+                        month.people.insert(*employee, count(days, None));
+                        for (alone, of) in month.before.iter_mut().zip(before) {
+                            if let Some(only) = of.get(employee) {
+                                alone.insert(*employee, count(days, Some(*only)));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -603,7 +636,11 @@ pub(crate) async fn read(
                 month.month_warnings.push(ATTENDANCE_NOT_CONFIRMED);
             }
             let silent = month.unrecorded && own_version.is_none();
-            month.people = from_sheets(&sheets, silent, &month.switches);
+            month.people = from_sheets(&sheets, silent, &month.switches, None);
+            month.before = before
+                .iter()
+                .map(|of| from_sheets(&sheets, silent, &month.switches, Some(of)))
+                .collect();
         }
     }
     if let Reading::From(source) = reading {
@@ -660,76 +697,75 @@ pub(crate) async fn company_source(tx: &mut TenantTx) -> Result<SheetAttendanceS
     Ok(tenancy::settings::sheet_policy(tx).await?.attendance_source)
 }
 
-/// The days as they are now, up to `last`.
-async fn live(
-    module: &Payroll,
-    tx: &mut TenantTx,
-    people: &[EmployeeFacts],
-    (from, last): (NaiveDate, NaiveDate),
+/// The days of one person as they are now; only those of `only`, when it is given.
+fn live(
+    days: &[JudgedDay],
+    only: Option<Span>,
     late_rule: LateRule,
     before: bool,
-) -> Result<HashMap<Uuid, Attended>, AppError> {
-    let computed =
-        attendance::report::compute_judged(&module.attendance, tx, people, from, last).await?;
-    let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
-    let mut out = HashMap::new();
-    for (employee, days) in computed {
-        let mut totals = AttendanceTotals::default();
-        let mut found = Attended {
-            late_rule,
-            ..Attended::default()
-        };
-        for judged in &days {
-            let day = &judged.day;
-            let result = if before { &day.result } else { day.settled() };
-            found.excused_minutes += result.excused_minutes;
-            // T-0253 S2: an absence beside a half-day leave is the other half of the day. The leave half is
-            // the leave module's (paid, or 50 of its unpaid days), so one day never costs more than a day.
-            let absent = attendance::half_leave::absent_x100(result, judged.half_leave.as_ref());
-            if day.deduction_exempt {
-                let minutes = [
-                    result.late_minutes,
-                    result.early_leave_minutes,
-                    result.short_minutes,
-                ];
-                found.exempt.add(absent, minutes, result.missing_punch);
-                found.waiting += result.overtime_minutes + result.unapproved_overtime_minutes;
-                continue;
-            }
-            totals.add(result);
-            found.deducted.push([result.late_minutes, 0, 0]);
-            found.absent_x100 += absent;
-            let unpaid = |code: &String| unpaid_types.contains(code);
-            if absent == attendance::half_leave::HALF_DAY_X100
-                && day.leave_type_code.as_ref().is_some_and(unpaid)
-            {
-                found.unpaid_half_absent_days += 1;
-            }
+    unpaid_types: &HashSet<String>,
+) -> Attended {
+    let mut totals = AttendanceTotals::default();
+    let mut found = Attended {
+        late_rule,
+        ..Attended::default()
+    };
+    let wanted =
+        |day: &&JudgedDay| only.is_none_or(|(first, last)| (first..=last).contains(&day.day.date));
+    for judged in days.iter().filter(wanted) {
+        let day = &judged.day;
+        let result = if before { &day.result } else { day.settled() };
+        found.excused_minutes += result.excused_minutes;
+        // T-0253 S2: an absence beside a half-day leave is the other half of the day. The leave half is
+        // the leave module's (paid, or 50 of its unpaid days), so one day never costs more than a day.
+        let absent = attendance::half_leave::absent_x100(result, judged.half_leave.as_ref());
+        if day.deduction_exempt {
+            let minutes = [
+                result.late_minutes,
+                result.early_leave_minutes,
+                result.short_minutes,
+            ];
+            found.exempt.add(absent, minutes, result.missing_punch);
+            found.waiting += result.overtime_minutes + result.unapproved_overtime_minutes;
+            continue;
         }
-        found.absent_days = found.absent_x100 / DAY_X100;
-        found.late_minutes = totals.late_minutes;
-        found.early_leave_minutes = totals.early_leave_minutes;
-        found.short_minutes = totals.short_minutes;
-        found.missing_punch_days = totals.missing_punch_days;
-        // Overtime is entered by hand here, as always.
-        found.waiting += totals.overtime_minutes + totals.unapproved_overtime_minutes;
-        for (counted, what) in [
-            (found.early_leave_minutes, UnpricedAttendance::EarlyLeave),
-            (found.short_minutes, UnpricedAttendance::ShortHours),
-            (found.missing_punch_days, UnpricedAttendance::MissingPunch),
-        ] {
-            if counted > 0 {
-                found.not_priced.push(what);
-            }
+        totals.add(result);
+        found.deducted.push([result.late_minutes, 0, 0]);
+        found.absent_x100 += absent;
+        let unpaid = |code: &String| unpaid_types.contains(code);
+        if absent == attendance::half_leave::HALF_DAY_X100
+            && day.leave_type_code.as_ref().is_some_and(unpaid)
+        {
+            found.unpaid_half_absent_days += 1;
         }
-        out.insert(employee, found);
     }
-    Ok(out)
+    found.absent_days = found.absent_x100 / DAY_X100;
+    found.late_minutes = totals.late_minutes;
+    found.early_leave_minutes = totals.early_leave_minutes;
+    found.short_minutes = totals.short_minutes;
+    found.missing_punch_days = totals.missing_punch_days;
+    // Overtime is entered by hand here, as always.
+    found.waiting += totals.overtime_minutes + totals.unapproved_overtime_minutes;
+    for (counted, what) in [
+        (found.early_leave_minutes, UnpricedAttendance::EarlyLeave),
+        (found.short_minutes, UnpricedAttendance::ShortHours),
+        (found.missing_punch_days, UnpricedAttendance::MissingPunch),
+    ] {
+        if counted > 0 {
+            found.not_priced.push(what);
+        }
+    }
+    found
 }
 
 /// The days of the sheets. `silent` = an open sheet of a month without any punch: no day counts. `stated`: by payroll, now or
-/// for a run that was sent; a sheet that kept what his pay group stated counts by that.
-fn from_sheets(month: &PayMonth, silent: bool, stated: &Switches) -> HashMap<Uuid, Attended> {
+/// for a run that was sent; a sheet that kept what his pay group stated counts by that. `only`: these people and days alone.
+fn from_sheets(
+    month: &PayMonth,
+    silent: bool,
+    stated: &Switches,
+    only: Option<&DaysOf>,
+) -> HashMap<Uuid, Attended> {
     let before_0140 = stated.before_0140();
     let sheets: HashMap<Uuid, &PaySheet> = month
         .sheets
@@ -739,9 +775,15 @@ fn from_sheets(month: &PayMonth, silent: bool, stated: &Switches) -> HashMap<Uui
     month
         .people
         .iter()
+        .filter(|(employee, _)| only.is_none_or(|of| of.contains_key(*employee)))
         .map(|(employee, parts)| {
             let mut found = Attended::default();
+            let days = only.and_then(|of| of.get(employee));
             for part in parts {
+                let mut part = part.clone();
+                if let Some((first, last)) = days {
+                    part.days.retain(|(day, _)| (first..=last).contains(&day));
+                }
                 let Some(sheet) = sheets.get(&part.entity) else {
                     continue;
                 };
@@ -756,7 +798,7 @@ fn from_sheets(month: &PayMonth, silent: bool, stated: &Switches) -> HashMap<Uui
                     (None, None) => stated.clone(),
                 };
                 if !silent {
-                    found.add(sheet, part, &own.over(sheet.policy));
+                    found.add(sheet, &part, &own.over(sheet.policy));
                 }
                 // Differences read it for a sheet that kept none, so such a sheet says it.
                 if found.switches.is_none() || part.switches.is_none() {
@@ -811,6 +853,12 @@ impl RunMonth {
     /// The attendance of one person; empty when there is nothing about him.
     pub(crate) fn person(&self, employee: Uuid) -> Attended {
         self.people.get(&employee).cloned().unwrap_or_default()
+    }
+
+    /// The same of the `round`-th days that were read alone.
+    pub(crate) fn person_before(&self, round: usize, employee: Uuid) -> Attended {
+        let of = self.before.get(round).and_then(|of| of.get(&employee));
+        of.cloned().unwrap_or_default()
     }
 
     /// (line code, amount) differences of earlier months take from the salary, before loans and penalties. The
@@ -906,6 +954,7 @@ impl RunMonth {
                 switches: found.switches.as_ref().unwrap_or(&self.switches).0.clone(),
                 stretches: month.wage_stretches(),
                 days_beside: month.unpaid_beside_the_sheet(),
+                before_month: month.pay_before(),
                 overtime_by_hand: entered.sheet_by_hand,
             }),
             differences: if month.is_some() { due } else { Vec::new() },
@@ -931,26 +980,36 @@ impl RunMonth {
     /// absence), one that was taken back still is, also a sick leave with its unpaid share at the confirmation
     /// (q525-1). Both changes are differences of the sheet, so nothing is given back or taken before HR
     /// settles them: a difference HR leaves alone changes no pay.
+    ///
+    /// `round`: only the days that were read alone, None = all.
     pub(crate) async fn leave_as_confirmed(
         &self,
         module: &Payroll,
         tx: &mut TenantTx,
+        round: Option<usize>,
         unpaid_x100: &mut HashMap<Uuid, i64>,
         sick: &mut HashMap<Uuid, Vec<PayTier>>,
     ) -> Result<(), AppError> {
+        let people = match round {
+            Some(round) => match self.before.get(round) {
+                Some(people) => people,
+                None => return Ok(()),
+            },
+            None => &self.people,
+        };
         let dates = || {
-            let confirmed = self.people.values().flat_map(|person| &person.confirmed);
+            let confirmed = people.values().flat_map(|person| &person.confirmed);
             confirmed.map(|day| day.date)
         };
         let (Some(first), Some(last)) = (dates().min(), dates().max()) else {
             return Ok(());
         };
-        let ids: Vec<Uuid> = self.people.keys().copied().collect();
+        let ids: Vec<Uuid> = people.keys().copied().collect();
         let calendar = module.attendance.calendar.clone();
         let leaves = calendar.approved_leave(tx, &ids, first, last).await?;
         let holidays = calendar.holidays_of(tx, &ids, first, last).await?;
         let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
-        for (employee, person) in &self.people {
+        for (employee, person) in people {
             for day in &person.confirmed {
                 let date = &day.date;
                 // A holiday inside a leave is the leave's in both places.

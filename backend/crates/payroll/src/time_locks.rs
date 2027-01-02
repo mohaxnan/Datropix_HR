@@ -50,6 +50,40 @@ impl PayrollLocks for LockedMonths {
         })
     }
 
+    /// T-0288: two groups of one legal entity can count a day in two months, so only the run of his own group closes it for him.
+    fn locked_of<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+        _legal_entities: &'a [Uuid],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> CalendarFuture<'a, bool> {
+        Box::pin(async move {
+            if employees.is_empty() || to < from {
+                return Ok(false);
+            }
+            sqlx::query_scalar(concat!(
+                "SELECT EXISTS (SELECT 1 FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id AND e.id = ANY($2) \
+                 WHERE r.tenant_id = $1 AND r.status = 'LOCKED' \
+                   AND COALESCE(r.counted_from, r.window_from, r.period_start) <= $4 \
+                   AND COALESCE(r.window_to, r.period_end) >= $3 \
+                   AND (EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id \
+                                AND p.employee_id = e.id) \
+                        OR (e.legal_entity_id = r.legal_entity_id AND",
+                crate::pay_groups::run_pays!("r", "e.id"),
+                ")))"
+            ))
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(employees)
+            .bind(from)
+            .bind(to)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(query_failed("read the locked payroll months of people"))
+        })
+    }
+
     /// T-0149: a held run cannot move until the sheet's transaction ends, as for a loan change below.
     fn run_state<'a>(
         &'a self,
@@ -432,16 +466,20 @@ fn loan_run(
     }
 }
 
-/// The runs that count a day of somebody's leave (T-0288: from one cut-off day to the next), with their month: those that hold a payslip of his, and those of the legal
-/// entities ($3) he belonged to on these days, also before they are calculated.
+/// The runs that count a day of somebody's leave (T-0288: from one cut-off day to the next), with their month: those that hold a payslip of his, and those of his
+/// pay group in the legal entities ($3) he belonged to on these days, also before they are calculated.
 macro_rules! runs_of_leave {
     () => {
+        concat!(
         "SELECT r.id, r.legal_entity_id, r.period_start, r.period_end, r.status FROM payroll_runs r \
          WHERE r.tenant_id = $1 AND COALESCE(r.counted_from, r.window_from, r.period_start) <= $5 \
            AND COALESCE(r.window_to, r.period_end) >= $4 \
-           AND (r.legal_entity_id = ANY($3) OR EXISTS (SELECT 1 FROM payroll_payslips p \
-                WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = $2)) \
-         ORDER BY r.period_start, r.id"
+           AND (EXISTS (SELECT 1 FROM payroll_payslips p \
+                WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = $2) \
+                OR (r.legal_entity_id = ANY($3) AND",
+            crate::pay_groups::run_pays!("r", "$2"),
+            ")) ORDER BY r.period_start, r.id"
+        )
     };
 }
 
