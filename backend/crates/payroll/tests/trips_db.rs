@@ -791,6 +791,8 @@ async fn a_trip_is_paid_by_the_group_he_was_moved_into_also_where_the_item_is_of
 async fn everybody_sees_his_own_and_hr_everybodys() {
     let w = world().await;
     let (_, city) = policy(&w, &w.people, [0, 0, 0]).await;
+    // Before the requests: what the only HR admin asks for goes to the owner.
+    let other = member(&w, DefaultRole::HrAdmin).await;
     let him = member(&w, DefaultRole::Employee).await;
     let stranger = member(&w, DefaultRole::Employee).await;
     w.link(w.people[0], &him).await;
@@ -883,7 +885,6 @@ async fn everybody_sees_his_own_and_hr_everybodys() {
     // attendance, so it asks for a calculation each time, although the trip pays nothing.
     let april = w.open(w.default_group().await, "2027-04").await;
     w.calculate(april).await;
-    let other = member(&w, DefaultRole::HrAdmin).await;
     for trip in [&own, &second] {
         answers(&w, &other, trip, Decision::Approve).await.unwrap();
     }
