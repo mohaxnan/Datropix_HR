@@ -115,6 +115,8 @@ pub async fn delete(
     run_id: Uuid,
 ) -> Result<(), AppError> {
     let (mut tx, run) = deletable(module, caller, run_id).await?;
+    // They would go with the run; counted for the audit row.
+    let notes = crate::run_notes::delete_of_run(&mut tx, run.id).await?;
     let done = take_apart(&mut tx, caller, meta, &run).await?;
     let later: Vec<Uuid> = done.later_runs.iter().map(|later| later.run_id).collect();
     audit::record(
@@ -130,7 +132,7 @@ pub async fn delete(
                 "employee_count": run.employee_count, "gross_total": run.gross_total,
                 "deduction_total": run.deduction_total, "net_total": run.net_total,
                 "employer_contribution_total": run.employer_contribution_total,
-                "entries": done.entries, "files": done.files,
+                "entries": done.entries, "files": done.files, "notes_removed": notes,
                 "loan_installments_released": done.loan_installments, "loan_payouts_released": done.loan_payouts,
                 "disciplinary_penalties_released": done.penalties,
                 "refunds_released": done.refunds, "custody_charges_released": done.custody_charges,

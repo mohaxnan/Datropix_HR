@@ -48,6 +48,8 @@ export function findSameEntry(
       (entry) =>
         entry.employee_id === body.employee_id &&
         entry.kind === body.kind &&
+        // The way is asked for only where it was sent.
+        (!body.payment_way || (entry.payment_way ?? 'IN_RUN') === body.payment_way) &&
         (body.kind === 'OVERTIME'
           ? entry.overtime_minutes === body.overtime_minutes
           : body.days

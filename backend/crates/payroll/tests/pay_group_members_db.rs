@@ -19,6 +19,7 @@ use payroll::pay_group_people::{
     PayGroupCandidatePage, PayGroupManagerInput, PayGroupManagersInput, candidates, set_managers,
 };
 use payroll::pay_groups::{MOVED_MEANWHILE, PayGroupMember, PayGroupMemberInput, place};
+use payroll::run_people::RunPeopleText;
 use uuid::Uuid;
 
 fn all() -> PageRequest {
@@ -307,5 +308,127 @@ async fn who_can_be_chosen_is_everybody_with_access_and_only_by_name() {
         choose(&w, &stranger, a, None).await.unwrap_err().code,
         ErrorCode::NotFound
     );
+    w.db.drop_database().await;
+}
+
+/// T-0280 S6: the filters, over every page and in the count, for the members and for the others.
+#[tokio::test]
+async fn the_list_is_filtered_by_what_the_record_says() {
+    let w = world().await;
+    let (main, a) = (w.default_group().await, group(&w, "أ").await);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let mut made = Vec::new();
+    for insert in [
+        "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'قسم', 'Synthetic Unit') RETURNING id",
+        "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع', 'Synthetic Site') RETURNING id",
+    ] {
+        let id: Uuid = sqlx::query_scalar(insert)
+            .bind(w.tenant.tenant_id.as_uuid())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        made.push(id);
+    }
+    let (unit, site) = (made[0], made[1]);
+    for (sql, person, id) in [
+        (
+            "UPDATE employees SET org_unit_id = $2 WHERE id = $1",
+            0,
+            unit,
+        ),
+        (
+            "UPDATE employees SET work_location_id = $2 WHERE id = $1",
+            1,
+            site,
+        ),
+        (
+            "UPDATE employees SET nationality = 'EGY', org_unit_id = $2 WHERE id = $1",
+            2,
+            unit,
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(w.people[person])
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    for sql in [
+        "UPDATE employees SET salary_destination = 'CASH' WHERE id = $1",
+        "UPDATE contracts SET employment_kind = 'PART_TIME', contract_type = 'FIXED', end_date = '2027-12-31' WHERE employee_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(w.people[1])
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let only = |set: fn(&mut RunPeopleText, String), value: String| {
+        let mut people = RunPeopleText::default();
+        set(&mut people, value);
+        PayGroupMemberFilter {
+            people,
+            ..in_month("2027-01")
+        }
+    };
+    let by_unit = |value: String| only(|people, v| people.department_id = Some(v), value);
+    let by_site = |value: String| only(|people, v| people.location_id = Some(v), value);
+    let by_nation = |value: &str| only(|people, v| people.nationality = Some(v), value.into());
+    let by_pay = |value: &str| only(|people, v| people.payment = Some(v), value.into());
+    let by_kind = |value: &str| only(|people, v| people.employment_kind = Some(v), value.into());
+    let both = PayGroupMemberFilter {
+        q: Some("e1".into()),
+        ..by_unit(unit.to_string())
+    };
+    for (filter, expected) in [
+        (by_unit(unit.to_string()), vec!["E1", "E3"]),
+        (by_unit("NONE".into()), vec!["E2"]),
+        (by_unit(format!("{unit},NONE")), vec!["E1", "E2", "E3"]),
+        (by_site(site.to_string()), vec!["E2"]),
+        (by_nation("SAU"), vec!["E1", "E2"]),
+        (by_nation("NON_SAUDI"), vec!["E3"]),
+        (by_pay("CASH"), vec!["E2"]),
+        (by_pay("NO_BANK_ACCOUNT"), vec!["E1", "E3"]),
+        (by_kind("PART_TIME"), vec!["E2"]),
+        (both, vec!["E1"]),
+    ] {
+        let page = read(&w, &w.hr, main, filter.clone()).await.unwrap();
+        assert_eq!(codes(&page), expected, "{filter:?}");
+        assert_eq!(page.total, expected.len() as i64, "{filter:?}");
+    }
+    // Page by page.
+    let filter = by_unit(unit.to_string());
+    let me = caller(&w.hr);
+    let one = |cursor| PageRequest { limit: 1, cursor };
+    let first = list(&w.module, &me, main, &filter, &one(None))
+        .await
+        .unwrap();
+    assert_eq!((codes(&first), first.total), (vec!["E1"], 2));
+    let cursor = first.page.next_cursor().map(str::to_owned);
+    let rest = list(&w.module, &me, main, &filter, &one(cursor))
+        .await
+        .unwrap();
+    assert_eq!((codes(&rest), rest.page.has_more()), (vec!["E3"], false));
+    // Who can be added to another group.
+    let add = PayGroupMemberFilter {
+        who: PayGroupPeopleFilter::Others,
+        ..by_nation("EGY")
+    };
+    assert_eq!(codes(&read(&w, &w.hr, a, add).await.unwrap()), ["E3"]);
+
+    for (filter, field) in [
+        (by_unit("nonsense".into()), "org_unit_id"),
+        (by_unit(site.to_string()), "org_unit_id"),
+        (by_site(unit.to_string()), "work_location_id"),
+        (by_nation("egy"), "nationality"),
+        (by_pay("CHEQUE"), "payment_method"),
+        (by_kind("TEAM"), "employment_type"),
+    ] {
+        let answer = read(&w, &w.hr, main, filter).await;
+        refused(answer, ErrorCode::ValidationFailed, field, "INVALID_VALUE");
+    }
     w.db.drop_database().await;
 }

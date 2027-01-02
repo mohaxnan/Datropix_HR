@@ -386,8 +386,8 @@ way HOUSING is worked out is set here (next section).
 - **One setting, two levels.** `payroll_item_settings`: one row per item and scope (company = `pay_group_id` NULL, or a pay group, which wins, value by
   value) with switch, payment way, way of working out and formula, under one `version`. No row = built in: on, IN_RUN, FIXED_AMOUNT, so a company that
   exists is paid as before. The company's switch is `stopped_at` of the item (one truth); a trigger raises the version of this row with it.
-- **Only what has an effect can be chosen** (`offered_…`, 400 NOT_OFFERED): FORMULA for an allowance of the list and for HOUSING of the contract; OUTSIDE_RUN and BOTH for an addition (next section). Not yet: a switch per pay group,
-  formulas of additions. Deductions of attendance and leave: next section.
+- **Only what has an effect can be chosen** (`offered_…`, 400 NOT_OFFERED): FORMULA for an allowance of the list and for HOUSING of the contract; OUTSIDE_RUN and BOTH for an addition (next section). Not yet:
+  formulas of additions, a switch of an allowance per pay group. Deductions of attendance and leave: next section.
 - **The engine** (`formula`) knows no database: parts → tree (`read`, every problem with its place) → exact fractions (`exact`, `work`) → one rounding at the
   end (`work_out_line`). Only the branch an IF takes is worked out; AND and OR stop where the answer is known. At most 400 parts and depth 12 (`Limits`). `sentence` reads it out in both languages.
 - **Items are named by `code`**, not by an id: a ready allowance nobody touched and the allowances of the contract have no row, and a code never
@@ -423,6 +423,10 @@ way HOUSING is worked out is set here (next section).
 - **Outside the run** = recorded, in nothing that is calculated: `runs::months_of` leaves it out, which the run and the corrections both use. So it is not in a line, gross, net, the bank file,
   the cost, the reports, the half-wage limit, the wage of the social insurance or of the end of service. It is in `facts.outside_run`, `RunColumns.outside_run`, the summary and the
   Excel table (column OUTSIDE_RUN and a note). Nowhere does it say that it was paid: nobody records that yet.
+- **On paper** (s3f-3): the payslip PDF shows them in a box of its own under the net (`payslip_pdf::outside_inputs`), the summary PDF in a section after the items. Both say "on record, to be paid by
+  hand", outside every total. The approver of the run reads people and sum in the request (`outside_run_people`, `outside_run_total`), those of left-out people too.
+- **The switch per pay group** (`src/entry_switches.rs`, s3a-5): `enabled` of the group's row, for a ready type and an own name, wins over the company both ways; null = follows. Every place that
+  refuses or offers a name takes `EntrySwitches`. Off is refused (`IN_OPEN_RUN`) while an open run it reaches has an amount, so no switch moves an amount and no run is marked.
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
 - **Ready additions** (`entry_names::READY_ADDITIONS`): codes `ADD_READY_…`, which no company can have. A company that has one of these names as its own keeps it, and is not offered the ready one.
 - **Ready deductions of S3l** (`READY_DEDUCTIONS`, same rule): `DED_READY_PENALTY` for a penalty that was not recorded as a violation (a recorded one is taken by the discipline module, line
@@ -565,7 +569,27 @@ returned is no cost, T-0280 s3w-12), calculated in one place (`RunGroupTotals::n
 left-out people and `calculated_at` are read by `one_calculation.rs`: `calculated_at` before and after the figures, again when it moved, 409 `run`
 PAYROLL_BUSY after five attempts. Whoever reads figures of a run in several statements uses it.
 
-## The salary table as Excel (src/run_table.rs, T-0201)
+**Filters of a group's people (T-0280 S6).** `GET …/pay-groups/{id}/members` takes the same filters as `/summary` (`run_people.rs`) under the names of that page
+(`org_unit_id`, `work_location_id`, `nationality`, `employment_type`, `payment_method`), before the count and the pages. An org unit or work location the company does not have is 400.
+
+**Notes, bank, part of the people, names of the month (T-0280 S5, migration 0141).**
+- `src/run_notes.rs`: notes of the payroll team on a person in a run. Read by who reads the run, written, changed and deleted by who edits its
+  amounts (`GroupRight::EditAmounts`), only while the run is open; gone with a deleted or skipped run. Nobody reaches the notes on himself (q1022-1). Never on a payslip, in a notice, a file or the
+  audit log (which says who and on whom, not what). `rows[].note_count` of `/columns`.
+- `with_bank` of the payslip list: code and name of the bank of the IBAN (`kernel::iban`), for company-wide `people.employee.read` only, as the masked
+  number. Without the right the field is missing; null = asked, none known. No number is sent, so nothing is audited as an opening.
+- `src/run_people.rs`: the filters of `/summary`. By the record of each person today, as the table; a payslip stores no department. A party to the
+  approval without the payroll right gets 403 with a filter: the totals of few people are their pay. The group of an item is still judged over everybody.
+- Names follow `facts.words` of the payslips (`payslips::words_of`, `payslip_pdf::name_then`) in `/columns`, `/summary`, their files, the reports and the
+  lines of a correction (q1009-2). A new list of names beside payslips hands its words to `printed_names`.
+
+- **Files** (`src/run_note_files.rs`): `GET …/runs/{id}/notes/xlsx` and `/notes/pdf`, for who reads the run, audited as `payroll.run.download_notes` with counts only. Without the notes on the caller himself, and the file says so.
+
+## The salary table as Excel and PDF (src/run_table.rs, T-0201, T-0280 S5)
+`POST …/table/pdf` takes the same body and shows the same cells (`run_table::prepare` is shared). `src/print_table.rs` with `print_table.typ` prints any wide table on A4 landscape: what does not
+fit beside the employee follows in further parts, each with the employee, the headings and the total. At most 40,000 cells, else 400 `columns` TOO_MANY_TO_PRINT. Both files audit the ids
+in rows of 500: one audit value takes 65,536 bytes.
+
 `POST /v1/payroll/runs/{id}/table/xlsx` (`payroll.run.read`): the people and the columns on the screen, in their order, with the total of
 those people. The browser names ids and columns only; every name and amount is read here. All or nothing: a person who is not in the run, an
 item the run does not have or a table read before another calculation (`calculated_at`, 409 STALE) refuses the file.

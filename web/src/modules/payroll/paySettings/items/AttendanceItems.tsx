@@ -14,11 +14,11 @@ import { SettingsCard } from '../SettingsHead';
 import { useServerSentence } from './AttendanceItemPage';
 import { AttendanceSwitchDialog } from './AttendanceSwitchDialog';
 import { type Said, SaidMessage } from './ItemsCard';
-import { useAttendanceItems, useCompanySwitches, useGroupSource } from './attendanceItemChanges';
+import { useAttendanceItems, useGroupSource } from './attendanceItemChanges';
 import { SWITCHED, type Switched, deductsOf, isSwitched, ruleKeyOf } from './attendanceRules';
-import { reaches as reachesFrom, reachesNot, switchEffects } from './attendanceEffects';
+import { reachesNot, switchEffects } from './attendanceEffects';
 import { mayReadSettings, useCompanySettings } from './companySettings';
-import { type AttendanceCode, attendanceItemHref } from './itemPaths';
+import { type AttendanceCode, type AttendanceKind, attendanceItemHref } from './itemPaths';
 import { ItemsTable, type ItemState, type ItemRow, RowSwitch } from './itemsUi';
 import { lineNames } from './lineNames';
 import { SettingSwitchDialog } from './SettingSwitchDialog';
@@ -77,40 +77,8 @@ function LockedSwitch({ name }: { name: string }) {
   return <RowSwitch on label={t('paySettings.items.useLocked', { name })} />;
 }
 
-/** What attendance adds to a wage. */
-export function AttendanceAdditions() {
-  const { t } = usePayrollTranslation();
-  const { can } = usePermissions();
-  const mayReadPolicy = can(PERMISSION.timeAttendanceRead);
-  const payroll = sectionDef('PAYROLL');
-  const row: ItemRow = {
-    key: 'OVERTIME',
-    ...lineNames('OVERTIME'),
-    state: 'on',
-    basis: t('paySettings.items.basis.OVERTIME'),
-    about: t('paySettings.items.what.OVERTIME'),
-    actions: (
-      <>
-        {mayReadPolicy ? <EditLink href={TIME_PATHS.policies} name={t('line.OVERTIME')} label={t('paySettings.items.openPolicy')} /> : null}
-        <LockedSwitch name={t('line.OVERTIME')} />
-      </>
-    ),
-  };
-  return (
-    <SettingsCard id="pay-attendance-additions" title={t('paySettings.items.fromAttendance')} about={t('paySettings.items.fromAttendanceAdds')}>
-      <ItemsTable label={t('paySettings.items.fromAttendance')} rows={[row]} basis />
-      {mayReadPolicy ? null : <p className="text-sm text-muted-foreground">{t('paySettings.items.policyBy')}</p>}
-      {payroll?.readCodes.some(can) ? (
-        <Link href={`${payroll.href}?focus=${OVERTIME_DAY_KEY}`} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
-          {t('paySettings.items.hours')}
-        </Link>
-      ) : null}
-    </SettingsCard>
-  );
-}
-
 interface Scope {
-  /** The pay group whose deductions are shown, and its name; empty: the company. */
+  /** The pay group whose items are shown, and its name; empty: the company. */
   group: string;
   groupName: string;
   /** How the last change ended, here or on the form of an item. */
@@ -122,9 +90,33 @@ interface Scope {
   onGone: () => void;
 }
 
+/** What attendance adds to a wage: overtime, what its hour is priced from, and where the policy of its hours is. */
+export function AttendanceAdditions(props: Scope) {
+  const { t } = usePayrollTranslation();
+  const { can } = usePermissions();
+  const payroll = sectionDef('PAYROLL');
+  return (
+    <Frame
+      {...props}
+      kind="ADDITION"
+      settings={[]}
+      below={
+        <>
+          {can(PERMISSION.timeAttendanceRead) ? null : <p className="text-sm text-muted-foreground">{t('paySettings.items.policyBy')}</p>}
+          {payroll?.readCodes.some(can) ? (
+            <Link href={`${payroll.href}?focus=${OVERTIME_DAY_KEY}`} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+              {t('paySettings.items.hours')}
+            </Link>
+          ) : null}
+        </>
+      }
+    />
+  );
+}
+
 /** What attendance, leave and violations take from a wage: each kind, whether it does today, what it is priced from, and its switch. */
 export function AttendanceDeductions(props: Scope) {
-  return mayReadSettings(usePermissions().can, PERMISSION.timeShiftManage) ? <WithSettings {...props} /> : <Frame {...props} settings={[]} />;
+  return mayReadSettings(usePermissions().can, PERMISSION.timeShiftManage) ? <WithSettings {...props} /> : <Frame {...props} kind="DEDUCTION" settings={[]} />;
 }
 
 function WithSettings(props: Scope) {
@@ -133,7 +125,7 @@ function WithSettings(props: Scope) {
   const [asked, setAsked] = useState<{ kind: Switched; on: boolean } | null>(null);
   if (state.status !== 'ready') {
     return (
-      <Frame {...props} settings={null}>
+      <Frame {...props} kind="DEDUCTION" settings={null}>
         {state.status === 'loading' ? <LoadingState lines={5} /> : <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />}
       </Frame>
     );
@@ -144,6 +136,7 @@ function WithSettings(props: Scope) {
     <>
       <Frame
         {...props}
+        kind="DEDUCTION"
         settings={settings}
         onSwitch={(kind, on) => {
           props.onSaid(null);
@@ -172,6 +165,7 @@ function WithSettings(props: Scope) {
 }
 
 function Frame({
+  kind,
   group,
   groupName,
   said,
@@ -180,12 +174,16 @@ function Frame({
   onGone,
   settings,
   onSwitch,
+  below,
   children,
 }: Scope & {
+  kind: AttendanceKind;
   /** null = not read yet: only the frame; a setting that is missing in it is not for this reader. */
   settings: readonly SettingView[] | null;
   /** The company's switch of a deduction that is a company setting. */
   onSwitch?: (kind: Switched, on: boolean) => void;
+  /** Under the list. */
+  below?: ReactNode;
   children?: ReactNode;
 }) {
   const { t } = usePayrollTranslation();
@@ -193,7 +191,6 @@ function Frame({
   const sentenceOf = useServerSentence();
   const list = useAttendanceItems(group);
   const groupSource = useGroupSource(group);
-  const ofCompany = useCompanySwitches(group);
   const [asked, setAsked] = useState<AttendanceItem | null>(null);
   const attendance = sectionDef('ATTENDANCE');
   const mayChange = can(PERMISSION.payrollComponentManage);
@@ -211,16 +208,16 @@ function Frame({
   }, [shown, said]);
 
   const toSetting = (key: string | null, name: string) => (key && attendance?.readCodes.some(can) ? <EditLink href={`${attendance.href}?focus=${key}`} name={name} /> : null);
-  /** The form of the item; who may not change it there still finds the setting of attendance. */
-  const edit = (code: AttendanceCode) => {
+  /** The form of the item; who may not change it there still finds the page or the setting that decides when it counts. */
+  const edit = (code: AttendanceCode, elsewhere?: ReactNode) => {
     const name = t(`line.${code}`);
-    return mayChange && itemOf(code) ? <EditLink href={attendanceItemHref(code, group)} formOf={code} name={name} label={`${t('paySettings.items.act.edit')}: ${name}`} /> : toSetting(ruleKeyOf(code), name);
+    return mayChange && itemOf(code) ? <EditLink href={attendanceItemHref(code, group)} formOf={code} name={name} label={`${t('paySettings.items.act.edit')}: ${name}`} /> : (elsewhere ?? toSetting(ruleKeyOf(code), name));
   };
-  const basisOf = (code: AttendanceCode | 'DISCIPLINARY_DEDUCTION') => {
+  const basisOf = (code: AttendanceCode) => {
     const item = itemOf(code);
     return item ? <Formula words={sentenceOf(item)} from={group && !item.base_inherited ? t('paySettings.items.amount.own') : undefined} /> : t(`paySettings.items.basis.${code}`);
   };
-  const row = (code: AttendanceCode | 'DISCIPLINARY_DEDUCTION', state: ItemState, actions?: ReactNode, notes: ReadonlyArray<string | false | undefined> = []): ItemRow => ({
+  const row = (code: AttendanceCode, state: ItemState, actions?: ReactNode, notes: ReadonlyArray<string | false | undefined> = []): ItemRow => ({
     key: code,
     ...lineNames(code),
     state,
@@ -238,46 +235,39 @@ function Frame({
     const item = itemOf(code);
     const setting = isSwitched(code) && !group ? settingOf(SWITCHED[code]) : undefined;
     const on = setting && isSwitched(code) ? setting.value === deductsOf(code) : item?.enabled;
-    // Turned on is not enough.
-    const reaches = reachesFrom(code, source);
+    // Turned on is not enough; not known when the list could not be read.
+    const idle = item?.has_effect === false;
     const name = t(`line.${code}`);
     const label = t('paySettings.items.use', { name });
-    /** A group that may not turn it on by itself can only follow the company again, and that helps only when the company takes it. */
-    const byCompany = item !== undefined && item.may_switch && !item.may_switch_on;
-    const turns = item !== undefined && (item.enabled || !byCompany || (!item.enabled_inherited && ofCompany?.(code) === true));
     return row(
       code,
-      on === undefined ? 'unknown' : !on ? 'off' : source === undefined ? 'unknown' : reaches ? 'on' : 'off',
+      on === undefined ? 'unknown' : !on || idle ? 'off' : item ? 'on' : 'unknown',
       <>
         {edit(code)}
         {item?.may_switch && mayChange ? (
           <RowSwitch
             on={item.enabled}
             label={label}
-            onPress={
-              turns
-                ? () => {
-                    onSaid(null);
-                    setAsked(item);
-                  }
-                : undefined
-            }
+            onPress={() => {
+              onSaid(null);
+              setAsked(item);
+            }}
           />
         ) : isSwitched(code) && setting?.can_change && onSwitch ? (
           <RowSwitch on={on === true} label={label} onPress={() => onSwitch(code, !on)} />
         ) : null}
       </>,
-      [group !== '' && item?.enabled_inherited === false && t('paySettings.items.amount.ownSwitch'), byCompany && mayChange && !turns && t('paySettings.items.amount.onByCompany'), on === true && source !== undefined && !reaches && t(reachesNot(code))],
+      [group !== '' && item?.enabled_inherited === false && t('paySettings.items.amount.ownSwitch'), on === true && idle && t(reachesNot(code)), on === true && idle && !group && t('paySettings.items.waits.groups')],
     );
   }
 
   return (
-    <SettingsCard id="pay-attendance-deductions" title={t('paySettings.items.fromAttendance')} about={t('paySettings.items.fromAttendanceTakes')}>
+    <SettingsCard id={kind === 'ADDITION' ? 'pay-attendance-additions' : 'pay-attendance-deductions'} title={t('paySettings.items.fromAttendance')} about={t(kind === 'ADDITION' ? 'paySettings.items.fromAttendanceAdds' : 'paySettings.items.fromAttendanceTakes')}>
       <SaidMessage said={said} />
       {children ?? (shown ? null : <LoadingState lines={5} />)}
       {shown && list.state.status === 'failed' ? (
         <InlineMessage tone="warning">
-          <p>{t('paySettings.items.amount.failed')}</p>
+          <p>{t(`paySettings.items.amount.failed.${kind}`)}</p>
           <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={list.reload}>
             {t('landing.retry')}
           </Button>
@@ -287,31 +277,45 @@ function Frame({
         <ItemsTable
           label={t('paySettings.items.fromAttendance')}
           basis
-          rows={[
-            row('UNPAID_LEAVE', 'on', <>{edit('UNPAID_LEAVE')}<LockedSwitch name={t('line.UNPAID_LEAVE')} /></>),
-            row('SICK_LEAVE_REDUCED', 'on', <>{edit('SICK_LEAVE_REDUCED')}<LockedSwitch name={t('line.SICK_LEAVE_REDUCED')} /></>),
-            switched('MISSING_PUNCH'),
-            switched('LATE'),
-            switched('EARLY_LEAVE'),
-            switched('SHORT_HOURS'),
-            switched('ABSENCE'),
-            row(
-              'DISCIPLINARY_DEDUCTION',
-              'on',
-              <>
-                {can(PERMISSION.disciplineRuleManage) ? <EditLink href="/discipline/table" name={t('line.DISCIPLINARY_DEDUCTION')} /> : null}
-                <LockedSwitch name={t('line.DISCIPLINARY_DEDUCTION')} />
-              </>,
-            ),
-          ]}
+          rows={
+            kind === 'ADDITION'
+              ? [
+                  row(
+                    'OVERTIME',
+                    'on',
+                    <>
+                      {edit('OVERTIME', can(PERMISSION.timeAttendanceRead) ? <EditLink href={TIME_PATHS.policies} name={t('line.OVERTIME')} label={t('paySettings.items.openPolicy')} /> : null)}
+                      <LockedSwitch name={t('line.OVERTIME')} />
+                    </>,
+                  ),
+                ]
+              : [
+                  row('UNPAID_LEAVE', 'on', <>{edit('UNPAID_LEAVE')}<LockedSwitch name={t('line.UNPAID_LEAVE')} /></>),
+                  row('SICK_LEAVE_REDUCED', 'on', <>{edit('SICK_LEAVE_REDUCED')}<LockedSwitch name={t('line.SICK_LEAVE_REDUCED')} /></>),
+                  switched('MISSING_PUNCH'),
+                  switched('LATE'),
+                  switched('EARLY_LEAVE'),
+                  switched('SHORT_HOURS'),
+                  switched('ABSENCE'),
+                  row(
+                    'DISCIPLINARY_DEDUCTION',
+                    'on',
+                    <>
+                      {edit('DISCIPLINARY_DEDUCTION', can(PERMISSION.disciplineRuleManage) ? <EditLink href="/discipline/table" name={t('line.DISCIPLINARY_DEDUCTION')} /> : null)}
+                      <LockedSwitch name={t('line.DISCIPLINARY_DEDUCTION')} />
+                    </>,
+                  ),
+                ]
+          }
         />
       ) : null}
+      {shown ? below : null}
       {asked ? (
         <AttendanceSwitchDialog
           item={asked}
           name={t(`line.${asked.code as Switched}`)}
-          effects={switchEffects(t, { code: asked.code as Switched | 'ABSENCE', was: asked.enabled, on: !asked.enabled, group: group ? groupName : null, asCompany: !asked.enabled && !asked.may_switch_on, source })}
-          formHref={attendanceItemHref(asked.code, group)}
+          effects={switchEffects(t, { code: asked.code as Switched | 'ABSENCE', was: asked.enabled, on: !asked.enabled, group: group ? groupName : null, hasEffect: asked.has_effect, source })}
+          formHref={attendanceItemHref(asked.code as AttendanceCode, group)}
           onClose={() => setAsked(null)}
           onGone={() => {
             setAsked(null);
@@ -321,13 +325,7 @@ function Frame({
           onSaved={(item) => {
             setAsked(null);
             if (list.state.status === 'ready') list.setData({ ...list.state.data, items: list.state.data.items.map((one) => (one.code === item.code ? item : one)) });
-            // It follows the company again, and the company has stopped taking it meanwhile.
-            const followsOff = !item.enabled && item.enabled_inherited;
-            onSaid(
-              followsOff
-                ? { tone: 'warning', text: t('paySettings.items.turn.asCompanyOff', { group: groupName }) }
-                : { tone: 'success', text: t(item.enabled ? 'paySettings.items.turn.onDone' : 'paySettings.items.turn.offDone', { name: t(`line.${item.code as Switched}`) }) },
-            );
+            onSaid({ tone: 'success', text: t(item.enabled ? 'paySettings.items.turn.onDone' : 'paySettings.items.turn.offDone', { name: t(`line.${item.code as Switched}`) }) });
           }}
         />
       ) : null}

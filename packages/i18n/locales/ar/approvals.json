@@ -1144,6 +1144,8 @@
       "above_half_total": "مجموع الزيادة على النصف",
       "earlier_salary_people": "لهم رواتب أشهر سابقة تُصرف مع هذا الراتب",
       "earlier_salary_total": "مجموعها، وليس ضمن الصافي",
+      "outside_run_people": "لهم إضافات تُصرف يدويًا خارج المسير",
+      "outside_run_total": "مجموع الإضافات خارج المسير، وليس ضمن الصافي",
       "net_total": "الصافي",
       "letter_type": "نوع الخطاب",
       "language": "لغة الخطاب",

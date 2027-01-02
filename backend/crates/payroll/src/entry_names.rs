@@ -18,6 +18,7 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 use crate::calc::{WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED};
+use crate::entry_switches::EntrySwitches;
 use crate::entry_ways::{EntryPaymentWay, Ways};
 use crate::group_rights::{GroupRight, groups_with};
 use crate::item_settings::{PaymentWay, known_group};
@@ -668,9 +669,11 @@ pub async fn suggest(
     known_group(&mut tx, pay_group_id).await?;
     let ways = Ways::read(&mut tx, pay_group_id).await?;
     let off = stopped_types(&mut tx).await?;
+    let switches = EntrySwitches::read(&mut tx, pay_group_id).await?;
     let own_instead = own_instead(&mut tx).await?;
     let is_off = |kind: EntryKind, code: &str| {
-        off.contains(&(kind.db_value().to_owned(), code.to_owned())) || own_instead.contains(code)
+        let of_company = off.contains(&(kind.db_value().to_owned(), code.to_owned()));
+        switches.is_off(kind, code, of_company) || own_instead.contains(code)
     };
     let mut items: Vec<EntryName> = listed(kind)
         .iter()
@@ -693,13 +696,17 @@ pub async fn suggest(
                     bool_or(position(q.key IN k.match_key) > 0 OR position(q.key IN k.match_key_en) > 0) AS has \
              FROM payroll_entry_names k CROSS JOIN UNNEST($3::text[]) AS q (key) \
              WHERE k.tenant_id = n.tenant_id AND (k.code = n.code OR k.joined_into = n.code)) f \
-         WHERE n.tenant_id = $1 AND n.kind = $2 AND n.stopped_at IS NULL AND ('' = ANY($3) OR f.has) \
+         LEFT JOIN payroll_item_settings s ON s.tenant_id = n.tenant_id AND s.pay_group_id = $5 \
+             AND s.item_kind = n.kind AND s.item_code = n.code \
+         WHERE n.tenant_id = $1 AND n.kind = $2 AND n.joined_into IS NULL AND COALESCE(s.enabled, n.stopped_at IS NULL) \
+           AND ('' = ANY($3) OR f.has) \
          ORDER BY f.is_same DESC, f.starts DESC, n.created_at DESC, n.id LIMIT $4",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(kind.db_value())
     .bind(&keys)
     .bind(MAX_SUGGESTIONS)
+    .bind(pay_group_id)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("suggest entry names"))?;
@@ -712,12 +719,15 @@ pub async fn suggest(
         sqlx::query_as(
             "SELECT t.code, t.name_ar, t.name_en FROM payroll_entry_names n \
              JOIN payroll_entry_names t ON t.tenant_id = n.tenant_id AND t.code = COALESCE(n.joined_into, n.code) \
-             WHERE n.tenant_id = $1 AND n.kind = $2 AND n.match_key = ANY($3) AND t.stopped_at IS NULL \
+             LEFT JOIN payroll_item_settings s ON s.tenant_id = t.tenant_id AND s.pay_group_id = $4 \
+                 AND s.item_kind = t.kind AND s.item_code = t.code \
+             WHERE n.tenant_id = $1 AND n.kind = $2 AND n.match_key = ANY($3) AND COALESCE(s.enabled, t.stopped_at IS NULL) \
              ORDER BY array_position($3, n.match_key) LIMIT 1",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(other_kind.db_value())
         .bind(&keys)
+        .bind(pay_group_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(query_failed("find the name in the other kind"))?
@@ -803,16 +813,16 @@ pub(crate) async fn own_by_english(
     ))
 }
 
-/// 400 `code` NAME_STOPPED when `code` is a ready type the company switched off. The caller holds the lock of the run.
+/// 400 `code` NAME_STOPPED when `code` is a ready type that is off for these `switches`. The caller holds the lock of the run.
 pub(crate) async fn refuse_stopped_type(
     tx: &mut TenantTx,
     kind: EntryKind,
     code: &str,
+    switches: &EntrySwitches,
 ) -> Result<(), AppError> {
+    let of_company = || (kind.db_value().to_owned(), code.to_owned());
     let off = listed(kind).contains(&code)
-        && stopped_types(tx)
-            .await?
-            .contains(&(kind.db_value().to_owned(), code.to_owned()));
+        && switches.is_off(kind, code, stopped_types(tx).await?.contains(&of_company()));
     if off { Err(stopped("code")) } else { Ok(()) }
 }
 
@@ -821,11 +831,12 @@ fn stopped(field: &str) -> AppError {
 }
 
 /// The remembered name with this code, in the caller's transaction (its tenant only). The code of a joined
-/// name finds the name it was joined into. 400 `code` NAME_STOPPED when the company stopped using it.
+/// name finds the name it was joined into. 400 `code` NAME_STOPPED when it is off for these `switches`.
 pub(crate) async fn find(
     tx: &mut TenantTx,
     kind: EntryKind,
     code: &str,
+    switches: &EntrySwitches,
 ) -> Result<Option<Remembered>, AppError> {
     // Until this transaction ends nobody deletes the name (T-0280 S2).
     sqlx::query(
@@ -837,7 +848,7 @@ pub(crate) async fn find(
     .await
     .map_err(query_failed("hold entry name"))?;
     match find_kept(tx, kind, code).await? {
-        Some((_, true)) => Err(stopped("code")),
+        Some((name, off)) if switches.is_off(kind, &name.0, off) => Err(stopped("code")),
         found => Ok(found.map(|(name, _)| name)),
     }
 }
@@ -941,14 +952,15 @@ async fn key_for(tx: &mut TenantTx, kind: EntryKind, name_ar: &str) -> Result<St
 /// The remembered name for a typed one: the row with the same key, else a new row. One statement on
 /// the unique key, so two people who type the same new name at once get the same code. The first
 /// spelling stays; only a missing English name is filled in. A taken code is drawn again. A name that was
-/// joined into another one gives the other one. 400 `name_ar` NAME_STOPPED when the company stopped using
-/// the name.
+/// joined into another one gives the other one. 400 `name_ar` NAME_STOPPED when the name is off for these
+/// `switches`.
 pub(crate) async fn remember(
     tx: &mut TenantTx,
     kind: EntryKind,
     name_ar: &str,
     name_en: Option<&str>,
     membership_id: Uuid,
+    switches: &EntrySwitches,
 ) -> Result<Remembered, AppError> {
     let key_en = name_en.map(match_key).unwrap_or_default();
     let key_ar = key_for(tx, kind, name_ar).await?;
@@ -995,7 +1007,7 @@ pub(crate) async fn remember(
                 } else {
                     ((code, name_ar, name_en), is_stopped)
                 };
-                if is_stopped {
+                if switches.is_off(kind, &name.0, is_stopped) {
                     return Err(stopped("name_ar"));
                 }
                 // One transaction may remember many names (an entry file, T-0170).

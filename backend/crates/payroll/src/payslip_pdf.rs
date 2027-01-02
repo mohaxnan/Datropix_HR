@@ -18,6 +18,7 @@ use crate::calc::{
     JOINER_DIFFERENCE_ALLOWANCE, JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, OvertimeBasis,
     PayLine,
 };
+use crate::entry_ways::OutsideRunAmount;
 use crate::payments::PayslipEarlierSalary;
 use crate::payslips::{CarryReason, PayComponentName, Payslip};
 use crate::runs::{OTHER_DEDUCTION, PayrollRun, RunStatus};
@@ -84,6 +85,25 @@ fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> St
         }
     }
     label_with(code, &header.component_names, language)
+}
+
+/// The (Arabic, English) name of a line on a payslip of `words` ([`crate::payslips::PayslipFacts::words`]), when `today` is what
+/// it is called now: what [`label_of`] prints, for lists beside payslips (q1009-2). A frozen name is not looked at here.
+pub(crate) fn name_then(code: &str, words: u8, today: (String, String)) -> (String, String) {
+    if words < 2
+        && let Some((_, ar, en)) = OLD_NAMES.iter().find(|(old, _, _)| *old == code)
+    {
+        return ((*ar).to_owned(), (*en).to_owned());
+    }
+    let old = OLD_WORDS
+        .iter()
+        .find(|(old, _)| words == 0 && *old == code)
+        // A component of the company keeps its own name before an entry type.
+        .filter(|_| code != OTHER_DEDUCTION || today.0 == line_label(code, PayslipLanguage::Ar));
+    match old {
+        Some((_, ar)) => ((*ar).to_owned(), today.1),
+        None => today,
+    }
 }
 
 /// What payslips calculated before T-0280 S3c call the lines that were renamed then. Never add to it.
@@ -658,7 +678,7 @@ pub fn layout_inputs(
             days_paid(&payslip.work_days, ar)
         ]),
     ];
-    json!({
+    let mut inputs = json!({
         "title": pick("قسيمة راتب", "Payslip"),
         "company": pick(&header.company_ar, &header.company_en),
         "draft": draft_note(run, language),
@@ -673,6 +693,36 @@ pub fn layout_inputs(
         } else {
             format!("Generated {} · Ref. {}", documents::format_date(generated_on), reference(payslip.id))
         },
+    });
+    // A payslip without any prints as before.
+    if !payslip.facts.outside_run.is_empty() {
+        inputs["outside"] = outside_inputs(&payslip.facts.outside_run, language);
+    }
+    inputs
+}
+
+/// His additions to be paid by hand outside the run (T-0280, s3f-3): apart from the net and from what is paid out with the run.
+/// The words say that they are on record, never that he got them: nobody records that.
+fn outside_inputs(outside: &[OutsideRunAmount], language: PayslipLanguage) -> Value {
+    let ar = language == PayslipLanguage::Ar;
+    let pick = |ar_text: &str, en_text: &str| {
+        let text = if ar { ar_text } else { en_text };
+        text.to_owned()
+    };
+    let money = documents::format_money;
+    let rows: Vec<[String; 2]> = outside
+        .iter()
+        .map(|one| [pick(&one.name_ar, &one.name_en), money(one.amount)])
+        .collect();
+    json!({
+        "title": pick("إضافات مسجلة تُصرف يدويًا خارج المسير", "Additions on record, to be paid by hand outside the payroll run"),
+        "rows": rows,
+        "total_label": pick("مجموعها", "Their total"),
+        "total": money(outside.iter().map(|one| one.amount).sum()),
+        "note": pick(
+            "ليست ضمن صافي الراتب ولا ضمن أي مجموع في هذه القسيمة، والقسيمة ليست إثباتًا لتسليمها.",
+            "Not part of the net pay or of any total on this payslip. The payslip is no proof that they were handed over.",
+        ),
     })
 }
 
@@ -888,7 +938,7 @@ pub fn place(tenant: &Uuid) -> Result<Place, AppError> {
 pub(crate) fn busy() -> AppError {
     AppError {
         code: ErrorCode::RateLimited,
-        message: "Another file of payslips is being made. Try again in a moment.".to_owned(),
+        message: "Another payroll file is being made. Try again in a moment.".to_owned(),
         details: vec![crate::field_error("employee_ids", "BUSY")],
     }
 }
@@ -1206,6 +1256,29 @@ mod tests {
         assert_eq!(inputs["facts"][3][1], "نوفمبر 2026");
     }
 
+    /// Lists beside old payslips say what the payslip says.
+    #[test]
+    fn a_list_names_a_line_as_the_payslip_of_its_month() {
+        let codes = OLD_NAMES.iter().map(|(code, _, _)| *code);
+        let codes = codes.chain(OLD_WORDS.iter().map(|(code, _)| *code));
+        for code in codes.chain(["OVERTIME", "BONUS"]) {
+            for words in 0..=crate::payslips::PRINTED_WORDS {
+                let header = PayslipHeader { words, ..header() };
+                let today = (
+                    label_with(code, &header.component_names, PayslipLanguage::Ar),
+                    label_with(code, &header.component_names, PayslipLanguage::En),
+                );
+                let printed = (
+                    label_of(code, &header, PayslipLanguage::Ar),
+                    label_of(code, &header, PayslipLanguage::En),
+                );
+                assert_eq!(name_then(code, words, today), printed, "{code} {words}");
+            }
+        }
+        let own = ("مخالفات".to_owned(), "Fines".to_owned());
+        assert_eq!(name_then(OTHER_DEDUCTION, 0, own.clone()), own);
+    }
+
     #[test]
     fn labels_and_details() {
         assert_eq!(line_label("BASIC", PayslipLanguage::En), "Basic Salary");
@@ -1285,6 +1358,43 @@ mod tests {
         // One word for deductions in Arabic, «خصم» (T-0278 S10).
         assert_eq!(draft["sections"][1]["title"], "الخصومات");
         assert_eq!(draft["sections"][1]["total_label"], "إجمالي الخصومات");
+    }
+
+    /// s3f-3: apart from the net, with words that do not say he got them; a payslip without any prints as before.
+    #[test]
+    fn what_is_paid_outside_the_run_stands_apart_from_the_net() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        let inputs = |slip: &Payslip, language| {
+            layout_inputs(slip, &run(RunStatus::Locked), &header(), language, day)
+        };
+        let mut slip = payslip();
+        let plain = inputs(&slip, PayslipLanguage::En);
+        assert!(plain.get("outside").is_none());
+        let amount = |name_ar: &str, name_en: &str, amount| OutsideRunAmount {
+            code: "BONUS".to_owned(),
+            name_ar: name_ar.to_owned(),
+            name_en: name_en.to_owned(),
+            amount,
+        };
+        slip.facts.outside_run = vec![
+            amount("مكافأة", "Bonus", 50_000),
+            amount("عيدية", "Eid bonus", 1),
+        ];
+        let mut with = inputs(&slip, PayslipLanguage::En);
+        let outside = with.as_object_mut().unwrap().remove("outside").unwrap();
+        assert_eq!(with, plain);
+        assert_eq!(
+            outside["rows"],
+            json!([["Bonus", "500.00"], ["Eid bonus", "0.01"]])
+        );
+        assert_eq!(outside["total"], "500.01");
+        for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
+            let file = json!({
+                "lang": if language == PayslipLanguage::Ar { "ar" } else { "en" }, "title": "x", "draft": "",
+                "slips": [inputs(&slip, language)],
+            });
+            assert!(render_file(&file, true).is_ok());
+        }
     }
 
     /// T-0278 S10: a payslip calculated before keeps every word it was printed with, and only new ones say «خصم».

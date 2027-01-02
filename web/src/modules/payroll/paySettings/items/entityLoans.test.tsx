@@ -34,7 +34,7 @@ function open({ extra = [], locale, more = '', prepare }: { extra?: RequestHandl
 const pick = () => screen.findByRole('combobox', { name: 'الجهة القانونية' });
 const wages = () => screen.findByRole('combobox', { name: 'أقصى عدد رواتب شهرية للسلفة' });
 const wagesNow = () => screen.getByRole('combobox', { name: 'أقصى عدد رواتب شهرية للسلفة' });
-const several = () => screen.getByRole('checkbox', { name: 'السماح بأكثر من سلفة مفتوحة في الوقت نفسه' });
+const several = () => screen.getByRole('checkbox', { name: 'السماح بأكثر من سلفة مفتوحة للموظف في الوقت نفسه (لا يؤثر على حد السلفة)' });
 /** The policy stands first; the other limits have a button of their own. */
 const save = () => screen.getAllByRole('button', { name: 'حفظ التغييرات' })[0]!;
 const row = (key: string) => within(document.querySelector<HTMLElement>(`[data-item="${key}"]`)!);
@@ -75,7 +75,7 @@ describe('which legal entity', () => {
     await user.selectOptions(await pick(), '');
     expect(await screen.findByText(/جهات لها إعداد خاص: مؤسسة النموذج للخدمات/)).toBeInTheDocument();
     expect(options(wagesNow())).toHaveLength(26);
-    expect(screen.getByRole('button', { name: 'إضافة سلفة' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'إضافة سلفة' })).toBeInTheDocument();
   });
 
   it('the setting of the company names one he may not change, as it stands now', async () => {
@@ -116,7 +116,7 @@ describe('which legal entity', () => {
     expect(options(await pick())).toEqual(['شركة المثال للتجارة', 'مؤسسة النموذج للخدمات']);
     expect(await wages()).toBeEnabled();
     expect(screen.queryByRole('heading', { name: 'حدود أخرى' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'إضافة سلفة' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'إضافة سلفة' })).toBeNull();
     await waitFor(() => expect(document.querySelector('[data-item="LOAN"]')).not.toBeNull());
     // How many loans a type has is for who reads the values of the company.
     expect(screen.queryByText(/عدد السلف|لا سلف بهذا النوع/)).toBeNull();

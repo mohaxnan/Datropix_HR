@@ -33,6 +33,7 @@ use uuid::Uuid;
 use crate::entry_names::{
     self, EntryItem, KnownName, Remembered, match_key, same_item_key, spellings,
 };
+use crate::entry_switches::EntrySwitches;
 use crate::entry_ways::{EntryPaymentWay, ItemWays, Ways};
 use crate::group_rights::{GroupRight, on_run};
 use crate::runs::{self, EntryKind, EntrySource, PayrollRun, RunEntry, RunEntryInput};
@@ -287,8 +288,10 @@ pub async fn save(
         }
         Some(_) => {}
     }
+    let switches = EntrySwitches::read(&mut tx, Some(run.pay_group_id)).await?;
     for ready in judged.into_iter().filter_map(|row| row.ready) {
-        let item = runs::stored_item(&mut tx, caller, ready.input.kind, ready.item).await?;
+        let item =
+            runs::stored_item(&mut tx, caller, ready.input.kind, ready.item, &switches).await?;
         runs::insert_entry(
             &mut tx,
             caller,
@@ -455,6 +458,8 @@ struct Names {
     own: HashSet<(&'static str, String)>,
     /// The ready types the company switched off (T-0280 S2): (kind, code).
     stopped_types: HashSet<(String, String)>,
+    /// What the run's pay group states over that, and over the company's own names (s3a-5).
+    switches: EntrySwitches,
     /// How each addition is paid in the run's pay group (T-0280).
     ways: Ways,
     /// For the list in the file.
@@ -465,6 +470,7 @@ impl Names {
     async fn load(tx: &mut TenantTx, pay_group_id: Option<Uuid>) -> Result<Names, AppError> {
         let all = entry_names::all_remembered(tx).await?;
         let stopped_types = entry_names::stopped_types(tx).await?;
+        let switches = EntrySwitches::read(tx, pay_group_id).await?;
         let own_instead = entry_names::own_instead(tx).await?;
         let mut offered: BTreeSet<String> = [EntryKind::Addition, EntryKind::Deduction]
             .into_iter()
@@ -474,15 +480,19 @@ impl Names {
                     .map(move |code| (kind, *code))
             })
             .filter(|(kind, code)| {
-                !stopped_types.contains(&(kind.db_value().to_owned(), (*code).to_owned()))
-                    && !own_instead.contains(code)
+                let of_company =
+                    stopped_types.contains(&(kind.db_value().to_owned(), (*code).to_owned()));
+                !switches.is_off(*kind, code, of_company) && !own_instead.contains(code)
             })
             .filter_map(|(_, code)| entry_names::label(code))
             .map(|(name_ar, _)| name_ar.to_owned())
             .collect();
         offered.extend(
             all.iter()
-                .filter(|known| !known.stopped)
+                .filter(|known| {
+                    known.joined_into.is_none()
+                        && !switches.is_off(known.kind, &known.name.0, known.stopped)
+                })
                 .map(|known| known.name.1.clone()),
         );
         Ok(Names {
@@ -502,6 +512,7 @@ impl Names {
                 })
                 .collect(),
             stopped_types,
+            switches,
             ways: Ways::read(tx, pay_group_id).await?,
             offered,
         })
@@ -861,11 +872,17 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
                         .find_map(|key| names.remembered.get(&(kind.db_value(), key))),
                     EntryItem::Code(_) => None,
                 };
-                let stopped = match &item {
-                    EntryItem::Code(code) => names
-                        .stopped_types
-                        .contains(&(kind.db_value().to_owned(), code.clone())),
-                    EntryItem::Name { .. } => known.is_some_and(|(_, stopped)| *stopped),
+                let stopped = match (&item, known) {
+                    (EntryItem::Code(code), _) => {
+                        let of_company = names
+                            .stopped_types
+                            .contains(&(kind.db_value().to_owned(), code.clone()));
+                        names.switches.is_off(kind, code, of_company)
+                    }
+                    (EntryItem::Name { .. }, Some((name, of_company))) => {
+                        names.switches.is_off(kind, &name.0, *of_company)
+                    }
+                    (EntryItem::Name { .. }, None) => false,
                 };
                 let known = known.map(|(name, _)| name);
                 let item = known.map_or(item, |name| EntryItem::Code(name.0.clone()));
@@ -963,6 +980,7 @@ mod tests {
         Names {
             own: HashSet::new(),
             stopped_types: HashSet::new(),
+            switches: EntrySwitches::default(),
             ways: Ways::default(),
             remembered: HashMap::from([
                 (("DEDUCTION", match_key("عجز الصندوق")), till.clone()),
