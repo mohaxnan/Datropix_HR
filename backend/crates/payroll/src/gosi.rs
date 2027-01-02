@@ -1401,7 +1401,7 @@ mod tests {
         );
         let named = |regime, y, m| {
             let version = version_on(&rates, regime, date(y, m, 28)).unwrap();
-            version.next_entered_from.map(CivilDate::as_naive)
+            version.next_entered_from.map(|date| date.as_naive())
         };
         assert_eq!(named(new, 2027, 1), Some(date(2027, 2, 1)));
         assert_eq!(named(new, 2027, 2), Some(date(2028, 9, 1)));
