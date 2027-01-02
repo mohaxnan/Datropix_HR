@@ -1098,3 +1098,7 @@ Merge order: after #1028 and #1023.
   - A phone has no customise drawer: there the choice is on the page of the calculation settings.
   - Checks: focused tests, tsc, lint, private paths. Not run: the full suite, CI, a real server.
   - Review rows of #1051 done: a setting the page does not know goes back as it was read (q1051-1), the settings page reads again before a save and changes only what was touched (-2), a formula's allowance shows what is paid (-3), "runs created from now on" (-4), a failed read before the save says that nothing was saved (-5), a choice dropped by the standard table or hidden by the short one is not saved and that is said (-6). Run: calcSettings and tools tests 62 passed, tsc, lint. Not run: full suite, CI, real server.
+
+**Entry bundle (claude-web, 2027-01-02, branch `task/T-0280-entry-bundle-web`, by claude-orch's order).** Entry chunk 100.1 kB before, 53.1 kB after; start-up 449.0 and 402.0 kB.
+No strings or code of single pages were in it. A third was the list of files each lazy page needs, and about as much the table of the pages. The lists no longer name files that start-up has loaded; the table is a chunk of its own (`web/src/app/pages.tsx`, 46 kB), asked for together with the session. So a first visit downloads about the same in all, and a new page no longer makes the entry larger. The budgets were lowered to 60 and 445 kB.
+Checked: full web suite 279 files, 5,043 tests; typecheck, lint, build; the order of the requests in a browser on a slowed line, signed out. Not run: CI, a real server.
