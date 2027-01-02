@@ -19,13 +19,14 @@ use db::TenantTx;
 use kernel::{AppError, CivilDate, Money, Timestamp};
 use uuid::Uuid;
 
+use crate::corrections::{self, PayslipCorrectionWaitsFor};
 use crate::entry_ways::{EntryPaymentWay, Ways};
 use crate::runs::{EntryKind, PayrollRun, RunEntry, RunStatus};
 use crate::trips::IN_PAYROLL;
 use crate::{conflict, query_failed};
 
 /// The ready addition a trip is paid as.
-pub(crate) const BUSINESS_TRIP: &str = "ADD_READY_BUSINESS_TRIP";
+pub const BUSINESS_TRIP: &str = "ADD_READY_BUSINESS_TRIP";
 
 /// (trip, employee, amount, when it was decided, the run that carries it, its way there).
 type Row = (Uuid, Uuid, i64, DateTime<Utc>, Option<Uuid>, Option<String>);
@@ -142,6 +143,41 @@ pub(crate) async fn warn_by_hand(
         }
     }
     Ok(())
+}
+
+/// The approved trips of one employee that are not paid, as his final settlement names them (q1128-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnpaidTrips {
+    /// No run has them and none will: he is in no later one. How many.
+    pub count: i64,
+    pub amount: Money,
+    /// Any trip that is not paid, also one that a run which is not locked carries.
+    pub any: bool,
+}
+
+/// The [`UnpaidTrips`] of `employee_id`. No permission check: the caller checks its own.
+pub async fn unpaid_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<UnpaidTrips, AppError> {
+    let (count, amount, carried): (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE t.pay_run_id IS NULL), \
+                COALESCE(sum(t.amount) FILTER (WHERE t.pay_run_id IS NULL), 0)::bigint, \
+                count(*) FILTER (WHERE r.status <> 'LOCKED') \
+         FROM payroll_trips t LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
+         WHERE t.tenant_id = $1 AND t.employee_id = $2 AND t.status = 'APPROVED' AND t.amount > 0",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the unpaid trips of a leaver"))?;
+    let any = count + carried > 0;
+    let waits = corrections::waits_for(tx, &[employee_id]).await?;
+    let no_run = waits.get(&employee_id) == Some(&PayslipCorrectionWaitsFor::FinalSettlement);
+    let (count, amount) = if no_run { (count, amount) } else { (0, 0) };
+    Ok(UnpaidTrips {
+        count,
+        amount: Money::from_halalas(amount),
+        any,
+    })
 }
 
 /// The trips of one employee a run carries, as entries of it: for the month of a payslip that is worked out again.

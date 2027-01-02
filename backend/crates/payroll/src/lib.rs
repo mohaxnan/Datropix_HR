@@ -163,7 +163,7 @@ pub mod ticket_policy;
 pub mod time_locks;
 pub mod trial;
 pub mod trip_amount;
-mod trip_pay;
+pub mod trip_pay;
 pub mod trip_policies;
 pub mod trip_switch;
 pub mod trips;

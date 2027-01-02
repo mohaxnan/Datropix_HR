@@ -21303,10 +21303,10 @@ export interface components {
             sum: components["schemas"]["OpenDifferenceSum"];
         };
         /**
-         * @description What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent, locked or skipped without it; once that run is locked (or skipped, T-0244 S5), the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so his final settlement takes it; also one that his settlement was sent with. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
+         * @description What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent, locked or skipped without it; once that run is locked (or skipped, T-0244 S5), the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so his final settlement takes it; also one that his settlement was sent with. AFTER_SETTLEMENT: the same, but his final settlement is confirmed without it, so nothing takes it by itself: pay or take it by hand, then mark it as settled outside on the attendance sheet. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
          * @enum {string}
          */
-        OpenDifferenceState: "UNDECIDED" | "NO_RUN" | "NOT_IN_RUN" | "PASSED" | "CONSENT_MISSING" | "OVER_LIMIT" | "FINAL_SETTLEMENT" | "IN_RUN" | "NOT_PRICED";
+        OpenDifferenceState: "UNDECIDED" | "NO_RUN" | "NOT_IN_RUN" | "PASSED" | "CONSENT_MISSING" | "OVER_LIMIT" | "FINAL_SETTLEMENT" | "AFTER_SETTLEMENT" | "IN_RUN" | "NOT_PRICED";
         /** @description How many differences, and their amounts on both sides. */
         OpenDifferenceSum: {
             /** @description Overtime in favour of employees that the month of the day paid by hand, above 0: HR hands it over, no run pays it. Not in `to_pay`. Not sent when there is none. */
@@ -28857,6 +28857,8 @@ export interface components {
             termination_type: components["schemas"]["TerminationType"];
             /** @description Monthly sheets that are still open although a run was sent without them (warning PAID_WITHOUT_SHEET), oldest first. What they will say about him is not known yet. Filled where `attendance_differences` is. Always sent. */
             unconfirmed_sheets?: components["schemas"]["UnconfirmedSheet"][];
+            /** @description Approved business trips of his that no payroll run has or will have, how many and their sum (warning BUSINESS_TRIPS_UNPAID). They are in no amount of this settlement: pay them with an addition or outside it. Null when there is none. Filled where `attendance_differences` is. Always sent. */
+            unpaid_trips?: components["schemas"]["SettlementUnpaidTrips"] | null;
             /**
              * @description Monthly wage the award is based on: the rules' `wage_components` of the last contract and every recurring
              *     allowance of the employee valid on the last working day.
@@ -28873,6 +28875,9 @@ export interface components {
              *     to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
              *     used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
              *     amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+             *     BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more; not in `net_amount`, it stops nothing; not in
+             *     the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips while an approved trip of his is
+             *     not paid, by nobody yet or by a run that is not locked: see that he is not paid twice; it stops nothing; not in the list),
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they
              *     are not in `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
@@ -29032,7 +29037,8 @@ export interface components {
         SettlementDifferenceLine: {
             /**
              * @description What it is worth, as a payroll run would pay it; below zero = taken from him. The days of one month are priced one after
-             *     another, so they add up to the one line of a run. Null while it cannot be priced or its overtime is not answered.
+             *     another, so they add up to the one line of a run; one that is not taken says what it would add, and a later change of its
+             *     day is measured as if it had not been. Null while it cannot be priced or its overtime is not answered.
              */
             amount: components["schemas"]["Money"] | null;
             /** @description The part for overtime when its month paid overtime by hand: in neither `amount` nor the net, for HR to settle by hand. Null when there is none. */
@@ -29637,6 +29643,16 @@ export interface components {
         SettlementSheetState: "NOT_ASKED" | "PENDING" | "CONFIRMED" | "DISMISSED";
         /** @enum {string} */
         SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
+        /** @description Approved business trips that no payroll run pays any more. */
+        SettlementUnpaidTrips: {
+            /** @description Their sum. */
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description 1 or more.
+             */
+            count: number;
+        };
         /** @description One part of the monthly wage on the last working day, as calculated. */
         SettlementWagePart: {
             /** @description A month. Of an item with a formula what it gives for a full month; of housing never less than the contract. */
@@ -44754,7 +44770,7 @@ export interface operations {
                 /** @description The month whose salary HR added it to (`YYYY-MM`). */
                 salary_month?: string;
                 /** @description What it waits for. */
-                state?: "UNDECIDED" | "NO_RUN" | "NOT_IN_RUN" | "PASSED" | "CONSENT_MISSING" | "OVER_LIMIT" | "FINAL_SETTLEMENT" | "IN_RUN" | "NOT_PRICED";
+                state?: "UNDECIDED" | "NO_RUN" | "NOT_IN_RUN" | "PASSED" | "CONSENT_MISSING" | "OVER_LIMIT" | "FINAL_SETTLEMENT" | "AFTER_SETTLEMENT" | "IN_RUN" | "NOT_PRICED";
             };
             header?: never;
             path?: never;
