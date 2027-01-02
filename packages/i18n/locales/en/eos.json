@@ -234,7 +234,11 @@
       "OVERDUE": "Past the last day to pay"
     },
     "total_one": "1 settlement",
-    "total_other": "{{count}} settlements"
+    "total_other": "{{count}} settlements",
+    "notPaidHint": "Drafts, cancelled settlements and those with a net of zero or less are found too. To come closer to what is waiting to be paid, choose the status Confirmed as well.",
+    "byNumber": "Sort by employee number",
+    "earlier": "The file was downloaded, but the filters or the order changed while it was being prepared: it holds what you had chosen before. Download it again for what you see now.",
+    "net": "Net:"
   },
   "detail": {
     "back": "Back to settlements",
@@ -1024,7 +1028,9 @@
       "refused": "The settlement was not sent: the calculated amount changed after another one was set by hand. Save the amount again under “Award and leave balance”, or go back to the calculated one, then send it.",
       "refusedRecalculate": "The settlement was not sent: the calculated amount changed after another one was set by hand. Recalculate, save the amount again or go back to the calculated one, then send it.",
       "recalculate": "Recalculate",
-      "recalculated": "The settlement was recalculated with today's data. Check what you typed against the amount calculated now, then save it."
+      "recalculated": "The settlement was recalculated with today's data. Check what you typed against the amount calculated now, then save it.",
+      "changedByOther": "What you typed was not saved: somebody else changed this amount after you opened this window. This is what is paid now:",
+      "goOn": "Go on editing"
     },
     "history": {
       "open": "Edit history",
@@ -1114,7 +1120,8 @@
       "AMOUNTS_CHANGED": "Nothing was saved: the calculated amount changed since the last calculation. Recalculate here, check the difference, then save. What you typed stays.",
       "NOTHING_TO_UNDO": "There is no edit: the calculated amount is the one that is paid. Close this window.",
       "KEY_REUSED": "What you sent the first time was saved, then somebody else changed it. Close this window and check the list.",
-      "TOO_MANY": "Nothing was saved: the settlement has reached the limit. Delete an item first."
+      "TOO_MANY": "Nothing was saved: the settlement has reached the limit. Delete an item first.",
+      "AMOUNT_CHANGED": "What you typed was not saved: somebody else changed this amount. Close this window and check it as it is now."
     }
   }
 }

@@ -206,6 +206,12 @@ pub type GuardFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + S
 pub trait DecideGuard: Send + Sync {
     fn check<'a>(&'a self, tx: &'a mut TenantTx, attempt: DecideAttempt<'a>) -> GuardFuture<'a>;
 
+    /// Does it refuse some people and not others (q1092-3)? Then the list of what waits for somebody asks it for each request and says
+    /// its refusal there. The others are asked when one request is opened. `check` must only read.
+    fn judges_people(&self) -> bool {
+        false
+    }
+
     /// The same for a RETURNED request its requester sends again (s938-3): `Err` refuses it. Default: allowed.
     fn check_resubmit<'a>(
         &'a self,
@@ -350,10 +356,7 @@ impl Approvals {
         tx: &mut TenantTx,
         attempt: DecideAttempt<'_>,
     ) -> Result<(), AppError> {
-        for guard in &self.decide_guards {
-            guard.check(tx, attempt).await?;
-        }
-        Ok(())
+        ask_decide_guards(&self.decide_guards, tx, attempt).await
     }
 
     /// Runs every cancel guard; the first refusal wins.
@@ -366,6 +369,18 @@ impl Approvals {
     pub(crate) fn now(&self) -> DateTime<Utc> {
         self.clock.now()
     }
+}
+
+/// Asks every one of `guards`; the first refusal wins.
+pub(crate) async fn ask_decide_guards(
+    guards: &[Arc<dyn DecideGuard>],
+    tx: &mut TenantTx,
+    attempt: DecideAttempt<'_>,
+) -> Result<(), AppError> {
+    for guard in guards {
+        guard.check(tx, attempt).await?;
+    }
+    Ok(())
 }
 
 /// The civil date in Saudi Arabia at `instant`.

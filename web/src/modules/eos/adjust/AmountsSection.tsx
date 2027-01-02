@@ -1,5 +1,5 @@
 import { HistoryIcon, PencilIcon, RefreshCwIcon } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -114,6 +114,9 @@ function PartRow({ settlement, part, onEdit }: { settlement: Settlement; part: P
   );
 }
 
+/** Another edit stands than the one that was on the screen (409). */
+const STALE = 'adjust.refused.STALE_VERSION';
+
 function AmountDialog({ settlement, part, onRead, onRecalculated, onDone, onClose }: DraftDialogProps & { part: Part; onRecalculated: (now: Settlement) => void }) {
   const { t } = useEosTranslation();
   const client = useApiClient();
@@ -122,12 +125,29 @@ function AmountDialog({ settlement, part, onRead, onRecalculated, onDone, onClos
   const [values, setValues] = useState<AmountValues>({ back: false, amount: edit ? sarInputValue(edit.amount) : '', reason: '', accept: false });
   const { saving, errors, setErrors, refused, setRefused, failure, unsure, save } = useDraftSave({ settlement, fields: ['amount', 'reason', 'accept'] as const, onRead, onDone });
   const set = (change: Partial<AmountValues>) => setValues((current) => ({ ...current, ...change }));
-  const [recalculation, setRecalculation] = useState<'running' | 'done' | ApiFailure | null>(null);
+  const [recalculation, setRecalculation] = useState<'running' | 'done' | 'looked' | ApiFailure | null>(null);
   const running = recalculation === 'running';
+  const notes = useRef<HTMLDivElement>(null);
+  // The button that was pressed is gone: on to what is checked next, the amount or the choice to go back.
+  useEffect(() => {
+    if (recalculation !== 'done' && recalculation !== 'looked') return;
+    const form = notes.current?.closest('form');
+    (form?.querySelector<HTMLElement>('input[name="amount"]') ?? form?.querySelector<HTMLElement>('input[name="what"]:checked'))?.focus();
+  }, [recalculation]);
+  // The amount somebody else saved meanwhile, once it was read.
+  const present = partOf(settlement, part);
+  const other = refused === STALE && present.edit?.id !== edit?.id ? present : null;
   const below = belowBy(values, calculated);
   const typed = values.back ? null : sarOf(values.amount);
 
-  /** After a refusal: today's amount, with everything typed still there. The difference is another one, so it is accepted anew. */
+  /** What stands now is what the next save answers to; what was typed stays, and a difference is accepted anew. */
+  function goOnFrom(now: ReturnType<typeof partOf>) {
+    setSeen(now);
+    setValues((current) => ({ ...current, back: current.back && now.edit !== null, accept: false }));
+    setRefused(null);
+  }
+
+  /** After a refusal: today's amount, with everything typed still there. */
   async function recalculate() {
     setRecalculation('running');
     const outcome = await callApi(() => eosApi.recalculate(client, settlement.id, {}));
@@ -137,12 +157,16 @@ function AmountDialog({ settlement, part, onRead, onRecalculated, onDone, onClos
       if (sentence) setRefused(sentence);
       return;
     }
-    const now = partOf(outcome.data, part);
-    setSeen(now);
-    setValues((current) => ({ ...current, back: current.back && now.edit !== null, accept: false }));
-    setRefused(null);
-    setRecalculation('done');
     onRecalculated(outcome.data);
+    const now = partOf(outcome.data, part);
+    if (now.edit?.id !== edit?.id) {
+      // Somebody else set an amount meanwhile: his is looked at first.
+      setRecalculation(null);
+      setRefused(STALE);
+      return;
+    }
+    goOnFrom(now);
+    setRecalculation('done');
   }
 
   function submit() {
@@ -154,7 +178,7 @@ function AmountDialog({ settlement, part, onRead, onRecalculated, onDone, onClos
     }
     const sent = { amount, reason: values.reason.trim() };
     return save(
-      () => eosApi.setAmount(client, settlement.id, { part, ...sent, seen_calculated: calculated, accept_below_calculated: below > 0 && values.accept }),
+      () => eosApi.setAmount(client, settlement.id, { part, ...sent, seen_calculated: calculated, expected_edit_id: edit?.id ?? null, accept_below_calculated: below > 0 && values.accept }),
       (now) => amountStands(now, part, sent),
     );
   }
@@ -175,14 +199,38 @@ function AmountDialog({ settlement, part, onRead, onRecalculated, onDone, onClos
       submitDisabled={refused !== null}
       submitLabel={unsure ? t('adjust.again') : t('adjust.amounts.save')}
     >
-      <SaveNotes unsure={unsure} refused={refused} />
+      <SaveNotes unsure={unsure} refused={refused === STALE ? (other ? null : 'adjust.refused.AMOUNT_CHANGED') : refused} />
+      {other ? (
+        <InlineMessage tone="warning" role="alert">
+          <p>{t('adjust.amounts.changedByOther')}</p>
+          <p className="font-medium">
+            <Money halalas={other.paid} unit />
+          </p>
+          {other.edit ? (
+            <>
+              <p className="break-words">
+                {t('adjust.reason')}: {other.edit.reason}
+              </p>
+              <MadeBy by={other.edit.edited_by} at={other.edit.edited_at} />
+            </>
+          ) : (
+            <p>{t('adjust.amounts.asCalculated')}</p>
+          )}
+          <Button type="button" variant="outline" size="sm" className="mt-2 max-sm:h-11" onClick={() => {
+            goOnFrom(other);
+            setRecalculation('looked');
+          }}>
+            {t('adjust.amounts.goOn')}
+          </Button>
+        </InlineMessage>
+      ) : null}
       {refused === 'adjust.refused.AMOUNTS_CHANGED' ? (
         <Button type="button" variant="outline" className="self-start max-md:h-11" disabled={running} onClick={() => void recalculate()}>
           <RefreshCwIcon aria-hidden="true" />
           {t('adjust.amounts.recalculate')}
         </Button>
       ) : null}
-      <div role="status" className="empty:hidden">
+      <div ref={notes} role="status" className="empty:hidden">
         {recalculation === 'done' ? <InlineMessage tone="info">{t('adjust.amounts.recalculated')}</InlineMessage> : null}
       </div>
       <fieldset disabled={unsure || saving || running} className="contents">

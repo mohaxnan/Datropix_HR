@@ -207,7 +207,7 @@ function SettlementsTable({ items, order, onSort }: { items: readonly Settlement
         <thead className="bg-muted text-muted-foreground">
           <tr>
             {COLUMNS.map(({ key, sort, money }) => (
-              <SortHeader key={key} label={t(`col.${key}`)} code={sort} order={order} onSort={onSort} className={cn('px-3 whitespace-nowrap', money && 'text-end')} />
+              <SortHeader key={key} label={t(`col.${key}`)} sortLabel={sort === 'EMPLOYEE' ? t('list.byNumber') : undefined} code={sort} order={order} onSort={onSort} className={cn('px-3 whitespace-nowrap', money && 'text-end')} />
             ))}
             <th scope="col" className={thClasses}>
               <span className="sr-only">{t('list.view')}</span>
@@ -228,6 +228,10 @@ function SettlementsTable({ items, order, onSort }: { items: readonly Settlement
                       <bdi dir="ltr" className="font-mono">{s.employee.employee_code}</bdi>
                     </span>
                   ) : null}
+                  {/* On a phone its column is off the screen; read aloud there. */}
+                  <span className="block text-xs whitespace-nowrap sm:hidden" aria-hidden="true">
+                    {t('list.net')} <Money halalas={s.net_amount} />
+                  </span>
                 </th>
                 <td className={tdClasses}>
                   <TwoDates day={s.last_working_day} />

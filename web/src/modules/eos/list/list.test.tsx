@@ -76,6 +76,8 @@ describe('the list of settlements (T-0290 W5)', () => {
     await waitFor(() => expect(names()).toEqual([name(1)]));
     await user.click(screen.getByRole('button', { name: 'Filters' }));
     const panel = await screen.findByRole('dialog', { name: 'Filters' });
+    await user.selectOptions(within(panel).getByLabelText('Payment'), 'NOT_PAID');
+    expect(within(panel).getByText(/Drafts, cancelled settlements and those with a net of zero or less are found too/)).toBeInTheDocument();
     await user.selectOptions(within(panel).getByLabelText('Payment'), 'OVERDUE');
     expect(within(panel).getByText(/Only settlements of exit cases are found/)).toBeInTheDocument();
     await user.type(within(panel).getByLabelText('Last working day from'), '2026-02-01');
@@ -115,6 +117,25 @@ describe('the list of settlements (T-0290 W5)', () => {
     expect(screen.getByRole('columnheader', { name: /Last working day/ })).toHaveAttribute('aria-sort', 'descending');
     await user.click(screen.getByRole('button', { name: /Last working day/ }));
     await waitFor(() => expect(names()).toEqual([name(2), name(1), name(0)]));
+    // The name is what one reads, the number is what it sorts by (q1101-3).
+    await user.click(screen.getByRole('button', { name: 'Sort by employee number' }));
+    await waitFor(() => expect(last()).toEqual({ sort: 'EMPLOYEE', order: 'ASC' }));
+  });
+
+  it('the filters change while the file is prepared: says that it holds the earlier ones (q1101-2)', async () => {
+    const { open, extra } = await world();
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    extra.push(http.get(`${LIST}/xlsx`, async () => void (await held)));
+    const { user } = open();
+    await screen.findByRole('table');
+    await user.click(screen.getByRole('button', { name: 'Download Excel' }));
+    await user.click(screen.getByRole('button', { name: 'Draft' }));
+    release();
+    expect(await screen.findByText(/it holds what you had chosen before/)).toBeInTheDocument();
+    expect(saveBlob).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Confirmed' }));
+    await waitFor(() => expect(screen.queryByText(/it holds what you had chosen before/)).toBeNull());
   });
 
   it('a place in the list that is gone: the list starts again and says so, until something else is asked (q1068-1)', async () => {

@@ -53,7 +53,7 @@ export function SettlementFiltersPanel({ filters, onApply, onClose }: { filters:
             <DialogTitle>{t('exit.filter.title')}</DialogTitle>
             <DialogDescription>{t('exit.filter.text')}</DialogDescription>
           </div>
-          {choice('payment', PAYMENTS.map((key) => [key, t(`list.payment.${key}`)]), draft.payment === 'OVERDUE' ? t('list.overdueHint') : undefined)}
+          {choice('payment', PAYMENTS.map((key) => [key, t(`list.payment.${key}`)]), draft.payment === 'OVERDUE' ? t('list.overdueHint') : draft.payment === 'NOT_PAID' ? t('list.notPaidHint') : undefined)}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t('exit.filter.from')}>{(control) => <Input {...control} type="date" name="from" value={draft.from} onChange={(event) => set({ from: event.target.value })} />}</Field>
             <Field label={t('exit.filter.to')} error={wrong ? t('exit.filter.toBeforeFrom') : undefined}>

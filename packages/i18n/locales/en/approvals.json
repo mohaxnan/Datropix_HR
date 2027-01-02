@@ -368,6 +368,27 @@
     "consentRefused": "This loan cannot be approved: the employee said no to its deduction, and a paper attached now does not change that. This request cannot be edited: reject it, then a new one with a smaller installment is sent. Your decision was not saved.",
     "insufficientBalance": "The employee's balance no longer covers this request's days: the balance changed, or the request's days were counted again since it was sent. Your decision was not saved. You can reject it or return it for changes, or adjust the balance first."
   },
+  "cannotApprove": {
+    "title": "You cannot approve this request.",
+    "why": {
+      "PREPARED_THE_SETTLEMENT": "You took part in preparing this settlement, and whoever prepared a settlement does not approve it.",
+      "PREPARED_THE_RUN": "You took part in preparing this payroll run, and whoever prepared a run does not approve it.",
+      "DECIDES_TWICE": "You approved another step of this request or gave it away, and one person never decides two.",
+      "LATER_STEP": "A later step of this request waits for you alone, and one person never decides two.",
+      "CONSENT_REQUIRED": "The deduction of this loan is above the limit from which the employee's consent is asked for, and it has not been recorded yet. The employee answers from their own account, or a paper they signed is attached to the loan.",
+      "CONSENT_REFUSED": "The employee did not agree to the deduction of this loan, and a paper attached now does not change that. Reject it, then a new request with a smaller installment is sent.",
+      "INSUFFICIENT_BALANCE": "The employee's balance no longer covers the days of this request.",
+      "STATEMENT_WINDOW_OPEN": "The time for the employee's statement is still running, and no statement has arrived.",
+      "INACTIVE": "The employee is no longer active."
+    },
+    "next": {
+      "ANOTHER_APPROVER": "Another approver of this step can approve it.",
+      "HAND_OVER": "No other approver of this step can approve it. Ask somebody who may act for approvers to give the step to someone else or to decide it.",
+      "REASON_FIRST": "Nobody can approve it while this is so."
+    },
+    "rejectOrReturn": "You can still reject it or return it for changes.",
+    "reject": "You can still reject it."
+  },
   "inbox": {
     "title": "Approvals",
     "subtitle": "Requests waiting for your decision, your past decisions and your delegations.",

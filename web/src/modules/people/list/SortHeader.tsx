@@ -9,6 +9,7 @@ import { usePeopleTranslation } from '../usePeopleTranslation';
  */
 export function SortHeader<S extends string>({
   label,
+  sortLabel,
   code,
   order,
   onSort,
@@ -16,6 +17,8 @@ export function SortHeader<S extends string>({
   className,
 }: {
   label: string;
+  /** What the button says when the column sorts by something other than its heading. */
+  sortLabel?: string;
   code: S | null;
   locked?: boolean;
   order: { sort: S; descending: boolean };
@@ -44,7 +47,8 @@ export function SortHeader<S extends string>({
     <th scope="col" aria-sort={sorted ? (order.descending ? 'descending' : 'ascending') : undefined} className={cn(thClasses, 'py-1.5', className)}>
       <button
         type="button"
-        aria-label={t('list.sort.by', { column: label })}
+        aria-label={sortLabel ?? t('list.sort.by', { column: label })}
+        title={sortLabel}
         onClick={() => onSort(code)}
         className="-mx-2 inline-flex min-h-11 items-center gap-1 rounded-input px-2 text-start font-medium outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring md:min-h-9"
       >

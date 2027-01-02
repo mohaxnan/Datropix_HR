@@ -907,6 +907,8 @@ struct EosIds {
     exit_to_close: Uuid,
     /// T-0290 S-G: the calculated award of `draft`, and its entry and remark (version 1).
     award: kernel::Money,
+    /// The amount somebody set for it (q1092-6).
+    award_edit: Uuid,
     entry: Uuid,
     remark: Uuid,
 }
@@ -3483,6 +3485,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         exit_to_cancel,
         exit_to_close,
         award,
+        award_edit,
         entry,
         remark,
     } = fixture.eos;
@@ -3845,23 +3848,14 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
-        case(
-            "PUT",
-            "/v1/eos/settlements/{settlement_id}/amounts",
-            format!("/v1/eos/settlements/{draft}/amounts"),
-            Some(json!({
-                "part": "AWARD", "amount": award.halalas() + 1, "seen_calculated": award,
-                "reason": "Synthetic matrix reason"
-            })),
-            ADMINS,
-        ),
         // Back to the calculated amount, so that the draft is sent below after its recalculation.
         case(
             "PUT",
             "/v1/eos/settlements/{settlement_id}/amounts",
             format!("/v1/eos/settlements/{draft}/amounts"),
             Some(json!({
-                "part": "AWARD", "amount": null, "seen_calculated": award, "reason": "Synthetic matrix reason"
+                "part": "AWARD", "amount": null, "seen_calculated": award, "expected_edit_id": award_edit,
+                "reason": "Synthetic matrix reason"
             })),
             ADMINS,
         ),
@@ -4429,6 +4423,17 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         drafts.push((draft.id, draft.award_calculated));
     }
     let (draft, award) = drafts[0];
+    let award_edit: Uuid = sqlx::query_scalar(
+        "INSERT INTO eos_settlement_edits (tenant_id, settlement_id, part, calculated, amount, reason, edited_by_membership_id) \
+         SELECT $1, $2, 'AWARD', $3::bigint, $3::bigint + 1, 'Synthetic matrix reason', m.id FROM user_memberships m \
+         WHERE m.tenant_id = $1 ORDER BY m.id LIMIT 1 RETURNING id",
+    )
+    .bind(t)
+    .bind(draft)
+    .bind(award.halalas())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     // T-0290 S-G: an entry and a remark of the first one.
     let entry: Uuid = sqlx::query_scalar(
         "INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, idempotency_key, \
@@ -4557,6 +4562,7 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         loan_type,
         draft,
         award,
+        award_edit,
         entry,
         remark,
         to_cancel: drafts[1].0,
@@ -7391,6 +7397,7 @@ fn the_matrix_lists_every_documented_operation() {
             to_cancel: Uuid::nil(),
             to_pay: Uuid::nil(),
             award: kernel::Money::from_halalas(0),
+            award_edit: Uuid::nil(),
             entry: Uuid::nil(),
             remark: Uuid::nil(),
             to_reverse: (Uuid::nil(), Uuid::nil()),

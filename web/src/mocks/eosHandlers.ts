@@ -339,7 +339,7 @@ function byHandOf(db: EosDb, id: string) {
 function editInForce(edits: readonly SettlementAmountChange[] | undefined, part: 'AWARD' | 'LEAVE', calculated: number): Settlement['award_edit'] {
   const last = edits?.filter((edit) => edit.part === part).at(-1);
   if (!last || last.is_calculated) return null;
-  return { amount: last.amount, made_for: last.calculated, outdated: last.calculated !== calculated, below_calculated: Math.max(0, calculated - last.amount), reason: last.reason ?? '', edited_at: last.at, edited_by: last.by };
+  return { id: uuid('b7000000', edits!.indexOf(last) + 1), amount: last.amount, made_for: last.calculated, outdated: last.calculated !== calculated, below_calculated: Math.max(0, calculated - last.amount), reason: last.reason ?? '', edited_at: last.at, edited_by: last.by };
 }
 
 /** What the items of the company give for a settlement (`payroll::for_settlement`): a wage part or a run's own line is not among them. */
@@ -791,8 +791,9 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
         const [calculated, standing] = part === 'AWARD' ? [today.award_calculated, today.award_edit] : [today.leave_calculated, today.leave_edit];
         if (input.seen_calculated !== calculated) return conflict('seen_calculated', 'AMOUNTS_CHANGED');
         const amount = input.amount == null || input.amount === calculated ? null : input.amount;
-        if (amount === null && !standing) return invalid('amount', 'NOTHING_TO_UNDO');
         if (amount !== null && standing?.amount === amount && !standing.outdated && standing.reason === reason) return HttpResponse.json(asRead(db, settlement));
+        if ((standing?.id ?? null) !== input.expected_edit_id) return conflict('expected_edit_id', 'STALE_VERSION');
+        if (amount === null && !standing) return invalid('amount', 'NOTHING_TO_UNDO');
         if (amount !== null && amount < calculated && !input.accept_below_calculated) return conflict('amount', 'BELOW_CALCULATED');
         const row = { part, by: null, calculated };
         if (!hand.edits.some((edit) => edit.part === part)) hand.edits.push({ ...row, amount: calculated, is_calculated: true, reason: null, at: settlement.calculated_at });

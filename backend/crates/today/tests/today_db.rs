@@ -391,7 +391,7 @@ async fn the_daily_run_writes_alerts_once_and_each_user_reads_his_own() {
         .unwrap();
     assert_eq!(summary.unread_alerts, 0);
     let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
-    today::notify::scan(&mut tx, now()).await.unwrap();
+    today::notify::scan(&mut tx, &[], now()).await.unwrap();
     let bell = alerts::inbox::unread_of(&mut tx, w.hr.membership_id)
         .await
         .unwrap();

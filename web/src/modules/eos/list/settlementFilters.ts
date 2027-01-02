@@ -10,7 +10,7 @@ export interface SettlementOrder {
 /** The newest first, as the server answers by itself. */
 export const DEFAULT_ORDER: SettlementOrder = { sort: 'CREATED', descending: true };
 
-/** The same column again turns it round. Another one starts with the newest day or the largest amount; names start at the first. */
+/** The same column again turns it round. Another one starts with the newest day or the largest amount; employees start at the first number. */
 export const nextOrder = (now: SettlementOrder, sort: SettlementSort): SettlementOrder =>
   now.sort === sort ? { sort, descending: !now.descending } : { sort, descending: sort !== 'EMPLOYEE' };
 
