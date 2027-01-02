@@ -324,6 +324,7 @@ pub(super) mod tests {
             missing_punch: false,
             no_pattern: false,
             worked_minutes: 0,
+            planned_minutes: 0,
             late_minutes: 0,
             exact_late_minutes: 0,
             early_leave_minutes: 0,

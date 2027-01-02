@@ -381,6 +381,46 @@ pub(crate) struct Leaver {
     /// The attendance sheet of the settlement is confirmed for the days of today: an open monthly sheet counts as it stands, with the
     /// overtime the reviewer saw. Else nothing of an open sheet counts.
     pub reviewed: bool,
+    /// The days of the attendance sheet of the settlement when it was dismissed: nothing of them counts, wherever attendance comes from.
+    pub left_out: DaySet,
+}
+
+/// Some days within 128 days of each other: more than the two months the attendance sheet of a settlement can have.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct DaySet {
+    first: NaiveDate,
+    bits: u128,
+}
+
+impl DaySet {
+    /// None: the days are too far apart.
+    pub(crate) fn of(days: &[NaiveDate]) -> Option<Self> {
+        let Some(first) = days.iter().min().copied() else {
+            return Some(DaySet::default());
+        };
+        let mut bits = 0;
+        for day in days {
+            bits |= Self::bit(first, *day)?;
+        }
+        Some(DaySet { first, bits })
+    }
+
+    fn bit(first: NaiveDate, day: NaiveDate) -> Option<u128> {
+        let place = u32::try_from((day - first).num_days()).ok()?;
+        1u128.checked_shl(place)
+    }
+
+    pub(crate) fn has(self, day: NaiveDate) -> bool {
+        Self::bit(self.first, day).is_some_and(|bit| self.bits & bit != 0)
+    }
+
+    /// Is one of them in `first..=last`?
+    pub(crate) fn touches(self, (first, last): Span) -> bool {
+        first
+            .iter_days()
+            .take_while(|day| *day <= last)
+            .any(|day| self.has(day))
+    }
 }
 
 impl Basis {
@@ -666,8 +706,18 @@ pub(crate) async fn read(
                         days.1,
                     )
                     .await?;
+                    let left_out = basis.leaver.map(|leaver| leaver.left_out);
+                    let left_out = left_out.unwrap_or_default();
                     let count = |days: &[JudgedDay], only: Option<Span>| {
-                        live(days, only, late_rule, as_before, &unpaid_types)
+                        let (left, counted): (Vec<JudgedDay>, Vec<JudgedDay>) = days
+                            .iter()
+                            .cloned()
+                            .partition(|one| left_out.has(one.day.date));
+                        let mut found = live(&counted, only, late_rule, as_before, &unpaid_types);
+                        // Nothing of these counts, and their overtime is said as not paid.
+                        found.waiting +=
+                            live(&left, only, late_rule, as_before, &unpaid_types).waiting;
+                        found
                     };
                     for (employee, days) in &computed {
                         month.people.insert(*employee, count(days, None));

@@ -176,6 +176,8 @@ pub struct SheetDay {
     /// No pattern applies, and he is not exempt from punching.
     pub no_pattern: bool,
     pub worked_minutes: i64,
+    /// As [`ComputedDay::planned_minutes`]. Not known (0) of a confirmed day.
+    pub planned_minutes: i64,
     pub late_minutes: i64,
     /// Before rounding.
     pub exact_late_minutes: i64,
@@ -228,6 +230,7 @@ impl From<&ComputedDay> for SheetDay {
                 && day.shift_id.is_none()
                 && !result.exempt,
             worked_minutes: result.worked_minutes,
+            planned_minutes: day.planned_minutes,
             late_minutes: if absent { 0 } else { result.late_minutes },
             exact_late_minutes: if absent { 0 } else { exact_late_minutes },
             early_leave_minutes: if waits { 0 } else { result.early_leave_minutes },
@@ -366,6 +369,7 @@ mod tests {
             result,
             with_absence: None,
             overtime_requested_minutes: None,
+            planned_minutes: 0,
             deduction_exempt: false,
             excuse_taken_back: false,
         })
@@ -526,6 +530,7 @@ mod tests {
                 },
                 with_absence: None,
                 overtime_requested_minutes: None,
+                planned_minutes: 0,
                 deduction_exempt: false,
                 excuse_taken_back: false,
             })

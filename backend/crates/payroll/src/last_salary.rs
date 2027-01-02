@@ -7,7 +7,9 @@
 //!   charges, court holds and their limits and order are those of a run. His open run of the month is used with what was entered for him. A loan
 //!   instalment takes its room under the limits as in a run, but its line is left out: the settlement takes the whole loan.
 //! - **Attendance** is the confirmed monthly sheet. While that one is open, the confirmed sheet of the settlement. Else nothing of it counts,
-//!   and that is said. Changed days of earlier months are not here: [`crate::settlement_differences`].
+//!   and that is said. When the sheet of the settlement was dismissed (T-0326), nothing of its days counts from any source: neither what they
+//!   add nor what they take. Overtime that is recorded and in no amount is said ([`SettlementSalaryMonth::overtime_unpaid_minutes`]).
+//!   Changed days of earlier months are not here: [`crate::settlement_differences`].
 //! - **Closed meanwhile.** A run that is sent or locked without him while a sent settlement has the month ends nothing: that month stands
 //!   in the settlement as it was sent, for no calculation opens a closed month again ([`closed_since`] says so). Only while its penalties and
 //!   custody charges are still open for what it takes of them: otherwise it is RUN_CLOSED, and the settlement goes back to DRAFT (q1138-12).
@@ -36,7 +38,7 @@ use serde::{Deserialize, Serialize};
 use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
-use crate::attendance_month::{Basis, Leaver};
+use crate::attendance_month::{Basis, DaySet, Leaver};
 use crate::calc::{LineKind, PayLine};
 use crate::corrections::month_text;
 use crate::payslips::{
@@ -117,6 +119,8 @@ pub enum SettlementSalaryAttendance {
     Records,
     /// Nobody confirmed the days: nothing is added or taken off for attendance.
     NotReviewed,
+    /// The sheet of the settlement was dismissed: it goes on without them.
+    LeftOut,
     /// His pay group takes nothing from attendance.
     NotUsed,
 }
@@ -168,6 +172,10 @@ pub struct SettlementSalaryMonth {
     pub kept_back: Money,
     /// Overtime and additions his pay group pays by hand: not in `amount`.
     pub outside_amount: Money,
+    /// Overtime recorded in the month that is in no amount, less what was entered by hand; 0 in a month calculated before this existed.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub overtime_unpaid_minutes: i64,
     /// The run of the month was locked once and its bank file was exported, then it was reopened: make sure that the bank did not pay him.
     pub bank_file_exported: bool,
     /// Halalas: the earnings less the deductions of `lines`. Below zero it is taken.
@@ -205,6 +213,8 @@ pub struct Asked<'a> {
     pub last_day: NaiveDate,
     /// The attendance sheet of the settlement is confirmed for the days of today.
     pub reviewed: bool,
+    /// The days of its attendance sheet, when it was dismissed.
+    pub left_out: &'a [NaiveDate],
     /// The months as they stand in the settlement: their decisions are kept.
     pub before: &'a [KeptSalaryMonth],
     /// The settlement, once it is sent: it has the days of the months of `before` that count.
@@ -367,6 +377,7 @@ fn without_amount(
             held_amount: Money::from_halalas(0),
             kept_back: Money::from_halalas(0),
             outside_amount: Money::from_halalas(0),
+            overtime_unpaid_minutes: 0,
             bank_file_exported: false,
             amount: 0,
         },
@@ -427,6 +438,7 @@ pub async fn months(
     let mut standing = Vec::new();
     let home = payer(tx, &person, last, last_day).await?;
     let first = first_month(tx, &person, &paid, last_day).await?;
+    let left_out = DaySet::of(asked.left_out).ok_or_else(AppError::internal)?;
     let months = std::iter::successors(first, |month| Some(after(*month)));
     for month in months.take_while(|month| *month <= last) {
         let days = (
@@ -472,6 +484,7 @@ pub async fn months(
                 is_last: month == last,
                 // The sheet of a settlement has the days from the month before its last one on.
                 reviewed: asked.reviewed && after(month) >= last,
+                left_out,
             },
         });
         found.push(without_amount(days, run_id, state, None));
@@ -851,7 +864,10 @@ fn fill(payslip: &Payslip, one: &Open, kept: &mut KeptSalaryMonth) {
         Some(days) => (days.paid, 30),
         None => (payslip.employed_days.into(), payslip.days_in_period.into()),
     };
-    (month.attendance, month.attendance_to) = attendance_of(payslip, one.leaver);
+    (month.attendance, month.attendance_to) = attendance_of(payslip, (one.month, one.leaver));
+    month.overtime_unpaid_minutes = facts.attendance.as_ref().map_or(0, |attendance| {
+        (attendance.overtime_waiting_minutes - facts.overtime_minutes).max(0)
+    });
     let in_salary = lines.iter().map(|line| line.code.as_str());
     let codes = in_salary.chain(facts.outside_run.iter().map(|one| one.code.as_str()));
     kept.typed_requests = codes
@@ -882,7 +898,7 @@ fn fill(payslip: &Payslip, one: &Open, kept: &mut KeptSalaryMonth) {
 /// Where the attendance of `payslip` came from, and its last day (pure).
 fn attendance_of(
     payslip: &Payslip,
-    leaver: Leaver,
+    (month, leaver): (NaiveDate, Leaver),
 ) -> (SettlementSalaryAttendance, Option<CivilDate>) {
     let Some(attendance) = &payslip.facts.attendance else {
         return (SettlementSalaryAttendance::NotUsed, None);
@@ -894,14 +910,29 @@ fn attendance_of(
     let confirmed = |sheets: &[crate::attendance_month::PayslipSheet]| {
         !sheets.is_empty() && sheets.iter().all(|sheet| sheet.version_id.is_some())
     };
+    let counted = attendance
+        .window
+        .as_ref()
+        .map(|window| (window.from.as_naive(), window.to.as_naive()));
+    let (from, to_end) = counted.unwrap_or((month, month_end(month)));
+    let until = if leaver.is_last {
+        leaver.last_day
+    } else {
+        to_end
+    };
+    let left_out = leaver.left_out.touches((from, until));
     match attendance.source {
         SheetAttendanceSource::None => (SettlementSalaryAttendance::NotUsed, None),
+        SheetAttendanceSource::Live if left_out => (SettlementSalaryAttendance::LeftOut, None),
         SheetAttendanceSource::Live => (SettlementSalaryAttendance::Records, to),
         SheetAttendanceSource::ConfirmedSheet if confirmed(&attendance.sheets) => {
             (SettlementSalaryAttendance::MonthlySheet, to)
         }
         SheetAttendanceSource::ConfirmedSheet if leaver.reviewed => {
             (SettlementSalaryAttendance::SettlementSheet, to)
+        }
+        SheetAttendanceSource::ConfirmedSheet if left_out => {
+            (SettlementSalaryAttendance::LeftOut, None)
         }
         SheetAttendanceSource::ConfirmedSheet => (SettlementSalaryAttendance::NotReviewed, None),
     }

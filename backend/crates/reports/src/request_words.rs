@@ -131,6 +131,9 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("salary_to_take", "ما زاد من خصومات آخر راتب ويُخصم في التسوية", "What the deductions of the last salary are above it, deducted in the settlement", Kind::Money),
     ("salary_months_left_out", "عدد أشهر الراتب التي استُبعدت من التسوية بسبب", "Salary months left out of the settlement with a reason", Kind::Count),
     ("salary_months_skipped", "عدد أشهر الراتب المتخطاة التي لا تصرفها التسوية ولم يُقرَّر فيها شيء", "Skipped salary months that nobody decided about and the settlement does not pay", Kind::Count),
+    // T-0326: the attendance sheet of the settlement was dismissed.
+    ("sheet_days_left_out", "عدد أيام الحضور التي لا تحتسبها التسوية، لا إضافة ولا خصمًا", "Attendance days the settlement leaves out, neither added nor deducted", Kind::Count),
+    ("sheet_overtime_unpaid_minutes", "دقائق عمل إضافي مسجلة لا تصرفها التسوية", "Minutes of recorded overtime the settlement does not pay", Kind::Count),
     // T-0280 S7, q1111-3: the months before whose run was locked without him.
     ("earlier_months_paid_less", "إضافات الأشهر السابقة أقل من المبلغ الذي تقرر صرفه بمقدار", "The additions for earlier months are below the amount decided for them by", Kind::Money),
     ("earlier_months_in_settlement", "عدد الأشهر السابقة التي تُصرف بإضافة في المخالصة", "Earlier months to be paid by an addition of this settlement", Kind::Count),

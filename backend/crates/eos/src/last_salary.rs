@@ -63,16 +63,17 @@ pub(crate) async fn months_of(
     (employee, last_day): (Uuid, chrono::NaiveDate),
     current: Option<&Settlement>,
 ) -> Result<Vec<KeptSalaryMonth>, AppError> {
-    let reviewed = match current {
+    let sheet = match current {
         Some(s) if s.last_working_day.as_naive() == last_day => {
-            settlement_sheets::is_confirmed(module, tx, s).await?
+            settlement_sheets::for_salary(module, tx, s).await?
         }
-        _ => false,
+        _ => settlement_sheets::ForSalary::default(),
     };
     let asked = last_salary::Asked {
         employee,
         last_day,
-        reviewed,
+        reviewed: sheet.reviewed,
+        left_out: &sheet.left_out,
         before: current.map_or(&[], |s| &s.salary_kept),
         sent: current
             .filter(|s| s.status == SettlementStatus::PendingApproval)

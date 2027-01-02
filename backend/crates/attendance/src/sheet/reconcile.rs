@@ -1109,6 +1109,7 @@ mod tests {
             missing_punch: false,
             no_pattern: false,
             worked_minutes: 0,
+            planned_minutes: 0,
             late_minutes: late,
             exact_late_minutes: late,
             early_leave_minutes: 0,
