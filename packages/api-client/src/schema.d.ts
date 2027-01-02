@@ -37940,7 +37940,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The updated violation type (recorded violations keep their penalty). */
+            /** @description The updated violation type (recorded violations keep their penalty). It is no longer `needs_verification`, unless only `active` changed. */
             200: {
                 headers: {
                     [name: string]: unknown;

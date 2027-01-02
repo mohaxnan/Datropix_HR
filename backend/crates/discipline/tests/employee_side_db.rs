@@ -2477,6 +2477,21 @@ async fn a_rule_has_its_own_steps_people_and_files() {
         None
     );
 
+    // Switched off and on: nobody read its penalties, so it stays flagged. Saved as it is: read.
+    for active in [false, true] {
+        let switched = save(ViolationTypeUpdate {
+            active,
+            ..as_saved(&seeded)
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            (switched.active, switched.needs_verification),
+            (active, true)
+        );
+    }
+    assert!(!save(as_saved(&seeded)).await.unwrap().needs_verification);
+
     // One step of its own: it counts for every later occurrence too.
     let first = approved(&w, w.senior, code, day(2026, 12, 1)).await;
     notified_at(&w, first, "2026-12-05T09:00:00Z").await;

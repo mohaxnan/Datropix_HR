@@ -450,8 +450,8 @@ pub async fn create(
     Ok(created)
 }
 
-/// Needs `discipline.rule.manage` (company-wide). 404 unknown code. The row is no longer flagged
-/// `needs_verification`. Recorded violations keep their frozen penalty. Audited.
+/// Needs `discipline.rule.manage` (company-wide). 404 unknown code. The row is no longer flagged `needs_verification`, unless it
+/// was only switched on or off. Recorded violations keep their frozen penalty. Audited.
 pub async fn update(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -481,7 +481,7 @@ pub async fn update(
     }
     sqlx::query(
         "UPDATE discipline_violation_types SET category = $3, name_ar = $4, name_en = $5, penalties = $6, \
-         active = $7, needs_verification = false, severity = COALESCE($8, severity), \
+         active = $7, needs_verification = needs_verification AND $12, severity = COALESCE($8, severity), \
          attachments_required = COALESCE($9, attachments_required), \
          applies_to = CASE WHEN $10 THEN $11 ELSE applies_to END WHERE tenant_id = $1 AND code = $2",
     )
@@ -496,6 +496,7 @@ pub async fn update(
     .bind(input.attachments_required)
     .bind(input.applies_to.is_some())
     .bind(stored(input.applies_to.as_ref())?)
+    .bind(only_switched(&before, input))
     .execute(&mut *tx)
     .await
     .map_err(query_failed("update violation type"))?;
@@ -671,6 +672,25 @@ fn back_to_law(
         steps[index] = law[index];
     }
     Ok(steps)
+}
+
+/// Is `input` the rule as it is, only switched on or off? Then nobody read its penalties, so it stays flagged.
+fn only_switched(before: &ViolationType, input: &ViolationTypeUpdate) -> bool {
+    input.active != before.active
+        && input.category == before.category
+        && input.name_ar.trim() == before.name_ar
+        && input.name_en.trim() == before.name_en
+        && input.penalties == before.penalties
+        && input
+            .severity
+            .is_none_or(|new| Some(new) == before.severity)
+        && input
+            .attachments_required
+            .is_none_or(|new| new == before.attachments_required)
+        && input
+            .applies_to
+            .as_ref()
+            .is_none_or(|new| Some(new) == before.applies_to.as_ref())
 }
 
 /// As the column keeps it: NULL = everyone.
