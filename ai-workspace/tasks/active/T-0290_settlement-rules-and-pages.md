@@ -362,7 +362,8 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | Added here | warning ATTENDANCE_OVERTIME_BY_HAND: overtime of a taken day that its month paid by hand is in no amount |
 | Known limit | a raise for the past entered after the confirmation does not price a settled day again |
 | Web, from the server | five new facts in `requestFacts` and i18n: `attendance_to_pay`, `attendance_to_take`, `attendance_days_left_out`, `attendance_left_out_to_pay`, `attendance_left_out_to_take`; two columns more in the Excel file |
-| Web: list, choice, warnings | open (claude-web) |
+| Web: list, choice, warnings, five facts | open (claude-web; the list was handed over 2027-01-02) |
+| q1128-3 (from #1128), later | open: an approved business trip that no run pays any more must be named by the settlement with its sum |
 | Not in it | Months without a sheet and days nobody judged have no difference: T-0294 shows them by itself |
 | For the lawyer (Q26, Art. 88) | **open**: may money paid by mistake for changed attendance days be taken from the last dues without his written consent, and does the half of Art. 93 hold for them? On claude-orch's list |
 | Release | api and worker both on this release before a settlement with differences is sent |
