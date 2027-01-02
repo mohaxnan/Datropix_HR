@@ -11,7 +11,7 @@ import { saveBlob } from '@/modules/letters/lettersModel';
 import '@/modules/payroll/paySettings/PaySections';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { renderScreen } from '@/test/fakeApi';
-import { byWeight, percent } from './insuranceModel';
+import { byWeight, exportsOnly, percent, severalMonths } from './insuranceModel';
 
 // The employees and what social insurance takes of each (T-0291 S-B), the second tab of the social insurance. Made-up people.
 
@@ -81,11 +81,11 @@ describe('the list', () => {
     const [one, two, three] = people.employees.map(({ employee_code }) => employee_code) as [string, string, string];
     const first = await cells(one);
     expect(first[0]).toMatch(/^\*+\d{4}$/);
-    expect(first.slice(1, 9)).toEqual(['السعودية', expect.stringMatching(/^\d+$/), 'نظام التأمينات الاجتماعية القديم', '11.75%', '9.75%', '21.5%', '—', 'بيانات الموظف اليوم']);
+    expect(first.slice(1, 9)).toEqual(['السعودية', expect.stringMatching(/^\d+$/), 'نظام التأمينات الاجتماعية القديم', '11.75%', '9.75%', '21.5%', 'بيانات الموظف اليوم', '—']);
     expect((await cells(two)).slice(4, 7)).toEqual(['0%', '0%', '0%']);
     const third = await cells(three);
     expect(third[0]).toBe('—');
-    expect(third.slice(4, 8)).toEqual(['—', '—', '—', 'بلا عقدو1 غيرها']);
+    expect([...third.slice(4, 7), third[8]]).toEqual(['—', '—', '—', 'بلا عقدو1 غيرها']);
   });
 
   it('somebody whom two runs pay has two rows, told apart by their month', async () => {
@@ -104,6 +104,7 @@ describe('the list', () => {
     expect(await screen.findByText('يناير 2027')).toBeInTheDocument();
     expect(screen.getByText('فبراير 2027')).toBeInTheDocument();
     expect(people).toBeDefined();
+    expect(screen.getByText(/^ما تأخذه التأمينات الاجتماعية من كل موظف/)).toBeInTheDocument();
   });
 
   it('asks the server for what is typed, and says when nobody matches', async () => {
@@ -200,11 +201,15 @@ describe('the details', () => {
   });
 
   it('the figures of a run that was sent are those of the payslip, and that is said', async () => {
-    const api = withRow({ from_payslip: true, gosi_rate_id: null });
-    expect((await cells(api.people.employees[0]!.employee_code))[8]).toBe('قسيمة المسير المرسل للاعتماد');
+    const api = withRow({ from_payslip: true, gosi_rate_id: null, reduction: 'NOT_REGISTERED' });
+    expect((await cells(api.people.employees[0]!.employee_code))[7]).toBe('قسيمة المسير المرسل للاعتماد');
     const drawer = await show(api);
     expect(drawer.getByText('قسيمة المسير المرسل للاعتماد')).toBeInTheDocument();
-    expect(drawer.getByText(/^النظام والنسب والمبالغ هنا من قسيمته/)).toBeInTheDocument();
+    const note = drawer.getByText(/^النظام وأساس الحساب والنسب والمبالغ من قسيمته كما حُسبت/);
+    // Before the remarks, which are of his file today; and the reason is the one of then.
+    expect(note.compareDocumentPosition(drawer.getByRole('heading', { name: 'المشكلات' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(drawer.getByText(/لأن ملفه كان يقول عند حساب القسيمة إنه غير مسجل/)).toBeInTheDocument();
+    expect(drawer.queryByText(/لأن ملفه يقول/)).toBeNull();
   });
 
   it('without rates in force there is a way to them, and no amount', async () => {
@@ -253,4 +258,21 @@ it('reads in English', async () => {
 it('puts what stops the shares before what is assumed, and says a rate without useless zeros', () => {
   expect(byWeight(['REGIME_ASSUMED', 'NO_RATE'])).toEqual(['NO_RATE', 'REGIME_ASSUMED']);
   expect([percent(null), percent(0), percent(975)]).toEqual(['—', '0%', '9.75%']);
+});
+
+it('knows whose people the report holds: everybody, or only the groups he may both read and export', () => {
+  const role = (name_ar: string, ...rights: Array<'VIEW' | 'EXPORT'>) => ({ name_ar, name_en: null, rights });
+  const [both, seen, filed] = [role('أ', 'VIEW', 'EXPORT'), role('ب', 'VIEW'), role('ج', 'EXPORT')];
+  const only = (codes: string[], ...roles: Array<typeof both>) => exportsOnly((code) => codes.includes(code), roles);
+  expect(only([PERMISSION.payrollRunRead, PERMISSION.payrollRunExport], both)).toBeNull();
+  expect(only([PERMISSION.payrollRunExport], seen)).toBeNull();
+  expect(only([PERMISSION.payrollRunRead], both, seen, filed)).toEqual({ groups: [both, filed], partly: true });
+  expect(only([], both, seen)).toEqual({ groups: [both], partly: true });
+  expect(only([], both)).toEqual({ groups: [both], partly: false });
+  expect(only([], seen)?.groups).toEqual([]);
+});
+
+it('a list of one month does not repeat it in every row', () => {
+  const rows = (...months: string[]) => months.map((month) => ({ month }) as Parameters<typeof severalMonths>[0][number]);
+  expect([severalMonths(rows('2027-01', '2027-01')), severalMonths(rows('2027-01', '2027-02')), severalMonths([])]).toEqual([false, true, false]);
 });

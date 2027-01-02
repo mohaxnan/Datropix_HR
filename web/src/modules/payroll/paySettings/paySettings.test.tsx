@@ -76,6 +76,8 @@ describe('the menu', () => {
     expect(only('eos.rule.manage')).toEqual([['eos', '/admin/settings/eos']]);
     expect(only('payroll.run.read').map(([key]) => key)).toEqual(['groups', 'components', 'insurance', 'attendancePolicies']);
     expect(only()).toEqual([]);
+    // A payroll manager of one pay group reads the social insurance of its people (T-0291).
+    expect(payItems(() => false, true).map(({ key }) => key)).toEqual(['insurance']);
   });
 
   it.each([

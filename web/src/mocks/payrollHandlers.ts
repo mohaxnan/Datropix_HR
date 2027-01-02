@@ -44,7 +44,7 @@ import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paym
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
 import { createCalcSettingsHandlers, dayRulesOf } from './calcSettingsMock';
 import { writeDatesAtLock } from './payGroupPageMock';
-import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, payGroupsOf, refuseAfterUnrunMonth, runGroupFields, runPaysEmployee } from './payGroupsMock';
+import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, groupOfEmployee, payGroupsOf, refuseAfterUnrunMonth, runGroupFields, runPaysEmployee } from './payGroupsMock';
 import { createTrialHandlers } from './payrollTrialHandlers';
 import { type EntryHistoryMock, createEntryHistoryMock, entryHistoryHandlers, noteEntry, reasonProblem } from './payrollEntryHistoryMock';
 import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExportMock';
@@ -1364,7 +1364,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...ticketPolicyHandlers(db.tickets, () => db.people.employees),
     ...tripPolicyHandlers(db.trips, () => tripPeople(db.people)),
     ...hourPolicyHandlers(db.hours, () => tripPeople(db.people)),
-    ...insurancePeopleHandlers(db.people, db.insurance, { month: db.today.slice(0, 7), contractOf: (id) => contractOf(db, id), groupOf: (id) => defaultGroupOf(db, db.people.employees.find((one) => one.id === id)?.legal_entity_id ?? '').id }),
+    ...insurancePeopleHandlers(db.people, db.insurance, { month: db.today.slice(0, 7), contractOf: (id) => contractOf(db, id), groupOf: (id) => groupOfEmployee(db, id, db.people.employees.find((one) => one.id === id)?.legal_entity_id ?? '', db.today.slice(0, 7)) }),
     http.get('*/v1/payroll/entry-names', ({ request }) => {
       const query = new URL(request.url).searchParams;
       const kind = query.get('kind');

@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { DeniedState, LoadingSpinner } from '@/components/states';
+import { usePayGroupRoles } from '@/lib/payGroupRoles';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { SettingsSectionPage } from '@/modules/settings/SettingsSectionPage';
 import { EosRulesPage, GosiRatesPage } from '@/modules/settings/SettingsViewPages';
 import { type SectionDef, sectionDef } from '@/modules/settings/settingsSections';
-import { useGroupRights } from '../groupRights';
+import { RolesGate, useGroupRights } from '../groupRights';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { ExemptTab } from './exempt/ExemptTab';
 import { ExpensesTab } from './expenses/ExpensesTab';
@@ -62,20 +63,22 @@ export function SocialInsurancePage({ def }: { def: SectionDef }) {
   const { byRole } = useGroupRights();
   const asked = new URLSearchParams(useLocationSearch()).get('tab');
   const mayRates = def.readCodes.some(can);
-  const mayPeople = can(PERMISSION.payrollRunRead) || byRole;
-  const tab = mayPeople && (asked === 'people' || !mayRates) ? 'people' : 'rates';
+  const { state } = usePayGroupRoles();
+  const mayAll = can(PERMISSION.payrollRunRead);
+  const mayPeople = mayAll || byRole;
+  // Who asks for the people while his roles are not known yet, or cannot be read, is not refused: the gate says it.
+  const tab = !mayRates || (asked === 'people' && (mayPeople || state.status !== 'ready')) ? 'people' : 'rates';
+  const people = <InsurancePeople ratesHref={mayRates ? `${INSURANCE_HREF}?tab=rates` : null} />;
   const tabs = mayRates && mayPeople ? (['rates', 'people'] as const).map((key) => ({ key, label: t(`paySettings.insurance.tab.${key}`), href: `${INSURANCE_HREF}?tab=${key}` })) : [];
   return (
     <>
-      <SettingsHead title={t('paySettings.menu.insurance')} about={t('paySettings.insuranceAbout')} tabs={tabs} tab={tab} />
+      <SettingsHead title={t('paySettings.menu.insurance')} about={t(tab === 'people' ? 'paySettings.insurance.about' : 'paySettings.insuranceAbout')} first={!mayRates} tabs={tabs} tab={tab} />
       {tab === 'people' ? (
-        <InsurancePeople ratesHref={mayRates ? `${INSURANCE_HREF}?tab=rates` : null} />
-      ) : mayRates ? (
+        mayAll ? people : <RolesGate needsRole>{people}</RolesGate>
+      ) : (
         <div className="rounded-card border border-border bg-card p-4 md:p-6">
           <GosiRatesPage def={def} framed />
         </div>
-      ) : (
-        <DeniedState />
       )}
     </>
   );

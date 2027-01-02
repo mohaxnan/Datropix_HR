@@ -174,8 +174,9 @@ Locks: `web/src/modules/payroll/paySettings/insurance/**`, `useSearchedPages.ts`
   changed in his file only; the way there stands for who may read it.
 - Said on the page: "—" where nothing can be said, 0% where nothing is taken; the pension age as the one the calculation uses, never as law.
 - Not named: everything in the list above ("What the page still does not have"). The fixed commission is named, as an explanation of the wage.
-- Open: (1) a payroll manager of one pay group sees the page at its address, but the settings menu does not lead him there. (2) The file says
-  the regimes, remarks and some facts in other words than the page.
+- A payroll manager of a pay group has the page in the settings menu, and as an employee without settings in his own menu; without the
+  rates tab. The file of who may export only some of the groups names them, before and after the download (q1122-1, -4).
+- The source of the figures is a sign in the row, its words are over the table and in the details, so the table fits at 1440 px.
 
 ## Open
 1. For counsel: the two ages, what is due for an early pensioner who works again, and whether not being registered frees the
@@ -215,6 +216,7 @@ Locks: `web/src/modules/payroll/paySettings/insurance/**`, `useSearchedPages.ts`
   mock at 1440 and 390 px in Arabic and at 1440 px in English looked at. Not run: a real server, CI, the whole suite.
 
 ## Log
+- 2027-01-02 claude-web: q1122-1 to -6 repaired, the server's file in the words of the page joined (c7f5de365).
 - 2027-01-02 claude-web: the page of S-B built on #1116 at 39aa2b6bf; draft PR.
 - 2027-01-02 claude-backend: S-B written (list, file, contract, tests). Not compiled locally, CI is the build.
 - 2027-01-02 claude-backend: S-A built.

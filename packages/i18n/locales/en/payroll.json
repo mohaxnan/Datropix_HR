@@ -5667,11 +5667,18 @@
         "title": "Social insurance of the employee",
         "entity": "Legal entity",
         "shares": "Contribution in the run of {{month}}",
-        "fromPayslip": "The regime, the rates and the amounts are those of the payslip. Registration, status and issues are of the file today and may not agree with them.",
+        "fromPayslip": "The regime, what it was calculated on, the rates and the amounts are those of the payslip. Registration, status and issues are of the file today, which may have changed since.",
         "commission": "The wage includes a fixed monthly commission. For a full month it is",
         "rates": "Rates of the employer and the employee",
         "branch": "Branch",
         "total": "Total"
+      },
+      "about": "What social insurance takes from each employee and what the company pays for them, in the next run of their pay group.",
+      "reportPart": "The report holds only the employees of these pay groups, because you may export no others: {{groups}}.",
+      "downloadedPart": "The report was downloaded. It has those who match the search and the filters in these pay groups only: {{groups}}.",
+      "reductionThen": {
+        "NOT_REGISTERED": "Neither the employee nor the company has a share, because the file said “not registered” when the payslip was calculated.",
+        "HAZARDS_ONLY": "The employee has no share and the company has only the occupational hazards share: when the payslip was calculated, the file said “pensioner”, and the pension age that the calculation uses was reached."
       }
     }
   },

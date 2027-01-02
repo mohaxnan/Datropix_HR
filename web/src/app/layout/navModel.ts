@@ -9,6 +9,7 @@ import {
   type LucideIcon,
   ReceiptTextIcon,
   SettingsIcon,
+  ShieldCheckIcon,
   UserRoundCheckIcon,
   UsersIcon,
 } from 'lucide-react';
@@ -56,6 +57,8 @@ const MY_TIME = pagesAt({
   '/time/short-absences': 'time.short',
   '/time/overtime-requests': 'time.overtime',
 });
+/** A setting that a payroll manager of a pay group may read too, who has no "Settings" to find it in (T-0291): listed for him alone. */
+const GROUP_INSURANCE = '/admin/settings/social-insurance';
 const MY_ACCOUNT = pagesAt({ '/me/access': 'me.access', '/me/email': 'me.email' });
 
 /**
@@ -136,6 +139,7 @@ export const COMPANY_NAV: NavMenu = {
         '/payroll/corrections': 'payroll.corrections',
         '/payroll/names': 'payroll.names',
         '/loans/manage': 'payroll.loans',
+        [GROUP_INSURANCE]: 'payroll.insurance',
       }),
       also: ['/payroll', '/eos', '/loans'],
     },
@@ -178,7 +182,7 @@ const selfServiceNav = (approves: boolean, managesGroup: boolean): NavMenu => ({
     },
     ...(approves ? [{ labelKey: 'nav.approvals.inbox', icon: UserRoundCheckIcon, href: '/approvals' }] : []),
     { labelKey: 'nav.time.group', icon: CalendarDaysIcon, pages: MY_TIME, also: ['/time', '/leave'] },
-    ...(managesGroup ? [{ labelKey: 'nav.payroll.run', icon: BanknoteIcon, href: '/payroll/runs', also: ['/payroll'] }] : []),
+    ...(managesGroup ? [{ labelKey: 'nav.payroll.run', icon: BanknoteIcon, href: '/payroll/runs', also: ['/payroll'] }, { labelKey: 'nav.payroll.insurance', icon: ShieldCheckIcon, href: GROUP_INSURANCE }] : []),
     { labelKey: 'nav.me.payslips', icon: ReceiptTextIcon, href: '/me/payslips' },
     { labelKey: 'nav.me.violations', icon: GavelIcon, href: '/me/violations' },
     { labelKey: 'nav.tasks', icon: ListTodoIcon, href: '/tasks', badge: 'tasks' },
@@ -188,11 +192,11 @@ const selfServiceNav = (approves: boolean, managesGroup: boolean): NavMenu => ({
 
 /**
  * What the reader sees. `approves`: a self-service user has a request to decide (T-0184). `managesGroup`: he is a payroll
- * manager of a pay group, which opens its runs and no other page of payroll (T-0280 S1c).
+ * manager of a pay group, which opens its runs (T-0280 S1c) and the social insurance of its people (T-0291), and no other page of payroll.
  */
 export function menuFor(who: { selfService: boolean; approves: boolean; managesGroup?: boolean; may: (href: string) => boolean }): NavMenu {
   const { entries, foot } = who.selfService ? selfServiceNav(who.approves, !!who.managesGroup) : COMPANY_NAV;
-  const may = (href: string) => who.may(href) || (!!who.managesGroup && href === '/payroll/runs');
+  const may = (href: string) => (href === GROUP_INSURANCE ? !!who.managesGroup && !who.may('/payroll/runs') : who.may(href) || (!!who.managesGroup && href === '/payroll/runs'));
   const visible = (list: readonly NavEntry[]) =>
     list
       .map((entry) => ({ ...entry, pages: entry.pages?.filter(({ href }) => may(href)) }))

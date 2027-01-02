@@ -92,6 +92,14 @@ export function asGroupManager(db: PayrollDb, manager: GroupManagerMock, behind:
         path === '/runs' ? groupIdOfRun(db, item as unknown as Schemas['PayrollRun']) : String(path === '/pay-groups' ? item.id : item.pay_group_id);
       return HttpResponse.json({ ...body, items: body.items.filter((item) => seen(groupOf(item))) });
     }
+    if (request.method === 'GET' && (path === '/insurance/people' || path === '/insurance/people/export')) {
+      if (![...manager.roles.values()].some((role) => ROLE_RIGHTS[role].includes(path.endsWith('export') ? 'EXPORT' : 'VIEW'))) return refuse(request);
+      const answer = await getResponse(behind(), request);
+      if (!answer?.ok || path.endsWith('export')) return answer;
+      const body = (await answer.json()) as Schemas['InsurancePersonPage'];
+      const items = body.items.filter((item) => seen(item.pay_group_id));
+      return HttpResponse.json({ ...body, items, total: items.length });
+    }
     if (path === '/entry-names') return [...manager.roles.values()].some((role) => ROLE_RIGHTS[role].includes('EDIT_AMOUNTS')) ? undefined : refuse(request);
     const history = /^\/payslips\/([^/]+)\/payment-history$/.exec(path);
     if (history) {

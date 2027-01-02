@@ -1,3 +1,5 @@
+import type { Schemas } from '@datropix/api-client';
+import { PERMISSION } from '@/lib/permissions';
 import type { InsuranceIssue, InsurancePeopleQuery, InsurancePerson } from '../../payrollTypes';
 
 // The list of the employees and their social insurance (T-0291 S-B). Pure: no React, no client.
@@ -35,6 +37,22 @@ export const rowKey = ({ employee, pay_group_id }: InsurancePerson): string => `
 export function twiceIn(people: readonly InsurancePerson[]): ReadonlySet<string> {
   const seen = new Set<string>();
   return new Set(people.filter(({ employee: { id } }) => seen.size === seen.add(id).size).map(({ employee }) => employee.id));
+}
+
+/** The next runs of the pay groups are of different months: each row says its own. */
+export const severalMonths = (people: readonly InsurancePerson[]): boolean => new Set(people.map(({ month }) => month)).size > 1;
+
+type Role = Pick<Schemas['MyPayGroup'], 'name_ar' | 'name_en' | 'rights'>;
+/**
+ * The pay groups whose people the server puts into the report: those he may both read and export. Null: everybody he reads.
+ * `partly`: the list on screen has more than the report.
+ */
+export function exportsOnly(can: (code: string) => boolean, roles: readonly Role[]): { groups: readonly Role[]; partly: boolean } | null {
+  if (can(PERMISSION.payrollRunExport)) return null;
+  const all = can(PERMISSION.payrollRunRead);
+  const read = roles.filter(({ rights }) => all || rights.includes('VIEW'));
+  const groups = read.filter(({ rights }) => rights.includes('EXPORT'));
+  return { groups, partly: all || groups.length < read.length };
 }
 
 /** Where the law, the rates and the amounts of the row come from, in the words of the file. */

@@ -1,4 +1,4 @@
-import { DownloadIcon, EyeIcon, FunnelIcon, SearchIcon, UsersIcon } from 'lucide-react';
+import { DownloadIcon, EyeIcon, FunnelIcon, ReceiptTextIcon, SearchIcon, UserRoundIcon, UsersIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
@@ -20,27 +20,32 @@ import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { useSearchedPages } from '../useSearchedPages';
 import { InsuranceFilters } from './InsuranceFilters';
 import { InsurancePersonDrawer } from './InsurancePersonDrawer';
-import { type Filters, byWeight, countOf, percent, rowKey, sourceOf, toneOf, twiceIn } from './insuranceModel';
+import { type Filters, byWeight, countOf, exportsOnly, percent, rowKey, severalMonths, sourceOf, toneOf, twiceIn } from './insuranceModel';
 
 /** The most characters the server searches for. */
 const SEARCH_MAX = 100;
 /** Each column with the least width it is read at. */
 const COLUMNS = [
-  ['employee', 'min-w-48'],
-  ['id', 'min-w-32'],
-  ['nationality', 'min-w-24'],
-  ['age', 'min-w-16'],
-  ['regime', 'min-w-44'],
-  ['employer', 'min-w-24'],
+  ['employee', 'min-w-44'],
+  ['id', 'min-w-28'],
+  ['nationality', 'min-w-22'],
+  ['age', 'min-w-14'],
+  ['regime', 'min-w-36'],
+  ['employer', 'min-w-20'],
   ['employee_rate', 'min-w-20'],
-  ['total', 'min-w-20'],
-  ['issues', 'min-w-40'],
-  ['source', 'min-w-44'],
+  ['total', 'min-w-18'],
+  ['source', 'min-w-18'],
+  ['issues', 'min-w-38'],
+] as const;
+/** The source of the figures is a sign in the row; the line over the table says both in words. */
+const SOURCES = [
+  ['source.PAYSLIP', ReceiptTextIcon],
+  ['source.RECORD', UserRoundIcon],
 ] as const;
 
 type Problem = { tooMany: true } | { failure: ApiFailure };
 
-/** Who is paid, and what the social insurance takes of each in the month his pay group runs next (T-0291 S-B). Each row can stand in another month, so it is named in his details. */
+/** Who is paid, and what the social insurance takes of each in the month his pay group runs next (T-0291 S-B). The month is named in his details, and in the rows when they stand in different ones. */
 export function InsurancePeople({ ratesHref }: { ratesHref: string | null }) {
   const { t, i18n } = usePayrollTranslation();
   const say = (key: string) => t(`paySettings.insurance.${key}`);
@@ -49,7 +54,10 @@ export function InsurancePeople({ ratesHref }: { ratesHref: string | null }) {
   const monthLabel = useMonthLabel();
   const { can } = usePermissions();
   const roles = usePayGroupRoles();
-  const mayExport = can(PERMISSION.payrollRunExport) || (roles.state.status === 'ready' && roles.state.groups.some(({ rights }) => rights.includes('EXPORT')));
+  const only = exportsOnly(can, roles.state.status === 'ready' ? roles.state.groups : []);
+  const mayExport = only === null || only.groups.length > 0;
+  /** The groups whose people are in the report, when it does not have everybody of the list. */
+  const reported = only?.partly && mayExport ? new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(only.groups.map(({ name_ar, name_en }) => pick(name_ar, name_en ?? ''))) : null;
   const [entity, setEntity] = useState('');
   const [filters, setFilters] = useState<Filters>({});
   const [filtering, setFiltering] = useState(false);
@@ -66,6 +74,7 @@ export function InsurancePeople({ ratesHref }: { ratesHref: string | null }) {
   const list = useSearchedPages((query) => payrollApi.insurancePeople(client, { ...wanted, ...query }), [client, JSON.stringify(wanted)]);
   const { state, people, more } = list;
   const twice = twiceIn(people);
+  const months = severalMonths(people);
   const set = countOf(filters);
   const narrowed = set > 0 || entity !== '';
   const nameOf = ({ employee }: InsurancePerson) => pick(employee.full_name_ar, employee.full_name_en);
@@ -130,8 +139,9 @@ export function InsurancePeople({ ratesHref }: { ratesHref: string | null }) {
           </Button>
         ) : null}
       </div>
+      {reported ? <p className="text-sm text-muted-foreground">{t('paySettings.insurance.reportPart', { groups: reported })}</p> : null}
       <div role="status" className="empty:hidden">
-        {saved ? <InlineMessage tone="success">{say('downloaded')}</InlineMessage> : null}
+        {saved ? <InlineMessage tone="success">{reported ? t('paySettings.insurance.downloadedPart', { groups: reported }) : say('downloaded')}</InlineMessage> : null}
       </div>
       {problem ? (
         <InlineMessage tone="danger" role="alert">
@@ -152,9 +162,18 @@ export function InsurancePeople({ ratesHref }: { ratesHref: string | null }) {
         )
       ) : (
         <>
-          <p role="status" className="text-sm text-muted-foreground">
-            {t('paySettings.people.shownOf', { n: people.length, total: list.total })}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm text-muted-foreground">
+            <p role="status">{t('paySettings.people.shownOf', { n: people.length, total: list.total })}</p>
+            <dl className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <dt>{say('column.source')}</dt>
+              {SOURCES.map(([key, Icon]) => (
+                <dd key={key} className="flex items-center gap-1.5">
+                  <Icon aria-hidden="true" className="size-4 shrink-0" />
+                  {say(key)}
+                </dd>
+              ))}
+            </dl>
+          </div>
           <TableRegion label={say('tab.people')} className="max-h-150 overflow-auto bg-card">
             <table className="w-full text-sm">
               <caption className="sr-only">{say('tab.people')}</caption>
@@ -173,7 +192,7 @@ export function InsurancePeople({ ratesHref }: { ratesHref: string | null }) {
                   const [worst, ...others] = byWeight(person.issues);
                   return (
                     <tr key={rowKey(person)} className="group border-t border-border hover:bg-accent">
-                      <PersonCell name={nameOf(person)} code={person.employee.employee_code} about={twice.has(person.employee.id) ? monthLabel(person.month) : undefined} />
+                      <PersonCell name={nameOf(person)} code={person.employee.employee_code} about={months || twice.has(person.employee.id) ? monthLabel(person.month) : undefined} />
                       <td className={cellClasses}>{person.id_number ? <bdi dir="ltr" className="tabular-nums">{person.id_number}</bdi> : '—'}</td>
                       <td className={cellClasses}>{nationalityName(person.nationality, i18n.language.startsWith('ar') ? 'ar' : 'en')}</td>
                       <td className={`${cellClasses} tabular-nums`}>{person.age ?? '—'}</td>
@@ -182,16 +201,20 @@ export function InsurancePeople({ ratesHref }: { ratesHref: string | null }) {
                       <td className={`${cellClasses} tabular-nums`}>{percent(person.employee_rate_bp)}</td>
                       <td className={`${cellClasses} tabular-nums`}>{percent(person.total_rate_bp)}</td>
                       <td className={cellClasses}>
+                        <Source of={sourceOf(person)} />
+                      </td>
+                      <td className={cellClasses}>
                         {worst ? (
                           <span className="flex flex-wrap items-center gap-1.5">
-                            <Badge tone={toneOf(worst)}>{say(`issue.${worst}`)}</Badge>
+                            <Badge tone={toneOf(worst)}>
+                              <span className="py-0.5 whitespace-normal">{say(`issue.${worst}`)}</span>
+                            </Badge>
                             {others.length > 0 ? <span className="text-xs text-muted-foreground">{t('paySettings.insurance.moreIssues', { n: others.length })}</span> : null}
                           </span>
                         ) : (
                           '—'
                         )}
                       </td>
-                      <td className={cellClasses}>{say(sourceOf(person))}</td>
                       <td className="sticky end-0 border-s border-border bg-card px-1.5 text-center group-hover:bg-accent">
                         <Button type="button" size="icon" variant="ghost" className="max-md:size-11" aria-haspopup="dialog" title={say('view')} aria-label={t('paySettings.insurance.viewOne', { name: nameOf(person) })} onClick={() => setShown(person)}>
                           <EyeIcon aria-hidden="true" />
@@ -209,6 +232,19 @@ export function InsurancePeople({ ratesHref }: { ratesHref: string | null }) {
       {filtering ? <InsuranceFilters filters={filters} onFilters={setFilters} onClose={() => setFiltering(false)} /> : null}
       {shown ? <InsurancePersonDrawer person={shown} entity={entityOf(shown.legal_entity_id)} ratesHref={ratesHref} onClose={() => setShown(null)} /> : null}
     </div>
+  );
+}
+
+/** Where the figures of a row come from: a sign, with its words for the pointer and for who hears the page. */
+function Source({ of }: { of: (typeof SOURCES)[number][0] }) {
+  const { t } = usePayrollTranslation();
+  const words = t(`paySettings.insurance.${of}`);
+  const Icon = SOURCES.find(([key]) => key === of)![1];
+  return (
+    <span title={words} className="inline-flex size-6 items-center justify-center">
+      <Icon aria-hidden="true" className="size-4.5" />
+      <span className="sr-only">{words}</span>
+    </span>
   );
 }
 

@@ -38,6 +38,8 @@ export function InsurancePersonDrawer({ person, entity, ratesHref, onClose }: { 
       }
     >
       <PersonHead name={pick(employee.full_name_ar, employee.full_name_en)} code={employee.employee_code} />
+      {/* Before everything it speaks of: the remarks are of today, the figures are not. */}
+      {person.from_payslip ? <p className="text-sm text-muted-foreground">{say('details.fromPayslip')}</p> : null}
       {issues.length > 0 ? (
         <section aria-labelledby="insurance-issues" className="flex flex-col gap-2.5">
           <h3 id="insurance-issues" className="font-semibold">
@@ -64,21 +66,20 @@ export function InsurancePersonDrawer({ person, entity, ratesHref, onClose }: { 
           { label: say('column.nationality'), value: nationalityName(person.nationality, i18n.language.startsWith('ar') ? 'ar' : 'en') },
           { label: say('column.age'), value: person.age ?? '—' },
           { label: say('column.id'), value: person.id_number ? <bdi dir="ltr">{person.id_number}</bdi> : '—' },
-          { label: say('column.regime'), value: say(`regime.${person.regime}`) },
           { label: say('filter.registered'), value: say(`registered.${registeredOf(person)}`) },
           ...(person.nationality_group === 'SAUDI' ? [{ label: say('filter.case'), value: say(`case.${person.case ?? 'NOT_RECORDED'}`) }] : []),
-          { label: say('filter.basis'), value: say(`basis.${person.basis}`) },
         ]}
       />
       <section aria-labelledby="insurance-shares" className="flex flex-col gap-2.5">
         <h3 id="insurance-shares" className="font-semibold">
           {t('paySettings.insurance.details.shares', { month: monthLabel(person.month) })}
         </h3>
-        {person.from_payslip ? <p className="text-sm text-muted-foreground">{say('details.fromPayslip')}</p> : null}
-        {person.reduction ? <p className="text-sm text-muted-foreground">{t(`person.insurance.basis.${person.reduction}`)}</p> : null}
+        {person.reduction ? <p className="text-sm text-muted-foreground">{person.from_payslip ? say(`reductionThen.${person.reduction}`) : t(`person.insurance.basis.${person.reduction}`)}</p> : null}
         <FactRows
           facts={[
             { label: say('column.source'), value: say(sourceOf(person)) },
+            { label: say('column.regime'), value: say(`regime.${person.regime}`) },
+            { label: say('filter.basis'), value: say(`basis.${person.basis}`) },
             { label: t('person.insurance.wage'), value: money(person.insurable_wage) },
             { label: t('person.insurance.employee'), value: money(person.employee_share) },
             { label: t('person.insurance.employer'), value: money(person.employer_share) },

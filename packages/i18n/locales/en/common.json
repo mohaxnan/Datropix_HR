@@ -95,7 +95,8 @@
       "corrections": "Payslip corrections",
       "names": "Addition and deduction names",
       "loans": "Loans",
-      "eos": "Final settlement"
+      "eos": "Final settlement",
+      "insurance": "Social insurance"
     },
     "admin": {
       "settings": "Settings"
