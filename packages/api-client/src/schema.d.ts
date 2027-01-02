@@ -20967,6 +20967,11 @@ export interface components {
         MyViolation: {
             /** @description When he confirmed he read the decision (`POST …/acknowledge`). */
             acknowledged_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * Format: uuid
+             * @description Its files, when they are shown to him: `/v1/files?owner_type=discipline_violation&owner_id=`.
+             */
+            attachment_owner_id?: string | null;
             created_at: components["schemas"]["Timestamp"];
             daily_wage: components["schemas"]["Money"];
             decided_at: components["schemas"]["Timestamp"] | null;
@@ -32728,9 +32733,14 @@ export interface components {
         ViolationLogEntry: {
             /**
              * Format: int64
-             * @description Files that can be opened or are still being checked (`/v1/files?owner_type=discipline_violation&owner_id={id}`).
+             * @description Files that can be opened or are still being checked.
              */
             attachment_count: number;
+            /**
+             * Format: uuid
+             * @description Its files: `/v1/files?owner_type=discipline_violation&owner_id={attachment_owner_id}` (the violation, or the report it came from).
+             */
+            attachment_owner_id: string;
             category: string | null;
             /** @description When it was recorded. */
             created_at: components["schemas"]["Timestamp"];
@@ -32809,7 +32819,7 @@ export interface components {
             approval_request_id: string | null;
             /**
              * Format: int64
-             * @description Files under `owner_type=violation_report`; once approved they are under `discipline_violation` with `violation_id`.
+             * @description Its files: `/v1/files?owner_type=discipline_violation&owner_id={id}` with the id of the report, also after it became a violation.
              */
             attachment_count: number;
             /** @description It is returned to the caller. */
@@ -32872,7 +32882,7 @@ export interface components {
          * @enum {string}
          */
         ViolationReportStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
-        /** @description What a returned report says from now on (full replacement). Files are added and removed through `/v1/files` with `owner_type=violation_report`. */
+        /** @description What a returned report says from now on (full replacement). Files are added and removed through `/v1/files` with `owner_type=discipline_violation` and the id of the report. */
         ViolationReportUpdate: {
             /** @description 1–4000 characters. */
             description: string;

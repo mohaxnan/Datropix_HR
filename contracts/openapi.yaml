@@ -62877,6 +62877,12 @@ components:
         - objection_status
         - effective_amount
       properties:
+        attachment_owner_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "Its files, when they are shown to him: `/v1/files?owner_type=discipline_violation&owner_id=`."
         number:
           type: integer
           format: int64
@@ -63048,6 +63054,7 @@ components:
         - deducted_amount
         - objection_status
         - exempted_at
+        - attachment_owner_id
         - attachment_count
       properties:
         id:
@@ -63126,10 +63133,14 @@ components:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
           description: "When somebody exempted it; null also when only his objection was accepted."
+        attachment_owner_id:
+          type: string
+          format: uuid
+          description: "Its files: `/v1/files?owner_type=discipline_violation&owner_id={attachment_owner_id}` (the violation, or the report it came from)."
         attachment_count:
           type: integer
           format: int64
-          description: "Files that can be opened or are still being checked (`/v1/files?owner_type=discipline_violation&owner_id={id}`)."
+          description: "Files that can be opened or are still being checked."
     ViolationLogCounts:
       type: object
       description: "How many fit the filters, whatever `state` was asked for."
@@ -63361,7 +63372,7 @@ components:
       additionalProperties: false
     ViolationReportUpdate:
       type: object
-      description: "What a returned report says from now on (full replacement). Files are added and removed through `/v1/files` with `owner_type=violation_report`."
+      description: "What a returned report says from now on (full replacement). Files are added and removed through `/v1/files` with `owner_type=discipline_violation` and the id of the report."
       required:
         - occurred_on
         - description
@@ -63474,7 +63485,7 @@ components:
         attachment_count:
           type: integer
           format: int64
-          description: "Files under `owner_type=violation_report`; once approved they are under `discipline_violation` with `violation_id`."
+          description: "Its files: `/v1/files?owner_type=discipline_violation&owner_id={id}` with the id of the report, also after it became a violation."
         can_edit:
           type: boolean
           description: "It is returned to the caller."
