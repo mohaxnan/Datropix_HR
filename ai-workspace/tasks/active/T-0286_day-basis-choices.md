@@ -67,6 +67,27 @@ amounts for the example employee, and says what the run does about it.
 
 The part month stays by calendar in B; T-0287 adds it. The setting is called complete only after that.
 
+## For the web slice (goes out with B)
+Everything comes from `GET` / `PUT` of the calculation settings, for the company and for one group; the page works nothing out itself.
+
+**Offer**
+- The day basis as a list of `offered_day_bases`: 30 days, calendar days, 24, 26. For a group also "as the company" (`day_basis` null; `day_basis_inherited` says so now).
+- `calcSettingsModel.ts` lists only DAYS_30 and CALENDAR_DAYS today: add the other two, or they stay hidden.
+- Beside each choice, from `day_basis_choices[].day_cost.by_month`, what one day costs in a month of 28, 30 and 31 days: full wage / `taken_off` for a day off, full wage / `added` for a day added, with an example wage.
+
+**Say**
+- When `deducted_above_thirtieth` is true: by this basis alone a day off would cost more than 1/30 of the wage in months of `months` days; the run lowers it to 1/30. Show both amounts (wage / `chosen` and wage / `taken_off`). True for 24 and 26 in every month and for calendar days in 28 and 29; never for 30.
+- With 24, 26 and a short month a day added and an hour of overtime get dearer; with calendar days a day off in a month of 31 gets cheaper.
+- Before saving a changed `day_basis` or `proration`: name the runs of `open_runs` whose `follows_day_basis` / `follows_proration` is true (month, group, trial or not), and ask. CALCULATED ones must be calculated again; DRAFT ones take it at once. No such run: no question. Sent and closed months never change.
+- 409 `expected_version` STALE_VERSION: somebody changed it meanwhile; read again and show the new values, never save over them.
+
+**Send**
+- `expected_version` = the `version` that was read, and every other value that was stated (null = inherited), because PUT replaces all.
+
+**Hide**
+- The part month as a choice: only the calendar is offered (`offered_prorations`), T-0287 adds the rest.
+- Nothing may say that overtime is as in the reference: it is not confirmed.
+
 ## Files / areas
 - backend: `payroll` (calculation settings, run, corrections, settlement check), `leave` (sick leave review), migration for the allowed values, OpenAPI
 - web: `modules/payroll/paySettings`, i18n
@@ -97,3 +118,7 @@ T-0251 S1, T-0280, T-0287, ADR-0018
 - Local: 129 tests of the touched payroll modules pass; clippy of payroll, reports and files with `-D warnings` is clean.
 - **Not run:** database tests (two in `calculation_settings_db.rs` have new expected amounts), the contract check, isolation, the whole workspace, CI.
 - For slice B: the texts of `proration` in the contract still describe the plain counts and do not say that the calendar share is the least; change them when the values are offered.
+
+## Evidence (q1085-3 and slice B)
+- q1085-3, #1094: two saved rows moved on purpose, 676 equal; 11 tests and clippy of payroll and files pass. No database tests, no CI run.
+- Slice B: written; the first CI run is its first compilation.
