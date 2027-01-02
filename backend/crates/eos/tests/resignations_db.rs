@@ -16,9 +16,8 @@ use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
 use eos::Eos;
-use eos::exit_cases::{
-    ExitCancelInput, ExitCancelReason, ExitCaseFilter, ExitCaseInput, ExitCaseStatus,
-};
+use eos::exit_cases::{ExitCancelInput, ExitCancelReason, ExitCaseInput, ExitCaseStatus};
+use eos::exit_list::ExitCaseFilter;
 use eos::exit_rules::{ExitInitiatedBy, ExitLegalReason};
 use eos::resignations::{
     self, ResignationCaseProblem, ResignationFilter, ResignationReason, ResignationRequest,
@@ -856,7 +855,7 @@ async fn refusals_an_open_case_at_approval_and_isolation() {
     );
     assert_eq!(count(&w, CASES).await, 1);
     let page = PageRequest::new(None, None).unwrap();
-    let cases = eos::exit_cases::list(&w.eos, &caller(&w.hr), ExitCaseFilter::default(), &page)
+    let cases = eos::exit_list::list(&w.eos, &caller(&w.hr), &ExitCaseFilter::default(), &page)
         .await
         .unwrap();
     assert_eq!(cases.items[0].id, by_hr.id);

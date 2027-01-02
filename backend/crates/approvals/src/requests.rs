@@ -1049,6 +1049,7 @@ pub(crate) async fn conclude(
                 decision,
                 last_step: usize::try_from(request.current_step.unwrap_or(0))
                     .is_ok_and(|step| step >= request.steps.len()),
+                decider: row.actor,
             },
         )
         .await?;

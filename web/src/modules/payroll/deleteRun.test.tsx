@@ -116,10 +116,10 @@ describe('deleting a run that was never sent (T-0226)', () => {
     sendRun(api.payroll, api.run);
     await user.click(dialog.getByRole('checkbox', { name: SURE }));
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
-    expect(await dialog.findByText(/أُرسل المسير للاعتماد في هذه الأثناء/)).toBeInTheDocument();
+    expect(await dialog.findByText(/أُرسل المسير للموافقة في هذه الأثناء/)).toBeInTheDocument();
     expect(dialog.queryByRole('button', { name: CONFIRM })).toBeNull();
     await user.click(dialog.getAllByRole('button', { name: 'إغلاق' })[0]!);
-    expect((await openNotes(user)).getByText(/أُرسل المسير للاعتماد ولا يمكن تعديله/)).toBeInTheDocument();
+    expect((await openNotes(user)).getByText(/أُرسل المسير للموافقة ولا يمكن تعديله/)).toBeInTheDocument();
     await closePanel(user);
     expect(await runActions(user)).not.toContain(BUTTON);
   });
@@ -174,7 +174,7 @@ describe('deleting a run that was never sent (T-0226)', () => {
     const back = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
     // Said where the deletion would be: in the menu of the run.
     await back.user.click(await screen.findByRole('button', { name: 'إجراءات أخرى على المسير' }));
-    expect(await screen.findByText(/لا يُحذف هذا المسير لأنه أُرسل للاعتماد من قبل/)).toBeInTheDocument();
+    expect(await screen.findByText(/لا يُحذف هذا المسير لأنه أُرسل للموافقة من قبل/)).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: BUTTON })).toBeNull();
     back.unmount();
     Object.assign(api.run, { reviewed_at: null });

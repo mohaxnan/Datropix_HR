@@ -8,6 +8,7 @@ use access::{Caller, Principal};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
+use kernel::people::EmployeeRef;
 use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
 use loans::loans::LoanKind;
 use people::contracts::EmploymentKind;
@@ -22,7 +23,9 @@ use crate::calc::{
 };
 use crate::deduction_limit::PayslipDeductionLimit;
 use crate::entry_ways::OutsideRunAmount;
-use crate::gosi::{GosiBasis, GosiReduction, GosiRegime, terms_on};
+use crate::gosi::{
+    GosiBasis, GosiBranch, GosiBranchRate, GosiReduction, GosiRegime, split_share, terms_on,
+};
 use crate::group_rights::{GroupRight, groups_with, holds, on_run};
 use crate::one_calculation::{Attempts, stands};
 use crate::pay_group_settings::shown_to_employees;
@@ -113,11 +116,20 @@ pub struct PayslipFacts {
     /// hazards share (T-0291). Not sent when he has the usual ones, and for payslips calculated before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gosi_reduction: Option<GosiReduction>,
+    /// The rates of each insurance branch his shares were counted with (T-0291). Read `social_insurance.branches` of the payslip
+    /// for the amounts. Not sent when his rate was entered without a split, without a share, and for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gosi_branches: Vec<GosiBranchRate>,
     /// Additions recorded in the run and paid by hand outside it (T-0280), one per entry, and overtime that is: for information only. They are in no
     /// line and no total of this payslip, are printed apart on its PDF. Whether they were handed over is in [`crate::outside_payments`]. Not sent when there
     /// are none, and for payslips calculated before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outside_run: Vec<OutsideRunAmount>,
+    /// The changes of his pay inside the month, oldest first, where the run pays a change from its day (T-0280 S7): what the
+    /// SALARY_CHANGE_* lines come from. Not sent when there are none, when the run pays the whole month by the last pay, and for
+    /// payslips calculated before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub salary_changes: Vec<PayslipSalaryChange>,
     /// Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
     /// printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -195,7 +207,7 @@ impl PayslipSource {
 }
 
 /// The social insurance of one payslip (T-0278 S10), from what its calculation kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayslipSocialInsurance {
     /// The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
@@ -209,12 +221,26 @@ pub struct PayslipSocialInsurance {
     pub employer_share: Money,
     /// Both shares together.
     pub total: Money,
+    /// Both shares by insurance branch (T-0291), adding up to them exactly: every amount is rounded down to the halala, and the
+    /// branch with the highest rate of that side (the annuities in every ready Saudi rate) takes the rest. Not sent when the rate
+    /// was entered without a split, and for payslips calculated before.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<PayslipInsuranceBranch>,
+}
+
+/// What both shares of one payslip hold for one insurance branch (T-0291).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipInsuranceBranch {
+    pub branch: GosiBranch,
+    pub employee_share: Money,
+    pub employer_share: Money,
 }
 
 impl PayslipSocialInsurance {
     /// `None` for a payslip without social insurance. What its calculation did not keep stays null here: see
     /// [`show_old_insurable_wages`].
-    fn of(lines: &[PayLine], kept_wage: Option<i64>) -> Option<Self> {
+    fn of(lines: &[PayLine], kept_wage: Option<i64>, rates: &[GosiBranchRate]) -> Option<Self> {
         let is_share = |line: &&PayLine| {
             matches!(
                 (line.kind, line.code.as_str()),
@@ -230,11 +256,27 @@ impl PayslipSocialInsurance {
             of_kind.map(|line| line.amount).sum()
         };
         let (employee, employer) = (of(LineKind::Deduction), of(LineKind::Employer));
+        let split = |share, rate: fn(&GosiBranchRate) -> i32| {
+            let rates: Vec<i32> = rates.iter().map(rate).collect();
+            split_share(share, &rates)
+        };
+        let of_employee = split(employee, |one| one.employee_rate_bp);
+        let of_employer = split(employer, |one| one.employer_rate_bp);
+        let branches = rates
+            .iter()
+            .zip(of_employee.into_iter().zip(of_employer))
+            .map(|(one, (employee, employer))| PayslipInsuranceBranch {
+                branch: one.branch,
+                employee_share: Money::from_halalas(employee),
+                employer_share: Money::from_halalas(employer),
+            })
+            .collect();
         Some(PayslipSocialInsurance {
             insurable_wage: kept_wage.map(Money::from_halalas),
             employee_share: Money::from_halalas(employee),
             employer_share: Money::from_halalas(employer),
             total: Money::from_halalas(employee + employer),
+            branches,
         })
     }
 }
@@ -249,7 +291,7 @@ fn old_insurable_wage(payslip: &Payslip, terms: Option<GosiTerms>) -> Option<i64
     let wage: i64 = payslip
         .lines
         .iter()
-        .filter(|line| line.kind == LineKind::Earning && line.correction.is_none())
+        .filter(|line| line.kind == LineKind::Earning && !line.is_of_another_month())
         .filter(|line| ["BASIC", "HOUSING"].contains(&line.component()))
         .map(|line| line.amount)
         .sum();
@@ -280,6 +322,7 @@ async fn show_old_insurable_wages(
     let is_old = |payslip: &Payslip| {
         payslip
             .social_insurance
+            .as_ref()
             .is_some_and(|insurance| insurance.insurable_wage.is_none())
     };
     let Some(run_id) = payslips
@@ -317,6 +360,76 @@ impl PayslipFacts {
         }
         self.early_leave_minutes > 0 || self.short_minutes > 0 || self.missing_punch_days > 0
     }
+}
+
+/// Another pay from a day inside the month (T-0280 S7). The amounts and days are those the payslip was calculated with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipSalaryChange {
+    /// The first day with the new pay.
+    pub effective_from: CivilDate,
+    /// His days of the month before it, since the change before it: paid by `monthly_wage_before`.
+    pub days: i64,
+    /// Halalas: basic, housing and every allowance of a full month.
+    pub monthly_wage_before: i64,
+    /// Halalas.
+    pub monthly_wage_now: i64,
+    /// What moved, by code.
+    pub items: Vec<PayslipSalaryChangeItem>,
+    /// His days without a contract between `days` and `effective_from`, in neither of them: paid by the pay of the last day of the
+    /// month.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub days_without_contract: i64,
+    /// Who entered what moved, in the order of `items`: two people can have entered parts of it for the same day. A code that is in none
+    /// was entered by no salary change (another contract, an allowance added on its own). Only when ONE payslip of a run is read;
+    /// empty in a list and for the employee himself, also when he reads the run. Never stored.
+    #[serde(default, deserialize_with = "nobody")]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub recorded: Vec<PayslipSalaryChangeRecord>,
+}
+
+/// The stored facts name nobody: whatever stands there is passed over.
+fn nobody<'de, D: serde::Deserializer<'de>>(
+    stored: D,
+) -> Result<Vec<PayslipSalaryChangeRecord>, D::Error> {
+    serde::de::IgnoredAny::deserialize(stored)?;
+    Ok(Vec::new())
+}
+
+/// One salary change behind a [`PayslipSalaryChange`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipSalaryChangeRecord {
+    /// What he entered last for that day, of `items`.
+    pub codes: Vec<String>,
+    /// Null when he has no employee record.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub changed_by: Option<EmployeeRef>,
+    pub changed_at: Timestamp,
+    /// Null without `people.employee.read`, which the employment history needs as well.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub reason: Option<String>,
+    /// Its line in the employment history, where the paper of the decision is. As `reason`.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub history_event_id: Option<Uuid>,
+}
+
+/// One part of the pay that moved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipSalaryChangeItem {
+    /// BASIC, HOUSING, OTHER or the code of an allowance: `of_code` of the lines.
+    pub code: String,
+    /// The company's name of the allowance; null for the three of the contract.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_en: Option<String>,
+    /// Halalas a month; 0 = the allowance starts.
+    pub before: i64,
+    /// Halalas a month; 0 = it ends.
+    pub now: i64,
 }
 
 /// An amount due this month that a legal cap moved to a later month (T-0125).
@@ -426,6 +539,9 @@ pub struct Payslip {
     /// contract, his consent is missing or the salary is below zero. The next run tries again, T-0279 S5).
     /// FORMULA_STOPPED (the formula of an allowance cannot be worked out for this employee: `facts.formula_stops` says which
     /// and why; the run cannot be sent, T-0280).
+    /// JOINED_IN_CLOSED_MONTH (a month since he joined was locked without him, and nobody decided whether it is paid, or it
+    /// changed since somebody did; said in
+    /// every run until somebody does: `GET /v1/payroll/runs/{run_id}/late-joiners`, T-0280 S7).
     pub warnings: Vec<String>,
     /// The company's names of the line codes that are this employee's own pay components or free names
     /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
@@ -455,6 +571,16 @@ pub struct PayComponentName {
 /// Fills [`Payslip::component_names`]: the codes of this payslip only.
 async fn name_components(tx: &mut TenantTx, payslip: &mut Payslip) -> Result<(), AppError> {
     let names = payslip_pdf::component_names(tx, payslip.employee_id).await?;
+    // An allowance that is not in the company's list has the name of his own record.
+    let changes = payslip.facts.salary_changes.iter_mut();
+    for item in changes.flat_map(|change| &mut change.items) {
+        if item.name_ar.is_none()
+            && let Some((_, name_ar, name_en)) = names.iter().find(|(code, ..)| *code == item.code)
+        {
+            item.name_ar = Some(name_ar.clone());
+            item.name_en = Some(name_en.clone());
+        }
+    }
     let free = free_names(std::slice::from_ref(payslip));
     payslip.component_names = names
         .into_iter()
@@ -483,13 +609,13 @@ pub fn free_names(payslips: &[Payslip]) -> BTreeMap<String, PayComponentName> {
     names
 }
 
-/// [`free_names`] of single lines. The name of a correction line carries its month (T-0203): it is the name of
+/// [`free_names`] of single lines. The name of a line that pays an earlier month carries the month (T-0203): it is the name of
 /// that line, not of its code.
 pub(crate) fn free_names_of_lines<'a>(
     lines: impl Iterator<Item = &'a PayLine>,
 ) -> BTreeMap<String, PayComponentName> {
     let mut names: BTreeMap<String, PayComponentName> = BTreeMap::new();
-    for line in lines.filter(|line| line.correction.is_none()) {
+    for line in lines.filter(|line| !line.is_of_another_month()) {
         let Some(name_ar) = &line.name_ar else {
             continue;
         };
@@ -988,7 +1114,68 @@ async fn page_rows(
     .map_err(query_failed("list payslips"))
 }
 
-/// Needs `payroll.run.read`. 404 unknown run or no payslip of that employee.
+/// Fills who recorded each change of the pay inside the month, and why. Only what was recorded before the run was calculated: a later
+/// change of the same day is not what this payslip shows. Nobody is told who changed his own pay.
+async fn name_salary_changes(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    payslip: &mut Payslip,
+) -> Result<(), AppError> {
+    let changes = &mut payslip.facts.salary_changes;
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    if own == Some(payslip.employee_id) {
+        return Ok(());
+    }
+    let run = load(tx, payslip.run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let until = run.calculated_at.map(|at| at.as_datetime());
+    let days: Vec<NaiveDate> = changes
+        .iter()
+        .map(|change| change.effective_from.as_naive())
+        .collect();
+    let recorded = people::pay_changes::recorded_on(tx, payslip.employee_id, &days, until).await?;
+    let authors = recorded.values().map(|one| one.membership_id).collect();
+    let names = payments::names_of(tx, authors).await?;
+    let reads_history = holds(tx, caller, people::EMPLOYEE_READ).await?;
+    for change in changes {
+        let day = change.effective_from.as_naive();
+        // (the line of the history, what it says)
+        let mut found: Vec<(Uuid, PayslipSalaryChangeRecord)> = Vec::new();
+        for item in &change.items {
+            let field = match item.code.as_str() {
+                "BASIC" => "basic_salary".to_owned(),
+                "HOUSING" => "housing_allowance".to_owned(),
+                "OTHER" => "other_allowances".to_owned(),
+                code => people::pay_changes::allowance_field(code),
+            };
+            let Some(one) = recorded.get(&(day, field)) else {
+                continue;
+            };
+            let same = found.iter_mut().find(|(id, _)| *id == one.history_event_id);
+            if let Some((_, record)) = same {
+                record.codes.push(item.code.clone());
+                continue;
+            }
+            let record = PayslipSalaryChangeRecord {
+                codes: vec![item.code.clone()],
+                changed_by: names.get(&one.membership_id).cloned(),
+                changed_at: Timestamp::from_datetime(one.at),
+                reason: reads_history.then(|| one.reason.clone()),
+                history_event_id: reads_history.then_some(one.history_event_id),
+            };
+            found.push((one.history_event_id, record));
+        }
+        change.recorded = found.into_iter().map(|(_, record)| record).collect();
+    }
+    Ok(())
+}
+
+/// Needs `payroll.run.read`. 404 unknown run or no payslip of that employee. Who changed the pay inside the month is named here
+/// and nowhere else, and not to the employee himself; the reason only with `people.employee.read`.
 pub async fn get(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -1006,6 +1193,7 @@ pub async fn get(
         .next()
         .ok_or_else(AppError::not_found)?;
     name_components(&mut tx, &mut payslip).await?;
+    name_salary_changes(&mut tx, caller, &mut payslip).await?;
     show_old_insurable_wages(&mut tx, std::slice::from_mut(&mut payslip)).await?;
     payslip.payment = payments::of_employee(&mut tx, payslip.employee_id, &[run_id])
         .await?
@@ -1091,7 +1279,8 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         .filter(|l| l.code == crate::holds::LINE_CODE && l.kind == LineKind::Deduction)
         .map(|l| l.amount)
         .sum();
-    let social_insurance = PayslipSocialInsurance::of(&lines, facts.insurable_wage);
+    let social_insurance =
+        PayslipSocialInsurance::of(&lines, facts.insurable_wage, &facts.gosi_branches);
     let held_amount = (held > 0).then(|| Money::from_halalas(held));
     Ok(Payslip {
         id: row.try_get("id")?,
@@ -1829,6 +2018,7 @@ mod tests {
             name_en: None,
             overtime: None,
             correction: None,
+            earlier_month: None,
             of_code: None,
             formula: None,
         }];
@@ -1845,6 +2035,7 @@ mod tests {
                 name_en: None,
                 overtime: None,
                 correction: None,
+                earlier_month: None,
                 of_code: None,
                 formula: None,
             });
@@ -1865,6 +2056,7 @@ mod tests {
             lines,
             facts: PayslipFacts {
                 outside_run: Vec::new(),
+                salary_changes: Vec::new(),
                 employment: None,
                 attendance: None,
                 deduction_limit: None,
@@ -1884,6 +2076,7 @@ mod tests {
                 insurable_wage: None,
                 gosi_basis: None,
                 gosi_reduction: None,
+                gosi_branches: Vec::new(),
                 words: 1,
             },
             warnings: vec![],

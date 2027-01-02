@@ -44,16 +44,16 @@ export function useEntryWays({ asks, code, name, isNew, names, group }: { /** An
   return { ways, failed: ways === null && (names.failed || answer?.key === key) };
 }
 
-/** Overtime has no name to ask for: its ways are those of the item (T-0280 S3o). Who may not read the items writes no way, and the server takes the default. */
+/** Overtime has no name to ask for: its ways come beside every list of names, also for somebody with rights in one pay group only (T-0280 S3o, s3o-9). */
 function useOvertimeWays(asks: boolean, group: string | undefined, visit: number): { ways: AdditionWays | null; failed: boolean } {
   const client = useApiClient();
   const [answer, setAnswer] = useState<{ group: string | undefined; ways: AdditionWays | null } | null>(null);
   useEffect(() => {
     if (!asks) return;
     let active = true;
-    void callApi(() => payrollApi.attendanceItems(client, group ?? null)).then((outcome) => {
-      const item = outcome.ok ? outcome.data.items.find(({ code }) => code === 'OVERTIME') : undefined;
-      if (active) setAnswer({ group, ways: item ? waysInForce(item) : null });
+    void callApi(() => payrollApi.entryNames(client, 'ADDITION', '', group)).then((outcome) => {
+      const ways = outcome.ok ? outcome.data.overtime_ways : undefined;
+      if (active) setAnswer({ group, ways: ways ? waysInForce(ways) : null });
     });
     return () => {
       active = false;

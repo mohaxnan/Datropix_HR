@@ -1392,6 +1392,12 @@ pub(crate) async fn update_in(
     let after = find(tx, ctx.keyring, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
+    // The age matters for the pension of a Saudi only.
+    if before.nationality != after.nationality
+        || (after.nationality == "SAU" && before.birth_date != after.birth_date)
+    {
+        follows.insurance_changed(tx, id).await?;
+    }
     let after_indexes = sealed_indexes(tx, id).await?;
     let identity_changed: Vec<&str> = ["national_id", "iqama_number", "passport_number", "iban"]
         .into_iter()

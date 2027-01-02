@@ -14,10 +14,11 @@ import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { AmountButton, AmountPanel, TotalPanel } from '../AmountPanel';
 import type { ItemGroups } from '../amountParts';
 import { useCarryReason } from '../CarriedForward';
-import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, isAllowance, isOfPayslip, isPayInfo, isWithheld, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
+import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, isAllowance, isOfPayslip, isPayout, isPayInfo, isWithheld, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
 import { isOpenRun } from '../entryMonth';
 import { isOutside } from '../EntryWayField';
-import { isOutsideOvertime, overtimeMinutes } from '../overtimeHours';
+import { ByHandExcess } from '../OutsideRun';
+import { byHandSums, isOutsideOvertime, overtimeMinutes } from '../overtimeHours';
 import { moneyWarnings } from '../MoneyWarnings';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
@@ -258,7 +259,8 @@ export function EmployeesTable({
   /** One fact, or why there is none. */
   const factCell = (payslip: Payslip, fact: RowFact): ReactNode => {
     const id = payslip.employee_id;
-    if (fact === 'workDays') return dayCount(payslip) ?? '—';
+    // The new table has the number alone; the month it is of stands behind the cell.
+    if (fact === 'workDays') return (grouped && !old ? payslip.work_days?.days_paid : dayCount(payslip)) ?? '—';
     if (fact === 'establishment' && !payslip.social_insurance) return <NoValue why={t('facts.none.insurance')} />;
     if (fact === 'establishment' && establishment) return <Establishment establishment={establishment} mayReadNumber={readsCompany} />;
     const text = factOf(id, fact);
@@ -490,8 +492,8 @@ export function EmployeesTable({
   const amountOf = (person: Person | null, column: string, label: string, halalas: number, signed = false, zero = false) => (
     <AmountButton
       quiet={grouped}
-      // Beside what is added and taken: there is more behind it than a figure.
-      info={grouped && !zero && person !== null && isItem(column) && ['additions', 'deductions', 'loans', 'insurance'].includes(bandOf.get(column as ColumnId) ?? '')}
+      // Beside what is added and taken: there is more behind it than a figure. Not at a 0.00, or every cell would have it.
+      info={grouped && halalas !== 0 && person !== null && isItem(column) && ['additions', 'deductions', 'loans', 'insurance'].includes(bandOf.get(column as ColumnId) ?? '')}
       halalas={halalas}
       signed={signed}
       // In the new table a 0.00 of somebody opens too: who wonders why there is nothing finds the item and its history.
@@ -757,6 +759,7 @@ export function EmployeesTable({
     return (
       <span className={cn('inline-flex items-center gap-1.5', !only && 'flex-col items-end')}>
         <AmountButton quiet={grouped} halalas={amount} about={[labelOf('outsideRun'), name].join(t('common.comma'))} onOpen={() => (payslip.facts.outside_run?.some(isOutsideOvertime) ? setPanel({ id, name }) : show('ADDITION'))} />
+        {only ? null : <ByHandExcess halalas={byHandSums(payslip.facts.outside_run).excess} short />}
         {OUTSIDE_KINDS.map((kind) => (
           <EntryMarks key={kind} only="changes" changes={outside} employeeId={id} name={name} kind={kind} onShow={show} editable={month.editable} />
         ))}
@@ -766,9 +769,18 @@ export function EmployeesTable({
 
   /** The last row: whose amounts it adds up. The whole run stays the whole run on every tab and page, and says so. */
   const leftOutSummed = summed.filter(({ payslip }) => isLeftOut(payslip.employee_id)).length;
+  const footPeople = t('runPage.foot.people', { count: summed.length });
   const footLabel = (
     <>
-      {t('runPage.foot.people', { count: summed.length })} • {t(partial ? 'runPage.foot.shown' : 'runPage.foot.total')}
+      {grouped && !old ? (
+        <>
+          {t(partial ? 'runPage.foot.shown' : 'runPage.foot.all')} <span className="block text-xs font-normal text-muted-foreground">{footPeople}</span>
+        </>
+      ) : (
+        <>
+          {footPeople} • {t(partial ? 'runPage.foot.shown' : 'runPage.foot.total')}
+        </>
+      )}
       {partial && leftOutSummed > 0 ? <span className="block text-xs font-normal text-muted-foreground">{t('runPage.foot.shownLeftOut', { count: leftOutSummed })}</span> : null}
       {!partial && (leftOutHere > 0 || listedPeople.length < all.length) ? (
         <span className="block text-xs font-normal text-muted-foreground">{leftOutHere > 0 ? t('runPage.foot.whole', { count: leftOutHere }) : t('runPage.foot.wholeOnly')}</span>
@@ -943,6 +955,8 @@ export function EmployeesTable({
                       >
                         {isLinkColumn(id) ? labelOf(id) : isItemColumn(id) ? explained(id, <WholeName label={labelOf(id)}>{sortable(id, <CutName label={labelOf(id)} own={isOwn(id) ? t('runPage.table.own') : undefined} ownId={ownWordId(id)} />)}</WholeName>) : explained(id, sortable(id, labelOf(id)))}
                         {id === 'deductionTotal' && bandOf.has('allowanceTotal') ? <span className="block text-xs font-normal text-muted-foreground"> {t('runPage.col.deductionHolds')}</span> : null}
+                        {/* They stand with the loans, and the server's total holds them. */}
+                        {id === 'additionTotal' && bandOf.has('allowanceTotal') && split?.additions.some(isPayout) ? <span className="block text-xs font-normal text-muted-foreground"> {t('runPage.col.additionHolds')}</span> : null}
                       </th>
                     ))}
                   </tr>

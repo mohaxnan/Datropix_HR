@@ -174,7 +174,9 @@
     "earlierPeople": "Also paid: employees with an unpaid earlier salary",
     "earlierTotal": "Their total, not part of the net",
     "outsidePeople": "Employees with amounts to pay by hand outside the run",
-    "outsideTotal": "Total outside the run, not part of the net"
+    "outsideTotal": "Total outside the run, not part of the net",
+    "excessPeople": "Employees with more recorded by hand than is due",
+    "excessTotal": "Total recorded by hand above what is due, not taken back by this run"
   },
   "totals": {
     "label": "Run totals",
@@ -496,6 +498,7 @@
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone are more than half the wage, and the system does not lower them by itself. The run cannot be sent for approval before they are split or moved to a later month, unless a court decision is recorded.",
     "DEDUCTED_DAYS_MAY_REPEAT": "Days were deducted by hand for this employee, who also has absence or unpaid leave this month. Check that the same day is not deducted twice.",
     "CUSTODY_CHARGE_WAITS": "A charge for a damaged or lost custody item is not deducted in this run: the employee was not told of it yet, or may still object. The reason stands with the carried amounts, with the last day to object once his time has started.",
+    "JOINED_IN_CLOSED_MONTH": "This employee joined in a month whose run was locked before the employee was entered, so that month was not paid, and nobody has decided about it, or the data changed after the decision. Decide whether this run pays it or it was paid in another way. The run can be sent without a decision; the next run says it again.",
     "LOAN_PAYOUT_WAITS": "This employee has an approved loan that is paid with the payroll run, and it is not on this payslip: the employee is leaving (an approved resignation, an exit case or an end date), there is no contract, the consent to its installments is missing, or the net pay is below zero. If the reason ends before the run is sent, calculate the run again; otherwise the loan waits for the next run. If the employee leaves, no run pays it: change it to \"by hand\" on its page.",
     "FORMULA_STOPPED": "The formula of an allowance could not be worked out for this employee, so it is not paid. Correct the formula or his data, then calculate again. A run that was opened again keeps the formula it was approved with: there only a correction of his data helps.",
     "UNPAID_DAYS_OVER_EMPLOYMENT": "The days deducted by hand, absence and unpaid leave add up to more than the days this person was employed this month. Review the days deducted by hand.",
@@ -522,6 +525,7 @@
     "NET_NEGATIVE": "Deductions are larger than the salary, so the net is below zero.",
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone are more than half the wage.",
     "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against this employee is not taken: the date of his written consent was not recorded when the run was calculated. It waits and is not lost.",
+    "JOINED_IN_CLOSED_MONTH": "This employee joined in a month whose run was locked before the employee was entered. This run did not pay that month, because nobody had decided about it or the data changed after the decision. The next run of the pay group shows it again until somebody decides.",
     "LOAN_PAYOUT_WAITS": "This employee has an approved loan that is paid with the payroll run, and it is not on this payslip: the employee was leaving (an approved resignation, an exit case or an end date), there was no contract, the consent to its installments was missing, or the net pay was below zero. It waits for the next run. If the employee leaves, no run pays it: change it to \"by hand\" on its page.",
     "FORMULA_STOPPED": "The formula of an allowance could not be worked out for this employee, so it was not paid in this run."
   },
@@ -3401,10 +3405,12 @@
       "payslip": "Payslips",
       "phone": "Phone allowance",
       "loan": "Loan",
-      "notes": "Notes"
+      "notes": "Notes",
+      "additionHolds": "with loans paid out"
     },
     "payslipOpen": "View",
     "foot": {
+      "all": "Total",
       "people_one": "1 employee",
       "people_other": "{{count}} employees",
       "total": "Total amount",
@@ -3478,6 +3484,14 @@
       "text": "This run has changed since you opened the page. What you see is out of date.",
       "reload": "Refresh the page",
       "later": "Not now"
+    },
+    "paid": {
+      "people": "Employees paid",
+      "leftOut": "Left out",
+      "checking": "Checking who is paid and who is left out…",
+      "failed": "Who is left out of the run could not be checked. The run is not sent before that is checked.",
+      "netHidden": "Your rights do not show the net of the employees paid.",
+      "whole": "The employees and the net are of the whole run, which may hold people who are left out and not paid. Your rights do not show how many."
     }
   },
   "landing": {
@@ -3594,7 +3608,8 @@
         "all": "All",
         "finished": "Confirmed",
         "open": "Not confirmed"
-      }
+      },
+      "others": "Other pay groups"
     },
     "create": {
       "title": "Create payroll group",
@@ -3660,6 +3675,13 @@
     "entities": {
       "failed": "The legal entities could not be read, so their names and the payroll status are not shown. No run can be started, no month skipped and no group created until they are.",
       "denied": "You may not see the legal entities, so their names and the payroll status are not shown. Without them no run can be started, no month skipped and no group created."
+    },
+    "payDay": {
+      "today": "Pay day is today",
+      "left_one": "{{count}} day to pay day",
+      "left_other": "{{count}} days to pay day",
+      "late_one": "{{count}} day late",
+      "late_other": "{{count}} days late"
     }
   },
   "reason": {
@@ -5816,7 +5838,9 @@
     "part": "And by hand, outside the run:",
     "partOver": "And more is recorded by hand than is due, by:",
     "alsoOvertime": "There is also overtime ({{hours}}) of {{amount}} SAR to be paid by hand outside the run. It is not in the amount above. This is how it was worked out:",
-    "allHours": "The formula and its values are for all hours of the month. The amount here is what comes on top of the hours the run pays."
+    "allHours": "The formula and its values are for all hours of the month. The amount here is what comes on top of the hours the run pays.",
+    "excess": "And recorded by hand beyond what is due:",
+    "excessShort": "More than due:"
   },
   "lastFile": {
     "title": "Last uploaded file",
@@ -5887,7 +5911,8 @@
       "title": "Record what was paid by hand: {{month}}",
       "save": "Record {{amount}} as paid",
       "rest": "Record the rest: {{amount}}",
-      "done": "Payment recorded. Amounts: {{n}}. Still not recorded: {{still}}."
+      "done": "Payment recorded. Amounts: {{n}}. Still not recorded: {{still}}.",
+      "partly": "Not recorded as paid now: {{missing}} of {{n}} amounts. Their record was taken back after it was saved. Check the list."
     },
     "back": {
       "open": "Take the record back",
@@ -5917,7 +5942,12 @@
     "dueEmptyText": "They are under \"Paid\".",
     "noMatchText": "Change the search, the item or the status.",
     "noneDue": "No amount is waiting to be paid",
-    "noneDueText": "The others are under \"All\"."
+    "noneDueText": "The others are under \"All\".",
+    "unreadAfter": {
+      "ALREADY_PAID": "{{what}}: already recorded as paid.",
+      "STALE": "{{what}}: it changed after you opened the page.",
+      "list": "Nothing was saved, and the list could not be read again. Reload the page before you record anything else."
+    }
   },
   "beforeChange": "Days before the salary change: {{name}}",
   "changeNote": "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, overtime is paid at the days that give the most for an hour, and work days added are paid at the higher pay."

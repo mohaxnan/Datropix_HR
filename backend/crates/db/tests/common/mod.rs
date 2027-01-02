@@ -910,6 +910,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
                  SELECT r.tenant_id, r.id, e.id, 'Synthetic', m.id FROM r, employees e, user_memberships m LIMIT 1",
     },
+    // T-0280 S7 (0167): what was decided about somebody who joined in a month whose run was locked without him.
+    TenantTable {
+        name: "payroll_late_joiners",
+        insert: "WITH r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                 SELECT $1, id, DATE '2100-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2120-01-01' \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 m AS (SELECT (DATE '1900-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000) * interval '1 month')::date AS month) \
+                 INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, employed_days, decided_by_membership_id) \
+                 SELECT r.tenant_id, r.id, e.id, m.month, (m.month + interval '1 month')::date, m.month, 'PAY', 100, '[]', 30, u.id \
+                 FROM r, m, employees e, user_memberships u LIMIT 1",
+    },
     // T-0280 S3m-3 (0148): an amount of a run that was paid by hand.
     TenantTable {
         name: "payroll_outside_payments",
@@ -943,6 +954,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         insert: "INSERT INTO eos_rules (tenant_id, effective_from, rules) \
                  VALUES ($1, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), '{}')",
     },
+    // T-0290 (0160): a correction of a version, its version in the same statement.
+    TenantTable {
+        name: "eos_rule_corrections",
+        insert: "WITH v AS (INSERT INTO eos_rules (tenant_id, effective_from, rules) \
+                 VALUES ($1, DATE '2040-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), '{}') \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO eos_rule_corrections (tenant_id, rules_id, seq, rules, reason, created_by_membership_id) \
+                 SELECT v.tenant_id, v.id, 1, '{}', 'Synthetic reason', m.id FROM v, user_memberships m LIMIT 1",
+    },
     TenantTable {
         name: "eos_settlements",
         insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
@@ -952,6 +972,56 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
                  wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
                  SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e",
+    },
+    // T-0290 S-C (0156): the company's one row of settlement settings, and what leave pay is counted on in a new pay group.
+    TenantTable {
+        name: "eos_settlement_settings",
+        insert: "INSERT INTO eos_settlement_settings (tenant_id, advance_min_days, updated_by_membership_id) VALUES ($1, 5, $3) \
+                 ON CONFLICT (tenant_id) DO UPDATE SET advance_min_days = EXCLUDED.advance_min_days",
+    },
+    TenantTable {
+        name: "eos_group_leave_pay",
+        insert: "WITH g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                 SELECT $1, id, 'qa leave pay ' || $2::text FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO eos_group_leave_pay (tenant_id, pay_group_id, basis, updated_by_membership_id) \
+                 SELECT g.tenant_id, g.id, 'FULL', $3 FROM g",
+    },
+    // T-0290 S-G (0158): what hangs on a DRAFT settlement, made in the same statement.
+    TenantTable {
+        name: "eos_settlement_entries",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fen_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+                 wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+                 SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e RETURNING tenant_id, id) \
+                 INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id) \
+                 SELECT s.tenant_id, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, left($2::text, 8), gen_random_uuid(), $3 FROM s",
+    },
+    TenantTable {
+        name: "eos_settlement_edits",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fed_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+                 wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+                 SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e RETURNING tenant_id, id) \
+                 INSERT INTO eos_settlement_edits (tenant_id, settlement_id, part, calculated, amount, reason, edited_by_membership_id) \
+                 SELECT s.tenant_id, s.id, 'AWARD', 100, 90, left('Synthetic reason ' || left($2::text, 8), 300), $3 FROM s",
+    },
+    TenantTable {
+        name: "eos_settlement_remarks",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fre_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+                 wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+                 SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e RETURNING tenant_id, id) \
+                 INSERT INTO eos_settlement_remarks (tenant_id, settlement_id, body, idempotency_key, created_by_membership_id) \
+                 SELECT s.tenant_id, s.id, left(left($2::text, 8), 300), gen_random_uuid(), $3 FROM s",
     },
     // T-0152 S2 (0118): the one payment of a CONFIRMED settlement. The seeded settlement is paid already and a
     // statement cannot confirm another one, so the own-tenant insert meets the one-per-settlement key
@@ -1786,6 +1856,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
          SELECT $1, r.id, e.id, 'Synthetic', $3 FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id \
          WHERE r.tenant_id = $1",
+        "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, employed_days, decided_by_membership_id) \
+         SELECT $1, r.id, e.id, r.period_start, (r.period_start + interval '1 month')::date, r.period_start, 'PAY', 100, '[]', 31, $3 FROM payroll_runs r \
+         JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $1",
         "INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id) \
          SELECT $1, r.id, e.id, 'BONUS', 100, DATE '2026-03-31', gen_random_uuid(), $3 FROM payroll_runs r \
          JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $1",
@@ -1824,6 +1897,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0250 S3: a payroll manager of that group.
         "INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, created_by_membership_id) \
          SELECT $1, id, $3, 'RUN_VIEWER', $3 FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default LIMIT 1",
+        // T-0290 S-C: what the company states about settlements, and that group about leave pay.
+        "INSERT INTO eos_settlement_settings (tenant_id, final_needs_sheet, updated_by_membership_id) VALUES ($1, true, $3)",
+        "INSERT INTO eos_group_leave_pay (tenant_id, pay_group_id, basis, allowance_codes, updated_by_membership_id) \
+         SELECT $1, id, 'BASIC_PLUS', '{HOUSING}', $3 FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default LIMIT 1",
         // T-0251 S1: the company states its payroll day basis (the built-in value).
         "INSERT INTO payroll_calculation_settings (tenant_id, day_basis) VALUES ($1, 'DAYS_30')",
         // T-0282: the ticket policy and one cost.
@@ -1887,10 +1964,20 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          corrected_by_membership_id) SELECT $1, id, 1, DATE '2026-03-14', 'CASH', 'Synthetic reason', $3 \
          FROM loans WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO eos_rules (tenant_id, effective_from, rules) VALUES ($1, DATE '2005-01-01', '{\"days_per_year\": 365}')",
+        // T-0290 (0160): a correction of that version.
+        "INSERT INTO eos_rule_corrections (tenant_id, rules_id, seq, rules, reason, created_by_membership_id) \
+         SELECT $1, id, 1, '{\"days_per_year\": 365}', 'Synthetic reason', $3 FROM eos_rules WHERE tenant_id = $1",
         "INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base, \
          award_amount, leave_encashment, loan_deduction, net_amount, calculation, created_by_membership_id) \
          SELECT $1, id, 'CONTRACT_END', DATE '2026-12-31', 365, 100000, 50000, 0, 0, 50000, '{}', $3 \
          FROM employees WHERE tenant_id = $1",
+        // T-0290 S-G (0158): what somebody put into it by hand, while it is a DRAFT.
+        "INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id) \
+         SELECT tenant_id, id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, 'Synthetic', gen_random_uuid(), $3 FROM eos_settlements WHERE tenant_id = $1",
+        "INSERT INTO eos_settlement_edits (tenant_id, settlement_id, part, calculated, amount, reason, edited_by_membership_id) \
+         SELECT tenant_id, id, 'AWARD', 100, 90, left('Synthetic reason ' || 'Synthetic', 300), $3 FROM eos_settlements WHERE tenant_id = $1",
+        "INSERT INTO eos_settlement_remarks (tenant_id, settlement_id, body, idempotency_key, created_by_membership_id) \
+         SELECT tenant_id, id, left('Synthetic', 300), gen_random_uuid(), $3 FROM eos_settlements WHERE tenant_id = $1",
         // T-0152 S2 (0118): that settlement confirmed and paid (a payment exists only for a CONFIRMED one).
         "UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = $1",
         "UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = $1",

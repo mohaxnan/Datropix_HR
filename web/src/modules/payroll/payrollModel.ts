@@ -349,6 +349,7 @@ const SAID_CLOSED: ReadonlySet<string> = new Set([
   'MANUAL_DEDUCTIONS_OVER_HALF_WAGE',
   'ATTENDANCE_DIFFERENCE_NEEDS_CONSENT',
   'LOAN_PAYOUT_WAITS',
+  'JOINED_IN_CLOSED_MONTH',
   'FORMULA_STOPPED',
 ]);
 export const warningKey = (code: string, open: boolean): string => `${!open && SAID_CLOSED.has(code) ? 'warningClosed' : 'warning'}.${code}`;

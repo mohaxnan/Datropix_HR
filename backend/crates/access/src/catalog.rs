@@ -176,6 +176,12 @@ pub const METADATA: &[PermissionMeta] = &[
         true,
         &["eos.settlement.read"],
     ),
+    m(
+        "eos.settlement.export",
+        false,
+        true,
+        &["eos.settlement.read"],
+    ),
     m("eos.rule.manage", false, true, &["eos.settlement.read"]),
     // T-0152: exit cases, company-wide (`Caller::require`).
     m("eos.exit.read", false, true, &[]),

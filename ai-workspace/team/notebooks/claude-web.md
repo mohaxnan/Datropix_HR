@@ -9,6 +9,8 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, run page as a whole: `LOAN_PAYOUT` is an addition for the server and stands in the band of the loans in the new table only (`isPayout` in `groupedTable.ts`). `daysToPay` (`landing/landingModel.ts`) says nothing for a month that is finished, nor for an older month that was never run.
+  The mock has no pay day: set `groupSettingsOf(db, group).pay_day`. Words of the send flow say «للموافقة» like the button; most other payroll texts still say «للاعتماد» (open decision). Pictures of later states of a run: change the mock module in the browser with `page.route`, not in the repo.
 - 2027-01-02, T-0285: hour rate policies (`payroll/paySettings/hours/`). Send of a group of people only what changes (added, removed), not the list: it survives a change of somebody else and can be sent twice. What stands in `frame.head` of `SettingsSectionPage` stays mounted while the settings load; `frame.denied` replaces the denied state for a page that shows something of its own.
 - 2027-01-02: pages are registered in `app/pages.tsx` (own file `pages-*.js`, budget 51 kB), not in `App.tsx`. A test that counts requests on a sign-in page needs a session of 401 and must wait for the heading.
 - 2027-01-02, T-0279 S4, forgiving: `loans/ForgiveDialog.tsx`, `ForgivenNote.tsx`; what a run keeps is worked out from `useHeldRuns`, and a run the reader may not see is said as unknown, never guessed. A new stage needs a place in
@@ -2404,3 +2406,13 @@
 - 2027-01-02: a raise in a closed month (`task/T-0280-s7h-raise-in-closed-month-web`). `run/salary/pastModel.ts` and `PastMonths.tsx` show what the server worked out, never a sum of the web. `check` covers the figures, not the reason. A file that was edited while the mock server runs is a second module for `import()` in a picture script: start the server again before pictures that change the state of a mock.
 - 2027-01-02, lesson of three review rounds (#1087, #1097): the web never says what a run or a month will pay, unless the server worked it out for that very change. Every copy of a pay rule in a sentence was false for some setting. One neutral sentence (`editSalary.recalculate`) is enough.
 - 2027-01-02: "edit salary" without a run (`run: null`) is opened from the pay tab. After a save the drawer is another component: a test must look for the new dialog, not in the old one.
+
+## 2027-01-02 — T-0280 S3m-4: paid by hand (branch `task/T-0280-s3m4-paid-by-hand-web`)
+- `payroll/outsidePayments/`: page, dialogs, `ByHandBadge` / `ByHandLine` / `PersonByHand` for other screens. What may be recorded comes from `allowed_actions` of the server, never from the right alone.
+- The employee's own payslip gets no paid state. Do not invent one.
+- A new right of a pay group needs: `payGroupRoles.tsx`, `permissions.tsx`, `rolesModel.ts`, both languages in roles.json and payroll.json, and the mocks.
+- `payrollModel.test.ts` reads the names out of the Rust source: a new ready item changes its count.
+- `waysFailed` is asked before the way: an entry that keeps its way has one even when the ways could not be read.
+- Amounts by hand: `byHandSums` (`overtimeHours.ts`) gives what is to be paid and the excess; never add them with their signs.
+- A choice in a list is kept with the state it was made for (`stateOfItem`), or a list read again turns it into another action.
+- Tests that fail only when the machine is loaded (load above 60) pass with `--maxWorkers=3`; run them again alone before looking for a fault.

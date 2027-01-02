@@ -45,6 +45,9 @@ use payroll::open_differences::{
     self, OpenAttendanceDifference, OpenAttendanceDifferencePage, OpenDifferenceFilter,
     OpenDifferenceState,
 };
+use payroll::outside_payments::{
+    self, OutsidePaymentInput, OutsidePaymentStatus, OutsidePaymentTarget,
+};
 use payroll::payslips::{CarryReason, Payslip};
 use payroll::run_attendance::{RunAttendance, RunAttendanceState};
 use payroll::run_operations::{self, OperationStatus, RunAction, RunActionHandler};
@@ -3664,6 +3667,35 @@ async fn overtime_goes(w: &World, run: Uuid, way: payroll::item_settings::Paymen
         .unwrap();
 }
 
+/// The operator's check of T-0188.
+const FACT_CHECK: &str = include_str!("../../../bins/api/ops/builtin_request_facts.sql");
+
+/// Bonuses that are paid by hand outside `run`, one per person.
+async fn bonus_by_hand(w: &World, run: Uuid, people: &[(Uuid, i64)]) {
+    use payroll::item_settings::{PayItemSettingInput, PaymentWay, get, set};
+    use payroll::pay_items::PayItemKind::Addition;
+    let hr = caller(&w.hr);
+    let now = get(&w.module, &hr, Addition, "BONUS", None).await.unwrap();
+    let input = PayItemSettingInput {
+        expected_version: now.version,
+        enabled: Some(Some(now.enabled)),
+        payment_way: Some(PaymentWay::OutsideRun),
+        ..Default::default()
+    };
+    set(&w.module, &hr, &meta(), (Addition, "BONUS"), None, &input)
+        .await
+        .unwrap();
+    for (person, amount) in people {
+        let input = RunEntryInput {
+            code: Some("BONUS".into()),
+            amount: Some(Money::from_halalas(*amount)),
+            idempotency_key: Some(Uuid::now_v7()),
+            ..by_hand(*person, EntryKind::Addition, (None, None))
+        };
+        add(w, run, &input).await;
+    }
+}
+
 /// (code, minutes, halalas) of what E2 gets by hand.
 async fn by_hand_of_extra(w: &World, run: Uuid) -> Vec<(String, Option<i64>, i64)> {
     let outside = payslip(w, run, w.extra).await.facts.outside_run;
@@ -3754,6 +3786,91 @@ async fn overtime_of_the_sheet_goes_the_way_its_run_was_calculated_with() {
         .unwrap();
     let only = seen.differences.iter().map(|one| (one.amount, one.by_hand));
     assert_eq!(only.collect::<Vec<_>>(), [(0, Some(-7_083))]);
+
+    // q1047-7: locked, the amount below zero is listed and is no money to hand over: in no sum, and it cannot be recorded.
+    // December is paid from live attendance here, so it is sent without a sheet.
+    source(&w, "LIVE").await;
+    // s3m4-1: he also gets 300.00 by hand, and somebody else 200.00. The 70.83 too much are taken off neither.
+    bonus_by_hand(&w, december, &[(w.extra, 30_000), (w.absent, 20_000)]).await;
+    calculate(&w, december).await;
+    let sheet = payroll::columns::run_columns(&w.module, &caller(&w.hr), december)
+        .await
+        .unwrap();
+    let halalas = |row: &payroll::columns::RunRowTotals| {
+        let both = (row.outside_run.halalas(), row.outside_run_excess.halalas());
+        (row.employee_id, both)
+    };
+    let of_people: std::collections::HashMap<_, _> = sheet.rows.iter().map(halalas).collect();
+    assert_eq!(of_people[&w.extra], (30_000, 7_083));
+    assert_eq!(of_people[&w.absent], (20_000, 0));
+    assert_eq!(sheet.outside_run_total.halalas(), 50_000);
+    assert_eq!(sheet.outside_run_excess.halalas(), 7_083);
+    let summary =
+        payroll::summary::summary(&w.module, &caller(&w.hr), december, &Default::default())
+            .await
+            .unwrap();
+    assert_eq!(
+        (summary.outside_run, summary.outside_run_excess),
+        (
+            Some(sheet.outside_run_total),
+            Some(sheet.outside_run_excess)
+        )
+    );
+    send(&w, december).await.unwrap();
+    let last = approve_and_lock(&w, december).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let facts: serde_json::Value =
+        sqlx::query_scalar("SELECT facts FROM approval_requests WHERE id = $1")
+            .bind(last.approval_request_id.unwrap())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(facts["outside_run_people"], 2);
+    assert_eq!(facts["outside_run_total"], 50_000);
+    assert_eq!(facts["outside_run_excess_people"], 1);
+    assert_eq!(facts["outside_run_excess"], 7_083);
+    // The operator's check knows these figures: the request is not listed as one with facts nobody sends.
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let not_right: Vec<Uuid> = sqlx::query(FACT_CHECK)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| sqlx::Row::get(row, "request_id"))
+        .collect();
+    tx.rollback().await.unwrap();
+    assert!(!not_right.contains(&last.approval_request_id.unwrap()));
+    let listed = outside_payments::list(&w.module, &owner, december)
+        .await
+        .unwrap();
+    let below = |one: &&outside_payments::OutsidePaymentItem| one.amount.halalas() <= 0;
+    let only = listed.items.iter().filter(below).map(|one| {
+        let actions = one.allowed_actions.len();
+        (one.code.as_str(), one.amount.halalas(), one.status, actions)
+    });
+    assert_eq!(
+        only.collect::<Vec<_>>(),
+        [(DIFFERENCE, -7_083, OutsidePaymentStatus::NothingToPay, 0)]
+    );
+    let sum = |sum: outside_payments::OutsidePaymentSum| (sum.items, sum.amount.halalas());
+    assert_eq!((sum(listed.due), sum(listed.paid)), ((2, 50_000), (0, 0)));
+    let input = OutsidePaymentInput {
+        items: vec![OutsidePaymentTarget {
+            employee_id: w.extra,
+            code: DIFFERENCE.to_owned(),
+            expected_amount: Money::from_halalas(-7_083),
+        }],
+        paid_on: CivilDate::from_ymd(2026, 12, 1).unwrap(),
+        reference: None,
+        idempotency_key: Uuid::now_v7(),
+    };
+    let error = outside_payments::record(&w.module, &owner, &meta(), december, &input)
+        .await
+        .unwrap_err();
+    assert_eq!(refusal(&error), [("items[0]", "NOTHING_TO_PAY")]);
     w.db.drop_database().await;
 }
 
@@ -3894,8 +4011,8 @@ async fn a_raise_prices_the_days_again_that_a_salary_settled_before_it() {
     w.db.drop_database().await;
 }
 
-/// 6,000.00 a month, closed with fifteen days taken off by hand and one absence. Then a raise to 7,500.00 from the 16th is saved:
-/// the fifteen days take the lower pay, so the absence costs 250.00 and is worth that when it is given back, whether a salary
+/// 6,000.00 a month, closed with ten days taken off by hand and one absence. Then a raise to 7,500.00 from the 11th is saved:
+/// the ten days take the lower pay, so the absence costs 250.00 and is worth that when it is given back, whether a salary
 /// gives it back after the raise or had given it back at 200.00 before.
 #[tokio::test]
 async fn a_raise_that_splits_a_closed_month_prices_a_day_beside_those_taken_off_by_hand() {
@@ -3911,7 +4028,7 @@ async fn a_raise_that_splits_a_closed_month_prices_a_day_beside_those_taken_off_
             .unwrap();
         confirm(&w).await;
         let november = run_of(&w, MONTH).await;
-        let off = by_hand(w.absent, EntryKind::Deduction, (None, Some(15)));
+        let off = by_hand(w.absent, EntryKind::Deduction, (None, Some(10)));
         payroll::runs::add_entry(&w.module, &owner, &meta(), november, &off)
             .await
             .unwrap();
@@ -3922,12 +4039,12 @@ async fn a_raise_that_splits_a_closed_month_prices_a_day_beside_those_taken_off_
         if given_back_before {
             the_day_is_settled_in_december(&w).await;
         }
-        let (shown, _) = raised_from(&w, w.absent, nov(16), 650_000).await;
+        let (shown, _) = raised_from(&w, w.absent, nov(11), 650_000).await;
         let items = &shown.months[0].items;
-        // Half a month of 1,500.00 more, less 50.00 for the absence.
+        // Twenty of thirty days of 1,500.00 more, less 50.00 for the absence.
         let own = items.iter().filter(|one| one.code != DIFFERENCE);
         let own: i64 = own.map(|one| one.difference.halalas()).sum();
-        assert_eq!(own, 70_000);
+        assert_eq!(own, 95_000);
         let given = items.iter().find(|one| one.code == DIFFERENCE);
         let given = given.map(|one| [one.before, one.now].map(Money::halalas));
         if given_back_before {
@@ -4286,5 +4403,76 @@ async fn days_typed_off_move_the_price_of_a_day_in_a_split_month() {
             ("sent_month:2026-12", "REVIEWED"),
         ]
     );
+    w.db.drop_database().await;
+}
+
+/// T-0280 S7: he joined in November and his days are on its confirmed sheet, but no run of November has him: he stood in a pay group
+/// without a run. Once he is in the group that is locked, December proposes the month with the absence of the sheet taken off.
+#[tokio::test]
+async fn a_late_joiner_is_proposed_by_the_confirmed_sheet_of_his_month() {
+    let w = world().await;
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let late = employee(&mut tx, w.entity, "E6", &[(9, None, None)]).await;
+    sqlx::query("UPDATE employees SET hire_date = DATE '2026-11-01' WHERE id = $1")
+        .bind(late)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let group: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) VALUES ($1, $2, 'مجموعة بلا مسير') RETURNING id",
+    )
+    .bind(t)
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_group_members (tenant_id, legal_entity_id, employee_id, pay_group_id, from_month) \
+         VALUES ($1, $2, $3, $4, DATE '2026-11-01')",
+    )
+    .bind(t)
+    .bind(w.entity)
+    .bind(late)
+    .bind(group)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    confirm(&w).await;
+    paid_november(&w).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE payroll_pay_group_members SET pay_group_id = (SELECT id FROM payroll_pay_groups \
+         WHERE legal_entity_id = $1 AND is_default) WHERE employee_id = $2",
+    )
+    .bind(w.entity)
+    .bind(late)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let december = run_of(&w, "2026-12").await;
+    let list = payroll::late_joiners::list(&w.module, &caller(&w.owner), december)
+        .await
+        .unwrap();
+    let [one] = &list.items[..] else {
+        panic!("{list:?}")
+    };
+    use payroll::late_joiners::LateJoinerAttendance::Sheet;
+    assert_eq!((one.employee.id, one.attendance), (late, Some(Sheet)));
+    let items: Vec<(&str, LineKind, i64)> = one
+        .items
+        .iter()
+        .map(|item| (item.code.as_str(), item.kind, item.amount.halalas()))
+        .collect();
+    let expected = [
+        ("BASIC", LineKind::Earning, 500_000),
+        ("HOUSING", LineKind::Earning, 100_000),
+        ("ABSENCE", LineKind::Deduction, 20_000),
+    ];
+    assert_eq!(items, expected);
+    assert_eq!(one.total.halalas(), 580_000);
     w.db.drop_database().await;
 }

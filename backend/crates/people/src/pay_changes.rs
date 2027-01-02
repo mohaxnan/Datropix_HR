@@ -15,10 +15,10 @@
 //! The write is one piece of `payroll::salary`, which also moves the recurring allowances and the open runs: only that
 //! module calls [`hold`] and [`record`]. Nothing here checks a permission: the caller does.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use access::{Caller, Principal};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::AppError;
 use sqlx::Row;
@@ -258,6 +258,67 @@ async fn no_contract(
         Some(_) => (CONTRACT_ENDED, "The person's contract has ended by then."),
     };
     Ok(conflict("effective_from", code, message))
+}
+
+/// Who recorded a salary change, when and why.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RecordedChange {
+    pub membership_id: Uuid,
+    pub at: DateTime<Utc>,
+    pub reason: String,
+    /// Its line in the employment history.
+    pub history_event_id: Uuid,
+}
+
+/// Who entered each part of the pay for each of `days`, in the contract that pays `employee_id` then: by day and the name the
+/// employment history has for the part (`basic_salary`, `allowance:<code>`). The last one who entered THAT part for that day counts; a
+/// part nobody entered is missing, also when another was entered, and so is one that follows an earlier day. With `until` only
+/// what was recorded up to then. No permission check.
+pub async fn recorded_on(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    days: &[NaiveDate],
+    until: Option<DateTime<Utc>>,
+) -> Result<HashMap<(NaiveDate, String), RecordedChange>, AppError> {
+    let rows: Vec<(NaiveDate, String, Uuid, DateTime<Utc>, String, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT ON (d.day, change->>'field') d.day, change->>'field', p.created_by_membership_id, p.created_at, p.reason, \
+           p.history_event_id \
+         FROM UNNEST($3::date[]) AS d (day) \
+         CROSS JOIN LATERAL (SELECT c.id FROM contracts c WHERE c.tenant_id = $1 AND c.employee_id = $2 \
+             AND c.start_date <= d.day AND (c.end_date IS NULL OR c.end_date >= d.day) \
+             ORDER BY c.start_date DESC, c.created_at DESC LIMIT 1) AS paying \
+         JOIN contract_pay_changes p ON p.tenant_id = $1 AND p.contract_id = paying.id AND p.effective_from = d.day \
+         JOIN employment_events e ON e.tenant_id = p.tenant_id AND e.id = p.history_event_id AND e.effective_date = d.day \
+         CROSS JOIN LATERAL jsonb_array_elements(e.changes) AS change \
+         WHERE ($4::timestamptz IS NULL OR p.created_at <= $4) AND change->>'field' IS NOT NULL \
+         ORDER BY d.day, change->>'field', p.change_no DESC",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(days)
+    .bind(until)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read who changed a salary"))?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(day, field, membership_id, at, reason, history_event_id)| {
+                let change = RecordedChange {
+                    membership_id,
+                    at,
+                    reason,
+                    history_event_id,
+                };
+                ((day, field), change)
+            },
+        )
+        .collect())
+}
+
+/// The name of a recurring allowance in [`recorded_on`].
+pub fn allowance_field(code: &str) -> String {
+    format!("{}{code}", events::ALLOWANCE_FIELD)
 }
 
 /// What is recorded to be paid after `day` instead of the pay of `contract`.

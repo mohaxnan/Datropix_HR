@@ -957,7 +957,7 @@ async fn table_of_joiner(w: &World, run: Uuid, employee: Uuid) -> Vec<f64> {
     let rows: Vec<Vec<Data>> = sheet.rows().map(<[Data]>::to_vec).collect();
     let texts: Vec<String> = rows.iter().flatten().map(ToString::to_string).collect();
     for name in [
-        "Of basic salary: Days before joining: basic salary",
+        "Of basic: Days before joining: basic salary",
         "Of allowances and additions: Days before joining: allowances",
     ] {
         assert!(texts.iter().any(|t| t == name), "{name} in {texts:?}");

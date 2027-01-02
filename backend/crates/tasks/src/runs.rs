@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use access::Caller;
 use chrono::{DateTime, Utc};
 use db::TenantTx;
-use kernel::{AppError, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, PageInfo, PageRequest, TenantContext, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -343,33 +343,8 @@ pub async fn list(
         .filter(|_| more)
         .map(|row| format!("{}_{}", row.9.timestamp_micros(), row.0.simple()));
     let ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
-    type Decided = (
-        Uuid,
-        i32,
-        String,
-        Option<String>,
-        Option<Uuid>,
-        Option<String>,
-        Option<String>,
-        DateTime<Utc>,
-    );
-    let decided: Vec<Decided> = sqlx::query_as(
-        "SELECT s.run_id, s.line, s.outcome, s.note, s.task_id, t.number, t.state, s.at \
-         FROM task_rule_steps s LEFT JOIN tasks t ON t.tenant_id = s.tenant_id AND t.id = s.task_id \
-         WHERE s.tenant_id = $1 AND s.run_id = ANY($2)",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(&ids)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(query_failed("list task rule steps"))?;
+    let mut steps = decided_steps(&mut tx, &ids).await?;
     tx.commit().await?;
-    let mut steps: HashMap<(Uuid, i32), StepRow> = decided
-        .into_iter()
-        .map(|(run, line, outcome, note, task, number, state, at)| {
-            ((run, line), (outcome, note, task, number, state, at))
-        })
-        .collect();
     let mut items = Vec::with_capacity(rows.len());
     for (id, rule_id, name_ar, name_en, event_code, source_ref, outcome, mismatch, plan, at) in rows
     {
@@ -396,6 +371,91 @@ pub async fn list(
         None => PageInfo::last(),
     };
     Ok(TaskRuleRunPage { items, page })
+}
+
+/// What was decided for the lines of `runs`, by run and line.
+async fn decided_steps(
+    tx: &mut TenantTx,
+    runs: &[Uuid],
+) -> Result<HashMap<(Uuid, i32), StepRow>, AppError> {
+    type Decided = (
+        Uuid,
+        i32,
+        String,
+        Option<String>,
+        Option<Uuid>,
+        Option<String>,
+        Option<String>,
+        DateTime<Utc>,
+    );
+    let decided: Vec<Decided> = sqlx::query_as(
+        "SELECT s.run_id, s.line, s.outcome, s.note, s.task_id, t.number, t.state, s.at \
+         FROM task_rule_steps s LEFT JOIN tasks t ON t.tenant_id = s.tenant_id AND t.id = s.task_id \
+         WHERE s.tenant_id = $1 AND s.run_id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(runs)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list task rule steps"))?;
+    Ok(decided
+        .into_iter()
+        .map(|(run, line, outcome, note, task, number, state, at)| {
+            ((run, line), (outcome, note, task, number, state, at))
+        })
+        .collect())
+}
+
+/// How far the plans are that ran for each of `sources` (the exit cases of a list): every task of the plan, those that open later
+/// included, without the cancelled ones and the lines that open none. A source without tasks is not in the answer. Numbers only and no
+/// permission check: for a reader who may open the source itself.
+pub async fn progress_of_sources(
+    module: &Tasks,
+    tenant: &TenantContext,
+    sources: &[Uuid],
+) -> Result<HashMap<Uuid, TaskProgress>, AppError> {
+    if sources.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut tx = module.database.begin_tenant(tenant).await?;
+    let runs: Vec<(Uuid, Uuid, serde_json::Value)> = sqlx::query_as(
+        "SELECT id, source_ref, plan FROM task_rule_runs \
+         WHERE tenant_id = $1 AND source_ref = ANY($2) AND plan IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(sources)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("read the runs of sources"))?;
+    let ids: Vec<Uuid> = runs.iter().map(|run| run.0).collect();
+    let mut steps = decided_steps(&mut tx, &ids).await?;
+    tx.commit().await?;
+    let mut found: HashMap<Uuid, TaskProgress> = HashMap::new();
+    for (id, source, plan) in runs {
+        let (done, total) = counted(&steps_of(&plan_of(plan)?, |line| steps.remove(&(id, line))));
+        if total > 0 {
+            let of = found
+                .entry(source)
+                .or_insert(TaskProgress { done: 0, total: 0 });
+            of.done += done;
+            of.total += total;
+        }
+    }
+    Ok(found)
+}
+
+/// Done tasks, and all that opened or may still open.
+fn counted(steps: &[TaskRuleStep]) -> (i64, i64) {
+    let (mut done, mut total) = (0, 0);
+    for step in steps {
+        let counts = match step.outcome {
+            TaskRuleStepOutcome::Opened => step.task_state != Some(TaskState::Cancelled),
+            other => other == TaskRuleStepOutcome::Waiting,
+        };
+        total += i64::from(counts);
+        done += i64::from(step.task_state == Some(TaskState::Done));
+    }
+    (done, total)
 }
 
 /// «2 of 3 done» of the tasks the rules opened for a request (card D8): for its requester, for who
@@ -538,5 +598,33 @@ mod tests {
             outcomes(opened("CANCELLED")),
             vec![Opened, NotReached, NotReached, NotReached]
         );
+    }
+
+    #[test]
+    fn progress_counts_what_may_still_open_and_nothing_cancelled() {
+        let step = |outcome: &str, state: Option<&str>| -> StepRow {
+            (
+                outcome.into(),
+                None,
+                state.map(|_| Uuid::nil()),
+                None,
+                state.map(Into::into),
+                DateTime::<Utc>::MIN_UTC,
+            )
+        };
+        let of = |mut decided: HashMap<i32, StepRow>| {
+            counted(&steps_of(&plan(), |line| decided.remove(&line)))
+        };
+        let first = |state| step("OPENED", Some(state));
+        assert_eq!(of([(0, first("OPEN"))].into()), (0, 4));
+        assert_eq!(of([(0, first("CANCELLED"))].into()), (0, 0));
+        // Line 2 opens nothing, line 1 is done, line 3 waits no longer and is open.
+        let all = [
+            (0, first("DONE")),
+            (1, first("DONE")),
+            (2, step("CONDITION_FALSE", None)),
+            (3, first("IN_PROGRESS")),
+        ];
+        assert_eq!(of(all.into()), (2, 3));
     }
 }

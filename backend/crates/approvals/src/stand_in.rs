@@ -271,23 +271,30 @@ async fn open(
             "This request changed since you opened it. Reload it.",
         ));
     }
-    let approver = match assignee {
-        Assignee::Member(member) => Some(*member),
+    let (approver, for_him) = match assignee {
+        Assignee::Member(member) => {
+            let free = free_to_approve(engine, tx, &request, &[*member]).await?;
+            (Some(*member), !free.is_empty())
+        }
         Assignee::Role(_) => {
             let deciders =
                 crate::remind::deciders(tx, engine.org.as_ref(), &request, assignee, engine.now())
                     .await?;
-            if deciders.len() > 1 {
+            let free = free_to_approve(engine, tx, &request, &deciders).await?;
+            let for_him = !free.is_empty();
+            if deciders.len() > 1 && for_him {
                 return Err(refused(
                     "assignee",
                     "SEVERAL_APPROVERS",
                     "More than one person can decide this step: another one of them decides.",
                 ));
             }
-            deciders.first().copied()
+            // None of several may approve it: as if there were nobody, or the request would wait for ever (q1076-2).
+            let only = deciders.first().copied().filter(|_| deciders.len() == 1);
+            (only, for_him)
         }
     };
-    if approver == Some(me) {
+    if approver == Some(me) && for_him {
         return Err(refused(
             "assignee",
             "WAITS_FOR_YOU",
@@ -447,6 +454,53 @@ async fn is_party(
         return Ok(false);
     };
     Ok(subject.membership_id == Some(member))
+}
+
+/// Those of `deciders` whom the owning module lets approve the active step. Everybody when it lets nobody approve now: its reason is
+/// then not the person.
+async fn free_to_approve(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    deciders: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
+    let last = usize::try_from(request.current_step.unwrap_or(0))
+        .is_ok_and(|step| step >= request.steps.len());
+    let of = || engine::PathOf::of(request);
+    let approve = |who| (Decision::Approve, who);
+    if !engine::module_allows(engine, tx, of(), approve(None), last).await? {
+        return Ok(deciders.to_vec());
+    }
+    let mut free = Vec::new();
+    for decider in deciders {
+        if engine::module_allows(engine, tx, of(), approve(Some(*decider)), last).await? {
+            free.push(*decider);
+        }
+    }
+    Ok(free)
+}
+
+/// Does request `id` wait for people of whom the owning module lets none approve? No permission check, for that module: it warns. The
+/// step then goes on when somebody else gets it or decides it ([`hand_over`], [`decide_for`]).
+pub async fn nobody_may_approve(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    id: Uuid,
+) -> Result<bool, AppError> {
+    let Some(request) = engine::load(tx, id, false).await? else {
+        return Ok(false);
+    };
+    let Some(assignee) = request
+        .assignee
+        .as_ref()
+        .filter(|_| request.status == RequestStatus::InApproval)
+    else {
+        return Ok(false);
+    };
+    let org = engine.org.as_ref();
+    let deciders = crate::remind::deciders(tx, org, &request, assignee, engine.now()).await?;
+    let free = free_to_approve(engine, tx, &request, &deciders).await?;
+    Ok(!deciders.is_empty() && free.is_empty())
 }
 
 async fn ask_module(

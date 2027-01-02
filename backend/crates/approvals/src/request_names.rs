@@ -103,7 +103,19 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
     (
         "eos_settlement",
         "eos",
-        &["termination_type", "service_days", "net_amount"],
+        &[
+            "termination_type",
+            "service_days",
+            "net_amount",
+            "award_below_calculated",
+            "leave_below_calculated",
+            "award_calculated",
+            "award_edited",
+            "leave_calculated",
+            "leave_edited",
+            "settlement_additions",
+            "settlement_deductions",
+        ],
     ),
     (
         "payroll_run",
@@ -122,6 +134,8 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "above_half_total",
             "outside_run_people",
             "outside_run_total",
+            "outside_run_excess_people",
+            "outside_run_excess",
         ],
     ),
 ];

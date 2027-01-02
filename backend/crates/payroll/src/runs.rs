@@ -32,6 +32,7 @@ use crate::calc::{
     SalaryChangeInMonth, SickReduction, calculate, deduction_budget, manual_deductions,
     monthly_penalty_cap,
 };
+use crate::columns::OutsideSum;
 use crate::company_names::{self, EntryLegalWarning};
 use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differences};
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
@@ -307,7 +308,7 @@ pub enum EntryKind {
 }
 
 impl EntryKind {
-    pub(crate) const fn db_value(self) -> &'static str {
+    pub const fn db_value(self) -> &'static str {
         match self {
             EntryKind::Addition => "ADDITION",
             EntryKind::Deduction => "DEDUCTION",
@@ -315,7 +316,7 @@ impl EntryKind {
         }
     }
 
-    pub(crate) fn from_db(value: &str) -> Option<Self> {
+    pub fn from_db(value: &str) -> Option<Self> {
         match value {
             "ADDITION" => Some(EntryKind::Addition),
             "DEDUCTION" => Some(EntryKind::Deduction),
@@ -2181,7 +2182,8 @@ pub(crate) async fn months_of(
     };
     let rules = crate::item_rules::of_run(tx, run.id, run.pay_group_id, kept).await?;
     let policy_hours = crate::hour_policies::of_run(tx, run.id, &ids, kept).await?;
-    let item_names = crate::item_rules::names_of(&crate::components::current_names(tx).await?);
+    let allowance_names = crate::components::current_names(tx).await?;
+    let item_names = crate::item_rules::names_of(&allowance_names);
     let spoken_rules = rules.in_words(item_names);
     let sheet_overtime = sheet_overtime_way(tx, run.id, run.pay_group_id, kept).await?;
     let sheet_by_hand = sheet_overtime == EntryPaymentWay::OutsideRun;
@@ -2207,6 +2209,10 @@ pub(crate) async fn months_of(
             employee.gosi_prior_periods,
         );
         let insurance = crate::gosi::of_person(&rates, regime, &employee, (from, to));
+        let gosi_branches = match &employee.contract {
+            Some(_) => crate::gosi::branches_of(&rates, regime, &insurance, to),
+            None => Vec::new(),
+        };
         let attendance = month_read.person(employee.id);
         let mine = entries.iter().filter(|e| e.employee_id == employee.id);
         let mut additions = Vec::new();
@@ -2271,7 +2277,9 @@ pub(crate) async fn months_of(
             insurable_wage: None,
             gosi_basis: employee.contract.as_ref().map(|_| insurance.basis),
             gosi_reduction: insurance.reduction.filter(|_| employee.contract.is_some()),
+            gosi_branches,
             outside_run,
+            salary_changes: Vec::new(),
             words: crate::payslips::PRINTED_WORDS,
         };
         let work_days_per_week = own_work_days
@@ -2338,7 +2346,7 @@ pub(crate) async fn months_of(
         if let Some(month) = &mut month {
             let entered = month.clone();
             facts.formula_stops = spoken_rules.apply(month);
-            let mut before = Vec::new();
+            let (mut before, mut paid_then) = (Vec::new(), Vec::new());
             for stretch in earlier.remove(&employee.id).unwrap_or_default() {
                 let mut then = EmployeeMonth {
                     basic: stretch.pay.basic_salary,
@@ -2353,7 +2361,14 @@ pub(crate) async fn months_of(
                     }
                 }
                 before.push(EarlierPay::of(&then, stretch.days));
+                paid_then.push(crate::earlier_pay::PaidThen {
+                    days: stretch.days,
+                    without_contract: stretch.without_contract,
+                    until: stretch.until,
+                    parts: then.parts_of_a_full_month(),
+                });
             }
+            facts.salary_changes = crate::earlier_pay::changes(&paid_then, month, &allowance_names);
             month.set_earlier_pay(before);
             facts.outside_run.extend(
                 month
@@ -2555,6 +2570,10 @@ pub(crate) async fn calculate_up_to(
     // gets what the loans, the penalties and the custody charges left of the budget.
     let mut corrections =
         crate::corrections::owed_for_run(tx, run_id, &ids, from, basis.sent_at).await?;
+    // T-0280 S7: months since somebody joined whose runs were locked without him. What nobody decided about is only said.
+    let mut late =
+        crate::late_joiners::owed_for_run(module, tx, run_id, &ids, from, basis.sent_at).await?;
+    let undecided = crate::late_joiners::undecided(tx, &run).await?;
 
     sqlx::query("DELETE FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -2587,6 +2606,13 @@ pub(crate) async fn calculate_up_to(
         );
         facts.carried_forward.extend(corrected.carried);
         facts.outside_run.extend(corrected.outside_run);
+        let owed_late = late.by_employee.remove(&employee.id).unwrap_or_default();
+        if month.is_none() {
+            let owed = owed_late
+                .iter()
+                .map(crate::late_joiners::LateJoinerPay::carried);
+            facts.carried_forward.extend(owed);
+        }
         let mut warnings: Vec<&str> = Vec::new();
         for (code, amount) in &loans.carried {
             facts.carried_forward.push(CarriedLine {
@@ -2677,6 +2703,12 @@ pub(crate) async fn calculate_up_to(
                 for line in corrected.lines {
                     result.add(line);
                 }
+                for line in owed_late
+                    .iter()
+                    .flat_map(|pay| pay.lines(run.day_rules.joiner_difference))
+                {
+                    result.add(line);
+                }
                 if let (Some(order), Some(own)) = (held.get(&employee.id), own.get(&employee.id)) {
                     let decision = decisions.get(&employee.id);
                     warnings.extend(crate::holds::withhold(*order, own, &mut result, decision));
@@ -2706,6 +2738,9 @@ pub(crate) async fn calculate_up_to(
                 (result.lines.clone(), Some(result))
             }
         };
+        if undecided.contains(&employee.id) || late.changed.contains(&employee.id) {
+            warnings.push(crate::late_joiners::WARNING);
+        }
         if month_read.partial {
             warnings.push("ATTENDANCE_PARTIAL");
         }
@@ -3069,12 +3104,21 @@ async fn review_once(
         facts["above_half_total"] = json!(above_total);
     }
     // Additions to pay by hand outside the run are in none of the totals above (T-0280, q1017-5): the approver is told, also of
-    // those of people the run leaves out, as `RunColumns::outside_run_total`.
-    let outside = payslips.iter().map(crate::columns::outside_run_of);
-    let outside: Vec<i64> = outside.filter(|amount| *amount > 0).collect();
-    if !outside.is_empty() {
-        facts["outside_run_people"] = json!(outside.len());
-        facts["outside_run_total"] = json!(outside.iter().sum::<i64>());
+    // those of people the run leaves out. What was recorded too much is taken off nothing, so it is told apart (s3m4-1).
+    let (due, excess): (Vec<i64>, Vec<i64>) = payslips
+        .iter()
+        .map(|slip| OutsideSum::of(&slip.facts.outside_run))
+        .map(|sum| (sum.due, sum.excess))
+        .unzip();
+    for (people, total, mut amounts) in [
+        ("outside_run_people", "outside_run_total", due),
+        ("outside_run_excess_people", "outside_run_excess", excess),
+    ] {
+        amounts.retain(|amount| *amount > 0);
+        if !amounts.is_empty() {
+            facts[people] = json!(amounts.len());
+            facts[total] = json!(amounts.iter().sum::<i64>());
+        }
     }
     let engine = &module.attendance.approvals;
     let request = SubmitInput {

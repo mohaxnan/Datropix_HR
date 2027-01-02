@@ -114,12 +114,14 @@ describe('the approver is away (T-0206, slice 3)', () => {
     ['member', 'DECIDES_TWICE', 409, 'اعتمد هذا الشخص خطوة أخرى'],
     ['member', 'LATER_STEP', 409, 'تنتظر هذا الشخص وحده'],
     ['member', 'PREPARED_THE_RUN', 409, 'شارك هذا الشخص في إعداد المسير'],
+    ['member', 'PREPARED_THE_SETTLEMENT', 409, 'شارك هذا الشخص في إعداد هذه التسوية'],
     ['member', 'OWN_REQUEST', 403, 'أنت من أرسل هذا الطلب'],
     ['member', 'NOT_ALLOWED', 409, 'لا يمكن التصرف في هذه الخطوة بدلًا عن المعتمِد'],
     // Giving a step away counts like deciding it (PR #520): about the one who gives it.
     ['caller', 'DECIDES_TWICE', 409, 'إعطاء الخطوة كالبتّ فيها'],
     ['caller', 'LATER_STEP', 409, 'فلا تختار أنت من يقرر في خطوة قبلها'],
     ['caller', 'PREPARED_THE_RUN', 409, 'فلا تختار أنت من يعتمده'],
+    ['caller', 'PREPARED_THE_SETTLEMENT', 409, 'فلا تختار أنت من يعتمدها'],
   ])('handing over, %s %s (%i): plain words about the right person', async (field, code, status, words) => {
     const { view } = open({ locale: 'ar', extra: [refuse('hand-over', status, status === 403 ? 'FORBIDDEN' : 'CONFLICT', [{ field, code }])] });
     const { user } = view();
@@ -140,6 +142,7 @@ describe('the approver is away (T-0206, slice 3)', () => {
     ['member', 'DECIDES_TWICE', 'اعتمدت خطوة أخرى في هذا الطلب'],
     ['member', 'LATER_STEP', 'تنتظرك وحدك'],
     ['member', 'PREPARED_THE_RUN', 'شاركت في إعداد هذا المسير'],
+    ['member', 'PREPARED_THE_SETTLEMENT', 'شاركت في إعداد هذه التسوية'],
     ['assignee', 'SEVERAL_APPROVERS', 'دورًا لدى أكثر من شخص'],
     ['assignee', 'WAITS_FOR_YOU', 'هذه الخطوة تنتظرك أنت'],
   ])('deciding in his place, %s %s: says it to the one who acts', async (field, code, words) => {

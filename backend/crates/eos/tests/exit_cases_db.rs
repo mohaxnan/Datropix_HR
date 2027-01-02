@@ -15,11 +15,15 @@ use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
 use eos::Eos;
 use eos::exit_cases::{
-    ExitCancelInput, ExitCancelReason, ExitCaseEventKind, ExitCaseFilter, ExitCaseInput,
-    ExitCasePatch, ExitCaseStatus, ExitConfirmInput,
+    ExitCancelInput, ExitCancelReason, ExitCaseEventKind, ExitCaseInput, ExitCasePatch,
+    ExitCaseStatus, ExitConfirmInput,
+};
+use eos::exit_list::{
+    ExitCaseCounts, ExitCaseFilter, ExitCaseGroup, ExitCaseSort, ExitCaseSource, list,
 };
 use eos::exit_rules::{ExitInitiatedBy, ExitLegalReason, ExitNoticeSide};
 use eos::rules::TerminationType;
+use eos::settlement_list::SettlementOrder;
 use eos::settlements::{SettlementInput, SettlementStatus};
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, PageRequest, TenantContext};
 use uuid::Uuid;
@@ -255,12 +259,12 @@ async fn a_resignation_runs_from_notice_to_its_settlement_draft() {
     assert_eq!(codes(&error), one("employee_id", "OPEN_CASE"));
 
     // The list hides the internal reason; the profile finds the open case.
-    let page = eos::exit_cases::list(
+    let page = list(
         &w.eos,
         &hr,
-        ExitCaseFilter {
+        &ExitCaseFilter {
             status: Some(ExitCaseStatus::Draft),
-            employee_id: None,
+            ..ExitCaseFilter::default()
         },
         &PageRequest::new(None, None).unwrap(),
     )
@@ -1131,10 +1135,10 @@ async fn rights_isolation_and_the_database_guards() {
     .await
     .unwrap_err();
     assert_eq!(codes(&foreign), one("employee_id", "NOT_FOUND"));
-    let page = eos::exit_cases::list(
+    let page = list(
         &w.eos,
         &stranger,
-        ExitCaseFilter::default(),
+        &ExitCaseFilter::default(),
         &PageRequest::new(None, None).unwrap(),
     )
     .await
@@ -1179,4 +1183,244 @@ async fn rights_isolation_and_the_database_guards() {
             .as_deref(),
         Some("42501")
     );
+}
+
+/// Today is Friday 2026-12-11, in the week from Sunday the 6th to Saturday the 12th.
+#[tokio::test]
+async fn the_list_searches_filters_orders_and_counts_its_groups() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let open = |employee, reason, by, last| input(employee, reason, by, day(2026, 12, 1), last);
+    let (by_him, by_us, agreed) = (
+        employee(&w, "EX-A1", "MALE", Some("INDEFINITE")).await,
+        employee(&w, "EX-A2", "MALE", Some("INDEFINITE")).await,
+        employee(&w, "EX-B3", "FEMALE", Some("INDEFINITE")).await,
+    );
+    let mut resign = open(
+        by_him,
+        ExitLegalReason::Resignation,
+        ExitInitiatedBy::Employee,
+        day(2026, 12, 12),
+    );
+    resign.resignation_submitted_on = Some(day(2026, 12, 1));
+    let notice = open(
+        by_us,
+        ExitLegalReason::EmployerWithNotice,
+        ExitInitiatedBy::Employer,
+        day(2027, 2, 20),
+    );
+    let mut ids = Vec::new();
+    for one in [
+        resign,
+        notice,
+        open(
+            agreed,
+            ExitLegalReason::MutualAgreement,
+            ExitInitiatedBy::Both,
+            day(2026, 12, 11),
+        ),
+    ] {
+        let made = eos::exit_cases::create(&w.eos, &hr, &meta(), &one)
+            .await
+            .unwrap();
+        assert_eq!(made.updated_at, made.created_at);
+        ids.push(made.id);
+    }
+    let (waiting, under_way, cancelled) = (ids[0], ids[1], ids[2]);
+    eos::exit_cases::confirm(
+        &w.eos,
+        &hr,
+        &meta(),
+        under_way,
+        &ExitConfirmInput { version: 1 },
+    )
+    .await
+    .unwrap();
+    let drop = ExitCancelInput {
+        version: 1,
+        reason: ExitCancelReason::DecidedOtherwise,
+        note: None,
+    };
+    eos::exit_cases::cancel(&w.eos, &hr, &meta(), cancelled, &drop)
+        .await
+        .unwrap();
+
+    let page = PageRequest::new(None, None).unwrap();
+    let all = list(&w.eos, &hr, &ExitCaseFilter::default(), &page)
+        .await
+        .unwrap();
+    assert_eq!(all.total, 3);
+    let counts = ExitCaseCounts {
+        last_day_this_week: 1,
+        waiting_to_start: 1,
+        under_way: 1,
+        completed: 0,
+        cancelled: 1,
+    };
+    assert_eq!(all.counts, counts);
+    let confirmed = all.items.iter().find(|case| case.id == under_way).unwrap();
+    assert!(confirmed.updated_at.as_datetime() > confirmed.created_at.as_datetime());
+
+    let sorted = |mut ids: Vec<Uuid>| {
+        ids.sort();
+        ids
+    };
+    let found = async |filter: ExitCaseFilter| {
+        let found = list(&w.eos, &hr, &filter, &page).await.unwrap();
+        assert_eq!(usize::try_from(found.total).unwrap(), found.items.len());
+        let ids = found.items.iter().map(|case| case.id).collect();
+        (sorted(ids), found.counts)
+    };
+    let none = ExitCaseFilter::default;
+    // The groups are ticked together and do not change what is counted; the other filters do.
+    for (groups, expected) in [
+        (vec![ExitCaseGroup::LastDayThisWeek], vec![waiting]),
+        (
+            vec![
+                ExitCaseGroup::LastDayThisWeek,
+                ExitCaseGroup::WaitingToStart,
+            ],
+            vec![waiting],
+        ),
+        (
+            vec![ExitCaseGroup::UnderWay, ExitCaseGroup::Cancelled],
+            vec![under_way, cancelled],
+        ),
+        (vec![ExitCaseGroup::Completed], vec![]),
+    ] {
+        let filter = ExitCaseFilter { groups, ..none() };
+        assert_eq!(found(filter).await, (sorted(expected), counts));
+    }
+    let text = |q: &str| Some(q.to_owned());
+    for (filter, expected) in [
+        (
+            ExitCaseFilter {
+                q: text("ex-a"),
+                ..none()
+            },
+            vec![waiting, under_way],
+        ),
+        (
+            ExitCaseFilter {
+                q: text("nobody"),
+                ..none()
+            },
+            vec![],
+        ),
+        (
+            ExitCaseFilter {
+                legal_entity_id: Some(w.entity),
+                ..none()
+            },
+            vec![waiting, under_way, cancelled],
+        ),
+        (
+            ExitCaseFilter {
+                org_unit_id: Some(Uuid::now_v7()),
+                ..none()
+            },
+            vec![],
+        ),
+        (
+            ExitCaseFilter {
+                employee_id: Some(by_us),
+                ..none()
+            },
+            vec![under_way],
+        ),
+        (
+            ExitCaseFilter {
+                last_day_from: Some(day(2026, 12, 9)),
+                last_day_to: Some(day(2026, 12, 12)),
+                ..none()
+            },
+            vec![waiting, cancelled],
+        ),
+        (
+            ExitCaseFilter {
+                legal_reasons: vec![
+                    ExitLegalReason::Resignation,
+                    ExitLegalReason::MutualAgreement,
+                ],
+                ..none()
+            },
+            vec![waiting, cancelled],
+        ),
+        (
+            ExitCaseFilter {
+                initiated_by: vec![ExitInitiatedBy::Employer],
+                ..none()
+            },
+            vec![under_way],
+        ),
+        (
+            ExitCaseFilter {
+                settlement: vec![Some(SettlementStatus::Draft)],
+                ..none()
+            },
+            vec![under_way],
+        ),
+        (
+            ExitCaseFilter {
+                settlement: vec![None],
+                ..none()
+            },
+            vec![waiting, cancelled],
+        ),
+        (
+            ExitCaseFilter {
+                source: Some(ExitCaseSource::Hr),
+                ..none()
+            },
+            vec![waiting, under_way, cancelled],
+        ),
+        (
+            ExitCaseFilter {
+                source: Some(ExitCaseSource::Resignation),
+                ..none()
+            },
+            vec![],
+        ),
+    ] {
+        let (ids, counts) = found(filter.clone()).await;
+        let counted = counts.waiting_to_start + counts.under_way + counts.cancelled;
+        assert_eq!(usize::try_from(counted).unwrap(), expected.len());
+        assert_eq!(ids, sorted(expected), "{filter:?}");
+    }
+
+    // By last day, in pages of one; then in an unknown place.
+    let by_day = ExitCaseFilter {
+        sort: ExitCaseSort::LastWorkingDay,
+        order: SettlementOrder::Asc,
+        ..none()
+    };
+    let mut seen = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = PageRequest::new(Some(1), cursor).unwrap();
+        let part = list(&w.eos, &hr, &by_day, &page).await.unwrap();
+        assert_eq!((part.total, part.counts), (3, counts));
+        seen.extend(part.items.iter().map(|case| case.id));
+        cursor = part.page.next_cursor().map(str::to_owned);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(seen, [cancelled, waiting, under_way]);
+    let lost = PageRequest::new(None, Some("x_1".to_owned())).unwrap();
+    let error = list(&w.eos, &hr, &by_day, &lost).await.unwrap_err();
+    assert_eq!(codes(&error), one("cursor", "INVALID_VALUE"));
+    let turned = ExitCaseFilter {
+        last_day_from: Some(day(2026, 12, 9)),
+        last_day_to: Some(day(2026, 12, 8)),
+        ..none()
+    };
+    let error = list(&w.eos, &hr, &turned, &page).await.unwrap_err();
+    assert_eq!(codes(&error), one("last_day_to", "BEFORE_FROM"));
+    let long = ExitCaseFilter {
+        q: Some("x".repeat(101)),
+        ..none()
+    };
+    let error = list(&w.eos, &hr, &long, &page).await.unwrap_err();
+    assert_eq!(codes(&error), one("q", "TOO_LONG"));
 }

@@ -30,7 +30,7 @@ import type {
   RunTableInput,
   UnpaidDays,
 } from '@/modules/payroll/payrollTypes';
-import { START_WAYS } from '@/modules/payroll/paySettings/items/additionWays';
+import { START_WAYS, waysInput } from '@/modules/payroll/paySettings/items/additionWays';
 import { createEntryFileHandlers } from './entryFileHandlers';
 import { noteCount, runNotesHandlers } from './runNotesMock';
 import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandlers';
@@ -60,6 +60,7 @@ import { type HoursMock, createHoursMock, hourPolicyHandlers } from './hourPolic
 import { type TripsMock, createTripsMock, tripPeople, tripPolicyHandlers } from './tripPolicyHandlers';
 import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
+import { byHandSums } from '@/modules/payroll/overtimeHours';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
 import type { FilesDb } from './filesHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb } from './peopleData';
@@ -660,6 +661,7 @@ export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): voi
   const approvals = db.approvals;
   const entity = MOCK_LEGAL_ENTITIES.find((candidate) => candidate.id === run.legal_entity_id)!;
   const outside = (db.payslips.get(run.id) ?? []).map(outsideOf).filter((amount) => amount > 0);
+  const over = (db.payslips.get(run.id) ?? []).map((slip) => byHandSums(slip.facts.outside_run).excess).filter((amount) => amount > 0);
   const request = approvals
     ? submitMockRequest(
         approvals,
@@ -676,6 +678,7 @@ export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): voi
             deduction_total: run.deduction_total,
             net_total: run.net_total,
             ...(outside.length > 0 ? { outside_run_people: outside.length, outside_run_total: outside.reduce((sum, amount) => sum + amount, 0) } : {}),
+            ...(over.length > 0 ? { outside_run_excess_people: over.length, outside_run_excess: over.reduce((sum, amount) => sum + amount, 0) } : {}),
           }),
         },
         approvals.now().toISOString(),
@@ -758,11 +761,12 @@ function groupTotals(db: PayrollDb, slip: Payslip): Required<RunGroupTotals> {
 }
 
 const printedOvertime = { name_ar: 'العمل الإضافي', name_en: 'Overtime' };
-const outsideOf = (slip: Payslip) => (slip.facts.outside_run ?? []).reduce((sum, { amount }) => sum + amount, 0);
+/** Only what is to be paid; what was too much stands apart (s3m4-1). */
+const outsideOf = (slip: Payslip) => byHandSums(slip.facts.outside_run).toPay;
 
 /** `GET …/columns` as a whole: the columns, the run's sums by group and each payslip's, by employee code. */
 export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Payslip[]) {
-  const rows = [...slips].sort((a, b) => a.employee_code.localeCompare(b.employee_code)).map((slip) => ({ employee_id: slip.employee_id, totals: groupTotals(db, slip), outside_run: outsideOf(slip), note_count: noteCount(db, runId, slip.employee_id) }));
+  const rows = [...slips].sort((a, b) => a.employee_code.localeCompare(b.employee_code)).map((slip) => ({ employee_id: slip.employee_id, totals: groupTotals(db, slip), outside_run: outsideOf(slip), outside_run_excess: byHandSums(slip.facts.outside_run).excess, note_count: noteCount(db, runId, slip.employee_id) }));
   const totals = rows.reduce<Required<RunGroupTotals>>(
     (sum, { totals: row }) => ({
       fixed_pay: sum.fixed_pay + row.fixed_pay,
@@ -779,13 +783,14 @@ export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Paysl
     { fixed_pay: 0, allowances: 0, cost: 0, loan_payouts: 0, loan_installments: 0, additions: 0, gross: 0, deductions: 0, net: 0, employer: 0 },
   );
   const columns = runColumns(db, slips);
-  const outside = new Map<string, Schemas['RunOutsideItem']>();
+  const outside = new Map<string, Required<Schemas['RunOutsideItem']>>();
   for (const slip of slips) {
-    const counted = new Set<string>();
-    for (const { code, name_ar, name_en, amount } of slip.facts.outside_run ?? []) {
-      const item = outside.get(code) ?? { code, name_ar, name_en, amount: 0, employee_count: 0 };
-      outside.set(code, { ...item, amount: item.amount + amount, employee_count: item.employee_count + (counted.has(code) ? 0 : 1) });
-      counted.add(code);
+    const his = slip.facts.outside_run ?? [];
+    for (const code of new Set(his.map((one) => one.code))) {
+      const of = his.filter((one) => one.code === code);
+      const { toPay, excess } = byHandSums(of);
+      const item = outside.get(code) ?? { code, name_ar: of[0]!.name_ar, name_en: of[0]!.name_en, amount: 0, employee_count: 0, excess: 0, excess_employee_count: 0 };
+      outside.set(code, { ...item, amount: item.amount + toPay, employee_count: item.employee_count + (toPay > 0 ? 1 : 0), excess: item.excess + excess, excess_employee_count: item.excess_employee_count + (excess > 0 ? 1 : 0) });
     }
   }
   const outside_run = [...outside.values()];
@@ -799,6 +804,7 @@ export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Paysl
     rows,
     outside_run,
     outside_run_total: outside_run.reduce((sum, { amount }) => sum + amount, 0),
+    outside_run_excess: outside_run.reduce((sum, { excess }) => sum + excess, 0),
     outside_run_left_out: rows.reduce((sum, row) => sum + (leftOut.has(row.employee_id) ? row.outside_run : 0), 0),
   };
 }
@@ -812,7 +818,7 @@ const SUMMARY_METHODS: ReadonlyArray<Schemas['PaymentMethod']> = ['BANK_TRANSFER
  */
 export function runSummaryOf(db: PayrollDb, run: PayrollRun, all: readonly Payslip[], finds?: (slip: Payslip) => boolean): Schemas['RunSummary'] {
   const slips = finds ? all.filter(finds) : all;
-  const { columns, totals, outside_run: outside_run_items, outside_run_total: outside_run, outside_run_left_out } = runColumnsOf(db, run.id, slips);
+  const { columns, totals, outside_run: outside_run_items, outside_run_total: outside_run, outside_run_excess, outside_run_left_out } = runColumnsOf(db, run.id, slips);
   const methodOf = (slip: Payslip) => rowFacts(db, slip).payment_method;
   const by_payment_method = SUMMARY_METHODS.map((method) => {
     const paid = slips.filter((slip) => methodOf(slip) === method);
@@ -829,7 +835,7 @@ export function runSummaryOf(db: PayrollDb, run: PayrollRun, all: readonly Paysl
     const in_run = runColumnsOf(db, one.id, all.filter((slip) => !out.has(slip.employee_id))).totals;
     return { in_run, net_plus_employer: in_run.cost };
   };
-  const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, outside_run, outside_run_items, outside_run_left_out, by_item: columns, by_payment_method, calculated_at: run.calculated_at, ...paidOf(run, slips) };
+  const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, outside_run, outside_run_excess, outside_run_items, outside_run_left_out, by_item: columns, by_payment_method, calculated_at: run.calculated_at, ...paidOf(run, slips) };
   if (!previousRun) return { ...base, counts, previous: null, change: null };
   const before = (db.payslips.get(previousRun.id) ?? []).filter((slip) => !finds || finds(slip));
   const then = runColumnsOf(db, previousRun.id, before).totals;
@@ -881,6 +887,7 @@ function suggest(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION', q: string, group
         .slice(0, 50),
     ].map((item) => ({ ...item, ...takenBySystem(kind, item.code, item.name_ar, item.name_en), ...ways(item) })),
     other_kind: !key ? null : (listedName(other, q) ?? db.entryNames.find((item) => item.kind === other && !item.stopped_at && matchKey(item.name_ar) === key) ?? null),
+    overtime_ways: waysInput(overtimeWays(db.payItems, group)) as Required<Schemas['EntryWays']>,
   };
 }
 

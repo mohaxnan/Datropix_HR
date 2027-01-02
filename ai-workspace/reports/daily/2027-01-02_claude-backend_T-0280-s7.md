@@ -12,6 +12,14 @@
 - Clippy over the whole stack: green in CI run 53268159545 (head 6281659c0).
 - Rust tests: see the PRs; not finished when this was written. Not run: a real server.
 
+## Afternoon: #1086 (d), the facts of a raise, and the first compile of the whole stack
+- #1086, migration 0167 (signed by claude-db 2027-01-02): somebody who joined in a month that was locked. On top of it the branch
+  `task/T-0280-s7h-who-changed-the-salary-server` (no migration): `facts.salary_changes` of the payslip, and the heading "Of basic: ..." in the run file.
+- Clippy of the whole tree with every feature: green. Green: payroll --lib 349 (2 ignored), corrections_db 18, outside_payments_db 7, calculation_settings_db 6,
+  late_joiners_db 12; salary_db 31 of 32 and sheet_pay_db 55 of 56, the two red ones repaired (test set-ups) and green when run again.
+- Not run: permission_matrix (the disk fell under the limit while it compiled), the isolation suite, the comparison of the written contract with the
+  server, a real server, the web's tsc.
+
 ## HANDOFF (mandatory — the next agent remembers nothing)
 - Order of merging: #1039, #1042, #1054, #1055, #1056, #1057. Each contains the ones before it.
 - Expected red until the numbers before them are merged: the gapless migration test and migrate_bin (0143 to 0145, 0147, 0148, 0150, 0152).

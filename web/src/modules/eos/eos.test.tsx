@@ -255,7 +255,7 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     expect(await screen.findByRole('link', { name: 'Open the end-of-service rules' })).toHaveAttribute('href', '/admin/settings/eos');
   });
 
-  it('rules below the minimum: a draft from before is recalculated first; a version that starts on the last day cannot be corrected', async () => {
+  it('rules below the minimum: a draft from before is recalculated first; one that starts on the last day is corrected for that day', async () => {
     const { client, db, people } = mockApi();
     const draft = await draftFor(client, people.employees[0]!.id);
     db.rules = { from: '2026-06-30', below: [{ field: 'resignation_tiers', article: '85' }] };
@@ -266,8 +266,26 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     await eosApi.recalculate(client, draft.id);
     cleanup();
     renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
-    expect(await screen.findByText(/There is currently no way to correct this/)).toBeInTheDocument();
-    expect(screen.queryByText(/until the rule is corrected/)).toBeNull();
+    expect(await screen.findByText(/so it is corrected for the same day.*Do not change the last working day for this/)).toBeInTheDocument();
+    expect(screen.queryByText(/a new version is added/)).toBeNull();
+  });
+
+  it('the rules were corrected after the calculation: a draft is recalculated, one already sent keeps its amounts (0166)', async () => {
+    const { client, db, people } = mockApi();
+    db.rules = { from: '2026-01-01', below: [{ field: 'first_rate_bp', article: '84' }] };
+    const draft = await draftFor(client, people.employees[0]!.id);
+    db.settlements[0]!.warnings.push('RULES_CORRECTED');
+    const show = () => renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
+    show();
+    // Said once, not as a second warning.
+    expect(await screen.findByText(/This version was corrected after the settlement was calculated/)).toBeInTheDocument();
+    expect(screen.queryByText(/used here was corrected/)).toBeNull();
+    cleanup();
+    db.settlements[0]!.status = 'PENDING_APPROVAL';
+    show();
+    expect(await screen.findByText(/This does not stop the approval/)).toBeInTheDocument();
+    expect(screen.getByText(/Its amounts did not change/)).toBeInTheDocument();
+    expect(screen.queryByText(/cannot be sent for approval/)).toBeNull();
   });
 
   it('the wage of the leave balance is said when it is another one', async () => {

@@ -306,10 +306,10 @@ struct ComponentSum {
 
 impl ComponentSum {
     fn new(line: &PayLine) -> Self {
-        let own = |name: &Option<String>| name.clone().filter(|_| line.correction.is_none());
+        let own = |name: &Option<String>| name.clone().filter(|_| !line.is_of_another_month());
         ComponentSum {
             kind: line.kind,
-            // A correction line is named after its month (T-0203), the sum over all of them is not.
+            // A line that pays an earlier month is named after it (T-0203), the sum over all of them is not.
             name_ar: own(&line.name_ar).unwrap_or_default(),
             name_en: own(&line.name_en),
             amount: 0,
@@ -539,6 +539,7 @@ mod tests {
             name_en: None,
             overtime: None,
             correction: None,
+            earlier_month: None,
             of_code: None,
             formula: None,
         }
@@ -584,7 +585,9 @@ mod tests {
                 insurable_wage: None,
                 gosi_basis: None,
                 gosi_reduction: None,
+                gosi_branches: Vec::new(),
                 outside_run: Vec::new(),
+                salary_changes: Vec::new(),
                 words: 1,
             },
             warnings: vec![],
