@@ -1014,7 +1014,7 @@ pub async fn withdraw(
             .await?;
     }
     let days = trip.fact_days();
-    attendance::trips::remove(module.attendance.calendar.as_ref(), &mut tx, id, days).await?;
+    attendance::trips::remove(module.attendance.ports(), &mut tx, id, days).await?;
     attendance_moved(&mut tx, &trip).await?;
     if let Some(approval) = trip.approval_request_id {
         // Nobody has to finish what a task rule opened for it.
@@ -1165,7 +1165,8 @@ pub(crate) async fn decide(
             let on = crate::trip_pay::Stale::Approved;
             crate::trip_pay::ask_for_calculation(tx, trip.employee_id, trip.days.first, on).await?;
         }
-        attendance::trips::add(calendar, tx, id, trip.fact_days()).await?;
+        let ports: attendance::SheetPorts<'_> = (calendar, &crate::time_locks::LockedMonths);
+        attendance::trips::add(ports, tx, id, trip.fact_days()).await?;
         attendance_moved(tx, &trip).await?;
     }
     let before = json!({ "status": TripStatus::Pending });

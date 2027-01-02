@@ -10,11 +10,11 @@ use kernel::AppError;
 use uuid::Uuid;
 
 use crate::sheet::{FactDays, SheetDifferenceCause, fact_changed};
-use crate::{AbsenceCalendar, query_failed};
+use crate::{SheetPorts, query_failed};
 
 /// The trip was approved. Called once per trip, in the transaction that records the approval.
 pub async fn add(
-    calendar: &dyn AbsenceCalendar,
+    ports: SheetPorts<'_>,
     tx: &mut TenantTx,
     trip_id: Uuid,
     days: FactDays,
@@ -30,12 +30,12 @@ pub async fn add(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("insert the days of a business trip"))?;
-    changed(calendar, tx, days).await
+    changed(ports, tx, days).await
 }
 
 /// The approved trip was cancelled: its days need attendance again.
 pub async fn remove(
-    calendar: &dyn AbsenceCalendar,
+    ports: SheetPorts<'_>,
     tx: &mut TenantTx,
     trip_id: Uuid,
     days: FactDays,
@@ -46,17 +46,13 @@ pub async fn remove(
         .execute(&mut **tx)
         .await
         .map_err(query_failed("delete the days of a business trip"))?;
-    changed(calendar, tx, days).await
+    changed(ports, tx, days).await
 }
 
-async fn changed(
-    calendar: &dyn AbsenceCalendar,
-    tx: &mut TenantTx,
-    days: FactDays,
-) -> Result<(), AppError> {
+async fn changed(ports: SheetPorts<'_>, tx: &mut TenantTx, days: FactDays) -> Result<(), AppError> {
     // Boxed: it computes the days again, a large future inside this one.
     Box::pin(fact_changed(
-        calendar,
+        ports,
         tx,
         &[days],
         SheetDifferenceCause::BusinessTrip,
