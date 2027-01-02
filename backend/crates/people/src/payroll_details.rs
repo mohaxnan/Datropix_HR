@@ -837,7 +837,8 @@ pub(crate) async fn forget_case(
             after: Some(is),
         },
     )
-    .await
+    .await?;
+    Ok(())
 }
 
 /// Does a fact differ that the insurance shares follow from (`payroll::gosi`)?
