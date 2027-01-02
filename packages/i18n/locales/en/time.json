@@ -902,5 +902,69 @@
       "none": "No coordinates are kept for this punch: the place policy keeps none, they were deleted after the keeping period, or the employee is no longer in your reach.",
       "denied": "Showing coordinates needs the punch position read right."
     }
+  },
+  "outsideWindow": {
+    "tab": "Outside the window",
+    "about": "Punches made at a time that no check-in or check-out window of the work pattern takes. They are kept, and count for no day until you accept them.",
+    "everybody": "All employees",
+    "rangeHint": "Up to 31 days.",
+    "rangeNeeded": "Choose the first and the last day.",
+    "rangeTooLong": "The period is longer than 31 days. Choose a shorter one.",
+    "filter": "Filter punches by state",
+    "filters": {
+      "OPEN": "Waiting",
+      "ACCEPTED": "Accepted",
+      "all": "All"
+    },
+    "caption": "Punches outside the punch window",
+    "emptyTitle": "No punches outside the window",
+    "empty": {
+      "OPEN": "No punches wait for you in the chosen period.",
+      "ACCEPTED": "No punch outside the window was accepted in the chosen period.",
+      "all": "Every punch of the chosen period is inside a window."
+    },
+    "col": {
+      "punch": "Time of the punch",
+      "reason": "Reason",
+      "state": "State"
+    },
+    "reason": {
+      "OUTSIDE_DAY": "Outside the windows of every day",
+      "BETWEEN_WINDOWS": "Between the check-in and check-out windows",
+      "NONE": "Inside a window since the work pattern changed"
+    },
+    "why": {
+      "OUTSIDE_DAY": "No work day has this punch in its window.",
+      "BETWEEN_WINDOWS": "It was made after the check-in window closed and before the check-out window opened.",
+      "NONE": "It is inside a window since the work pattern changed."
+    },
+    "open": "Waiting",
+    "accepted": "Accepted",
+    "countsFor": "Counts for {{date}}",
+    "byYou": "Accepted by you, {{at}}",
+    "byOther": "Accepted by another user, {{at}}",
+    "accept": "Accept punch",
+    "takeBack": "Take back",
+    "acceptTitle": "Accept a punch outside the window",
+    "forDay": "Counts for",
+    "daysNow": "The two days as they count now",
+    "daysUnknown": "The two days could not be shown. You can accept without them.",
+    "effect": "The chosen day is worked out again with this punch. If the month's sheet is confirmed, it shows there as a difference for you to decide.",
+    "acceptedNotice": "Punch accepted. It counts for {{date}}.",
+    "takeBackTitle": "Take the acceptance back",
+    "takeBackEffect": "The punch waits again and {{date}} is worked out without it. If the month's sheet is confirmed, it shows there as a difference.",
+    "takeBackInside": "The punch then counts by the window of the work pattern, no longer for {{date}} by your decision. If the month's sheet is confirmed, any change shows there as a difference.",
+    "takenBackNotice": "Acceptance taken back.",
+    "denied": "This needs the right to manage the punches of this employee.",
+    "refused": {
+      "ALREADY_ACCEPTED": "This punch is already accepted. The list was read again.",
+      "INSIDE_WINDOW": "This punch is inside a window by now and counts without acceptance. The list was read again.",
+      "NOT_A_DAY_OF_THE_PUNCH": "Not accepted: the punch cannot count for this day. The list was read again.",
+      "NOT_FOUND": "This punch was not found. The list was read again.",
+      "NOT_ACCEPTED": "This punch is not accepted now. The list was read again."
+    },
+    "onDay": "Punches outside the window: {{n}}",
+    "onDayLink": "Punches outside the window on {{date}}: {{n}}",
+    "unread": "The punches outside the window of this month could not be checked."
   }
 }

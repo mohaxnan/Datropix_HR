@@ -63,6 +63,7 @@ import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
 import { linkTaskRules } from './taskRunsMock';
 import { createTasksDb, createTasksHandlers, seedAnswerTasks } from './tasksHandlers';
 import { createTripRequestHandlers, createTripRequestsDb, seedTrips } from './tripRequestHandlers';
+import { seedOutsidePunches } from './outsidePunchHandlers';
 import { seedOvertimeRequests } from './overtimeRequestHandlers';
 import { seedShortAbsences } from './shortAbsenceHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
@@ -205,6 +206,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   });
   seedShortAbsences(time);
   seedOvertimeRequests(time);
+  seedOutsidePunches(time);
   const tripRequests = createTripRequestsDb({ trips: payroll.trips, employees: people.employees, approvals, today: people.today });
   seedTrips(tripRequests);
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
