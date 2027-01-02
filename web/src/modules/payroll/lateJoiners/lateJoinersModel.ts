@@ -20,6 +20,20 @@ export const keyOf = ({ employee, month }: Pick<LateJoiner, 'employee' | 'month'
 /** Somebody has to look: nobody decided, or what was decided is no longer so. */
 export const waits = ({ decision }: LateJoiner): boolean => decision === null || decision.changed;
 
+/** Where the overtime and additions of that month are entered, which are not in the amount; null = nothing is entered for it any more. */
+export function byHandIn({ problem, decision }: Pick<LateJoiner, 'problem' | 'decision'>, runIsOpen: boolean): 'run' | 'settlement' | null {
+  if (decision?.decision === 'IN_SETTLEMENT' || (!decision && problem === 'LEFT')) return 'settlement';
+  return runIsOpen && !problem && decision?.decision !== 'PAID_OTHERWISE' ? 'run' : null;
+}
+
+/** After a lost answer: what the list shows was done. A month that is not in it any more tells nothing (q1123-3). */
+export function wasDone(items: readonly LateJoiner[], item: LateJoiner, kind: RunDecision | 'TAKE_BACK', reason: string): boolean {
+  const now = items.find((other) => keyOf(other) === keyOf(item));
+  if (!now) return false;
+  if (kind === 'TAKE_BACK') return now.decision === null;
+  return now.decision?.decision === kind && (kind === 'PAY' || now.decision.reason === reason);
+}
+
 export type LateRefusal = 'changed' | 'decided' | 'cannot' | 'notHis' | 'own' | 'closed' | 'sent' | 'settlement';
 const REFUSALS: Readonly<Record<string, LateRefusal>> = {
   CHANGED: 'changed',

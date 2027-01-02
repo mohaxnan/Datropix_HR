@@ -5962,8 +5962,8 @@
     "open": "Review and decide",
     "look": "View",
     "none": "No month is waiting for a decision.",
-    "waiting_one": "One month since an employee joined was not paid, because its run was locked before they were entered. It waits for your decision.",
-    "waiting_other": "{{count}} months since employees joined were not paid, because the runs were locked before they were entered. They wait for your decision.",
+    "waiting_one": "One month since an employee joined was not paid, because its run was locked before they were entered. It waits for a decision.",
+    "waiting_other": "{{count}} months since employees joined were not paid, because the runs were locked before they were entered. They wait for a decision.",
     "decided_one": "One decision about a month since joining that was not paid.",
     "decided_other": "{{count}} decisions about months since joining that were not paid.",
     "joined": "Joined on {{date}}.",
@@ -5978,6 +5978,7 @@
       "NOT_USED": "The locked run did not count attendance, so nothing is taken off for it."
     },
     "byHand": "Overtime and other additions of that month are not in the amount. Enter them in this run.",
+    "byHandSettlement": "Overtime and other additions of that month are not in the amount. Enter them in the final settlement.",
     "insurance": "No GOSI share is taken here for that month. Report it to GOSI yourself. The wage it is counted on:",
     "problem": {
       "OTHER_LEGAL_ENTITY": "The locked run is of another legal entity, which owes this month. This run does not pay it.",
@@ -5987,30 +5988,30 @@
       "LEFT": "The employee left before the month of this run, so this belongs to the final settlement and no run pays it."
     },
     "decision": {
-      "PAY": "Decision: paid with the run",
+      "PAY": "Decision: paid with payroll",
       "PAID_OTHERWISE": "Decision: paid in another way, or nothing is owed",
       "IN_SETTLEMENT": "Decision: the final settlement pays it. Change it there."
     },
     "paidHere": "It is on the payslip of this run.",
     "paidThere": "It is on the payslip of another run",
-    "notYetPaid": "It is on no payslip yet. It comes in when the run is calculated.",
+    "notYetPaid": "It is on no payslip yet. The first run that is calculated with this employee in it takes it.",
     "by": "{{name}}, {{at}}",
     "changed": "The joining date, the pay or the attendance sheet changed after the decision, so no run pays it. Take the decision back, then decide again.",
-    "pay": "Pay it with this run",
+    "pay": "Pay it with payroll",
     "otherwise": "Paid in another way",
     "takeBack": "Take the decision back",
     "ask": {
-      "PAY": "Pay {{month}} to {{name}} with this run?",
+      "PAY": "Pay {{month}} to {{name}} with payroll?",
       "PAID_OTHERWISE": "{{month}} of {{name}}: paid in another way",
       "TAKE_BACK": "Take back the decision about {{month}} of {{name}}?"
     },
     "askAbout": {
-      "PAY": "It is a line of its own on the payslip, with the name of that month. Calculate the run after the decision to bring it in.",
+      "PAY": "The first run that is calculated after the decision with this employee in it pays it. That can be another open run than this one. It is a line of its own on the payslip, with the name of that month, and is paid once.",
       "PAID_OTHERWISE": "No run will pay this month. The system only records it and transfers nothing.",
-      "TAKE_BACK": "The month waits for a decision again. If it is on a payslip of this run, calculate the run again to take it out."
+      "TAKE_BACK": "The month waits for a decision again. If it is on a payslip of an open run, calculate that run again to take it out."
     },
     "confirm": {
-      "PAY": "Pay it with the run",
+      "PAY": "Pay it with payroll",
       "PAID_OTHERWISE": "Record the decision",
       "TAKE_BACK": "Take the decision back"
     },
@@ -6021,7 +6022,7 @@
     },
     "reasonLength": "Write {{min}} to {{max}} characters.",
     "done": {
-      "PAY": "Decision recorded: {{month}} is paid to {{name}} with the run. Calculate the run to bring it in.",
+      "PAY": "Decision recorded: {{month}} is paid to {{name}} by the first run that is calculated with this employee in it.",
       "PAID_OTHERWISE": "Decision recorded about {{month}} of {{name}}.",
       "TAKE_BACK": "The decision about {{month}} of {{name}} was taken back."
     },
