@@ -864,9 +864,11 @@ async fn the_days_before_joining_are_shown_as_the_run_was_opened_and_change_no_n
         .unwrap();
     assert_eq!(item.amount.halalas(), 77_419 + 20_645 - 190_000);
     let table = table_of_joiner(&w, main.id, j1).await;
+    // The columns of the basic salary and of the allowances hold the days before joining; the two columns
+    // after them say how much of them that is.
     assert_eq!(
         table,
-        [6_000.0, 1_900.0, -2_903.23, -919.36, 4_077.41, 4_077.41]
+        [3_096.77, 980.64, -2_903.23, -919.36, 4_077.41, 4_077.41]
     );
 
     // The company goes back; the run does not: calculated again, closed, corrected, reopened.
