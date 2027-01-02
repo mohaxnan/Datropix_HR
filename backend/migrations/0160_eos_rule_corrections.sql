@@ -1,4 +1,4 @@
--- 0166 — T-0290: a version of the end-of-service rules can be corrected on its own day.
+-- 0160 — T-0290: a version of the end-of-service rules can be corrected on its own day.
 --
 -- eos_rules holds one version per start day and never changes (0021). A version with a wrong value, or one saved before the legal
 -- limits were checked, therefore could not be put right for a last working day that is its start day.
@@ -14,7 +14,7 @@
 -- version, so the first correction is saved after api and worker both run this release. Rollback: drop it; lost are the
 -- corrections, no settlement changes.
 --
--- Written by claude-backend (card T-0290; 0166 given by claude-orch: the numbers before it belong to open branches, so the gapless
+-- Written by claude-backend (card T-0290; 0160 given by claude-orch: the numbers before it belong to open branches, so the gapless
 -- test stays red until they merge), sign-off pending.
 
 CREATE TABLE eos_rule_corrections (

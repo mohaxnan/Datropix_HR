@@ -167,6 +167,74 @@ describe('recording what was paid by hand', () => {
   });
 });
 
+describe('when the list changed meanwhile', () => {
+  const down = () => HttpResponse.json({ error: { code: 'SERVICE_UNAVAILABLE', message: 'x', request_id: 'r', details: [] } }, { status: 503 });
+  const LIST = '*/v1/payroll/runs/:id/outside-payments';
+
+  it.each([
+    ['already paid', /: سُجّل دفعه من قبل\.$/, (api: Api) => void recordByColleague(api.db, api.run, api.slips[2]!.employee_id, TRIP.code, 300_00, todayCivilDate())],
+    ['another amount', /: تغيّر بعد أن فتحت الصفحة\.$/, (api: Api) => void (api.slips[2]!.facts.outside_run![0]!.amount = 310_00)],
+  ])('refused (%s) and not to be read again: nothing of before is said or offered, and the page is read anew (s3m4-2)', async (_, text, change) => {
+    let broken = false;
+    const api = setup([http.get(LIST, () => (broken ? down() : undefined))]);
+    const { user } = open(api);
+    await user.click(await box(api, 1));
+    await user.click(await box(api, 2));
+    change(api);
+    broken = true;
+    await user.click(bar().getByRole('button', { name: 'سجّل الدفع' }));
+    await user.click(save(500_00));
+    expect(await dialog().findByText(text)).toHaveTextContent(api.nameOf(2));
+    expect(dialog().getByText(/^لم يُحفظ شيء، وتعذّرت قراءة القائمة/)).toBeInTheDocument();
+    expect(dialog().queryByText(/وحالته/)).toBeNull();
+    expect(dialog().queryByRole('button', { name: /^سجّل/ })).toBeNull();
+    expect(api.db.outside.sent).toHaveLength(1);
+    await user.click(dialog().getAllByRole('button', { name: /إلغاء|إغلاق/ })[0]!);
+    // The old list would offer the amounts again.
+    await waitFor(() => expect(screen.queryByRole('checkbox')).toBeNull());
+    broken = false;
+    await user.click(await screen.findByRole('button', { name: /حاول|أعد/ }));
+    expect(await box(api, 1)).not.toBeChecked();
+  });
+
+  it('a chosen amount that a colleague recorded is out of the choice: the bar never undoes his record (s3m4-3)', async () => {
+    const api = setup();
+    const { user } = open(api);
+    await user.click(await box(api, 1));
+    await user.click(await box(api, 2));
+    recordByColleague(api.db, api.run, api.slips[1]!.employee_id, TRIP.code, 200_00, todayCivilDate());
+    await user.click(bar().getByRole('button', { name: 'سجّل الدفع' }));
+    await user.click(save(500_00));
+    await dialog().findByText(/سجّله زميل الرواتب/);
+    await user.click(dialog().getAllByRole('button', { name: /إلغاء|إغلاق/ })[0]!);
+    expect(await screen.findByRole('region', { name: 'المبالغ المختارة' })).toHaveTextContent(/مبلغ واحد · 300\.00/);
+    expect(bar().queryByRole('button', { name: 'ألغِ التسجيل' })).toBeNull();
+  });
+
+  it('stored at first, taken back by a colleague, and sent again: it is not called recorded (s3m4-4)', async () => {
+    let lost = true;
+    const api: Api = setup([
+      http.post(RECORD, async ({ request }) => {
+        if (!lost) return undefined;
+        lost = false;
+        await getResponse(createPayrollHandlers(api.db), request);
+        const record = api.db.outside.records.find(({ employeeId }) => employeeId === api.slips[2]!.employee_id)!;
+        record.payment = { ...record.payment, taken_back: { at: new Date().toISOString(), by_membership_id: 'x', by: null, reason: 'سُجّل بالخطأ' } };
+        return HttpResponse.error();
+      }),
+    ]);
+    const { user } = open(api);
+    await user.click(await box(api, 1));
+    await user.click(await box(api, 2));
+    await user.click(bar().getByRole('button', { name: 'سجّل الدفع' }));
+    await user.click(save(500_00));
+    await dialog().findByText(/ولا نعرف هل حُفظ التسجيل/);
+    await user.click(save(500_00));
+    expect(await screen.findByText(/^عدد المبالغ غير المسجلة كمدفوعة الآن: 1 من 2/)).toBeInTheDocument();
+    expect(screen.queryByText(/^سُجّل الدفع\./)).toBeNull();
+  });
+});
+
 describe('an amount below zero (q1047-7)', () => {
   it('is nothing to pay: said, without a button, and in no total', async () => {
     const api = setup();

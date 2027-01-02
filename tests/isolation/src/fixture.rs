@@ -104,7 +104,7 @@ pub struct Tenant {
     /// T-0152 S2: a CONFIRMED settlement of this tenant, one of three without a payment (payment fixtures and
     /// FK probes; the table fixture pays the first by id).
     pub eos_settlement: Uuid,
-    /// T-0290 (0166): a version of the end-of-service rules of this tenant (correction FK probe).
+    /// T-0290 (0160): a version of the end-of-service rules of this tenant (correction FK probe).
     pub eos_rules: Uuid,
     pub eos_settlement_payment: Uuid,
     pub eos_settlement_payment_reversal: Uuid,
@@ -994,7 +994,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
             .expect("confirm settlements");
     }
     tenant.eos_settlement = *settlements.iter().max().expect("a settlement");
-    // T-0290 (0166): a version of the rules on a day no other fixture row takes.
+    // T-0290 (0160): a version of the rules on a day no other fixture row takes.
     tenant.eos_rules = sqlx::query_scalar(
         "INSERT INTO eos_rules (tenant_id, effective_from, rules) VALUES ($1, DATE '2029-01-01', jsonb_build_object('note', $2::text)) \
          RETURNING id",

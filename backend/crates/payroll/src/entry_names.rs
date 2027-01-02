@@ -21,6 +21,7 @@ use crate::calc::{WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED};
 use crate::entry_switches::EntrySwitches;
 use crate::entry_ways::{EntryPaymentWay, Ways};
 use crate::group_rights::{GroupRight, groups_with};
+use crate::item_base::OVERTIME;
 use crate::item_settings::{PaymentWay, known_group};
 use crate::payslip_pdf::{ENTRY_LABELS, SYSTEM_LABELS};
 use crate::runs::{EntryKind, OTHER_ADDITION, OTHER_DEDUCTION};
@@ -638,6 +639,19 @@ pub struct EntryNameList {
     /// reverse). Both can exist; they stay two names.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub other_kind: Option<EntryName>,
+    /// How overtime is paid, in the pay group that was asked for, else as the company states it: for the form that enters hours, also
+    /// by somebody with rights in one pay group only. The same for every `kind`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub overtime_ways: EntryWays,
+}
+
+/// The ways an entry can take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EntryWays {
+    pub payment_way: PaymentWay,
+    /// The way it takes when none is sent.
+    pub default_payment_way: EntryPaymentWay,
 }
 
 /// (code, Arabic name, English name) of a remembered name.
@@ -670,10 +684,35 @@ fn remembered_entry(kind: EntryKind, (code, name_ar, name_en): Remembered) -> En
 }
 
 /// Needs `payroll.run.edit_amounts` (T-0244 S3: only who writes entries types their names). The names
-/// offered while HR types: `q` = the letters so far. `pay_group_id`: how the additions are paid there (404 unknown).
+/// offered while HR types: `q` = the letters so far. `pay_group_id`: the names and the ways of payment there. 404 unknown, and for
+/// somebody whose right is that of pay groups, one he has no such role in. Without it: the company's, which every one of them reads.
 pub async fn suggest(
     module: &Payroll,
     caller: &Caller<'_>,
+    kind: EntryKind,
+    q: Option<&str>,
+    pay_group_id: Option<Uuid>,
+) -> Result<EntryNameList, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    // The names are those of the company, without a person: enough to write entries in one pay group.
+    let his = groups_with(&mut tx, caller, GroupRight::EditAmounts).await?;
+    known_group(&mut tx, pay_group_id).await?;
+    if let (Some(his), Some(group)) = (his, pay_group_id)
+        && !his.contains(&group)
+    {
+        return Err(AppError::not_found());
+    }
+    let found = offered(&mut tx, kind, q, pay_group_id).await?;
+    tx.commit().await?;
+    Ok(found)
+}
+
+/// What [`suggest`] answers, in the caller's transaction and without a permission check. The caller knows the pay group.
+pub(crate) async fn offered(
+    tx: &mut TenantTx,
     kind: EntryKind,
     q: Option<&str>,
     pay_group_id: Option<Uuid>,
@@ -688,17 +727,10 @@ pub async fn suggest(
         return Err(invalid("q", "TOO_LONG"));
     }
     let keys = spellings(&q);
-    let mut tx = module
-        .database()
-        .begin_tenant(&caller.principal.tenant)
-        .await?;
-    // The names are those of the company, without a person: enough to write entries in one pay group.
-    groups_with(&mut tx, caller, GroupRight::EditAmounts).await?;
-    known_group(&mut tx, pay_group_id).await?;
-    let ways = Ways::read(&mut tx, pay_group_id).await?;
-    let off = stopped_types(&mut tx).await?;
-    let switches = EntrySwitches::read(&mut tx, pay_group_id).await?;
-    let own_instead = own_instead(&mut tx).await?;
+    let ways = Ways::read(tx, pay_group_id).await?;
+    let off = stopped_types(tx).await?;
+    let switches = EntrySwitches::read(tx, pay_group_id).await?;
+    let own_instead = own_instead(tx).await?;
     let is_off = |kind: EntryKind, code: &str| {
         let of_company = off.contains(&(kind.db_value().to_owned(), code.to_owned()));
         switches.is_off(kind, code, of_company) || own_instead.contains(code)
@@ -735,7 +767,7 @@ pub async fn suggest(
     .bind(&keys)
     .bind(MAX_SUGGESTIONS)
     .bind(pay_group_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("suggest entry names"))?;
     items.extend(remembered.into_iter().map(|r| remembered_entry(kind, r)));
@@ -756,13 +788,17 @@ pub async fn suggest(
         .bind(other_kind.db_value())
         .bind(&keys)
         .bind(pay_group_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(query_failed("find the name in the other kind"))?
         .map(|r| remembered_entry(other_kind, r))
     };
-    tx.commit().await?;
+    let overtime = ways.of(EntryKind::Overtime, OVERTIME);
     Ok(EntryNameList {
+        overtime_ways: EntryWays {
+            payment_way: overtime.way,
+            default_payment_way: overtime.default,
+        },
         items: items
             .into_iter()
             .map(|name| name.with_ways(&ways))

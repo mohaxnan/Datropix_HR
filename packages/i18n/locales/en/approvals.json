@@ -1117,6 +1117,8 @@
       "earlier_salary_total": "Their total, not part of the net",
       "outside_run_people": "Employees with amounts to pay by hand outside the run",
       "outside_run_total": "Total outside the run, not part of the net",
+      "outside_run_excess_people": "Employees with more recorded by hand than is due",
+      "outside_run_excess": "Total recorded by hand above what is due, not taken back by this run",
       "net_total": "Net",
       "letter_type": "Letter type",
       "language": "Letter language",
