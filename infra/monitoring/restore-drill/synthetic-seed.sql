@@ -5,6 +5,7 @@
 -- so the seed itself exercises the grants, RLS WITH CHECK and the jobs_enqueue_claim trigger:
 --   app_migrator  global tables (tenants, users, sessions): owner, global tables have no RLS
 --   app_user      every tenant-owned table, one transaction per tenant with set_config(..., true)
+--   app_worker    what only the worker may write (the decision of a business trip and its days)
 -- psql meta-commands (\connect) switch the login role; drill.sh runs this with ON_ERROR_STOP.
 --
 -- Deterministic ids so the drill can name them:

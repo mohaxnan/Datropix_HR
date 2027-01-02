@@ -233,11 +233,10 @@ async fn one_worker_connection_runs_an_a_job_then_a_b_job_without_leaking_contex
             .insert(&mut system, table, a.id, user, a.owner_membership, a)
             .await;
         system.rollback().await.ok();
-        assert!(
-            written.is_err(),
-            "worker without context wrote {}",
-            table.name
-        );
+        // The code, not only an error: NOT NULL or a foreign key would refuse some of these rows even without a policy, and RLS is
+        // checked before them.
+        let error = written.expect_err(&format!("worker without context wrote {}", table.name));
+        assert_eq!(probe::failure(&error).code, "42501", "{}", table.name);
     }
     worker.close().await;
     world.drop().await;

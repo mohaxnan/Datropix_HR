@@ -2,7 +2,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { shortRef } from '@/modules/approvals/approvalsForms';
 import type { ApprovalRequest, Decision } from '@/modules/approvals/approvalsTypes';
 import { DecisionDialog } from '@/modules/approvals/RequestDialogs';
-import { CourtNames, attendanceItems, besideNetItems, courtItems, paidAsSent, submittedFacts } from '../PayrollApprovalDetails';
+import { CourtNames, attendanceItems, besideNetItems, raiseItems, courtItems, paidAsSent, submittedFacts } from '../PayrollApprovalDetails';
 import { CarriedSalaries } from '../payments/CarriedSalaries';
 import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -40,7 +40,7 @@ export function RunDecision({
   const { t } = usePayrollTranslation();
   const facts = submittedFacts(request);
   const paid = paidAsSent(facts) ?? paidNow;
-  const figures = [...paidFacts(paid, t), ...attendanceItems(facts, t), ...courtItems(facts, t), ...besideNetItems(facts, t)];
+  const figures = [...paidFacts(paid, t), ...attendanceItems(facts, t), ...raiseItems(facts, t), ...courtItems(facts, t), ...besideNetItems(facts, t)];
   const approves = decision === 'APPROVE';
   return (
     <DecisionDialog

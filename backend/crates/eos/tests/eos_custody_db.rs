@@ -493,8 +493,8 @@ async fn un_returned_custody_must_be_charged_or_waived_before_confirmation() {
     assert!(pdf.bytes.starts_with(b"%PDF"));
 }
 
-/// T-0231: a changed attendance day that no run has is said on the settlement, the last place where somebody who
-/// leaves is paid. It changes no amount and stops nothing.
+/// T-0231: a changed attendance day that no run has is said on the settlement. A later run can still cover him, for no end of his service is
+/// recorded, so the settlement does not take it (T-0290): it changes no amount and stops nothing.
 #[tokio::test]
 async fn an_open_attendance_difference_is_told_on_the_settlement() {
     const CODE: &str = "ATTENDANCE_DIFFERENCES_OPEN";
@@ -515,23 +515,30 @@ async fn an_open_attendance_difference_is_told_on_the_settlement() {
     .unwrap();
     assert!(!before.warnings.iter().any(|code| code == CODE));
 
+    let absent = attendance::sheet::SheetDayValue {
+        status: attendance::compute::DayStatus::Absent,
+        leave_type_code: None,
+        ..attendance::sheet::SheetDayValue::on_leave("")
+    };
+    let absent = serde_json::to_value(&absent).unwrap();
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     for statement in [
         "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
-         SELECT $1, legal_entity_id, DATE '2026-11-01' FROM employees WHERE id = $2 AND $3::uuid IS NOT NULL",
+         SELECT $1, legal_entity_id, DATE '2026-11-01' FROM employees WHERE id = $2 AND $3::uuid IS NOT NULL AND $4::jsonb IS NOT NULL",
         "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
          confirmed_by_membership_id) SELECT $1, id, 1, DATE '2026-11-30', '{}', $3 FROM time_sheets \
-         WHERE $2::uuid IS NOT NULL",
+         WHERE $2::uuid IS NOT NULL AND $4::jsonb IS NOT NULL",
         "UPDATE time_sheets SET current_version_id = (SELECT id FROM time_sheet_versions) \
-         WHERE tenant_id = $1 AND $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL",
+         WHERE tenant_id = $1 AND $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL AND $4::jsonb IS NOT NULL",
         "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_before, day_after) \
-         SELECT $1, id, $2, DATE '2026-11-08', 'PUNCH', '{}', '{}' FROM time_sheet_versions \
+         SELECT $1, id, $2, DATE '2026-11-08', 'PUNCH', NULL, $4 FROM time_sheet_versions \
          WHERE $3::uuid IS NOT NULL",
     ] {
         let done = sqlx::query(statement)
             .bind(w.tenant.tenant_id.as_uuid())
             .bind(w.senior)
             .bind(w.owner.membership_id)
+            .bind(&absent)
             .execute(&mut *tx)
             .await
             .unwrap();

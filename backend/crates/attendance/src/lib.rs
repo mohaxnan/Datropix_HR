@@ -74,6 +74,7 @@ pub mod self_punch;
 pub mod sheet;
 pub mod shifts;
 pub mod short_absence;
+pub mod trips;
 pub(crate) mod zones;
 
 use std::collections::BTreeSet;
@@ -642,6 +643,17 @@ pub trait PayrollLocks: Send + Sync {
         _difference: Uuid,
     ) -> CalendarFuture<'a, sheet::DifferenceHolder> {
         Box::pin(async { Ok(sheet::DifferenceHolder::Free) })
+    }
+
+    /// Those of `differences` that a final settlement has which was sent or confirmed (T-0290): until it is a draft again, nobody decides
+    /// them on their sheet and the sheet is not reopened. It claims them under the lock of their legal entity, which the caller holds. None
+    /// unless the implementation knows settlements.
+    fn in_settlement<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _differences: &'a [Uuid],
+    ) -> CalendarFuture<'a, Vec<Uuid>> {
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// The days `from..=to` (None = open) of `employee` are judged or deducted by another rule from now on: every calculated pay

@@ -495,12 +495,13 @@ pub struct CorrectedMonth {
 
 /// The days of `employee` on the confirmed `version` with every difference settled until the last of
 /// `differences` was; `after` counts `differences` themselves too, also one HR has not decided (it comes
-/// last). None for an unknown version.
+/// last). `accepted` = the overtime that is accepted of one whose overtime still waits. None for an unknown version.
 pub async fn corrected_month(
     tx: &mut TenantTx,
     version: Uuid,
     employee: Uuid,
     differences: &[Uuid],
+    accepted: &HashMap<Uuid, i64>,
 ) -> Result<Option<CorrectedMonth>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let version_row: Option<(Value, DateTime<Utc>, bool, Option<Value>)> = sqlx::query_as(
@@ -544,7 +545,10 @@ pub async fn corrected_month(
     let mut before = known.clone();
     let mut after = known.clone();
     for (id, date, value) in rows {
-        let value: SheetDayValue = serde_json::from_value(value).map_err(read)?;
+        let mut value: SheetDayValue = serde_json::from_value(value).map_err(read)?;
+        if let Some(minutes) = accepted.get(&id) {
+            value.accept_overtime(*minutes);
+        }
         if !differences.contains(&id) {
             before.insert(date, value.clone());
         }

@@ -678,6 +678,12 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
             json!({"work_date": "2026-12-01", "minutes": 180, "worked_minutes": 120}),
             "minutes",
         ),
+        "business_trip" => (
+            "payroll",
+            json!({"city": "Synthetic city", "first_day": "2026-12-01", "last_day": "2026-12-03", "days": 3,
+                "allowances": "ACCOMMODATION,FOOD"}),
+            "days",
+        ),
         "time.device_binding" => (
             "time",
             json!({"platform": "ANDROID", "label": "Synthetic phone"}),

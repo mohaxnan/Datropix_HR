@@ -90,6 +90,13 @@ describe('on the page of the runs', () => {
   });
 });
 
+it('the list of the groups has it too, and it opens the same change (T-0280)', async () => {
+  const { user } = show(await setup(), `${PAYROLL_PATHS.runs}?view=list`);
+  const row = (await screen.findByRole('rowheader', { name: new RegExp(FACTORY) })).closest('tr')!;
+  await user.click(within(row).getByRole('button', { name: `تاريخ الاستقطاع 25 ديسمبر (${FACTORY})` }));
+  expect(await screen.findByRole('dialog', { name: 'فترة المتغيرات: ديسمبر 2026' })).toBeInTheDocument();
+});
+
 it('the page of the group has the cut-off date of each month', async () => {
   const api = await setup();
   show(api, PAYROLL_PATHS.groupRuns(api.group.id));

@@ -13,6 +13,7 @@ import { payrollApi } from '../../payrollApi';
 import type { HourPolicy, HourPolicySaved } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
+import { HourExample } from './HourExample';
 import { HourPolicyDrawer } from './HourPolicyDrawer';
 import { type ReadHours, removePolicy } from './hourPolicy';
 
@@ -96,6 +97,7 @@ export function HourPolicies() {
         <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />
       ) : (
         <>
+          <HourExample />
           <TableRegion label={t('paySettings.hours.title')}>
             <table className="w-full text-sm">
               <caption className="sr-only">{t('paySettings.hours.title')}</caption>

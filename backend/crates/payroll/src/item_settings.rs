@@ -49,6 +49,7 @@ use crate::pay_items::{
     self, PayItem, PayItemCalculation, PayItemKind, PayItemPatch, PayItemSource, SwitchLock,
 };
 use crate::runs::EntryKind;
+use crate::trip_switch::{self, Reach};
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, field_error, invalid, query_failed};
 
 pub const ITEM_SETTING_UPDATED: Action = Action::new("payroll.pay_item_setting.update");
@@ -728,7 +729,7 @@ fn circle_in(
 /// `default_payment_way` NOT_ALLOWED; `formula` REQUIRED or NOT_ALLOWED; `formula` or `formula.<place of the part>` with a [`ProblemCode`], and for CIRCLE one `circle:<code>` for each
 /// item, and `pay_group:<id>` when the circle is in a group the company's setting reaches.
 /// 409: `code` CONTRACT_ITEM (not for housing) or NAME_JOINED; `expected_version` STALE_VERSION; `stopped` IN_OPEN_RUN, [`pay_items::IN_CONTRACTS`] (housing),
-/// [`pay_items::SWITCH_LOCKED`] or [`IN_FORMULA`].
+/// [`trip_switch::IN_OPEN_TRIPS`] (business trips), [`pay_items::SWITCH_LOCKED`] or [`IN_FORMULA`].
 /// Audited.
 pub async fn set(
     module: &Payroll,
@@ -802,6 +803,8 @@ pub async fn set(
     if switched && was.enabled && !switch.unwrap_or(item.stopped_at.is_none()) {
         pay_items::refuse_locked(was.switch_lock, "stopped")?;
         pay_items::refuse_in_open_run(&mut tx, &item, pay_group_id).await?;
+        let reach = pay_group_id.map_or(Reach::Company, Reach::Group);
+        trip_switch::refuse_in_open_trips(&mut tx, &item, reach, module.today()).await?;
     }
     let moved = own.calculation != input.calculation || own.formula != input.formula;
     if moved || switched || own.ways != ways {

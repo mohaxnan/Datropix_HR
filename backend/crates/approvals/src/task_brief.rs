@@ -28,6 +28,7 @@ const SHOWN: &[(&str, &[&str])] = &[
     ("short_absence", &["work_date", "from_time", "to_time"]),
     ("overtime_request", &["work_date", "minutes"]),
     ("custody_request", &["kind", "category"]),
+    ("business_trip", &["city", "first_day", "last_day"]),
     ("letter", &["letter_type", "language"]),
     (
         "payroll_run",

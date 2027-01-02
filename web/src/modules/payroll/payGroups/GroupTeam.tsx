@@ -1,4 +1,4 @@
-import { ChevronDownIcon, EllipsisVerticalIcon, InfoIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { EllipsisVerticalIcon, InfoIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { Popover } from 'radix-ui';
 import { type KeyboardEvent, type PointerEvent, type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '@/app/router';
@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { ControlLookProvider } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
 import { approvalsApi } from '@/modules/approvals/approvalsApi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
@@ -529,24 +530,26 @@ function EditManagers({ team, editing, members }: { team: Team; editing: Editing
                         <PersonLine person={row} />
                       )}
                     </div>
-                    <div className="relative min-w-0 sm:col-span-5">
-                      <Select
-                        className="h-11 appearance-none truncate border-border pe-9"
-                        aria-label={t('paySettings.team.roleOf', { name: labelOf(row, index) })}
-                        aria-invalid={problem === 'role' || undefined}
-                        aria-describedby={problem === 'role' ? errorId : undefined}
-                        disabled={saving}
-                        value={row.role}
-                        onChange={(event) => setRow(row.key, { role: event.target.value as GroupRole })}
-                      >
-                        {row.role ? null : <option value="">{t('paySettings.team.chooseRole')}</option>}
-                        {mine.map((role) => (
-                          <option key={role} value={role}>
-                            {roleName(role)}
-                          </option>
-                        ))}
-                      </Select>
-                      <ChevronDownIcon className="pointer-events-none absolute inset-y-0 end-3 my-auto size-4.5" aria-hidden="true" />
+                    <div className="min-w-0 sm:col-span-5">
+                      {/* Also where a group is created, outside the settings. */}
+                      <ControlLookProvider value="settings">
+                        <Select
+                          className="h-11 truncate"
+                          aria-label={t('paySettings.team.roleOf', { name: labelOf(row, index) })}
+                          aria-invalid={problem === 'role' || undefined}
+                          aria-describedby={problem === 'role' ? errorId : undefined}
+                          disabled={saving}
+                          value={row.role}
+                          onChange={(event) => setRow(row.key, { role: event.target.value as GroupRole })}
+                        >
+                          {row.role ? null : <option value="">{t('paySettings.team.chooseRole')}</option>}
+                          {mine.map((role) => (
+                            <option key={role} value={role}>
+                              {roleName(role)}
+                            </option>
+                          ))}
+                        </Select>
+                      </ControlLookProvider>
                     </div>
                   </div>
                   {row.active || problem ? null : <NoAccess what="manager" />}

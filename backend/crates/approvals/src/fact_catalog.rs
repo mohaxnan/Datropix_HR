@@ -423,6 +423,18 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
         ],
     ),
     (
+        "business_trip",
+        &[
+            fact("city", Text),
+            fact("first_day", Date),
+            fact("last_day", Date),
+            // From the first day to the last, both counted.
+            fact("days", Number),
+            // Several codes joined by commas.
+            fact("allowances", Text),
+        ],
+    ),
+    (
         "payroll_run",
         &[
             // One month, or several joined by commas.
@@ -525,6 +537,11 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("leave_edited", Amount),
             fact("settlement_additions", Amount),
             fact("settlement_deductions", Amount),
+            fact("attendance_to_pay", Amount),
+            fact("attendance_to_take", Amount),
+            fact("attendance_days_left_out", Number),
+            fact("attendance_left_out_to_pay", Amount),
+            fact("attendance_left_out_to_take", Amount),
             fact("award_by_formula", Amount),
             fact("award_raised_to_rules", Amount),
             fact("leave_by_formula", Amount),

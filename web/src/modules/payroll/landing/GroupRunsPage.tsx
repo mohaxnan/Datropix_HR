@@ -1,6 +1,6 @@
 import { CalendarDaysIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon, FilterIcon, Undo2Icon } from 'lucide-react';
 import { Popover } from 'radix-ui';
-import { useId, useMemo, useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState } from '@/components/states';
@@ -23,8 +23,8 @@ import { CutoffChip } from './AttendanceDays';
 import { ExportMenu } from './ExportMenu';
 import { bodyCell, headCell } from './GroupList';
 import { GroupHeadMenu, GroupMenu, mayUnskip } from './GroupMenu';
-import { useGroupPeople, useLandingData, useStepPeople, useUnrunMonths } from './landingData';
-import { type GroupRow, NO_FILTER, RUNS_PER_PAGE, RUN_STATES, type RunsFilter, type StepPeople, alertOf, currentMonthOf, employeesOf, filterRuns, nextStartOf, rowOf, startOf, statusOf, stepPeopleOf } from './landingModel';
+import { useGroupPeople, useLandingData } from './landingData';
+import { type GroupRow, NO_FILTER, RUNS_PER_PAGE, RUN_STATES, type RunsFilter, type StepPeople, alertOf, currentMonthOf, employeesOf, filterRuns, nextStartOf, rowOf, startOf, statusOf, stepPeopleOf, unrunUnread } from './landingModel';
 import { EntitiesFailure, IconHint, MonthAlert, PayDate, PayDayChip, RunFacts, StatusChips, TextPopover, UnskipButton, popoverClasses, usePeriod, useRowName } from './parts';
 import { RunLinks } from './Timeline';
 import { type GroupTasks, useGroupTasks } from './useGroupTasks';
@@ -51,11 +51,9 @@ function GroupRuns({ groupId }: { groupId: string }) {
   const group = data?.groups.find(({ id }) => id === groupId) ?? null;
   const nameOf = useRowName(entities, data?.groups ?? NO_GROUPS);
   const month = currentMonthOf(data?.runs ?? NO_RUNS, today);
-  const unrun = useUnrunMonths((data?.groups ?? NO_GROUPS).filter((item) => item.legal_entity_id === group?.legal_entity_id), month);
-  const { people, payDates, withoutSheet } = useGroupPeople(month);
-  const own = useMemo(() => (group ? [group] : NO_GROUPS), [group]);
-  const steps = useStepPeople(own, month, unrun.states);
-  const tasks = useGroupTasks({ data, entities, onChanged: () => { reload(); unrun.reload(); steps.reload(); }, retryMonths: unrun.reload });
+  const { people, payDates, withoutSheet, unrun, stepPeople, loading, reload: reloadMonth } = useGroupPeople(month);
+  const unread = !!group && unrunUnread(group, data?.groups ?? NO_GROUPS, unrun);
+  const tasks = useGroupTasks({ data, entities, onChanged: () => { reload(); reloadMonth(); }, retryMonths: reloadMonth });
   if (data && !group) return <NotFoundPage />;
   const { name, beside } = group ? nameOf(group) : { name: '', beside: null };
   return (
@@ -86,7 +84,7 @@ function GroupRuns({ groupId }: { groupId: string }) {
           <ApiFailureState failure={state.failure} onRetry={reload} />
         ) : group ? (
           <>
-            <CurrentRun stepPeople={steps.of} people={people} payDate={payDates.get(group.id) ?? null} withoutSheet={withoutSheet.has(group.id)} row={rowOf(group, state.data.runs, month, unrun.months.find(({ pay_group_id: id }) => id === group.id)?.month ?? null, unrun.failed.length > 0)} checking={unrun.loading} month={month} name={name} tasks={tasks} />
+            <CurrentRun stepPeople={stepPeople} people={people} payDate={payDates.get(group.id) ?? null} withoutSheet={withoutSheet.has(group.id)} row={rowOf(group, state.data.runs, month, unrun.get(group.id), unread && !loading)} checking={unread && loading} month={month} name={name} tasks={tasks} />
             <AllRuns group={group} runs={state.data.runs} tasks={tasks} />
           </>
         ) : null}

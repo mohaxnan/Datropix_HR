@@ -33,6 +33,7 @@ use uuid::Uuid;
 use crate::earlier_months;
 use crate::formula_rules::SettlementFormulaKind;
 use crate::rules::{EosLine, EosLineKind};
+use crate::settlement_differences;
 use crate::settlement_makers;
 use crate::settlement_remarks::{self, PartFiles};
 use crate::settlements::{self, Settlement, lock_draft, recalculate_in};
@@ -589,7 +590,10 @@ pub(crate) async fn draft_for(
     Ok(draft)
 }
 
-async fn recalculated(tx: &mut TenantTx, draft: &Settlement) -> Result<Settlement, AppError> {
+pub(crate) async fn recalculated(
+    tx: &mut TenantTx,
+    draft: &Settlement,
+) -> Result<Settlement, AppError> {
     let last_day = draft.last_working_day.as_naive();
     recalculate_in(tx, draft, draft.termination_type, last_day).await
 }
@@ -1091,6 +1095,9 @@ pub(crate) fn facts_of(s: &Settlement) -> serde_json::Map<String, serde_json::Va
         // 0 too: a formula that gives nothing is the one to hear of.
         facts.insert(names[0].to_owned(), json!(used.amount));
         facts.insert(names[1].to_owned(), json!(used.by_rules));
+    }
+    for (name, value) in settlement_differences::facts_of(s) {
+        facts.insert(name.to_owned(), json!(value));
     }
     for (name, sum) in [
         ("settlement_additions", s.additions_total),

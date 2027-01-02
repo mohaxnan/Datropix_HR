@@ -222,7 +222,7 @@ describe('the pay groups screen (T-0250 S1)', () => {
     await user.click(dialog.getByRole('button', { name: 'إيقاف المجموعة' }));
 
     const alert = await dialog.findByRole('alert');
-    expect(alert).toHaveTextContent(`لم تُوقف المجموعة: كان فيها موظفون في ${arMonth(unrun)}، وليس لها مسير لذلك الشهر، فلم يُصرف لهم منها.`);
+    expect(alert).toHaveTextContent(`لم تُوقف المجموعة: كان فيها موظفون في ${arMonth(unrun)}، وليس لها مسير لذلك الشهر.`);
     expect(alert).toHaveTextContent(`أنشئ مسير ${arMonth(unrun)} لهذه المجموعة، ثم أقفله أو تخطَّ شهره من صفحته، ثم أوقفها.`);
     expect(factory.active).toBe(true);
     await user.click(dialog.getByRole('button', { name: 'إبقاؤها مفعّلة' }));

@@ -42,6 +42,8 @@ export interface AttendanceMock {
   sendsWithout: boolean;
   /** The yes of each run: for exactly whom it was said. */
   accepted: Map<string, NonNullable<RunAttendance['attendance_accepted']>>;
+  /** Of a run opened again: the days of leave that an attendance difference holds (T-0293). */
+  daysLeftAlone: NonNullable<RunAttendance['days_left_alone']>;
   /** An earlier month with a confirmed sheet and no run: sending a run names it. */
   unpaidMonth: string | null;
 }
@@ -60,6 +62,7 @@ export const createAttendanceMock = (over: Partial<AttendanceMock> = {}): Attend
   monthOver: (month) => month < todayCivilDate().slice(0, 7),
   sendsWithout: false,
   accepted: new Map(),
+  daysLeftAlone: [],
   unpaidMonth: null,
   ...over,
 });
@@ -271,6 +274,7 @@ function read(db: PayrollDb, run: PayrollRun): RunAttendance {
     ),
     ...waiting(db, run),
     ...(db.attendance.sendsWithout ? { unconfirmed: unconfirmedOf(db, run), attendance_accepted: db.attendance.accepted.get(run.id) ?? null } : {}),
+    days_left_alone: db.attendance.daysLeftAlone,
     repeats_check: repeatsCheck(db, run),
     left_out: slips.filter(({ facts }) => facts.attendance?.left_out).map(({ employee_id }) => person(employee_id)),
     differences: slips.flatMap(({ employee_id, facts }) =>

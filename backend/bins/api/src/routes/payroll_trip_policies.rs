@@ -68,7 +68,7 @@ pub struct TripCandidatesQuery {
     tag = "payroll",
     operation_id = "listTripPolicies",
     responses(
-        (status = 200, description = "The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read.", body = TripPolicyList),
+        (status = 200, description = "The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). An approved business trip takes its amounts from them (T-0270). Needs payroll.run.read.", body = TripPolicyList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -633,6 +633,15 @@ fn in_review() -> AppError {
     )
 }
 
+/// T-0290: his final settlement was sent with it. Asked under the legal entity's lock, which the sending takes too.
+fn in_settlement() -> AppError {
+    conflict(
+        "difference_id",
+        "IN_SETTLEMENT",
+        "The final settlement of this employee was sent with this difference. Have the settlement returned to draft first.",
+    )
+}
+
 /// The fields of a decision on a difference with `waiting` overtime minutes, of which HR was offered `offered`;
 /// the accepted minutes when there is something to accept.
 fn check_fields(
@@ -698,6 +707,14 @@ pub async fn decide_difference(
     if row.in_review {
         return Err(in_review());
     }
+    let locks = module.payroll_locks.as_ref();
+    if !locks
+        .in_settlement(&mut tx, &[difference])
+        .await?
+        .is_empty()
+    {
+        return Err(in_settlement());
+    }
     if !row.after.key_matches(&input.facts_key) {
         return Err(conflict(
             "facts_key",
@@ -726,10 +743,7 @@ pub async fn decide_difference(
         SheetDifferenceAction::SettleOutside => SheetDifferenceStatus::SettledOutside,
     };
     if input.action == SheetDifferenceAction::Add {
-        let minutes = accepted.unwrap_or(0);
-        row.after.overtime_accepted_minutes += minutes;
-        row.after.overtime_refused_minutes += row.after.overtime_waiting_minutes - minutes;
-        row.after.overtime_waiting_minutes = 0;
+        row.after.accept_overtime(accepted.unwrap_or(0));
     }
     // With the answer on the overtime in it.
     let against = row.against(module.ports(), &mut tx).await?;
@@ -895,7 +909,7 @@ fn check_move(input: &SheetDifferenceMoveInput) -> Result<(Move<'_>, NaiveDate),
 /// Moves an ADDED difference to another salary, or marks it settled outside payroll (`time.sheet.manage` covering the
 /// person; nobody his own, the account owner may). The decision itself stays: who, when, the day, the accepted overtime.
 /// 404 for an unknown id and for one outside the caller's reach. 409 `difference_id` NOT_ADDED, ALREADY_PAID (a locked
-/// payslip settled it), IN_RUN (a payslip of a run that is not locked holds it: delete or calculate that run first);
+/// payslip settled it), IN_SETTLEMENT (his final settlement was sent with it), IN_RUN (a payslip of a run that is not locked holds it: delete or calculate that run first);
 /// 409 `expected_month` STALE_VERSION; 409 `salary_month` MONTH_NOT_OPEN, RECOVERY_OFF, NOT_ON_SHEET, PAYROLL_BUSY.
 /// One transaction under the lock of the legal entity, with every pay run of the legal entity from the earlier of both
 /// months on held. Audited without the reason; the employee is told when the run that takes it is locked, as before.
@@ -966,6 +980,7 @@ pub async fn move_difference(
                 "A payroll run holds this difference. Delete or calculate that run first.",
             ));
         }
+        DifferenceHolder::InSettlement => return Err(in_settlement()),
     }
     let (status, target, to_month, reason) = match wanted {
         Move::To(month) => {

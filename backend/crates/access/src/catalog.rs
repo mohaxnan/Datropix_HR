@@ -156,6 +156,16 @@ pub const METADATA: &[PermissionMeta] = &[
         &["payroll.run.read"],
     ),
     m("payroll.payslip.read_own", false, false, &[]),
+    // T-0270: business trips, with the reaches of the loans.
+    m("payroll.trip.read", true, false, &[]),
+    m("payroll.trip.request", false, false, &[]),
+    m(
+        "payroll.trip.request_on_behalf",
+        true,
+        false,
+        &["payroll.trip.read"],
+    ),
+    m("payroll.trip.manage", true, true, &["payroll.trip.read"]),
     m("loans.loan.read", true, false, &[]),
     m("loans.loan.request", false, false, &[]),
     m(

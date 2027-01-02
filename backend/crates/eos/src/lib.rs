@@ -47,6 +47,7 @@ pub mod resignations;
 pub mod rule_versions;
 pub mod rules;
 pub mod settlement_amounts;
+pub mod settlement_differences;
 pub mod settlement_formulas;
 pub mod settlement_list;
 pub mod settlement_makers;

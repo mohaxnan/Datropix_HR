@@ -87,6 +87,8 @@ pub struct Tenant {
     /// T-0149: the confirmed February sheet of this tenant and its version (attendance month FK probes).
     pub time_sheet: Uuid,
     pub time_sheet_version: Uuid,
+    /// T-0290 (0174): a changed day of that sheet.
+    pub time_sheet_difference: Uuid,
     /// T-0200: a work location and a waiting employment change of this tenant (employee file FK probes).
     pub work_location: Uuid,
     pub employment_change: Uuid,
@@ -141,6 +143,8 @@ pub struct Tenant {
     pub trip_policy: Uuid,
     pub hour_policy: Uuid,
     pub trip_city: Uuid,
+    /// T-0270: an approved business trip with an amount, no run and no days of attendance.
+    pub trip: Uuid,
     /// T-0250 S3: an approval chain that belongs to that pay group.
     pub approval_chain: Uuid,
     /// A user who is a member of this tenant only.
@@ -628,6 +632,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         file: Uuid::nil(),
         time_sheet: Uuid::nil(),
         time_sheet_version: Uuid::nil(),
+        time_sheet_difference: Uuid::nil(),
         work_location: Uuid::nil(),
         employment_change: Uuid::nil(),
         time_policy: Uuid::nil(),
@@ -659,6 +664,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         trip_policy: Uuid::nil(),
         hour_policy: Uuid::nil(),
         trip_city: Uuid::nil(),
+        trip: Uuid::nil(),
         approval_chain: Uuid::nil(),
         only_user: Uuid::nil(),
     };
@@ -892,6 +898,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         .execute(&mut *tx)
         .await
         .expect("confirm the attendance sheet");
+    tenant.time_sheet_difference = sqlx::query_scalar(
+        "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_after) \
+         SELECT $1, $2, id, DATE '2026-02-25', 'PUNCH', jsonb_build_object('marker', $3::text) FROM employees \
+         WHERE tenant_id = $1 ORDER BY id LIMIT 1 RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.time_sheet_version)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("a changed attendance day");
     // T-0237: an attendance policy covering the tenant's employee.
     tenant.time_policy = sqlx::query_scalar(
         "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
@@ -1368,6 +1385,46 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("trip city");
+    // T-0270: an approved trip that can be cancelled or taken by a run, then waiting ones for the insert of their days.
+    tenant.trip = sqlx::query_scalar(
+        "INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, transport, food, \
+         requested_by_membership_id, status, decided_at, terms, amount) \
+         VALUES ($1, $2, $3, DATE '2026-04-05', DATE '2026-04-05', left($4, 300), true, true, true, $5, 'APPROVED', now(), \
+         jsonb_build_object('policy', jsonb_build_object('id', $6::uuid, 'name', 'fixture'), 'stay_basis', 'PER_DAY', \
+         'destination', jsonb_build_object('city_id', $3::uuid, 'city_name', 'fixture', 'travel_days', 0, 'accommodation', 100, \
+         'transport', 0, 'food', 0, 'total', 100)), 100) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .bind(tenant.trip_city)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .bind(tenant.trip_policy)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("approved business trip");
+    sqlx::query(
+        "INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, transport, food, \
+         requested_by_membership_id) SELECT $1, $2, $3, DATE '2026-05-01' + n, DATE '2026-05-01' + n, left($4, 300), true, true, \
+         true, $5 FROM generate_series(1, 8) n",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .bind(tenant.trip_city)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .execute(&mut *tx)
+    .await
+    .expect("waiting business trips");
+    sqlx::query(
+        "INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day) \
+         SELECT tenant_id, employee_id, id, first_day, last_day FROM payroll_trips \
+         WHERE tenant_id = $1 AND status = 'PENDING' ORDER BY id LIMIT 1",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .expect("days of a business trip");
     // T-0250 S3: the approvers of that group, as a chain of its own.
     tenant.approval_chain = sqlx::query_scalar(
         "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps, active, bound_to) \

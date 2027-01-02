@@ -531,6 +531,7 @@
       "EXCLUSION": "Was left out of the sheet",
       "SHORT_ABSENCE": "A short absence was approved or taken back",
       "OVERTIME_REQUEST": "An overtime request was approved or taken back",
+      "BUSINESS_TRIP": "A business trip was approved or cancelled",
       "other": "The day changed after the confirmation",
       "EMPLOYMENT": "The hire date or the end of service changed",
       "PAID_BEFORE": "Counted in a run that was sent before the sheet was confirmed"

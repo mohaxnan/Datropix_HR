@@ -58,7 +58,7 @@ async fn monthly_sheet(w: &World, month: CivilDate, through: CivilDate) {
 
 /// The same; `review`: it waits for that approval request. `people`: confirmed with effect, and these are written down, with their
 /// days or without.
-async fn sheet_of(
+pub(super) async fn sheet_of(
     w: &World,
     (month, through): (CivilDate, CivilDate),
     review: Option<Uuid>,
@@ -685,11 +685,12 @@ async fn a_sheet_that_is_open_after_its_run_was_sent_is_said() {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(
         "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_before, day_after) \
-         SELECT $1, current_version_id, $2, DATE '2026-11-08', 'PUNCH', '{}', '{}' FROM time_sheets WHERE id = $3",
+         SELECT $1, current_version_id, $2, DATE '2026-11-08', 'PUNCH', NULL, $4 FROM time_sheets WHERE id = $3",
     )
     .bind(t)
     .bind(worker)
     .bind(sheet)
+    .bind(super::settlement_attendance::absent())
     .execute(&mut *tx)
     .await
     .unwrap();

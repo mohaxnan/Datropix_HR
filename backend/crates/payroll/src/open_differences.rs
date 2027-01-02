@@ -46,7 +46,8 @@ pub enum OpenDifferenceState {
     /// It is against the employee and did not fit into what may be deducted in `run_month` (half of the wage). It is
     /// never split: the next run tries again.
     OverLimit,
-    /// He left before the salary that would take it. No run covers him: settle it in his final settlement.
+    /// He left before the salary that would take it. No run covers him: his final settlement takes it. Also one that his settlement was
+    /// sent with.
     FinalSettlement,
     /// A calculated run has it. It is settled when that run is locked.
     InRun,
@@ -113,22 +114,28 @@ pub struct OpenDifferenceSum {
     /// The same where he got more by hand than is right now, below 0. Not in `to_take`. Not sent when there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by_hand_to_take: Option<Money>,
+    /// Overtime of these days that nobody accepted or refused yet, in minutes: it is in no amount. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub overtime_waiting_minutes: i64,
 }
 
 impl OpenDifferenceSum {
     pub(crate) fn of(items: &[OpenAttendanceDifference]) -> Self {
         Self::of_amounts(items.iter().map(|item| {
             let by_hand = item.by_hand.map_or(0, |by_hand| by_hand.halalas());
-            item.amount.map(|amount| (amount.halalas(), by_hand))
+            let worth = item.amount.map(|amount| (amount.halalas(), by_hand));
+            (worth, item.overtime_waiting_minutes)
         }))
     }
 
-    /// Of each difference the amount and the part that is settled by hand, as [`attendance_difference::worth`] gives them.
-    fn of_amounts(amounts: impl IntoIterator<Item = Option<(i64, i64)>>) -> Self {
+    /// Of each difference the amount and the part that is settled by hand, as [`attendance_difference::worth`] gives them, and its overtime
+    /// that waits.
+    fn of_amounts(amounts: impl IntoIterator<Item = (Option<(i64, i64)>, i64)>) -> Self {
         let (mut count, mut to_pay, mut to_take, mut without_amount) = (0, 0, 0, 0);
-        let (mut hand_over, mut too_much) = (0, 0);
-        for worth in amounts {
+        let (mut hand_over, mut too_much, mut waiting) = (0, 0, 0);
+        for (worth, overtime_waiting) in amounts {
             count += 1;
+            waiting += overtime_waiting;
             let Some((amount, by_hand)) = worth else {
                 without_amount += 1;
                 continue;
@@ -146,6 +153,7 @@ impl OpenDifferenceSum {
             without_amount,
             by_hand_to_pay: stated(hand_over),
             by_hand_to_take: stated(too_much),
+            overtime_waiting_minutes: waiting,
         }
     }
 }
@@ -229,8 +237,17 @@ pub async fn list(
 /// Something of `employee` is open and no run has it. For his final settlement: he may never be in a run again.
 /// No permission check: the caller checks its own.
 pub async fn waits_for_somebody(tx: &mut TenantTx, employee: Uuid) -> Result<bool, AppError> {
+    waits_beside(tx, employee, &[]).await
+}
+
+/// [`waits_for_somebody`] without `handled`, the differences his settlement has an answer for (T-0290).
+pub async fn waits_beside(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    handled: &[Uuid],
+) -> Result<bool, AppError> {
     let mut days = attendance::sheet::open_days(tx, None).await?;
-    days.retain(|day| day.employee == employee);
+    days.retain(|day| day.employee == employee && !handled.contains(&day.id));
     if days.is_empty() {
         return Ok(false);
     }
@@ -244,8 +261,17 @@ pub async fn sum_of_person(
     tx: &mut TenantTx,
     employee: Uuid,
 ) -> Result<Option<OpenDifferenceSum>, AppError> {
+    sum_beside(tx, employee, &[]).await
+}
+
+/// [`sum_of_person`] without `handled`, the differences his settlement has an answer for (T-0290).
+pub async fn sum_beside(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    handled: &[Uuid],
+) -> Result<Option<OpenDifferenceSum>, AppError> {
     let mut days = attendance::sheet::open_days(tx, None).await?;
-    days.retain(|day| day.employee == employee);
+    days.retain(|day| day.employee == employee && !handled.contains(&day.id));
     if days.is_empty() {
         return Ok(None);
     }
@@ -257,7 +283,8 @@ pub async fn sum_of_person(
     let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
     let mut amounts = Vec::with_capacity(days.len());
     for day in &days {
-        amounts.push(attendance_difference::worth(tx, day, &unpaid_types).await?);
+        let worth = attendance_difference::worth(tx, day, &unpaid_types).await?;
+        amounts.push((worth, day.overtime_waiting_minutes));
     }
     Ok(Some(OpenDifferenceSum::of_amounts(amounts)))
 }
@@ -322,6 +349,8 @@ struct Facts {
     paid: bool,
     /// He left, and no later run covers him.
     left: bool,
+    /// His final settlement was sent with it (T-0290).
+    claimed: bool,
     held_back: Option<(CarryReason, Run)>,
 }
 
@@ -341,6 +370,9 @@ fn state_of(
 
     if let Some(run) = holder {
         return (run.status != RunStatus::Locked).then_some((InRun, Some(run)));
+    }
+    if facts.claimed {
+        return Some((FinalSettlement, None));
     }
     if day.salary_month.is_none() {
         return Some((Undecided, None));
@@ -381,6 +413,7 @@ async fn read(
     let holders = attendance_difference::holders(tx, &employees).await?;
     let held_back = attendance_difference::held_back(tx, &employees).await?;
     let waits = corrections::waits_for(tx, &employees).await?;
+    let claimed = crate::settlement_differences::claimed_of(tx, &employees).await?;
     let ends: HashMap<Uuid, NaiveDate> = people::directory::employee_facts_of(tx, &employees)
         .await?
         .into_iter()
@@ -411,6 +444,7 @@ async fn read(
         let facts = Facts {
             priced: worth.is_some(),
             paid,
+            claimed: claimed.contains(&day.id),
             left: waits.get(&day.employee) == Some(&PayslipCorrectionWaitsFor::FinalSettlement),
             held_back: held_back
                 .get(&day.id)
@@ -513,19 +547,20 @@ mod tests {
             let sides = [sum.to_pay, sum.to_take].map(|side| side.halalas());
             let by_hand = [sum.by_hand_to_pay, sum.by_hand_to_take]
                 .map(|side| side.map(|side| side.halalas()));
-            (sum.count, sum.without_amount, sides, by_hand)
+            let waiting = sum.overtime_waiting_minutes;
+            (sum.count, sum.without_amount, sides, by_hand, waiting)
         };
         assert_eq!(
             halalas(OpenDifferenceSum::of_amounts([
-                Some((0, 7_083)),
-                Some((20_000, -7_083)),
-                Some((-500, 0)),
-                None,
+                (Some((0, 7_083)), 0),
+                (Some((20_000, -7_083)), 90),
+                (Some((-500, 0)), 0),
+                (None, 30),
             ])),
-            (4, 1, [20_000, -500], [Some(7_083), Some(-7_083)])
+            (4, 1, [20_000, -500], [Some(7_083), Some(-7_083)], 120)
         );
-        let plain = OpenDifferenceSum::of_amounts([Some((20_000, 0))]);
-        assert_eq!(halalas(plain), (1, 0, [20_000, 0], [None, None]));
+        let plain = OpenDifferenceSum::of_amounts([(Some((20_000, 0)), 0)]);
+        assert_eq!(halalas(plain), (1, 0, [20_000, 0], [None, None], 0));
         let sent = serde_json::to_value(plain).unwrap();
         assert!(sent.get("by_hand_to_pay").is_none() && sent.get("by_hand_to_take").is_none());
     }
@@ -592,6 +627,12 @@ mod tests {
             let gone = Facts { left: true, ..back };
             assert_eq!(state(Some(10), None, target, gone), Some(FinalSettlement));
             assert_eq!(state(None, None, None, gone), Some(Undecided));
+            // His settlement was sent with it, decided or not.
+            let claimed = Facts {
+                claimed: true,
+                ..gone
+            };
+            assert_eq!(state(None, None, None, claimed), Some(FinalSettlement));
         }
     }
 }

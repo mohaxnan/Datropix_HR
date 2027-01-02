@@ -1,7 +1,7 @@
 //! The business trip policies of the company (T-0283, migration 0136): what a trip to a city pays, and for which employees.
 //!
-//! - **Stored only.** No run, payslip or request reads them yet. T-0270 is the large model of business trips; this is the short
-//!   policy of the pay items page.
+//! - **What reads them.** A business trip ([`crate::trips`], T-0270) goes to a city of his policy, and on its approval the policy's
+//!   words and amounts are written into the trip: a later change of the policy changes no approved trip. No run reads a policy.
 //! - A policy has a name, a way to count the stay (by day, or by night: one day less), destinations and employees. A
 //!   destination is a city of the company with its days of travel and three amounts. Its total is the three amounts added:
 //!   neither the days nor the way of counting change it.
@@ -106,7 +106,7 @@ pub struct TripCityInput {
 }
 
 /// What a policy pays for a trip to one city.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TripDestination {
     pub city_id: Uuid,
@@ -128,7 +128,7 @@ pub struct TripPolicyEmployee {
     pub active: bool,
 }
 
-/// A business trip policy (T-0283). Stored only: nothing pays from it yet.
+/// A business trip policy (T-0283).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TripPolicy {
@@ -252,7 +252,7 @@ pub struct TripCandidateOptions {
 }
 
 /// The name of a trip policy.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TripPolicyRef {
     pub id: Uuid,
@@ -475,6 +475,36 @@ async fn read(tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<TripPolicySum
         })
         .collect::<Result<_, sqlx::Error>>()
         .map_err(query_failed("decode a trip policy"))
+}
+
+/// The policy each of `employees` has now; who has none is missing.
+pub(crate) async fn of_employees(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, TripPolicySummary>, AppError> {
+    let placed: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT employee_id, policy_id FROM payroll_trip_policy_employees WHERE tenant_id = $1 AND employee_id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read whose trip policy it is"))?;
+    let named: HashSet<Uuid> = placed.iter().map(|(_, policy)| *policy).collect();
+    let only = match named.len() {
+        0 => return Ok(HashMap::new()),
+        1 => named.into_iter().next(),
+        _ => None,
+    };
+    let policies: HashMap<Uuid, TripPolicySummary> = read(tx, only)
+        .await?
+        .into_iter()
+        .map(|policy| (policy.id, policy))
+        .collect();
+    Ok(placed
+        .into_iter()
+        .filter_map(|(employee, policy)| Some((employee, policies.get(&policy)?.clone())))
+        .collect())
 }
 
 /// The employees of a policy, by employee number.

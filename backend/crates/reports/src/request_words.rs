@@ -20,6 +20,8 @@ pub(crate) enum Kind {
     Name(&'static str),
     /// true or false.
     YesNo,
+    /// A name the company wrote, as it is.
+    Words,
 }
 
 /// (fact, Arabic, English, kind) in reading order.
@@ -53,7 +55,12 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("letter_type", "نوع الخطاب", "Letter type", Kind::Code),
     ("language", "لغة الخطاب", "Letter language", Kind::Code),
     ("leave_type_code", "نوع الإجازة", "Leave type", Kind::LeaveType),
+    // T-0270: a business trip, before the number of its days.
+    ("city", "المدينة", "City", Kind::Words),
+    ("first_day", "أول يوم", "First day", Kind::Day),
+    ("last_day", "آخر يوم", "Last day", Kind::Day),
     ("days", "عدد الأيام", "Days", Kind::Count),
+    ("allowances", "البدلات المطلوبة", "Allowances asked for", Kind::Code),
     ("work_date", "اليوم المطلوب تصحيحه", "Day to correct", Kind::Day),
     ("from_time", "من الساعة", "From", Kind::Time),
     ("to_time", "إلى الساعة", "To", Kind::Time),
@@ -99,6 +106,12 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("formulas_not_worked_out", "عدد معادلات مجموعة الرواتب التي تعذر حسابها، فاحتُسب المبلغ بقواعد الشركة", "Formulas of the pay group that could not be worked out, paid by the company's rules", Kind::Count),
     ("settlement_additions", "إضافات على المخالصة", "Additions to the settlement", Kind::Money),
     ("settlement_deductions", "خصومات على المخالصة", "Deductions from the settlement", Kind::Money),
+    // T-0290: the changed attendance days of closed months.
+    ("attendance_to_pay", "فروق حضور أشهر سابقة تُصرف في التسوية", "Attendance differences of closed months paid in the settlement", Kind::Money),
+    ("attendance_to_take", "فروق حضور أشهر سابقة تُخصم في التسوية", "Attendance differences of closed months deducted in the settlement", Kind::Money),
+    ("attendance_days_left_out", "عدد أيام فروق الحضور التي استُبعدت من التسوية بسبب", "Attendance differences left out of the settlement with a reason", Kind::Count),
+    ("attendance_left_out_to_pay", "فروق حضور لصالح الموظف استُبعدت", "Attendance differences in his favour that were left out", Kind::Money),
+    ("attendance_left_out_to_take", "فروق حضور على الموظف استُبعدت", "Attendance differences against him that were left out", Kind::Money),
     // T-0280 S7, q1111-3: the months before whose run was locked without him.
     ("earlier_months_paid_less", "إضافات الأشهر السابقة أقل من المبلغ الذي تقرر صرفه بمقدار", "The additions for earlier months are below the amount decided for them by", Kind::Money),
     ("earlier_months_in_settlement", "عدد الأشهر السابقة التي تُصرف بإضافة في المخالصة", "Earlier months to be paid by an addition of this settlement", Kind::Count),
@@ -190,6 +203,9 @@ pub(crate) const CODES: &[(&str, &str, &str, &str)] = &[
     ("category", "TOOL", "عدة أو أداة", "Tool"),
     ("category", "UNIFORM", "زي العمل", "Uniform"),
     ("category", "OTHER", "أخرى", "Other"),
+    ("allowances", "ACCOMMODATION", "سكن", "Accommodation"),
+    ("allowances", "TRANSPORT", "مواصلات", "Transport"),
+    ("allowances", "FOOD", "طعام", "Food"),
     ("platform", "IOS", "آيفون", "iPhone"),
     ("platform", "ANDROID", "أندرويد", "Android"),
     ("effect", "FULL", "سداد كل المتبقي خارج مسيرات الرواتب المحسوبة", "Pays all that is left outside calculated payroll runs"),
@@ -276,8 +292,8 @@ mod tests {
     }
 
     /// The codes the paper has words for are the codes the designer offers for the same fact
-    /// (approvals `fact_catalog`, T-0236 slice 6). `warnings` holds several codes at once: a
-    /// condition only asks whether it is there.
+    /// (approvals `fact_catalog`, T-0236 slice 6). `warnings` and `allowances` hold several codes at once: a
+    /// condition only asks whether they are there.
     #[test]
     fn the_codes_with_words_are_the_choices_of_the_fact_catalogue() {
         use std::collections::{BTreeMap, BTreeSet};
@@ -288,7 +304,10 @@ mod tests {
             }
         }
         let mut worded: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        for (fact, code, _, _) in CODES.iter().filter(|(fact, ..)| *fact != "warnings") {
+        for (fact, code, _, _) in CODES
+            .iter()
+            .filter(|(fact, ..)| !["warnings", "allowances"].contains(fact))
+        {
             worded.entry(fact).or_default().insert(code);
         }
         assert_eq!(offered, worded);
