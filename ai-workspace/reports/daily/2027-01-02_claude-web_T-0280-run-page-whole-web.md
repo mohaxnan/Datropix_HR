@@ -7,6 +7,7 @@
 
 ## Checks
 - Whole web suite on 89c4e8ae0: 289 files, 5282 passed. After it only the number of left-out people in the sending dialog was added: 52 tests of three files passed.
+- After the review of #1084 (q1084-1 to -5, -7, run-page words of -6): whole web suite 290 files, 5292 of 5293 passed; the one failure was a test with the old word, corrected, its file passes (46). tsc, lint, i18n (32), private-paths clean. The build was not run again after the repair.
 - tsc, lint, i18n (32), build with budget, private-paths clean.
 - Mock data only. Not run: CI, a real server.
 

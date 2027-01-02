@@ -94,14 +94,14 @@ export function statusOf(run: PayrollRun | null, later = false): RowStatus {
 const NEAR_DAYS = 3;
 
 /**
- * How near the pay day of a month is that is not finished: days left (0 = today), or days over as a negative number;
- * null = nothing to say. Without a run only from the month before this one on: an older one may be from before the
- * company worked here, and is not called late.
+ * How near the pay day of a month is that is not paid yet: days left (0 = today), or days over as a negative number;
+ * null = nothing to say. A month without a run is late only when it has people to pay (q1084-3): an earlier month when
+ * the server names it as never run, this month unless its group is known to have nobody.
  */
-export function daysToPay(row: GroupRow, payDate: string | null, month: string, today: string): number | null {
+export function daysToPay(row: GroupRow, payDate: string | null, month: string, today: string, employees: number | null = null): number | null {
   const status = statusOf(row.run, row.later);
-  if (!payDate || (status !== 'none' && status !== 'preparing' && status !== 'review')) return null;
-  if (!row.run && month < shiftMonth(monthOf(today), -1)) return null;
+  if (!payDate || (status !== 'none' && status !== 'preparing' && status !== 'review' && status !== 'toPay')) return null;
+  if (!row.run && (row.unknown || employees === 0 || (month < monthOf(today) && row.unrun?.month !== month))) return null;
   const left = daysBetween(today, payDate);
   return left > NEAR_DAYS ? null : left;
 }

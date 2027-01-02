@@ -456,7 +456,7 @@ describe('approved by N of M', () => {
     sendRun(payroll, run);
     const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: READER });
     await openNotes(user);
-    expect((await screen.findAllByText(/أُرسل المسير للاعتماد/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/أُرسل المسير للموافقة/)).length).toBeGreaterThan(0);
     expect(screen.queryByRole('region', { name: /^اعتمده/ })).toBeNull();
   });
 });

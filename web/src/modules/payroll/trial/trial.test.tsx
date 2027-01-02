@@ -117,7 +117,7 @@ describe('creating a trial run (T-0244 S9)', () => {
     await user.click(screen.getByRole('menuitem', { name: TRIAL_BUTTON }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(/يأخذ مكان مسير شهره: احذفه قبل أن تنشئ المسير الحقيقي/)).toBeInTheDocument();
-    expect(dialog.getByText(/لا يُرسل للاعتماد ولا يُتخطى ولا يُقفل ولا يُصرف/)).toBeInTheDocument();
+    expect(dialog.getByText(/لا يُرسل للموافقة ولا يُتخطى ولا يُقفل ولا يُصرف/)).toBeInTheDocument();
     // Of the group it was asked for: its legal entity is the only choice.
     const entity = dialog.getByRole('combobox', { name: /الكيان النظامي/ }) as HTMLSelectElement;
     expect([...entity.options].map(({ value }) => value)).toEqual(['', FRESH]);
@@ -186,7 +186,7 @@ describe('a trial run on its page (T-0244 S9)', () => {
     const notes = await openNotes(user);
     expect(notes.getByText('هذا مسير تجريبي')).toBeInTheDocument();
     expect(notes.getByText(/يأخذ مكان مسير .*: احذفه قبل أن تنشئ المسير الحقيقي لهذا الشهر/)).toBeInTheDocument();
-    expect(notes.getByText('لا يُرسل المسير التجريبي للاعتماد ولا يُتخطى ولا يُقفل، لذلك لا تظهر أزرار الإرسال للاعتماد والتخطي والإقفال.')).toBeInTheDocument();
+    expect(notes.getByText('لا يُرسل المسير التجريبي للموافقة ولا يُتخطى ولا يُقفل، لذلك لا تظهر أزرار الإرسال للموافقة والتخطي والإقفال.')).toBeInTheDocument();
     // No entry form on a trial run, and one line says why.
     expect(notes.getByText(/^لا تُدخل بنود في المسير التجريبي/)).toBeInTheDocument();
     await closePanel(user);
@@ -255,7 +255,7 @@ describe('a trial run on its page (T-0244 S9)', () => {
     await user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'نعم، أرسل للموافقة' }));
-    expect(await dialog.findByText('المسير التجريبي لا يُرسل للاعتماد ولا يُتخطى. احذفه ثم أنشئ المسير الحقيقي لهذا الشهر.')).toBeInTheDocument();
+    expect(await dialog.findByText('المسير التجريبي لا يُرسل للموافقة ولا يُتخطى. احذفه ثم أنشئ المسير الحقيقي لهذا الشهر.')).toBeInTheDocument();
   });
 
   it('the mock follows the server: a trial run is never sent or skipped', async () => {

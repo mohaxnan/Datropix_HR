@@ -85,9 +85,9 @@ export function PayDate({ date }: { date: string | null | undefined }) {
 }
 
 /** The pay day is near, or over, and the month is not finished. */
-export function PayDayChip({ row, payDate, month, today }: { row: GroupRow; payDate: string | null; month: string; today: string }) {
+export function PayDayChip({ row, payDate, month, today, employees }: { row: GroupRow; payDate: string | null; month: string; today: string; /** The people it pays; null = not known. */ employees: number | null }) {
   const { t } = usePayrollTranslation();
-  const left = daysToPay(row, payDate, month, today);
+  const left = daysToPay(row, payDate, month, today, employees);
   if (left === null) return null;
   return <span className={badgeVariants({ tone: left < 0 ? 'danger' : left === 0 ? 'success' : 'warning' })}>{left === 0 ? t('landing.payDay.today') : t(left < 0 ? 'landing.payDay.late' : 'landing.payDay.left', { count: Math.abs(left) })}</span>;
 }

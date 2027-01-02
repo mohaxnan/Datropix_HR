@@ -38,7 +38,7 @@ describe('may the month be started', () => {
 });
 
 describe('how near the pay day is', () => {
-  const left = (runs: PayrollRun[], payDate: string | null, month = '2026-12') => daysToPay(row(runs, month), payDate, month, TODAY);
+  const left = (runs: PayrollRun[], payDate: string | null, month = '2026-12', unrun: string | null = null, employees: number | null = null) => daysToPay(row(runs, month, unrun), payDate, month, TODAY, employees);
   const draft = [run('2026-12', { status: 'DRAFT' })];
 
   it('is said from three days before, on the day, and after it', () => {
@@ -46,15 +46,22 @@ describe('how near the pay day is', () => {
     expect(left(draft, null)).toBeNull();
   });
 
-  it('is said of a month that is not finished, and of no other', () => {
+  it('is said of a month that is not finished or not paid, and of no other', () => {
     expect(left([], '2026-12-27')).toBe(-2);
     expect(left([run('2026-12', { status: 'REVIEWED' })], '2026-12-27')).toBe(-2);
-    for (const status of ['LOCKED', 'SKIPPED'] as const) expect(left([run('2026-12', { status })], '2026-12-27'), status).toBeNull();
+    const paid = (state: string) => run('2026-12', { payment: { state } } as Partial<PayrollRun>);
+    expect(left([paid('NOT_STARTED')], '2026-12-27')).toBe(-2);
+    // Nothing is claimed about a payment nobody follows.
+    for (const done of [paid('DONE'), run('2026-12'), run('2026-12', { nobody_to_pay: true }), run('2026-12', { status: 'SKIPPED' })]) expect(left([done], '2026-12-27')).toBeNull();
   });
 
-  it('a month never run is late only when it is the last one: an older one may be from before the company worked here', () => {
-    expect(left([], '2026-11-27', '2026-11')).toBe(-32);
-    expect(left([], '2026-10-27', '2026-10')).toBeNull();
+  it('a month never run is late only when it has people to pay (q1084-3)', () => {
+    expect(left([], '2026-11-27', '2026-11')).toBeNull();
+    expect(left([], '2026-11-27', '2026-11', '2026-10')).toBeNull();
+    expect(left([], '2026-11-27', '2026-11', '2026-11')).toBe(-32);
+    expect(left([], '2026-12-27', '2026-12', null, 0)).toBeNull();
+    expect(left([], '2026-12-27', '2026-12', null, 4)).toBe(-2);
+    expect(daysToPay(rowOf(group('g'), [], '2026-12', null, true), '2026-12-27', '2026-12', TODAY)).toBeNull();
   });
 });
 

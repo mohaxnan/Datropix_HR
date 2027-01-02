@@ -1,5 +1,6 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { HttpResponse, type RequestHandler, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -26,13 +27,13 @@ vi.mock('@/modules/auth/session', async (original) => ({
 
 const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 
-function setup({ count = 6, previous = true }: { count?: number; previous?: boolean } = {}) {
+function setup({ count = 6, previous = true, extra = [] }: { count?: number; previous?: boolean; extra?: RequestHandler[] } = {}) {
   const people = createPeopleDb({ count });
   const db = createPayrollDb({ people });
   const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
   if (!previous) db.runs.splice(0, db.runs.length, run);
   calculate(db, run);
-  const client = createMockApiClient([...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  const client = createMockApiClient([...extra, ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
   const slips = () => db.payslips.get(run.id)!;
   return {
     db, run, slips,
@@ -89,15 +90,41 @@ describe('who is shown', () => {
     expect(shownPeople().at(-1)).toBe(out);
   });
 
-  it('sending says how many people are left out', async () => {
+  const askToSend = async (user: ReturnType<ReturnType<typeof setup>['show']>['user']) => {
+    await user.click(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' }));
+    return within(await screen.findByRole('dialog', { name: 'إرسال المسير للموافقة؟' }));
+  };
+  const submit = 'نعم، أرسل للموافقة';
+
+  it('sending says whom the run pays and the net they get, without the left-out person (q1084-1)', async () => {
     const api = setup();
-    leaveOut(api.db, api.run.id, api.slips()[1]!.employee_id, 'NO_CONTRACT');
+    const out = api.slips()[1]!;
+    leaveOut(api.db, api.run.id, out.employee_id, 'NO_CONTRACT');
+    expect(out.net_amount).toBeGreaterThan(0);
     const { user } = api.show();
     await table();
-    await screen.findByRole('button', { name: 'الموظفون المستبعدون (1)' });
-    await user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
-    const label = within(await screen.findByRole('dialog', { name: 'إرسال المسير للموافقة؟' })).getByText('الموظفون المستبعدون');
-    expect(label.nextElementSibling).toHaveTextContent(/^1$/);
+    const dialog = await askToSend(user);
+    const valueOf = async (label: string) => (await dialog.findByText(label)).nextElementSibling;
+    expect(await valueOf('موظفون يُصرف لهم')).toHaveTextContent(new RegExp(`^${api.slips().length - 1}$`));
+    expect(await valueOf('صافي الرواتب')).toHaveTextContent(formatSar(api.slips().reduce((sum, one) => sum + one.net_amount, 0) - out.net_amount));
+    expect(await valueOf('المستبعدون')).toHaveTextContent(/^1$/);
+    await waitFor(() => expect(dialog.getByRole('button', { name: submit })).toBeEnabled());
+  });
+
+  it('nobody sends while who is left out cannot be read: it says so and asks again (q1084-2)', async () => {
+    let broken = true;
+    const api = setup({ extra: [http.get('*/v1/payroll/runs/:runId/summary', () => (broken ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 }) : undefined))] });
+    const { user } = api.show();
+    await table();
+    const dialog = await askToSend(user);
+    const warning = (await dialog.findByText(/^تعذّر التحقق ممن استُبعد من المسير/)).closest<HTMLElement>('[role=alert]')!;
+    expect(dialog.queryByText('المستبعدون')).toBeNull();
+    expect(dialog.queryByText('صافي الرواتب')).toBeNull();
+    expect(dialog.getByRole('button', { name: submit })).toBeDisabled();
+    broken = false;
+    await user.click(within(warning).getByRole('button'));
+    expect((await dialog.findByText('المستبعدون')).nextElementSibling).toHaveTextContent(/^0$/);
+    await waitFor(() => expect(dialog.getByRole('button', { name: submit })).toBeEnabled());
   });
 
   it('a dash stands for all his amounts and days, while his calculated pay stays in the totals', async () => {

@@ -18,9 +18,9 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { ExportMenu } from './ExportMenu';
 import { bodyCell, headCell } from './GroupList';
 import { GroupMenu } from './GroupMenu';
-import { useLandingData, useUnrunMonths } from './landingData';
-import { type GroupRow, RUNS_FILTERS, RUNS_PER_PAGE, type RunsFilter, alertOf, currentMonthOf, filterRuns, rowOf, startOf } from './landingModel';
-import { EntitiesFailure, IconHint, MonthAlert, PayDate, RunFacts, StatusChips, TextPopover, usePeriod, useRowName } from './parts';
+import { useGroupPeople, useLandingData, useUnrunMonths } from './landingData';
+import { type GroupRow, RUNS_FILTERS, RUNS_PER_PAGE, type RunsFilter, alertOf, currentMonthOf, employeesOf, filterRuns, rowOf, startOf, statusOf } from './landingModel';
+import { EntitiesFailure, IconHint, MonthAlert, PayDate, PayDayChip, RunFacts, StatusChips, TextPopover, usePeriod, useRowName } from './parts';
 import { RunLinks } from './Timeline';
 import { type GroupTasks, useGroupTasks } from './useGroupTasks';
 import { RolesGate } from '../groupRights';
@@ -47,6 +47,7 @@ function GroupRuns({ groupId }: { groupId: string }) {
   const nameOf = useRowName(entities, data?.groups ?? NO_GROUPS);
   const month = currentMonthOf(data?.runs ?? NO_RUNS, today);
   const unrun = useUnrunMonths((data?.groups ?? NO_GROUPS).filter((item) => item.legal_entity_id === group?.legal_entity_id), month);
+  const { people, payDates } = useGroupPeople(month);
   const tasks = useGroupTasks({ data, entities, onChanged: reload, retryMonths: unrun.reload });
   if (data && !group) return <NotFoundPage />;
   const { name, beside } = group ? nameOf(group) : { name: '', beside: null };
@@ -77,7 +78,7 @@ function GroupRuns({ groupId }: { groupId: string }) {
           <ApiFailureState failure={state.failure} onRetry={reload} />
         ) : group ? (
           <>
-            <CurrentRun row={rowOf(group, state.data.runs, month, unrun.months.find(({ pay_group_id: id }) => id === group.id)?.month ?? null, unrun.failed.length > 0)} checking={unrun.loading} month={month} name={name} tasks={tasks} />
+            <CurrentRun people={people} payDate={payDates.get(group.id) ?? null} row={rowOf(group, state.data.runs, month, unrun.months.find(({ pay_group_id: id }) => id === group.id)?.month ?? null, unrun.failed.length > 0)} checking={unrun.loading} month={month} name={name} tasks={tasks} />
             <AllRuns runs={state.data.runs} tasks={tasks} />
           </>
         ) : null}
@@ -118,7 +119,7 @@ function OtherGroups({ groups, nameOf }: { groups: readonly PayGroup[]; nameOf: 
   );
 }
 
-function CurrentRun({ row, checking, month, name, tasks }: { row: GroupRow; /** Whether an earlier month comes first is still being asked. */ checking: boolean; month: string; name: string; tasks: GroupTasks }) {
+function CurrentRun({ row, people, payDate: groupPayDate, checking, month, name, tasks }: { row: GroupRow; /** The people of each group; null = not known. */ people: ReadonlyMap<string, number> | null; /** The day the group pays, also without a run. */ payDate: string | null; /** Whether an earlier month comes first is still being asked. */ checking: boolean; month: string; name: string; tasks: GroupTasks }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const today = useTodayCivilDate();
@@ -127,6 +128,7 @@ function CurrentRun({ row, checking, month, name, tasks }: { row: GroupRow; /** 
   const { group, run } = row;
   const alert = alertOf(row, month);
   const start = startOf(row, month, today);
+  const payDate = run?.pay_date ?? groupPayDate;
   return (
     <section aria-labelledby={headingId}>
       <h2 id={headingId} className="mb-2.5 text-base font-semibold">{t('landing.group.current')}</h2>
@@ -134,7 +136,14 @@ function CurrentRun({ row, checking, month, name, tasks }: { row: GroupRow; /** 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <StatusChips run={run} later={row.later} />
           <p className="font-semibold">{monthLabel(month)}</p>
-          <span className="ms-auto flex items-center gap-4">
+          <PayDayChip row={row} payDate={payDate} month={month} today={today} employees={employeesOf(row, people)} />
+          <span className="ms-auto flex flex-wrap items-center gap-x-4 gap-y-2">
+            {run && statusOf(run) === 'toPay' ? (
+              // Locked: what is left is to pay it.
+              <Button asChild className="max-md:h-11">
+                <Link href={PAYROLL_PATHS.payments(run.id)}>{t('landing.payment')}</Link>
+              </Button>
+            ) : null}
             {run ? (
               <Button asChild variant="outline" className="max-md:h-11">
                 <Link href={PAYROLL_PATHS.run(run.id)}>{t('landing.group.go')}</Link>
@@ -156,10 +165,12 @@ function CurrentRun({ row, checking, month, name, tasks }: { row: GroupRow; /** 
                 <Sar halalas={run.net_total} unit />
               </span>
             ) : null}
-            <PayDate date={run.pay_date} />
+            <PayDate date={payDate} />
             <RunFacts run={run} className="basis-full" />
           </div>
-        ) : null}
+        ) : (
+          <PayDate date={payDate} />
+        )}
         {alert ? <MonthAlert id={alertId} alert={alert} group={group} name={name} month={month} tasks={tasks} ownPage /> : null}
       </div>
     </section>

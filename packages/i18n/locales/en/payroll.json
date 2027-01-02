@@ -3453,6 +3453,14 @@
       "text": "This run has changed since you opened the page. What you see is out of date.",
       "reload": "Refresh the page",
       "later": "Not now"
+    },
+    "paid": {
+      "people": "Employees paid",
+      "leftOut": "Left out",
+      "checking": "Checking who is paid and who is left out…",
+      "failed": "Who is left out of the run could not be checked. The run is not sent before that is checked.",
+      "netHidden": "Your rights do not show the net of the employees paid.",
+      "whole": "The employees and the net are of the whole run, which may hold people who are left out and not paid. Your rights do not show how many."
     }
   },
   "landing": {

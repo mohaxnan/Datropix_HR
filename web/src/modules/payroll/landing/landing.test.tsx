@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, type RequestHandler, http } from 'msw';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TODAY_REFRESH_MS } from '@/lib/date';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { ThemeScopeProvider } from '@/lib/themeScope';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -641,7 +642,7 @@ describe('the row of a group', () => {
     ['REVIEWED', {}, ['فتح المسير']],
     ['APPROVED', {}, ['فتح المسير']],
     ['SKIPPED', {}, ['فتح المسير']],
-    ['LOCKED', {}, ['عرض حساب المسير', 'عرض الدفع للمسير']],
+    ['LOCKED', {}, ['عرض الدفع للمسير', 'عرض حساب المسير']],
     // Nobody is paid: there is no payment page behind a button.
     ['LOCKED', { nobody_to_pay: true }, ['عرض حساب المسير']],
   ] as const)('list, a %s run %o: %j, the same for a reader', async (status, over, texts) => {
@@ -655,8 +656,9 @@ describe('the row of a group', () => {
       const own = within((await screen.findByRole('rowheader', { name: new RegExp(LIVE.name_ar) })).closest('tr')!);
       const buttons = own.getAllByRole('link').filter((link) => link.textContent?.includes(`(${LIVE.name_ar})`));
       expect(buttons.map((link) => link.textContent)).toEqual(texts.map((text) => `${text} (${LIVE.name_ar})`));
-      expect(buttons[0]).toHaveAttribute('href', PAYROLL_PATHS.run(run.id));
-      if (buttons[1]) expect(buttons[1]).toHaveAttribute('href', PAYROLL_PATHS.payments(run.id));
+      // The payment first, then the calculation.
+      expect(buttons.at(-1)).toHaveAttribute('href', PAYROLL_PATHS.run(run.id));
+      if (buttons[1]) expect(buttons[0]).toHaveAttribute('href', PAYROLL_PATHS.payments(run.id));
       view.unmount();
     }
   });
@@ -683,6 +685,72 @@ describe('the next step of a row', () => {
     show(api, HR, PAYROLL_PATHS.monthRuns({ view }));
     const chip = await screen.findByText('اليوم يوم الصرف');
     expect(chip.closest('[data-group-row]')).toHaveAttribute('data-group-row', defaultGroupOf(api.payroll, LIVE.id).id);
+  });
+});
+
+describe('a pay day that is over', () => {
+  /** The group pays on the first; its run of last month. */
+  const late = (over: object) => {
+    const api = setup();
+    const group = defaultGroupOf(api.payroll, LIVE.id).id;
+    groupSettingsOf(api.payroll, group).pay_day = 1;
+    const run = api.payroll.runs.find((one) => one.month === api.lastMonth && one.status === 'LOCKED')!;
+    Object.assign(run, { pay_date: `${api.lastMonth}-01`, ...over });
+    return { api, group, run };
+  };
+  const rowText = async (group: string) => {
+    await screen.findAllByRole('link', { name: new RegExp(`\\(${LIVE.name_ar}\\)`) });
+    return document.querySelector(`[data-group-row="${group}"]`)!;
+  };
+
+  it.each(['time', 'list'] as const)('%s: is said of a run that waits for its approval', async (view) => {
+    const { api, group } = late({ status: 'REVIEWED' });
+    show(api, HR, PAYROLL_PATHS.monthRuns({ view, month: api.lastMonth }));
+    const row = await rowText(group);
+    await waitFor(() => expect(row).toHaveTextContent(/متأخر/));
+  });
+
+  it('is said of a locked run that is not paid, also on the page of its group, where the payment comes first', async () => {
+    const { api, group, run } = late({});
+    trackRun(api.payroll, run);
+    const first = show(api, HR, PAYROLL_PATHS.monthRuns({ month: api.lastMonth }));
+    expect(await rowText(group)).toHaveTextContent(/متأخر/);
+    first.unmount();
+
+    // The page of the group works on the current month: this one is locked and not paid.
+    const now = api.payroll.runs.find((one) => one.month === api.thisMonth)!;
+    api.payroll.runs = api.payroll.runs.filter((one) => one !== now);
+    Object.assign(run, { month: api.thisMonth, pay_date: `${api.lastMonth}-01` });
+    show(api, HR, PAYROLL_PATHS.groupRuns(group));
+    const current = within(await screen.findByRole('region', { name: 'كشف الرواتب الحالي' }));
+    expect(current.getByText(/^متأخر/)).toBeInTheDocument();
+    expect(current.getAllByRole('link').map((link) => link.getAttribute('href')).filter((href) => href === PAYROLL_PATHS.payments(run.id) || href === PAYROLL_PATHS.run(run.id)).slice(0, 2)).toEqual([PAYROLL_PATHS.payments(run.id), PAYROLL_PATHS.run(run.id)]);
+  });
+
+  it('is not said of a month without a run that nobody is to be paid for (q1084-3)', async () => {
+    const api = setup();
+    const empty = factoryOf(api);
+    groupSettingsOf(api.payroll, empty.id).pay_day = 1;
+    show(api, HR, PAYROLL_PATHS.monthRuns({ month: api.lastMonth }));
+    await rowOf(FACTORY);
+    await waitFor(() => expect(screen.getByText(/^عدد الموظفين/)).toHaveTextContent(/: \d+$/));
+    expect(document.querySelector(`[data-group-row="${empty.id}"]`)).not.toHaveTextContent(/متأخر/);
+  });
+});
+
+describe('midnight in Riyadh', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('turns "a day left" into "today" while the page is open', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(new Date('2026-12-14T20:59:30Z')); // 23:59:30 on the 14th
+    const api = setup();
+    groupSettingsOf(api.payroll, defaultGroupOf(api.payroll, LIVE.id).id).pay_day = 15;
+    show(api);
+    expect(await screen.findByText('باقٍ يوم على الصرف')).toBeInTheDocument();
+    act(() => void vi.advanceTimersByTime(TODAY_REFRESH_MS));
+    expect(screen.getByText('اليوم يوم الصرف')).toBeInTheDocument();
+    expect(screen.queryByText('باقٍ يوم على الصرف')).toBeNull();
   });
 });
 

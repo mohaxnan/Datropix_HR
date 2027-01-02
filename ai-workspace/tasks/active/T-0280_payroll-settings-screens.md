@@ -1283,6 +1283,7 @@ Branch `task/T-0280-run-page-whole-web`, on `task/T-0280-joined-0150` and `task/
 
 - Table, new look: the sign of more stands only beside an amount, a 0.00 still opens; a loan paid out stands with the loans, and the total of the additions, which holds it, says so; the paid days are the number; the last row is "Total" with the number of people under it. The old look is unchanged.
 - Filter: every part with more than twelve choices has a search.
-- Months and groups: a chip in the row when the pay day is in three days or less, today, or over, as long as the month is not finished (`daysToPay`); a locked run that waits for its payment leads to the payment first; the page of a group leads to the other groups.
-- Sending: the dialog says how many people are left out; its words, and those of the answer, are the button's ("for consent").
+- Months and groups: a chip in the row when the pay day is in three days or less, today, or over, as long as the month is not finished or a locked run is not paid (`daysToPay`); a month without a run only when it has people to pay, an earlier one only when the server names it as never run; a locked run that waits for its payment leads to the payment first, in both views and on the page of the group; the page of a group leads to the other groups.
+- Sending: the dialog says whom the run pays, the net they get and how many are left out, all from the summary of this calculation (`paidFiguresOf`). While that is read or failed it says so and the run cannot be sent; a reader who is not told who is left out reads that the figures are of the whole run. The words of the run page are the button's ("for consent").
+- Repaired after the review of #1084: q1084-1 to -5 and -7; of -6 the words on the run page.
 - Open, each a part of its own: approving on the run page, payment by way of payment, undoing a skipped month from the lists, the cut-off day (T-0288), one word for approval in the whole payroll area.
