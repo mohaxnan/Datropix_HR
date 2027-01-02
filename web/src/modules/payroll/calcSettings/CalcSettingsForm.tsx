@@ -19,6 +19,7 @@ import { type ChangeOutcome, calcSettingsApi, saveChange } from './calcSettingsA
 import {
   type CalculationSettings,
   type OpenRun,
+  type Reach,
   SETTINGS,
   type Setting,
   type Stated,
@@ -39,7 +40,7 @@ const linkClasses = 'underline underline-offset-4 hover:no-underline';
 /** `savedOpen`: open runs take it as well. */
 type Done = 'saved' | 'savedOpen' | 'followsCompany' | 'unchanged';
 /** A change that reaches open runs, until he says yes. */
-type Asked = { now: CalculationSettings; change: Partial<Stated>; runs: OpenRun[]; text: Done };
+type Asked = { now: CalculationSettings; change: Partial<Stated>; reach: Reach; text: Done };
 
 /** The cards of the settings of the company or of one pay group, with what a change does and one button for all. */
 export function CalcSettingsForm({
@@ -73,6 +74,8 @@ export function CalcSettingsForm({
   const [asked, setAsked] = useState<Asked | null>(null);
   /** The runs of the last change that have to be calculated again. */
   const [again, setAgain] = useState<OpenRun[]>([]);
+  /** What of the last change the open runs take. */
+  const [taken, setTaken] = useState<Reach | null>(null);
   /** Somebody else changed the settings first: nothing was saved and the form shows what holds now. */
   const [changed, setChanged] = useState(false);
   const doneRef = useRef<HTMLDivElement>(null);
@@ -115,16 +118,16 @@ export function CalcSettingsForm({
       showNow(now);
       return;
     }
-    const runs = reachedBy(now, change, groupId ? company : null);
-    if (runs.length > 0) {
+    const reach = reachedBy(now, change, groupId ? company : null);
+    if (reach.runs.length > 0) {
       setSaving(false);
-      setAsked({ now, change, runs, text });
+      setAsked({ now, change, reach, text });
       return;
     }
-    await send({ now, change, runs, text });
+    await send({ now, change, reach, text });
   }
 
-  async function send({ now, change, runs, text }: Asked) {
+  async function send({ now, change, reach, text }: Asked) {
     setSaving(true);
     const outcome: ChangeOutcome = await saveChange(client, groupId, now, change);
     setSaving(false);
@@ -132,8 +135,9 @@ export function CalcSettingsForm({
     if (outcome.ok) {
       setDraft(statedOf(outcome.data));
       onSaved(outcome.data);
-      setAgain(runs.filter(({ status }) => status === 'CALCULATED'));
-      setDone(runs.length > 0 ? 'savedOpen' : text);
+      setAgain(reach.runs.filter(({ status }) => status === 'CALCULATED'));
+      setTaken(reach);
+      setDone(reach.runs.length > 0 ? 'savedOpen' : text);
     } else if (outcome.now) showNow(outcome.now);
     else {
       setUnread(outcome.unread);
@@ -141,6 +145,7 @@ export function CalcSettingsForm({
     }
   }
 
+  const namesOf = ({ settings: some }: Reach) => some.map((setting) => t(`calc.${setting}.title`)).join(t('common.comma'));
   return (
     <>
       <form
@@ -179,7 +184,8 @@ export function CalcSettingsForm({
         <div ref={doneRef} tabIndex={-1} className="outline-none">
           {done ? (
             <InlineMessage tone={done === 'unchanged' ? 'info' : 'success'} role="status">
-              <p>{t(`calc.done.${done}`)}</p>
+              <p>{t(`calc.done.${done}`, { settings: taken ? namesOf(taken) : '' })}</p>
+              {done === 'savedOpen' && taken?.mixed ? <p>{t('calc.ask.mixed')}</p> : null}
               {done !== 'unchanged' && again.length > 0 ? (
                 <>
                   <p className="mt-1">{t('calc.done.again')}</p>
@@ -245,9 +251,10 @@ export function CalcSettingsForm({
           }}
           submitLabel={t('calc.ask.save')}
         >
-          <p className="text-sm">{t('calc.ask.about')}</p>
+          <p className="text-sm">{t('calc.ask.about', { settings: namesOf(asked.reach) })}</p>
+          {asked.reach.mixed ? <p className="text-sm">{t('calc.ask.mixed')}</p> : null}
           <ul className="flex list-disc flex-col gap-1 ps-5 text-sm">
-            {asked.runs.map((run) => (
+            {asked.reach.runs.map((run) => (
               <li key={run.run_id}>
                 <RunName run={run} /> <span className="text-muted-foreground">({t(run.status === 'CALCULATED' ? 'calc.ask.again' : 'calc.ask.atOnce')})</span>
               </li>

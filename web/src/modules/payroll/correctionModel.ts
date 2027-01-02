@@ -133,12 +133,15 @@ export function runInTheWay(failure: ApiFailure | null): { month: string; status
   return null;
 }
 
+/** The only days that DAYS_BESIDE_SETTLED_DAY is about (`days_off_by_hand` in corrections.rs). */
+const DAYS_OFF_BY_HAND = 'WORK_DAYS_DEDUCTED';
+
 /** The draft without what the server refused in it, so that the values can be read again (T-0286); null: nothing in it is the reason. */
 export function withoutRefused(draft: Draft, failure: ApiFailure | null): Draft | null {
   const kept = (failure?.details ?? []).flatMap(({ field, code }) => (code === 'MOVES_WITH_DAYS_BY_HAND' ? [Number(/^draft\.keep\[(\d+)\]$/.exec(field)?.[1] ?? -1)] : []));
   if (kept.length > 0) return { ...draft, keep: draft.keep.filter((_, n) => !kept.includes(n)) };
-  if (!failure || !has(failure, 'DAYS_BESIDE_SETTLED_DAY') || !draft.typed.some(({ unit }) => unit === 'DAYS')) return null;
-  return { ...draft, typed: draft.typed.filter(({ unit }) => unit !== 'DAYS') };
+  if (!failure || !has(failure, 'DAYS_BESIDE_SETTLED_DAY') || !draft.typed.some(({ code }) => code === DAYS_OFF_BY_HAND)) return null;
+  return { ...draft, typed: draft.typed.filter(({ code }) => code !== DAYS_OFF_BY_HAND) };
 }
 
 /** The other start helps with these. */

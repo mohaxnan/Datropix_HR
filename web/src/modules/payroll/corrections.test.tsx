@@ -265,10 +265,11 @@ describe('a day of the month that a later run settled (T-0286)', () => {
   it('what was refused can be taken out of the draft, and nothing else of it', () => {
     const failure = (code: string, field: string, ...more: Detail[]) => ({ kind: 'error' as const, code: 'CONFLICT', requestId: null, details: [{ field, code }, ...more] });
     const settled = { field: 'settled_month:2026-12', code: 'LOCKED' };
-    const days = withTyped(withTyped(EMPTY_DRAFT, { code: 'ABSENCE', unit: 'DAYS', value: 2 }), { code: 'LATE', unit: 'AMOUNT', value: 5 });
+    const days = withTyped(withTyped(EMPTY_DRAFT, { code: 'WORK_DAYS_DEDUCTED', unit: 'DAYS', value: 2 }), { code: 'ABSENCE', unit: 'DAYS', value: 1 });
     const beside = failure('DAYS_BESIDE_SETTLED_DAY', 'draft.lines', settled);
     expect(runInTheWay(beside)).toEqual({ month: '2026-12', status: 'LOCKED' });
-    expect(withoutRefused(days, beside)?.typed.map(({ code }) => code)).toEqual(['LATE']);
+    // The other days are not the reason: they stay as they were typed.
+    expect(withoutRefused(days, beside)?.typed.map(({ code }) => code)).toEqual(['ABSENCE']);
     expect(withoutRefused(EMPTY_DRAFT, beside)).toBeNull();
     const kept = withKept(withKept(EMPTY_DRAFT, 'LATE', true), 'ABSENCE', true);
     expect(withoutRefused(kept, failure('MOVES_WITH_DAYS_BY_HAND', 'draft.keep[1]'))?.keep).toEqual(['LATE']);

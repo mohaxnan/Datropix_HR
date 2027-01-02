@@ -3145,7 +3145,7 @@
     "saving": "Saving…",
     "done": {
       "saved": "Settings saved. They apply to the runs created from now on.",
-      "savedOpen": "Settings saved. They apply to the open runs you were shown and to the runs created from now on.",
+      "savedOpen": "Settings saved. They apply to the runs created from now on. The open runs you were shown take of them: {{settings}}.",
       "followsCompany": "The group now follows the company setting for this item. This applies to the runs created from now on.",
       "unchanged": "You changed nothing, so nothing was saved.",
       "again": "Calculate these runs again so that they take the new setting:"
@@ -3218,7 +3218,8 @@
       "title": "This run is calculated with other values than the current setting",
       "line": "{{setting}}: in this run “{{own}}”, in the setting now “{{now}}”.",
       "whyOpen": "The run keeps the values it was created with. To calculate it with the current setting, delete it and create it again.",
-      "whyKept": "The run keeps the values it was created with; a change of the setting applies only to the runs created after it.",
+      "whyKept": "This run keeps the values it was created with; the new setting does not reach it.",
+      "whyKeptOthers": "For the other differences it keeps the values it was created with.",
       "open": "Payroll calculation settings",
       "whyFollows": "The run takes the current salary calculation method when it is calculated again."
     },
@@ -3238,10 +3239,11 @@
     },
     "ask": {
       "title": "The change reaches open runs",
-      "about": "These runs are open and were never locked. They take the new setting:",
+      "about": "These runs are open and were never locked. Of your change they take: {{settings}}.",
       "again": "calculated, has to be calculated again",
       "atOnce": "not calculated yet, takes it at once",
       "trial": "trial",
+      "mixed": "What a group states for itself does not change there.",
       "others": "Months that were sent or locked do not change.",
       "save": "Save the change"
     },
@@ -5565,7 +5567,7 @@
       "basic": "What is paid of the basic salary for the approved days of annual leave in the month. It is a part of the gross pay, not an addition to it.",
       "allowances": "What is paid of the monthly allowances for the approved days of annual leave in the month. It is a part of the gross pay, not an addition to it. An allowance worked out by a formula stays in its own column.",
       "thirty": "The monthly amount × the days of leave ÷ 30, and never more than what is paid of the item in the month.",
-      "calendar": "The monthly amount × the days of leave ÷ the days of the month, and never more than what is paid of the item in the month.",
+      "calendar": "The monthly amount × the days of leave ÷ the days of the month, and at least 30, and never more than what is paid of the item in the month.",
       "whole": "For somebody on leave on every day employed in the month, the whole amount stands here."
     },
     "net": {

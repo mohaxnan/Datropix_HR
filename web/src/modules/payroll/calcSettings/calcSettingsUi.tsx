@@ -57,7 +57,7 @@ function DifferentRules({ runId, rules, payGroupId, canReopen }: { runId: string
         ))}
       </ul>
       <p className="mt-1">
-        {follows ? t('calc.run.whyFollows') : null} {follows === changed.length ? null : t(canReopen ? 'calc.run.whyOpen' : 'calc.run.whyKept')}{' '}
+        {follows ? t('calc.run.whyFollows') : null} {follows === changed.length ? null : t(canReopen ? 'calc.run.whyOpen' : follows ? 'calc.run.whyKeptOthers' : 'calc.run.whyKept')}{' '}
         <Link href={PAYROLL_PATHS.payGroup(payGroupId)} className="underline underline-offset-4">
           {t('calc.run.open')}
         </Link>

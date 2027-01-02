@@ -137,14 +137,24 @@ export type OpenRun = NonNullable<CalculationSettings['open_runs']>[number];
 const FOLLOWED = { day_basis: 'follows_day_basis', proration: 'follows_proration' } as const;
 const isFollowed = (setting: Setting): setting is keyof typeof FOLLOWED => setting in FOLLOWED;
 
-/** The open runs that `change` reaches. `above`: the settings that hold where this scope states nothing; null = not known. */
-export function reachedBy(now: CalculationSettings, change: Partial<Stated>, above: CalculationSettings | null): OpenRun[] {
+/** What `change` does to open runs. `mixed`: one of them does not take every one of `settings`, because its group states its own. */
+export interface Reach {
+  runs: OpenRun[];
+  settings: Setting[];
+  mixed: boolean;
+}
+
+/** The open runs that `change` reaches, and what of it they take. `above`: the settings that hold where this scope states nothing; null = not known. */
+export function reachedBy(now: CalculationSettings, change: Partial<Stated>, above: CalculationSettings | null): Reach {
   const moved = SETTINGS.filter((setting) => {
     if (!isFollowed(setting) || change[setting] === undefined) return false;
     const after = change[setting] ?? (above ? valueOf(above, setting) : null);
     return after !== valueOf(now, setting);
   });
-  return (now.open_runs ?? []).filter((run) => moved.some((setting) => isFollowed(setting) && run[FOLLOWED[setting]]));
+  const takes = (run: OpenRun, setting: Setting) => isFollowed(setting) && run[FOLLOWED[setting]];
+  const runs = (now.open_runs ?? []).filter((run) => moved.some((setting) => takes(run, setting)));
+  const settings = moved.filter((setting) => runs.some((run) => takes(run, setting)));
+  return { runs, settings, mixed: runs.some((run) => !settings.every((setting) => takes(run, setting))) };
 }
 
 /** This run takes the setting when it is calculated again. */

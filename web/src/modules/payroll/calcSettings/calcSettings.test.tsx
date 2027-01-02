@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ROUTE_PERMISSIONS } from '@/app/routePermissions';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { calcSettingsOf } from '@/mocks/calcSettingsMock';
+import { reachedBy } from './calcSettingsModel';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { addPayGroup, defaultGroupOf } from '@/mocks/payGroupsMock';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
@@ -66,7 +67,7 @@ async function open(api: Api, { group, permissions = OFFICER, locale = 'ar' as '
 }
 
 const card = (name: string) => within(screen.getByRole('region', { name }));
-const SAVED_OPEN = 'حُفظت الإعدادات. تسري على المسيرات المفتوحة التي ظهرت لك، وعلى ما يُنشأ من الآن.';
+const SAVED_OPEN = `حُفظت الإعدادات. تسري على المسيرات التي تُنشأ من الآن. والمسيرات المفتوحة التي ظهرت لك تأخذ منها: ${DAY_BASIS}.`;
 /** The question before a change that reaches open runs. */
 const confirm = async (user: ReturnType<typeof renderScreen>['user']) => user.click(within(await screen.findByRole('dialog', { name: 'التغيير يصل إلى مسيرات مفتوحة' })).getByRole('button', { name: 'احفظ التغيير' }));
 const offerBoth = (api: Api) => {
@@ -319,6 +320,25 @@ describe('the four ways to divide the salary (T-0286)', () => {
     expect(run.day_rules?.day_basis).toBe('DAYS_24');
   });
 
+  it('with another setting in the same save: only what the open runs take is named to them', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    await user.click(card('الأيام قبل المباشرة').getByRole('radio', { name: 'في عمود مستقل' }));
+    await user.click(card(DAY_BASIS).getByRole('radio', { name: MONTH_DAYS }));
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    expect(await screen.findByText(`هذه المسيرات مفتوحة ولم تُقفل من قبل. ستأخذ من تغييرك: ${DAY_BASIS}.`)).toBeInTheDocument();
+    await confirm(user);
+    expect(await screen.findByText(SAVED_OPEN)).toBeInTheDocument();
+  });
+
+  it('two settings reach open runs, and one of a group that states one itself: that is said', () => {
+    const run = (follows_day_basis: boolean, follows_proration: boolean) => ({ run_id: `${follows_proration}`, month: '2027-01', pay_group_id: 'g', pay_group_name_ar: 'أ', pay_group_name_en: null, status: 'DRAFT' as const, is_trial: false, follows_day_basis, follows_proration });
+    const now = { day_basis: 'DAYS_30', proration: 'CALENDAR_DAYS', open_runs: [run(true, true), run(true, false)] } as unknown as Parameters<typeof reachedBy>[0];
+    expect(reachedBy(now, { day_basis: 'DAYS_26', proration: 'DAY_BASIS' }, null)).toMatchObject({ settings: ['day_basis', 'proration'], mixed: true });
+    expect(reachedBy(now, { day_basis: 'DAYS_26' }, null)).toMatchObject({ settings: ['day_basis'], mixed: false });
+    expect(reachedBy(now, { day_basis: 'DAYS_30' }, null)).toEqual({ runs: [], settings: [], mixed: false });
+  });
+
   it('only how days are shown is changed: open runs keep it, so nothing is asked', async () => {
     const api = setup();
     const { user } = await open(api);
@@ -548,5 +568,20 @@ describe('the day rules of a run, on its page', () => {
     expect(note.getAllByRole('listitem')).toHaveLength(1);
     expect(note.getByText(/يأخذ المسير طريقة احتساب الراتب الحالية عند إعادة حسابه\./)).toBeInTheDocument();
     expect(note.getByRole('link', { name: 'إعدادات حساب الرواتب' })).toHaveAttribute('href', PAYROLL_PATHS.payGroup(run.pay_group_id!));
+  });
+
+  it.each([
+    ['only the method, and the run was locked before', null, /^هذا المسير يبقى على القيم التي أُنشئ بها، ولا يصله الإعداد الجديد\./],
+    ['another setting too, and it takes the method', 'OWN_LINES' as const, /عند إعادة حسابه\. أما بقية الفروق فيبقى فيها على القيم التي أُنشئ بها\./],
+  ])('a run that cannot be opened again says what it takes and what it keeps: %s', async (_, joiner, text) => {
+    const api = setup();
+    const run = api.payroll.runs.at(-1)!;
+    api.store.company = { day_basis: 'CALENDAR_DAYS', proration: null, joiner_difference: joiner };
+    if (joiner) run.reviewed_at = '2027-01-01T08:00:00Z';
+    else run.status = 'LOCKED';
+    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions });
+    await openNotes(user);
+    const note = within(await screen.findByRole('region', { name: 'هذا المسير يُحسب بغير الإعداد الحالي' }));
+    expect(note.getByText(text)).toBeInTheDocument();
   });
 });

@@ -252,7 +252,7 @@
       },
       "payroll_overtime_day_hours": {
         "label": "Hours in a day for the overtime rate",
-        "desc": "To get the wage of an hour, the monthly wage is divided by 30 days, then by the hours of a day. A longer day means a lower hourly wage."
+        "desc": "To get the wage of an hour, the monthly wage is divided by the days that the salary calculation method sets, then by the hours of a day. A longer day means a lower hourly wage."
       },
       "payroll_overtime_whole_formula": {
         "label": "Write the whole overtime formula",
@@ -684,7 +684,7 @@
     "not_found": "This settings page does not exist.",
     "overtime_day": {
       "caption": "Pay for two overtime hours under each choice",
-      "example": "Example: an employee with a basic salary of SAR 12,000 and a full wage of SAR 16,850 works 48 hours over five days (9.6 hours a day). For two hours of overtime:",
+      "example": "Example: an employee with a basic salary of SAR 12,000 and a full wage of SAR 16,850 works 48 hours over five days (9.6 hours a day), and a day's wage is worked out on 30 days. For two hours of overtime:",
       "choice": "Choice",
       "hours": "The day's wage is divided by",
       "pay": "Pay for the two hours",
