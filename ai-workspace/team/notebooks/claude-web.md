@@ -2450,3 +2450,5 @@
 - What a rate version says on a day: `versionOn()` in `GosiRateDialog.tsx`; a ready version carries the commission of the one before it, so never read it from "the newest entered".
 - A setting a payroll manager of one group may read needs two entries: `payItems(can, byRole)` and, for an employee without settings, `navModel.ts`.
 - 2027-01-02: kind of a salary change and telling people (`task/T-0280-s7j-kind-and-tell-web`). In `EditSalary.tsx` `day` is what is in the field and `target` the day the pay changes on: they differ while closed months are left unpaid. The list of the approver (`payroll/unpaidRaises/`) does not depend on the calculation, so `reread` of the run page reads it again. The mock keeps refused bodies in `sent` too.
+- 2027-01-02: hour rate example (`hours/HourExample.tsx`, T-0285). The days of an hour come from `day_basis_choices[].day_cost.by_month` of the group: `taken_off` for what is deducted, `added` for overtime; never work them out. The
+  salary calculation method of a group is on the first part of its page (`PAYROLL_PATHS.payGroup(id)`), not on `calc`.
