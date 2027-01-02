@@ -1297,13 +1297,15 @@ Branch `task/T-0280-run-approve-send-health-web`, on #1084. Web only.
 - Health card: ring, level, sentence. The share is the checked people without anything that stops their salary, rounded down. It is known only after "check now", because the check is a calculation.
 - q955-1: the test is lighter (18 people, 10 on a page): 35.2 s before, 5.3 s after, alone. The page was not the cause: it draws the same rows for 150 and for 600 people.
 
-**Needed from the server (1): sending without confirmed attendance.** Decided: warn and let through. Today `review` answers 409 `run: ATTENDANCE_NOT_CONFIRMED` (`attendance_month.rs`, `gate()`, called by `review_once`), so the web still stops. Needed:
-1. The refusal carries how many people are not confirmed, their codes, and a mark of that list.
-2. `review` takes `accept_unconfirmed_attendance=<mark>`, as `accept_repeats` does; another list by then is refused again with the new mark.
-3. A setting of the company that keeps the refusal for who wants it.
-4. To decide: what an accepted run pays these people for overtime, lateness and absence: the trial figures of the open sheet, or nothing. The warning must say it.
-5. To decide: a sheet confirmed after sending. Today the lock compares the versions (`moved_since_sent`).
-6. The acceptance, by whom and for how many, in the audit log and in the facts the approver reads.
+**Needed from the server (1): sending without confirmed attendance.** Decided: warn and let through. Today `review` answers 409 `run: ATTENDANCE_NOT_CONFIRMED` (`attendance_month.rs`, `gate()`, called by `review_once`), so the web still stops. Needed (names proposed by the server side, S2d of T-0288):
+1. The refusal also carries `unconfirmed_people:<n>` and `unconfirmed_check:<mark>`; `review` takes `accept_unconfirmed=<mark>`, as `accept_repeats` does. Another list by then: 409 `accept_unconfirmed` CHANGED with the new mark. One yes for the whole run.
+2. The amounts are seen before the yes: calculating takes the mark and gives the final amounts, sending repeats it. The run says that it was calculated so, for how many and by whom; a plain calculation drops the yes; a sheet confirmed before sending asks for a new calculation.
+3. `getRunAttendance` says `unconfirmed { people, check }`: people the run pays, if possible who they are.
+4. A setting of the company that keeps the refusal, with a code of its own.
+5. To decide by claude-orch: the pay of these people. Proposed: attendance takes and pays nothing now, overtime included, and what the confirmed sheet says later becomes a difference. The warning must say it.
+6. A sheet confirmed after sending does not stop the lock (today `moved_since_sent` does).
+7. The yes, by whom and for how many, in the audit log and in the facts the approver reads.
 
 **Needed from the server (2): health without a check.** A cheap share of the month for each legal entity (people, people with something that stops their salary, time), stored by the last calculation or check, so the ring is there when the page opens.
 
+**Needed from the server (3): all months never run.** `unrun` names only the oldest month of a group, so a later one that was never run gets no "late" chip (q1084-8). Needed: every such month.
