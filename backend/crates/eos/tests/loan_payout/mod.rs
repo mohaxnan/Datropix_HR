@@ -674,8 +674,13 @@ async fn a_loan_waits_while_it_cannot_be_paid_and_a_leaver_is_settled_without_it
     tx.commit().await.unwrap();
     let now = is(&w, loan, waits, None).await;
     assert_eq!(now.payout_way, LoanPayoutWay::Outside);
+    // The settlement pays his December as well (0176), so the run has no payslip of his.
     calculate(&w, december).await;
-    assert_eq!(payslip_line(&w, december, w.senior, LINE).await, None);
+    is(&w, loan, waits, None).await;
+    let page = PageRequest::new(None, None).unwrap();
+    let slips = payroll::payslips::list(&w.payroll, &caller(&w.owner), december, &page).await;
+    let mut slips = slips.unwrap().items.into_iter();
+    assert!(slips.all(|slip| slip.employee_id != w.senior));
     w.db.drop_database().await;
 }
 

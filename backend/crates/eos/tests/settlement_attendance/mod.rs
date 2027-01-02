@@ -1475,6 +1475,7 @@ async fn takes(
 /// The ids of his trips or ticket requests, by their amount; what has none yet is first.
 async fn ids_of(w: &World, table: &str, who: &Leaver) -> Vec<Uuid> {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    // Audited: a table name written in this file.
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT id FROM {table} WHERE employee_id = $1 ORDER BY amount NULLS FIRST"
     )))

@@ -882,6 +882,8 @@ mod tests {
             Some("Synthetic reason"),
         );
         line.to_role_code = None;
+        line.actor_membership_id = Some(Uuid::from_u128(8));
+        line.actor = Some(person());
         let printed = |line: &HistoryEntry| {
             let data = data("letter", json!({}), vec![line.clone()]);
             let inputs = layout_inputs(&data, PayslipLanguage::En);
