@@ -426,8 +426,8 @@ pub struct Payslip {
     /// contract, his consent is missing or the salary is below zero. The next run tries again, T-0279 S5).
     /// FORMULA_STOPPED (the formula of an allowance cannot be worked out for this employee: `facts.formula_stops` says which
     /// and why; the run cannot be sent, T-0280).
-    /// JOINED_IN_CLOSED_MONTH (he joined in the month before, whose run was locked without him, and nobody decided whether this
-    /// run pays it: `GET /v1/payroll/runs/{run_id}/late-joiners`, T-0280 S7).
+    /// JOINED_IN_CLOSED_MONTH (a month since he joined was locked without him, and nobody decided whether it is paid; said in
+    /// every run until somebody does: `GET /v1/payroll/runs/{run_id}/late-joiners`, T-0280 S7).
     pub warnings: Vec<String>,
     /// The company's names of the line codes that are this employee's own pay components or free names
     /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.

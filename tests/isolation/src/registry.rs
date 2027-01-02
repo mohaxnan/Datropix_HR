@@ -1300,9 +1300,9 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             employee_cte!(),
             ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
                     SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id) \
-             INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, joined_on, decision, amount, items, \
+             INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, \
                     employed_days, reason, decided_by_membership_id) \
-             SELECT r.tenant_id, r.id, e.id, DATE '2026-01-01', DATE '2026-01-11', 'PAID_OTHERWISE', 100, '[]', 21, \
+             SELECT r.tenant_id, r.id, e.id, DATE '2026-01-01', DATE '2026-02-01', DATE '2026-01-11', 'PAID_OTHERWISE', 100, '[]', 21, \
                     'Synthetic ' || p.marker, m.id FROM r, e, p, \
                     LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
         ),
@@ -3214,23 +3214,23 @@ pub const FK_PROBES: &[FkProbe] = &[
     FkProbe {
         constraint: "public.payroll_late_joiners.payroll_late_joiners_run_fk",
         target: FkTarget::PayrollRun,
-        statement: "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, joined_on, decision, amount, items, \
+        statement: "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, \
                     employed_days, decided_by_membership_id) \
-                    SELECT $2, $1::uuid, e.id, DATE '2025-01-01', DATE '2025-01-01', 'PAY', 1, '[]', 1, $3 FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+                    SELECT $2, $1::uuid, e.id, DATE '2025-01-01', DATE '2025-12-01', DATE '2025-01-01', 'PAY', 1, '[]', 1, $3 FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_late_joiners.payroll_late_joiners_employee_fk",
         target: FkTarget::Employee,
-        statement: "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, joined_on, decision, amount, items, \
+        statement: "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, \
                     employed_days, decided_by_membership_id) \
-                    SELECT $2, r.id, $1::uuid, DATE '2025-02-01', DATE '2025-02-01', 'PAY', 1, '[]', 1, $3 FROM payroll_runs r WHERE r.tenant_id = $2 LIMIT 1",
+                    SELECT $2, r.id, $1::uuid, DATE '2025-02-01', DATE '2025-12-01', DATE '2025-02-01', 'PAY', 1, '[]', 1, $3 FROM payroll_runs r WHERE r.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_late_joiners.payroll_late_joiners_decided_by_fk",
         target: FkTarget::Membership,
-        statement: "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, joined_on, decision, amount, items, \
+        statement: "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, \
                     employed_days, decided_by_membership_id) \
-                    SELECT $2, r.id, e.id, DATE '2025-03-01', DATE '2025-03-01', 'PAY', 1, '[]', 1, $1::uuid FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id \
+                    SELECT $2, r.id, e.id, DATE '2025-03-01', DATE '2025-12-01', DATE '2025-03-01', 'PAY', 1, '[]', 1, $1::uuid FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id \
                     WHERE r.tenant_id = $2 LIMIT 1",
     },
     FkProbe {

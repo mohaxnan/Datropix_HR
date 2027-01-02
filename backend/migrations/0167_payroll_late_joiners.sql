@@ -1,9 +1,11 @@
--- 0167 — T-0280 S7 (d): somebody joined in a month whose payroll run was locked already, so that run has no payslip of him.
+-- 0167 — T-0280 S7 (d): somebody joined in a month whose payroll run was locked already, so that run has no payslip of him, and
+-- neither have the locked runs after it until he was entered.
 --
 -- (1) payroll_late_joiners (new): one row = what HR decided about one person and that month. PAY: the next run that covers him pays
 --     `amount`, worked out as the locked run would have paid him; `items` is what it is made of. PAID_OTHERWISE: he was paid in
 --     another way, with a reason; no run pays it. Written once; taking it back fills the three taken_back columns and keeps the
---     row. At most one standing row per person and month, so a month is never paid twice. No row = nobody decided.
+--     row. At most one standing row per person and month, so a month is never paid twice. No row = nobody decided, and every run that
+--     covers him asks again.
 -- (2) payroll_runs_late_joiners (new trigger): the locked run is not reopened while such a row stands, since it would then pay him
 --     as well. The api answers first (`payroll::reopen`); this also stops the release before, which does not know the table.
 --
@@ -35,12 +37,15 @@ CREATE TABLE payroll_late_joiners (
     decided_by_membership_id    uuid        NOT NULL,
     -- The time of the row, not of its transaction: a run that was sent while the decision waited for its lock is before it.
     decided_at                  timestamptz NOT NULL DEFAULT clock_timestamp(),
+    -- The month of the run in which it was decided: where the decision is shown. No key, for that run can be deleted.
+    decided_in_month            date        NOT NULL CHECK (EXTRACT(day FROM decided_in_month) = 1),
     taken_back_by_membership_id uuid,
     taken_back_at               timestamptz,
     taken_back_reason           text        CHECK (char_length(taken_back_reason) BETWEEN 10 AND 300),
     UNIQUE (tenant_id, id),
-    CONSTRAINT payroll_late_joiners_joined CHECK (
-        joined_on >= month_start AND joined_on < (month_start + interval '1 month')),
+    -- He joined in the month or before it.
+    CONSTRAINT payroll_late_joiners_joined CHECK (joined_on < (month_start + interval '1 month')),
+    CONSTRAINT payroll_late_joiners_decided_in CHECK (decided_in_month > month_start),
     CONSTRAINT payroll_late_joiners_pay CHECK (decision <> 'PAY' OR (amount > 0 AND reason IS NULL)),
     CONSTRAINT payroll_late_joiners_otherwise CHECK (decision <> 'PAID_OTHERWISE' OR reason IS NOT NULL),
     CONSTRAINT payroll_late_joiners_taken_back CHECK (
@@ -67,7 +72,7 @@ CREATE POLICY tenant_isolation ON payroll_late_joiners
     WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 GRANT SELECT ON payroll_late_joiners TO app_user, app_worker;
 GRANT INSERT (tenant_id, run_id, employee_id, month_start, joined_on, decision, amount, items, employed_days, attendance,
-              insurable_wage, reason, decided_by_membership_id)
+              insurable_wage, reason, decided_by_membership_id, decided_in_month)
     ON payroll_late_joiners TO app_user;
 GRANT UPDATE (taken_back_by_membership_id, taken_back_at, taken_back_reason) ON payroll_late_joiners TO app_user;
 -- The worker calculates runs too and holds the rows while it does (FOR UPDATE needs the right on one column); it never writes them.

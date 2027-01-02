@@ -28,7 +28,6 @@ const REASON: &str = "Paid in cash on his first day";
 
 /// E3 joined on 21 January 2027, so January pays him a part; January is locked, and then somebody is entered who joined with him.
 async fn joined(w: &World) -> (PayrollRun, Uuid) {
-    let t = *w.tenant.tenant_id.as_uuid();
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query("UPDATE employees SET hire_date = DATE '2027-01-21' WHERE id = $1")
         .bind(w.people[2])
@@ -43,15 +42,25 @@ async fn joined(w: &World) -> (PayrollRun, Uuid) {
     tx.commit().await.unwrap();
     let january = w.open(w.default_group().await, "2027-01").await;
     let january = locked(w, january).await;
+    (january, enter(w).await)
+}
 
+/// E4, who joined with E3 at the same pay.
+async fn enter(w: &World) -> Uuid {
+    enter_as(w, "E4").await
+}
+
+async fn enter_as(w: &World, code: &str) -> Uuid {
+    let t = *w.tenant.tenant_id.as_uuid();
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let late: Uuid = sqlx::query_scalar(
         "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, family_name_en, \
-         nationality, gender, hire_date, legal_entity_id) VALUES ($1, 'E4', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', \
+         nationality, gender, hire_date, legal_entity_id) VALUES ($1, $3, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', \
          DATE '2027-01-21', $2) RETURNING id",
     )
     .bind(t)
     .bind(w.entity)
+    .bind(code)
     .fetch_one(&mut *tx)
     .await
     .unwrap();
@@ -65,7 +74,18 @@ async fn joined(w: &World) -> (PayrollRun, Uuid) {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    (january, late)
+    late
+}
+
+async fn hired(w: &World, employee: Uuid, day: &str) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET hire_date = $2::date WHERE id = $1")
+        .bind(employee)
+        .bind(day)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
 }
 
 async fn payslip(w: &World, run: Uuid, employee: Uuid) -> Payslip {
@@ -93,6 +113,7 @@ async fn list(w: &World, run: Uuid) -> Vec<PayrollLateJoiner> {
 
 fn pay(check: Option<String>) -> LateJoinerDecisionInput {
     LateJoinerDecisionInput {
+        month: "2027-01".into(),
         decision: LateJoinerDecision::Pay,
         check,
         reason: None,
@@ -101,6 +122,7 @@ fn pay(check: Option<String>) -> LateJoinerDecisionInput {
 
 fn otherwise(reason: &str) -> LateJoinerDecisionInput {
     LateJoinerDecisionInput {
+        month: "2027-01".into(),
         decision: LateJoinerDecision::PaidOtherwise,
         check: None,
         reason: Some(reason.into()),
@@ -120,6 +142,7 @@ async fn take_back(
     at: (Uuid, Uuid),
 ) -> Result<Vec<PayrollLateJoiner>, kernel::AppError> {
     let input = LateJoinerTakeBackInput {
+        month: "2027-01".into(),
         reason: "Decided for the wrong person".into(),
     };
     late_joiners::take_back(&w.module, &caller(&w.hr), &meta(), at, &input)
@@ -238,6 +261,137 @@ async fn the_month_he_joined_in_is_paid_once_by_the_next_run() {
     w.calculate(march).await;
     assert_eq!(earlier(&payslip(&w, march, late).await), (0, false));
     assert!(list(&w, march).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// Nobody read the warning in February, and the run was locked: March asks again for January, and pays it. April has nothing left.
+#[tokio::test]
+async fn an_undecided_month_comes_back_until_somebody_decides() {
+    let w = world().await;
+    let (january, late) = joined(&w).await;
+    let group = w.default_group().await;
+    let twin = payslip(&w, january.id, w.people[2]).await;
+    let february = w.open(group, "2027-02").await;
+    locked(&w, february).await;
+    assert_eq!(earlier(&payslip(&w, february, late).await), (0, true));
+    assert!(
+        list(&w, february).await.is_empty(),
+        "nothing to decide there"
+    );
+
+    let march = w.open(group, "2027-03").await;
+    w.calculate(march).await;
+    assert_eq!(earlier(&payslip(&w, march, late).await), (0, true));
+    let shown = list(&w, march).await;
+    assert_eq!((shown.len(), shown[0].month.as_str()), (1, "2027-01"));
+    assert_eq!(shown[0].closed_run_id, january.id);
+    assert_eq!(shown[0].total, twin.gross_amount);
+    let check = shown[0].check.clone();
+    decide(&w, (march, late), &pay(check)).await.unwrap();
+    locked(&w, march).await;
+    let paid = twin.gross_amount.halalas();
+    assert_eq!(earlier(&payslip(&w, march, late).await), (paid, false));
+
+    let april = w.open(group, "2027-04").await;
+    w.calculate(april).await;
+    assert_eq!(earlier(&payslip(&w, april, late).await), (0, false));
+    assert!(list(&w, april).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// He joined in January and was entered when February was locked too: each month is a row of its own, decided on its own.
+#[tokio::test]
+async fn every_month_since_he_joined_is_proposed() {
+    let w = world().await;
+    let (january, _) = joined(&w).await;
+    let group = w.default_group().await;
+    let february = w.open(group, "2027-02").await;
+    locked(&w, february).await;
+    let late = enter_as(&w, "E5").await;
+    let march = w.open(group, "2027-03").await;
+    let rows = list(&w, march).await;
+    let his: Vec<&PayrollLateJoiner> = rows.iter().filter(|one| one.employee.id == late).collect();
+    let [first, second] = his[..] else {
+        panic!("{rows:?}")
+    };
+    assert_eq!(
+        (first.month.as_str(), first.closed_run_id),
+        ("2027-01", january.id)
+    );
+    assert_eq!(
+        (second.month.as_str(), second.closed_run_id),
+        ("2027-02", february)
+    );
+    let full = payslip(&w, february, w.people[2]).await;
+    assert_eq!(second.total, full.gross_amount);
+    let at = (march, late);
+    let wrong_month = LateJoinerDecisionInput {
+        month: "2027-02".into(),
+        ..pay(first.check.clone())
+    };
+    refused(
+        decide(&w, at, &wrong_month).await,
+        ErrorCode::Conflict,
+        "check",
+        "CHANGED",
+    );
+    let both = [pay(first.check.clone()), {
+        let check = second.check.clone();
+        LateJoinerDecisionInput {
+            month: "2027-02".into(),
+            ..pay(check)
+        }
+    }];
+    decide(&w, at, &both[0]).await.unwrap();
+    w.calculate(march).await;
+    let slip = payslip(&w, march, late).await;
+    assert!(slip.warnings.iter().any(|one| one == WARNING));
+    decide(&w, at, &both[1]).await.unwrap();
+    w.calculate(march).await;
+    let slip = payslip(&w, march, late).await;
+    assert!(slip.warnings.iter().all(|one| one != WARNING));
+    let paid: i64 = slip
+        .lines
+        .iter()
+        .filter(|line| line.code == LINE)
+        .map(|line| line.amount)
+        .sum();
+    assert_eq!(paid, first.total.halalas() + second.total.halalas());
+    w.db.drop_database().await;
+}
+
+/// Two open runs cover him, as the release before months had an order left them: calculated at once and again, one of them pays it.
+#[tokio::test]
+async fn two_open_runs_pay_it_once() {
+    let w = world().await;
+    let (_, late) = joined(&w).await;
+    let group = w.default_group().await;
+    let february = w.open(group, "2027-02").await;
+    let check = list(&w, february).await[0].check.clone();
+    let decided = decide(&w, (february, late), &pay(check)).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let march: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, pay_group_id, period_start, period_end, created_by_membership_id) \
+         VALUES ($1, $2, $3, DATE '2027-03-01', DATE '2027-03-31', $4) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.entity)
+    .bind(group)
+    .bind(w.hr.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    for _ in 0..3 {
+        tokio::join!(w.calculate(february), w.calculate(march));
+        let paid = [
+            earlier(&payslip(&w, february, late).await),
+            earlier(&payslip(&w, march, late).await),
+        ];
+        assert_eq!(paid[0].0 + paid[1].0, decided.total.halalas(), "{paid:?}");
+        assert!(paid.iter().any(|one| one.0 == 0), "{paid:?}");
+        assert!(paid.iter().all(|one| !one.1), "{paid:?}");
+    }
     w.db.drop_database().await;
 }
 
@@ -401,7 +555,7 @@ async fn the_month_of_another_legal_entity_is_named_and_not_paid() {
     w.db.drop_database().await;
 }
 
-/// A trial run proposes nothing; who was paid in January, or joined while January is open, is no such person.
+/// A trial run proposes nothing, and a month without a locked run or more than twelve months back is not proposed.
 #[tokio::test]
 async fn nobody_is_proposed_without_a_closed_month() {
     let w = world().await;
@@ -426,18 +580,21 @@ async fn nobody_is_proposed_without_a_closed_month() {
         "TRIAL_RUN",
     );
 
-    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    sqlx::query("UPDATE employees SET hire_date = DATE '2026-12-21' WHERE id = $1")
-        .bind(late)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
+    hired(&w, late, "2026-12-21").await;
     let february = w.open(group, "2027-02").await;
+    let shown = list(&w, february).await;
+    assert_eq!(
+        (shown.len(), shown[0].month.as_str(), shown[0].employed_days),
+        (1, "2027-01", 31),
+        "December has no run"
+    );
+    hired(&w, late, "2026-01-31").await;
     assert!(
         list(&w, february).await.is_empty(),
-        "one month back and no more"
+        "twelve months back and no more"
     );
+    hired(&w, late, "2026-02-01").await;
+    assert_eq!(list(&w, february).await.len(), 1);
     w.db.drop_database().await;
 }
 
@@ -450,6 +607,7 @@ async fn who_may_decide() {
     let at = (february, late);
     let check = list(&w, february).await[0].check.clone();
     let wanted = LateJoinerTakeBackInput {
+        month: "2027-01".into(),
         reason: REASON.into(),
     };
     for (role, reads) in [

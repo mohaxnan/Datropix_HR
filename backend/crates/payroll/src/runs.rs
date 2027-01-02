@@ -2532,7 +2532,7 @@ pub(crate) async fn calculate_up_to(
     // gets what the loans, the penalties and the custody charges left of the budget.
     let mut corrections =
         crate::corrections::owed_for_run(tx, run_id, &ids, from, basis.sent_at).await?;
-    // T-0280 S7: the month somebody joined in, whose run was locked without him. What nobody decided about is only said.
+    // T-0280 S7: months since somebody joined whose runs were locked without him. What nobody decided about is only said.
     let mut late = crate::late_joiners::owed_for_run(tx, run_id, &ids, from, basis.sent_at).await?;
     let undecided = crate::late_joiners::undecided(tx, &run).await?;
 
@@ -2567,7 +2567,7 @@ pub(crate) async fn calculate_up_to(
         );
         facts.carried_forward.extend(corrected.carried);
         facts.outside_run.extend(corrected.outside_run);
-        let late = late.remove(&employee.id);
+        let late = late.remove(&employee.id).unwrap_or_default();
         if month.is_none() {
             let owed = late.iter().map(crate::late_joiners::LateJoinerPay::carried);
             facts.carried_forward.extend(owed);
@@ -2659,8 +2659,9 @@ pub(crate) async fn calculate_up_to(
                 for line in corrected.lines {
                     result.add(line);
                 }
-                for line in
-                    late.map_or_else(Vec::new, |pay| pay.lines(run.day_rules.joiner_difference))
+                for line in late
+                    .iter()
+                    .flat_map(|pay| pay.lines(run.day_rules.joiner_difference))
                 {
                     result.add(line);
                 }

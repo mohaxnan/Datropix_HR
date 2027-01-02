@@ -910,8 +910,8 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  SELECT $1, id, DATE '2100-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2120-01-01' \
                  FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
                  m AS (SELECT (DATE '1900-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000) * interval '1 month')::date AS month) \
-                 INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, joined_on, decision, amount, items, employed_days, decided_by_membership_id) \
-                 SELECT r.tenant_id, r.id, e.id, m.month, m.month, 'PAY', 100, '[]', 30, u.id \
+                 INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, employed_days, decided_by_membership_id) \
+                 SELECT r.tenant_id, r.id, e.id, m.month, (m.month + interval '1 month')::date, m.month, 'PAY', 100, '[]', 30, u.id \
                  FROM r, m, employees e, user_memberships u LIMIT 1",
     },
     // T-0280 S3m-3 (0148): an amount of a run that was paid by hand.
@@ -1790,8 +1790,8 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
          SELECT $1, r.id, e.id, 'Synthetic', $3 FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id \
          WHERE r.tenant_id = $1",
-        "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, joined_on, decision, amount, items, employed_days, decided_by_membership_id) \
-         SELECT $1, r.id, e.id, r.period_start, r.period_start, 'PAY', 100, '[]', 31, $3 FROM payroll_runs r \
+        "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, employed_days, decided_by_membership_id) \
+         SELECT $1, r.id, e.id, r.period_start, (r.period_start + interval '1 month')::date, r.period_start, 'PAY', 100, '[]', 31, $3 FROM payroll_runs r \
          JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $1",
         "INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id) \
          SELECT $1, r.id, e.id, 'BONUS', 100, DATE '2026-03-31', gen_random_uuid(), $3 FROM payroll_runs r \

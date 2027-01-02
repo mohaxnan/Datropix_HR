@@ -385,7 +385,7 @@ pub struct PayLine {
     /// GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
     /// CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203),
     /// SALARY_HELD (what a court hold keeps back, T-0244), LOAN_PAYOUT (a loan paid out with the run, one line per loan
-    /// with the name of its type; no wage, T-0279 S5), EARLIER_MONTH_PAY (the pay of the month he joined in, whose run was locked
+    /// with the name of its type; no wage, T-0279 S5), EARLIER_MONTH_PAY (the pay of a month since he joined, whose run was locked
     /// without him; see `earlier_month`; T-0280 S7), or the code of a one-off
     /// entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
     pub code: String,
@@ -454,7 +454,7 @@ impl PayLine {
     }
 }
 
-/// The month an EARLIER_MONTH_PAY line pays (T-0280 S7): he joined in it, and its run was locked without him.
+/// The month an EARLIER_MONTH_PAY line pays (T-0280 S7): he had joined, and its run was locked without him.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EarlierMonthPay {
@@ -856,7 +856,7 @@ pub fn wage_due(result: &Calculated) -> i64 {
 }
 
 /// [`wage_due`] of a stored payslip. What a corrected earlier payslip brings is wage of that month, not of
-/// this one (T-0203), so is the month he joined in, and a loan paid out with the run is no wage (T-0279 S5).
+/// this one (T-0203), so is an earlier month since he joined, and a loan paid out with the run is no wage (T-0279 S5).
 pub(crate) fn wage_due_of(gross: i64, lines: &[PayLine]) -> i64 {
     let of_other_months_or_not_earned: i64 = lines
         .iter()

@@ -16094,11 +16094,14 @@ paths:
         - payroll
       operationId: listPayrollLateJoiners
       description: |-
-        Who joined in the month before this run, when the run of that month was locked already and so has no payslip of him (T-0280 S7).
-        One month back and no more. Each with what that run would have paid him, by its day rules and formulas, from his days and his
-        pay. The days of a confirmed attendance sheet count; without one nothing is taken off for attendance (`attendance`). Overtime
-        and additions are not in it: enter them in this run. Nobody is paid before somebody decides; until then his payslip has the
-        warning JOINED_IN_CLOSED_MONTH. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run.
+        Months of people of this run whose runs were locked without them (T-0280 S7): somebody joined, and the run of that month had
+        been locked already, so it has no payslip of him. Every such month from the one he joined in until his first payslip is here,
+        one row each, when he joined at most 12 months before the month of this run; what is older is not looked for. An undecided month comes
+        back in every following run that covers him until somebody decides. Each with what the locked run of that month would have
+        paid him, by its own day rules and formulas, from his days and his pay then. The days and minutes of a confirmed attendance sheet count;
+        without one nothing is taken off for attendance (`attendance`). Overtime and additions are not in it: enter them in this
+        run. Nobody is paid before somebody decides; until then his payslip has the warning JOINED_IN_CLOSED_MONTH, which does not
+        keep the run from being sent. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run.
       parameters:
         - name: run_id
           in: path
@@ -16108,7 +16111,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "Those nobody decided about, while the run is open, and those with a decision. None for a trial run."
+          description: "The months nobody decided about, while the run is open, and those that were decided in this run, are paid by it or wait for a run to pay them. None for a trial run."
           content:
             application/json:
               schema:
@@ -16125,10 +16128,10 @@ paths:
         - payroll
       operationId: decidePayrollLateJoiner
       description: |-
-        PAY: the next run that covers him pays the amount that was shown, once, on lines of its own (EARLIER_MONTH_PAY). PAID_OTHERWISE: he
+        About one `month` of his. PAY: the next run that covers him pays the amount that was shown, once, on lines of its own (EARLIER_MONTH_PAY). PAID_OTHERWISE: he
         was paid in another way, or nothing is owed, with a reason; no run pays it. Needs `payroll.run.edit_amounts`, or a role in the run's
         pay group that gives it. Nobody decides about himself: 403 `employee_id` OWN_PAYSLIP. Whoever decides PAY does not approve the run
-        that pays it in somebody's place. 404 unknown run. 400 `check` REQUIRED (PAY), `reason` LENGTH (PAID_OTHERWISE) or NOT_ALLOWED (PAY). 409 `status` TRIAL_RUN or
+        that pays it in somebody's place. 404 unknown run. 400 `month` INVALID_FORMAT, `check` REQUIRED (PAY), `reason` LENGTH (PAID_OTHERWISE) or NOT_ALLOWED (PAY). 409 `status` TRIAL_RUN or
         RUN_NOT_OPEN; `employee_id` NOT_A_LATE_JOINER; `decision` DECIDED (somebody decided already) or CANNOT_BE_WORKED_OUT (with
         `problem`: only PAID_OTHERWISE is possible); `check` CHANGED (another amount now: read the list again). Later runs that are
         calculated ask for a new calculation. While a decision stands the locked run is not reopened. Audited, without the reason.
@@ -16170,8 +16173,8 @@ paths:
         - payroll
       operationId: takeBackPayrollLateJoiner
       description: |-
-        Takes the decision back, with a reason: the month is proposed again while this run is open. Needs and refuses what the decision
-        does; 404 also when nothing is decided; 400 `reason` LENGTH; 409 `status` IN_SENT_RUN when a run that was sent, approved or locked
+        Takes the decision about one `month` of his back, with a reason: the month is proposed again, in this run while it is open or in the next. Needs and refuses what the decision
+        does; 404 also when nothing is decided; 400 `month` INVALID_FORMAT, `reason` LENGTH; 409 `status` IN_SENT_RUN when a run that was sent, approved or locked
         pays it, `check` CHANGED when somebody else took it back and decided again meanwhile. Audited, without the reason.
       parameters:
         - name: run_id
@@ -45677,7 +45680,7 @@ components:
             GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
             CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203),
             SALARY_HELD (what a court hold keeps back, T-0244), LOAN_PAYOUT (a loan paid out with the run, one line per loan
-            with the name of its type; no wage, T-0279 S5), EARLIER_MONTH_PAY (the pay of the month he joined in, whose run was locked
+            with the name of its type; no wage, T-0279 S5), EARLIER_MONTH_PAY (the pay of a month since he joined, whose run was locked
             without him; see `earlier_month`; T-0280 S7), or the code of a one-off
             entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
         correction:
@@ -46772,8 +46775,8 @@ components:
             exit case that is confirmed, a resignation that was approved, a decided end of his contract or a settlement that was sent), has no contract, his consent is missing or the salary is below zero. The next run tries again, T-0279 S5).
             FORMULA_STOPPED (the formula of an allowance cannot be worked out for this employee: `facts.formula_stops` says
             which and why; the run cannot be sent, T-0280).
-            JOINED_IN_CLOSED_MONTH (he joined in the month before, whose run was locked without him, and nobody decided whether this
-            run pays it: `GET /v1/payroll/runs/{run_id}/late-joiners`, T-0280 S7).
+            JOINED_IN_CLOSED_MONTH (a month since he joined was locked without him, and nobody decided whether it is paid; said in
+            every run until somebody does: `GET /v1/payroll/runs/{run_id}/late-joiners`, T-0280 S7).
         work_days:
           $ref: "#/components/schemas/WorkDays"
           description: |-
@@ -47021,7 +47024,7 @@ components:
           description: "False once that run is sent, approved or locked."
     PayrollLateJoiner:
       type: object
-      description: "One person who joined in the month before the run, which was locked without him."
+      description: "One month of a person whose run was locked without him. One person can have several rows, one for each `month`."
       required: [ employee, joined_on, closed_run_id, month, employed_days, attendance, items, total, insurable_wage, problem, check, decision ]
       properties:
         employee:
@@ -47079,12 +47082,15 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PayrollLateJoiner"
-          description: "By the day they joined. Those nobody decided about only while the run is open; none for a trial run."
+          description: "By employee code and month. Those nobody decided about only while the run is open; none for a trial run."
     LateJoinerDecisionInput:
       type: object
       additionalProperties: false
-      required: [ decision ]
+      required: [ month, decision ]
       properties:
+        month:
+          type: string
+          description: "`YYYY-MM`: which of his months (else 400 `month` INVALID_FORMAT)."
         decision:
           $ref: "#/components/schemas/LateJoinerDecision"
         check:
@@ -47096,14 +47102,17 @@ components:
     LateJoinerTakeBackInput:
       type: object
       additionalProperties: false
-      required: [ reason ]
+      required: [ month, reason ]
       properties:
+        month:
+          type: string
+          description: "`YYYY-MM`: which of his months (else 400 `month` INVALID_FORMAT)."
         reason:
           type: string
           description: "Why, 10–300 characters after trimming (400 `reason` LENGTH)."
     EarlierMonthPay:
       type: object
-      description: "The month an EARLIER_MONTH_PAY line pays (T-0280 S7): he joined in it, and its run was locked without him."
+      description: "The month an EARLIER_MONTH_PAY line pays (T-0280 S7): he had joined, and its run was locked without him."
       required: [ id, month ]
       properties:
         id:

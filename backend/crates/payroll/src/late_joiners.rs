@@ -1,8 +1,10 @@
-//! Somebody joined in a month whose run was locked already (T-0280 S7, migration 0167). That run has no payslip of him, so the
-//! first run that covers him proposes the month, and HR decides: it is paid with the next run, or he was paid otherwise.
+//! Somebody joined in a month whose run was locked already (T-0280 S7, migration 0167). That run has no payslip of him, so the runs
+//! that cover him propose the month, and HR decides: it is paid with the next run, or he was paid otherwise.
 //!
-//! - **Who.** He joined in the month before the run, no run of that month has a payslip of him, and the run of the pay group and the
-//!   legal entity he had then is LOCKED. One month back and no more. Another legal entity than today's owes him the month itself.
+//! - **Who.** He joined at most [`MONTHS_BACK`] months before the run. Each month from then until his first payslip is proposed, when the
+//!   run of the pay group and the legal entity he had then is LOCKED. Another legal entity than today's owes him the month itself.
+//! - **Until somebody decides** the month is proposed again in every run that covers him, also when the run before was locked
+//!   undecided.
 //! - **The amount** is what that run would have paid: its day rules, the formulas it kept, his days and his pay. The days of a
 //!   confirmed attendance sheet count; without one nothing is taken off for attendance, and that is said
 //!   ([`LateJoinerAttendance`]). Overtime and additions are entered by HR in the open run. No loan, penalty or limit, and no
@@ -18,11 +20,11 @@
 //! - Nobody decides about his own pay. Who decided PAY does not approve the run that pays it ([`crate::stand_in`]).
 //! - Lock order: the locked run, then the later open runs by id, as a correction does.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
+use chrono::{DateTime, Months, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, EmployeeRef, Money, Timestamp};
 use people::payroll::PayrollEmployee;
@@ -42,7 +44,8 @@ use crate::group_rights::{GroupRight, on_run};
 use crate::payslip_pdf::{PayslipLanguage, line_label, month_name};
 use crate::payslips::{CarriedLine, CarryReason};
 use crate::runs::{
-    PayrollRun, RunStatus, load, lock_later_open, lock_status, mark_stale, months_of, not_open,
+    PayrollRun, RunStatus, load, lock_later_open, lock_status, mark_stale, month_start, months_of,
+    not_open,
 };
 use crate::salary_preview::{SalaryDifferenceItem, parts_of};
 use crate::{Payroll, conflict, field_error, invalid, query_failed};
@@ -52,8 +55,10 @@ pub const LATE_JOINER_TAKEN_BACK: Action = Action::new("payroll.late_joiner.take
 
 /// The line of a run that pays a month which was locked before the person joined.
 pub const LINE_CODE: &str = "EARLIER_MONTH_PAY";
-/// Warning of a payslip: he joined in the month before, whose run was locked already, and nobody decided about it.
+/// Warning of a payslip: a month since he joined was locked without him, and nobody decided about it.
 pub const WARNING: &str = "JOINED_IN_CLOSED_MONTH";
+/// How many months before its own a run looks back to. The contract names it.
+pub const MONTHS_BACK: u32 = 12;
 const REASON: std::ops::RangeInclusive<usize> = 10..=300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,7 +181,7 @@ pub struct LateJoinerDecided {
     pub can_take_back: bool,
 }
 
-/// One person who joined in the month before the run, which was locked without him.
+/// One month of a person whose run was locked without him. One person can have several rows, one for each `month`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayrollLateJoiner {
@@ -213,7 +218,8 @@ pub struct PayrollLateJoiner {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayrollLateJoinerList {
-    /// By the day they joined. Those nobody decided about only while the run is open; none for a trial run.
+    /// By employee code and month: one person can have several. Those nobody decided about only while the run is open; none for a
+    /// trial run.
     pub items: Vec<PayrollLateJoiner>,
 }
 
@@ -221,6 +227,8 @@ pub struct PayrollLateJoinerList {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct LateJoinerDecisionInput {
+    /// `YYYY-MM`: which of his months (else 400 `month` INVALID_FORMAT).
+    pub month: String,
     pub decision: LateJoinerDecision,
     /// Of PAY: the `check` that was shown (else 400 REQUIRED). Another one now: 409 `check` CHANGED.
     pub check: Option<String>,
@@ -232,66 +240,83 @@ pub struct LateJoinerDecisionInput {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct LateJoinerTakeBackInput {
+    /// `YYYY-MM`: which of his months (else 400 `month` INVALID_FORMAT).
+    pub month: String,
     /// Why, 10–300 characters after trimming (400 `reason` LENGTH).
     pub reason: String,
 }
 
 // --- who ------------------------------------------------------------------------------------------
 
-/// Somebody nobody decided about.
+/// A month of somebody that nobody decided about.
 struct Candidate {
     employee: PayrollEmployee,
+    /// The locked run of that month.
     closed: PayrollRun,
     other_entity: bool,
 }
 
-fn month_before(run: &PayrollRun) -> Result<NaiveDate, AppError> {
-    run.period_start
-        .as_naive()
-        .checked_sub_months(Months::new(1))
-        .ok_or_else(AppError::internal)
+/// (the first month a run looks back to, its own month).
+fn window(run: &PayrollRun) -> Result<(NaiveDate, NaiveDate), AppError> {
+    let own = run.period_start.as_naive();
+    let first = own.checked_sub_months(Months::new(MONTHS_BACK));
+    Ok((first.ok_or_else(AppError::internal)?, own))
 }
 
-async fn candidates(tx: &mut TenantTx, run: &PayrollRun) -> Result<Vec<Candidate>, AppError> {
+async fn candidates(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    only: Option<Uuid>,
+) -> Result<Vec<Candidate>, AppError> {
     if run.is_trial {
         return Ok(Vec::new());
     }
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let month = month_before(run)?;
-    let joined = |day: NaiveDate| (day.year(), day.month()) == (month.year(), month.month());
-    let mut people = crate::pay_groups::crew(tx, run, None).await?;
-    people.retain(|one| joined(one.hire_date));
+    let (first, own) = window(run)?;
+    let mut people = crate::pay_groups::crew(tx, run, only).await?;
+    people.retain(|one| first <= one.hire_date && one.hire_date < own);
     if people.is_empty() {
         return Ok(Vec::new());
     }
     let ids: Vec<Uuid> = people.iter().map(|one| one.id).collect();
-    let done: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT p.employee_id FROM payroll_payslips p \
+    // From his first payslip on he is somebody the runs know.
+    let paid: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT p.employee_id, min(r.period_start) FROM payroll_payslips p \
          JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
-         WHERE p.tenant_id = $1 AND p.employee_id = ANY($2) AND r.period_start = $3 AND NOT r.is_trial \
-         UNION SELECT j.employee_id FROM payroll_late_joiners j \
-         WHERE j.tenant_id = $1 AND j.employee_id = ANY($2) AND j.month_start = $3 AND j.taken_back_at IS NULL",
+         WHERE p.tenant_id = $1 AND p.employee_id = ANY($2) AND r.period_start < $3 AND NOT r.is_trial \
+         GROUP BY p.employee_id",
     )
     .bind(tenant)
     .bind(&ids)
-    .bind(month)
+    .bind(own)
     .fetch_all(&mut **tx)
     .await
-    .map_err(query_failed("read who has the month before"))?;
-    people.retain(|one| !done.contains(&one.id));
-    if people.is_empty() {
-        return Ok(Vec::new());
-    }
-    // His legal entity and his group in that month, which may be others today.
-    let end = run.period_start.as_naive().pred_opt();
-    let end = end.ok_or_else(AppError::internal)?;
-    let mut facts = people::directory::employees_employed_between(tx, month, end).await?;
-    facts.retain(|one| people.iter().any(|person| person.id == one.id));
-    let histories = people::entities::entity_histories(tx, &facts).await?;
-    let homes: Vec<(Uuid, Uuid)> = histories
+    .map_err(query_failed("read the first payslips of joiners"))?;
+    let paid: HashMap<Uuid, NaiveDate> = paid.into_iter().collect();
+    let decided: HashSet<(Uuid, NaiveDate)> = standing(tx, (first, own), &ids)
+        .await?
         .iter()
-        .map(|(id, history)| (*id, history.on(end)))
+        .map(|one| (one.employee_id, one.month_start))
         .collect();
+    let locked: Vec<(Uuid, NaiveDate, Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, period_start, legal_entity_id, pay_group_id FROM payroll_runs \
+         WHERE tenant_id = $1 AND period_start >= $2 AND period_start < $3 AND status = 'LOCKED' AND NOT is_trial \
+         ORDER BY period_start, id",
+    )
+    .bind(tenant)
+    .bind(first)
+    .bind(own)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list the locked runs before a run"))?;
+    let months: BTreeSet<NaiveDate> = locked.iter().map(|(_, month, ..)| *month).collect();
+    // His legal entity and his group in each month, which may be others today.
+    let Some(last) = own.pred_opt() else {
+        return Err(AppError::internal());
+    };
+    let mut facts = people::directory::employees_employed_between(tx, first, last).await?;
+    facts.retain(|one| ids.contains(&one.id));
+    let histories = people::entities::entity_histories(tx, &facts).await?;
     let defaults: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT legal_entity_id, id FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default",
     )
@@ -299,32 +324,41 @@ async fn candidates(tx: &mut TenantTx, run: &PayrollRun) -> Result<Vec<Candidate
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the default pay groups"))?;
-    let defaults = defaults.into_iter().collect();
-    let groups = crate::pay_groups::groups_of_people(tx, month, &homes, &defaults).await?;
-    let locked: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
-        "SELECT id, legal_entity_id, pay_group_id FROM payroll_runs \
-         WHERE tenant_id = $1 AND period_start = $2 AND status = 'LOCKED' AND NOT is_trial ORDER BY id",
-    )
-    .bind(tenant)
-    .bind(month)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("list the locked runs of the month before"))?;
-    let homes: HashMap<Uuid, Uuid> = homes.into_iter().collect();
+    let defaults: HashMap<Uuid, Uuid> = defaults.into_iter().collect();
     let mut found = Vec::new();
-    for employee in people {
-        let (home, group) = (homes.get(&employee.id), groups.get(&employee.id));
-        let his = locked
-            .iter()
-            .find(|(_, entity, of)| Some(entity) == home && Some(of) == group);
-        let Some((id, entity, _)) = his else {
-            continue;
+    for month in months {
+        let Some(next) = month.checked_add_months(Months::new(1)) else {
+            return Err(AppError::internal());
         };
-        found.push(Candidate {
-            other_entity: *entity != run.legal_entity_id,
-            closed: loaded(tx, *id).await?,
-            employee,
-        });
+        let end = next.pred_opt().ok_or_else(AppError::internal)?;
+        let missing: Vec<&PayrollEmployee> = people
+            .iter()
+            .filter(|one| one.hire_date <= end)
+            .filter(|one| paid.get(&one.id).is_none_or(|paid| month < *paid))
+            .filter(|one| !decided.contains(&(one.id, month)))
+            .collect();
+        let homes: Vec<(Uuid, Uuid)> = missing
+            .iter()
+            .filter_map(|one| Some((one.id, histories.get(&one.id)?.on(end))))
+            .collect();
+        if homes.is_empty() {
+            continue;
+        }
+        let groups = crate::pay_groups::groups_of_people(tx, month, &homes, &defaults).await?;
+        let homes: HashMap<Uuid, Uuid> = homes.into_iter().collect();
+        for employee in missing {
+            let (home, group) = (homes.get(&employee.id), groups.get(&employee.id));
+            let his = locked.iter().find(|(_, of_month, entity, of)| {
+                *of_month == month && Some(entity) == home && Some(of) == group
+            });
+            if let Some((id, _, entity, _)) = his {
+                found.push(Candidate {
+                    other_entity: *entity != run.legal_entity_id,
+                    closed: loaded(tx, *id).await?,
+                    employee: employee.clone(),
+                });
+            }
+        }
     }
     Ok(found)
 }
@@ -334,7 +368,7 @@ pub(crate) async fn undecided(
     tx: &mut TenantTx,
     run: &PayrollRun,
 ) -> Result<HashSet<Uuid>, AppError> {
-    let found = candidates(tx, run).await?;
+    let found = candidates(tx, run, None).await?;
     Ok(found.into_iter().map(|one| one.employee.id).collect())
 }
 
@@ -517,13 +551,13 @@ pub(crate) async fn owed_for_run(
     employees: &[Uuid],
     month_start: NaiveDate,
     made_until: Option<Timestamp>,
-) -> Result<HashMap<Uuid, LateJoinerPay>, AppError> {
+) -> Result<HashMap<Uuid, Vec<LateJoinerPay>>, AppError> {
     type Row = (Uuid, Uuid, NaiveDate, i64, Json<Vec<LateJoinerItem>>);
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, employee_id, month_start, amount, items FROM payroll_late_joiners \
          WHERE tenant_id = $1 AND employee_id = ANY($2) AND decision = 'PAY' AND taken_back_at IS NULL \
            AND month_start < $3 AND ($4::timestamptz IS NULL OR decided_at <= $4) \
-         ORDER BY month_start DESC, id FOR UPDATE",
+         ORDER BY month_start, id FOR UPDATE",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employees)
@@ -538,7 +572,7 @@ pub(crate) async fn owed_for_run(
     // A statement of its own: only one that begins after the lock sees what the run before us wrote.
     let ids: Vec<Uuid> = rows.iter().map(|(id, ..)| *id).collect();
     let held = holders(tx, &ids).await?;
-    let mut owed = HashMap::new();
+    let mut owed: HashMap<Uuid, Vec<LateJoinerPay>> = HashMap::new();
     for (id, employee, month, amount, items) in rows {
         let runs = held.get(&id).map_or(&[][..], Vec::as_slice);
         if runs.iter().any(|(run, _)| *run != run_id) {
@@ -550,7 +584,7 @@ pub(crate) async fn owed_for_run(
             amount,
             parts: parts(&items),
         };
-        owed.insert(employee, pay);
+        owed.entry(employee).or_default().push(pay);
     }
     Ok(owed)
 }
@@ -656,6 +690,7 @@ struct Stored {
     id: Uuid,
     run_id: Uuid,
     employee_id: Uuid,
+    month_start: NaiveDate,
     joined_on: NaiveDate,
     decision: String,
     amount: i64,
@@ -666,21 +701,24 @@ struct Stored {
     reason: Option<String>,
     decided_by_membership_id: Uuid,
     decided_at: DateTime<Utc>,
+    decided_in_month: NaiveDate,
 }
 
-/// The standing decisions about `employees` and the month from `month`.
+/// The standing decisions about `employees` and the months from the first of `months` until before the second.
 async fn standing(
     tx: &mut TenantTx,
-    month: NaiveDate,
+    months: (NaiveDate, NaiveDate),
     employees: &[Uuid],
 ) -> Result<Vec<Stored>, AppError> {
     sqlx::query_as(
-        "SELECT id, run_id, employee_id, joined_on, decision, amount, items, employed_days, attendance, insurable_wage, \
-                reason, decided_by_membership_id, decided_at FROM payroll_late_joiners \
-         WHERE tenant_id = $1 AND month_start = $2 AND employee_id = ANY($3) AND taken_back_at IS NULL",
+        "SELECT id, run_id, employee_id, month_start, joined_on, decision, amount, items, employed_days, attendance, insurable_wage, \
+                reason, decided_by_membership_id, decided_at, decided_in_month FROM payroll_late_joiners \
+         WHERE tenant_id = $1 AND month_start >= $2 AND month_start < $3 AND employee_id = ANY($4) AND taken_back_at IS NULL \
+         ORDER BY month_start",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(month)
+    .bind(months.0)
+    .bind(months.1)
     .bind(employees)
     .fetch_all(&mut **tx)
     .await
@@ -691,7 +729,7 @@ async fn loaded(tx: &mut TenantTx, run_id: Uuid) -> Result<PayrollRun, AppError>
     load(tx, run_id).await?.ok_or_else(AppError::not_found)
 }
 
-/// Needs `payroll.run.read`. Who joined in the month before the run, which was locked without him: what it would have paid, and what
+/// Needs `payroll.run.read`. The months of people of the run whose runs were locked without them: what each would have paid, and what
 /// was decided. 404 unknown run.
 pub async fn list(
     module: &Payroll,
@@ -718,16 +756,25 @@ async fn list_in(
     if run.is_trial {
         return Ok(Vec::new());
     }
-    let month_start = month_before(run)?;
+    let months = window(run)?;
     let crew = crate::pay_groups::crew(tx, run, only).await?;
     let crew: Vec<Uuid> = crew.into_iter().map(|one| one.id).collect();
-    let decided = standing(tx, month_start, &crew).await?;
-    let mut open = if run.status.is_open() {
-        candidates(tx, run).await?
+    let mut decided = standing(tx, months, &crew).await?;
+    let ids: Vec<Uuid> = decided.iter().map(|one| one.id).collect();
+    let held = holders(tx, &ids).await?;
+    let holds = |id: &Uuid| held.get(id).map_or(&[][..], Vec::as_slice);
+    // What an earlier run paid, or settled, is no matter of this one.
+    decided.retain(|one| {
+        let runs = holds(&one.id);
+        one.decided_in_month == months.1
+            || runs.iter().any(|(id, _)| *id == run.id)
+            || (runs.is_empty() && one.decision == LateJoinerDecision::Pay.as_db())
+    });
+    let open = if run.status.is_open() {
+        candidates(tx, run, only).await?
     } else {
         Vec::new()
     };
-    open.retain(|one| only.is_none_or(|id| id == one.employee.id));
     let refs: Vec<Uuid> = decided
         .iter()
         .flat_map(|one| [one.employee_id, one.decided_by_membership_id])
@@ -736,11 +783,9 @@ async fn list_in(
     let org = module.attendance.approvals.org.clone();
     let people = org.names(tx, &refs).await?;
     let person = |id: &Uuid| people.get(id).cloned().ok_or_else(AppError::internal);
-    let ids: Vec<Uuid> = decided.iter().map(|one| one.id).collect();
-    let held = holders(tx, &ids).await?;
     let mut items = Vec::with_capacity(decided.len() + open.len());
     for one in decided {
-        let runs = held.get(&one.id).map_or(&[][..], Vec::as_slice);
+        let runs = holds(&one.id);
         let decision = LateJoinerDecision::from_db(&one.decision).ok_or_else(AppError::internal)?;
         let attendance = one
             .attendance
@@ -751,7 +796,7 @@ async fn list_in(
             employee: person(&one.employee_id)?,
             joined_on: CivilDate::from_naive(one.joined_on),
             closed_run_id: one.run_id,
-            month: month_text(month_start),
+            month: month_text(one.month_start),
             employed_days: i64::from(one.employed_days),
             attendance,
             items: one.items.0,
@@ -780,7 +825,7 @@ async fn list_in(
             employee: person(&one.employee.id)?,
             joined_on: CivilDate::from_naive(one.employee.hire_date),
             closed_run_id: one.closed.id,
-            month: month_text(month_start),
+            month: one.closed.month.clone(),
             employed_days: worked.employed_days,
             attendance: worked.attendance,
             items: worked.items,
@@ -791,7 +836,7 @@ async fn list_in(
             decision: None,
         });
     }
-    items.sort_by_key(|one| (one.joined_on.as_naive(), one.employee.employee_code.clone()));
+    items.sort_by_key(|one| (one.employee.employee_code.clone(), one.month.clone()));
     Ok(items)
 }
 
@@ -818,8 +863,8 @@ fn check_input(input: &LateJoinerDecisionInput) -> Result<(Option<&str>, Option<
     }
 }
 
-/// Needs `payroll.run.edit_amounts`. Decides about one person of [`list`]. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 400 see
-/// [`LateJoinerDecisionInput`]; 409 `status` TRIAL_RUN / RUN_NOT_OPEN, `employee_id` NOT_A_LATE_JOINER, `decision` DECIDED (somebody
+/// Needs `payroll.run.edit_amounts`. Decides about one row of [`list`]. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 400 see
+/// [`LateJoinerDecisionInput`]; 409 `status` TRIAL_RUN / RUN_NOT_OPEN, `employee_id` NOT_A_LATE_JOINER (this month is not proposed for him), `decision` DECIDED (somebody
 /// decided already) / CANNOT_BE_WORKED_OUT (with `problem` and its code), `check` CHANGED. Runs that are calculated and not sent are
 /// marked `needs_recalculation`. Audited, without the reason.
 pub async fn decide(
@@ -835,16 +880,17 @@ pub async fn decide(
         .await?;
     on_run(&mut tx, caller, GroupRight::EditAmounts, run_id).await?;
     let (check, reason) = check_input(input)?;
+    let month = month_start(&input.month)?;
     crate::trial::refuse_entries(&mut tx, run_id).await?;
     refuse_own(&mut tx, caller, employee_id).await?;
     let run = loaded(&mut tx, run_id).await?;
-    let closed = find(&mut tx, &run, employee_id).await?.closed;
+    let closed = find(&mut tx, &run, (employee_id, month)).await?.closed;
     lock_status(&mut tx, closed.id).await?;
     let later = lock_later_open(&mut tx, closed.period_start.as_naive()).await?;
     let run = later.iter().find(|one| one.id == run_id);
     let run = run.ok_or_else(not_open)?;
     // Again under the locks: somebody decided, or the locked run was reopened, while we waited.
-    let one = find(&mut tx, run, employee_id).await?;
+    let one = find(&mut tx, run, (employee_id, month)).await?;
     if one.closed.id != closed.id {
         return Err(changed());
     }
@@ -859,8 +905,8 @@ pub async fn decide(
     }
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, joined_on, decision, amount, items, \
-         employed_days, attendance, insurable_wage, reason, decided_by_membership_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id",
+         employed_days, attendance, insurable_wage, reason, decided_by_membership_id, decided_in_month) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(closed.id)
@@ -875,6 +921,7 @@ pub async fn decide(
     .bind(worked.insurable_wage)
     .bind(reason)
     .bind(caller.principal.membership_id)
+    .bind(run.period_start.as_naive())
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("store the decision about a late joiner"))?;
@@ -896,7 +943,8 @@ pub async fn decide(
     )
     .await?;
     let shown = list_in(module, &mut tx, run, Some(employee_id)).await?;
-    let shown = shown.into_iter().next().ok_or_else(AppError::internal)?;
+    let mut shown = shown.into_iter().filter(|one| one.month == closed.month);
+    let shown = shown.next().ok_or_else(AppError::internal)?;
     tx.commit().await?;
     Ok(shown)
 }
@@ -925,17 +973,18 @@ fn not_worked_out(problem: LateJoinerProblem) -> Result<AppError, AppError> {
 async fn find(
     tx: &mut TenantTx,
     run: &PayrollRun,
-    employee_id: Uuid,
+    (employee_id, month): (Uuid, NaiveDate),
 ) -> Result<Candidate, AppError> {
     if !run.status.is_open() {
         return Err(not_open());
     }
-    let found = candidates(tx, run).await?;
-    if let Some(one) = found.into_iter().find(|one| one.employee.id == employee_id) {
+    let found = candidates(tx, run, Some(employee_id)).await?;
+    let mut found = found.into_iter();
+    if let Some(one) = found.find(|one| one.closed.period_start.as_naive() == month) {
         return Ok(one);
     }
-    let decided = standing(tx, month_before(run)?, &[employee_id]).await?;
-    if !decided.is_empty() {
+    let decided = standing(tx, window(run)?, &[employee_id]).await?;
+    if decided.iter().any(|one| one.month_start == month) {
         return Err(conflict(
             "Somebody decided about this month already. Take that back first.",
             "decision",
@@ -943,7 +992,7 @@ async fn find(
         ));
     }
     Err(conflict(
-        "This person is not owed the month before: he did not join in it, its run is not locked, or a run of it has his payslip.",
+        "This person is not owed this month: he joined later or more than 12 months ago, its run is not locked, or he has a payslip of it or of an earlier month.",
         "employee_id",
         "NOT_A_LATE_JOINER",
     ))
@@ -962,8 +1011,8 @@ async fn ask_again(
     Ok(())
 }
 
-/// Needs `payroll.run.edit_amounts`. The decision about one person of [`list`] is taken back; the month is proposed again while the run is
-/// open. 404 unknown run or nothing decided; 403 `employee_id` OWN_PAYSLIP; 400 `reason` LENGTH; 409 `status` IN_SENT_RUN when a run that
+/// Needs `payroll.run.edit_amounts`. The decision about one row of [`list`] is taken back; the month is proposed again in the next
+/// open run. 404 unknown run or nothing decided; 403 `employee_id` OWN_PAYSLIP; 400 `reason` LENGTH; 409 `status` IN_SENT_RUN when a run that
 /// was sent, approved or locked pays it. Audited, without the reason.
 pub async fn take_back(
     module: &Payroll,
@@ -980,7 +1029,7 @@ pub async fn take_back(
     let reason = checked_reason(&input.reason)?;
     refuse_own(&mut tx, caller, employee_id).await?;
     let run = loaded(&mut tx, run_id).await?;
-    let month = month_before(&run)?;
+    let month = month_start(&input.month)?;
     let crew = crate::pay_groups::crew(&mut tx, &run, Some(employee_id)).await?;
     if crew.is_empty() {
         return Err(AppError::not_found());
@@ -1038,7 +1087,9 @@ async fn decided(
     month: NaiveDate,
     employee_id: Uuid,
 ) -> Result<Stored, AppError> {
-    let found = standing(tx, month, &[employee_id]).await?;
+    let next = month.checked_add_months(Months::new(1));
+    let next = next.ok_or_else(AppError::internal)?;
+    let found = standing(tx, (month, next), &[employee_id]).await?;
     found.into_iter().next().ok_or_else(AppError::not_found)
 }
 
@@ -1123,6 +1174,7 @@ mod tests {
         use LateJoinerDecision::{PaidOtherwise, Pay};
         let accepted = |decision, check: Option<&str>, reason: Option<&str>| {
             let input = LateJoinerDecisionInput {
+                month: "2026-11".into(),
                 decision,
                 check: check.map(str::to_owned),
                 reason: reason.map(str::to_owned),

@@ -223,7 +223,7 @@ async fn take_apart(
     let charges = custody::payroll::release_run(tx, run.id).await?;
     let corrected = crate::corrections::held_by_run(tx, run.id).await?;
     let late = crate::late_joiners::paid_by_run(tx, run.id).await?;
-    let late: Vec<Uuid> = late.into_iter().map(|(employee, _)| employee).collect();
+    let late: BTreeSet<Uuid> = late.into_iter().map(|(employee, _)| employee).collect();
     let differences = crate::attendance_difference::held_by_run(tx, run.id).await?;
     let freed: BTreeSet<Uuid> = installments
         .iter()
