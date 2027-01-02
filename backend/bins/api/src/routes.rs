@@ -36,6 +36,7 @@ pub mod payroll_calculation_settings;
 pub mod payroll_corrections;
 pub mod payroll_holds;
 pub mod payroll_hour_policies;
+pub mod payroll_insurance;
 pub mod payroll_late_joiners;
 pub mod payroll_limits;
 pub mod payroll_month;
@@ -271,6 +272,7 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(people::deactivate_employee))
         .routes(routes!(people::link_employee_user))
         .routes(routes!(people::list_employment_events))
+        .routes(routes!(people::notify_salary_change))
         .routes(routes!(people::list_documents, people::create_document))
         .routes(routes!(people::update_document, people::delete_document))
         .routes(routes!(people::list_expiring_documents))
@@ -689,6 +691,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll::join_company_entry_names
         ))
         .routes(routes!(payroll::list_gosi_rates, payroll::create_gosi_rate))
+        .routes(routes!(payroll_insurance::list_insurance_people))
+        .routes(routes!(payroll_insurance::export_insurance_people))
         .routes(routes!(
             payroll::list_payroll_runs,
             payroll::create_payroll_run
@@ -821,6 +825,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(
             payroll_outside_payments::take_back_outside_payments
         ))
+        .routes(routes!(payroll_salary::list_raises_without_past_pay))
         .routes(routes!(payroll_late_joiners::list_payroll_late_joiners))
         .routes(routes!(payroll_late_joiners::decide_payroll_late_joiner))
         .routes(routes!(payroll_late_joiners::take_back_payroll_late_joiner))

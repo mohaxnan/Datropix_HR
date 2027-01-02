@@ -962,6 +962,7 @@ mod tests {
             employer_rate_bp: 1_175,
             min_wage: 150_000,
             max_wage: 4_500_000,
+            commission: 0,
         };
         for proration in [
             Proration::CalendarDays,
@@ -1050,6 +1051,7 @@ mod tests {
                 employer_rate_bp: 1_000,
                 min_wage: 150_000,
                 max_wage: 4_500_000,
+                commission: 0,
             }),
             absent_days: 3,
             recurring: vec![("TRANSPORT".into(), 60_000)],

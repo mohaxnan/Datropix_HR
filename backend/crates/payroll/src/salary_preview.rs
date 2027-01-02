@@ -14,6 +14,8 @@
 //! - **Before** is the pay that is recorded today, not what was paid: a month where the two differ says so, and the raise
 //!   does not settle that gap.
 //! - **The months that are not worked out** are named with the reason ([`NotCalculatedReason`]).
+//! - **A month that an earlier raise left unpaid on purpose** ([`crate::salary_kinds`]) is named (`raise_left_unpaid`): a raise over
+//!   it pays that one too, and only who saw that can save it.
 //! - **Refused:** a month that is sent or approved, more than [`MAX_MONTHS`] closed months, a month that would come out
 //!   lower, a formula that cannot be worked out, somebody whose last month is closed.
 //!
@@ -179,6 +181,10 @@ pub struct SalaryDifferenceMonth {
     /// more is settled outside payroll too. In no sum; empty without one. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub days_settled_outside: Vec<CivilDate>,
+    /// An earlier raise was agreed for that month and, on purpose, not paid for it: `difference` pays that one too. False once a later
+    /// change is dated from the first of those days: the pay before is the pay of that change. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub raise_left_unpaid: bool,
     /// The wage social insurance is counted on in that month, before and now; null without social insurance. No share is
     /// taken with the difference: the company reports the new wage by hand.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -257,6 +263,7 @@ pub async fn preview(
     hold_allowances(&mut tx, employee_id).await?;
     let runs = runs_paying(&mut tx, employee_id, first, false).await?;
     let state = State::read(&mut tx, employee_id, from).await?;
+    crate::salary_kinds::check(&mut tx, &state, input, &runs, module.today()).await?;
     let months = SalaryMonths {
         employee_id,
         entity,
@@ -334,6 +341,7 @@ impl SalaryMonths<'_> {
         for month in &closed {
             before.push(worked_out(module, tx, month).await?);
         }
+        let unpaid = crate::salary_kinds::left_unpaid(tx, self.employee_id).await?;
         let recorded = write(tx, caller, state, input, pay, reason, known).await?;
         let mut months = Vec::with_capacity(closed.len());
         for (month, before) in closed.into_iter().zip(&before) {
@@ -354,6 +362,8 @@ impl SalaryMonths<'_> {
             let outside = attendance::sheet::settled_outside(tx, self.employee_id, of_month);
             let outside = outside.await?.into_iter().map(CivilDate::from_naive);
             shown.days_settled_outside = outside.collect();
+            let period = (of_month, month.run.period_end.as_naive());
+            shown.raise_left_unpaid = unpaid.iter().any(|one| one.covers(period));
             now.rates.settled = settled
                 .into_iter()
                 .flat_map(|one| one.difference_ids)
@@ -450,6 +460,7 @@ fn check_of(
             let beside = (
                 shown.outside_run,
                 shown.paid_differs,
+                shown.raise_left_unpaid,
                 &shown.days_settled_outside,
             );
             (
@@ -848,6 +859,7 @@ async fn difference_of(
         outside_run,
         paid_differs,
         days_settled_outside: Vec::new(),
+        raise_left_unpaid: false,
         insurable_wage_before: before.insurable_wage.map(Money::from_halalas),
         insurable_wage_now: now.insurable_wage.map(Money::from_halalas),
     };

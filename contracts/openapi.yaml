@@ -6212,6 +6212,49 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/events/{event_id}/notify:
+    post:
+      tags:
+        - people
+      operationId: notifySalaryChange
+      description: |-
+        Tells colleagues, or the employee himself, that his pay changed (T-0280 S7): `event_id` = the SALARY_CHANGE line of his
+        employment history, after its paper was added (`/v1/files`, owner type `employment_event_paper`). Each of them gets the notice
+        SALARY_CHANGED in the app, once per change, without an amount, the reason or the paper: these open with the reader's own
+        rights, and `opens_paper` says who has them. Needs `people.employee.read` and `people.employee.write`. 404 no such line of this
+        employee; 400 `employee_ids` LENGTH or NOT_FOUND; 409 `employee_id` OWN_RECORD.
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: event_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayChangeNotifyInput"
+        required: true
+      responses:
+        "200":
+          description: "What came of telling each of them, by employee code."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayChangeToldList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/{employee_id}/contact:
     get:
       tags:
@@ -14826,7 +14869,7 @@ paths:
       responses:
         "201":
           description: >-
-            The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what was not entered for a later date of the same contract follows this one (`moved_later`); 409 `month` PAYROLL_BUSY (try again). With `check` a date in a LOCKED or SKIPPED month is taken: each closed month that owes something gets a correction of its payslip (`differences`), which the next run that pays him pays on lines of its own, once; it is refused as the preview refuses it, with 409 `check` CHANGED when the months owe something else than what was shown, and 409 `effective_from` TOO_MANY_CORRECTIONS. Audited.
+            The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what was not entered for a later date of the same contract follows this one (`moved_later`); 409 `month` PAYROLL_BUSY (try again). With `check` a date in a LOCKED or SKIPPED month is taken: each closed month that owes something gets a correction of its payslip (`differences`), which the next run that pays him pays on lines of its own, once; it is refused as the preview refuses it, with 409 `check` CHANGED when the months owe something else than what was shown, and 409 `effective_from` TOO_MANY_CORRECTIONS. With `kind` or `past_not_paid` also 400 `past_not_paid` NOT_ALLOWED (only with RAISE), `check` NOT_ALLOWED, `past_not_paid.reason` LENGTH, `past_not_paid.agreed_from` NOT_BEFORE; 409 `past_not_paid.agreed_from` BEFORE_CONTRACT_START, `past_not_paid` NO_CLOSED_MONTH (date the raise itself on that day), `effective_from` NOT_FIRST_OPEN_DAY or CORRECTION_SCHEDULED. Audited.
           content:
             application/json:
               schema:
@@ -14945,6 +14988,209 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/insurance/people:
+    get:
+      tags:
+        - payroll
+      operationId: listInsurancePeople
+      parameters:
+        - name: legal_entity_id
+          in: query
+          description: "404 when the company has no such legal entity."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: "Part of the name or the employee number, at most 100 characters."
+          required: false
+          schema:
+            type: string
+        - name: nationality_group
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - SAUDI
+              - GCC
+              - OTHER
+        - name: regime
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - SAUDI_LEGACY
+              - SAUDI_NEW
+              - NON_SAUDI
+        - name: registered
+          in: query
+          description: "As recorded for the month of the row."
+          required: false
+          schema:
+            type: string
+            enum:
+              - YES
+              - NO
+              - NOT_RECORDED
+        - name: basis
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - RECORDED
+              - ASSUMED
+        - name: case
+          in: query
+          description: "As recorded for the month of the row."
+          required: false
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - PENSIONER
+              - NOT_RECORDED
+        - name: issue
+          in: query
+          description: "Only employees with this remark."
+          required: false
+          schema:
+            type: string
+            enum:
+              - REGISTRATION_ASSUMED
+              - REGIME_ASSUMED
+              - PENSION_AGE
+              - PENSIONER_USUAL_SHARES
+              - GCC_UNVERIFIED
+              - NO_BIRTH_DATE
+              - WAGE_DIFFERS
+              - NO_CONTRACT
+              - NO_RATE
+        - name: limit
+          in: query
+          description: "Items per page (1-200, default 50)."
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The employees and what social insurance takes of each in the month his pay group runs next, by the rule of that run. Needs payroll.run.read, or a role in a pay group for the employees it pays. Who is in no next run stands with the first month his group still owes him, only for readers with payroll.run.manage or people.employee.read for the whole company; to others he is not shown. 404 unknown `legal_entity_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Audited when identity numbers are shown."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InsurancePersonPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/insurance/people/export:
+    get:
+      tags:
+        - payroll
+      operationId: exportInsurancePeople
+      parameters:
+        - name: legal_entity_id
+          in: query
+          description: "404 when the company has no such legal entity."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: "Part of the name or the employee number, at most 100 characters."
+          required: false
+          schema:
+            type: string
+        - name: nationality_group
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - SAUDI
+              - GCC
+              - OTHER
+        - name: regime
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - SAUDI_LEGACY
+              - SAUDI_NEW
+              - NON_SAUDI
+        - name: registered
+          in: query
+          description: "As recorded for the month of the row."
+          required: false
+          schema:
+            type: string
+            enum:
+              - YES
+              - NO
+              - NOT_RECORDED
+        - name: basis
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - RECORDED
+              - ASSUMED
+        - name: case
+          in: query
+          description: "As recorded for the month of the row."
+          required: false
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - PENSIONER
+              - NOT_RECORDED
+        - name: issue
+          in: query
+          description: "Only employees with this remark."
+          required: false
+          schema:
+            type: string
+            enum:
+              - REGISTRATION_ASSUMED
+              - REGIME_ASSUMED
+              - PENSION_AGE
+              - PENSIONER_USUAL_SHARES
+              - GCC_UNVERIFIED
+              - NO_BIRTH_DATE
+              - WAGE_DIFFERS
+              - NO_CONTRACT
+              - NO_RATE
+      responses:
+        "200":
+          description: "The same employees in the same order as an Excel workbook (attachment, not cached). Needs payroll.run.export beside the right to read the list, or a role in a pay group that exports. 404 unknown `legal_entity_id`; 400 `q` TOO_LONG, `legal_entity_id` TOO_MANY_ROWS above 20000 employees. Audited."
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/gosi-rates:
     get:
       tags:
@@ -14975,7 +15221,7 @@ paths:
         required: true
       responses:
         "201":
-          description: "The new rate version. Needs payroll.component.manage. 400 a value (OUT_OF_RANGE, TOO_LONG) or `branches` (REQUIRED, DUPLICATE, OUT_OF_RANGE, SUM_MISMATCH); 409 `effective_from` DUPLICATE."
+          description: "The new rate version. Needs payroll.component.manage. 400 a value (OUT_OF_RANGE, TOO_LONG) or `branches` (REQUIRED, DUPLICATE, OUT_OF_RANGE, SUM_MISMATCH); 409 `effective_from` DUPLICATE, or LOCKED_MONTH when it changes whether the commission counts (`counts_commission`) in a month that is locked; 409 `month` PAYROLL_BUSY while a run is being calculated, checked or locked (try again). Calculated runs it reaches ask for a new calculation."
           content:
             application/json:
               schema:
@@ -16894,6 +17140,36 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/raises-without-past-pay:
+    get:
+      tags:
+        - payroll
+      operationId: listRaisesWithoutPastPay
+      description: |-
+        For whoever approves the run (T-0280 S7): the raises that were agreed from a closed month, that this run is the first to pay, and
+        that are not paid for the months between, with the reason somebody gave for it and what became of each of those months. A skipped
+        run pays nobody and has none; the next one has them. Two for the same day are both here, and the one that was recorded later is
+        paid. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The raises that this run pays first and whose months before are not paid, with the reason."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RaiseWithoutPastPayList"
         default:
           description: Any error, in the standard error format.
           content:
@@ -25393,15 +25669,37 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: business_unit_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: pay_group_id
+          in: query
+          description: "The pay group that pays him in the month of his last working day."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: overdue
+          in: query
+          description: "As `ExitCase.overdue`."
+          required: false
+          schema:
+            type: boolean
         - name: sort
           in: query
-          description: "Default CREATED."
+          description: "Default CREATED. NAME_AR, NAME_EN: the full name. PROGRESS: the part of his tasks that is done (`tasks`), cases without tasks last either way."
           required: false
           schema:
             type: string
             enum:
               - CREATED
               - LAST_WORKING_DAY
+              - NAME_AR
+              - NAME_EN
+              - PROGRESS
         - name: order
           in: query
           description: "Default DESC."
@@ -35285,6 +35583,16 @@ components:
             - string
             - "null"
           description: Why, when the line comes from a dated employment change or a salary change from a date; null otherwise.
+        salary_change_kind:
+          oneOf:
+            - $ref: "#/components/schemas/SalaryChangeKind"
+            - type: "null"
+          description: "Of a salary change: a raise, or the correction of an amount that was entered wrong. Left out when nobody said."
+        past_not_paid:
+          oneOf:
+            - $ref: "#/components/schemas/PastNotPaid"
+            - type: "null"
+          description: "Of a raise that was agreed from an earlier day than `effective_date` and whose months between are not paid. Left out otherwise."
     EmploymentEventList:
       type: object
       description: An employee's history, newest first.
@@ -43384,6 +43692,8 @@ components:
         at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet).
         SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to:
         `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290).
+        Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on;
+        `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -43448,6 +43758,7 @@ components:
         - PUNCH_REMINDER
         - ATTENDANCE_SHEET_REMINDER
         - SETTLEMENT_SHEET_WAITING
+        - SALARY_CHANGED
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
@@ -46906,6 +47217,181 @@ components:
           description: The way it takes when none is sent.
         payment_way:
           $ref: "#/components/schemas/PaymentWay"
+    NationalityGroup:
+      type: string
+      description: "Whose citizen an employee is, as social insurance tells people apart. GCC: another state of the Gulf Cooperation Council."
+      enum:
+        - SAUDI
+        - GCC
+        - OTHER
+    InsuranceIssue:
+      type: string
+      description: |-
+        What somebody should look at. Why `basis` is ASSUMED: REGISTRATION_ASSUMED nobody recorded whether he is registered;
+        REGIME_ASSUMED the law of a Saudi follows his hire date; PENSION_AGE a Saudi of pension age without a recorded case;
+        PENSIONER_USUAL_SHARES a recorded pensioner whose usual shares go on; GCC_UNVERIFIED a citizen of another Gulf state,
+        counted as every non-Saudi. Beside it: NO_BIRTH_DATE a Saudi whose age nobody knows; WAGE_DIFFERS the wage HR recorded from
+        the authority is not the contract's for a full month; NO_CONTRACT none in the month; NO_RATE no rate version for it.
+      enum:
+        - REGISTRATION_ASSUMED
+        - REGIME_ASSUMED
+        - PENSION_AGE
+        - PENSIONER_USUAL_SHARES
+        - GCC_UNVERIFIED
+        - NO_BIRTH_DATE
+        - WAGE_DIFFERS
+        - NO_CONTRACT
+        - NO_RATE
+    InsurancePerson:
+      type: object
+      description: "One employee and his social insurance in the month his pay group runs next. Who changes group can have two rows: one in the next run of each."
+      required:
+        - employee
+        - legal_entity_id
+        - pay_group_id
+        - month
+        - from_payslip
+        - nationality
+        - nationality_group
+        - id_number
+        - age
+        - regime
+        - basis
+        - registered
+        - case
+        - reduction
+        - gosi_rate_id
+        - employee_rate_bp
+        - employer_rate_bp
+        - total_rate_bp
+        - branches
+        - insurable_wage
+        - insurable_commission
+        - employee_share
+        - employer_share
+        - issues
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        legal_entity_id:
+          type: string
+          format: uuid
+        pay_group_id:
+          type: string
+          format: uuid
+          description: "The group that pays him in `month`."
+        month:
+          type: string
+          description: "`YYYY-MM`: the month the row is about, the next run of that group; for who is in no next run the first month that group still owes him."
+        from_payslip:
+          type: boolean
+          description: "The run of `month` was sent or approved: the law, the basis, the rates, the wage and the shares are those of its payslip, whatever was recorded since. `registered`, `case` and `issues` are always of today's record."
+        nationality:
+          type: string
+          description: "ISO 3166-1 alpha-3."
+        nationality_group:
+          $ref: "#/components/schemas/NationalityGroup"
+        id_number:
+          type:
+            - string
+            - "null"
+          description: "National ID, else iqama, masked to its last 4. Null when none is recorded, when it cannot be read, and for a reader without people.employee.read for the whole company."
+        age:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "Whole years on the last day of `month`; null without a birth date, and for a reader without people.employee.read for the whole company."
+        regime:
+          $ref: "#/components/schemas/GosiRegime"
+        basis:
+          $ref: "#/components/schemas/GosiBasis"
+        registered:
+          type:
+            - boolean
+            - "null"
+          description: "As recorded for `month`; null = not recorded, he counts as registered."
+        case:
+          oneOf:
+            - $ref: "#/components/schemas/GosiCase"
+            - type: "null"
+          description: "As recorded for `month`; null = not recorded."
+        reduction:
+          oneOf:
+            - $ref: "#/components/schemas/GosiReduction"
+            - type: "null"
+          description: "What of the usual shares is left out; null = nothing."
+        gosi_rate_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "The rate version the shares come from; null when nothing is taken, and with `from_payslip`, which does not name it."
+        employee_rate_bp:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "Basis points; 0 = no share. The three rates are null when nothing can be said: no contract in `month`, or no rate version."
+        employer_rate_bp:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "Basis points, as `employee_rate_bp`."
+        total_rate_bp:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "Both rates together."
+        branches:
+          type: array
+          items:
+            $ref: "#/components/schemas/GosiBranchRate"
+          description: "What the rates are made of; empty when nothing is taken, or the version was entered without a split."
+        insurable_wage:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "The wage both shares are counted from, for his days of `month` (halalas); null when nothing is taken."
+        insurable_commission:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "The fixed monthly commission in that wage, as entered for a full month (halalas); null when none counts."
+        employee_share:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "What the run will take from him (halalas); null as `insurable_wage`."
+        employer_share:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "What the run will count for the employer (halalas); null as `insurable_wage`."
+        issues:
+          type: array
+          items:
+            $ref: "#/components/schemas/InsuranceIssue"
+    InsurancePersonPage:
+      type: object
+      required:
+        - total
+        - items
+        - page
+      properties:
+        total:
+          type: integer
+          format: int64
+          description: How many rows match, on all pages.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InsurancePerson"
+          description: By employee number.
+        page:
+          $ref: "#/components/schemas/PageInfo"
     GosiBranch:
       type: string
       description: "A branch of the social insurance: ANNUITIES pensions, SANED unemployment, HAZARDS occupational hazards (T-0291)."
@@ -46947,7 +47433,9 @@ components:
         - employer_rate_bp
         - min_wage
         - max_wage
+        - counts_commission
         - needs_verification
+        - next_entered_from
         - note
         - created_at
       properties:
@@ -46976,12 +47464,22 @@ components:
         max_wage:
           $ref: "#/components/schemas/Money"
           description: Highest contribution wage per month (halalas).
+        counts_commission:
+          type: boolean
+          description: |-
+            The fixed monthly commission (the allowance COMMISSION_ALLOWANCE) counts in the contribution wage beside basic and housing
+            (T-0291). A commission typed into the run of a month never counts. A ready version goes on as the version before it.
         min_wage:
           $ref: "#/components/schemas/Money"
           description: Lowest contribution wage per month (halalas).
         needs_verification:
           type: boolean
           description: "True for the seeded defaults: check them against GOSI before production use."
+        next_entered_from:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "From this day another version of the regime holds that was entered here, with its own word on the commission (`counts_commission`), also one entered before the company could say it; null = none after this one."
         note:
           type:
             - string
@@ -47026,6 +47524,13 @@ components:
         max_wage:
           $ref: "#/components/schemas/Money"
           description: Halalas, > 0.
+        counts_commission:
+          type:
+            - boolean
+            - "null"
+          description: |-
+            Whether the fixed monthly commission counts in the contribution wage. Left out or null: as the version of this regime that
+            holds on `effective_from` until now. A version that changes it reaches no locked month: 409 `effective_from` LOCKED_MONTH.
         min_wage:
           $ref: "#/components/schemas/Money"
           description: Halalas, ≥ 0 and ≤ `max_wage`.
@@ -47423,6 +47928,18 @@ components:
             Only for a date in a closed month. It is `check` of `…/salary-changes/preview`; saving then also records what the closed months owe him, as it was shown, for the next run to pay. Without it a closed month is refused (MONTH_CLOSED). The preview does not read it.
         housing_allowance:
           $ref: "#/components/schemas/Money"
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/SalaryChangeKind"
+            - type: "null"
+          description: >-
+            What it is; kept with the change. A CORRECTION starts in his open payroll month: 409 `effective_from` MONTH_CLOSED before it, also with `check`, and CORRECTION_SCHEDULED after it. Null = not said.
+        past_not_paid:
+          oneOf:
+            - $ref: "#/components/schemas/PastNotPaid"
+            - type: "null"
+          description: >-
+            Only of a RAISE that was agreed from a closed month and is not paid for it. `effective_from` is then the first day after his last closed month (`earliest_change`). Without it a raise dated in closed months is paid for them (`check`).
         keep_later_changes:
           type: boolean
           description: >-
@@ -47434,6 +47951,138 @@ components:
           description: >-
             3-300 characters; kept in the employment history and the audit.
       additionalProperties: false
+    SalaryChangeKind:
+      type: string
+      description: "What a salary change is: RAISE = his pay changes from a day on; CORRECTION = an amount was entered wrong."
+      enum:
+        - RAISE
+        - CORRECTION
+    PayChangeNotifyInput:
+      type: object
+      required: [ employee_ids ]
+      properties:
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "Who is told, 1-50 employees; the employee himself may be one of them."
+      additionalProperties: false
+    PayChangeToldState:
+      type: string
+      description: >-
+        What came of telling one person. TOLD: he has the notice now. TOLD_BEFORE: he was told of this change before, so nothing new. NO_USER: he has no user that can sign in here, so nobody told him.
+      enum: [ TOLD, TOLD_BEFORE, NO_USER ]
+    PayChangeTold:
+      type: object
+      required: [ employee, state, opens_paper ]
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        state:
+          $ref: "#/components/schemas/PayChangeToldState"
+        opens_paper:
+          type: boolean
+          description: "He may open the history of the employee and the paper of this change today (`people.employee.read`). The notice itself gives nobody that right."
+    PayChangeToldList:
+      type: object
+      required: [ items ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayChangeTold"
+          description: By employee code.
+    PastNotPaid:
+      type: object
+      description: >-
+        A raise that was agreed from an earlier day than it is paid from. The closed months between keep what they paid, and nothing that is worked out for them later brings the raise back; only another raise dated in those months pays it, and its preview says so (`raise_left_unpaid`).
+      required: [ agreed_from, reason ]
+      properties:
+        agreed_from:
+          $ref: "#/components/schemas/CivilDate"
+          description: The day it was agreed from, before the first day it is paid.
+        reason:
+          type: string
+          description: "Why the months between are not paid, 10-300 characters after trimming. Everybody who may read employees sees it in the history of the employee, so a form says so next to the field."
+      additionalProperties: false
+    RaiseWithoutPastPay:
+      type: object
+      description: "A raise that a run pays first and that was agreed from an earlier day, without its past."
+      required: [ employee, agreed_from, effective_from, months, not_paid_reason, reason, changes, recorded_by, recorded_at, history_event_id ]
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        agreed_from:
+          $ref: "#/components/schemas/CivilDate"
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+          description: The first day it is paid.
+        months:
+          type: array
+          items:
+            $ref: "#/components/schemas/RaiseWithoutPastMonth"
+          description: "The months from `agreed_from` until `effective_from` that have a payroll run of his, oldest first, as they are now. A month without one, as those before the company's first run here, is not named: only `agreed_from` tells of it."
+        not_paid_reason:
+          type: string
+          description: Why they are not paid.
+        reason:
+          type:
+            - string
+            - "null"
+          description: "Why the pay changed. Null without `people.employee.read`, and to the employee himself."
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldChange"
+          description: "What changed, as in the employment history."
+        recorded_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "Null for a user without an employee record, and to the employee himself."
+        recorded_at:
+          $ref: "#/components/schemas/Timestamp"
+        history_event_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "Its line in the employment history, where the paper of the decision is. As `reason`."
+    RaiseWithoutPastMonth:
+      type: object
+      description: One month between the two days.
+      required: [ month, state, agreed_amount, paid_amount ]
+      properties:
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        state:
+          $ref: "#/components/schemas/RaiseMonthState"
+        agreed_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "What this raise makes of the amounts it changed (`changes`), a whole month. Only with PAID_BY_LATER_CHANGE and PARTLY_PAID."
+        paid_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "The same amounts as he is paid them in that month, a whole month; the lowest when they moved inside it. As `agreed_amount`. Read from salary changes only: a correction of that month by hand is not in it, and an allowance the later change does not name counts as it was just before this raise."
+    RaiseMonthState:
+      type: string
+      description: >-
+        What a month between the two days of such a raise pays him. NOT_PAID: it is closed and paid him without the raise. OPEN: its run is open, for example after it was opened again, and pays him without the raise. SKIPPED: nobody was paid with it here. PAID_BY_LATER_CHANGE: a change that was recorded later is dated in it and pays him the amount of this raise, or more, for all its days from `agreed_from` on, by its own run or as a difference. PARTLY_PAID: the same with a lower amount, or not for all those days; the rest stays unpaid.
+      enum: [ NOT_PAID, OPEN, SKIPPED, PAID_BY_LATER_CHANGE, PARTLY_PAID ]
+    RaiseWithoutPastPayList:
+      type: object
+      required: [ items ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RaiseWithoutPastPay"
+          description: "By employee code, then as they were recorded: of two for one day the later one is paid, and both are here."
     SalaryChangeRun:
       type: object
       description: >-
@@ -47641,6 +48290,10 @@ components:
           type: boolean
           description: >-
             True when the month was paid with other amounts than the pay that is recorded today gives. The raise does not settle that gap, a correction of the payslip does. Always sent.
+        raise_left_unpaid:
+          type: boolean
+          description: >-
+            An earlier raise was agreed for that month and, on purpose, not paid for it (`past_not_paid`), so `difference` pays that one too. False once a later change is dated from the first of those days: the pay before is the pay of that change. Always sent.
         run_id:
           type: string
           format: uuid
@@ -50107,7 +50760,7 @@ components:
             - $ref: "#/components/schemas/Money"
             - type: "null"
           description: |-
-            The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
+            The wage both shares are counted on: basic + housing, and the fixed monthly commission when the rate version counts it, within the bounds, for the days employed. Null when a payslip
             calculated before T-0278 S10 does not show it (a part month, a wage outside the bounds, or one whose rate is no
             longer on file).
         employee_share:
@@ -50238,6 +50891,14 @@ components:
           description: |-
             The wage the social insurance shares were counted on, in halalas (T-0278 S10). Read `social_insurance` of the payslip
             instead. Not sent for payslips calculated before, and without GOSI terms.
+        insurable_commission:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: |-
+            The fixed monthly commission in that wage, in halalas, as entered for a full month: before the lowest and the highest wage and
+            the days employed (T-0291). Not sent when none counted, and for payslips calculated before.
         gosi_basis:
           description: |-
             Whether the social insurance shares rest on what HR recorded about him (T-0291). Not sent without a contract, and for
@@ -64701,6 +65362,21 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ExitTaskProgress"
             - type: "null"
+        overdue:
+          type:
+            - boolean
+            - "null"
+          description: "Only in the list. The last day to pay (`due_by`) has passed, the case is open, and its dues are not settled: no confirmed settlement that is paid, has nothing to pay, or by which the employee owes."
+        business_unit:
+          description: "Only in the list, and absent when he has none: his business unit now, or when he left."
+          oneOf:
+            - $ref: "#/components/schemas/ExitCasePlace"
+            - type: "null"
+        pay_group:
+          description: "Only in the list: the pay group that pays him in the month of his last working day."
+          oneOf:
+            - $ref: "#/components/schemas/ExitCasePlace"
+            - type: "null"
         events:
           type: array
           description: The history, oldest first; empty in lists.
@@ -64728,6 +65404,21 @@ components:
         cancelled:
           type: integer
           format: int64
+    ExitCasePlace:
+      type: object
+      description: A business unit or a pay group by name.
+      required: [id, name_ar, name_en]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+          description: "null = no English name: show the Arabic one."
     ExitTaskProgress:
       type: object
       description: The tasks that were opened for an exit, as its plan stood then.

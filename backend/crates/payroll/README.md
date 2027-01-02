@@ -101,6 +101,14 @@ deleted one, with its events oldest first: time, who (his employee record; null 
 - **Later pay** (a later change, contract or allowance): 409 `LATER_PAY_EXISTS` with the amounts it moves (`later[]` of the read has the
   same) until `keep_later_changes`. What was entered for a later date
   stays and is always named, also when it equals the pay before it; the rest follows and is named in `moved_later` (b970-2, q970-12).
+- **The kind** (src/salary_kinds.rs, migration 0171, T-0280 S7): `kind` RAISE or CORRECTION, kept with the change and in the employment history. A correction starts
+  in his open payroll month: 409 MONTH_CLOSED before it, also with `check`, and CORRECTION_SCHEDULED after it. Without a kind everything is as before.
+- **A raise whose closed months are not paid** needs a choice and a reason of its own (`past_not_paid`: `agreed_from`, `reason`); without it they are paid (next
+  point). It is recorded from the first day after his last closed month (409 NOT_FIRST_OPEN_DAY), so the closed months go on reading the pay they had: no changed
+  day, correction or reopening brings it back or takes it away. Whoever approves the first run that pays it (a skipped one pays nobody) reads
+  who, why, and per month whether it is unpaid, open again, skipped, paid by a later change or only partly paid by one (with both amounts): `GET /v1/payroll/runs/{run_id}/raises-without-past-pay`. Whoever chose it
+  does not approve that run in somebody's place, the account owner excepted. A later raise dated in those months pays it too, and its preview says so per month (`raise_left_unpaid`, part
+  of `check`).
 - **Dated in a closed month** (src/salary_preview.rs, T-0280 S7): `POST …/salary-changes/preview` shows what the change would owe per closed
   month and stores nothing. A LOCKED month of his legal entity is worked out at the pay before and at the
   new pay, from the days and minutes of its payslip (after its corrections), with the day rules and formulas its run kept. Typed amounts,
@@ -828,6 +836,23 @@ RECALCULATED. Every file of an operation is removed `KEPT_DAYS` (7) after it was
   entered or null. The payslip keeps them (`facts.gosi_branches`) and `social_insurance.branches` splits the two shares it has:
   whole halalas rounded down, the branch with the highest rate (the first of equal ones) takes the rest. No share is counted from them.
 - Another nationality, or another birth date of a Saudi, marks the calculated runs (`time_locks::RecordFollows`).
+- The fixed monthly commission in the contribution wage (T-0291 S-E, 0169): a rate version says whether it counts
+  (`GosiRate.counts_commission`), each law for itself; left out = as the version before. A ready version has no word on it
+  (`carry_commission`): never read the column without it. `gosi::in_month` puts the amount entered for him into `GosiTerms.commission`, before the bounds and the days; the
+  payslip keeps it in `facts.insurable_commission`. A commission typed into a run never counts (question for counsel). A version that
+  changes what counts reaches no locked month (409 LOCKED_MONTH); other versions are taken from any day, as the page says.
+- A new rate version marks the calculated runs it holds for `needs_recalculation` (`gosi::mark_runs`). Whatever calculates, checks or locks a
+  run holds the rates of the company (`gosi::hold_rates`, a shared lock until commit); entering a version takes them alone and never
+  waits: 409 PAYROLL_BUSY. A caller that calculates inside a savepoint takes them before it (`inputs::changed_since_calculation`): undoing
+  a savepoint lets go of the locks taken in it. A rate of NON_SAUDI also marks the runs of pensioners it stands in for. So no version falls between the reading of a calculation and its commit, or beside a lock.
+- The list of the employees and their social insurance (`insurance_people.rs`, T-0291 S-B, `GET /v1/payroll/insurance/people` and
+  `/export`): what the next run of each employee's pay group will take. It has no rule of its own: the law, the rates and the doubts are
+  `gosi::in_month`, the amounts `GosiTerms::contribution`, both also used by the calculation; `insurance_people_db.rs` compares every row
+  with the payslip. A change of the insurance goes into those two, never into the list. Read: `payroll.run.read`, or a role in the pay
+  group for its people; file: `payroll.run.export`, or a role that exports. One row per employee and group: who moves can be in the next
+  run of both. In neither, he stands with the first month his group still owes him, only for who `knows_leavers`. A sent or approved run
+  takes what its payslips say: `from_payslip`, and the remarks stay those of today's record. The age and the masked identity number only with `people.employee.read`
+  for the whole company, the number audited as `people.personal.list_view`; the file as `payroll.insurance.export_people`, without the searched text.
 
 ## Boundaries
 People data only through `people::payroll` (contracts, bank details) and `people::directory`; attendance through

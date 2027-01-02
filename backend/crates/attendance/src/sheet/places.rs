@@ -433,6 +433,31 @@ pub(super) async fn under_review(
     .map_err(query_failed("read the days of a person on sheets under review"))
 }
 
+/// The days of `month` after the closing day of a confirmed sheet of a legal entity that knows `employee`, once they were judged: they are
+/// not stored in its version, and nobody has to look at them again, whichever sheet he belongs to since (q1113-11).
+pub(super) async fn judged_later(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+) -> Result<Vec<Span>, AppError> {
+    sqlx::query_as(
+        "SELECT v.closed_through + 1, $4::date FROM time_sheets s \
+         JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
+         WHERE s.tenant_id = $1 AND s.month = $2 AND s.pay_group_id IS NULL AND NOT s.review_pending \
+           AND s.later_days_version_id = s.current_version_id AND ( \
+             EXISTS (SELECT 1 FROM time_sheet_days d WHERE d.tenant_id = $1 AND d.version_id = v.id AND d.employee_id = $3) \
+             OR EXISTS (SELECT 1 FROM time_sheet_people p WHERE p.tenant_id = $1 AND p.version_id = v.id AND p.employee_id = $3 \
+                          AND p.first_day IS NOT NULL))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(month)
+    .bind(employee)
+    .bind(last_day(month))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the days judged after the closing day"))
+}
+
 async fn has_no_version(
     tx: &mut TenantTx,
     of: SheetOf,

@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2027-01-02 (T-0291 S-B, PR #1091: the insurance list reads through `gosi::in_month` and `GosiTerms::contribution`, as the calculation does; traps: `PageInfo` fields are private, use `next_cursor()`; two sealed identity numbers in a test need two `_bidx` values)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2027-01-02 (T-0279 S3 server, PR #1030: guarantors and description only added to, settlements with files; traps: what he agreed to is read from the installments of schedule version 1, never worked out again from principal and count; a new column on `loans` also goes into the fingerprint of `eos/tests/loan_types`)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-29 (T-0279 S1 built, PR #951: loan months skip / undo / amount; traps: a company skip moves ONE installment (`loans::payroll::move_to_the_end`), runs are locked before loans through `PayrollMonths::hold_runs`, a trial run holds no installment; `tests/isolation` is its own cargo workspace and its static scan wants SQL as literal, concat! or CONST)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0250 group correctness, q852-1/-4/-5/-6)
@@ -38,6 +39,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02 T-0280 S7 kinds of a pay change (#1108, migration 0171) and telling people of one (#1119). A raise can leave its closed months unpaid on purpose
+  (`contract_pay_changes.agreed_from`): it is stored from the first open day, so no closed month ever reads it. Traps: whether a month is paid after all is read from what the run
+  really pays (calculated after the change, or a standing correction), never from the change alone; differences are taken back last first; a skipped run pays nobody, so the
+  list for the approver moves to the next run; a notification gives no right, the paper opens with the reader's own.
 - T-0291 S-A2 (0161): insurance facts hold from a month. `employees_for_period` resolves them for its `from`, so every pay path is
   right without knowing it: never read `gosi_registered` or `gosi_case` of `employees` directly for a past month. The branch split is
   only shown, never calculated with. `sheet_dates()` of the api is `payroll::time_locks::RecordFollows`, so an employee update can answer
@@ -2303,3 +2308,10 @@
 - 2027-01-02 T-0288 S2 to S2d (#1096, #1103 to #1106). Lessons: (1) five stacked PRs were written before one compile; the first test run then showed 20 of 24 red. Take one short turn after each PR. (2) A module that reads through another one's port (`PayrollLocks`) needs the port set in its own constructor: `NoPayrollLocks` is silent. (3) Test people who punch on Friday and Saturday have overtime that must be decided; refuse it in the helper.
 - 2027-01-02 T-0280 S7 (d) and the facts of a raise (#1086, #1093). Lessons: (1) a test set-up has to pass the legal stops of sending too (half the wage): fifteen days off by hand are refused. (2) After a locked run no trial can be
   opened in that legal entity. (3) Payslip facts also go to the employee: what only HR may see is filled when it is read (`skip_deserializing`), never stored. NEXT: run permission_matrix, isolation and the contract comparison on #1093.
+- 2027-01-02 T-0291 S-B and S-E insurance list and commission in the contribution wage (#1091, #1116, migration 0169). Lessons: (1) `created_at > calculated_at` proves nothing: both are the start of their transaction. Mark the runs when
+  the version is stored, under a lock that the reader holds until its commit (`gosi::hold_rates`). (2) The side that stores never waits for that lock (409 PAYROLL_BUSY), so there is no deadlock with a run that is held. (3) A lock taken after a
+  SAVEPOINT is gone when that savepoint is rolled back: take it before. NEXT: CI.
+- 2027-01-02 T-0290 S-H2, places and two orders of the exit cases list (#1125, no migration). Lessons: (1) an order by something another
+  module knows: the API asks for the ids, then that module, and hands the numbers in; the crate keeps its layer. (2) A cursor of an order
+  by name is the person's place, looked up again on the next page. (3) `CivilDate::as_naive` takes `&self`: `option.map(CivilDate::as_naive)`
+  does not compile, a closure does. NEXT: its first CI run.

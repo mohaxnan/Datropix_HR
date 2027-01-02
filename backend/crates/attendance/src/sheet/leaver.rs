@@ -23,7 +23,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::days::SheetDay;
-use super::places::{Places, on_no_sheet, under_review};
+use super::places::{Places, judged_later, on_no_sheet, under_review};
 use super::read::rows_of_day;
 use super::{
     Scope, SheetItemState, SheetItemType, SheetOf, Stored, last_day, reconcile, records_with,
@@ -90,12 +90,12 @@ pub async fn unreviewed_days(
 ) -> Result<LeaverDays, AppError> {
     let today = approvals::saudi_date(now);
     let over = today > to;
-    let is_counted = |day: NaiveDate| {
-        counted
+    let is_in = |spans: &[(NaiveDate, NaiveDate)], day: NaiveDate| {
+        spans
             .iter()
             .any(|(first, last)| (*first..=*last).contains(&day))
     };
-    while from <= to && is_counted(from) {
+    while from <= to && is_in(counted, from) {
         from = from.succ_opt().ok_or_else(AppError::internal)?;
     }
     if from > to {
@@ -125,6 +125,7 @@ pub async fn unreviewed_days(
         (scope.from <= scope.last).then_some(scope)
     };
     let mut found: BTreeMap<NaiveDate, LeaverDay> = BTreeMap::new();
+    let mut done: Vec<(NaiveDate, NaiveDate)> = Vec::new();
     let mut month = from.with_day(1).ok_or_else(AppError::internal)?;
     // The sheet of a pay group with other days than the month can have them in the month after.
     let after = to
@@ -138,6 +139,7 @@ pub async fn unreviewed_days(
                 found.extend(days.into_iter().map(|day| (day.work_date.as_naive(), day)));
             }
         }
+        done.extend(judged_later(tx, person.id, month).await?);
         // What none of those sheets shows. By legal entity: he may have moved within the month.
         let mut left = on_no_sheet(locks, tx, person.id, month).await?;
         left.extend(under_review(tx, person.id, month).await?);
@@ -173,7 +175,7 @@ pub async fn unreviewed_days(
             .checked_add_months(Months::new(1))
             .ok_or_else(AppError::internal)?;
     }
-    found.retain(|day, _| !is_counted(*day));
+    found.retain(|day, _| !is_in(counted, *day) && !is_in(&done, *day));
     let mut days: Vec<LeaverDay> = found.into_values().collect();
     digest(tx, &mut days).await?;
     Ok(LeaverDays { days, over })

@@ -2176,6 +2176,20 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/payroll/insurance/people",
+            "/v1/payroll/insurance/people?issue=WAGE_DIFFERS&limit=10".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/insurance/people/export",
+            "/v1/payroll/insurance/people/export?registered=NOT_RECORDED".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
             "/v1/payroll/gosi-rates",
             "/v1/payroll/gosi-rates".into(),
             None,
@@ -2930,6 +2944,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
                 "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
             })),
             ADMINS,
+        ),
+        // T-0280 S7: a raise whose closed months are not paid, for whoever approves.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/raises-without-past-pay",
+            format!("/v1/payroll/runs/{draft}/raises-without-past-pay"),
+            None,
+            HR,
         ),
         // T-0280 S7: who has months since he joined whose runs were locked without him.
         case(
@@ -4050,7 +4072,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "GET",
             "/v1/eos/exit-cases",
-            "/v1/eos/exit-cases?status=DRAFT".into(),
+            "/v1/eos/exit-cases?status=DRAFT&sort=PROGRESS&overdue=false".into(),
             None,
             ADMINS,
         ),
@@ -5348,7 +5370,8 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
         body,
         allowed: HR,
     };
-    let mut cases = vec![
+    let mut cases =
+        vec![
         case(
             "GET",
             "/v1/people/employees",
@@ -5474,6 +5497,13 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees/{employee_id}/events",
             format!("/v1/people/employees/{employee}/events"),
             None,
+        ),
+        // T-0280 S7: no such line of his, so 404 with the rights.
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/events/{event_id}/notify",
+            format!("/v1/people/employees/{employee}/events/{}/notify", Uuid::nil()),
+            Some(json!({"employee_ids": [employee]})),
         ),
         case(
             "GET",

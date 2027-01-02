@@ -61,7 +61,7 @@ pub enum SettlementOrder {
 }
 
 impl SettlementOrder {
-    const fn sign(self) -> i64 {
+    pub(crate) const fn sign(self) -> i64 {
         match self {
             SettlementOrder::Asc => 1,
             SettlementOrder::Desc => -1,
@@ -128,6 +128,7 @@ struct Search {
     sheets: Option<Vec<&'static str>>,
 }
 
+/// The settlement `s` has a payment that was not undone.
 macro_rules! paid {
     () => {
         "EXISTS (SELECT 1 FROM eos_settlement_payments AS p WHERE p.tenant_id = s.tenant_id AND p.settlement_id = s.id \
@@ -135,6 +136,7 @@ macro_rules! paid {
              WHERE r.tenant_id = p.tenant_id AND r.payment_id = p.id))"
     };
 }
+pub(crate) use paid;
 
 /// $1 to $9 of every statement: [`Search::bound`].
 macro_rules! found {
@@ -254,6 +256,7 @@ async fn open(
             work_location_id: filter.work_location_id,
             position_id: filter.position_id,
             nationality: filter.nationality.as_deref(),
+            ..PeopleFilter::default()
         },
     )
     .await?;
