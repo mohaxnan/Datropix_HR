@@ -812,6 +812,11 @@ pub(crate) fn saved_examples() -> Vec<String> {
         stretches: Vec::new(),
         overtime_by_hand: false,
     };
+    // A month of 31 days.
+    let price = DayPrice {
+        day_basis: DayBasis::Days30,
+        days_in_month: 31,
+    };
     let mut rows = Vec::new();
     for (name, rates) in [
         ("full wage", plain.clone()),
@@ -845,6 +850,8 @@ pub(crate) fn saved_examples() -> Vec<String> {
         for (what, taken) in [
             ("absent 1", days(1, 0)),
             ("absent 5 unpaid 3", days(5, 3)),
+            // All the days of the joiner.
+            ("absent 16", days(16, 0)),
             ("absent 31", days(31, 0)),
             (
                 "sick 4",
@@ -862,8 +869,8 @@ pub(crate) fn saved_examples() -> Vec<String> {
                 },
             ),
         ] {
-            let worth = taken.pay(&policy, &rates, DayPrice::default())
-                - Taken::default().pay(&policy, &rates, DayPrice::default());
+            let worth =
+                taken.pay(&policy, &rates, price) - Taken::default().pay(&policy, &rates, price);
             rows.push(format!("difference {name} {what} = {worth}"));
         }
     }
