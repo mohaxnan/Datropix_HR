@@ -5424,10 +5424,12 @@ export interface paths {
          * @description Months of people of this run whose runs were locked without them (T-0280 S7): somebody joined, and the run of that month had
          *     been locked already, so it has no payslip of him. Every such month from the one he joined in until his first payslip is here,
          *     one row each, when he joined at most 12 months before the month of this run; what is older is not looked for. An undecided month comes
-         *     back in every following run that covers him until somebody decides. Each with what the locked run of that month would have
+         *     back in every following run that covers him until somebody decides. Who left before the month of this run is covered by none any more:
+         *     the runs of his last pay group go on naming him (`left_on`, `problem` LEFT), and the answer is PAID_OTHERWISE. Each with what the locked run of that month would have
          *     paid him, by its own day rules and formulas, from his days and his pay then. The days and minutes of a confirmed attendance sheet count;
          *     without one nothing is taken off for attendance (`attendance`). Overtime and additions are not in it: enter them in this
-         *     run. Nobody is paid before somebody decides; until then his payslip has the warning JOINED_IN_CLOSED_MONTH, which does not
+         *     run. What a later change of his pay gives for a month that a later run paid is not worked out either: enter it by hand. Nobody is paid before somebody decides, nor when his first day, his pay or his sheet of that month
+         *     changed since (`changed`); until then his payslip has the warning JOINED_IN_CLOSED_MONTH, which does not
          *     keep the run from being sent. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run.
          */
         get: operations["listPayrollLateJoiners"];
@@ -5474,8 +5476,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description Takes the decision about one `month` of his back, with a reason: the month is proposed again, in this run while it is open or in the next. Needs and refuses what the decision
-         *     does; 404 also when nothing is decided; 400 `month` INVALID_FORMAT, `reason` LENGTH; 409 `status` IN_SENT_RUN when a run that was sent, approved or locked
+         * @description Takes the decision about one `month` of his back, with a reason: the month is proposed again. Needs and refuses what the decision
+         *     does, an open run of his pay group too (409 `status` RUN_NOT_OPEN); 404 also when this run does not ask about him or nothing is decided; 400 `month` INVALID_FORMAT, `reason` LENGTH; 409 `status` IN_SENT_RUN when a run that was sent, approved or locked
          *     pays it, `check` CHANGED when somebody else took it back and decided again meanwhile. Audited, without the reason.
          */
         post: operations["takeBackPayrollLateJoiner"];
@@ -16939,8 +16941,10 @@ export interface components {
         LateJoinerAttendance: "SHEET" | "NO_SHEET" | "NOT_USED";
         /** @description What HR decided. */
         LateJoinerDecided: {
-            /** @description False once that run is sent, approved or locked. */
+            /** @description False once that run is sent, approved or locked. Taking back needs an open run. */
             can_take_back: boolean;
+            /** @description Of PAY, until a run that pays it is sent: his first day, his pay or his sheet of that month is another now than when it was decided. No run pays it until it is taken back and decided again. */
+            changed: boolean;
             decided_at: components["schemas"]["Timestamp"];
             /** @description Null for a user without an employee record. */
             decided_by: components["schemas"]["EmployeeRef"] | null;
@@ -16981,10 +16985,10 @@ export interface components {
             name_en: string;
         };
         /**
-         * @description Why the month is not worked out; only PAID_OTHERWISE can be decided then. OTHER_LEGAL_ENTITY: the locked run is of another legal entity, which owes him the month. NO_CONTRACT: no contract covers that month. FORMULA_STOPPED: a formula of his pay cannot be worked out. NOTHING_TO_PAY: nothing is left to pay.
+         * @description Why no run can pay the month; only PAID_OTHERWISE can be decided then. OTHER_LEGAL_ENTITY: the locked run is of another legal entity, which owes him the month. NO_CONTRACT: no contract covers that month. FORMULA_STOPPED: a formula of his pay cannot be worked out. NOTHING_TO_PAY: nothing is left to pay. LEFT: he left before the month of this run, so it belongs to his final settlement; `items` and `total` say what he is owed.
          * @enum {string}
          */
-        LateJoinerProblem: "OTHER_LEGAL_ENTITY" | "NO_CONTRACT" | "FORMULA_STOPPED" | "NOTHING_TO_PAY";
+        LateJoinerProblem: "OTHER_LEGAL_ENTITY" | "NO_CONTRACT" | "FORMULA_STOPPED" | "NOTHING_TO_PAY" | "LEFT";
         LateJoinerTakeBackInput: {
             /** @description `YYYY-MM`: which of his months (else 400 `month` INVALID_FORMAT). */
             month: string;
@@ -19739,10 +19743,10 @@ export interface components {
             reason: components["schemas"]["NotCalculatedReason"];
         };
         /**
-         * @description SKIPPED = the month was skipped; NO_RUN = no run ever paid him in it; NOT_PAID = a locked run without a payslip or without a contract for him; OTHER_LEGAL_ENTITY = a run of another legal entity paid him.
+         * @description SKIPPED = the month was skipped; NO_RUN = no run ever paid him in it; NOT_PAID = a locked run without a payslip or without a contract for him; OTHER_LEGAL_ENTITY = a run of another legal entity paid him; PAID_WITH_LATER_RUN = its run was locked before he was entered, and a later run paid it at the pay of then: enter what the new pay adds by hand.
          * @enum {string}
          */
-        NotCalculatedReason: "SKIPPED" | "NO_RUN" | "NOT_PAID" | "OTHER_LEGAL_ENTITY";
+        NotCalculatedReason: "SKIPPED" | "NO_RUN" | "NOT_PAID" | "OTHER_LEGAL_ENTITY" | "PAID_WITH_LATER_RUN";
         Notification: {
             /** @description Who did it (APPROVAL_STEP_TAKEN, T-0206); left out when he has no employee record or the notification does not say (the delegate of the absent approver is told without names). */
             actor?: null | components["schemas"]["NotificationEmployee"];
@@ -21889,6 +21893,8 @@ export interface components {
             /** @description Empty when the month is not worked out. */
             items: components["schemas"]["LateJoinerItem"][];
             joined_on: components["schemas"]["CivilDate"];
+            /** @description His last day, when he left before the month of this run; else null. */
+            left_on: components["schemas"]["CivilDate"] | null;
             /** @description `YYYY-MM`. */
             month: string;
             /** @description Why PAY cannot be decided; null when it can, and once it is decided. */
@@ -22186,7 +22192,7 @@ export interface components {
             files: number;
             /**
              * Format: int64
-             * @description People for whom the run pays the month they joined in, whose run was locked without them: it is owed again
+             * @description People for whom the run pays months since they joined, whose runs were locked without them: they are owed again
              *     (T-0280 S7). Always sent.
              */
             late_joiners?: number;
@@ -22535,8 +22541,8 @@ export interface components {
              *     exit case that is confirmed, a resignation that was approved, a decided end of his contract or a settlement that was sent), has no contract, his consent is missing or the salary is below zero. The next run tries again, T-0279 S5).
              *     FORMULA_STOPPED (the formula of an allowance cannot be worked out for this employee: `facts.formula_stops` says
              *     which and why; the run cannot be sent, T-0280).
-             *     JOINED_IN_CLOSED_MONTH (a month since he joined was locked without him, and nobody decided whether it is paid; said in
-             *     every run until somebody does: `GET /v1/payroll/runs/{run_id}/late-joiners`, T-0280 S7).
+             *     JOINED_IN_CLOSED_MONTH (a month since he joined was locked without him, and nobody decided whether it is paid, or it changed
+             *     since somebody did; said in every run until somebody does: `GET /v1/payroll/runs/{run_id}/late-joiners`, T-0280 S7).
              */
             warnings: string[];
             /**
@@ -23120,25 +23126,18 @@ export interface components {
         };
         /** @description Another pay from a day inside the month (T-0280 S7). The amounts and days are those the payslip was calculated with. */
         PayslipSalaryChange: {
-            /** @description When it was recorded. Null as `changed_by`; sent for somebody without an employee record. */
-            changed_at: components["schemas"]["Timestamp"] | null;
-            /**
-             * @description Who recorded it. Only when ONE payslip of a run is read; null on an employee's own payslip, in a list, when he has no
-             *     employee record, and when the pay moved without a recorded salary change (another contract, an allowance alone).
-             */
-            changed_by: components["schemas"]["EmployeeRef"] | null;
             /**
              * Format: int64
              * @description His days of the month before it, since the change before it: paid by `monthly_wage_before`.
              */
             days: number;
+            /**
+             * Format: int64
+             * @description His days without a contract between `days` and `effective_from`, in neither of them: paid by the pay of the last day of the month.
+             */
+            days_without_contract: number;
             /** @description The first day with the new pay. */
             effective_from: components["schemas"]["CivilDate"];
-            /**
-             * Format: uuid
-             * @description Its line in the employment history, where the paper of the decision is. As `reason`.
-             */
-            history_event_id: string | null;
             /** @description What moved, by code. */
             items: components["schemas"]["PayslipSalaryChangeItem"][];
             /**
@@ -23151,8 +23150,12 @@ export interface components {
              * @description Halalas.
              */
             monthly_wage_now: number;
-            /** @description Why. As `changed_at`, and only for readers with `people.employee.read`, as in the employment history. */
-            reason: string | null;
+            /**
+             * @description Who entered what moved, in the order of `items`: two people can have entered parts of it for the same day. A code that is
+             *     in none was entered by no salary change (another contract, an allowance added on its own). Only when ONE payslip of a
+             *     run is read; empty in a list and for the employee himself, also when he reads the run.
+             */
+            recorded: components["schemas"]["PayslipSalaryChangeRecord"][];
         };
         /** @description One part of the pay that moved. */
         PayslipSalaryChangeItem: {
@@ -23171,6 +23174,21 @@ export interface components {
              * @description Halalas a month; 0 = it ends.
              */
             now: number;
+        };
+        /** @description One salary change behind a PayslipSalaryChange. */
+        PayslipSalaryChangeRecord: {
+            changed_at: components["schemas"]["Timestamp"];
+            /** @description Null when he has no employee record. */
+            changed_by: components["schemas"]["EmployeeRef"] | null;
+            /** @description What he entered last for that day, of `items`. */
+            codes: string[];
+            /**
+             * Format: uuid
+             * @description Its line in the employment history, where the paper of the decision is. As `reason`.
+             */
+            history_event_id: string | null;
+            /** @description Null without `people.employee.read`, which the employment history needs as well. */
+            reason: string | null;
         };
         /** @description How the people of a group get their payslips. */
         PayslipSharing: {

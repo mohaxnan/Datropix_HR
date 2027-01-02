@@ -270,26 +270,28 @@ pub struct RecordedChange {
     pub history_event_id: Uuid,
 }
 
-/// The salary change recorded for each of `days` in the contract that pays `employee_id` then: the last one entered for that
-/// day, not one of an earlier day that was carried on to it. With `until` only what was recorded up to then. No permission
-/// check.
+/// Who entered each part of the pay for each of `days`, in the contract that pays `employee_id` then: by day and the name the
+/// employment history has for the part (`basic_salary`, `allowance:<code>`). The last one who entered THAT part for that day counts; a
+/// part nobody entered is missing, also when another was entered, and so is one that follows an earlier day. With `until` only
+/// what was recorded up to then. No permission check.
 pub async fn recorded_on(
     tx: &mut TenantTx,
     employee_id: Uuid,
     days: &[NaiveDate],
     until: Option<DateTime<Utc>>,
-) -> Result<HashMap<NaiveDate, RecordedChange>, AppError> {
-    let rows: Vec<(NaiveDate, Uuid, DateTime<Utc>, String, Uuid)> = sqlx::query_as(
-        "SELECT DISTINCT ON (p.effective_from) p.effective_from, p.created_by_membership_id, p.created_at, p.reason, \
+) -> Result<HashMap<(NaiveDate, String), RecordedChange>, AppError> {
+    let rows: Vec<(NaiveDate, String, Uuid, DateTime<Utc>, String, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT ON (d.day, change->>'field') d.day, change->>'field', p.created_by_membership_id, p.created_at, p.reason, \
            p.history_event_id \
-         FROM contracts c \
-         JOIN contract_pay_changes p ON p.tenant_id = c.tenant_id AND p.contract_id = c.id \
-         JOIN employment_events e ON e.tenant_id = p.tenant_id AND e.id = p.history_event_id \
-         WHERE c.tenant_id = $1 AND c.employee_id = $2 AND p.effective_from = ANY($3) \
-           AND c.start_date <= p.effective_from AND (c.end_date IS NULL OR c.end_date >= p.effective_from) \
-           AND ($4::timestamptz IS NULL OR p.created_at <= $4) \
-         ORDER BY p.effective_from, c.start_date DESC, c.created_at DESC, \
-           (e.effective_date = p.effective_from) DESC, p.change_no DESC",
+         FROM UNNEST($3::date[]) AS d (day) \
+         CROSS JOIN LATERAL (SELECT c.id FROM contracts c WHERE c.tenant_id = $1 AND c.employee_id = $2 \
+             AND c.start_date <= d.day AND (c.end_date IS NULL OR c.end_date >= d.day) \
+             ORDER BY c.start_date DESC, c.created_at DESC LIMIT 1) AS paying \
+         JOIN contract_pay_changes p ON p.tenant_id = $1 AND p.contract_id = paying.id AND p.effective_from = d.day \
+         JOIN employment_events e ON e.tenant_id = p.tenant_id AND e.id = p.history_event_id AND e.effective_date = d.day \
+         CROSS JOIN LATERAL jsonb_array_elements(e.changes) AS change \
+         WHERE ($4::timestamptz IS NULL OR p.created_at <= $4) AND change->>'field' IS NOT NULL \
+         ORDER BY d.day, change->>'field', p.change_no DESC",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
@@ -300,16 +302,23 @@ pub async fn recorded_on(
     .map_err(query_failed("read who changed a salary"))?;
     Ok(rows
         .into_iter()
-        .map(|(day, membership_id, at, reason, history_event_id)| {
-            let change = RecordedChange {
-                membership_id,
-                at,
-                reason,
-                history_event_id,
-            };
-            (day, change)
-        })
+        .map(
+            |(day, field, membership_id, at, reason, history_event_id)| {
+                let change = RecordedChange {
+                    membership_id,
+                    at,
+                    reason,
+                    history_event_id,
+                };
+                ((day, field), change)
+            },
+        )
         .collect())
+}
+
+/// The name of a recurring allowance in [`recorded_on`].
+pub fn allowance_field(code: &str) -> String {
+    format!("{}{code}", events::ALLOWANCE_FIELD)
 }
 
 /// What is recorded to be paid after `day` instead of the pay of `contract`.

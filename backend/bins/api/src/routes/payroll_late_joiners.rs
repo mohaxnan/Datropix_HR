@@ -1,4 +1,4 @@
-//! Who joined in a month whose run was locked without him (T-0280 S7): `/v1/payroll/runs/{run_id}/late-joiners`. Thin HTTP layer over
+//! Who has months since he joined whose runs were locked without him (T-0280 S7): `/v1/payroll/runs/{run_id}/late-joiners`. Thin HTTP layer over
 //! `payroll::late_joiners`.
 
 use axum::extract::State;
@@ -20,7 +20,7 @@ use crate::routes::payroll::{PayrollRunEmployeePath, PayrollRunPath, caller, mod
     operation_id = "listPayrollLateJoiners",
     params(PayrollRunPath),
     responses(
-        (status = 200, description = "Who joined in the month before this run, which was locked without him, what it would have paid him, and what was decided.", body = PayrollLateJoinerList),
+        (status = 200, description = "Who joined in a month whose run was locked without him, what it would have paid him, and what was decided: every month since he joined, at most 12 back.", body = PayrollLateJoinerList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -339,21 +339,33 @@ pub struct PayslipSalaryChange {
     pub monthly_wage_now: i64,
     /// What moved, by code.
     pub items: Vec<PayslipSalaryChangeItem>,
-    /// Who recorded it. Only when ONE payslip of a run is read; null on an employee's own payslip, in a list, when he has no
-    /// employee record, and when the pay moved without a recorded salary change (another contract, an allowance alone).
+    /// His days without a contract between `days` and `effective_from`, in neither of them: paid by the pay of the last day of the
+    /// month.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub days_without_contract: i64,
+    /// Who entered what moved, in the order of `items`: two people can have entered parts of it for the same day. A code that is in none
+    /// was entered by no salary change (another contract, an allowance added on its own). Only when ONE payslip of a run is read;
+    /// empty in a list and for the employee himself, also when he reads the run.
     #[serde(default, skip_deserializing)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub recorded: Vec<PayslipSalaryChangeRecord>,
+}
+
+/// One salary change behind a [`PayslipSalaryChange`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipSalaryChangeRecord {
+    /// What he entered last for that day, of `items`.
+    pub codes: Vec<String>,
+    /// Null when he has no employee record.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub changed_by: Option<EmployeeRef>,
-    /// When it was recorded. Null as `changed_by`; sent for somebody without an employee record.
-    #[serde(default, skip_deserializing)]
-    #[cfg_attr(feature = "openapi", schema(required = true))]
-    pub changed_at: Option<Timestamp>,
-    /// Why. As `changed_at`, and only for readers with `people.employee.read`, as in the employment history.
-    #[serde(default, skip_deserializing)]
+    pub changed_at: Timestamp,
+    /// Null without `people.employee.read`, which the employment history needs as well.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub reason: Option<String>,
     /// Its line in the employment history, where the paper of the decision is. As `reason`.
-    #[serde(default, skip_deserializing)]
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub history_event_id: Option<Uuid>,
 }
@@ -482,7 +494,8 @@ pub struct Payslip {
     /// contract, his consent is missing or the salary is below zero. The next run tries again, T-0279 S5).
     /// FORMULA_STOPPED (the formula of an allowance cannot be worked out for this employee: `facts.formula_stops` says which
     /// and why; the run cannot be sent, T-0280).
-    /// JOINED_IN_CLOSED_MONTH (a month since he joined was locked without him, and nobody decided whether it is paid; said in
+    /// JOINED_IN_CLOSED_MONTH (a month since he joined was locked without him, and nobody decided whether it is paid, or it
+    /// changed since somebody did; said in
     /// every run until somebody does: `GET /v1/payroll/runs/{run_id}/late-joiners`, T-0280 S7).
     pub warnings: Vec<String>,
     /// The company's names of the line codes that are this employee's own pay components or free names
@@ -1056,8 +1069,8 @@ async fn page_rows(
     .map_err(query_failed("list payslips"))
 }
 
-/// Fills who recorded each change of the pay inside the month, and why. Of a locked run only what was recorded before it was
-/// locked: a later change of the same day is not what this payslip was calculated with.
+/// Fills who recorded each change of the pay inside the month, and why. Only what was recorded before the run was calculated: a later
+/// change of the same day is not what this payslip shows. Nobody is told who changed his own pay.
 async fn name_salary_changes(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
@@ -1067,10 +1080,14 @@ async fn name_salary_changes(
     if changes.is_empty() {
         return Ok(());
     }
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    if own == Some(payslip.employee_id) {
+        return Ok(());
+    }
     let run = load(tx, payslip.run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    let until = run.locked_at.map(|at| at.as_datetime());
+    let until = run.calculated_at.map(|at| at.as_datetime());
     let days: Vec<NaiveDate> = changes
         .iter()
         .map(|change| change.effective_from.as_naive())
@@ -1080,21 +1097,40 @@ async fn name_salary_changes(
     let names = payments::names_of(tx, authors).await?;
     let reads_history = holds(tx, caller, people::EMPLOYEE_READ).await?;
     for change in changes {
-        let Some(one) = recorded.get(&change.effective_from.as_naive()) else {
-            continue;
-        };
-        change.changed_by = names.get(&one.membership_id).cloned();
-        change.changed_at = Some(Timestamp::from_datetime(one.at));
-        if reads_history {
-            change.reason = Some(one.reason.clone());
-            change.history_event_id = Some(one.history_event_id);
+        let day = change.effective_from.as_naive();
+        // (the line of the history, what it says)
+        let mut found: Vec<(Uuid, PayslipSalaryChangeRecord)> = Vec::new();
+        for item in &change.items {
+            let field = match item.code.as_str() {
+                "BASIC" => "basic_salary".to_owned(),
+                "HOUSING" => "housing_allowance".to_owned(),
+                "OTHER" => "other_allowances".to_owned(),
+                code => people::pay_changes::allowance_field(code),
+            };
+            let Some(one) = recorded.get(&(day, field)) else {
+                continue;
+            };
+            let same = found.iter_mut().find(|(id, _)| *id == one.history_event_id);
+            if let Some((_, record)) = same {
+                record.codes.push(item.code.clone());
+                continue;
+            }
+            let record = PayslipSalaryChangeRecord {
+                codes: vec![item.code.clone()],
+                changed_by: names.get(&one.membership_id).cloned(),
+                changed_at: Timestamp::from_datetime(one.at),
+                reason: reads_history.then(|| one.reason.clone()),
+                history_event_id: reads_history.then_some(one.history_event_id),
+            };
+            found.push((one.history_event_id, record));
         }
+        change.recorded = found.into_iter().map(|(_, record)| record).collect();
     }
     Ok(())
 }
 
 /// Needs `payroll.run.read`. 404 unknown run or no payslip of that employee. Who changed the pay inside the month is named here
-/// and nowhere else; the reason only with `people.employee.read`.
+/// and nowhere else, and not to the employee himself; the reason only with `people.employee.read`.
 pub async fn get(
     module: &Payroll,
     caller: &Caller<'_>,

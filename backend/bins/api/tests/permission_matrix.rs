@@ -374,7 +374,7 @@ const MONTH_ORDER_ELSEWHERE: [(&str, &str); 4] = [
     ),
 ];
 
-/// T-0280 S7: a decision needs somebody who joined in the month before an open run, which was locked without him, and the `check`
+/// T-0280 S7: a decision needs somebody with a month since he joined whose run was locked without him, an open run, and the `check`
 /// of what was shown. Every default role (owner, hr_admin allowed through `payroll.run.edit_amounts`; hr_officer, manager, employee
 /// 403) and another company (404) are in crates/payroll tests/late_joiners_db.rs.
 const LATE_JOINERS_ELSEWHERE: [(&str, &str); 2] = [
@@ -2884,7 +2884,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
-        // T-0280 S7: who joined in the month before, whose run was locked without him.
+        // T-0280 S7: who has months since he joined whose runs were locked without him.
         case(
             "GET",
             "/v1/payroll/runs/{run_id}/late-joiners",

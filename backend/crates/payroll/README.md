@@ -148,7 +148,11 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   next run that covers him, on lines EARLIER_MONTH_PAY with `earlier_month`: one for each part of his pay where that run shows the days before joining on lines of
   their own, else one ("other earnings" in the bank file; no wage of this month for the limits of deductions). PAID_OTHERWISE needs a reason and pays nothing; it is the only
   answer where the month cannot be worked out, and where he was in another legal entity, which owes it to him itself. Either is taken back, with a
-  reason, until a run that pays it is sent. A deleted run leaves it owed. While a decision stands the locked run is not reopened (409 `run` RUN_HAS_LATE_JOINERS,
+  reason, in an open run of his pay group and until a run that pays it is sent. Until then the month is worked out again: when his first day, his pay or
+  his sheet of it changed, the decision is `changed`, no run pays it, the warning stands and it is decided again. What a change after that gives, a raise
+  from before it too (`not_calculated` PAID_WITH_LATER_RUN), is entered by hand. Who left before the month of the run is covered by none: the
+  runs of his last pay group go on naming him (`left_on`, `problem` LEFT), only PAID_OTHERWISE answers, and his final settlement reads what is open
+  from `late_joiners::owed_to`. A deleted run leaves it owed. While a decision stands the locked run is not reopened (409 `run` RUN_HAS_LATE_JOINERS,
   and a trigger). Nobody decides about himself, and who decided PAY does not approve the paying run in somebody's place.
 - `expected_version` belongs to one date: read the salary again when the date changes.
 - Rights: `people.employee.write` + `payroll.run.read`, and `payroll.component.manage` when an allowance changes, company-wide. Never
@@ -681,9 +685,10 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
   wage of social insurance stays at the pay of his last day.
 - Readers of lines: `PayLine::component()`, as for the days before joining.
 - `facts.salary_changes` of the payslip says what each change was: its first day, the days before it, the full monthly wage and every part that
-  moved, before and after. The amounts are kept with the payslip. Who recorded it, when, why and its history line are read from
-  `contract_pay_changes` when one payslip of a run is read, never stored and never on his own payslip; the reason and the line need
-  `people.employee.read`. Of a locked run only what was recorded before the lock counts. An allowance alone or another contract has no author.
+  moved, before and after; `days_without_contract` are beside both pays. The amounts are kept with the payslip. Who entered it is `recorded`: for
+  each part the last one who entered THAT part for the day, with when, why and the history line, read from `contract_pay_changes` when one payslip of a run is read.
+  It is never stored and never told to the employee himself; the reason and the line need `people.employee.read`. Only what was recorded
+  before the run was calculated counts. An allowance added on its own or another contract has no author.
 
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and

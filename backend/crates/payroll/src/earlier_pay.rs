@@ -3,8 +3,8 @@
 //!
 //! A change is any day on which another pay starts to be in force: a salary change, another contract, a recurring allowance
 //! that starts or ends. Each stretch of days before the last change is read at the pay of its last day, by the same rules as
-//! the month itself. Days without a contract between two contracts are a stretch of their own and are left to the month: they are paid
-//! at the pay of its last day, as in a run that pays the whole month by it.
+//! the month itself. Days without a contract between two contracts are left to the month: they are paid at the pay of its last day, as
+//! in a run that pays the whole month by it. The payslip counts them beside the days before the change.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -24,7 +24,9 @@ use crate::query_failed;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Stretch {
     pub days: i64,
-    /// The day after them, on which the next pay starts.
+    /// Days without a contract beside them: after them, or before them when there is no stretch before.
+    pub without_contract: i64,
+    /// The day on which the next pay starts.
     pub until: NaiveDate,
     pub pay: PayAmounts,
     pub recurring: Vec<(String, i64)>,
@@ -67,6 +69,7 @@ pub(crate) async fn stretches(
         }
     }
     let mut found: HashMap<Uuid, Vec<Stretch>> = HashMap::new();
+    let mut without: HashMap<Uuid, i64> = HashMap::new();
     for round in rounds {
         let days: Vec<(Uuid, NaiveDate)> =
             round.iter().map(|(id, _, last, _)| (*id, *last)).collect();
@@ -74,10 +77,21 @@ pub(crate) async fn stretches(
         let mut recurring = recurring_on(tx, &days).await?;
         for (employee, days, _, until) in round {
             let Some(pay) = pays.get(&employee) else {
+                match found
+                    .get_mut(&employee)
+                    .and_then(|of_his| of_his.last_mut())
+                {
+                    Some(before) => {
+                        before.without_contract += days;
+                        before.until = until;
+                    }
+                    None => *without.entry(employee).or_default() += days,
+                }
                 continue;
             };
             found.entry(employee).or_default().push(Stretch {
                 days,
+                without_contract: without.remove(&employee).unwrap_or(0),
                 until,
                 pay: *pay,
                 recurring: recurring.remove(&employee).unwrap_or_default(),
@@ -87,9 +101,10 @@ pub(crate) async fn stretches(
     Ok(found)
 }
 
-/// The full monthly pay by code of some days of the month, and the day after them.
+/// The full monthly pay by code of some days of the month; else as [`Stretch`].
 pub(crate) struct PaidThen {
     pub days: i64,
+    pub without_contract: i64,
     pub until: NaiveDate,
     pub parts: BTreeMap<String, i64>,
 }
@@ -104,10 +119,11 @@ pub(crate) fn changes(
 ) -> Vec<PayslipSalaryChange> {
     let last = now.parts_of_a_full_month();
     let after = before.iter().skip(1).map(|then| &then.parts).chain([&last]);
-    let mut days = 0;
+    let (mut days, mut without_contract) = (0, 0);
     let mut found = Vec::new();
     for (then, next) in before.iter().zip(after) {
         days += then.days;
+        without_contract += then.without_contract;
         let codes: BTreeSet<&String> = then.parts.keys().chain(next.keys()).collect();
         let items: Vec<PayslipSalaryChangeItem> = codes
             .into_iter()
@@ -130,13 +146,11 @@ pub(crate) fn changes(
         found.push(PayslipSalaryChange {
             effective_from: CivilDate::from_naive(then.until),
             days: std::mem::take(&mut days),
+            days_without_contract: std::mem::take(&mut without_contract),
             monthly_wage_before: then.parts.values().sum(),
             monthly_wage_now: next.values().sum(),
             items,
-            changed_by: None,
-            changed_at: None,
-            reason: None,
-            history_event_id: None,
+            recorded: Vec::new(),
         });
     }
     found

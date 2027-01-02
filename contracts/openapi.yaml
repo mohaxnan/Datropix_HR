@@ -16168,10 +16168,12 @@ paths:
         Months of people of this run whose runs were locked without them (T-0280 S7): somebody joined, and the run of that month had
         been locked already, so it has no payslip of him. Every such month from the one he joined in until his first payslip is here,
         one row each, when he joined at most 12 months before the month of this run; what is older is not looked for. An undecided month comes
-        back in every following run that covers him until somebody decides. Each with what the locked run of that month would have
+        back in every following run that covers him until somebody decides. Who left before the month of this run is covered by none any more:
+        the runs of his last pay group go on naming him (`left_on`, `problem` LEFT), and the answer is PAID_OTHERWISE. Each with what the locked run of that month would have
         paid him, by its own day rules and formulas, from his days and his pay then. The days and minutes of a confirmed attendance sheet count;
         without one nothing is taken off for attendance (`attendance`). Overtime and additions are not in it: enter them in this
-        run. Nobody is paid before somebody decides; until then his payslip has the warning JOINED_IN_CLOSED_MONTH, which does not
+        run. What a later change of his pay gives for a month that a later run paid is not worked out either: enter it by hand. Nobody is paid before somebody decides, nor when his first day, his pay or his sheet of that month
+        changed since (`changed`); until then his payslip has the warning JOINED_IN_CLOSED_MONTH, which does not
         keep the run from being sent. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run.
       parameters:
         - name: run_id
@@ -16244,8 +16246,8 @@ paths:
         - payroll
       operationId: takeBackPayrollLateJoiner
       description: |-
-        Takes the decision about one `month` of his back, with a reason: the month is proposed again, in this run while it is open or in the next. Needs and refuses what the decision
-        does; 404 also when nothing is decided; 400 `month` INVALID_FORMAT, `reason` LENGTH; 409 `status` IN_SENT_RUN when a run that was sent, approved or locked
+        Takes the decision about one `month` of his back, with a reason: the month is proposed again. Needs and refuses what the decision
+        does, an open run of his pay group too (409 `status` RUN_NOT_OPEN); 404 also when this run does not ask about him or nothing is decided; 400 `month` INVALID_FORMAT, `reason` LENGTH; 409 `status` IN_SENT_RUN when a run that was sent, approved or locked
         pays it, `check` CHANGED when somebody else took it back and decided again meanwhile. Audited, without the reason.
       parameters:
         - name: run_id
@@ -43366,7 +43368,7 @@ components:
       type: object
       description: "Another pay from a day inside the month (T-0280 S7). The amounts and days are those the payslip was calculated with."
       required:
-        [ effective_from, days, monthly_wage_before, monthly_wage_now, items, changed_by, changed_at, reason, history_event_id ]
+        [ effective_from, days, monthly_wage_before, monthly_wage_now, items, days_without_contract, recorded ]
       properties:
         effective_from:
           $ref: "#/components/schemas/CivilDate"
@@ -43388,21 +43390,38 @@ components:
           items:
             $ref: "#/components/schemas/PayslipSalaryChangeItem"
           description: What moved, by code.
+        days_without_contract:
+          type: integer
+          format: int64
+          description: "His days without a contract between `days` and `effective_from`, in neither of them: paid by the pay of the last day of the month."
+        recorded:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipSalaryChangeRecord"
+          description: |-
+            Who entered what moved, in the order of `items`: two people can have entered parts of it for the same day. A code that is
+            in none was entered by no salary change (another contract, an allowance added on its own). Only when ONE payslip of a
+            run is read; empty in a list and for the employee himself, also when he reads the run.
+    PayslipSalaryChangeRecord:
+      type: object
+      description: One salary change behind a PayslipSalaryChange.
+      required: [ codes, changed_by, changed_at, reason, history_event_id ]
+      properties:
+        codes:
+          type: array
+          items:
+            type: string
+          description: "What he entered last for that day, of `items`."
         changed_by:
           oneOf:
             - $ref: "#/components/schemas/EmployeeRef"
             - type: "null"
-          description: |-
-            Who recorded it. Only when ONE payslip of a run is read; null on an employee's own payslip, in a list, when he has no
-            employee record, and when the pay moved without a recorded salary change (another contract, an allowance alone).
+          description: Null when he has no employee record.
         changed_at:
-          oneOf:
-            - $ref: "#/components/schemas/Timestamp"
-            - type: "null"
-          description: "When it was recorded. Null as `changed_by`; sent for somebody without an employee record."
+          $ref: "#/components/schemas/Timestamp"
         reason:
           type: [string, "null"]
-          description: "Why. As `changed_at`, and only for readers with `people.employee.read`, as in the employment history."
+          description: "Null without `people.employee.read`, which the employment history needs as well."
         history_event_id:
           type: [string, "null"]
           format: uuid
@@ -45715,12 +45734,13 @@ components:
     NotCalculatedReason:
       type: string
       description: >-
-        SKIPPED = the month was skipped; NO_RUN = no run ever paid him in it; NOT_PAID = a locked run without a payslip or without a contract for him; OTHER_LEGAL_ENTITY = a run of another legal entity paid him.
+        SKIPPED = the month was skipped; NO_RUN = no run ever paid him in it; NOT_PAID = a locked run without a payslip or without a contract for him; OTHER_LEGAL_ENTITY = a run of another legal entity paid him; PAID_WITH_LATER_RUN = its run was locked before he was entered, and a later run paid it at the pay of then: enter what the new pay adds by hand.
       enum:
         - SKIPPED
         - NO_RUN
         - NOT_PAID
         - OTHER_LEGAL_ENTITY
+        - PAID_WITH_LATER_RUN
     PayComponentInput:
       type: object
       description: A new recurring component.
@@ -46614,7 +46634,7 @@ components:
           type: integer
           format: int64
           description: |-
-            People for whom the run pays the month they joined in, whose run was locked without them: it is owed again
+            People for whom the run pays months since they joined, whose runs were locked without them: they are owed again
             (T-0280 S7). Always sent.
         entries:
           type: integer
@@ -47025,8 +47045,8 @@ components:
             exit case that is confirmed, a resignation that was approved, a decided end of his contract or a settlement that was sent), has no contract, his consent is missing or the salary is below zero. The next run tries again, T-0279 S5).
             FORMULA_STOPPED (the formula of an allowance cannot be worked out for this employee: `facts.formula_stops` says
             which and why; the run cannot be sent, T-0280).
-            JOINED_IN_CLOSED_MONTH (a month since he joined was locked without him, and nobody decided whether it is paid; said in
-            every run until somebody does: `GET /v1/payroll/runs/{run_id}/late-joiners`, T-0280 S7).
+            JOINED_IN_CLOSED_MONTH (a month since he joined was locked without him, and nobody decided whether it is paid, or it changed
+            since somebody did; said in every run until somebody does: `GET /v1/payroll/runs/{run_id}/late-joiners`, T-0280 S7).
         work_days:
           $ref: "#/components/schemas/WorkDays"
           description: |-
@@ -47221,12 +47241,13 @@ components:
         - NOT_USED
     LateJoinerProblem:
       type: string
-      description: "Why the month is not worked out; only PAID_OTHERWISE can be decided then. OTHER_LEGAL_ENTITY: the locked run is of another legal entity, which owes him the month. NO_CONTRACT: no contract covers that month. FORMULA_STOPPED: a formula of his pay cannot be worked out. NOTHING_TO_PAY: nothing is left to pay."
+      description: "Why no run can pay the month; only PAID_OTHERWISE can be decided then. OTHER_LEGAL_ENTITY: the locked run is of another legal entity, which owes him the month. NO_CONTRACT: no contract covers that month. FORMULA_STOPPED: a formula of his pay cannot be worked out. NOTHING_TO_PAY: nothing is left to pay. LEFT: he left before the month of this run, so it belongs to his final settlement; `items` and `total` say what he is owed."
       enum:
         - OTHER_LEGAL_ENTITY
         - NO_CONTRACT
         - FORMULA_STOPPED
         - NOTHING_TO_PAY
+        - LEFT
     LateJoinerItem:
       type: object
       description: A part of the amount.
@@ -47248,7 +47269,7 @@ components:
     LateJoinerDecided:
       type: object
       description: What HR decided.
-      required: [ id, decision, reason, decided_by, decided_at, paid_in_run_id, can_take_back ]
+      required: [ id, decision, reason, decided_by, decided_at, paid_in_run_id, can_take_back, changed ]
       properties:
         id:
           type: string
@@ -47271,16 +47292,24 @@ components:
           description: "The run whose payslip has it, also while it is open. Null before one is calculated, and for PAID_OTHERWISE."
         can_take_back:
           type: boolean
-          description: "False once that run is sent, approved or locked."
+          description: "False once that run is sent, approved or locked. Taking back needs an open run."
+        changed:
+          type: boolean
+          description: "Of PAY, until a run that pays it is sent: his first day, his pay or his sheet of that month is another now than when it was decided. No run pays it until it is taken back and decided again."
     PayrollLateJoiner:
       type: object
       description: "One month of a person whose run was locked without him. One person can have several rows, one for each `month`."
-      required: [ employee, joined_on, closed_run_id, month, employed_days, attendance, items, total, insurable_wage, problem, check, decision ]
+      required: [ employee, joined_on, left_on, closed_run_id, month, employed_days, attendance, items, total, insurable_wage, problem, check, decision ]
       properties:
         employee:
           $ref: "#/components/schemas/EmployeeRef"
         joined_on:
           $ref: "#/components/schemas/CivilDate"
+        left_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "His last day, when he left before the month of this run; else null."
         closed_run_id:
           type: string
           format: uuid

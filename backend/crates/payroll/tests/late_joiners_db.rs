@@ -15,11 +15,13 @@ use group_world::*;
 use kernel::ErrorCode;
 use payroll::late_joiners::{
     self, LateJoinerAttendance, LateJoinerDecision, LateJoinerDecisionInput, LateJoinerProblem,
-    LateJoinerTakeBackInput, PayrollLateJoiner,
+    LateJoinerTakeBackInput, OwedEarlierMonth, OwedEarlierMonthState, PayrollLateJoiner,
 };
 use payroll::payslips::Payslip;
 use payroll::reopen::PayrollRunReopenInput;
 use payroll::runs::PayrollRun;
+use payroll::salary::{self, EmployeeSalaryChangeInput};
+use payroll::salary_preview::{self, NotCalculatedReason};
 use uuid::Uuid;
 
 const WARNING: &str = "JOINED_IN_CLOSED_MONTH";
@@ -254,13 +256,44 @@ async fn the_month_he_joined_in_is_paid_once_by_the_next_run() {
             .can_take_back
     );
     let sent = take_back(&w, at).await;
-    refused(sent, ErrorCode::Conflict, "status", "IN_SENT_RUN");
+    refused(sent, ErrorCode::Conflict, "status", "RUN_NOT_OPEN");
     let closed = decide(&w, at, &otherwise(REASON)).await;
     refused(closed, ErrorCode::Conflict, "status", "RUN_NOT_OPEN");
     let march = w.open(group, "2027-03").await;
     w.calculate(march).await;
     assert_eq!(earlier(&payslip(&w, march, late).await), (0, false));
     assert!(list(&w, march).await.is_empty());
+    let sent = take_back(&w, (march, late)).await;
+    refused(sent, ErrorCode::Conflict, "status", "IN_SENT_RUN");
+
+    // A raise from before all of it: January was paid, with February's run, and its difference is not worked out.
+    let first = kernel::CivilDate::from_naive("2027-01-21".parse().unwrap());
+    let now = salary::salary_on(&w.module, &caller(&w.hr), late, Some(first))
+        .await
+        .unwrap();
+    let raise = EmployeeSalaryChangeInput {
+        effective_from: now.on,
+        basic_salary: kernel::Money::from_halalas(500_000),
+        housing_allowance: now.housing_allowance,
+        other_allowances: now.other_allowances,
+        allowances: Vec::new(),
+        reason: String::new(),
+        expected_version: now.version,
+        keep_later_changes: false,
+        check: None,
+    };
+    let owed = salary_preview::preview(&w.module, &caller(&w.hr), late, &raise)
+        .await
+        .unwrap();
+    let left_out: Vec<_> = owed
+        .not_calculated
+        .iter()
+        .map(|one| (one.month.as_str(), one.reason))
+        .collect();
+    assert_eq!(
+        left_out,
+        [("2027-01", NotCalculatedReason::PaidWithLaterRun)]
+    );
     w.db.drop_database().await;
 }
 
@@ -699,5 +732,220 @@ async fn of_two_decisions_at_once_one_stands() {
     let lost = one.and(other);
     refused(lost, ErrorCode::Conflict, "decision", "DECIDED");
     assert_eq!(list(&w, february).await.len(), 1);
+    w.db.drop_database().await;
+}
+
+async fn execute(w: &World, sql: &'static str, employee: Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let done = sqlx::query(sql).bind(employee).execute(&mut *tx).await;
+    assert_eq!(done.unwrap().rows_affected(), 1);
+    tx.commit().await.unwrap();
+}
+
+async fn owed(w: &World, employee: Uuid) -> Vec<OwedEarlierMonth> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let owed = late_joiners::owed_to(&mut tx, employee).await.unwrap();
+    tx.rollback().await.unwrap();
+    owed
+}
+
+/// He left before anybody decided: no run covers him, and those of his group go on naming him until somebody says how he was paid.
+/// Then no later run has the month, and the locked one stays locked.
+#[tokio::test]
+async fn whoever_left_is_named_until_somebody_answers() {
+    let w = world().await;
+    let (january, late) = joined(&w).await;
+    let group = w.default_group().await;
+    let twin = payslip(&w, january.id, w.people[2]).await;
+    execute(
+        &w,
+        "UPDATE employees SET end_date = DATE '2027-02-15' WHERE id = $1",
+        late,
+    )
+    .await;
+    let february = w.open(group, "2027-02").await;
+    assert_eq!(
+        list(&w, february).await[0].left_on,
+        None,
+        "it still pays him"
+    );
+    locked(&w, february).await;
+
+    let march = w.open(group, "2027-03").await;
+    w.calculate(march).await;
+    let other = group_of(&w, late, "2027-04-01").await;
+    let rows = list(&w, march).await;
+    let [one] = &rows[..] else { panic!("{rows:?}") };
+    assert_eq!((one.employee.id, one.month.as_str()), (late, "2027-01"));
+    assert_eq!(
+        one.left_on.map(|day| day.to_string()).as_deref(),
+        Some("2027-02-15")
+    );
+    assert_eq!(
+        (one.problem, &one.check),
+        (Some(LateJoinerProblem::Left), &None)
+    );
+    assert_eq!(one.total, twin.gross_amount);
+    let at = (march, late);
+    let error = decide(&w, at, &pay(Some("x".into()))).await.unwrap_err();
+    assert_eq!(error.details[1].code, "LEFT");
+    let undecided = OwedEarlierMonth {
+        month: "2027-01".into(),
+        closed_run_id: january.id,
+        state: OwedEarlierMonthState::Undecided,
+        amount: None,
+        run_id: None,
+    };
+    assert_eq!(owed(&w, late).await, std::slice::from_ref(&undecided));
+
+    decide(&w, at, &otherwise(REASON)).await.unwrap();
+    assert!(owed(&w, late).await.is_empty());
+    let back = take_back(&w, at).await.unwrap();
+    assert_eq!(back[0].left_on, one.left_on);
+    assert_eq!(owed(&w, late).await, [undecided]);
+    decide(&w, at, &otherwise(REASON)).await.unwrap();
+    locked(&w, march).await;
+
+    // Answered for good: April neither offers nor pays it, and January is not opened again.
+    let april = w.open(group, "2027-04").await;
+    w.calculate(april).await;
+    assert!(list(&w, april).await.is_empty());
+    let again = decide(&w, (april, late), &pay(Some("x".into()))).await;
+    refused(again, ErrorCode::Conflict, "decision", "DECIDED");
+    let reopen = PayrollRunReopenInput {
+        reason: "Somebody was forgotten".into(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: true,
+    };
+    let reopened =
+        payroll::reopen::reopen(&w.module, &caller(&w.owner), &meta(), january.id, &reopen).await;
+    refused(reopened, ErrorCode::Conflict, "run", "RUN_HAS_LATE_JOINERS");
+    let elsewhere = w.open(other, "2027-04").await;
+    assert!(list(&w, elsewhere).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// Another pay group of the same legal entity, with `employee` in it from `month` on.
+async fn group_of(w: &World, employee: Uuid, month: &str) -> Uuid {
+    let other = group(w, "مجموعة أخرى").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_group_members (tenant_id, legal_entity_id, employee_id, pay_group_id, from_month) \
+         VALUES ($1, $2, $3, $4, $5::date)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.entity)
+    .bind(employee)
+    .bind(other)
+    .bind(month)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    other
+}
+
+/// For a final settlement: the run that has it is named while it is open, and nothing is owed once it was sent.
+#[tokio::test]
+async fn a_settlement_reads_what_is_still_owed() {
+    let w = world().await;
+    let (january, late) = joined(&w).await;
+    assert_eq!(
+        owed(&w, late).await[0].state,
+        OwedEarlierMonthState::Undecided
+    );
+    let february = w.open(w.default_group().await, "2027-02").await;
+    let check = list(&w, february).await[0].check.clone();
+    let decided = decide(&w, (february, late), &pay(check)).await.unwrap();
+    let wanted = |run_id| OwedEarlierMonth {
+        month: "2027-01".into(),
+        closed_run_id: january.id,
+        state: OwedEarlierMonthState::DecidedNotPaid,
+        amount: Some(decided.total),
+        run_id,
+    };
+    assert_eq!(owed(&w, late).await, [wanted(None)]);
+    w.calculate(february).await;
+    assert_eq!(owed(&w, late).await, [wanted(Some(february))]);
+    locked(&w, february).await;
+    assert!(owed(&w, late).await.is_empty());
+    assert!(owed(&w, w.people[2]).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// His pay or his first day changed after somebody decided: the amount that was shown is paid by no run, which says so, until the
+/// month is decided again. A run that was calculated before the change is not sent.
+#[tokio::test]
+async fn a_month_that_changed_after_the_decision_is_decided_again() {
+    let w = world().await;
+    let (_, late) = joined(&w).await;
+    let february = w.open(w.default_group().await, "2027-02").await;
+    let at = (february, late);
+    let check = list(&w, february).await[0].check.clone();
+    let first = decide(&w, at, &pay(check)).await.unwrap();
+    assert!(!first.decision.unwrap().changed);
+
+    execute(
+        &w,
+        "UPDATE contracts SET basic_salary = 600000 WHERE employee_id = $1",
+        late,
+    )
+    .await;
+    let shown = list(&w, february).await;
+    assert!(shown[0].decision.as_ref().unwrap().changed);
+    assert_eq!(shown[0].total, first.total, "what was decided");
+    w.calculate(february).await;
+    assert_eq!(earlier(&payslip(&w, february, late).await), (0, true));
+
+    let proposed = take_back(&w, at).await.unwrap();
+    assert!(proposed[0].total > first.total);
+    let second = decide(&w, at, &pay(proposed[0].check.clone())).await;
+    assert!(!second.unwrap().decision.unwrap().changed);
+    w.calculate(february).await;
+    let paid = (proposed[0].total.halalas(), false);
+    assert_eq!(earlier(&payslip(&w, february, late).await), paid);
+
+    hired(&w, late, "2027-01-25").await;
+    let sent = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), february).await;
+    refused(sent, ErrorCode::Conflict, "run", "INPUTS_CHANGED");
+    w.calculate(february).await;
+    assert_eq!(earlier(&payslip(&w, february, late).await), (0, true));
+    hired(&w, late, "2027-01-21").await;
+
+    // What changes after the run was locked changes nothing in it.
+    locked(&w, february).await;
+    hired(&w, late, "2027-01-25").await;
+    assert_eq!(earlier(&payslip(&w, february, late).await), paid);
+    assert!(
+        !list(&w, february).await[0]
+            .decision
+            .as_ref()
+            .unwrap()
+            .changed
+    );
+    w.db.drop_database().await;
+}
+
+/// Taking back is for whoever may decide now: on an open run of the group he is in. His old group's run and a locked one are none.
+#[tokio::test]
+async fn a_decision_is_taken_back_in_an_open_run_of_his_group() {
+    let w = world().await;
+    let (january, late) = joined(&w).await;
+    let old = w.default_group().await;
+    let other = group_of(&w, late, "2027-02-01").await;
+    let of_the_old = w.open(old, "2027-02").await;
+    let his = w.open(other, "2027-02").await;
+    let undecided = list(&w, his).await;
+    assert_eq!(undecided[0].closed_run_id, january.id);
+    decide(&w, (his, late), &otherwise(REASON)).await.unwrap();
+
+    let error = take_back(&w, (of_the_old, late)).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let closed = take_back(&w, (january.id, late)).await;
+    refused(closed, ErrorCode::Conflict, "status", "RUN_NOT_OPEN");
+    locked(&w, his).await;
+    let closed = take_back(&w, (his, late)).await;
+    refused(closed, ErrorCode::Conflict, "status", "RUN_NOT_OPEN");
+    assert_eq!(list(&w, his).await.len(), 1, "it stands");
     w.db.drop_database().await;
 }

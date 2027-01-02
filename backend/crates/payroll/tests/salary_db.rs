@@ -2851,6 +2851,14 @@ async fn the_payslip_says_who_changed_the_pay_inside_the_month() {
     input.basic_salary = Money::from_halalas(690_000);
     input.reason = "Synthetic corrected raise".to_owned();
     let raise = w.change(&input).await.unwrap();
+    // Somebody without an employee record changes only the housing from the same day, and an allowance starts then on its own.
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let second = member_with_role(migrator, app, w.tenant, DefaultRole::HrAdmin).await;
+    let mut input = w.form(day(2027, 1, 11)).await;
+    input.housing_allowance = Money::from_halalas(HOUSING + 30_000);
+    input.reason = "Synthetic housing".to_owned();
+    let housing = w.change_as(&second, w.person, &input).await.unwrap();
+    w.allowance("بدل عمل", 20_000, day(2027, 1, 11), None).await;
     w.allowance("بدل جوال", 31_000, day(2027, 1, 21), None)
         .await;
     w.calculate(january).await;
@@ -2875,82 +2883,136 @@ async fn the_payslip_says_who_changed_the_pay_inside_the_month() {
             .iter()
             .map(|item| (item.name_ar.as_deref(), item.before, item.now))
             .collect();
-        (
-            one.effective_from,
-            one.days,
-            one.monthly_wage_before,
-            one.monthly_wage_now,
-            items,
-        )
+        let days = (one.days, one.days_without_contract);
+        let wages = (one.monthly_wage_before, one.monthly_wage_now);
+        (one.effective_from, days, wages, items)
     };
     assert_eq!(seen.len(), 2);
+    let (from, days, wages, mut items) = of(0);
+    items.sort_by_key(|item| item.1);
+    assert_eq!((from, days), (civil(day(2027, 1, 11)), (10, 0)));
+    assert_eq!(wages, (wage, wage + 140_000));
     assert_eq!(
-        of(0),
-        (
-            civil(day(2027, 1, 11)),
-            10,
-            wage,
-            wage + 90_000,
-            vec![(None, BASIC, 690_000)]
-        )
+        items,
+        [
+            (Some("بدل عمل"), 0, 20_000),
+            (None, HOUSING, HOUSING + 30_000),
+            (None, BASIC, 690_000)
+        ]
     );
-    assert_eq!(seen[0].items[0].code, "BASIC");
     assert_eq!(
         of(1),
         (
             civil(day(2027, 1, 21)),
-            10,
-            wage + 90_000,
-            wage + 121_000,
+            (10, 0),
+            (wage + 140_000, wage + 171_000),
             vec![(Some("بدل جوال"), 0, 31_000)]
         )
     );
-    assert_eq!(seen[0].changed_by.as_ref().map(|who| who.id), Some(w.own));
-    assert!(seen[0].changed_at.is_some());
-    assert_eq!(seen[0].reason.as_deref(), Some("Synthetic corrected raise"));
-    assert_eq!(seen[0].history_event_id, Some(raise.history_event_id));
-    // No salary change was recorded for it.
-    let nobody = &seen[1];
-    assert!(nobody.changed_by.is_none() && nobody.changed_at.is_none());
-    assert!(nobody.reason.is_none() && nobody.history_event_id.is_none());
+    // Each part with whoever entered it; the allowance was entered by no salary change, and neither was the later one.
+    let [basic, other] = &seen[0].recorded[..] else {
+        panic!("{seen:?}")
+    };
+    assert_eq!(
+        (&basic.codes[..], &other.codes[..]),
+        (&["BASIC".to_owned()][..], &["HOUSING".to_owned()][..])
+    );
+    assert_eq!(basic.changed_by.as_ref().map(|who| who.id), Some(w.own));
+    assert_eq!(basic.reason.as_deref(), Some("Synthetic corrected raise"));
+    assert_eq!(basic.history_event_id, Some(raise.history_event_id));
+    assert!(other.changed_by.is_none(), "no employee record");
+    assert_eq!(other.reason.as_deref(), Some("Synthetic housing"));
+    assert_eq!(other.history_event_id, Some(housing.history_event_id));
+    assert!(seen[1].recorded.is_empty());
 
     // Without the right to the employment history: who and when, not why.
     let short = read(&w.hr, &NoHistory).await;
-    assert_eq!(short[0].changed_by, seen[0].changed_by);
-    assert_eq!(short[0].changed_at, seen[0].changed_at);
-    assert!(short[0].reason.is_none() && short[0].history_event_id.is_none());
+    assert_eq!(short[0].recorded.len(), 2);
+    for (one, full) in short[0].recorded.iter().zip(&seen[0].recorded) {
+        assert_eq!(one.changed_by, full.changed_by);
+        assert_eq!(one.changed_at, full.changed_at);
+        assert!(one.reason.is_none() && one.history_event_id.is_none());
+    }
 
-    // Recorded after the month was locked: not what this payslip was calculated with.
-    w.move_to(january, RunStatus::Locked).await;
+    // Recorded after the calculation, in an open run and in a locked one: not what this payslip was calculated with.
     let mut input = w.form(day(2027, 1, 11)).await;
     input.basic_salary = Money::from_halalas(720_000);
     input.reason = "Synthetic later raise".to_owned();
     input.keep_later_changes = true;
-    input.check = Some(w.preview_as(&w.hr, w.person, &input).await.unwrap().check);
-    w.change(&input).await.unwrap();
+    w.change_as(&second, w.person, &input).await.unwrap();
+    assert_eq!(read(&w.hr, &ACCESS).await, seen);
+    w.move_to(january, RunStatus::Locked).await;
     assert_eq!(read(&w.hr, &ACCESS).await, seen);
 
-    // His own payslip and what is stored: the same amounts, nobody named.
+    // In the list of the run, and for himself in it and on his own payslip: the same amounts, nobody named.
+    let page = kernel::PageRequest {
+        limit: 50,
+        cursor: None,
+    };
+    let listed = payroll::payslips::list(&w.module, &caller(&w.hr), january, &page)
+        .await
+        .unwrap()
+        .items;
+    let listed = listed.into_iter().find(|one| one.employee_id == w.person);
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query("UPDATE employees SET membership_id = $2 WHERE id = $1")
         .bind(w.person)
-        .bind(w.employee.membership_id)
+        .bind(second.membership_id)
         .execute(&mut *tx)
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    let own = payroll::payslips::get_own(&w.module, &caller(&w.employee), january)
+    let own = payroll::payslips::get_own(&w.module, &caller(&second), january)
+        .await
+        .unwrap();
+    for unnamed in [
+        listed.unwrap().facts.salary_changes,
+        read(&second, &ACCESS).await,
+        own.facts.salary_changes,
+    ] {
+        assert_eq!(unnamed.len(), 2);
+        assert_eq!(unnamed[0].items, seen[0].items);
+        assert!(unnamed.iter().all(|one| one.recorded.is_empty()));
+    }
+    w.db.drop_database().await;
+}
+
+/// Between two contracts nobody employed him by one: those days are in neither pay and are said.
+#[tokio::test]
+async fn days_between_two_contracts_are_counted_on_the_payslip() {
+    let w = world().await;
+    let input = CalculationSettingsInput {
+        salary_change_in_month: Some(SalaryChangeInMonth::FromItsDay),
+        ..CalculationSettingsInput::default()
+    };
+    calculation_settings::set(&w.module, &caller(&w.hr), &meta(), None, &input)
+        .await
+        .unwrap();
+    let ends = "UPDATE contracts SET end_date = $2 WHERE employee_id = $1";
+    w.execute(ends, w.person, day(2027, 1, 5)).await;
+    let starts = "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
+         housing_allowance) SELECT tenant_id, id, 'INDEFINITE', $2, 48, 640000, 150000 FROM employees WHERE id = $1";
+    w.execute(starts, w.person, day(2027, 1, 11)).await;
+    w.new_basic(day(2027, 1, 20), 700_000).await;
+    let january = w.calculated("2027-01").await;
+    let changes = payroll::payslips::get(&w.module, &caller(&w.hr), january, w.person)
         .await
         .unwrap()
         .facts
         .salary_changes;
-    assert_eq!(own.len(), 2);
-    assert_eq!(own[0].items, seen[0].items);
-    assert!(own.iter().all(|one| {
-        one.changed_by.is_none()
-            && one.changed_at.is_none()
-            && one.reason.is_none()
-            && one.history_event_id.is_none()
-    }));
+    let said: Vec<_> = changes
+        .iter()
+        .map(|one| {
+            let days = (one.days, one.days_without_contract);
+            (one.effective_from, days, one.recorded.len())
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (civil(day(2027, 1, 11)), (5, 5), 0),
+            (civil(day(2027, 1, 20)), (9, 0), 1)
+        ]
+    );
     w.db.drop_database().await;
 }

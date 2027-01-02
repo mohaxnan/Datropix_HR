@@ -2357,6 +2357,7 @@ pub(crate) async fn months_of(
                 before.push(EarlierPay::of(&then, stretch.days));
                 paid_then.push(crate::earlier_pay::PaidThen {
                     days: stretch.days,
+                    without_contract: stretch.without_contract,
                     until: stretch.until,
                     parts: then.parts_of_a_full_month(),
                 });
@@ -2564,7 +2565,8 @@ pub(crate) async fn calculate_up_to(
     let mut corrections =
         crate::corrections::owed_for_run(tx, run_id, &ids, from, basis.sent_at).await?;
     // T-0280 S7: months since somebody joined whose runs were locked without him. What nobody decided about is only said.
-    let mut late = crate::late_joiners::owed_for_run(tx, run_id, &ids, from, basis.sent_at).await?;
+    let mut late =
+        crate::late_joiners::owed_for_run(module, tx, run_id, &ids, from, basis.sent_at).await?;
     let undecided = crate::late_joiners::undecided(tx, &run).await?;
 
     sqlx::query("DELETE FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2")
@@ -2598,9 +2600,11 @@ pub(crate) async fn calculate_up_to(
         );
         facts.carried_forward.extend(corrected.carried);
         facts.outside_run.extend(corrected.outside_run);
-        let late = late.remove(&employee.id).unwrap_or_default();
+        let owed_late = late.by_employee.remove(&employee.id).unwrap_or_default();
         if month.is_none() {
-            let owed = late.iter().map(crate::late_joiners::LateJoinerPay::carried);
+            let owed = owed_late
+                .iter()
+                .map(crate::late_joiners::LateJoinerPay::carried);
             facts.carried_forward.extend(owed);
         }
         let mut warnings: Vec<&str> = Vec::new();
@@ -2693,7 +2697,7 @@ pub(crate) async fn calculate_up_to(
                 for line in corrected.lines {
                     result.add(line);
                 }
-                for line in late
+                for line in owed_late
                     .iter()
                     .flat_map(|pay| pay.lines(run.day_rules.joiner_difference))
                 {
@@ -2728,7 +2732,7 @@ pub(crate) async fn calculate_up_to(
                 (result.lines.clone(), Some(result))
             }
         };
-        if undecided.contains(&employee.id) {
+        if undecided.contains(&employee.id) || late.changed.contains(&employee.id) {
             warnings.push(crate::late_joiners::WARNING);
         }
         if month_read.partial {

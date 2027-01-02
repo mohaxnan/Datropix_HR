@@ -13,7 +13,7 @@
 //! `reviewed_at` and `approval_request_id` are written when it is sent and never cleared; the trigger of
 //! migration 0058 checks the same again, with the approval request itself.
 //!
-//! What the run pays or takes of payslip corrections (T-0203) and of the month somebody joined in stands only in the lines of its payslips:
+//! What the run pays or takes of payslip corrections (T-0203) and of months since somebody joined stands only in the lines of its payslips:
 //! with them gone it is owed again, so [`take_apart`] reads whose it is before it deletes them.
 
 use std::collections::BTreeSet;
@@ -66,7 +66,7 @@ pub struct PayrollRunDeletion {
     /// Corrections of earlier payslips that the run pays or takes back, in full or in part: that amount is
     /// owed again.
     pub corrections: i64,
-    /// People for whom the run pays the month they joined in, whose run was locked without them: it is owed again
+    /// People for whom the run pays months since they joined, whose runs were locked without them: they are owed again
     /// (T-0280 S7). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub late_joiners: i64,

@@ -88,6 +88,9 @@ pub enum NotCalculatedReason {
     NotPaid,
     /// A run of another legal entity paid him.
     OtherLegalEntity,
+    /// Its run was locked before he was entered, and a later run paid it (T-0280 S7), at the pay of then. What the new pay adds to it
+    /// is not worked out: enter it by hand.
+    PaidWithLaterRun,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -649,6 +652,12 @@ async fn closed_months(
         });
     }
     left_out.retain(|month, _| !worked_out.contains(month));
+    // `month` is the one after the last closed month now.
+    for month in crate::late_joiners::paid_later(tx, employee_id, (first, month)).await? {
+        if let Some(reason) = left_out.get_mut(&month) {
+            *reason = NotCalculatedReason::PaidWithLaterRun;
+        }
+    }
     let left_out = left_out
         .into_iter()
         .map(|(month, reason)| NotCalculatedMonth {

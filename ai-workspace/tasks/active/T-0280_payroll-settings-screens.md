@@ -1181,6 +1181,22 @@ Proven in `salary_db` (`the_payslip_says_who_changed_the_pay_inside_the_month`).
 calculation_settings_db 6, salary_db and sheet_pay_db (one red each, a wrong test set-up, repaired and green). Still to run: permission_matrix, isolation,
 written contract against the server. Row q0167-1 (claude-db, small): a decision that was taken back could be made to stand again by SQL of the api role; a trigger in a later migration.
 
+**Review of #1086 and #1093 (2027-01-02), repaired together on #1093's branch**
+
+| Row | Done |
+| --- | --- |
+| q1086-1 | Who left before anybody decided stays listed in the runs of his last pay group (`left_on`, `problem` LEFT; only PAID_OTHERWISE). `late_joiners::owed_to` tells his final settlement what is open; the settlement itself is built by the agent of the exit area |
+| q1086-2 | A month whose first day, pay or sheet changed after the decision is `changed`: no run pays it until it is decided again, and a run calculated before the change is not sent (INPUTS_CHANGED) |
+| q1086-3 | A raise dated before such a month says PAID_WITH_LATER_RUN: what it adds is entered by hand |
+| q1086-4 | Taking back needs an open run of his pay group, with a test |
+| q1086-5 | Words: every month since he joined, at most 12 back |
+| q1086-6, later | The locked runs are read group by group when many people are proposed: read `months_of` once for each closed run |
+| q1093 B1 | Each part of the pay has its own author (`recorded`); a part that no salary change entered has none |
+| q1093 B2 | Only what was recorded before the calculation counts, not before the lock |
+| q1093-1 | `days_without_contract` between two contracts |
+| q1093-2 | Decided by claude-orch: amounts before and after stay on his own payslip and in the list, without names |
+| q1093-3, -4 | Nobody is named to the employee himself, also through the run; the list of a run is tested |
+
 ## S3p web (claude-web, 2027-01-02): the whole pay items page, element by element
 
 Branch `task/T-0280-pay-items-whole-page-web`, on `task/T-0280-joined-0152`; the comparison itself was made on `task/T-0280-joined-0148` (0df9febd2). All five tabs compared with the approved prototype and the private build sheets, by somebody who built only part of them. The tables are private evidence, with claude-orch. Done here, web only:
