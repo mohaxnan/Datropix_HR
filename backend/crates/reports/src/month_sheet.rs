@@ -706,6 +706,7 @@ mod tests {
                 suspicious_days: Vec::new(),
                 team_reviews: Vec::new(),
                 without_effect: false,
+                left_out: false,
                 facts_key: None,
                 pay_run_state: SheetPayRunState::None,
                 differences: SheetDifferenceCounts::default(),

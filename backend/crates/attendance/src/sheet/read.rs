@@ -368,6 +368,7 @@ pub(super) async fn header(
         suspicious_days: suspicious_days(people, records),
         team_reviews,
         without_effect: confirmed.is_some_and(|version| version.without_effect),
+        left_out: confirmed.is_some_and(|version| version.left_out),
         facts_key: None,
         pay_run_state,
         differences,

@@ -110,6 +110,7 @@ async fn confirm(w: &World) {
     let input = SheetConfirmInput {
         facts_key: header(w).await.facts_key.unwrap(),
         without_effect: true,
+        left_out: false,
         reason: Some(REASON.into()),
     };
     let meta = RequestMeta::default();

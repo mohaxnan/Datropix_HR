@@ -53,7 +53,12 @@ pub struct SheetConfirmInput {
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub without_effect: bool,
-    /// 3-300 characters; only with `without_effect`.
+    /// Leave the whole sheet out of pay although people punched (T-0288): pay takes nothing from attendance for anybody on it, and a day
+    /// corrected later opens no difference. Needs `reason`. Opening the sheet again undoes it.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub left_out: bool,
+    /// 3-300 characters; only with `without_effect` or `left_out`.
     #[serde(default)]
     pub reason: Option<String>,
 }
@@ -118,6 +123,9 @@ pub struct SheetEvent {
     pub closed_through: Option<CivilDate>,
     /// Confirmed with no effect on pay.
     pub without_effect: bool,
+    /// Left out of pay as a whole although people punched; `without_effect` is true then too (T-0288). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub left_out: bool,
     /// Why it was reopened, or confirmed without effect.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub reason: Option<String>,

@@ -19,6 +19,7 @@ use sqlx::Row;
 use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
 
+use super::days::SheetDay;
 use super::switches::{self, SheetSwitches};
 use super::waiting::{SheetForPay, for_pay};
 use super::{SheetDayValue, SheetKey, SheetOf, last_day, reconcile, records_with, scope_of};
@@ -32,8 +33,10 @@ pub struct PayVersion {
     pub number: i32,
     pub confirmed_at: DateTime<Utc>,
     pub confirmed_by: Uuid,
-    /// Confirmed for a month without any punch: attendance changes no pay.
+    /// Confirmed without effect: attendance changes no pay.
     pub without_effect: bool,
+    /// The whole sheet was left out on purpose although people punched (T-0288 S2c); always without effect.
+    pub left_out: bool,
 }
 
 /// One sheet of the month.
@@ -59,7 +62,7 @@ pub struct PayDays {
     pub days: Vec<(NaiveDate, SheetDayValue)>,
     /// What his pay group stated when the sheet was confirmed (T-0280). None: an open sheet, or one confirmed before 0140.
     pub switches: Option<SheetSwitches>,
-    /// HR left him out, or the confirmed sheet does not know him (recorded after the confirmation).
+    /// HR left him or the whole sheet out, or the confirmed sheet does not know him (recorded after the confirmation).
     pub left_out: bool,
 }
 
@@ -125,6 +128,7 @@ pub async fn pay_month(
             confirmed_at: version.at,
             confirmed_by: version.by,
             without_effect: version.without_effect,
+            left_out: version.left_out,
         });
         for person in &here {
             let mut left_out = records.exclusions.contains_key(&person.id);
@@ -138,7 +142,7 @@ pub async fn pay_month(
                 .collect();
             left_out |= days.is_empty()
                 && on(person, scope.last).is_some()
-                && version.is_some_and(|version| !version.without_effect);
+                && version.is_some_and(|version| version.left_out || !version.without_effect);
             let switches = records
                 .switches
                 .as_ref()
@@ -194,8 +198,8 @@ pub async fn confirmations(
     tx: &mut TenantTx,
     versions: &[Uuid],
 ) -> Result<HashMap<Uuid, PayVersion>, AppError> {
-    let rows: Vec<(Uuid, i32, DateTime<Utc>, Uuid, bool)> = sqlx::query_as(
-        "SELECT id, version_no, confirmed_at, confirmed_by_membership_id, without_effect \
+    let rows: Vec<(Uuid, i32, DateTime<Utc>, Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT id, version_no, confirmed_at, confirmed_by_membership_id, without_effect, left_out \
          FROM time_sheet_versions WHERE tenant_id = $1 AND id = ANY($2)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -205,17 +209,69 @@ pub async fn confirmations(
     .map_err(query_failed("read confirmations of sheets"))?;
     Ok(rows
         .into_iter()
-        .map(|(id, number, confirmed_at, confirmed_by, without_effect)| {
-            let version = PayVersion {
-                id,
-                number,
-                confirmed_at,
-                confirmed_by,
-                without_effect,
-            };
-            (id, version)
-        })
+        .map(
+            |(id, number, confirmed_at, confirmed_by, without_effect, left_out)| {
+                let version = PayVersion {
+                    id,
+                    number,
+                    confirmed_at,
+                    confirmed_by,
+                    without_effect,
+                    left_out,
+                };
+                (id, version)
+            },
+        )
         .collect())
+}
+
+/// What a sheet that was left out as a whole holds of some people (T-0288 S2c).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LeftOutPunches {
+    /// Those with a punch on one of its days.
+    pub people: i64,
+    /// Their days with a punch, those of everybody together.
+    pub days: i64,
+}
+
+/// For each of `sheets` that is left out as a whole: the punches of `people` on it that pay does not take, as they are now. The other
+/// sheets are missing.
+pub async fn left_out_punches(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    sheets: &BTreeSet<SheetKey>,
+    people: &[Uuid],
+) -> Result<HashMap<SheetKey, LeftOutPunches>, AppError> {
+    let (locks, calendar) = (module.payroll_locks.as_ref(), module.calendar.as_ref());
+    let mut found = HashMap::new();
+    for key in sheets {
+        let Some(scope) = scope_of(locks, tx, key.of, key.month, module.now()).await? else {
+            continue;
+        };
+        if !scope.version().is_some_and(|version| version.left_out) {
+            continue;
+        }
+        let facts = people::directory::employee_facts_of(tx, people).await?;
+        let histories = entity_histories(tx, &facts).await?;
+        let days = (scope.from, scope.last);
+        let computed = crate::report::compute_days(calendar, tx, &facts, days, None).await?;
+        let mut punches = LeftOutPunches::default();
+        for (employee, days) in &computed {
+            let Some(history) = histories.get(employee) else {
+                continue;
+            };
+            let here = days.iter().filter(|day| {
+                let places = &scope.places;
+                places.here(scope.key(), *employee, history, day.date)
+                    && SheetDay::from(*day).has_punch()
+            });
+            let count = i64::try_from(here.count()).unwrap_or(i64::MAX);
+            punches.people += i64::from(count > 0);
+            punches.days += count;
+        }
+        found.insert(*key, punches);
+    }
+    Ok(found)
 }
 
 // --- differences ----------------------------------------------------------------------------------

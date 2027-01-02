@@ -82,9 +82,9 @@ pub use month_end::{
     MONTH_END_JOB, MonthEndHandler, Ran, entities as month_end_entities, run as run_month_end,
 };
 pub use pay::{
-    AddedDifference, ChangedDays, CorrectedMonth, OpenDay, PayDays, PayMonth, PaySheet, PayVersion,
-    added_differences, confirmations, corrected_month, differences_of, open_days, pay_month,
-    settled_outside, versions_in_force, versions_of,
+    AddedDifference, ChangedDays, CorrectedMonth, LeftOutPunches, OpenDay, PayDays, PayMonth,
+    PaySheet, PayVersion, added_differences, confirmations, corrected_month, differences_of,
+    left_out_punches, open_days, pay_month, settled_outside, versions_in_force, versions_of,
 };
 pub use places::{GroupSheet, SheetKey, SheetOf, SheetPlaces};
 pub use read::{ItemFilter, PeopleFilter, employees, items, sheet};
@@ -126,6 +126,8 @@ struct Version {
     /// The first judged day when it is before the month (T-0288 S2).
     counted_from: Option<NaiveDate>,
     without_effect: bool,
+    /// Left out of pay as a whole, on purpose (T-0288 S2c); always without effect.
+    left_out: bool,
     policy: SheetPolicy,
 }
 
@@ -499,7 +501,7 @@ macro_rules! stored_columns {
         "s.id, s.legal_entity_id, s.pay_group_id, s.month, s.version_count, \
          s.later_days_version_id IS NOT DISTINCT FROM s.current_version_id AS later_days_judged, \
          v.id AS version_id, v.confirmed_by_membership_id, v.confirmed_at, v.closed_through, \
-         v.counted_from, v.without_effect, v.policy, \
+         v.counted_from, v.without_effect, v.left_out, v.policy, \
          CASE WHEN s.review_pending THEN v.review_request_id END AS review_request_id"
     };
 }
@@ -519,6 +521,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, AppError> {
                 closed_through: row.try_get("closed_through").map_err(read())?,
                 counted_from: row.try_get("counted_from").map_err(read())?,
                 without_effect: row.try_get("without_effect").map_err(read())?,
+                left_out: row.try_get("left_out").map_err(read())?,
                 policy: serde_json::from_value(policy).map_err(|_| {
                     tracing::error!("the policy of a confirmed attendance sheet is not readable");
                     AppError::internal()

@@ -290,6 +290,10 @@ enum Verdict {
 fn verdict(now: &SheetDay, version: &Version, known: &Known, whole: bool) -> Verdict {
     let before = known.paid();
     let pending = known.pending.as_ref();
+    // HR left the whole sheet out: nothing that changes on it reaches pay (T-0288 S2c).
+    if version.left_out {
+        return pending.map_or(Verdict::Nothing, |(id, _)| Verdict::Void(*id));
+    }
     let after = match pending.map(|(_, value)| value).or(before) {
         Some(stored) if !whole => with_short(stored, now.short_minutes),
         _ => now.value_after(&version.policy, before),
@@ -790,6 +794,7 @@ mod tests {
             closed_through: date(30),
             counted_from: None,
             without_effect,
+            left_out: false,
             policy: SheetPolicy {
                 attendance_source: SheetAttendanceSource::ConfirmedSheet,
                 late_deduction: rule,

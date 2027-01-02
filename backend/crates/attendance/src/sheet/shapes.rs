@@ -106,6 +106,9 @@ pub struct TimeSheet {
     pub team_reviews: Vec<SheetTeamReview>,
     /// Confirmed with no effect on pay.
     pub without_effect: bool,
+    /// Confirmed and left out of pay as a whole although people punched; `without_effect` is true then too (T-0288). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub left_out: bool,
     /// The numbers of the sheet as one text; sent back to confirm it. Null on a confirmed sheet and
     /// when the caller does not read everybody on the sheet.
     #[cfg_attr(feature = "openapi", schema(required = true))]

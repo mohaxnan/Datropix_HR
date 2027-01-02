@@ -3159,6 +3159,18 @@ async fn review_once(
         facts["outside_run_people"] = json!(outside.len());
         facts["outside_run_total"] = json!(outside.iter().sum::<i64>());
     }
+    // A whole sheet was left out of this run: the approver is told how much attendance he passes over (T-0288 S2c).
+    let used = attendance_month::used_by_run(&mut tx, run_id).await?;
+    let sheets: BTreeSet<_> = used.sheets.keys().copied().collect();
+    let crew: Vec<Uuid> = payslips.iter().map(|one| one.employee_id).collect();
+    let time = &module.attendance;
+    let left_out = attendance::sheet::left_out_punches(time, &mut tx, &sheets, &crew).await?;
+    if !left_out.is_empty() {
+        let people: i64 = left_out.values().map(|one| one.people).sum();
+        let days: i64 = left_out.values().map(|one| one.days).sum();
+        facts["attendance_left_out_people"] = json!(people);
+        facts["attendance_left_out_days"] = json!(days);
+    }
     let engine = &module.attendance.approvals;
     let request = SubmitInput {
         request_type_code: APPROVAL_TYPE_CODE.to_owned(),

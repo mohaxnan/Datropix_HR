@@ -77,8 +77,22 @@ pub struct RunAttendanceSheet {
     /// Null while it is open, and for a user without an employee record.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub confirmed_by: Option<EmployeeRef>,
-    /// Confirmed for a month without any punch: attendance changes no pay.
+    /// Confirmed without effect: attendance changes no pay.
     pub without_effect: bool,
+    /// Set when the whole sheet was left out on purpose although people punched: what this run does not take (T-0288). `without_effect`
+    /// is true then too. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub left_out: Option<RunSheetLeftOut>,
+}
+
+/// The punches of a sheet that was left out as a whole (T-0288), of the people of this run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunSheetLeftOut {
+    /// Those who punched on one of its days.
+    pub people_with_punches: i64,
+    /// Their days with a punch, those of everybody together.
+    pub days_with_punches: i64,
 }
 
 /// Overtime of one person in the last calculation.
@@ -248,6 +262,9 @@ pub async fn of_run(
         .collect();
     let days =
         attendance::sheet::days_of(&module.attendance, &mut tx, wanted.iter().copied()).await?;
+    let crew: Vec<Uuid> = payslips.iter().map(|one| one.employee_id).collect();
+    let time = &module.attendance;
+    let left_out = attendance::sheet::left_out_punches(time, &mut tx, &wanted, &crew).await?;
     let org = module.attendance.approvals.org.clone();
     let names = org.names(&mut tx, &people).await?;
     tx.commit().await?;
@@ -281,6 +298,13 @@ pub async fn of_run(
             confirmed_at: version.map(|version| Timestamp::from_datetime(version.confirmed_at)),
             confirmed_by: version.and_then(|version| names.get(&version.confirmed_by).cloned()),
             without_effect: version.is_some_and(|version| version.without_effect),
+            left_out: version.filter(|version| version.left_out).map(|_| {
+                let punches = left_out.get(&sheet).copied().unwrap_or_default();
+                RunSheetLeftOut {
+                    people_with_punches: punches.people,
+                    days_with_punches: punches.days,
+                }
+            }),
         }
     });
     let waits_for = named(&waits.members);

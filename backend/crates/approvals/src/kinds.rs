@@ -266,6 +266,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
             "above_half_total",
             "outside_run_people",
             "outside_run_total",
+            "attendance_left_out_people",
+            "attendance_left_out_days",
         ],
         record_type: Some("PAYROLL_RUN"),
         task_event: None,

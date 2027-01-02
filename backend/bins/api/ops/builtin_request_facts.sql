@@ -114,6 +114,7 @@ not_compared (type_code, fact_key) AS (
            ('payroll_run', 'above_half_count'), ('payroll_run', 'above_half_total'),
            ('payroll_run', 'earlier_salary_people'), ('payroll_run', 'earlier_salary_total'),
            ('payroll_run', 'outside_run_people'), ('payroll_run', 'outside_run_total'),
+           ('payroll_run', 'attendance_left_out_people'), ('payroll_run', 'attendance_left_out_days'),
            ('payroll_run', 'outside_run_excess_people'), ('payroll_run', 'outside_run_excess'),
            ('attendance_review', 'legal_entity_name_ar'), ('attendance_review', 'legal_entity_name_en'),
            ('attendance_review', 'employee_count')

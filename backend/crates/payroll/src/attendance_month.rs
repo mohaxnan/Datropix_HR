@@ -623,12 +623,14 @@ pub(crate) async fn read(
             let last = own.map_or(yesterday, |sheet| sheet.last);
             let own_version = own.and_then(|sheet| sheet.version);
             month.unrecorded = match own_version {
-                Some(version) => version.without_effect,
+                // Left out on purpose: everybody has ATTENDANCE_LEFT_OUT instead.
+                Some(version) => version.without_effect && !version.left_out,
                 None => last >= from && !attendance::punches::any_punch(tx, crew, from, to).await?,
             };
             // After an early closing day the rest of the month becomes differences of the next one.
             month.partial = own_version.is_none() && last < to;
-            month.computed_to = (last >= from && !month.unrecorded).then_some(last);
+            let counted = !month.unrecorded && !own_version.is_some_and(|one| one.left_out);
+            month.computed_to = (last >= from && counted).then_some(last);
             if sheets.sheets.iter().any(|sheet| sheet.version.is_none()) {
                 month.month_warnings.push(ATTENDANCE_NOT_CONFIRMED);
             }
@@ -1579,6 +1581,7 @@ pub(crate) mod tests {
             confirmed_at: DateTime::<Utc>::UNIX_EPOCH,
             confirmed_by: Uuid::nil(),
             without_effect: false,
+            left_out: false,
         };
         let on = |code: &str, on: bool| Switches(BTreeMap::from([(code.to_owned(), on)]));
         let now = on(crate::calc::SHORT_HOURS, true);

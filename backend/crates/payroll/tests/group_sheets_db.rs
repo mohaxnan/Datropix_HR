@@ -87,6 +87,7 @@ async fn confirm_by(w: &World, who: &Principal, of: impl Into<SheetOf>, month: &
     let input = SheetConfirmInput {
         facts_key: read.facts_key.unwrap(),
         without_effect: false,
+        left_out: false,
         reason: None,
     };
     sheet::confirm(&time, &owner, &meta(), of, month, &input)
@@ -645,6 +646,7 @@ async fn the_named_reviewer_confirms_the_sheet_of_his_group_only() {
         let input = SheetConfirmInput {
             facts_key: String::new(),
             without_effect: false,
+            left_out: false,
             reason: None,
         };
         forbidden(
@@ -691,5 +693,85 @@ async fn the_named_reviewer_confirms_the_sheet_of_his_group_only() {
         sheet::difference(&time, &him, found.items[0].id).await,
         "a difference",
     );
+    w.db.drop_database().await;
+}
+
+/// S2c: the whole sheet is left out on purpose. Pay takes nothing from attendance, the run and its approver are told how much that
+/// is, a day corrected later opens no difference, and opening the sheet brings everything back.
+#[tokio::test]
+async fn a_whole_sheet_left_out_takes_nothing_and_says_so() {
+    let w = world().await;
+    let cut = group(&w, "مجموعة ب").await;
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    placed(&w, 1, cut, "2027-02").await;
+    placed(&w, 2, cut, "2027-02").await;
+    punches(&w, &[(1, day(2, 24)), (1, day(2, 20))]).await;
+    let (time, owner, of) = (time(&w), caller(&w.owner), of_group(&w, cut));
+    let facts_key = sheet::sheet(&time, &owner, of, "2027-02")
+        .await
+        .unwrap()
+        .facts_key
+        .unwrap();
+    let mut input = SheetConfirmInput {
+        facts_key,
+        without_effect: true,
+        left_out: false,
+        reason: Some("A synthetic reason".into()),
+    };
+    refused(
+        sheet::confirm(&time, &owner, &meta(), of, "2027-02", &input).await,
+        ErrorCode::Conflict,
+        "without_effect",
+        "HAS_PUNCHES",
+    );
+    (input.without_effect, input.left_out) = (false, true);
+    let reason = input.reason.take();
+    refused(
+        sheet::confirm(&time, &owner, &meta(), of, "2027-02", &input).await,
+        ErrorCode::ValidationFailed,
+        "reason",
+        "REQUIRED",
+    );
+    input.reason = reason;
+    sheet::confirm(&time, &owner, &meta(), of, "2027-02", &input)
+        .await
+        .unwrap();
+    let read = sheet::sheet(&time, &owner, of, "2027-02").await.unwrap();
+    assert!(read.left_out && read.without_effect);
+
+    let run = w.open(cut, "2027-02").await;
+    w.calculate(run).await;
+    for who in [1, 2] {
+        let slip = slip(&w, run, who).await;
+        assert_eq!(days(&slip), (0, 0));
+        assert!(slip.warnings.iter().any(|one| one == "ATTENDANCE_LEFT_OUT"));
+        assert!(
+            !slip
+                .warnings
+                .iter()
+                .any(|one| one == "NO_ATTENDANCE_RECORDED")
+        );
+        // Nothing on his payslip says that he was there.
+        assert_eq!(slip.facts.attendance_computed_to, None);
+    }
+    let seen = run_attendance::of_run(&w.module, &owner, run)
+        .await
+        .unwrap();
+    assert_eq!(seen.state, RunAttendanceState::Used);
+    let left = seen.sheets[0].left_out.unwrap();
+    assert_eq!((left.people_with_punches, left.days_with_punches), (1, 2));
+    locked(&w, run).await;
+    let request = w.run(run).await.approval_request_id.unwrap();
+    let engine = &w.module.attendance.approvals;
+    let sent = approvals::requests::get(engine, &owner, request)
+        .await
+        .unwrap();
+    let facts = serde_json::to_value(&sent).unwrap().to_string();
+    assert!(facts.contains("attendance_left_out_days"), "{facts}");
+
+    arrives(&w, 1, day(2, 10)).await;
+    assert!(waiting(&w).await.is_empty());
     w.db.drop_database().await;
 }
