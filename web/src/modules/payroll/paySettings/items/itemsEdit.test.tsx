@@ -444,6 +444,18 @@ describe('switches with a rule of their own', () => {
     expect(await screen.findByText('أُوقف «رحلة عمل».')).toBeInTheDocument();
   });
 
+  it('flight tickets stay on while requests are open, with their number and the way to them (T-0297)', async () => {
+    const api = setup([
+      http.patch(ITEM, () => HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: 'r', details: [{ field: 'stopped', code: 'IN_OPEN_TICKETS' }, { field: 'ticket_count', code: '4' }] } }, { status: 409 })),
+    ]);
+    const { user } = await open('additions', api, { codes: [...ALL, 'payroll.ticket.read', 'payroll.ticket.manage'] });
+    await user.click(row('ADD_READY_FLIGHT_TICKET').getByRole('switch'));
+    const question = await dialog();
+    expect(await question.findByText(/لأن طلبات تذاكر تنتظر القرار.*عددها: 4\./)).toBeInTheDocument();
+    expect(question.getByRole('link', { name: 'افتح تذاكر الموظفين' })).toHaveAttribute('href', '/tickets/manage');
+    expect(question.getByText('لا يمكن طلب تذاكر طيران جديدة ما دام موقوفًا.')).toBeInTheDocument();
+  });
+
   it('deleting it is refused the same way; who may not open the trips gets no link', async () => {
     const api = setup([http.delete(ITEM, openTrips('code'))]);
     const { user } = await open('additions', api);
