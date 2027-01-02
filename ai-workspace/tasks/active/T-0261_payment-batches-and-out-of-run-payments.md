@@ -81,8 +81,10 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
   3. The same with the run approved, and with it locked; and with his salary prepared, paid, and its transfer cancelled: the settlement takes the month in none of them.
   4. The settlement claims the days while the run with his payslip is open: locking is refused, and nothing is in a block. After a new calculation the lock works, as case 1.
   5. Case 4, and then the settlement is cancelled and its days are free: the next calculation pays him, and he is in his block once.
-  6. His salary is carried to a later month, then he leaves: the settlement does not take the carried month; that month is in a block of the later run, as `earlier`.
-  7. A locked run without transfers is reopened after case 2 or 3 (transfer cancelled), he loses his payslip, and the settlement takes the month: paid by the settlement only.
+  6. His unpaid January is carried to February, and the settlement takes February: it does not take January. Sending February closes the carry, and January is due in the
+     `rest` of his block of the January run again, with its whole net. (The carry itself: `eos/tests/last_salary_db.rs`, `an_unpaid_salary_before_it_stays_with_its_run`.)
+  7. A locked run without transfers is reopened after case 2 or 3 (transfer cancelled), he loses his payslip, and the settlement takes the month: paid by the settlement only. His cancelled transfer
+     still opens, with his name and amount, although his payslip is gone.
   8. Both at the same moment: locking the run against the settlement claiming the days. One of them is refused; never both.
   In each case: net of his payslips in live transfers + what the settlement pays for the same days = his pay for those days, once.
 - Screenshots / logs:
