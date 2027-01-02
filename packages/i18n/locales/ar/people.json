@@ -1773,7 +1773,8 @@
       "title": "تُستعمل هذه المجموعة في:",
       "appliesNow": "أي تعديل تحفظه يسري هناك فوراً.",
       "kind": {
-        "REQUEST_TYPE_AUDIENCE": "من يحق له تقديم الطلب"
+        "REQUEST_TYPE_AUDIENCE": "من يحق له تقديم الطلب",
+        "APPROVAL_PATH_CONDITION": "شرط في مسار موافقة"
       }
     },
     "delete": {

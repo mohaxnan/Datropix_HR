@@ -167,8 +167,10 @@ export function toTypeInput(values: TypeValues): RequestTypeInput {
 // (ux/05-approvals.md §2). A deeper condition from the API is kept as-is and shown read-only.
 
 export const CONDITION_OPS = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'not_in', 'is_set', 'is_not_set'] as const;
-export type ConditionOp = (typeof CONDITION_OPS)[number];
-const LIST_OPS: ReadonlySet<ConditionOp> = new Set(['in', 'not_in']);
+/** Operators of a fact that holds several records at once (his groups, the departments above him). */
+export const LIST_FACT_OPS = ['has_any', 'has_none'] as const;
+export type ConditionOp = (typeof CONDITION_OPS)[number] | (typeof LIST_FACT_OPS)[number];
+const LIST_OPS: ReadonlySet<ConditionOp> = new Set(['in', 'not_in', ...LIST_FACT_OPS]);
 const NO_VALUE_OPS: ReadonlySet<ConditionOp> = new Set(['is_set', 'is_not_set']);
 const ORDER_OPS: ReadonlySet<ConditionOp> = new Set(['gt', 'gte', 'lt', 'lte']);
 
@@ -176,10 +178,21 @@ export function opTakesValue(op: ConditionOp): boolean {
   return !NO_VALUE_OPS.has(op);
 }
 
+/** The operator takes several values (`value` holds them joined by commas). */
+export function opTakesList(op: ConditionOp): boolean {
+  return LIST_OPS.has(op);
+}
+
+export function listValues(value: string): string[] {
+  return value.split(/[,،]/).map((part) => part.trim()).filter(Boolean);
+}
+
 export interface ConditionRow {
   field: string;
   op: ConditionOp;
   value: string;
+  /** The value is text although it may look like a number or true / false (the code "101" of a violation). */
+  text?: true;
 }
 
 export type ConditionModel =
@@ -193,65 +206,95 @@ function isLeaf(value: unknown): value is Leaf {
   return !!value && typeof value === 'object' && typeof (value as Leaf).field === 'string' && typeof (value as Leaf).op === 'string';
 }
 
-function leafToRow(leaf: Leaf): ConditionRow | null {
-  if (!(CONDITION_OPS as readonly string[]).includes(leaf.op)) return null;
+/** `lists`: also the operators of a fact that holds several records (only the path editor knows them). */
+function leafToRow(leaf: Leaf, lists: boolean): ConditionRow | null {
+  const ops: readonly string[] = lists ? [...CONDITION_OPS, ...LIST_FACT_OPS] : CONDITION_OPS;
+  if (!ops.includes(leaf.op)) return null;
   const op = leaf.op as ConditionOp;
-  const value = NO_VALUE_OPS.has(op)
-    ? ''
-    : Array.isArray(leaf.value)
-      ? leaf.value.map(formatScalar).join(', ')
-      : formatScalar(leaf.value);
-  return { field: leaf.field, op, value };
+  if (NO_VALUE_OPS.has(op)) return { field: leaf.field, op, value: '' };
+  const values: unknown[] = Array.isArray(leaf.value) ? leaf.value : [leaf.value];
+  // A comma inside one value of a list would read as two values: kept as it is instead.
+  if (Array.isArray(leaf.value) && values.some((value) => typeof value === 'string' && /[,،]/.test(value))) return null;
+  const row: ConditionRow = { field: leaf.field, op, value: values.map(formatScalar).join(', ') };
+  if (values.some((value) => typeof value === 'string' && typeof parseScalar(value) !== 'string')) row.text = true;
+  return row;
 }
 
 /** API condition (or null) → editor model. */
-export function conditionModel(condition: Record<string, unknown> | null | undefined): ConditionModel {
+export function conditionModel(condition: Record<string, unknown> | null | undefined, { lists = false }: { lists?: boolean } = {}): ConditionModel {
   if (!condition) return { kind: 'simple', join: 'all', rows: [] };
   if (isLeaf(condition)) {
-    const row = leafToRow(condition);
+    const row = leafToRow(condition, lists);
     return row ? { kind: 'simple', join: 'all', rows: [row] } : { kind: 'complex', raw: condition };
   }
   const keys = Object.keys(condition);
   const join = keys.length === 1 && (keys[0] === 'all' || keys[0] === 'any') ? (keys[0] as 'all' | 'any') : null;
   const items = join ? (condition[join] as unknown) : null;
   if (join && Array.isArray(items) && items.every(isLeaf)) {
-    const rows = items.map(leafToRow);
+    const rows = items.map((item) => leafToRow(item, lists));
     if (rows.every((row): row is ConditionRow => row !== null)) return { kind: 'simple', join, rows };
   }
   return { kind: 'complex', raw: condition };
 }
 
-export type ConditionRowErrors = Array<{ field?: string; value?: string }>;
+export type ConditionRowErrors = Array<{ field?: string; op?: string; value?: string }>;
 
 function rowValue(row: ConditionRow): { value?: unknown; error?: string } {
   if (NO_VALUE_OPS.has(row.op)) return {};
   const text = row.value.trim();
   if (!text) return { error: REQUIRED };
+  const scalar = (part: string) => (row.text ? part : parseScalar(part));
   if (LIST_OPS.has(row.op)) {
-    const parts = text.split(/[,،]/).map((part) => part.trim()).filter(Boolean);
+    const parts = listValues(text);
     if (parts.length === 0) return { error: REQUIRED };
     if (parts.length > 100 || parts.some((part) => part.length > MAX_FACT_TEXT)) return { error: INVALID };
-    return { value: parts.map(parseScalar) };
+    return { value: parts.map(scalar) };
   }
   if (text.length > MAX_FACT_TEXT) return { error: TOO_LONG };
-  const value = parseScalar(text);
+  const value = scalar(text);
   if (ORDER_OPS.has(row.op) && typeof value === 'boolean') return { error: 'approvals:chains.valueNumber' };
   return { value };
 }
 
-/** Editor model → API condition (null = no condition) with per-row errors. */
+const rowKey = ({ field, op, value, text }: ConditionRow) => JSON.stringify([field, op, value, text ?? false]);
+
+/** The stored leaves by the row each one reads as: a row nobody touched is sent back exactly as it was stored. */
+function savedLeaves(saved: Record<string, unknown> | null | undefined): { model: ConditionModel; leaves: ReadonlyMap<string, Leaf> } | null {
+  const model = saved ? conditionModel(saved, { lists: true }) : null;
+  if (!saved || model?.kind !== 'simple') return null;
+  const items = isLeaf(saved) ? [saved] : (saved[model.join] as Leaf[]);
+  return { model, leaves: new Map(model.rows.map((row, index) => [rowKey(row), items[index]!])) };
+}
+
+/**
+ * Editor model → API condition (null = no condition) with per-row errors. `saved`: the stored condition this editor
+ * opened; unchanged it goes back as it was, in its stored form (the server judges only a changed one).
+ */
 export function toCondition(
   model: ConditionModel,
-  { withResult = false }: { withResult?: boolean } = {},
+  { withResult = false, saved }: { withResult?: boolean; saved?: Record<string, unknown> | null } = {},
 ): {
   condition: Record<string, unknown> | null;
   errors: ConditionRowErrors;
   hasErrors: boolean;
 } {
   if (model.kind === 'complex') return { condition: model.raw, errors: [], hasErrors: false };
+  const stored = savedLeaves(saved);
+  if (
+    stored?.model.kind === 'simple' &&
+    (stored.model.join === model.join || model.rows.length === 1) &&
+    JSON.stringify(stored.model.rows.map(rowKey)) === JSON.stringify(model.rows.map(rowKey))
+  ) {
+    return { condition: saved!, errors: model.rows.map(() => ({})), hasErrors: false };
+  }
   let hasErrors = false;
   const leaves: Leaf[] = [];
   const errors: ConditionRowErrors = model.rows.map((row) => {
+    const kept = stored?.leaves.get(rowKey(row));
+    if (kept) {
+      leaves.push(kept);
+      return {};
+    }
     const error: { field?: string; value?: string } = {};
     const field = row.field.trim();
     if (!(withResult ? FIELD_PATTERN_WITH_RESULT : FIELD_PATTERN).test(field)) error.field = field ? 'approvals:chains.fieldInvalid' : REQUIRED;
@@ -275,10 +318,12 @@ export interface StepValues {
   manager_level: string;
   sla_days: string;
   on_timeout: OnTimeout;
+  /** `on_timeout` REASSIGN: who takes the step when its days are over. */
+  reassign_to: string;
   /** No approver found: to the HR admin (default) or skip the step (never the last one). */
   if_no_actor: 'ESCALATE' | 'SKIP';
 }
-export type StepErrors = Errors<'actor' | 'membership_id' | 'role_code' | 'manager_level' | 'sla_days' | 'on_timeout' | 'if_no_actor'>;
+export type StepErrors = Errors<'actor' | 'membership_id' | 'role_code' | 'manager_level' | 'sla_days' | 'on_timeout' | 'reassign_to' | 'if_no_actor'>;
 
 export function newStep(): StepValues {
   return {
@@ -288,6 +333,7 @@ export function newStep(): StepValues {
     manager_level: '1',
     sla_days: '2',
     on_timeout: 'ESCALATE',
+    reassign_to: '',
     if_no_actor: 'ESCALATE',
   };
 }
@@ -300,6 +346,7 @@ export function stepValues(step: StepSpec): StepValues {
     manager_level: String(step.manager_level ?? 1),
     sla_days: String(step.sla_days),
     on_timeout: step.on_timeout,
+    reassign_to: step.reassign_to_membership_id ?? '',
     if_no_actor: step.if_no_actor === 'SKIP' ? 'SKIP' : 'ESCALATE',
   };
 }
@@ -331,6 +378,11 @@ export function validateStep(step: StepValues, { money = false }: { money?: bool
   }
   if (step.actor === 'DIRECT_MANAGER' && intIn(step.manager_level, 1, MAX_MANAGER_LEVEL) === null) errors.manager_level = INVALID;
   if (intIn(step.sla_days, 0, MAX_SLA_DAYS) === null) errors.sla_days = 'approvals:chains.slaInvalid';
+  if (step.on_timeout === 'REASSIGN') {
+    if (!step.reassign_to.trim()) errors.reassign_to = REQUIRED;
+    else if (!isUuid(step.reassign_to)) errors.reassign_to = 'approvals:picker.uuidInvalid';
+    if (!errors.sla_days && intIn(step.sla_days, 1, MAX_SLA_DAYS) === null) errors.sla_days = 'approvals:chains.reassignNeedsDays';
+  }
   return errors;
 }
 
@@ -346,9 +398,18 @@ export function toStepSpec(step: StepValues): StepSpec {
   if (step.actor === 'PERSON') spec.membership_id = step.membership_id.trim().toLowerCase();
   if (step.actor === 'ROLE') spec.role_code = step.role_code.trim();
   if (step.actor === 'DIRECT_MANAGER') spec.manager_level = intIn(step.manager_level, 1, MAX_MANAGER_LEVEL) ?? 1;
+  if (step.on_timeout === 'REASSIGN') spec.reassign_to_membership_id = step.reassign_to.trim().toLowerCase();
   // ESCALATE is the default: sent only when the step says SKIP.
   if (step.if_no_actor === 'SKIP') spec.if_no_actor = 'SKIP';
   return spec;
+}
+
+/** Takes the item at `from` out and puts it at `to` (dropped there with the mouse). */
+export function placeItem<T>(items: readonly T[], from: number, to: number): T[] {
+  const next = [...items];
+  const [moved] = next.splice(from, 1);
+  if (moved !== undefined) next.splice(to, 0, moved);
+  return next;
 }
 
 /** Moves the item at `from` by `delta` (−1 earlier, +1 later); out of range → unchanged. */
@@ -386,7 +447,7 @@ export function chainValues(chain: Chain | null, existing: readonly Chain[] = []
       name: chain.name,
       priority: String(chain.priority),
       active: chain.active,
-      condition: conditionModel(chain.condition as Record<string, unknown> | null),
+      condition: conditionModel(chain.condition as Record<string, unknown> | null, { lists: true }),
       steps: chain.steps.map(stepValues),
     };
   }
@@ -465,12 +526,13 @@ export function chainHasErrors(errors: ChainErrors): boolean {
     !!errors.name ||
     !!errors.priority ||
     !!errors.steps ||
-    errors.conditionRows.some((row) => row.field || row.value) ||
+    errors.conditionRows.some((row) => row.field || row.op || row.value) ||
     errors.stepErrors.some((step) => Object.values(step).some(Boolean))
   );
 }
 
-export function validateChain(values: ChainValues, { money = false }: { money?: boolean } = {}): { errors: ChainErrors; input: ChainInput | null } {
+/** `saved`: the stored path that is edited; what is unchanged in its condition is sent back as stored. */
+export function validateChain(values: ChainValues, { money = false, saved }: { money?: boolean; saved?: Chain | null } = {}): { errors: ChainErrors; input: ChainInput | null } {
   const errors: ChainErrors = { conditionRows: [], stepErrors: [] };
   const name = nameError(values.name);
   if (name) errors.name = name;
@@ -478,7 +540,7 @@ export function validateChain(values: ChainValues, { money = false }: { money?: 
   if (priority === null) errors.priority = 'approvals:chains.priorityInvalid';
   if (values.steps.length === 0) errors.steps = 'approvals:chains.needStep';
   else if (values.steps.length > MAX_STEPS) errors.steps = 'approvals:chains.tooManySteps';
-  const condition = toCondition(values.condition);
+  const condition = toCondition(values.condition, { saved: saved?.condition });
   errors.conditionRows = condition.errors;
   errors.stepErrors = values.steps.map((step) => validateStep(step, { money }));
   if (chainHasErrors(errors) || priority === null) return { errors, input: null };
@@ -554,4 +616,10 @@ export function serverFieldErrors<F extends string>(
 export function stepErrorPath(field: string): { index: number; field: string } | null {
   const match = /^steps\[(\d+)\]\.([a-z_]+)$/.exec(field);
   return match ? { index: Number(match[1]), field: match[2]! } : null;
+}
+
+/** `condition.any[2].value` → `{ row: 2, part: 'value' }`; a condition of one leaf has no index. */
+export function conditionErrorPath(field: string): { row: number; part: 'field' | 'op' | 'value' } | null {
+  const match = /^condition(?:\.(?:all|any)\[(\d+)\])?\.(field|op|value)$/.exec(field);
+  return match ? { row: Number(match[1] ?? 0), part: match[2] as 'field' | 'op' | 'value' } : null;
 }

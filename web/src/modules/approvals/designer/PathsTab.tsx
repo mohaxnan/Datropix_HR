@@ -16,11 +16,12 @@ import {
   isAutomaticActor,
   isMoneyType,
 } from '../approvalsTypes';
-import { Badge, TableRegion, tdClasses, thClasses, useChainName, usePick, useStepActorLabel } from '../approvalsUi';
+import { Badge, TableRegion, tdClasses, thClasses, useChainName, useStepActorLabel } from '../approvalsUi';
 import { ChainDialog } from '../ChainDialog';
 import { useDirectory } from '../pickers';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
 import { DepartmentHeadNotice } from './DepartmentHeadNotice';
+import { rowsOfModel, useConditionCatalogue, useConditionNames, useConditionWords } from './conditionNames';
 import { CONDITION_TYPES } from './formModel';
 import type { DesignerContext } from './RequestTypeDesigner';
 
@@ -34,36 +35,6 @@ export function conditionFields(fields: readonly FormField[]): FormField[] {
   return fields.filter((field) => field.key && CONDITION_TYPES.has(field.field_type));
 }
 
-/** The condition as a sentence, with form-field names instead of `request.f2` where known. */
-function useConditionSentence(fields: readonly FormField[]) {
-  const { t } = useApprovalsTranslation();
-  const pick = usePick();
-  return (condition: Chain['condition']): string => {
-    const model = conditionModel(condition as Record<string, unknown> | null);
-    if (model.kind === 'complex') return t('chains.complexCondition');
-    if (model.rows.length === 0) return t('chains.noCondition');
-    const parts = model.rows.map((row) => {
-      const key = row.field.startsWith('request.') ? row.field.slice('request.'.length) : null;
-      const field = key ? fields.find((candidate) => candidate.key === key) : undefined;
-      const name = field ? t('rd.paths.form_field', { label: pick(field.label_ar, field.label_en) }) : row.field;
-      let value = row.value;
-      if (field?.field_type === 'AMOUNT' && /^-?\d+$/.test(row.value)) value = (Number(row.value) / 100).toFixed(2);
-      if (field && (field.field_type === 'SINGLE_CHOICE' || field.field_type === 'MULTI_CHOICE')) {
-        value = row.value
-          .split(/[,،]\s*/)
-          .map((code) => {
-            const option = field.options?.find((candidate) => candidate.code === code.trim());
-            return option ? pick(option.label_ar, option.label_en) : code;
-          })
-          .join('، ');
-      }
-      if (field?.field_type === 'YES_NO') value = row.value === 'true' ? t('rd.answer.yes') : row.value === 'false' ? t('rd.answer.no') : row.value;
-      return [name, t(`chains.op.${row.op}`), value].filter(Boolean).join(' ');
-    });
-    return t(model.join === 'all' ? 'chains.sentenceAll' : 'chains.sentenceAny', { conditions: parts.join('، ') });
-  };
-}
-
 /**
  * Tab «مسارات الموافقة» (spec 10 §3.4 = 05 §2 + form fields in conditions): the paths by priority, then the
  * fixed last row «إذا لم ينطبق أي مسار» (HR admin). Each step shows its time limit and what happens after it.
@@ -75,7 +46,9 @@ export function PathsTab({ context }: { context: DesignerContext }) {
   const actor = useStepActorLabel(roles);
   const chainName = useChainName();
   const fields = conditionFields(form?.fields ?? []);
-  const sentence = useConditionSentence(form?.fields ?? []);
+  const catalogue = useConditionCatalogue(type, fields);
+  const names = useConditionNames(catalogue, chains.flatMap((chain) => rowsOfModel(conditionModel(chain.condition as Record<string, unknown> | null, { lists: true }))));
+  const { sentence } = useConditionWords(catalogue, names);
   const client = useApiClient();
   const [editing, setEditing] = useState<Chain | 'new' | null>(null);
   const [moving, setMoving] = useState(false);
@@ -93,7 +66,13 @@ export function PathsTab({ context }: { context: DesignerContext }) {
     isAutomaticActor(step.actor)
       ? t('chains.automatic.short')
       : step.sla_days > 0
-        ? t('rd.step.timeout', { count: step.sla_days, action: t(`timeout.${step.on_timeout}`) })
+        ? t('rd.step.timeout', {
+            count: step.sla_days,
+            action:
+              step.on_timeout === 'REASSIGN'
+                ? t('chains.reassignNamed', { name: actor({ ...step, actor: 'PERSON', membership_id: step.reassign_to_membership_id }) })
+                : t(`timeout.${step.on_timeout}`),
+          })
         : t('detail.stepNoSla');
 
   /** One place earlier or later: the saves run one after the other; the list follows each answer of the server. */
@@ -218,7 +197,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
                   {chainName(chain.name)}
                   {shadowed.has(chain.id) ? <span className="block text-xs font-normal text-warning-fg">{t('chains.order.neverApplies')}</span> : null}
                 </th>
-                <td className={`${tdClasses} max-w-xs`}>{sentence(chain.condition)}</td>
+                <td className={`${tdClasses} max-w-xs`}>{catalogue.status === 'loading' && chain.condition ? t('common.loadingMore') : sentence(chain.condition)}</td>
                 <td className={tdClasses}>
                   <ol className="flex list-inside list-decimal flex-col gap-1">
                     {chain.steps.map((step, stepIndex) => (
@@ -268,7 +247,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
           typeId={type.id}
           chain={editing === 'new' ? null : editing}
           existing={chains}
-          formFields={fields}
+          catalogue={catalogue}
           money={isMoneyType(type)}
           binding={binding}
           onClose={() => setEditing(null)}

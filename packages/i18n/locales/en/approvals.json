@@ -55,7 +55,8 @@
     "ESCALATE": "Escalate",
     "AUTO_SKIP": "Skip automatically",
     "DELEGATE": "Send to the delegate",
-    "AUTO_APPROVE": "Approve automatically"
+    "AUTO_APPROVE": "Approve automatically",
+    "REASSIGN": "Reassign to an employee"
   },
   "submitMode": {
     "SELF": "The employee",
@@ -574,7 +575,9 @@
       "in": "is one of",
       "not_in": "is not one of",
       "is_set": "is filled in",
-      "is_not_set": "is empty"
+      "is_not_set": "is empty",
+      "has_any": "is any of",
+      "has_none": "is none of"
     },
     "sentenceAll": "Applies when all of: {{conditions}}",
     "sentenceAny": "Applies when any of: {{conditions}}",
@@ -664,7 +667,11 @@
       "short": "The system decides it as soon as the request reaches it"
     },
     "moneyNoAutoApprove": "The system never approves a step of a money request. Choose who approves it.",
-    "moneyNoAutoApproveHint": "Money requests don't offer \"The system approves it\"; automatic rejection is available."
+    "moneyNoAutoApproveHint": "Money requests don't offer \"The system approves it\"; automatic rejection is available.",
+    "reassignTo": "Reassign to",
+    "reassignNamed": "reassign to {{name}}",
+    "reassignHint": "Takes the step when its days pass without action. If he filed the request, it is about him, or he has left, the step is escalated instead.",
+    "reassignNeedsDays": "Set after how many days it is reassigned: 1 to 90."
   },
   "rd": {
     "new_type": "New request type",
@@ -1137,6 +1144,94 @@
       "not_allowed_for": "You don't have permission to submit this request on behalf of an employee. Employees can submit it themselves from their own account.",
       "loan_change_for": "Only the employee can send a change request for their own loan, from the loan's page. HR staff who manage loans can postpone, reschedule and record an early payment on the same page.",
       "custody_request_for": "Only the employee can send a custody request, from the My custody page. A custody officer can hand him an item directly from the Custody tab of his record."
+    },
+    "cond": {
+      "group": {
+        "employee": "Employee",
+        "request": "Request",
+        "form": "Form fields"
+      },
+      "employee": {
+        "org_unit_id": "Department",
+        "org_unit_ids": "Department, with those below it",
+        "work_location_id": "Work location",
+        "position_id": "Job title",
+        "group_ids": "Employee group",
+        "manager_id": "Direct manager",
+        "manager_ids_above": "A manager above him, at any level",
+        "legal_entity_id": "Legal entity",
+        "contract_type": "Contract type",
+        "service_months": "Length of service in months",
+        "in_probation": "In probation"
+      },
+      "contract": {
+        "FIXED": "Fixed term",
+        "INDEFINITE": "Indefinite"
+      },
+      "platform": {
+        "IOS": "iPhone",
+        "ANDROID": "Android"
+      },
+      "on_behalf": "Filed by someone else for the employee",
+      "request": {
+        "leave": {
+          "leave_type_code": "Leave type"
+        },
+        "short_absence": {
+          "from_time": "Start time",
+          "to_time": "End time",
+          "minutes": "Short absence in minutes",
+          "month_minutes": "The month's short absences in minutes",
+          "limit_minutes": "Monthly limit in minutes"
+        },
+        "overtime_request": {
+          "minutes": "Overtime asked for, in minutes",
+          "worked_minutes": "Overtime counted when asked, in minutes"
+        },
+        "time_device_binding": {
+          "platform": "Kind of phone",
+          "label": "Name of the phone"
+        },
+        "loan_change": {
+          "loan_id": "Loan"
+        },
+        "payroll_run": {
+          "attendance_unconfirmed_overtime_minutes": "Overtime not paid because its sheet is not confirmed, in minutes"
+        },
+        "resignation": {
+          "last_working_day": "Last working day",
+          "notice_required_days": "Notice days required",
+          "notice_given_days": "Notice days given",
+          "notice_shortfall_days": "Notice days missing"
+        }
+      },
+      "other_fact": "Another detail of the request",
+      "name_hidden": "A name that can't be shown here",
+      "gone": "An item that no longer exists",
+      "or_value": " or ",
+      "separator": "; ",
+      "join": {
+        "all": " and ",
+        "any": " or "
+      },
+      "and_or": {
+        "all": "and",
+        "any": "or"
+      },
+      "nested": "Applies when: {{conditions}}",
+      "unreadable": "a condition that can't be shown here",
+      "new_row": "New condition: choose the field, the operator, then the value",
+      "edit_row": "Edit condition {{n}}",
+      "close_row": "Close editing of condition {{n}}",
+      "list_failed": "The list of fields couldn’t be loaded. Saved conditions stay as they are.",
+      "missing_note": "An employee without this information on record does not match. To include him, add an “is empty” condition and join the two with “or”.",
+      "percent": "A percentage, such as 33.33.",
+      "refused": {
+        "field": "This field isn’t available for this request type. Choose one from the list.",
+        "op": "This operator doesn’t fit the field. Choose another one.",
+        "value": "This value doesn’t fit the field. Choose it again.",
+        "group": "One of the chosen groups no longer exists. Remove it, then save."
+      }
     }
   },
   "fact": {
