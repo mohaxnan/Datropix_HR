@@ -602,13 +602,14 @@ export function EmployeesTable({
   const pinned = scrolls ? 'sticky start-0 z-10 border-e border-border' : '';
 
   const sortable = (by: SortBy, label: ReactNode) => (wide ? <SortButton by={by} sort={sort} onSort={onSort} quiet={grouped}>{label}</SortButton> : label);
-  /** Why a column of the new look holds what it holds; on a phone the heads are off the screen. */
+  /** The allowances of the salary: how one is worked out stands in the drawer of its amount, not in the head. */
   const monthly = new Set<string>((split?.fixedPay ?? []).filter((item) => isAllowance(item) && !partOf(item)).map((item) => itemKey(item)));
   /** Amounts are entered in it by hand. */
   const isOwn = (id: ColumnId) => !old && isItemColumn(id) && byHand.has(id);
-  const byFormula = new Set<string>(all.flatMap(({ lines }) => lines.filter((line) => line.formula).map((line) => itemKey(line))));
   const codes = new Set(all.flatMap(({ lines }) => lines.map(({ code }) => code)));
-  const ruleOf = (id: ColumnId) => (wide && !old ? columnRule(id, run.day_rules, monthly.has(id) ? (byFormula.has(id) ? 'formula' : 'amount') : undefined, (code) => codes.has(code)) : []);
+  const hasCode = (code: string) => codes.has(code);
+  /** Why a column of the new look holds what it holds; on a phone the heads are off the screen. */
+  const ruleOf = (id: ColumnId) => (wide && !old ? columnRule(id, run.day_rules, undefined, hasCode) : []);
   /** The sign is no part of the name that is read with every cell of the column. */
   const headName = (id: ColumnId) => (ruleOf(id).length > 0 ? labelOf(id) : undefined);
   const explained = (id: ColumnId, name: ReactNode) => {
@@ -1398,6 +1399,11 @@ export function EmployeesTable({
           payslip={amountSlip}
           item={amount.item}
           changes={changes}
+          rule={
+            !old && monthly.has(amount.item)
+              ? columnRule(amount.item as ColumnId, run.day_rules, amountSlip.lines.some((line) => line.formula && itemKey(line) === amount.item) ? 'formula' : 'amount', hasCode)
+              : []
+          }
           label={amount.label}
           lineLabel={lineLabel}
           before={old ? (withItem[place - 1] ?? null) : neighbour(amount.id, -1)}

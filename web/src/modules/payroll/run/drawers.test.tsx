@@ -574,7 +574,7 @@ describe('one amount', () => {
     await first.user.click(panel.getByRole('button', { name: 'تفاصيل المخالفة' }));
     const record = await drawer('تفاصيل المخالفة');
     expect(await record.findByText('الغياب يومًا دون عذر')).toBeInTheDocument();
-    expect([...screen.getByRole('dialog', { name: 'تفاصيل المخالفة' }).querySelectorAll('dt')].map((one) => one.textContent)).toEqual(['المخالفة', 'التاريخ', 'الجزاء', 'أجر اليوم', 'مبلغ الجزاء', 'خُصم منه في مسيرات مقفلة', 'الحالة']);
+    expect([...screen.getByRole('dialog', { name: 'تفاصيل المخالفة' }).querySelectorAll('dt')].map((one) => one.textContent)).toEqual(['المخالفة', 'التاريخ', 'الجزاء', 'أجر اليوم', 'مبلغ الجزاء', 'خُصم حتى الآن', 'الحالة']);
     await first.user.click(record.getByRole('button', { name: 'عودة' }));
     await waitFor(() => expect(panel.getByRole('button', { name: 'تفاصيل المخالفة' })).toHaveFocus());
     first.unmount();
@@ -601,7 +601,7 @@ describe('one amount', () => {
     const card = async (n: number) => within(await screen.findByRole('region', { name: new RegExp(`^تفاصيل المبلغ ${n}: `) }));
     const facts = (one: Awaited<ReturnType<typeof card>>) => one.getAllByRole('term').map((term) => [term.textContent, term.nextElementSibling!.textContent!.replace(/[^\d.]/g, '').replace(/\.$/, '')]);
     await waitFor(async () =>
-      expect(facts(await card(1))).toEqual([['المبلغ', '300.00'], ['الجزاء', expect.stringContaining('3')], ['أجر اليوم', '166.67'], ['مبلغ الجزاء', '500.00'], ['خُصم منه في مسيرات مقفلة', '200.00'], ['محسوب على', '']]),
+      expect(facts(await card(1))).toEqual([['المبلغ', '300.00'], ['الجزاء', expect.stringContaining('3')], ['أجر اليوم', '166.67'], ['مبلغ الجزاء', '500.00'], ['خُصم حتى الآن', '200.00'], ['محسوب على', '']]),
     );
     expect((await card(1)).getByRole('heading', { name: /^تفاصيل المبلغ 1: / })).toBeInTheDocument();
     expect((await card(1)).getByText(/مقسومًا على 30.*معروض هنا مقرّبًا/)).toBeInTheDocument();

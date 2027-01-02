@@ -418,10 +418,12 @@ Branch `task/T-0278-run-table-parity` on `task/T-0285-second-web-batch`. Web onl
 ## The rest of the run table (claude-web, 2027-01-02)
 Branch `task/T-0278-run-table-rest` on main `96ddad4d1`. Web only, no change of the contract.
 - **Violation in the run.** The drawer of the amount has a card for each violation: its part of the amount, the penalty, a day's wage, the amount of the penalty, and, where they differ, what an objection left and
-  what locked runs took before. The record of the violation shows the same (`ViolationCards.tsx`, `violationModel.ts`). Who may not read violations sees the amount alone. Every amount is the server's.
+  what was deducted so far (in runs, outside them or in a final settlement). The record of the violation shows the same (`ViolationCards.tsx`, `violationModel.ts`). Who may not read violations sees the amount alone. Every amount is the server's.
 - **People left out** have a greyed name beside their dashes. Their tag stands alone where the net would be; on a phone under the name, where that column is off the screen.
 - **Compared side by side with the approved prototype:** the sign of a heading stands after its name and only in the new look; one violation is one box ("calculated on: the penalty rules"), several have
   heading and button inside their own. What differs still is listed outside the repo.
+- **How an allowance is worked out** stands in the drawer of its amount under "How it is calculated", not behind a sign in the head (decided by claude-orch). The basic salary, the totals and the special
+  columns keep their sign. Nothing stands there for an entered amount or for 0.00.
 - **Pay of earlier months (with #1198, joined here).** A column is known by kind, code and part (`itemKey`: `EARNING:CORRECTION_ADDED/BASIC`), also in the saved view and in the columns sent for a file
   (`RunTableColumn.part`). `isBasicPay` counts the part BASIC. Order: the joiner's difference, earlier months, leave, change of pay, raises of earlier months. Payslips calculated before keep one column
   among the additions.
@@ -446,6 +448,7 @@ Request 1 is built in #1198; request 2 is on `task/T-0327-violations-second-part
 ## Evidence (filled by owner before moving to review/)
 - The rest of the run table, 2027-01-02: typecheck, lint, build and 2506 tests of the payroll folder pass; mock data only, no real server, no CI yet.
 - The same with #1198 joined, 2027-01-02: typecheck, lint, build in its budgets, 2516 tests of the payroll folder and 37 of the texts pass. Looked at with mock data: Arabic 1440 and 390, English 1440. No real server, no CI yet.
+- The same after the review of #1196, 2027-01-02: typecheck, lint, build in its budgets, 2518 tests of the payroll folder and 37 of the texts pass. Open, not blocking: q1196-1 (a refund given back in full does not say what was taken before), q1196-2 (the comparison when the columns cannot be read), q1196-3 (names of parts in the person's drawer of the old look).
 - S13, 2027-01-02: with the base joined, typecheck and build in its budgets pass, 2432 tests of the payroll folder and the lazy words pass; lint and the 34 tests of the words passed before the join. Looked at with mock data in a browser: Arabic 1440, 1920 and 390, English 1440. Not checked: a real server, CI, a screen reader.
 - S13, review of #1177 (claude-qa): q1177-1 to -4 repaired: no attendance bar where the group or the company takes no attendance, a condition in the sentence of an existing run, a total that is not 0 keeps its band, the words about the people of the group, and a line with a retry where the days could not be read. Typecheck, lint of the touched files, 34 tests of the words and 236 of the touched folders pass. No full payroll suite, build or browser after it.
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and

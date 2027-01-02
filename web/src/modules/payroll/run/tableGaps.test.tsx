@@ -288,6 +288,39 @@ describe('what the table says beside its figures', () => {
     expect(await screen.findByRole('dialog')).toBeVisible();
   });
 
+  it('how an allowance is worked out stands in the drawer of its amount, not in the head; the basic salary keeps its sign', async () => {
+    const api = setup();
+    const slip = api.slips()[0]!;
+    const housing = slip.lines.find(({ code }) => code === 'HOUSING')!;
+    const { user } = api.show();
+    await table();
+    expect(document.querySelector('[data-column="EARNING:BASIC"] [data-column-info]')).not.toBeNull();
+    expect(document.querySelector('[data-column="EARNING:HOUSING"]')).not.toBeNull();
+    expect(document.querySelector('[data-column="EARNING:HOUSING"] [data-column-info]')).toBeNull();
+    await user.click(cellOf(slip.employee_id, 'EARNING:HOUSING').querySelector<HTMLElement>('button[data-amount]')!);
+    const drawer = await screen.findByRole('dialog');
+    expect(drawer).toHaveTextContent(formatSar(housing.amount));
+    const how = within(drawer).getByRole('region', { name: 'طريقة الحساب' });
+    expect(how).toHaveTextContent('المبلغ الشهري للبند، كما هو في آخر يوم مدفوع من الشهر.');
+    expect(how).toHaveTextContent('من باشر أو انتهت خدمته خلال الشهر');
+  });
+
+  it('an entered amount and the 0.00 of an allowance explain nothing', async () => {
+    const api = setup();
+    const [none, entered] = api.slips();
+    none!.lines = none!.lines.filter(({ code }) => code !== 'HOUSING');
+    entered!.lines.push({ ...LINE, code: 'BONUS', kind: 'EARNING', amount: 12_500 });
+    const { user } = api.show();
+    await table();
+    for (const [slip, column] of [[none!, 'EARNING:HOUSING'], [entered!, 'EARNING:BONUS']] as const) {
+      await user.click(cellOf(slip.employee_id, column).querySelector<HTMLElement>('button[data-amount]')!);
+      const drawer = await screen.findByRole('dialog');
+      expect(within(drawer).queryByRole('region', { name: 'طريقة الحساب' })).toBeNull();
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+  });
+
   it('a loan paid out stands with the loans, and the total that holds it says so', async () => {
     const api = setup();
     api.slips()[0]!.lines.push({ ...LINE, code: 'LOAN_PAYOUT', kind: 'EARNING', amount: 300_000 }, { ...LINE, code: 'LOAN_INSTALLMENT', kind: 'DEDUCTION', amount: 10_000 });

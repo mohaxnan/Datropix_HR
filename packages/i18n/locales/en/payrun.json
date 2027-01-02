@@ -124,7 +124,7 @@
     "dailyWage": "A day's wage",
     "amount": "Amount of the penalty",
     "afterObjection": "Amount after the objection",
-    "deducted": "Taken by locked runs so far",
+    "deducted": "Deducted so far",
     "day": "A day's wage is the month's wage that penalties are counted on, divided by 30, as it was fixed when the violation was recorded.",
     "rounded": "It is shown rounded here; the amount of the penalty was rounded once, after the calculation.",
     "basis": "Calculated on",

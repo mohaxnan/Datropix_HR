@@ -1,5 +1,5 @@
 import { PencilIcon, Trash2Icon } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
@@ -56,6 +56,7 @@ export function AmountDrawer({
   label,
   lineLabel,
   changes,
+  rule = [],
   before,
   after,
   onPerson,
@@ -71,6 +72,8 @@ export function AmountDrawer({
   label: string;
   lineLabel: (line: NamedLine) => string;
   changes: UncalculatedChanges;
+  /** How an allowance of the salary is worked out (`columnRules.ts`). */
+  rule?: readonly string[];
   /** The people before and after him in the table; null = at its end. */
   before: string | null;
   after: string | null;
@@ -88,6 +91,7 @@ export function AmountDrawer({
   const [editing, setEditing] = useState<RunEntry | null>(null);
   const [removing, setRemoving] = useState<RunEntry | null>(null);
   const [filesOf, setFilesOf] = useState<RunEntry | null>(null);
+  const howId = useId();
   const amountRef = useRef<HTMLDivElement>(null);
   /** The button that deleted is gone: the amount takes the focus. */
   const [removed, setRemoved] = useState(0);
@@ -165,6 +169,8 @@ export function AmountDrawer({
     // Each violation says itself what it is calculated on.
     ...(violations.length > 0 ? [] : sourceFact),
   ];
+  /** Not about an amount typed by hand, nor about the 0.00 of somebody without it. The formula itself stands in `LineFormula`. */
+  const how = lines.length > 0 && !withheld && !byHand ? rule.filter((key) => key !== 'allowance.formula') : [];
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
   // Of several entries each says its own value; one alone says the calculated amount when it is another.
   const named = entries.length > 1 || entries.some(isNew) || source === 'sheetAndEntered';
@@ -204,6 +210,18 @@ export function AmountDrawer({
       {lines.length > 0 && line.code === 'LOAN_PAYOUT' ? <InlineMessage>{t(run.is_trial ? 'runLoans.payout.trial' : 'runLoans.payout.about')}</InlineMessage> : null}
       {lines.map((one, index) => (one.overtime ? <OvertimeSteps key={index} line={one} basis={one.overtime} /> : null))}
       {lines.map((one, index) => (one.formula ? <LineFormula key={index} basis={one.formula} code={one.code} /> : null))}
+      {how.length > 0 ? (
+        <section aria-labelledby={howId} className="flex flex-col gap-2 rounded-card bg-muted px-3.5 py-3 text-sm" data-amount-rule="">
+          <h3 id={howId} className="font-semibold">
+            {words('joiner.how')}
+          </h3>
+          {how.map((key) => (
+            <p key={key} className="text-muted-foreground">
+              {t(`columnRule.${key}`)}
+            </p>
+          ))}
+        </section>
+      ) : null}
       {line.code === 'GOSI_EMPLOYEE' && !withheld ? (
         <>
           <WageCommission halalas={payslip.facts.insurable_commission} />
