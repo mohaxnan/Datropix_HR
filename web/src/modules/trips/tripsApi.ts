@@ -8,6 +8,7 @@ export interface TripQuery {
   status?: TripStatus;
   q?: string;
   cursor?: string;
+  limit?: number;
 }
 
 const compact = <T extends object>(query: T): T => Object.fromEntries(Object.entries(query).filter(([, value]) => value !== undefined && value !== '')) as T;
@@ -15,7 +16,7 @@ const compact = <T extends object>(query: T): T => Object.fromEntries(Object.ent
 /** Every call about business trips (PROTOCOL §4: the generated client only). */
 export const tripsApi = {
   /** The newest first day first. Without an employee: the whole company, for who may read it; for everybody else his own. */
-  list: (client: ApiClient, query: TripQuery) => client.GET('/v1/payroll/trips', { params: { query: compact({ ...query, limit: TRIPS_PAGE_SIZE }) } }),
+  list: (client: ApiClient, query: TripQuery) => client.GET('/v1/payroll/trips', { params: { query: compact({ limit: TRIPS_PAGE_SIZE, ...query }) } }),
   get: (client: ApiClient, id: string) => client.GET('/v1/payroll/trips/{trip_id}', { params: { path: { trip_id: id } } }),
   /** What a trip of this employee can be; without one, of the reader himself. */
   form: (client: ApiClient, employeeId?: string) => client.GET('/v1/payroll/trips/form', { params: { query: compact({ employee_id: employeeId }) } }),

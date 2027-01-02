@@ -21,6 +21,7 @@ import { TRIP_STATUSES, chosenOf } from './tripModel';
 import type { Trip, TripStatus } from './tripTypes';
 import { type TripQuery, tripsApi } from './tripsApi';
 import { useTripsTranslation } from './useTripsTranslation';
+import { mayOpenTripPolicies } from './ways';
 
 const useTrips = (query: Omit<TripQuery, 'cursor'>) => {
   const client = useApiClient();
@@ -90,7 +91,7 @@ type Filter = TripStatus | 'ALL';
 export function TripsPage() {
   const { t } = useTripsTranslation();
   const { can } = usePermissions();
-  const mayPolicies = can(PERMISSION.payrollRunRead) || can(PERMISSION.payrollComponentManage);
+  const mayPolicies = mayOpenTripPolicies(can);
   const mayFile = can(PERMISSION.tripRequestOnBehalf);
   const directory = useEmployeeDirectory();
   const me = useMyEmployee();
@@ -104,8 +105,9 @@ export function TripsPage() {
   /** Counts up when a request was sent: the list is read again. */
   const [round, setRound] = useState(0);
   const loaded = directory.people.state.status === 'ready' ? directory.people.state.data : null;
-  // Without a chosen employee the server answers who reads only his team with his own trips: he chooses first.
-  const choose = loaded?.scope === 'team' && !employee;
+  // Without a chosen employee the server answers who reads only his team, or some employees, with his own trips: he chooses first.
+  const some = loaded?.scope === 'team' || loaded?.limited === true;
+  const choose = some && !employee;
   const again = () => setRound((n) => n + 1);
 
   function search(event: FormEvent) {
@@ -146,7 +148,7 @@ export function TripsPage() {
       <div className="mb-4 flex flex-wrap items-end gap-4">
         {loaded && loaded.items.length > 0 ? (
           <Field label={t('col.employee')} className="w-full max-w-xs">
-            {(control) => <EmployeeSelect control={control} name="employee" employees={directory.list} value={employee} onChange={setEmployee} placeholder={t(loaded.scope === 'team' ? 'form.chooseEmployee' : 'manage.everybody')} />}
+            {(control) => <EmployeeSelect control={control} name="employee" employees={directory.list} value={employee} onChange={setEmployee} placeholder={t(some ? 'form.chooseEmployee' : 'manage.everybody')} />}
           </Field>
         ) : null}
         {choose ? null : (

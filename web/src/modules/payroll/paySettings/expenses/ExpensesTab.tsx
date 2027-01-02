@@ -1,5 +1,4 @@
 import { BriefcaseIcon, PlaneIcon } from 'lucide-react';
-import { mayListRoute } from '@/app/routePermissions';
 import { Link, useLocationSearch } from '@/app/router';
 import { ApiFailureState, LoadingSpinner } from '@/components/states';
 import { buttonVariants } from '@/components/ui/button';
@@ -9,6 +8,7 @@ import { useApiLoad } from '@/lib/apiResult';
 import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { TRIPS_PATHS } from '@/modules/trips/paths';
+import { mayOpenTrips } from '@/modules/trips/ways';
 import { payrollApi } from '../../payrollApi';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
@@ -21,7 +21,7 @@ const TAB = '/admin/settings/pay-components?tab=expenses';
 export function ExpensesTab() {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
-  const mayTrips = mayListRoute(TRIPS_PATHS.manage, can);
+  const mayTrips = mayOpenTrips(can);
   const open = new URLSearchParams(useLocationSearch()).get('policy');
   if (open === 'ticket') return <TicketPolicyView />;
   if (open === 'trip')

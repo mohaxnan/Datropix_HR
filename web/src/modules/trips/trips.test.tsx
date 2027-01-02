@@ -145,6 +145,32 @@ describe('asking for a trip', () => {
     expect(w.sent.filter(({ path }) => path === '/v1/payroll/trips')).toHaveLength(1);
   });
 
+  it('a second try with other allowances is not told as sent by the first one', async () => {
+    let first = true;
+    const w = setup((db) => [
+      http.post('*/v1/payroll/trips', async ({ request }) => {
+        if (!first) return undefined;
+        storeTrip(db, db.employees[0]!, (await request.clone().json()) as never);
+        return HttpResponse.error();
+      }),
+      http.get('*/v1/payroll/trips', ({ request }) => (first && new URL(request.url).searchParams.get('status') === 'PENDING' ? HttpResponse.error() : undefined)),
+    ]);
+    window.history.replaceState(null, '', '/trips/mine?ask=1');
+    const { user } = w.show(<MyTripsPage />);
+    const form = within(await screen.findByRole('dialog'));
+    await waitFor(() => expect(form.getByLabelText(/المدينة/)).toBeEnabled());
+    await user.type(form.getByLabelText(/الغرض من الرحلة/), 'زيارة');
+    await user.type(form.getByLabelText(/أول يوم/), day(3));
+    await user.selectOptions(form.getByLabelText(/المدينة/), w.cities.riyadh.id);
+    await user.click(form.getByRole('button', { name: ar.form.submit }));
+    expect(await form.findByText(ar.form.doubt)).toBeVisible();
+    first = false;
+    await user.click(form.getByLabelText(ar.allowance.FOOD));
+    await user.click(form.getByRole('button', { name: ar.form.submit }));
+    expect(await form.findByText(ar.refused.TRIP_OVERLAPS)).toBeVisible();
+    expect(screen.queryByText(ar.sent)).toBeNull();
+  });
+
   it('for an employee: his cities come after he is chosen', async () => {
     const w = setup();
     const { user } = w.show(<TripsPage />);
@@ -318,17 +344,21 @@ describe('the trips of the employees', () => {
     expect(await screen.findByText(ar.manage.emptyFiltered)).toBeVisible();
   });
 
-  it('who sees only his team chooses a person first, since the server would answer with his own trips', async () => {
+  it.each([
+    ['his team', false],
+    ['some employees', true],
+  ])('who sees only %s chooses a person first, since the server would answer with his own trips', async (_who, limited) => {
     const w = setup();
     const asked = vi.fn();
-    const { user } = setupTeam(w, asked);
+    const { user } = setupTeam(w, asked, limited);
     expect(await screen.findByText(ar.manage.chooseTitle)).toBeVisible();
     expect(asked).not.toHaveBeenCalled();
     await user.selectOptions(screen.getByLabelText(/^الموظف/), colleague(w).id);
     await waitFor(() => expect(asked).toHaveBeenCalledWith(colleague(w).id));
   });
-  function setupTeam(w: ReturnType<typeof setup>, asked: (id: string | null) => void) {
+  function setupTeam(w: ReturnType<typeof setup>, asked: (id: string | null) => void, limited: boolean) {
     const client = createMockApiClient([
+      http.get('*/v1/people/employees', () => HttpResponse.json({ items: [w.people.employees[1]], total: 1, limited: true, page: { has_more: false, next_cursor: null } })),
       http.get('*/v1/people/team', () => HttpResponse.json({ items: [w.people.employees[1]] })),
       http.get('*/v1/payroll/trips', ({ request }) => {
         asked(new URL(request.url).searchParams.get('employee_id'));
@@ -337,7 +367,7 @@ describe('the trips of the employees', () => {
       ...createLeaveHandlers(createLeaveDb({ employees: w.people.employees, approvals: w.approvals, withRequests: false })),
       ...createTripRequestHandlers(w.db),
     ]);
-    return renderScreen(<TripsPage />, { client, permissions: grantedPermissions([PERMISSION.tripRead, PERMISSION.tripManage]) });
+    return renderScreen(<TripsPage />, { client, permissions: grantedPermissions([PERMISSION.tripRead, PERMISSION.tripManage, ...(limited ? [PERMISSION.employeeRead] : [])]) });
   }
 });
 
@@ -384,6 +414,63 @@ describe('the ways to a trip, without an entry in the menu', () => {
     start(TRIPS_PATHS.policies, [PERMISSION.payrollRunRead]).go();
     expect(await screen.findByRole('heading', { name: 'سياسات رحلات العمل' }, slow)).toBeVisible();
     expect(screen.queryByRole('link', { name: 'رحلات الموظفين' })).toBeNull();
+  });
+
+  const trip = (w: ReturnType<typeof setup>, who: typeof me, by?: string) =>
+    storeTrip(w.db, who(w), { city_id: w.cities.riyadh.id, first_day: day(5), last_day: day(5), purpose: 'معرض', allowances: NONE }, by);
+  const MINE = [PERMISSION.tripRead, PERMISSION.tripRequest, PERMISSION.approvalsSubmit];
+  const mine = () => screen.queryByRole('link', { name: ar.mine.title });
+  const staff = () => screen.queryByRole('link', { name: ar.links.staff });
+  const settled = () => screen.findByRole('link', { name: /^رحلة عمل/ }, slow);
+
+  it('a trip asked for on his behalf is found from his requests, where it does not stand itself', async () => {
+    const { w, go } = start('/requests', MINE);
+    trip(w, me, MOCK_COLLEAGUE);
+    const { user } = go();
+    await user.click(await screen.findByRole('link', { name: ar.mine.title }, slow));
+    expect(await screen.findByRole('row', { name: /معرض/ }, slow)).toBeVisible();
+    expect(window.location.pathname).toBe('/trips/mine');
+  });
+
+  it('who files trips and may not open the policies has the way to them over his requests', async () => {
+    const { w, go } = start('/requests', [...MINE, PERMISSION.tripRequestOnBehalf]);
+    trip(w, colleague);
+    const { user } = go();
+    await user.click(await screen.findByRole('link', { name: ar.links.staff }, slow));
+    await screen.findByRole('heading', { level: 1, name: ar.manage.title }, slow);
+    expect(window.location.pathname).toBe('/trips/manage');
+    expect(screen.queryByRole('link', { name: ar.manage.policies })).toBeNull();
+  });
+
+  it.each([
+    ['who has neither a trip nor a right on those of others', MINE],
+    ['who may open the trip policies: the button is there', [...HR, PERMISSION.approvalsSubmit]],
+    ['who has no right on trips at all', [PERMISSION.approvalsSubmit]],
+  ])('no link over the requests: %s', async (_who, codes) => {
+    const asked = vi.fn();
+    const w = setup(() => [http.get('*/v1/payroll/trips', ({ request }) => void asked(new URL(request.url).searchParams.get('employee_id')))]);
+    trip(w, colleague);
+    window.history.replaceState(null, '', '/requests');
+    w.show(<App />, codes);
+    await settled();
+    if (codes.includes(PERMISSION.tripRead)) await waitFor(() => expect(asked).toHaveBeenCalledWith(me(w).id));
+    else expect(asked).not.toHaveBeenCalled();
+    expect([mine(), staff()]).toEqual([null, null]);
+    expect(screen.queryByText(ar.links.failed)).toBeNull();
+  });
+
+  it('a failed read is said over the requests, and tried again', async () => {
+    let down = true;
+    const w = setup(() => [http.get('*/v1/payroll/trips', () => (down ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 }) : undefined))]);
+    trip(w, me, MOCK_COLLEAGUE);
+    window.history.replaceState(null, '', '/requests');
+    const { user } = w.show(<App />, MINE);
+    expect(await screen.findByText(ar.links.failed, undefined, slow)).toBeVisible();
+    expect(mine()).toBeNull();
+    down = false;
+    await user.click(screen.getByRole('button', { name: ar.links.again }));
+    expect(await screen.findByRole('link', { name: ar.mine.title })).toBeVisible();
+    expect(screen.queryByText(ar.links.failed)).toBeNull();
   });
 
   it('an approver opens it from what waits for him', async () => {

@@ -89,9 +89,10 @@ export function waitingFor(form: TripForm, values: Pick<TripValues, 'city_id' | 
   return { open, sure: place !== null };
 }
 
-/** The same trip as the one that was sent: the server takes only one on a day, so there is no second. */
+/** The same trip as the one that was sent, with the same allowances: one sent before he changed them is not this one. */
 export const isSame = (trip: Trip, sent: TripInput) =>
-  trip.status === 'PENDING' && trip.city.id === sent.city_id && trip.first_day === sent.first_day && trip.last_day === sent.last_day && trip.purpose === sent.purpose;
+  trip.status === 'PENDING' && trip.city.id === sent.city_id && trip.first_day === sent.first_day && trip.last_day === sent.last_day && trip.purpose === sent.purpose &&
+  ALLOWANCES.every((one) => trip.allowances[FIELD_OF[one]] === sent.allowances[FIELD_OF[one]]);
 
 /** What the request itself says: who decides reads it also where he may not read the trip. */
 export interface TripFacts {

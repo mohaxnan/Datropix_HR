@@ -34,6 +34,11 @@
     "amount": "Amount",
     "actions": "Actions"
   },
+  "links": {
+    "again": "Try again: my business trips",
+    "staff": "Trips of the employees",
+    "failed": "We could not find out whether you have business trips, those asked for on your behalf among them."
+  },
   "mine": {
     "title": "My business trips",
     "subtitle": "Ask for a business trip and follow your requests.",
@@ -57,7 +62,7 @@
     "all": "All",
     "total": "Trips: {{n}}",
     "chooseTitle": "Choose an employee",
-    "choose": "You see the trips of each person of your team on their own. Choose one from the list above.",
+    "choose": "You see the trips of each employee on their own. Choose one from the list above.",
     "emptyTitle": "No business trips yet",
     "empty": "Every trip shows here once its request is sent.",
     "emptyFiltered": "No trips match",
@@ -164,9 +169,9 @@
     },
     "can": {
       "approver": {
-        "TRIP_AMOUNT_RULE_OPEN": "leave it waiting, reject it or return it.",
-        "NO_TRIP_POLICY": "leave it waiting, reject it or return it.",
-        "CITY_NOT_IN_POLICY": "leave it waiting, reject it or return it."
+        "TRIP_AMOUNT_RULE_OPEN": "approve your step unless it is the last one. At the last: leave it waiting, reject it or return it.",
+        "NO_TRIP_POLICY": "approve your step unless it is the last one. At the last: leave it waiting, reject it or return it.",
+        "CITY_NOT_IN_POLICY": "approve your step unless it is the last one. At the last: leave it waiting, reject it or return it."
       },
       "requester": {
         "TRIP_AMOUNT_RULE_OPEN": "wait, or cancel it and ask for the trip without these allowances; such a trip can be approved today.",
