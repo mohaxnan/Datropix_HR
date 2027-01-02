@@ -1211,6 +1211,16 @@ async fn build(
         .collect();
     let from_sheet = !versions.is_empty();
     let (typed, mut by_hand) = read_draft(draft, base, from_sheet)?;
+    // All his overtime is paid by hand: an hour typed here would be paid again, with the salary.
+    let all_by_hand = payslip.facts.outside_run.iter().any(|one| one.code == OVERTIME)
+        && base.iter().all(|line| line.code != OVERTIME);
+    if all_by_hand && typed.contains_key(OVERTIME) {
+        return Err(conflict(
+            "The overtime of this month is paid by hand, outside the payroll run. A correction changes only what was paid with the salary.",
+            "draft.lines",
+            crate::entry_ways::WAY_NOT_ALLOWED,
+        ));
+    }
     by_hand.extend(standing.into_iter().flat_map(|c| c.by_hand.iter().cloned()));
 
     let mut monthly_wage = match standing {

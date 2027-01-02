@@ -87,7 +87,7 @@ impl PaymentWay {
 }
 
 /// The payment ways that can be chosen for an item of this kind.
-const fn offered_payment_ways(kind: PayItemKind) -> &'static [PaymentWay] {
+pub(crate) const fn offered_payment_ways(kind: PayItemKind) -> &'static [PaymentWay] {
     match kind {
         PayItemKind::Addition => &[PaymentWay::InRun, PaymentWay::OutsideRun, PaymentWay::Both],
         PayItemKind::Allowance | PayItemKind::Deduction => &[PaymentWay::InRun],
@@ -276,7 +276,7 @@ const OF_AN_ALLOWANCE: [Variable; 7] = [
 pub(crate) struct Stated {
     pub version: i32,
     pub enabled: Option<bool>,
-    ways: Option<ItemWays>,
+    pub ways: Option<ItemWays>,
     calculation: Option<PayItemCalculation>,
     pub formula: Option<Vec<Part>>,
 }

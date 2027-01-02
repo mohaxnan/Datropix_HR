@@ -1178,6 +1178,29 @@ impl EmployeeMonth {
         Ok(amount)
     }
 
+    /// What `minutes` of overtime beside those of the run are worth that are paid by hand (T-0280 S3o): what all hours of the month
+    /// pay, less what the hours in the run pay. A line in form only, it is never one of the payslip. None without such minutes.
+    pub(crate) fn overtime_by_hand(&self, minutes: i64) -> Option<PayLine> {
+        if minutes <= 0 {
+            return None;
+        }
+        let in_run = if self.overtime_minutes > 0 {
+            self.overtime_line().amount
+        } else {
+            0
+        };
+        let all = EmployeeMonth {
+            overtime_minutes: self.overtime_minutes + minutes,
+            ..self.clone()
+        }
+        .overtime_line();
+        Some(PayLine {
+            amount: (all.amount - in_run).max(0),
+            quantity: Some(minutes),
+            ..all
+        })
+    }
+
     /// Why `minutes` of overtime cannot be priced for him. A whole formula can work for some hours and not for others.
     pub(crate) fn overtime_problem(&self, minutes: i64) -> Option<LineProblem> {
         let base = self.bases.get(OVERTIME).filter(|_| minutes > 0)?;

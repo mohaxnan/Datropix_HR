@@ -18,6 +18,9 @@
 //! **A penalty** is fixed when it is recorded and told to the employee: its base (built in: the basic salary) is read then, and a
 //! change reaches no penalty that is recorded. **Overtime** has a floor in place of the limit ([`crate::calc`]).
 //!
+//! **The payment way** ([`crate::entry_ways`]): overtime is paid in the run or by hand outside it (T-0280 S3o). The others are always
+//! in the run.
+//!
 //! Stored in `payroll_item_settings` as a DEDUCTION (overtime: an ADDITION) with the code of its payslip line. A
 //! change marks the calculated runs it reaches; a run that was sent, or was ever locked, keeps what it was calculated with.
 //!
@@ -37,13 +40,14 @@ use crate::calc::{EARLY_LEAVE, SHORT_HOURS};
 use crate::company_names::lock_open_runs;
 use crate::components::hold_allowance_codes;
 use crate::entry_names::label;
+use crate::entry_ways::{EntryPaymentWay, ItemWays};
 use crate::formula::{Formula, Limits, Part, Problem, Variable, Vocabulary};
 use crate::item_base::{
     self, ABSENCE, BASE_ITEMS, MISSING_PUNCH, OF_A_BASE, OVERTIME, PENALTY, RunFormula, kind_of,
 };
 use crate::item_settings::{
     self, FormulaCheck, FormulaWords, ITEM_SETTING_UPDATED, ItemFormula, NOT_OFFERED, Names,
-    Stated, allowances, known_group, mark_runs, names_of,
+    PaymentWay, Stated, allowances, known_group, mark_runs, names_of, offered_payment_ways,
 };
 use crate::item_switches::{rule_in, setting_key, taking};
 use crate::pay_items::{PayItem, PayItemCalculation, PayItemKind};
@@ -111,6 +115,19 @@ pub struct AttendanceItem {
     /// `whole_formula` true: show the formula; a `base` can replace it, or null for both takes it back. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub may_write_formula: bool,
+    /// How overtime reaches the employee; of the others always IN_RUN. What is paid by hand is in no net pay and no bank file.
+    /// Always sent, as the next three.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payment_way: PaymentWay,
+    /// Of `default_payment_way` too. Not stated here: a pay group follows the company, the company IN_RUN.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payment_way_inherited: bool,
+    /// The way of the overtime of the attendance sheets, and of an entry when none is chosen.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub default_payment_way: EntryPaymentWay,
+    /// The ways that can be sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub offered_payment_ways: Vec<PaymentWay>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -144,6 +161,13 @@ pub struct AttendanceItemInput {
     /// base.
     #[serde(default)]
     pub formula: Option<Vec<Part>>,
+    /// Null or left out: not stated here. Another one than `offered_payment_ways` says is NOT_OFFERED. A change reaches a calculated
+    /// run with its next calculation, never a run that was sent or locked, and no entry that exists.
+    #[serde(default)]
+    pub payment_way: Option<PaymentWay>,
+    /// Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run.
+    #[serde(default)]
+    pub default_payment_way: Option<EntryPaymentWay>,
 }
 
 /// A base, or a whole formula, to look at without saving it: one of the two.
@@ -314,6 +338,7 @@ fn answer(
         Some(rule) => *rule == taking(code),
         None => company.enabled.unwrap_or(true),
     };
+    let paid = own.ways.or(company.ways).unwrap_or(ItemWays::BUILT_IN);
     let (name_ar, name_en) = label(code).ok_or_else(AppError::internal)?;
     Ok(AttendanceItem {
         code: code.to_owned(),
@@ -336,6 +361,10 @@ fn answer(
         },
         whole_formula,
         may_write_formula,
+        payment_way: paid.way,
+        payment_way_inherited: own.ways.is_none(),
+        default_payment_way: paid.default,
+        offered_payment_ways: offered_payment_ways(kind_of(code)).to_vec(),
     })
 }
 
@@ -410,7 +439,7 @@ pub async fn check(
 }
 
 /// Needs `payroll.component.manage`. What the company (`pay_group_id` None) or one pay group states about the item from now on.
-/// 404 unknown item or pay group. 400 `enabled` NOT_OFFERED; `formula` NOT_OFFERED or NOT_ALLOWED;
+/// 404 unknown item or pay group. 400 `enabled`, `payment_way` NOT_OFFERED; `default_payment_way` NOT_ALLOWED; `formula` NOT_OFFERED or NOT_ALLOWED;
 /// `base`, `formula` or either with `.<place of the part>` and a [`crate::formula::ProblemCode`]. 409 `expected_version`
 /// STALE_VERSION. Audited.
 pub async fn set(
@@ -447,6 +476,14 @@ pub async fn set(
     if input.enabled.is_some() && !may_switch(code, pay_group_id) {
         return Err(invalid("enabled", NOT_OFFERED));
     }
+    let ways = match (input.payment_way, input.default_payment_way) {
+        (Some(way), _) if !offered_payment_ways(kind_of(code)).contains(&way) => {
+            return Err(invalid("payment_way", NOT_OFFERED));
+        }
+        (Some(way), default) => Some(ItemWays::of(way, default)?),
+        (None, Some(_)) => return Err(invalid("default_payment_way", "NOT_ALLOWED")),
+        (None, None) => None,
+    };
     let writes = may_write_formula(&mut tx, code).await?;
     let written = Written::of(input.base.as_ref(), input.formula.as_ref())?;
     // The one that stands may be sent again with a change of something else.
@@ -471,7 +508,8 @@ pub async fn set(
     let shown = (&names, policy, source, writes);
     let was = answer(code, pay_group_id, &before, shown)?;
     let switched = own.enabled != input.enabled;
-    if own.formula == formula && !switched {
+    let paid_otherwise = own.ways != ways;
+    if own.formula == formula && !switched && !paid_otherwise {
         tx.commit().await?;
         return Ok(was);
     }
@@ -479,12 +517,14 @@ pub async fn set(
         &mut tx,
         code,
         pay_group_id,
-        (input.enabled, formula.as_deref()),
+        (input.enabled, formula.as_deref(), ways),
     )
     .await?;
     let item = (kind_of(code), code);
     if code != PENALTY {
-        mark_runs(&mut tx, item, pay_group_id, switched).await?;
+        // A group with a formula of its own may still take the way of the company.
+        let every_group = switched || paid_otherwise;
+        mark_runs(&mut tx, item, pay_group_id, every_group).await?;
     }
     let after = item_settings::read(&mut tx, kind_of(code), code, pay_group_id).await?;
     let now = answer(code, pay_group_id, &after, shown)?;
@@ -497,17 +537,18 @@ async fn write(
     tx: &mut TenantTx,
     code: &str,
     pay_group_id: Option<Uuid>,
-    (enabled, formula): (Option<bool>, Option<&[Part]>),
+    (enabled, formula, ways): (Option<bool>, Option<&[Part]>, Option<ItemWays>),
 ) -> Result<(), AppError> {
     let parts = formula
         .map(serde_json::to_value)
         .transpose()
         .map_err(|_| AppError::internal())?;
     sqlx::query(
-        "INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, calculation, formula, enabled) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) \
+        "INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, calculation, formula, enabled, \
+         payment_way, default_way) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
          ON CONFLICT ON CONSTRAINT payroll_item_settings_scope DO UPDATE SET \
-             calculation = EXCLUDED.calculation, formula = EXCLUDED.formula, enabled = EXCLUDED.enabled",
+             calculation = EXCLUDED.calculation, formula = EXCLUDED.formula, enabled = EXCLUDED.enabled, \
+             payment_way = EXCLUDED.payment_way, default_way = EXCLUDED.default_way",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(pay_group_id)
@@ -516,6 +557,11 @@ async fn write(
     .bind(formula.map(|_| PayItemCalculation::Formula.as_db()))
     .bind(parts)
     .bind(enabled)
+    .bind(ways.map(|ways| ways.way.as_db()))
+    .bind(
+        ways.filter(|ways| ways.way == PaymentWay::Both)
+            .map(|ways| ways.default.as_db()),
+    )
     .execute(&mut **tx)
     .await
     .map_err(query_failed("write the setting of an attendance item"))?;
@@ -533,7 +579,8 @@ async fn record(
     let shown = |item: &AttendanceItem| {
         json!({
             "enabled": item.enabled, "enabled_inherited": item.enabled_inherited, "formula": item.formula,
-            "base_inherited": item.base_inherited, "whole_formula": item.whole_formula,
+            "base_inherited": item.base_inherited, "whole_formula": item.whole_formula, "payment_way": item.payment_way,
+            "payment_way_inherited": item.payment_way_inherited, "default_payment_way": item.default_payment_way,
         })
     };
     let mut stated = shown(after);

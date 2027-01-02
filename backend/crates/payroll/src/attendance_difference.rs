@@ -29,6 +29,7 @@ use crate::attendance_month::{AttendanceRates, deducted_minutes, late_rule_of, w
 use crate::calc::{
     EARLY_LEAVE, EmployeeMonth, PayLine, SHORT_HOURS, SICK_LEAVE_REDUCED, SickReduction, calculate,
 };
+use crate::entry_ways::OutsideRunAmount;
 use crate::item_base::{ABSENCE, LATE, MISSING_PUNCH, OVERTIME, UNPAID_LEAVE};
 use crate::item_switches::Switches;
 use crate::payslip_pdf::{PayslipLanguage, month_name};
@@ -84,11 +85,41 @@ pub struct PaidDifference {
     pub sheet_id: Uuid,
     /// Halalas; below zero = taken from the salary. 0: the change is worth nothing, and no line shows it.
     pub amount: i64,
+    /// Halalas: the part for overtime when that month paid it by hand (T-0280). It is not in `amount`, and is shown with the
+    /// amounts outside the run; below zero = he got more by hand than is right now. Not sent when there is none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub by_hand: i64,
     /// `/v1/time/sheet-differences/{id}`.
     pub difference_ids: Vec<Uuid>,
     /// Below zero: the date of the employee's written consent (T-0229). Not sent without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consent_on: Option<CivilDate>,
+}
+
+fn is_zero(amount: &i64) -> bool {
+    *amount == 0
+}
+
+/// The overtime that `differences` settle by hand.
+pub(crate) fn outside_run(differences: &[PaidDifference]) -> Vec<OutsideRunAmount> {
+    differences
+        .iter()
+        .filter(|difference| difference.by_hand != 0)
+        .map(|difference| OutsideRunAmount {
+            code: line_code(&difference.month),
+            name_ar: format!(
+                "فرق العمل الإضافي {}",
+                month_name(&difference.month, PayslipLanguage::Ar)
+            ),
+            name_en: format!(
+                "Overtime difference, {}",
+                month_name(&difference.month, PayslipLanguage::En)
+            ),
+            amount: difference.by_hand,
+            minutes: None,
+            overtime: None,
+        })
+        .collect()
 }
 
 /// A difference against the employee that this payslip does not take: it stays owed (T-0229).
@@ -190,6 +221,7 @@ pub(crate) async fn due(
             month: of_month.format("%Y-%m").to_string(),
             sheet_id: differences[0].sheet,
             amount: priced.amount(),
+            by_hand: priced.by_hand(),
             difference_ids: ids,
             consent_on: None,
         });
@@ -206,9 +238,28 @@ struct Priced {
 }
 
 impl Priced {
-    /// Halalas; below zero = taken.
+    /// Halalas; below zero = taken. Without the overtime that is settled by hand.
     fn amount(&self) -> i64 {
+        self.all() - self.by_hand()
+    }
+
+    fn all(&self) -> i64 {
         self.after.pay(&self.policy, &self.rates) - self.before.pay(&self.policy, &self.rates)
+    }
+
+    /// What of it is overtime that its month paid by hand.
+    fn by_hand(&self) -> i64 {
+        if !self.rates.overtime_by_hand {
+            return 0;
+        }
+        let alone = |taken: &Taken| {
+            let taken = Taken {
+                overtime: taken.overtime,
+                ..Taken::default()
+            };
+            taken.pay(&self.policy, &self.rates)
+        };
+        alone(&self.after) - alone(&self.before)
     }
 }
 
@@ -315,7 +366,7 @@ fn moves_an_unknown_base(
 }
 
 /// What one changed day is worth, as a later salary would pay it now (T-0231): halalas, below zero = taken. The
-/// days HR added to one salary add up to its line. None as for [`priced`].
+/// days HR added to one salary add up to its line. Without overtime that is settled by hand. None as for [`priced`].
 pub(crate) async fn worth(
     tx: &mut TenantTx,
     day: &attendance::sheet::OpenDay,
@@ -712,6 +763,7 @@ mod tests {
         overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
         bases: BTreeMap::new(),
         switches: BTreeMap::new(),
+        overtime_by_hand: false,
     };
 
     fn pay(days: &[SheetDayValue]) -> i64 {
@@ -786,6 +838,45 @@ mod tests {
         assert!(moves(&unknown, &one, &none));
         assert!(!moves(&unknown, &late, &none));
         assert!(!moves(&rates, &one, &none));
+    }
+
+    /// An absence given back and two hours of overtime more: the day in the salary, the hours by hand.
+    #[test]
+    fn overtime_that_was_paid_by_hand_is_settled_by_hand() {
+        let priced = |overtime_by_hand, before: i64, after: i64| {
+            let taken = |absent, hours: i64| Taken {
+                absent,
+                overtime: hours * 60,
+                ..Taken::default()
+            };
+            let priced = Priced {
+                policy: policy(SheetDeductionRule::MinuteRate),
+                rates: AttendanceRates {
+                    overtime_by_hand,
+                    ..RATES
+                },
+                before: taken(1, before),
+                after: taken(0, after),
+            };
+            (priced.amount(), priced.by_hand())
+        };
+        assert_eq!(priced(false, 0, 2), (20_000 + 7_083, 0));
+        assert_eq!(priced(true, 0, 2), (20_000, 7_083));
+        assert_eq!(priced(true, 2, 0), (20_000, -7_083));
+        let difference = |by_hand| PaidDifference {
+            month: "2026-11".to_owned(),
+            sheet_id: Uuid::nil(),
+            amount: 20_000,
+            by_hand,
+            difference_ids: Vec::new(),
+            consent_on: None,
+        };
+        let shown = outside_run(&[difference(0), difference(-7_083)]);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(
+            (shown[0].code.as_str(), shown[0].amount),
+            ("ATTENDANCE_DIFFERENCE_2026_11", -7_083)
+        );
     }
 
     /// 1000 ÷ (HOURS − 2): it works for every month but one of two hours, and a difference to or from that one is not known.

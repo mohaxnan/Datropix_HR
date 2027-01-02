@@ -722,7 +722,7 @@ pub fn layout_inputs(
     inputs
 }
 
-/// His additions to be paid by hand outside the run (T-0280, s3f-3): apart from the net and from what is paid out with the run.
+/// His additions and overtime to be paid by hand outside the run (T-0280, s3f-3): apart from the net and from what is paid out with the run.
 /// The words say that they are on record, never that he got them: nobody records that.
 fn outside_inputs(outside: &[OutsideRunAmount], language: PayslipLanguage) -> Value {
     let ar = language == PayslipLanguage::Ar;
@@ -733,7 +733,14 @@ fn outside_inputs(outside: &[OutsideRunAmount], language: PayslipLanguage) -> Va
     let money = documents::format_money;
     let rows: Vec<[String; 2]> = outside
         .iter()
-        .map(|one| [pick(&one.name_ar, &one.name_en), money(one.amount)])
+        .map(|one| {
+            let mut name = pick(&one.name_ar, &one.name_en);
+            if let Some(minutes) = one.minutes {
+                let hours = ltr(&format!("{}:{:02}", minutes / 60, minutes % 60));
+                name.push_str(&format!(" ({hours})"));
+            }
+            [name, money(one.amount)]
+        })
         .collect();
     json!({
         "title": pick("إضافات مسجلة تُصرف يدويًا خارج المسير", "Additions on record, to be paid by hand outside the payroll run"),
@@ -1439,6 +1446,8 @@ mod tests {
             name_ar: name_ar.to_owned(),
             name_en: name_en.to_owned(),
             amount,
+            minutes: None,
+            overtime: None,
         };
         slip.facts.outside_run = vec![
             amount("مكافأة", "Bonus", 50_000),
@@ -1452,6 +1461,15 @@ mod tests {
             json!([["Bonus", "500.00"], ["Eid bonus", "0.01"]])
         );
         assert_eq!(outside["total"], "500.01");
+        // Overtime by hand says its hours too.
+        slip.facts
+            .outside_run
+            .push(OutsideRunAmount::of_overtime(overtime()));
+        let hours = inputs(&slip, PayslipLanguage::En);
+        assert_eq!(
+            hours["outside"]["rows"][2],
+            json!([format!("Overtime ({})", ltr("2:00")), "190.42"])
+        );
         for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
             let file = json!({
                 "lang": if language == PayslipLanguage::Ar { "ar" } else { "en" }, "title": "x", "draft": "",

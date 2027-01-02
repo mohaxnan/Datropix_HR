@@ -352,6 +352,18 @@ impl SpokenRules<'_> {
     }
 }
 
+/// The same stop for hours of overtime the month itself does not have: those paid by hand ([`crate::entry_ways`]). Once.
+pub(crate) fn stop_overtime(stops: &mut Vec<FormulaStop>, problem: LineProblem) {
+    let code = item_base::OVERTIME;
+    if stops.iter().all(|stop| stop.code != code) {
+        stops.push(stop(
+            code,
+            label(code).map_or_else(|| same(code), both),
+            problem,
+        ));
+    }
+}
+
 fn stop(code: &str, name: ItemName, problem: LineProblem) -> FormulaStop {
     let (text_ar, text_en) = problem.texts();
     FormulaStop {

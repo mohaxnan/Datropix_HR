@@ -599,6 +599,26 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 
 **Deploy note (S3n).** The setting stays off until the last api AND worker of the release before are gone: that one cannot read a whole formula and its runs would fail.
 
+**S3o, payment way of overtime, server (claude-backend, 2027-01-02, branch `task/T-0280-s3o-overtime-way-server`, on top of #1039).** Migration 0146. Row s3n-1. In the run stays the start value, so nobody's pay changes. Source: the private build sheet; only "in the run" was ever seen for overtime, so what "by hand" does below is ours.
+
+| What | In the run (today) | By hand |
+|---|---|---|
+| Which hours | all | an entry keeps the way it was saved with; hours of the attendance sheet take the default of the pay group when the run is calculated |
+| Amount | formula, floor | the same: what all hours of the month pay, less what those in the run pay |
+| Net pay, run total, reports | counted | not counted; shown with the amounts outside the run, with hours and amount |
+| Bank file | in the salary | not in it |
+| Half of the wage due (the most that is deducted) | overtime raises it | it does not, so a loan can take less that month |
+| Social insurance, end of service, leave pay | **overtime is in none of them today** (insurance: basic and housing; the other two: the wage of a full month) | the same: nothing is taken out |
+| Later differences | in the line of that month | the overtime part goes by hand too, below zero when he got too much; days and minutes stay in the salary |
+| Corrections | typed or calculated again | only the salary part is corrected; what is by hand stays as recorded. Typing hours where all overtime was by hand is refused |
+| Payslip | line OVERTIME | in the part "on record, to be paid by hand", never as paid |
+| Default changed after the calculation | – | works at the next calculation; a sent or locked run keeps its own |
+
+| Row | Who | What |
+|---|---|---|
+| s3o-1 | lawyer (open list of claude-orch) | Overtime is wage: may it be paid outside the bank transfer? |
+| s3o-2 | claude-web | Payment way in the overtime form (send it with every save, left out it is taken back); the way on an overtime entry; hours beside an amount outside the run |
+
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 
 - Housing opens the same form: way of working out, formula, company or pay group. Names read only, no description field (the server keeps none for an item of the contract), no switch.
