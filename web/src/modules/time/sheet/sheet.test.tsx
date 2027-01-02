@@ -398,6 +398,22 @@ describe('several rows at once', () => {
   }, 60_000);
 });
 
+describe('a person exempt from attendance deductions (T-0284)', () => {
+  it('nothing waits for a decision; his late day says that nothing is deducted, and cannot be waived', async () => {
+    const setup = setUp();
+    setup.time.deductionExempt = (id) => id === setup.people.employees[1]!.id;
+    setup.drop(1, DAYS[2]!);
+    setup.drop(1, DAYS[3]!, 'IN');
+    setup.punch(1, DAYS[3]!, '08:35', 'IN');
+    const { user } = await open(setup);
+    expect(screen.queryByText('1 row needs a decision')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Settled by company policy (1)' }));
+    expect(await screen.findByText('Nothing is deducted: exempt from attendance deductions on this day.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Effect by policy/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Waive/ })).toBeNull();
+  });
+});
+
 describe('company policy', () => {
   it('says what policy does with a late day and waives it with a reason', async () => {
     const setup = setUp();

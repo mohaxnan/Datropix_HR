@@ -10,7 +10,7 @@ import { RosterPage } from './RosterPage';
 import { rosterRange } from './scheduleModel';
 import type { Roster, RosterAssignment, ScheduleDay, WorkPattern } from './scheduleTypes';
 import { SpecialCasesPage } from './SpecialCasesPage';
-import { DayStatusBadge } from './timeUi';
+import { DayStatusBadge, NoDeductionNote } from './timeUi';
 
 // Lazy-chunk screens with many calls: more than the defaults on a busy machine.
 vi.setConfig({ testTimeout: 20_000 });
@@ -637,5 +637,13 @@ describe('Attendance day of an exempt employee', () => {
     renderScreen(<DayStatusBadge day={{ status: 'ABSENT', late_minutes: 0, exempt: true }} />, { client });
     expect(screen.getByText('معفى من البصمة')).toBeInTheDocument();
     expect(screen.queryByText('غائب')).toBeNull();
+  });
+
+  it('exempt from deductions alone: the day keeps its result, and nothing is deducted for it (T-0284)', () => {
+    const { client } = fakeApi({});
+    const day = { status: 'ABSENT' as const, late_minutes: 0, early_leave_minutes: 0, missing_punch: false, deduction_exempt: true };
+    renderScreen(<><DayStatusBadge day={day} /><NoDeductionNote day={day} /></>, { client });
+    expect(screen.getByText('غائب')).toBeInTheDocument();
+    expect(screen.getByText('معفى من خصميات الحضور، فلا يُخصم شيء')).toBeInTheDocument();
   });
 });

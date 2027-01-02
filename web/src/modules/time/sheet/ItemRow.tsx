@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { Ltr } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { ClockRange } from '../timeUi';
-import { type ActionCode, REFUSAL_CODES, actionsOf, hasMinutes, isBulkRow, itemKey, offerDiffers, offeredOf, opinionsFor } from './sheetModel';
+import { type ActionCode, REFUSAL_CODES, actionsOf, costsNothing, hasMinutes, isBulkRow, itemKey, offerDiffers, offeredOf, opinionsFor } from './sheetModel';
 import type { SheetEmployee, SheetItem, SheetOpinionCode } from './sheetTypes';
 import { useSheetAccess, useSheetText } from './sheetUi';
 import type { RowNote } from './useItemActions';
@@ -143,7 +143,8 @@ function ItemDetails({ item }: { item: SheetItem }) {
   // The manager sees his own answer on the buttons.
   if (opinion && !canReview) lines.push(t('row.opinion', { value: t(`opinion.${opinion.opinion}`) }));
   if (opinion?.note) lines.push(t('row.opinionNote', { note: opinion.note }));
-  if (item.type === 'POLICY') {
+  if (costsNothing(item)) lines.push(t('effect.exempt'));
+  else if (item.type === 'POLICY') {
     const effect =
       item.state === 'DECIDED'
         ? t('effect.waived')

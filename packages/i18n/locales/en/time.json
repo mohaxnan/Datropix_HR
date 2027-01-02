@@ -27,7 +27,8 @@
     "late": "Late",
     "corrected": "Corrected",
     "missingPunch": "Missing punch",
-    "exempt": "Exempt from punching"
+    "exempt": "Exempt from punching",
+    "noDeductions": "Exempt from attendance deductions: nothing is deducted"
   },
   "direction": {
     "IN": "In",

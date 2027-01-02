@@ -36,6 +36,8 @@ export interface ScheduleDb {
   units?: ReadonlyArray<{ id: string; parent_id: string | null }>;
   /** Work location per employee (`work_location_id` filter and grouping, T-0262 S1). */
   places?: ReadonlyMap<string, string | null>;
+  /** Where somebody works, in words, for the list of special cases. */
+  worksAt?: (employeeId: string) => Pick<Schemas['EmployeeRuleRow'], 'org_unit' | 'job_title' | 'work_location'>;
   /**
    * The overtime requests and short absences of the attendance mock (T-0262 S3): the same row objects, so a request the
    * roster closes is CANCELLED there too. `cancelApproval` ends its approval request, as the server does.
@@ -90,6 +92,18 @@ function fixed(id: string, code: string, ar: string, en: string, color: number, 
     people_count: 0,
     warnings: [],
     ...extra,
+  };
+}
+
+function worksAt(people: PeopleDb, employeeId: string): ReturnType<NonNullable<ScheduleDb['worksAt']>> {
+  const person = people.employees.find(({ id }) => id === employeeId);
+  const unit = people.orgUnits.find(({ id }) => id === person?.org_unit_id);
+  const position = people.positions.find(({ id }) => id === person?.position_id);
+  const place = people.job.locations.find(({ id }) => id === people.job.places.get(employeeId));
+  return {
+    org_unit: unit ? { name_ar: unit.name_ar, name_en: unit.name_en } : null,
+    job_title: position ? { name_ar: position.title_ar, name_en: position.title_en } : null,
+    work_location: place ? { name_ar: place.name_ar, name_en: place.name_en } : null,
   };
 }
 
@@ -163,6 +177,7 @@ export function createScheduleDb({ people, today = todayCivilDate() }: { people:
     me: employees[0]?.id ?? null,
     units: people.orgUnits,
     places: people.job.places,
+    worksAt: (id) => worksAt(people, id),
     exceptions: [],
   };
 }
@@ -172,16 +187,7 @@ function errorBody(status: number, code: string, details: Array<{ field: string;
 }
 
 /** A rule in the list: with where the employee works. */
-function ruleRow(db: ScheduleDb, rule: Rule): Schemas['EmployeeRuleRow'] {
-  const person = db.employees.find((one) => one.id === rule.employee_id);
-  const named = (ar?: string | null, en?: string | null) => (ar || en ? { name_ar: ar ?? en!, name_en: en ?? ar! } : null);
-  return {
-    ...rule,
-    org_unit: named(person?.org_unit_name_ar, person?.org_unit_name_en),
-    job_title: named(person?.position_title_ar, person?.position_title_en),
-    work_location: named(person?.work_location_name_ar, person?.work_location_name_en),
-  };
-}
+const ruleRow = (db: ScheduleDb, rule: Rule): Schemas['EmployeeRuleRow'] => ({ ...rule, org_unit: null, job_title: null, work_location: null, ...db.worksAt?.(rule.employee_id) });
 
 function batchResult(results: Schemas['EmployeeRuleBatchRow'][]): Schemas['EmployeeRuleBatchResult'] {
   return { done: results.filter(({ code }) => code === null).length, refused: results.filter(({ code }) => code !== null).length, results };

@@ -72,6 +72,19 @@ describe('the board', () => {
     );
   });
 
+  it('on a day exempt from deductions it says so and offers nothing (T-0284)', async () => {
+    const setup = setUp();
+    setup.time.deductionExempt = (id) => id === setup.people.employees[1]!.id;
+    setup.drop(1, DAYS[2]!);
+    const { user } = await openBoard(setup);
+    await user.selectOptions(screen.getByLabelText('State'), '');
+    const row = (await screen.findByText(setup.name(1))).closest('li')!;
+    expect(within(row).getByText('Waived')).toBeInTheDocument();
+    expect(within(row).getByText('Nothing is deducted: exempt from attendance deductions on this day.')).toBeInTheDocument();
+    expect(within(row).queryByRole('button')).toBeNull();
+    expect(within(row).queryByRole('checkbox')).toBeNull();
+  });
+
   it('waives several issues at once with a reason, and the monthly sheet shows the same decisions', async () => {
     const setup = setUp();
     // Employee 3 is not on this sheet in the mock company.

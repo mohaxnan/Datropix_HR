@@ -137,7 +137,8 @@
     "none": "Not deducted",
     "minutes": "Deducted: {{minutes}}",
     "waived": "This day is waived",
-    "excused": "Not counted, covered by an approved short absence"
+    "excused": "Not counted, covered by an approved short absence",
+    "exempt": "Nothing is deducted: exempt from attendance deductions on this day."
   },
   "own": {
     "row": "This is your own record. A colleague with access or the account owner decides it.",
@@ -339,8 +340,10 @@
       "refused": "Overtime refused",
       "waived": "Waived minutes",
       "missing": "Days with a missing punch",
-      "covered": "Minutes covered by a short absence"
-    }
+      "covered": "Minutes covered by a short absence",
+      "exempt": "Days exempt from deductions"
+    },
+    "exemptNote": "Absence, lateness and missing punches found on the exempt days are in the numbers above, and nothing is deducted for them."
   },
   "panel": {
     "description": "The days of {{month}} and what needs a decision.",
@@ -384,7 +387,8 @@
       "missing": "Days with a missing punch",
       "accepted": "Accepted overtime",
       "refused": "Refused overtime",
-      "added": "Differences recorded for this month"
+      "added": "Differences recorded for this month",
+      "exempt": "Days exempt from deductions"
     },
     "ofPeople": "{{value}} ({{people}})",
     "was": "Was: {{value}}",
@@ -565,7 +569,8 @@
     },
     "salaryMonth": "Salary that takes it",
     "salaryMonthHint": "The earliest is chosen. Choose another month if the earliest will never have a run.",
-    "monthGone": "That salary no longer takes the difference, so the months were read again. Choose the salary once more."
+    "monthGone": "That salary no longer takes the difference, so the months were read again. Choose the salary once more.",
+    "exempt": "exempt from attendance deductions"
   },
   "me": {
     "title": "My monthly sheet",
@@ -584,7 +589,9 @@
     "differences": "Changes after the confirmation",
     "late": "This month's sheet is confirmed. If your request is approved, the difference is reviewed for a later salary.",
     "failed": "The state of your sheet could not be shown. The rest of the page works.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "exempt": "Days with nothing deducted",
+    "exemptNote": "You are exempt from attendance deductions on these days. What was found is recorded, and nothing is deducted from your salary."
   },
   "pay": {
     "truth": {

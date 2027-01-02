@@ -230,6 +230,7 @@ export function useSheetText() {
     parts.push(...deviations(value));
     if (value.excused_minutes) parts.push(t('short.covered', { value: duration(value.excused_minutes) }));
     if (value.minutes_waived) parts.push(t('diff.waived'));
+    if (value.deduction_exempt) parts.push(t('diff.exempt'));
     if (value.overtime_accepted_minutes > 0) parts.push(t('diff.accepted', { value: duration(value.overtime_accepted_minutes) }));
     if (value.overtime_refused_minutes > 0) parts.push(t('diff.refused', { value: duration(value.overtime_refused_minutes) }));
     if (value.overtime_waiting_minutes > 0) parts.push(t('diff.waiting', { value: duration(value.overtime_waiting_minutes) }));

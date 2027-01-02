@@ -436,7 +436,13 @@
     "waiting": "Overtime not paid (hours)",
     "noAmount": "The attendance difference of {{month}} is in this salary and does not change the amount.",
     "differenceDays_one": "The 1 day of the difference of {{month}}: what it was, what it is, and why",
-    "differenceDays_other": "The {{count}} days of the difference of {{month}}: what they were, what they are, and why"
+    "differenceDays_other": "The {{count}} days of the difference of {{month}}: what they were, what they are, and why",
+    "missing": "Days with a missing punch",
+    "exempt": {
+      "title": "Nothing deducted: exempt from attendance deductions",
+      "days_one": "Found on one of the exempt days:",
+      "days_other": "Found on {{count}} of the exempt days:"
+    }
   },
   "warning": {
     "NO_IBAN": "No IBAN: the employee won't be in the WPS file.",
