@@ -3788,6 +3788,18 @@ async fn overtime_of_the_sheet_goes_the_way_its_run_was_calculated_with() {
         .unwrap()
         .items;
     assert_eq!(waiting.len(), 1);
+    // q1127-1: his settlement and the list would say 0 and no more; the figure by hand stands beside it.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let his = open_differences::sum_of_person(&mut tx, w.extra)
+        .await
+        .unwrap()
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!((his.count, his.without_amount), (1, 0));
+    assert_eq!((his.to_pay.halalas(), his.to_take.halalas()), (0, 0));
+    assert_eq!(his.by_hand_to_pay, None);
+    assert_eq!(his.by_hand_to_take, Some(Money::from_halalas(-7_083)));
+    assert_eq!(all_open(&w).await.sum, his);
     add_difference(&w, w.extra).await;
     let december = run_of(&w, "2026-12").await;
     assert_eq!(in_salary(december).await, None);
