@@ -21,7 +21,7 @@ export function ForgivingFound({ loan, className }: { loan: Loan; className?: st
   if (!attempt || amount <= 0) return null;
   return (
     <InlineMessage tone="warning" role="status" className={className}>
-      <RiyalText>{doneText.forgiven(attempt.held, { loan, forgiven_amount: amount, left_in_payroll: loan.in_payroll, repeated: true }, false)}</RiyalText>{' '}
+      <RiyalText>{doneText.forgiven(attempt.held, { loan, forgiven_amount: amount, left_in_payroll: loan.in_payroll }, 'found')}</RiyalText>{' '}
       <button
         type="button"
         className="underline underline-offset-4"
