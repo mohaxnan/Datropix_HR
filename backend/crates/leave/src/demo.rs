@@ -27,6 +27,22 @@ use crate::requests::LeaveRequestInput;
 use crate::types::version_at;
 use crate::{Leave, ensure_setup, query_failed};
 
+/// Nobody of the sample company has a final settlement when its leave is seeded. For sample data and tests only: the real ones are
+/// `eos::leavers::KnownLeavers`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoSettlements;
+
+impl crate::cancel::Settlements for NoSettlements {
+    fn sent_to<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: Uuid,
+        _: bool,
+    ) -> crate::cancel::SettledFuture<'a> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
 /// What the seed wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DemoSummary {
@@ -45,7 +61,8 @@ pub async fn seed_tenant(
     employee_user: Uuid,
     manager_user: Option<Uuid>,
 ) -> Result<DemoSummary, AppError> {
-    let leave = Leave::new(database.clone(), Arc::new(SystemClock));
+    let leave = Leave::new(database.clone(), Arc::new(SystemClock))
+        .with_settlements(Arc::new(NoSettlements));
     let today = leave.today();
     let mut summary = DemoSummary::default();
     let mut tx = database.begin_tenant(tenant).await?;

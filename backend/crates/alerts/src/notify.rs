@@ -31,6 +31,9 @@ pub struct Notice {
     pub discriminator: Option<String>,
     /// Shown in the app only: it never goes by e-mail, whatever the company and the person chose.
     pub in_app_only: bool,
+    /// Somebody asked for an e-mail about it: it is mailed also when the company does not mail its kind. The mail switch of
+    /// the company and the choice of the person still count (T-0236).
+    pub mail_asked: bool,
 }
 
 impl Notice {
@@ -43,6 +46,7 @@ impl Notice {
             params: NotificationParams::default(),
             discriminator: None,
             in_app_only: false,
+            mail_asked: false,
         }
     }
 
@@ -64,6 +68,11 @@ impl Notice {
     /// false: in the app only.
     pub fn by_email(mut self, by_email: bool) -> Self {
         self.in_app_only = !by_email;
+        self
+    }
+
+    pub fn mail_asked(mut self, mail_asked: bool) -> Self {
+        self.mail_asked = mail_asked;
         self
     }
 
@@ -119,8 +128,8 @@ pub async fn notify(
     }
     let inserted = sqlx::query(
         "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, employee_id, \
-           params, dedupe_key, in_app_only) \
-         SELECT m.tenant_id, m.id, $3, $4, $5, $6, $7, $8, $9 FROM user_memberships m \
+           params, dedupe_key, in_app_only, mail_asked) \
+         SELECT m.tenant_id, m.id, $3, $4, $5, $6, $7, $8, $9, $10 FROM user_memberships m \
          WHERE m.tenant_id = $1 AND m.id = ANY($2) AND m.status = 'active' \
          ON CONFLICT (tenant_id, recipient_membership_id, dedupe_key) DO NOTHING",
     )
@@ -133,6 +142,7 @@ pub async fn notify(
     .bind(notice.params.to_db())
     .bind(notice.dedupe_key())
     .bind(notice.in_app_only)
+    .bind(notice.mail_asked)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("insert notifications"))?
@@ -156,6 +166,42 @@ pub async fn was_told(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("find a notification"))
+}
+
+/// Who of `recipients` has one of `notices` already. With `mail` those notices are also mailed, as [`Notice::mail_asked`]
+/// says, unless that is done (T-0236).
+pub async fn told_already(
+    tx: &mut TenantTx,
+    notices: &[Notice],
+    recipients: &[Uuid],
+    mail: bool,
+) -> Result<BTreeSet<Uuid>, AppError> {
+    let keys: Vec<String> = notices.iter().map(Notice::dedupe_key).collect();
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    if mail {
+        sqlx::query(
+            "UPDATE notifications SET mail_asked = true \
+             WHERE tenant_id = $1 AND recipient_membership_id = ANY($2) AND dedupe_key = ANY($3) \
+               AND NOT in_app_only AND NOT mail_asked",
+        )
+        .bind(tenant)
+        .bind(recipients)
+        .bind(&keys)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("ask for the mail of notifications"))?;
+    }
+    let told: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT recipient_membership_id FROM notifications \
+         WHERE tenant_id = $1 AND recipient_membership_id = ANY($2) AND dedupe_key = ANY($3)",
+    )
+    .bind(tenant)
+    .bind(recipients)
+    .bind(&keys)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find who was told"))?;
+    Ok(told.into_iter().collect())
 }
 
 /// When `notice` was written, to anyone; none = nobody has it. No permission check: whether somebody was told,

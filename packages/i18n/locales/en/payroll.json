@@ -359,7 +359,7 @@
     "LOAN_PAYOUT": "Loan paid out",
     "DISCIPLINARY_DEDUCTION": "Disciplinary deduction",
     "SUSPENSION_UNPAID": "Unpaid suspension",
-    "DISCIPLINARY_REFUND": "Penalty refund (objection)",
+    "DISCIPLINARY_REFUND": "Penalty refund",
     "CUSTODY_DAMAGE": "Charge for a damaged or lost custody item",
     "BONUS": "Bonus",
     "COMMISSION": "Commission",
@@ -785,7 +785,13 @@
       "next": "This payslip has a correction of SAR {{amount}} against the employee, deducted in a later run. The amount here has not changed.",
       "unknown": "The payslip corrections couldn't be checked, so an amount somebody owes may be missing here.",
       "gone": "This payslip has a correction of SAR {{amount}} against the employee, who has left, so no coming run deducts it. The amount here has not changed."
-    }
+    },
+    "views": "View",
+    "view": {
+      "ways": "By way of payment",
+      "people": "By employee"
+    },
+    "inTransfer": "In a transfer that waits for payment"
   },
   "wps": {
     "nobody": "None of those chosen goes into the bank file, so nothing was downloaded.",
@@ -801,7 +807,8 @@
       "WITH_LATER_SALARY": "Paid with a later salary",
       "CASH": "Paid in cash, not through the bank",
       "MISSING_ACCOUNT": "The payroll card or the account abroad has no number on file",
-      "SPLIT_MISMATCH": "The payslip's lines don't add up to the net pay"
+      "SPLIT_MISMATCH": "The payslip's lines don't add up to the net pay",
+      "IN_TRANSFER": "In another transfer that waits for payment"
     },
     "reference": "File reference:",
     "gaps": "The file's header still lacks what the bank needs:",
@@ -1243,7 +1250,7 @@
       "loan_installments": "Loan and advance installments: {{n}}",
       "loan_payouts": "Loans this run was to pay out; the next one does: {{n}}",
       "penalties": "Penalties: {{n}}",
-      "refunds": "Penalty refunds after an objection: {{n}}",
+      "refunds": "Penalty refunds: {{n}}",
       "corrections": "Corrections of earlier payslips: {{n}}",
       "laterPeople": "Employees affected: {{n}}",
       "late_joiners": "Months since joining that this run would have paid; they are owed again. Employees: {{n}}"
@@ -2336,7 +2343,8 @@
       "emptyTitle": "No attendance differences waiting",
       "empty": "Every day that changed after its sheet was confirmed was paid or taken by a locked salary, or settled outside payroll.",
       "noneFoundTitle": "No differences for this choice",
-      "nothingInRun": "No amount in the run"
+      "nothingInRun": "No amount in the run",
+      "withoutEffect": "No difference in the amount"
     },
     "pay": {
       "title": "Not paid yet",
@@ -2754,7 +2762,7 @@
     "laterRuns": "Open runs of later months need a new calculation.",
     "versionKept": "The payslips of the locked version are kept as they were and can be read later from the run page.",
     "whenNot": "When the run stays locked",
-    "whenNotText": "A run is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, a decision was made about the pay of an employee who joined in its month and has no payslip in it, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold, or gave penalty amounts back. Then correct the wrong payslip instead. When an amount outside the run is recorded as paid by hand, take that record back first.",
+    "whenNotText": "A run is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, a decision was made about the pay of an employee who joined in its month and has no payslip in it, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold, or gave penalty amounts back. Then correct the wrong payslip instead. When an amount outside the run is recorded as paid by hand, take that record back first. When a prepared transfer has salaries of the run, cancel that transfer first.",
     "reason": "Reason for reopening",
     "reasonHint": "Say what is wrong and what will be corrected. The reason is shown in the audit log only.",
     "reasonHintBank": "Say what is wrong and what will be corrected, and what happens to the bank file that was exported. The reason is shown in the audit log only.",
@@ -2787,7 +2795,8 @@
       "gone": "This run was not found. Go back to the list of runs.",
       "denied": "You do not have the right to reopen locked runs.",
       "paidByHand": "An amount outside this run is recorded as paid by hand. First take that record back on the page of what is paid by hand, then reopen the run.",
-      "lateJoiners": "A decision was made about the pay of an employee who joined in this month and has no payslip in the run. Reopening it could pay the month twice. First take the decision back in the open run that shows it, if that is still possible."
+      "lateJoiners": "A decision was made about the pay of an employee who joined in this month and has no payslip in the run. Reopening it could pay the month twice. First take the decision back in the open run that shows it, if that is still possible.",
+      "inTransfer": "A prepared transfer has salaries of this run. Cancel the transfer first, then reopen the run."
     },
     "correctInstead": "Correct the wrong payslip instead: open the employee's payslip from the run table and choose \"Correct this payslip\". The difference is paid in the next open run.",
     "history": {

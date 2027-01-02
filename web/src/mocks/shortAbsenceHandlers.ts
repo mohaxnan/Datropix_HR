@@ -271,14 +271,19 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
         const body = (await request.json()) as ShortAbsenceInput;
         const employee = person(body.employee_id);
         if (!body.reason.trim() || body.reason.trim().length > 500) throw invalid('reason', 'INVALID_VALUE');
+        const { starts_at, ends_at } = body;
+        // Hours only: no screen asks for the whole day yet (`whole_day`, T-0237).
+        if (!starts_at) throw invalid('starts_at', 'REQUIRED');
+        if (!ends_at) throw invalid('ends_at', 'REQUIRED');
+        const hours = { starts_at, ends_at };
         for (const field of ['starts_at', 'ends_at'] as const) {
-          if (![body.work_date, addDays(body.work_date, 1)].includes(saudiDateOf(body[field]))) throw invalid(field, 'OUTSIDE_WORK_DATE');
+          if (![body.work_date, addDays(body.work_date, 1)].includes(saudiDateOf(hours[field]))) throw invalid(field, 'OUTSIDE_WORK_DATE');
         }
-        const checked = preview(employee, body.work_date, { from: Date.parse(body.starts_at), to: Date.parse(body.ends_at) }, body.reason_kind ?? 'PERSONAL');
+        const checked = preview(employee, body.work_date, { from: Date.parse(starts_at), to: Date.parse(ends_at) }, body.reason_kind ?? 'PERSONAL');
         if (checked.problem) throw REFUSED[checked.problem]();
         if (checked.policy_problem) throw POLICY_REFUSED[checked.policy_problem]();
         const kept = { kind: checked.kind ?? null, policy_id: checked.policy?.policy_id ?? null, effect: checked.day_effect ?? null };
-        return HttpResponse.json(storeShortAbsence(db, employee, body, { ...checked, minutes: checked.minutes ?? 0, ...kept }), { status: 201 });
+        return HttpResponse.json(storeShortAbsence(db, employee, { ...body, ...hours }, { ...checked, minutes: checked.minutes ?? 0, ...kept }), { status: 201 });
       }),
     ),
     http.post('*/v1/time/short-absences/:id/withdrawal', ({ request, params }) =>
@@ -305,7 +310,7 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
 export function storeShortAbsence(
   db: TimeDb,
   employee: Employee,
-  input: Pick<ShortAbsenceInput, 'work_date' | 'starts_at' | 'ends_at' | 'reason' | 'reason_kind'>,
+  input: Pick<ShortAbsenceInput, 'work_date' | 'reason' | 'reason_kind'> & Record<'starts_at' | 'ends_at', string>,
   counted: { minutes: number; month_minutes: number; limit_minutes: number | null } & Partial<Pick<ShortAbsence, 'kind' | 'policy_id' | 'effect'>>,
   requester = MOCK_ME,
 ): ShortAbsence {
@@ -381,7 +386,6 @@ export function addShortAbsenceType(db: TimeDb) {
   approvals.chains.push({
     id: '20000000-0000-4000-8000-000000000207',
     request_type_id: id,
-    people: [],
     name: 'المدير المباشر',
     priority: 100,
     condition: null,

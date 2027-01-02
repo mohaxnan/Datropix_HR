@@ -34,6 +34,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   '/custody/requests': [PERMISSION.custodyAssignmentManage],
   '/custody/damage-cases': [PERMISSION.custodyDamageManage],
   '/discipline/violations': [PERMISSION.disciplineRead],
+  '/discipline/reports': [PERMISSION.disciplineReport, PERMISSION.disciplineRecord],
   '/discipline/objections': [PERMISSION.disciplineObjectionDecide],
   '/letters/manage': [PERMISSION.lettersRevoke, PERMISSION.lettersRequestOnBehalf],
   // Requests

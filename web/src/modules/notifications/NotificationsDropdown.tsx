@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { DROPDOWN_SIZE, type Notification, announceNotificationsChanged, notificationsApi } from './notificationsApi';
 import { EMAIL_MANAGE } from './emailApi';
 import { notificationHref } from './notificationsModel';
-import { KindIcon, useCreatedAt, useNotificationText } from './notificationsUi';
+import { KindIcon, NotificationMessage, useCreatedAt, useNotificationText } from './notificationsUi';
 import { NOTIFICATIONS_PATHS } from './paths';
 import { useNotificationsTranslation } from './useNotificationsTranslation';
 
@@ -29,6 +29,7 @@ export function NotificationsDropdown({ onNavigate }: { onNavigate: () => void }
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const managesCustody = can(PERMISSION.custodyAssignmentManage);
+  const readsLeave = can(PERMISSION.leaveRead) && can(PERMISSION.employeeRead);
   const managesEmail = can(EMAIL_MANAGE);
 
   function open(n: Notification) {
@@ -36,7 +37,7 @@ export function NotificationsDropdown({ onNavigate }: { onNavigate: () => void }
       // Fire and forget: the screen opens at once; the bell recounts when the call is done.
       void callApi(() => notificationsApi.markRead(client, n.id)).then(() => announceNotificationsChanged());
     }
-    const href = notificationHref(n, { managesCustody, managesEmail });
+    const href = notificationHref(n, { managesCustody, readsLeave, managesEmail });
     onNavigate();
     navigate(href ?? NOTIFICATIONS_PATHS.list);
   }
@@ -106,6 +107,7 @@ export function NotificationsDropdown({ onNavigate }: { onNavigate: () => void }
                   {!n.read ? <span className="sr-only">{t('item.unreadMark')}: </span> : null}
                   {sentence}
                 </span>
+                <NotificationMessage n={n} className="line-clamp-2" />
                 <span className="text-xs text-muted-foreground">{createdAt(n)}</span>
               </span>
               {!n.read ? <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" /> : null}

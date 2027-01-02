@@ -170,9 +170,6 @@ pub async fn digest_once(
         .filter(|(kind, _)| keys.kinds.contains(kind))
         .map(|(kind, _)| kind.db_value().to_owned())
         .collect();
-    if kinds.is_empty() {
-        return Ok(done);
-    }
     let company = tenancy::settings::current_settings(tx).await?;
     let zone = company_zone(&company.timezone);
     let Some(windows) = DigestWindows::at(now, &zone, keys.digest_hour, keys.weekly_day) else {
@@ -188,7 +185,8 @@ pub async fn digest_once(
              CASE p.mode WHEN 'WEEKLY' THEN $6::timestamptz ELSE $4::timestamptz END AS w_end) AS w \
          JOIN notifications AS n \
            ON n.tenant_id = p.tenant_id AND n.recipient_membership_id = p.membership_id \
-         WHERE p.tenant_id = $1 AND p.mode IN ('DAILY', 'WEEKLY') AND n.kind = ANY($2) AND NOT n.in_app_only \
+         WHERE p.tenant_id = $1 AND p.mode IN ('DAILY', 'WEEKLY') AND (n.kind = ANY($2) OR n.mail_asked) \
+           AND NOT n.in_app_only \
            AND n.created_at >= $7 AND n.created_at >= w.w_start AND n.created_at < w.w_end \
            AND NOT EXISTS (SELECT 1 FROM email_outbox_items AS i \
                            WHERE i.tenant_id = n.tenant_id AND i.notification_id = n.id) \

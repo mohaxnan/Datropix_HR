@@ -4,6 +4,7 @@ import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
+import { DISCIPLINE_PATHS } from '@/modules/discipline/paths';
 import { Ltr, useBilingual } from '../peopleUi';
 import { usePeopleSearch } from '../usePeopleSearch';
 import { usePeopleTranslation } from '../usePeopleTranslation';
@@ -23,6 +24,8 @@ export function hrefOfUse(use: GroupUse): string {
     case 'TIME_POLICY_TARGET':
       if (use.code === 'PUNCH_LOCATION') return TIME_PATHS.punchPlaces('policies');
       return use.code === 'EXCUSE' || use.code === 'PUNCH_CORRECTION' ? `${TIME_PATHS.policies}?kind=${use.code}` : TIME_PATHS.policies;
+    case 'VIOLATION_RULE_AUDIENCE':
+      return DISCIPLINE_PATHS.table;
   }
 }
 

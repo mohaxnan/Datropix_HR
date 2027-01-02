@@ -49,6 +49,9 @@ function defaults(): SettingView[] {
     row('leave.request_max_past_days', 'LEAVE', 'INTEGER', -1),
     row('leave.request_max_future_days', 'LEAVE', 'INTEGER', -1),
     row('leave.half_day_enabled', 'LEAVE', 'BOOLEAN', false),
+    row('leave.return_confirmation_required', 'LEAVE', 'BOOLEAN', true),
+    row('leave.return_confirmation_types', 'LEAVE', 'STRING_LIST', ['ANNUAL']),
+    row('leave.follow_up_days', 'LEAVE', 'INTEGER', 2),
     row('today.show_birthdays', 'TODAY', 'BOOLEAN', false),
     row('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'MINUTE_RATE', 'NONE'),
     row('payroll.late_allowance_minutes', 'ATTENDANCE', 'INTEGER', 0),
@@ -182,6 +185,9 @@ export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan
       const problems = changes.flatMap((change, index) => {
         if (change.key === 'leave.half_day_enabled' && change.value === true && !HALF_DAY_ATTENDANCE_READY) {
           return [{ field: `changes[${index}].value`, code: 'HALF_DAY_NEEDS_S2' }];
+        }
+        if (change.key === 'leave.follow_up_days' && typeof change.value === 'number' && (change.value < 0 || change.value > 30)) {
+          return [{ field: `changes[${index}].value`, code: 'OUT_OF_RANGE' }];
         }
         const reminder = PUNCH_REMINDER_KEYS.has(change.key);
         if ((!WINDOW_KEYS.has(change.key) && !reminder) || change.value === null || change.value === undefined) return [];

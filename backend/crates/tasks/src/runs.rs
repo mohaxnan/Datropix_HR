@@ -292,7 +292,8 @@ type StepRow = (
 );
 
 /// What the rules did and why, newest first (`tasks.rule.manage`, scope ALL). Codes, ids and task
-/// numbers only: the answers are read on the tasks, with the rights of a task.
+/// numbers only: the answers are read on the tasks, with the rights of a task. A request about the reader
+/// himself that he must not know of is left out (T-0299).
 pub async fn list(
     module: &Tasks,
     caller: &Caller<'_>,
@@ -306,6 +307,9 @@ pub async fn list(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RULE_MANAGE).await?;
+    let me = caller.principal.membership_id;
+    let org = people::directory::PeopleDirectory;
+    let untold = approvals::requests::untold_about(&mut tx, &org, me).await?;
     type RunRow = (
         Uuid,
         Uuid,
@@ -324,6 +328,7 @@ pub async fn list(
          FROM task_rule_runs r JOIN task_rules k ON k.tenant_id = r.tenant_id AND k.id = r.rule_id \
          WHERE r.tenant_id = $1 AND ($2::uuid IS NULL OR r.rule_id = $2) AND ($3::uuid IS NULL OR r.source_ref = $3) \
            AND ($4::timestamptz IS NULL OR (r.created_at, r.id) < ($4, $5)) \
+           AND r.source_ref <> ALL($7) \
          ORDER BY r.created_at DESC, r.id DESC LIMIT $6",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -332,6 +337,7 @@ pub async fn list(
     .bind(after_at)
     .bind(after_id)
     .bind(i64::from(page.limit) + 1)
+    .bind(&untold)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list task rule runs"))?;

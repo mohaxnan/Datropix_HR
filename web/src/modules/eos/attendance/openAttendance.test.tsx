@@ -61,6 +61,27 @@ describe('what attendance still holds about a leaver (#1127)', () => {
     expect(screen.queryByText(/vertime of these days/)).toBeNull();
   });
 
+  it('salaries with another unpaid leave than is right now: both directions, what to do, and the way there for who may read runs (T-0294)', async () => {
+    const patch: Partial<Settlement> = { warnings: ['LATE_UNPAID_LEAVE'], late_unpaid_leave: { count: 5, to_pay: 20_000, to_take: -50_000, without_amount: 1, without_effect: 2 } };
+    const first = show(patch, { permissions: [P.eosRead, P.payrollRunRead] });
+    expect(await screen.findByText('In favour of the employee:')).toHaveTextContent('200.00');
+    expect(screen.getByText('Against the employee:')).toHaveTextContent('500.00');
+    expect(screen.getByText('Salaries whose amount is not known, to check by hand: 1. They are in none of the amounts here.')).toBeInTheDocument();
+    expect(screen.getByText('Salaries without a difference, because the correction changes no amount: 2.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Show these salaries' }).getAttribute('href')).toMatch(/^\/payroll\/late-unpaid-leave\?employee=/);
+    first.unmount();
+    show(patch);
+    expect(await screen.findByText(/^Check the payslip: correct it to settle the difference/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Show these salaries' })).toBeNull();
+  });
+
+  it('only salaries whose correction changes no amount: nothing is said to be settled (q1161-1)', async () => {
+    show({ warnings: ['LATE_UNPAID_LEAVE'], late_unpaid_leave: { count: 1, to_pay: 0, to_take: 0, without_amount: 0, without_effect: 1 } });
+    expect(await screen.findByText(/^Correct the payslip so that it gives these days their right name/)).toBeInTheDocument();
+    expect(screen.queryByText(/to settle the difference/)).toBeNull();
+    expect(screen.queryByText(/the employee:$/)).toBeNull();
+  });
+
   describe('trips no run pays (q1150-1 to q1150-3)', () => {
     const trips = [
       { trip_id: 't1', first_day: '2026-03-02', last_day: '2026-03-04', amount: 60_000 },

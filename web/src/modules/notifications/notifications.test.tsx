@@ -64,7 +64,7 @@ describe('notification model', () => {
     // T-0150: to HR the people who say that nothing arrived; to the employee his own payslip.
     expect(href({ kind: 'SALARY_NOT_RECEIVED', entity_type: 'PAYSLIP', params: { run_id: 'run1' } })).toBe('/payroll/runs/run1/payments?tab=denied');
     // T-0150 slice 3: to who records payments, the payments page of the salary's own month, where it is due again.
-    expect(href({ kind: 'SALARY_CARRY_FAILED', entity_type: 'PAYSLIP', params: { run_id: 'run1' } })).toBe('/payroll/runs/run1/payments');
+    expect(href({ kind: 'SALARY_CARRY_FAILED', entity_type: 'PAYSLIP', params: { run_id: 'run1' } })).toBe('/payroll/runs/run1/payments?tab=due');
     expect(href({ kind: 'SALARY_CARRY_FAILED', entity_type: 'PAYSLIP', params: {} })).toBe('/payroll/runs');
     for (const kind of ['SALARY_PAID', 'SALARY_RECEIPT_REMINDER', 'SALARY_SHEET_RECORDED', 'SALARY_RECORD_UNDONE'] as const) {
       expect(href({ kind, entity_type: 'PAYSLIP', params: { run_id: 'run1' } })).toBe('/me/payslips');
@@ -111,6 +111,11 @@ describe('notification model', () => {
     expect(href({ kind: 'LOAN_CONSENT_ANSWERED', entity_type: 'LOAN', entity_id: 'l1' })).toBe('/loans/l1');
     // T-0221: the employee reads the reason on his own leave page.
     expect(href({ kind: 'LEAVE_CANCELLED', entity_type: 'LEAVE_REQUEST', entity_id: 'r1' }, true)).toBe('/leave/mine');
+    // T-0153: HR reads a change that was not applied in everyone's list; the employee, and every other notice, on his own page.
+    const notApplied = notification({ kind: 'LEAVE_CHANGE_NOT_APPLIED', entity_type: 'LEAVE_REQUEST', entity_id: 'r1' });
+    expect(notificationHref(notApplied, { readsLeave: true })).toBe('/leave/balances?tab=changes&status=CANCELLED');
+    expect(notificationHref(notApplied)).toBe('/leave/mine');
+    expect(notificationHref(notification({ kind: 'LEAVE_CHANGED', entity_type: 'LEAVE_REQUEST', entity_id: 'r1' }), { readsLeave: true })).toBe('/leave/mine');
     // T-0207: on the request he reads the reason and that the hours count again.
     expect(href({ kind: 'SHORT_ABSENCE_WITHDRAWN', entity_type: 'APPROVAL_REQUEST', entity_id: 'r2' }, true)).toBe('/requests/r2');
     expect(href({ entity_type: 'SOMETHING_NEW' as Notification['entity_type'] })).toBeNull();
@@ -135,6 +140,9 @@ describe('notification model', () => {
     expect(sentenceKey(notification({ kind: 'LOAN_CONSENT_ANSWERED', params: { decision: 'REFUSED' } })).key).toBe('kind.LOAN_CONSENT_ANSWERED_REFUSED');
     expect(sentenceKey(notification({ kind: 'CUSTODY_CHARGE_DECIDED', params: { decision: 'WAIVED' } })).key).toBe('kind.CUSTODY_CHARGE_DECIDED_WAIVED');
     expect(sentenceKey(notification({ kind: 'CUSTODY_CHARGE_DECIDED', params: { decision: 'ODD' } })).key).toBe('kind.CUSTODY_CHARGE_DECIDED');
+    expect(sentenceKey(notification({ kind: 'LEAVE_CHANGED', params: { state: 'EXTEND' } })).key).toBe('kind.LEAVE_CHANGED_EXTEND');
+    expect(sentenceKey(notification({ kind: 'LEAVE_CHANGE_NOT_APPLIED', params: { state: 'PAYROLL_LOCKED' } })).key).toBe('kind.LEAVE_CHANGE_NOT_APPLIED_PAYROLL_LOCKED');
+    expect(sentenceKey(notification({ kind: 'LEAVE_CHANGE_NOT_APPLIED', params: { state: 'ODD' } })).key).toBe('kind.LEAVE_CHANGE_NOT_APPLIED');
     for (const kind of KNOWN_KINDS) expect(sentenceKey(notification({ kind, params: {} })).key).not.toBe('kind.UNKNOWN');
     expect(sentenceKey(notification({ kind: 'BRAND_NEW' as Notification['kind'] })).key).toBe('kind.UNKNOWN');
   });
@@ -761,5 +769,30 @@ describe('e-mail delivery failing (T-0173 E10, spec 17 §5.7)', () => {
     await other.user.click(await screen.findByRole('menuitem', { name: /Some e-mails could not be sent/ }));
     await waitFor(() => expect(db.items[0]!.read).toBe(true));
     expect(window.location.pathname).toBe('/notifications');
+  });
+});
+
+describe('a notice of an approval path (T-0236)', () => {
+  const told = { kind: 'REQUEST_APPROVED', employee: null, params: { request_type_code: 'leave' } } as const;
+  const withNotice = (over: Over) => {
+    const db = createNotificationsDb();
+    db.items = [notification({ ...told, ...over })];
+    return mockApi(db).client;
+  };
+
+  it('names nobody, and shows what the company wrote under it, in the page and in the bell', async () => {
+    const client = withNotice({ message: { text_ar: 'سلّم أعمالك قبل الإجازة.', text_en: 'Hand over your work.' } });
+    const page = renderScreen(<NotificationsPage />, { client, locale: 'ar' });
+    expect(await screen.findByText('سلّم أعمالك قبل الإجازة.')).toBeInTheDocument();
+    expect(screen.getByText(/^تمت الموافقة على [^{]*\.$/)).not.toHaveTextContent('غير معروف');
+    page.unmount();
+    const { user } = renderScreen(<NotificationBell />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: /Notifications/ }));
+    expect(await screen.findByText('Hand over your work.')).toBeInTheDocument();
+  });
+
+  it('a text in one language is shown to everybody', async () => {
+    renderScreen(<NotificationsPage />, { client: withNotice({ message: { text_ar: 'سلّم أعمالك.', text_en: null } }), locale: 'en' });
+    expect(await screen.findByText('سلّم أعمالك.')).toBeInTheDocument();
   });
 });

@@ -58,7 +58,7 @@ pub struct PayrollRunDeletion {
     pub loan_payouts: i64,
     /// Penalties that are free for the next run.
     pub penalties: i64,
-    /// Refunds after an objection that are owed again.
+    /// Refunds of penalties that are owed again.
     pub refunds: i64,
     /// Charges for damaged or lost custody items that are free for the next run.
     #[cfg_attr(feature = "openapi", schema(required = false))]

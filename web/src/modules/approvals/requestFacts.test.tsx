@@ -98,7 +98,7 @@ const BUILT_IN: Array<{ code: string; facts: Record<string, unknown>; shown: Arr
     facts: { violation_code: 'late_over_60', occurrence: 2, penalty_kind: 'DEDUCTION', deduction_amount: 25_050 },
     shown: [
       ['المخالفة', 'لا يمكن عرض الاسم هنا. اسأل مقدّم الطلب.'],
-      ['التكرار', disciplineResources.ar.occurrence['2']],
+      ['درجة الجزاء في اللائحة', 'الثانية'],
       ['الجزاء', disciplineResources.ar.penaltyKind.DEDUCTION],
       ['مبلغ الحسم', '250.50 ر.س'],
     ],
@@ -363,7 +363,8 @@ describe('facts of the built-in request types (T-0184)', () => {
       expect(value.loanKind).toEqual(loansResources[locale].kind);
       expect(value.settleEffect).toMatchObject(loansResources[locale].settle.effect);
       expect(value.penaltyKind).toEqual(disciplineResources[locale].penaltyKind);
-      expect(value.occurrence).toEqual(disciplineResources[locale].occurrence);
+      // The step of the rule, which stops at its last: not how many times it happened (T-0299).
+      expect(Object.keys(value.occurrence)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
       expect(value.terminationType).toEqual(eosResources[locale].type);
     }
   });

@@ -652,6 +652,22 @@ export interface paths {
         get?: never;
         put: operations["updateApprovalChain"];
         post?: never;
+        delete: operations["deleteApprovalChain"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/chains/{chain_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["copyApprovalChain"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1372,7 +1388,7 @@ export interface paths {
         /** @description Needs `tasks.rule.manage`. The new content of a task, the checks as on create; an assignee who has left meanwhile may stay as he is. Counts for every approval path that opens the task, for the tasks opened from now on: a task that is open keeps its words and who does it. `version` is required (400 `version` REQUIRED); 409 `version` STATE_CHANGED when it is stale. 404 unknown or removed. Audited. */
         put: operations["updateCompanyTask"];
         post?: never;
-        /** @description Needs `tasks.rule.manage`. Takes a task off the list for good; the tasks it opened stay. 409 `task` IN_USE while an approval path opens it, also a draft path (`used_by` names them): take it off the path first, or switch the task off. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or removed. Audited. */
+        /** @description Needs `tasks.rule.manage`. Takes a task off the list for good; the tasks it opened stay. 409 `task` IN_USE while an approval path opens it, also a draft path (`used_by` names them): take it off the path first, or switch the task off. 409 `task` WAITING_REQUESTS while requests still wait on a removed path that opens it. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or removed. Audited. */
         delete: operations["removeCompanyTask"];
         options?: never;
         head?: never;
@@ -1956,6 +1972,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/discipline/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listViolationCategories"];
+        put?: never;
+        post: operations["createViolationCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/categories/{category_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateViolationCategory"];
+        post?: never;
+        delete: operations["deleteViolationCategory"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listViolationLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/log/{violation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getViolationLogEntry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/discipline/objections": {
         parameters: {
             query?: never;
@@ -2004,6 +2084,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/discipline/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listViolationReports"];
+        put?: never;
+        post: operations["createViolationReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getViolationReport"];
+        put: operations["updateViolationReport"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/discipline/violation-types": {
         parameters: {
             query?: never;
@@ -2030,6 +2142,38 @@ export interface paths {
         get?: never;
         put: operations["updateViolationType"];
         post?: never;
+        delete: operations["deleteViolationType"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violation-types/{violation_code}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["switchViolationType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violation-types/{violation_code}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resetViolationType"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2062,6 +2206,22 @@ export interface paths {
         get: operations["getViolation"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violations/{violation_id}/exemption": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["exemptViolation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2993,6 +3153,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLeaveChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/day-count": {
         parameters: {
             query?: never;
@@ -3215,6 +3391,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/not-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLeaveNotBack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/requests": {
         parameters: {
             query?: never;
@@ -3257,6 +3449,38 @@ export interface paths {
         get: operations["previewLeaveCancellation"];
         put?: never;
         post: operations["cancelApprovedLeave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/requests/{leave_request_id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLeaveChanges"];
+        put?: never;
+        post: operations["submitLeaveChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/requests/{leave_request_id}/changes/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewLeaveChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9970,6 +10194,11 @@ export interface paths {
          *     reminder is off; minutes before the shift starts, before the late grace ends, before the shift ends and after it
          *     ended at which an employee who checks in himself gets the in-app notification PUNCH_REMINDER; group ATTENDANCE;
          *     T-0265) ·
+         *     `leave.return_confirmation_required` true | false (default; true: after a leave the return is confirmed
+         *     through an approval, the first punch opens it, and who did not is listed, never marked absent),
+         *     `leave.return_confirmation_types` the codes of the leave types it holds for (default `["annual"]`) and
+         *     `leave.follow_up_days` 0–30 (default 2: how many days after its last day a leave can still be extended or its
+         *     early return sent by the employee; T-0153) ·
          *     `leave.half_day_enabled` true | false (default: whole days only; with true, a leave type whose
          *     `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
          *     attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
@@ -10437,7 +10666,9 @@ export interface paths {
          *     UNKNOWN_ID / TOO_MANY; `overtime` / `excuse` / `punch_correction` REQUIRED / NOT_FOR_KIND; `overtime` NO_COMPENSATION;
          *     `overtime.money.multiplier_bp` REQUIRED / BELOW_LEGAL_MINIMUM (below 1.5, Labor Law Art. 107) / TOO_HIGH (above 5) /
          *     NOT_THE_RATE; `overtime.limits` AT_LEAST_ONE; a limit INVALID_VALUE; `excuse.kinds` INVALID_VALUE; `excuse.personal` /
-         *     `excuse.work` REASON_NOT_ALLOWED. 409 `name` NAME_TAKEN; `kind` TOO_MANY (200).
+         *     `excuse.work` REASON_NOT_ALLOWED; `excuse.whole_lateness_from` INVALID_VALUE (more than 366 days from today).
+         *     409 `name` NAME_TAKEN; `kind` TOO_MANY (200); `excuse.whole_lateness_from` SHEET_CONFIRMED (a day of a confirmed
+         *     attendance sheet would change).
          */
         post: operations["createTimePolicy"];
         delete?: never;
@@ -11403,15 +11634,17 @@ export interface paths {
         get: operations["listShortAbsences"];
         put?: never;
         /**
-         * Ask to be away for some hours of one work day.
+         * Ask to be away for some hours of one work day, or for the whole of it.
          * @description For yourself: `time.correction.submit`; for another employee: `time.correction.submit_on_behalf` covering him.
          *     Built-in request type `short_absence`, default path: the direct manager. Approved, the monthly sheet does not count
          *     these hours as late, early leave or short hours; on a confirmed sheet that is a difference (cause SHORT_ABSENCE).
-         *     Payroll never deducts them (T-0149). A day without any punch stays
-         *     an absence.
+         *     Payroll never deducts them (T-0149). A day without any punch stays an absence when only hours of it were approved.
+         *     With `whole_day` (T-0237, kind FULL_DAY of the excuse policy) the day without a punch is allowed: an absence that
+         *     deducts nothing and that nobody has to answer. No leave balance is used; a leave on that day wins. Both times are
+         *     REQUIRED without `whole_day` and NOT_WITH_WHOLE_DAY with it.
          *     400 `work_date` TOO_FAR_AHEAD (more than 62 days) / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE /
-         *     OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (ask for a leave); `reason`
-         *     INVALID_VALUE; `employee_id` NOT_LINKED. 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops
+         *     OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (the hours leave
+         *     nothing of the day: send `whole_day`, or ask for a leave); `reason` INVALID_VALUE; `employee_id` NOT_LINKED. 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops
          *     above its limit (settings `time.short_absence_month_minutes`, `time.short_absence_over_limit`).
          */
         post: operations["submitShortAbsence"];
@@ -11474,7 +11707,8 @@ export interface paths {
          * @description The rights of `submitShortAbsence`. Without the two times only the day and the limit are answered.
          *     With them (T-0237): `kind`, the employee's excuse `policy` with what is left of the reason kind, `policy_problem`,
          *     and `day_effect` (the minutes of the day before and after an approval, and the month so far).
-         *     400 `starts_at` / `ends_at` REQUIRED when only one of them is given; the format errors of `submitShortAbsence`.
+         *     400 `starts_at` / `ends_at` REQUIRED when only one of them is given, NOT_WITH_WHOLE_DAY when one is given
+         *     with `whole_day`; the format errors of `submitShortAbsence`.
          */
         get: operations["previewShortAbsence"];
         put?: never;
@@ -11684,6 +11918,35 @@ export interface components {
          * @enum {string}
          */
         ActorKind: "USER" | "SYSTEM" | "PLATFORM";
+        /**
+         * @description One thing a path does after the approval (T-0236). The request takes a copy of the actions when it is approved: a later change of the path changes neither who is told nor a text that somebody has. Nobody is told the same thing twice; an action without a text adds no second notification for somebody the request already told.
+         *     EMAIL is sent also when the company does not mail approvals, but only when the company sends e-mail at all, and it follows what the person chose for his e-mail (off, this kind muted, a digest). The e-mail has fixed words and a link; the text is read in the app.
+         */
+        AfterAction: {
+            kind: components["schemas"]["AfterActionKind"];
+            /** @description 1–500 characters, shown under the notification; null = the fixed words only. Never part of the e-mail. */
+            text_ar?: string | null;
+            text_en?: string | null;
+            to: components["schemas"]["AfterActionTo"];
+        };
+        /**
+         * @description NOTICE = a notification in the app. EMAIL = the same notification and an e-mail about it.
+         * @enum {string}
+         */
+        AfterActionKind: "NOTICE" | "EMAIL";
+        /** @description Who an action tells; at least one of them. Whoever is no active user of the company at the approval is told nothing. */
+        AfterActionTo: {
+            /** @description The direct manager of that person. */
+            manager?: boolean;
+            /** @description Up to 20 people of the company. */
+            membership_ids?: string[];
+            /** @description Who sent the request. */
+            requester?: boolean;
+            /** @description Up to 10 role codes: their members company-wide. */
+            role_codes?: string[];
+            /** @description The person the request is about, when he is a user. */
+            subject?: boolean;
+        };
         /** @description Who is told after the final decision (the requester always is). In-app notices carry the type and the request only, never answers. */
         AfterApproval: {
             /** @description The subject's direct manager. */
@@ -11692,7 +11955,12 @@ export interface components {
             notify_membership_ids?: string[];
             /** @description Up to 10 role codes; their members company-wide are told on approval. */
             notify_role_codes?: string[];
+            /**
+             * @description Default true. The person a request is about is told of the approval when somebody else sent it;
+             *     who sent his own is told as the requester.
+             */
             notify_subject_on_approve?: boolean;
+            /** @description Default true. The same for a refusal. */
             notify_subject_on_reject?: boolean;
         };
         Alert: {
@@ -11832,7 +12100,7 @@ export interface components {
             assignee_role_code: string | null;
             /**
              * Format: int64
-             * @description How many files are attached to the request itself.
+             * @description How many files are attached to the request itself. 0 in the opened request for the person it is about when somebody else sent it: its files are withheld from him.
              */
             attachment_count?: number;
             /**
@@ -12198,6 +12466,8 @@ export interface components {
         };
         /** @description One computed day of one employee. */
         AttendanceDay: {
+            /** @description T-0237: ABSENT, and an approved short absence allows the whole day: nothing is deducted for it. Always sent. */
+            absence_excused?: boolean | null;
             check_in: components["schemas"]["Timestamp"] | null;
             check_out: components["schemas"]["Timestamp"] | null;
             /** @description An approved attendance correction changed this day. */
@@ -12712,7 +12982,7 @@ export interface components {
             code: string;
             description_ar: string | null;
             description_en: string | null;
-            /** @description The published fields (for a built-in type: its extra fields only). */
+            /** @description The published fields (none for a built-in type). */
             fields: components["schemas"]["FormField"][];
             /** Format: int32 */
             form_version: number | null;
@@ -13070,12 +13340,14 @@ export interface components {
         CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP" | "ART_91_MONTHLY_DAMAGE_CAP" | "OBJECTION_PENDING" | "OBJECTION_WINDOW" | "NO_CONTRACT" | "CONSENT_MISSING";
         Chain: {
             active: boolean;
+            /** @description What is done once a request on this path is approved (T-0236). A path of a pay group has none. */
+            after_actions: components["schemas"]["AfterAction"][];
             condition: Record<string, never> | null;
             created_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             id: string;
             name: string;
-            /** @description Everybody the steps name (`membership_id`, `reassign_to_membership_id`), each person once (T-0236). */
+            /** @description Everybody the steps (`membership_id`, `reassign_to_membership_id`) and the actions name, each person once (T-0236). */
             people: components["schemas"]["ChainPerson"][];
             /** Format: int32 */
             priority: number;
@@ -13089,9 +13361,16 @@ export interface components {
              */
             version: number;
         };
+        /** @description The name of a copied chain. */
+        ChainCopyInput: {
+            /** @description 1–200 characters. */
+            name: string;
+        };
         /** @description A chain (create and full replace). */
         ChainInput: {
             active: boolean;
+            /** @description Up to 10, done in this order once a request on this path is approved (400 `after_actions…` TOO_MANY / REQUIRED / NOT_FOUND / INVALID_VALUE). Left out or null: none on a new path, and a changed path keeps those it has. */
+            after_actions?: components["schemas"]["AfterAction"][] | null;
             /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. The facts a condition may read, with their types and operators: `GET /v1/approvals/request-types/{request_type_id}/condition-facts`. */
             condition?: Record<string, never> | null;
             /** @description 1–200 characters. */
@@ -13111,7 +13390,7 @@ export interface components {
         };
         /** @description A person the steps of a path name. */
         ChainPerson: {
-            /** @description False: he is no active user of the company any more, so he can take no step. */
+            /** @description False: he is no active user of the company any more, so he can take no step and is told nothing. */
             active: boolean;
             /** Format: uuid */
             membership_id: string;
@@ -16747,7 +17026,11 @@ export interface components {
             /** @description Limits of personal reasons; only when personal reasons are allowed. */
             personal: components["schemas"]["ExcuseReasonLimits"] | null;
             reasons: components["schemas"]["ExcuseReasons"];
-            /** @description Late beyond the allowed lateness counts as late from the start of the shift, not only beyond it. */
+            /** @description The earlier times the switch was on: days in them stay counted that way. Written by the server; what is sent is not read. Not sent when there are none. */
+            whole_lateness_before?: components["schemas"]["WholeLatenessPeriod"][];
+            /** @description The first work day `whole_lateness_over_grace` counts on. Left out when it is switched on: today; when it was on already: the day it has. An earlier day is accepted while no attendance sheet with a day from it on is confirmed (409 SHEET_CONFIRMED). In an answer: null while the switch is off, and on a policy that was switched on before the rule had an effect: it counts nothing until the policy is saved again. */
+            whole_lateness_from?: components["schemas"]["CivilDate"] | null;
+            /** @description Late beyond the allowed lateness (the grace of the shift) counts as late from the start of the shift, not only beyond it, also when the shift says otherwise. False: each shift's own rule. It counts on the days from `whole_lateness_from`. */
             whole_lateness_over_grace: boolean;
             /** @description Limits of work reasons; only when work reasons are allowed. */
             work: components["schemas"]["ExcuseReasonLimits"] | null;
@@ -18046,7 +18329,7 @@ export interface components {
          * @description What kind of setting names the group.
          * @enum {string}
          */
-        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "APPROVAL_PATH_CONDITION" | "LEAVE_TYPE_AUDIENCE" | "TIME_POLICY_TARGET";
+        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "APPROVAL_PATH_CONDITION" | "LEAVE_TYPE_AUDIENCE" | "TIME_POLICY_TARGET" | "VIOLATION_RULE_AUDIENCE";
         /** @description Where a group is used. */
         GroupUses: {
             items: components["schemas"]["GroupUse"][];
@@ -18897,6 +19180,20 @@ export interface components {
             /** @description Why, 10–300 characters after trimming (400 `reason` LENGTH). */
             reason: string;
         };
+        /** @description A day of a paid leave that changed after the month was locked. 0 then and 100 now: it is leave now, and he may be owed what the salary took of it. 100 then and 0 now: it is no leave any more, and he may have been paid too much. The same on both sides: another kind of leave, one of them sick leave. */
+        LatePaidLeaveDay: {
+            date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Paid leave of the day today.
+             */
+            now_x100: number;
+            /**
+             * Format: int64
+             * @description Paid leave of the day when the month was locked, in hundredths: 0, 50 or 100.
+             */
+            then_x100: number;
+        };
         /** @description A run of a later month that the deletion touches. */
         LaterRun: {
             /** Format: uuid */
@@ -18929,13 +19226,13 @@ export interface components {
         };
         /** @enum {string} */
         LaterSalaryKind: "SALARY_CHANGE" | "CONTRACT" | "ALLOWANCE";
-        /** @description A locked payslip that took another unpaid leave than is right today, on days no attendance sheet settles. */
+        /** @description A locked payslip that took another unpaid leave than is right today, or whose paid leave changed after the lock, on days no attendance sheet settles. */
         LateUnpaidLeave: {
-            /** @description What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right name. Null when it cannot be worked out. The preview of the correction has the figures that count. */
+            /** @description What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right name. Null when it cannot be worked out, always with `paid_days` in a month that was not paid from live attendance: HR checks the payslip by hand. The preview of the correction has the figures that count. */
             amount: components["schemas"]["Money"] | null;
             /** @description The mark of these days and this amount, to send back as `check`. */
             check: string;
-            /** @description Only the days that differ, oldest first. */
+            /** @description Only the days of unpaid leave that differ, oldest first. Empty for a row about paid leave alone. */
             days: components["schemas"]["LateUnpaidLeaveDay"][];
             employee: components["schemas"]["EmployeeRef"];
             /** @description Only with LEFT, else null. */
@@ -18946,6 +19243,8 @@ export interface components {
             month: string;
             /** @description The caller's own row, and he is not the account owner: somebody else leaves it or takes that back. */
             own_record: boolean;
+            /** @description The days of paid leave that changed after the lock, oldest first; none of them is in `days`. Always sent. */
+            paid_days: components["schemas"]["LatePaidLeaveDay"][];
             /**
              * Format: int64
              * @description The sum of `right_x100` of `days`.
@@ -19212,6 +19511,113 @@ export interface components {
          * @enum {string}
          */
         LeaveCancellationRefusal: "PAYROLL_LOCKED";
+        /** @description A request to change an approved leave (T-0153). */
+        LeaveChange: {
+            /**
+             * Format: uuid
+             * @description The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string;
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int64
+             * @description Hundredths of a day the leave grows (above 0) or shrinks (below 0).
+             */
+            days_change_x100: number;
+            decided_at: null | components["schemas"]["Timestamp"];
+            employee: components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            employee_id: string;
+            /** @description Last day of the leave with the change; null for CANCEL. */
+            end_date_after: null | components["schemas"]["CivilDate"];
+            /** @description Last day of the leave when the change was sent. */
+            end_date_before: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LeaveChangeKind"];
+            /** Format: uuid */
+            leave_request_id: string;
+            /** @description `private` for a private type the reader may not see (T-0178). */
+            leave_type_code: string;
+            /** @description Set when the change was approved and then not applied: the leave stands as it was. */
+            not_applied: null | components["schemas"]["LeaveChangeNotApplied"];
+            /** @description The first punch after the leave sent it, not a person. */
+            opened_by_punch: boolean;
+            /** @description Null when none was given, and for a private type the reader may not see. */
+            reason: string | null;
+            /** Format: uuid */
+            requested_by_membership_id: string;
+            /** @description EARLY_RETURN and CONFIRM_RETURN: the first day back at work. */
+            return_date: null | components["schemas"]["CivilDate"];
+            /** @description First day of the leave. */
+            start_date: components["schemas"]["CivilDate"];
+            /** @description CANCELLED = withdrawn, closed because HR took the leave back, or approved and not applied (`not_applied`). */
+            status: components["schemas"]["LeaveStatus"];
+        };
+        LeaveChangeInput: {
+            /** @description EXTEND: the new last day of the leave. Not sent for another kind. */
+            end_date?: null | components["schemas"]["CivilDate"];
+            kind: components["schemas"]["LeaveChangeKind"];
+            /** @description 10–300 characters. Needed for CANCEL, and for every change sent for another employee. */
+            reason?: string | null;
+            /** @description EARLY_RETURN: the first day back at work, after the first and not after the last day of the leave. CONFIRM_RETURN: the day he came back, after the last day of the leave and not in the future. Not sent for another kind. */
+            return_date?: null | components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description CANCEL = the whole leave. EARLY_RETURN = back at work before the last day; the days from then on return to the
+         *     balance. EXTEND = a later last day. CONFIRM_RETURN = he is back (with
+         *     `leave.return_confirmation_required`, after a type of `leave.return_confirmation_types`).
+         * @enum {string}
+         */
+        LeaveChangeKind: "CANCEL" | "EARLY_RETURN" | "EXTEND" | "CONFIRM_RETURN";
+        /**
+         * @description Why an approved change was not applied. PAYROLL_LOCKED = its pay was closed before it could be applied: the month of sick leave
+         *     was locked (correct it with an entry in the next run), or a final settlement that counted the leave was sent (settle it by
+         *     hand). LEAVE_CHANGED = the leave was taken back.
+         * @enum {string}
+         */
+        LeaveChangeNotApplied: "PAYROLL_LOCKED" | "LEAVE_CHANGED";
+        /** @description A page of requests to change a leave. */
+        LeaveChangePage: {
+            items: components["schemas"]["LeaveChange"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description What a change would do once approved. Nothing is written. */
+        LeaveChangePreview: {
+            /** @description Null for a type without a balance (unpaid, marriage, …). */
+            balance: null | components["schemas"]["LeaveBalanceChange"];
+            /**
+             * Format: int64
+             * @description Hundredths of a day with the change.
+             */
+            days_after_x100: number;
+            /**
+             * Format: int64
+             * @description Hundredths of a day the leave takes now.
+             */
+            days_before_x100: number;
+            /** @description Null for CANCEL. */
+            end_date_after: null | components["schemas"]["CivilDate"];
+            end_date_before: components["schemas"]["CivilDate"];
+            kind: components["schemas"]["LeaveChangeKind"];
+            /** @description A changed day is in a LOCKED run: that payslip stays as it is, and its pay may be wrong then. What no attendance sheet settles is on the list `/v1/payroll/late-unpaid-leave`. */
+            pay_may_differ: boolean;
+            /** @description The pay runs with a changed day, oldest first. A LOCKED one is never changed: what it paid is listed for HR (late unpaid leave, or the differences of the confirmed sheet). One that is CALCULATED, REVIEWED or APPROVED must be calculated again when its pay changes. */
+            pay_runs: components["schemas"]["LeavePayRun"][];
+            start_date: components["schemas"]["CivilDate"];
+        };
+        /** @description The changes of one leave. */
+        LeaveChangeSheet: {
+            /** @description The first work day of the employee after the last day of the leave. */
+            expected_return_date: components["schemas"]["CivilDate"];
+            /** @description What the reader may send now: exactly what the server accepts for the leave as it stands. */
+            follow_ups: components["schemas"]["LeaveChangeKind"][];
+            items: components["schemas"]["LeaveChange"][];
+            /** Format: uuid */
+            leave_request_id: string;
+            /** @description The first day back at work, once it was confirmed. */
+            returned_on: null | components["schemas"]["CivilDate"];
+        };
         /**
          * @description Which half of the work day is on leave, as attendance reads it (T-0253 S2; the values of `DayPart`).
          * @enum {string}
@@ -19335,6 +19741,29 @@ export interface components {
              */
             days_per_year: number;
         };
+        /** @description A leave that ended and whose return nobody confirmed. */
+        LeaveNotBack: {
+            employee: components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            employee_id: string;
+            end_date: components["schemas"]["CivilDate"];
+            /** @description The first work day of the employee after the last day of the leave. */
+            expected_return_date: components["schemas"]["CivilDate"];
+            /** @description The day of his first punch after the leave; null = none yet. */
+            first_punch_on: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            leave_request_id: string;
+            /** @description `private` for a private type the reader may not see (T-0178). */
+            leave_type_code: string;
+            /** @description A change that waits for approval. */
+            open_change: null | components["schemas"]["LeaveOpenChange"];
+            start_date: components["schemas"]["CivilDate"];
+        };
+        /** @description A page of leave without a confirmed return. */
+        LeaveNotBackPage: {
+            items: components["schemas"]["LeaveNotBack"][];
+            page: components["schemas"]["PageInfo"];
+        };
         /** @description Days of a balance that are not counted, and why. */
         LeaveNotCounted: {
             /**
@@ -19356,6 +19785,12 @@ export interface components {
          * @enum {string}
          */
         LeaveNotCountedReason: "CARRY_OVER_CAP";
+        /** @description The change of a leave that waits for approval. */
+        LeaveOpenChange: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LeaveChangeKind"];
+        };
         /**
          * @description Where a leave type comes from (T-0178). STATUTORY: the labour law, never below its floor. COMPANY: the company's own type.
          * @enum {string}
@@ -19478,6 +19913,8 @@ export interface components {
              *     Always sent.
              */
             event_date?: null | components["schemas"]["CivilDate"];
+            /** @description What the reader may still send for this leave (T-0153): cancel it, return early, extend it, confirm the return. Empty when nothing. Filled by the list and by one leave; always sent. */
+            follow_ups?: components["schemas"]["LeaveChangeKind"][];
             /**
              * @description The half of the day and its clock times, read from the employee's shift when the request was sent (T-0253).
              *     Left out for a request of whole days.
@@ -19494,6 +19931,8 @@ export interface components {
             leave_type_id: string;
             /** @description The note sent with the request; null for a private type the reader may not see (T-0178). */
             note: string | null;
+            /** @description A change of this leave that waits for approval (T-0153). Left out when none. */
+            open_change?: null | components["schemas"]["LeaveOpenChange"];
             /**
              * @description Is there a paper, and can it be opened by those who may? Left out when there is none. Its name and content:
              *     `/v1/files`, owner type `leave_request_paper`, for the employee himself and holders of `leave.paper.open`
@@ -19505,6 +19944,8 @@ export interface components {
             pay_breakdown: components["schemas"]["PayTier"][];
             /** Format: uuid */
             requested_by_membership_id: string | null;
+            /** @description The first day back at work, once it was confirmed (T-0153). Left out otherwise. */
+            returned_on?: null | components["schemas"]["CivilDate"];
             start_date: components["schemas"]["CivilDate"];
             status: components["schemas"]["LeaveStatus"];
             /** @description `LATE_EXAM_REQUEST`: HR sent it later than the notice of the type (exam: 15 days before). Always sent. */
@@ -21664,6 +22105,11 @@ export interface components {
         MyViolation: {
             /** @description When he confirmed he read the decision (`POST …/acknowledge`). */
             acknowledged_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * Format: uuid
+             * @description Its files, when they are shown to him: `/v1/files?owner_type=discipline_violation&owner_id=`.
+             */
+            attachment_owner_id?: string | null;
             created_at: components["schemas"]["Timestamp"];
             daily_wage: components["schemas"]["Money"];
             decided_at: components["schemas"]["Timestamp"] | null;
@@ -21678,10 +22124,17 @@ export interface components {
             effective_amount: components["schemas"]["Money"];
             /** Format: uuid */
             employee_id: string;
+            /** @description He was exempted from the penalty. */
+            exempted_at?: components["schemas"]["Timestamp"] | null;
             /** Format: uuid */
             id: string;
             /** @description When he was notified of the approved penalty. */
             notified_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * Format: int64
+             * @description The company's number of it.
+             */
+            number?: number;
             /**
              * @description APPROVED: the last day he may object (30 days from `notified_at`, official holidays not
              *     counted). `null` otherwise.
@@ -21691,11 +22144,19 @@ export interface components {
             objection_id: string | null;
             objection_status: components["schemas"]["ObjectionStatus"] | null;
             occurred_on: components["schemas"]["CivilDate"];
+            /** @description The time it happened, `HH:MM`, when it was given. */
+            occurred_time?: string | null;
             /** Format: int32 */
             occurrence: number;
             penalty: components["schemas"]["Penalty"];
             /** Format: int32 */
             prior_count: number;
+            /** @description What a coming payroll run pays back to him, for an exemption and a decided objection together. */
+            refund_due?: components["schemas"]["Money"];
+            /** @description What payroll runs paid back to him already, for both. */
+            refunded_amount?: components["schemas"]["Money"];
+            /** @description What was written about it, when the company chose to show it; its files are then open to him too. */
+            shared_reason?: string | null;
             /** @description His written statement, `null` until he submits one. */
             statement: string | null;
             /**
@@ -21835,6 +22296,8 @@ export interface components {
             kind: components["schemas"]["NotificationKind"];
             /** @description The legal entity it is about (a payroll run, T-0191); left out when there is none. */
             legal_entity?: null | components["schemas"]["NotificationLegalEntity"];
+            /** @description What the company wrote for it (REQUEST_APPROVED from an action of the approval path, T-0236): show it under the sentence. Left out when it wrote nothing. */
+            message?: null | components["schemas"]["NotificationMessage"];
             params: components["schemas"]["NotificationParams"];
             read: boolean;
         };
@@ -21852,16 +22315,21 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE" | "EMAIL_SENDING" | "SETTLEMENT";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Business trips (T-0270, to the employee): BUSINESS_TRIP_WITHDRAWN (somebody cancelled an approved trip of his, `due_date` = its first day). Flight tickets (T-0297, to the employee): FLIGHT_TICKET_WITHDRAWN (somebody cancelled an approved ticket request of his, `period` = its year `YYYY`). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet). SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to: `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290). Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on; `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day), LEAVE_CHANGED (T-0153: somebody else's change of his approved leave was approved; `state` = EXTEND with `due_date` = the new last day, EARLY_RETURN or CONFIRM_RETURN with `due_date` = the first day back at work). LEAVE_CHANGE_NOT_APPLIED (T-0153, to HR, who asked for the change and the employee: an approved change was not applied and the leave stands as it was; `state` = PAYROLL_LOCKED or LEAVE_CHANGED, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Business trips (T-0270, to the employee): BUSINESS_TRIP_WITHDRAWN (somebody cancelled an approved trip of his, `due_date` = its first day). Flight tickets (T-0297, to the employee): FLIGHT_TICKET_WITHDRAWN (somebody cancelled an approved ticket request of his, `period` = its year `YYYY`). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet). SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to: `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290). Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on; `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "BUSINESS_TRIP_WITHDRAWN" | "FLIGHT_TICKET_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER" | "SETTLEMENT_SHEET_WAITING" | "SALARY_CHANGED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "LEAVE_CHANGED" | "LEAVE_CHANGE_NOT_APPLIED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "BUSINESS_TRIP_WITHDRAWN" | "FLIGHT_TICKET_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER" | "SETTLEMENT_SHEET_WAITING" | "SALARY_CHANGED";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
             id: string;
             name_ar: string;
             name_en: string;
+        };
+        /** @description What the company wrote for a notification (T-0236), read live; at least one of the two. */
+        NotificationMessage: {
+            text_ar: string | null;
+            text_en: string | null;
         };
         NotificationPage: {
             items: components["schemas"]["Notification"][];
@@ -21898,6 +22366,11 @@ export interface components {
             letter_type: string | null;
             /**
              * Format: int32
+             * @description REQUEST_APPROVED: the action of the approval path that sent it (T-0236); its text is the notification's `message`, read live.
+             */
+            message_no?: number | null;
+            /**
+             * Format: int32
              * @description APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real
              *     days since the handover when the notification was written (T-0140). APPROVAL_REMINDER: the days
              *     since the request was sent.
@@ -21919,6 +22392,7 @@ export interface components {
              * @description EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or
              *     FAILING (recent mails failed; T-0173 E10). SALARY_SHEET_RECORDED, ATTENDANCE_DIFFERENCE_ADDED: ASK_HR = questions go
              *     to HR, there is no payslip to open; left out = the payslip answers them.
+             *     LEAVE_CHANGED: EXTEND / EARLY_RETURN / CONFIRM_RETURN. LEAVE_CHANGE_NOT_APPLIED: PAYROLL_LOCKED / LEAVE_CHANGED.
              */
             state?: string | null;
             /** @description TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here). */
@@ -24664,7 +25138,7 @@ export interface components {
             people: number;
             /**
              * Format: int64
-             * @description Refunds after an objection that are owed again.
+             * @description Refunds of penalties that are owed again.
              */
             refunds: number;
             /** Format: uuid */
@@ -25065,6 +25539,8 @@ export interface components {
             created_by: components["schemas"]["EmployeeRef"] | null;
             /** @description The last bank file made of it. */
             file_exported_at: components["schemas"]["Timestamp"] | null;
+            /** @description The day the bank pays that file. The file made again keeps it; another day is asked for (`acknowledge_bank_file`). Null: no file, or nobody knows its day. */
+            file_value_date: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -27504,10 +27980,10 @@ export interface components {
             enabled: boolean;
             /**
              * Format: int32
-             * @description Fields of the published form (0 without one).
+             * @description Fields of the published form (0 without one, and for a built-in type).
              */
             fields_count: number;
-            /** @description An unpublished form draft exists (the designer's "unpublished changes" bar). */
+            /** @description An unpublished form draft exists (the designer's "unpublished changes" bar). Always false for a built-in type. */
             has_draft_form: boolean;
             /** Format: uuid */
             id: string;
@@ -27526,6 +28002,8 @@ export interface components {
             requester_can_cancel: boolean;
             submit_limit: components["schemas"]["SubmitLimit"];
             submit_mode: components["schemas"]["SubmitMode"];
+            /** @description false for a built-in type, by its module or its code: it takes no form fields. */
+            takes_fields: boolean;
             updated_at: components["schemas"]["Timestamp"];
         };
         /**
@@ -32210,7 +32688,7 @@ export interface components {
         };
         /** @description The minutes of one day that count against him. */
         ShortAbsenceDayFigures: {
-            /** @description No punch at all on a work day: the day is an absence, whatever is approved inside it. */
+            /** @description No punch at all on a work day: the day is an absence, whatever hours are approved inside it. False when the whole day is approved: nothing is deducted for it. */
             absent: boolean;
             /**
              * Format: int64
@@ -32248,20 +32726,22 @@ export interface components {
             /** @description What is left for this reason kind before this request. */
             remaining: components["schemas"]["ExcuseRemaining"];
         };
-        /** @description A new short absence. */
+        /** @description A new short absence: hours of a work day (`starts_at` and `ends_at`), or the whole of it (`whole_day`). */
         ShortAbsenceInput: {
             /**
              * Format: uuid
              * @description Omit for yourself (your user must be linked to an employee).
              */
             employee_id?: string | null;
-            ends_at: components["schemas"]["Timestamp"];
+            ends_at?: components["schemas"]["Timestamp"] | null;
             /** @description 1–500 characters. */
             reason: string;
             /** @description PERSONAL when left out. The employee's excuse policy limits each reason kind separately. */
             reason_kind?: components["schemas"]["ExcuseReasonKind"] | null;
-            /** @description Its Saudi date is the work date or the next day (night shift); the same for `ends_at`. */
-            starts_at: components["schemas"]["Timestamp"];
+            /** @description Its Saudi date is the work date or the next day (night shift); the same for `ends_at`. Both are required for hours, and left out with `whole_day`. */
+            starts_at?: components["schemas"]["Timestamp"] | null;
+            /** @description The whole work day instead of hours of it: the kind FULL_DAY of the excuse policy. False when left out. */
+            whole_day?: boolean;
             /** @description The work day: past, or at most 62 days ahead. */
             work_date: components["schemas"]["CivilDate"];
         };
@@ -32315,7 +32795,7 @@ export interface components {
             work_date: components["schemas"]["CivilDate"];
         };
         /**
-         * @description NOT_A_WORK_DAY = rest day, holiday, approved leave, no work pattern, exempt from punching or not employed; WHOLE_DAY = nothing of the day is left, ask for a leave; OVERLAPS = another one waits or is approved for a part of these hours; MONTHLY_LIMIT = above the limit, and the company stops there.
+         * @description NOT_A_WORK_DAY = rest day, holiday, approved leave, no work pattern, exempt from punching or not employed; WHOLE_DAY = the hours leave nothing of the day, ask for the whole day or for a leave; OVERLAPS = another one waits or is approved for a part of these hours; MONTHLY_LIMIT = above the limit, and the company stops there.
          * @enum {string}
          */
         ShortAbsenceProblem: "NOT_A_WORK_DAY" | "OUTSIDE_WORK_HOURS" | "WHOLE_DAY" | "OVERLAPS" | "MONTHLY_LIMIT";
@@ -32619,6 +33099,11 @@ export interface components {
              */
             tenant_id: string;
         };
+        /**
+         * @description What becomes of the money payroll took before the exemption. KEEP: it stays taken. REFUND: the next payroll run pays it back (line DISCIPLINARY_REFUND).
+         * @enum {string}
+         */
+        TakenMoney: "KEEP" | "REFUND";
         /** @description One task. Four people are kept apart (Rule S): `subject` (the employee it is about), `requester`, `creator` (null = the system, then `rule` names the rule) and `assignee` (null while in the pool `pool_role`). */
         Task: {
             actions: components["schemas"]["TaskActions"];
@@ -33182,10 +33667,10 @@ export interface components {
          */
         TaskRuleStepNote: "ASSIGNEE_FALLBACK";
         /**
-         * @description OPENED / CONDITION_FALSE / NO_ASSIGNEE / NO_RECORD / NOT_SUPPORTED / SOURCE_CANCELLED (the request was cancelled before the step's turn) / WAITING (the task before it is not closed yet) / NOT_REACHED (the task before it never opened or was cancelled).
+         * @description OPENED / CONDITION_FALSE / NO_ASSIGNEE / NO_RECORD / NOT_SUPPORTED / SOURCE_CANCELLED (the request was cancelled before the step's turn) / WAITING (the task before it is not closed yet) / NOT_REACHED (the task before it never opened or was cancelled) / SUBJECT_NOT_TOLD (the task would go to the person the request is about, or to a role he holds, and he must not know of the request; show the reason without naming him).
          * @enum {string}
          */
-        TaskRuleStepOutcome: "OPENED" | "CONDITION_FALSE" | "NO_ASSIGNEE" | "NO_RECORD" | "NOT_SUPPORTED" | "SOURCE_CANCELLED" | "WAITING" | "NOT_REACHED";
+        TaskRuleStepOutcome: "OPENED" | "CONDITION_FALSE" | "NO_ASSIGNEE" | "NO_RECORD" | "NOT_SUPPORTED" | "SOURCE_CANCELLED" | "SUBJECT_NOT_TOLD" | "WAITING" | "NOT_REACHED";
         TaskSeries: {
             ends: components["schemas"]["TaskRepeatEnd"];
             /** Format: int32 */
@@ -33977,6 +34462,8 @@ export interface components {
             effective_amount: components["schemas"]["Money"];
             /** Format: uuid */
             employee_id: string;
+            /** @description Somebody exempted him: the penalty no longer stands and there is nothing to object to. */
+            exempted_at?: components["schemas"]["Timestamp"] | null;
             /** Format: uuid */
             id: string;
             /**
@@ -34024,7 +34511,7 @@ export interface components {
             violation_code: string;
             violation_name_ar: string | null;
             violation_name_en: string | null;
-            /** @description Why it was given up; stays under RLS, never logged. */
+            /** @description Why it was given up; stays under RLS, never logged. `null` when the violation concerns the caller himself. */
             waive_reason: string | null;
             /**
              * @description The company gave up what was left of the approved money penalty when a skipped payroll month was closed
@@ -34032,6 +34519,32 @@ export interface components {
              */
             waived_at: components["schemas"]["Timestamp"] | null;
             warnings: string[];
+        };
+        /** @description A category of the violation table. */
+        ViolationCategory: {
+            /** @description What `category` of a rule holds. */
+            code: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description A new category. */
+        ViolationCategoryInput: {
+            /** @description Unique in the company. Omitted or null: the server makes one. */
+            code?: string | null;
+            /** @description 1–100 characters. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
+        };
+        ViolationCategoryList: {
+            items: components["schemas"]["ViolationCategory"][];
+        };
+        /** @description The names of a category; its code stays. */
+        ViolationCategoryUpdate: {
+            /** @description 1–100 characters. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
         };
         ViolationEvent: {
             /**
@@ -34051,9 +34564,43 @@ export interface components {
          * @description One step of a violation case.
          * @enum {string}
          */
-        ViolationEventKind: "RECORDED" | "CHARGE_NOTIFIED" | "STATEMENT_SUBMITTED" | "DECIDED" | "DECISION_NOTIFIED" | "ACKNOWLEDGED" | "OBJECTION_SUBMITTED" | "OBJECTION_WITHDRAWN" | "OBJECTION_UNANSWERED" | "OBJECTION_ANSWERED";
+        ViolationEventKind: "RECORDED" | "CHARGE_NOTIFIED" | "STATEMENT_SUBMITTED" | "DECIDED" | "DECISION_NOTIFIED" | "ACKNOWLEDGED" | "OBJECTION_SUBMITTED" | "OBJECTION_WITHDRAWN" | "OBJECTION_UNANSWERED" | "OBJECTION_ANSWERED" | "EXEMPTED";
+        /** @description An exemption from a penalty and what it did to the money. */
+        ViolationExemption: {
+            exempted_at: components["schemas"]["Timestamp"];
+            /** @description Null when he has no employee record. */
+            exempted_by: components["schemas"]["EmployeeRef"] | null;
+            /** @description What had not been taken and never will be. */
+            given_up_amount: components["schemas"]["Money"];
+            /** @description Null for the employee himself. */
+            reason: string | null;
+            /** @description Still to be paid back by the next payroll run. */
+            refund_due: components["schemas"]["Money"];
+            /** @description Paid back by locked runs. */
+            refunded_amount: components["schemas"]["Money"];
+            /**
+             * Format: uuid
+             * @description Only in the answer to exempting: the calculated run that held it and has to be calculated again.
+             */
+            run_to_recalculate_id: string | null;
+            /** @description What payroll had taken when it was exempted and no objection had given back. */
+            taken_amount: components["schemas"]["Money"];
+            /** @description Null when nothing had been taken. */
+            taken_money: components["schemas"]["TakenMoney"] | null;
+            /** Format: uuid */
+            violation_id: string;
+        };
+        /** @description Exempt an employee from a penalty. */
+        ViolationExemptionInput: {
+            /** @description 10–300 characters. */
+            reason: string;
+            /** @description Needed when money was taken already, not allowed otherwise (400 NOT_ALLOWED). */
+            taken_money?: components["schemas"]["TakenMoney"] | null;
+        };
         /** @description Record a violation. */
         ViolationInput: {
+            /** @description Files sent before under an id of the client (`owner_type=unsent`), at most 10. 400 REQUIRED when the rule asks for one. */
+            attachment_file_ids?: string[] | null;
             discovered_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             employee_id: string;
@@ -34061,13 +34608,223 @@ export interface components {
             investigation_notes: string;
             /** @description Not after today, not before the hire date, at most a year back. */
             occurred_on: components["schemas"]["CivilDate"];
+            /** @description The time it happened, `HH:MM`, when it was given. */
+            occurred_time?: string | null;
+            /** @description Default: the one of the rule. */
+            severity?: components["schemas"]["ViolationSeverity"] | null;
+            /** @description Show him the notes and the files. Default false. */
+            share_with_employee?: boolean | null;
             /** @description An active type of `/v1/discipline/violation-types`. */
             violation_code: string;
         };
+        /** @description How many fit the filters, whatever `state` was asked for. */
+        ViolationLogCounts: {
+            /** Format: int64 */
+            all: number;
+            /** Format: int64 */
+            closed: number;
+            /** Format: int64 */
+            exempted: number;
+            /** Format: int64 */
+            open: number;
+        };
+        /** @description One violation of the log. The rest of it: `/v1/discipline/violations/{id}` and its `timeline`. */
+        ViolationLogDetail: {
+            /** @description The caller may exempt it now. */
+            can_exempt: boolean;
+            entry: components["schemas"]["ViolationLogEntry"];
+            /** @description What an exemption now would find already taken; above 0, `taken_money` has to be said. */
+            exempt_taken_amount: components["schemas"]["Money"];
+            exemption: components["schemas"]["ViolationExemption"] | null;
+            /** @description Null when it does not fit the filters. */
+            position: components["schemas"]["ViolationLogPosition"] | null;
+            /**
+             * Format: uuid
+             * @description The report it came from.
+             */
+            report_id: string | null;
+            /** @description The employee sees the reason and the files too. */
+            shared_with_employee: boolean;
+        };
+        /** @description One violation in the log. */
+        ViolationLogEntry: {
+            /**
+             * Format: int64
+             * @description Files that can be opened or are still being checked.
+             */
+            attachment_count: number;
+            /**
+             * Format: uuid
+             * @description Its files: `/v1/files?owner_type=discipline_violation&owner_id={attachment_owner_id}` (the violation, or the report it came from).
+             */
+            attachment_owner_id: string;
+            category: string | null;
+            /** @description When it was recorded. */
+            created_at: components["schemas"]["Timestamp"];
+            deducted_amount: components["schemas"]["Money"];
+            deduction_amount: components["schemas"]["Money"];
+            deduction_status: components["schemas"]["DeductionStatus"];
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description When somebody exempted it; null also when only his objection was accepted. */
+            exempted_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            id: string;
+            job_title_ar: string | null;
+            job_title_en: string | null;
+            /**
+             * Format: int64
+             * @description The company's own number of it: 1, 2, 3 …
+             */
+            number: number;
+            objection_status: components["schemas"]["ObjectionStatus"] | null;
+            occurred_on: components["schemas"]["CivilDate"];
+            /** @description The time it happened, `HH:MM`, when it was given. */
+            occurred_time: string | null;
+            /**
+             * Format: int32
+             * @description The step of the rule that was applied; the last step counts for every later time.
+             */
+            occurrence: number;
+            penalty: components["schemas"]["Penalty"];
+            /**
+             * Format: int32
+             * @description Earlier approved penalties of the same type that counted when it was recorded; this is time prior_count + 1.
+             */
+            prior_count: number;
+            /** @description Who reported it: the manager who sent the report, else who recorded it. Null when he has no employee record. */
+            reporter: components["schemas"]["EmployeeRef"] | null;
+            /** @description Null: nobody stated one. */
+            severity: components["schemas"]["ViolationSeverity"] | null;
+            state: components["schemas"]["ViolationLogState"];
+            status: components["schemas"]["ViolationStatus"];
+            violation_code: string;
+            violation_name_ar: string | null;
+            violation_name_en: string | null;
+        };
+        /** @description One page of the violation log. */
+        ViolationLogPage: {
+            counts: components["schemas"]["ViolationLogCounts"];
+            items: components["schemas"]["ViolationLogEntry"][];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many fit the filters with the state asked for, all pages together.
+             */
+            total: number;
+        };
+        /** @description The place of a violation in the list with the filters and the order asked for. */
+        ViolationLogPosition: {
+            /** Format: uuid */
+            next_id: string | null;
+            /**
+             * Format: int64
+             * @description 1 = the first of the list.
+             */
+            number: number;
+            /** Format: uuid */
+            previous_id: string | null;
+            /** Format: int64 */
+            total: number;
+        };
+        /**
+         * @description OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. CLOSED: every other one.
+         * @enum {string}
+         */
+        ViolationLogState: "OPEN" | "CLOSED" | "EXEMPTED";
         ViolationPage: {
             items: components["schemas"]["Violation"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description A report of a violation that waits for approval before it is one. */
+        ViolationReport: {
+            /**
+             * Format: uuid
+             * @description `/v1/approvals/requests/{id}`: decide, return, cancel, send again.
+             */
+            approval_request_id: string | null;
+            /**
+             * Format: int64
+             * @description Its files: `/v1/files?owner_type=discipline_violation&owner_id={id}` with the id of the report, also after it became a violation.
+             */
+            attachment_count: number;
+            /** @description It is returned to the caller. */
+            can_edit: boolean;
+            category: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            description: string;
+            /** @description Whom it is about. */
+            employee: components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description The company's own number of it, of a sequence apart from the violations.
+             */
+            number: number;
+            occurred_on: components["schemas"]["CivilDate"];
+            /** @description The time it happened, `HH:MM`, when it was given. */
+            occurred_time: string | null;
+            /** @description Null when he has no employee record. */
+            reported_by: components["schemas"]["EmployeeRef"] | null;
+            severity: components["schemas"]["ViolationSeverity"] | null;
+            status: components["schemas"]["ViolationReportStatus"];
+            violation_code: string;
+            /**
+             * Format: uuid
+             * @description The violation it became.
+             */
+            violation_id: string | null;
+            violation_name_ar: string | null;
+            violation_name_en: string | null;
+            /** Format: int64 */
+            violation_number: number | null;
+        };
+        /** @description Report a violation of someone in the team. */
+        ViolationReportInput: {
+            /** @description Files sent before under an id of the client (`owner_type=unsent`), at most 10. */
+            attachment_file_ids?: string[] | null;
+            /** @description What happened, 1–4000 characters. */
+            description: string;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description Not after today, not before his hire date, and at most 30 days ago. */
+            occurred_on: components["schemas"]["CivilDate"];
+            /** @description The time it happened, `HH:MM`, when it was given. */
+            occurred_time?: string | null;
+            /** @description Default: the one of the rule. */
+            severity?: components["schemas"]["ViolationSeverity"] | null;
+            /** @description An active rule that applies to him. */
+            violation_code: string;
+        };
+        /** @description One page of reports. */
+        ViolationReportPage: {
+            items: components["schemas"]["ViolationReport"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description PENDING: waits in its approval path, or returned to who sent it. APPROVED: it became a violation.
+         * @enum {string}
+         */
+        ViolationReportStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /** @description What a returned report says from now on (full replacement). Files are added and removed through `/v1/files` with `owner_type=discipline_violation` and the id of the report. */
+        ViolationReportUpdate: {
+            /** @description 1–4000 characters. */
+            description: string;
+            occurred_on: components["schemas"]["CivilDate"];
+            /** @description The time it happened, `HH:MM`, when it was given. */
+            occurred_time?: string | null;
+        };
+        /**
+         * @description LAW: as in the schedule of the law. OWN: the company's own.
+         * @enum {string}
+         */
+        ViolationRuleSource: "LAW" | "OWN";
+        /**
+         * @description How serious the violation is.
+         * @enum {string}
+         */
+        ViolationSeverity: "LOW" | "MEDIUM" | "HIGH";
         /** @enum {string} */
         ViolationStatus: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
         /** @description The case of one violation, oldest event first. */
@@ -34086,22 +34843,47 @@ export interface components {
         /** @description One violation type of the table. */
         ViolationType: {
             active: boolean;
+            /** @description Whom it applies to; all empty = everyone. Null for who may not manage the rules. */
+            applies_to?: components["schemas"]["Audience"] | null;
+            /** @description No violation of it is recorded or reported without a file. */
+            attachments_required?: boolean;
             /** @description The section of the regulation (WORK_HOURS, WORK_ORGANISATION, BEHAVIOUR …). */
             category: string;
             code: string;
             /** Format: uuid */
             id: string;
+            /** @description The law's penalties of this rule; empty for a rule the company added. */
+            law_penalties?: components["schemas"]["Penalty"][];
             name_ar: string;
             name_en: string;
             /** @description Seeded from the model regulation and not yet saved by a person: verify before relying on it. */
             needs_verification: boolean;
-            /** @description The penalty of the 1st, 2nd, 3rd and 4th (and every later) occurrence. */
+            /**
+             * Format: int32
+             * @description The company's own number of the rule.
+             */
+            number?: number;
+            /** @description The penalty of the 1st, 2nd … occurrence; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
+            /** @description Taken over by a new violation unless another is stated. */
+            severity?: components["schemas"]["ViolationSeverity"] | null;
+            /** @description LAW: a rule of the schedule of the law; OWN: one the company added. */
+            source?: components["schemas"]["ViolationRuleSource"];
+            /** @description For each of `penalties`: is it the law's? */
+            step_sources?: components["schemas"]["ViolationRuleSource"][];
             updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description A rule on or off. */
+        ViolationTypeActiveInput: {
+            active: boolean;
         };
         /** @description A new violation type. */
         ViolationTypeInput: {
             active: boolean;
+            /** @description Whom it applies to; all empty = everyone; omitted or null: stays as it is. 400 `applies_to.<field>[i]` NOT_FOUND for a role or a group that does not exist. */
+            applies_to?: components["schemas"]["Audience"] | null;
+            /** @description Omitted or null: stays as it is. */
+            attachments_required?: boolean | null;
             /** @description `^[A-Z][A-Z0-9_]{1,39}$`, e.g. WORK_HOURS. */
             category: string;
             /** @description `^[a-z][a-z0-9_]{1,59}$`, unique. */
@@ -34110,11 +34892,21 @@ export interface components {
             name_ar: string;
             /** @description 1–300 characters. */
             name_en: string;
-            /** @description Exactly 4 steps: 1st, 2nd, 3rd, 4th-and-later occurrence. */
+            /** @description 1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
+            /** @description Omitted or null: none is stated. */
+            severity?: components["schemas"]["ViolationSeverity"] | null;
         };
         ViolationTypeList: {
             items: components["schemas"]["ViolationType"][];
+        };
+        /** @description Back to the law's penalties. */
+        ViolationTypeResetInput: {
+            /**
+             * Format: int32
+             * @description Only the penalty of this occurrence (1 = the first); omitted: all.
+             */
+            occurrence?: number | null;
         };
         ViolationTypeTotal: {
             /** @description Money penalties of APPROVED violations. */
@@ -34128,14 +34920,20 @@ export interface components {
         /** @description The editable part of a violation type (full replacement). */
         ViolationTypeUpdate: {
             active: boolean;
+            /** @description Whom it applies to; all empty = everyone; omitted or null: stays as it is. 400 `applies_to.<field>[i]` NOT_FOUND for a role or a group that does not exist. */
+            applies_to?: components["schemas"]["Audience"] | null;
+            /** @description Omitted or null: stays as it is. */
+            attachments_required?: boolean | null;
             /** @description `^[A-Z][A-Z0-9_]{1,39}$`, e.g. WORK_HOURS. */
             category: string;
             /** @description 1–300 characters. */
             name_ar: string;
             /** @description 1–300 characters. */
             name_en: string;
-            /** @description Exactly 4 steps: 1st, 2nd, 3rd, 4th-and-later occurrence. */
+            /** @description 1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
+            /** @description Omitted: stays as it is; null: none is stated any more. */
+            severity?: components["schemas"]["ViolationSeverity"] | null;
         };
         /**
          * @description A contract wage component.
@@ -34172,6 +34970,11 @@ export interface components {
             difference: components["schemas"]["PaidDifference"];
             /** @description CONSENT_MISSING, or ART_93_HALF_WAGE_CAP: it does not fit into half of the wage due. It is never split. */
             reason: components["schemas"]["CarryReason"];
+        };
+        /** @description Days on which a policy counted the whole lateness, both included. */
+        WholeLatenessPeriod: {
+            from: components["schemas"]["CivilDate"];
+            to: components["schemas"]["CivilDate"];
         };
         /** @description The employee withdraws his approved early-payment request before it is paid. */
         WithdrawLoanChangeInput: {
@@ -34562,15 +35365,19 @@ export interface components {
         };
         /** @description Whom the bank file is for. */
         WpsFileInput: {
+            /** @description With `transfer_id`: true = the person knows that a bank file of this transfer was made before and may be at the bank, and makes another one. Another `value_date` or `wage_type` is a new file for the bank, which would pay both; without this it is 409 `acknowledge_bank_file` BANK_FILE_EXPORTED. The same file again needs none. Default false. */
+            acknowledge_bank_file?: boolean;
             /** @description Employees of the run; omit for everyone. 400 `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN. */
             employee_ids?: string[] | null;
             language?: null | components["schemas"]["FileLanguage"];
             /**
              * Format: uuid
-             * @description Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED). 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409 `people[<employee id>]` with the reason when nobody would be left. Without it, people of a prepared transfer are left out (IN_TRANSFER).
+             * @description Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED). 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409 `people[<employee id>]` with the reason when nobody would be left. Made again, it pays the same people: 409 `transfer_id` BANK_FILE_EXPORTED and `people[<employee id>]` with the reason when it would leave somebody out who was in the file before (repair his data, or cancel the transfer). Without it, people of a prepared transfer are left out (IN_TRANSFER).
              */
             transfer_id?: string | null;
+            /** @description The day the bank pays (`[32A-VAL]`). Omit for today (Saudi time); for a transfer whose file was made before, for the day of that file. 400 `value_date` IN_THE_PAST. */
             value_date?: null | components["schemas"]["CivilDate"];
+            /** @description Omit for WAGES; for a transfer whose file was made before, for the kind of that file. */
             wage_type?: null | components["schemas"]["WageType"];
         };
         /**
@@ -35891,6 +36698,73 @@ export interface operations {
             };
         };
     };
+    deleteApprovalChain: {
+        parameters: {
+            query?: {
+                /** @description The `version` of the chain the person saw (q569-1). Another one now: 409 `expected_version` STALE_VERSION and nothing changes. Omitted = not checked; a path reorder always sends it. */
+                expected_version?: number;
+            };
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Taken off the list of its type for good. Requests that wait on it go on and keep the tasks and the actions it had. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    copyApprovalChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChainCopyInput"];
+            };
+        };
+        responses: {
+            /** @description The new chain: the same conditions, steps, priority and tasks, switched off. Checked like a new chain: 400 names a stored step that is refused today. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Chain"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     setChainTasks: {
         parameters: {
             query?: never;
@@ -36570,7 +37444,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The form fields of that version. */
+            /** @description The form fields of that version. Of a built-in type: fields stored on it earlier, which are kept but not in use. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -36605,7 +37479,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). */
+            /** @description The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). 400 `fields` NOT_ALLOWED for a built-in type: its module asks what it needs. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -36636,7 +37510,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The unpublished draft is discarded; the published version stays. */
+            /** @description The unpublished draft is discarded; the published version stays. 400 `fields` NOT_ALLOWED for a built-in type: what is stored there is kept. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -39079,6 +39953,234 @@ export interface operations {
             };
         };
     };
+    listViolationCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The categories of the violation table with their names, the oldest first. For who reads, records or reports violations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationCategoryList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createViolationCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationCategoryInput"];
+            };
+        };
+        responses: {
+            /** @description The new category. Needs `discipline.rule.manage`. 409 `code` DUPLICATE; 400 `name_ar` or `name_en` INVALID_LENGTH (both are needed). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationCategory"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateViolationCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationCategoryUpdate"];
+            };
+        };
+        responses: {
+            /** @description The category with its new names; also one that came with the system. Needs `discipline.rule.manage`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationCategory"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteViolationCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted; also one that came with the system. Needs `discipline.rule.manage`. 409 `category_code` IN_USE while a rule is in it, switched off or not. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listViolationLog: {
+        parameters: {
+            query?: {
+                /** @description The category of the rule, e.g. WORK_HOURS. */
+                category?: string;
+                /** @description `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page. */
+                cursor?: string;
+                /** @description One employee's violations. */
+                employee_id?: string;
+                /** @description Occurred on or after this day (`YYYY-MM-DD`). */
+                from?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Default DESC. */
+                order?: "ASC" | "DESC";
+                /** @description Part of the name or the employee number, or the number of the violation (at most 100 characters, TOO_LONG). */
+                q?: string;
+                /** @description Only this severity. */
+                severity?: "LOW" | "MEDIUM" | "HIGH";
+                /** @description Default NUMBER (the newest violation has the highest). NAME_AR, NAME_EN: the full name. SEVERITY: violations without one last either way. */
+                sort?: "NUMBER" | "OCCURRED_ON" | "NAME_AR" | "NAME_EN" | "SEVERITY";
+                /** @description Default: all. */
+                state?: "OPEN" | "CLOSED" | "EXEMPTED";
+                /** @description Occurred on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The violations of the people the caller may read (`discipline.violation.read`), one page. Never the investigation notes, and never his own unless he may also record on himself. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationLogPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getViolationLogEntry: {
+        parameters: {
+            query?: {
+                /** @description The category of the rule, e.g. WORK_HOURS. */
+                category?: string;
+                /** @description One employee's violations. */
+                employee_id?: string;
+                /** @description Occurred on or after this day (`YYYY-MM-DD`). */
+                from?: string;
+                /** @description Default DESC. */
+                order?: "ASC" | "DESC";
+                /** @description Part of the name or the employee number, or the number of the violation (at most 100 characters, TOO_LONG). */
+                q?: string;
+                /** @description Only this severity. */
+                severity?: "LOW" | "MEDIUM" | "HIGH";
+                /** @description Default NUMBER (the newest violation has the highest). NAME_AR, NAME_EN: the full name. SEVERITY: violations without one last either way. */
+                sort?: "NUMBER" | "OCCURRED_ON" | "NAME_AR" | "NAME_EN" | "SEVERITY";
+                /** @description Default: all. */
+                state?: "OPEN" | "CLOSED" | "EXEMPTED";
+                /** @description Occurred on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One violation of the log, its place in the list with these filters, and its exemption. 404 when the caller may not read it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationLogDetail"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listObjections: {
         parameters: {
             query?: {
@@ -39184,9 +40286,151 @@ export interface operations {
             };
         };
     };
-    listViolationTypes: {
+    listViolationReports: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page. */
+                cursor?: string;
+                /** @description Reports about this employee. */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description `true`: only those the caller sent. */
+                mine?: boolean;
+                /** @description Default: all. */
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reports the caller sent, and those of the people he may record violations of, newest first. Never one about himself. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationReportPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createViolationReport: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationReportInput"];
+            };
+        };
+        responses: {
+            /** @description The report, waiting for approval. Needs `discipline.violation.report` on the employee. 400 `employee_id` OWN_VIOLATION_RECORD or INACTIVE; `violation_code` UNKNOWN, INACTIVE or NOT_FOR_EMPLOYEE; `attachment_file_ids` REQUIRED when the rule asks for a file, `attachment_file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. The employee is told nothing before it is approved. Approving its request answers 409 `request_id` REPORTED_OVER_30_DAYS_AGO, REPORT_RULE_INACTIVE or REPORT_EMPLOYEE_INACTIVE when it comes too late; rejecting stays possible. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getViolationReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One report. For who sent it, the steps of its approval path and those who may record violations of the employee; 404 for anyone else and for the employee himself. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateViolationReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationReportUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed report. Only who sent it, while it is returned to him (409 `status` NOT_RETURNED); he then sends it again with `/v1/approvals/requests/{id}/resubmit`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listViolationTypes: {
+        parameters: {
+            query?: {
+                /** @description Only the active rules that apply to this employee, for recording or reporting one (needs `discipline.violation.record` or `discipline.violation.report` on him). */
+                employee_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -39261,7 +40505,106 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The updated violation type (recorded violations keep their penalty). */
+            /** @description The updated violation type (recorded violations keep their penalty). It is no longer `needs_verification`, unless only `active` changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteViolationType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. Needs `discipline.rule.manage`. 409 `violation_code` NOT_A_COMPANY_RULE for a rule of the law's schedule (switch it off, change or reset it), IN_USE when a violation or a report names it (switch it off). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    switchViolationType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationTypeActiveInput"];
+            };
+        };
+        responses: {
+            /** @description The rule, switched on or off; nothing else of it is written, and `needs_verification` stays. Needs `discipline.rule.manage`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resetViolationType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationTypeResetInput"];
+            };
+        };
+        responses: {
+            /** @description The rule with the law's penalties again: all of them, or the one of `occurrence`. Recorded violations keep their penalty. Needs `discipline.rule.manage`. 409 `violation_code` NOT_A_LAW_RULE for a rule the company added; 400 `occurrence` OUT_OF_RANGE, or NOT_CONSECUTIVE when steps before it are missing. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39369,6 +40712,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Violation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exemptViolation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationExemptionInput"];
+            };
+        };
+        responses: {
+            /** @description The exemption. Needs `discipline.violation.exempt` on the employee; 403 OWN_VIOLATION_EXEMPTION for the caller's own. 409: `status` NOT_APPROVED or ALREADY_EXEMPTED, `objection_id` OBJECTION_OPEN, `taken_money` REQUIRED (money was taken and nothing was said about it), `item` IN_RUN (a run that was sent holds it) or PAYROLL_BUSY. What no run has taken is never taken; a calculated run that held it has to be calculated again. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationExemption"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -41705,6 +43083,47 @@ export interface operations {
             };
         };
     };
+    listLeaveChanges: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /**
+                 * @description One employee (scope-checked). Omit: everyone your `leave.request.read` covers (a manager: his team), and
+                 *     your own.
+                 */
+                employee_id?: string;
+                kind?: "CANCEL" | "EARLY_RETURN" | "EXTEND" | "CONFIRM_RETURN";
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requests to change an approved leave, newest first (T-0153). The approval request of one has the change as `entity_ref`, the employee as subject and the facts `leave_request_id`, `kind`, `leave_type_code`, `days` (dates the leave grows or shrinks by), `start_date`, `end_date_before`, `end_date_after` (not for CANCEL) and `return_date` (EARLY_RETURN, CONFIRM_RETURN). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChangePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     countLeaveDays: {
         parameters: {
             query: {
@@ -42301,6 +43720,40 @@ export interface operations {
             };
         };
     };
+    listLeaveNotBack: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who has not confirmed the return from a leave that ended, of the types in `leave.return_confirmation_types`, oldest end first (T-0153). Empty while `leave.return_confirmation_required` is false. Only leave that ended since it was switched on, and nobody who is on another approved leave today. A list, never an absence: attendance and pay do not read it. Everyone your `leave.request.read` covers (a manager: his team), and yourself. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveNotBackPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listLeaveRequests: {
         parameters: {
             query?: {
@@ -42354,7 +43807,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The leave request, PENDING in its approval chain. */
+            /** @description The leave request, PENDING in its approval chain. 409 `settlement: SETTLED` (a final settlement that was sent or confirmed counted these days); the last approval is refused the same way on `request_id`. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -42451,13 +43904,114 @@ export interface operations {
             };
         };
         responses: {
-            /** @description HR took the approved leave back: CANCELLED with `cancellation`, the days are back in the balance and attendance no longer counts them as leave, the open tasks a rule made for it are cancelled, and the employee is told (LEAVE_CANCELLED). Pressed again: the same answer, nothing happens twice. Needs `leave.type.manage` on the employee; 400 `leave_request_id: OWN_LEAVE`, `reason: LENGTH`; 409 `status: NOT_APPROVED`, `pay_run: PAYROLL_LOCKED` (a day is in a locked pay run: correct it with an entry in the next run), `month: PAYROLL_BUSY` (try again), `balance: DAYS_NOT_COUNTED` (imported leave that is not in the used days). Audited. */
+            /** @description HR took the approved leave back: CANCELLED with `cancellation`, the days are back in the balance and attendance no longer counts them as leave, the open tasks a rule made for it are cancelled, and the employee is told (LEAVE_CANCELLED). Pressed again: the same answer, nothing happens twice. Needs `leave.type.manage` on the employee; 400 `leave_request_id: OWN_LEAVE`, `reason: LENGTH`; 409 `status: NOT_APPROVED`, `settlement: SETTLED` (a final settlement that was sent or confirmed counted this leave), `pay_run: PAYROLL_LOCKED` (a day is in a locked pay run: correct it with an entry in the next run), `month: PAYROLL_BUSY` (try again), `balance: DAYS_NOT_COUNTED` (imported leave that is not in the used days). Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["LeaveRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLeaveChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leave_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requests to change this leave, newest first, and which change the reader may send now (T-0153). Needs `leave.request.read` on the employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChangeSheet"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitLeaveChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leave_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveChangeInput"];
+            };
+        };
+        responses: {
+            /** @description The change waits in the approval chain of the type `leave_change`; the leave stays as it was approved until then. Withdraw it with `/v1/approvals/requests/{id}/cancel`. Your own leave needs `leave.request.submit`, another employee `leave.request.submit_on_behalf` with him in scope. Audited. Refusals: 404 unknown leave; 403 without the right on the employee; 409 `status: NOT_APPROVED`, `kind: CHANGE_OPEN` (one waits already), `kind: NOT_OPEN` (the reader may not send this change now: it is not in `follow_ups`), `settlement: SETTLED` (a final settlement that was sent or confirmed counted this leave), `pay_run: PAYROLL_LOCKED` (sick leave with a changed day in a locked pay run), `end_date: OVERLAPS`; 400 `return_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | IN_FUTURE, `end_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | SPAN_TOO_LONG | NO_LEAVE_DAYS | ABOVE_MAX_DAYS | ABOVE_YEARLY_LIMIT | INSUFFICIENT_BALANCE (the message tells the days left) | AFTER_EMPLOYMENT_END | PAPER_REQUIRED | MANDATORY_AFTER_BIRTH, `reason` REQUIRED | LENGTH. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChange"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewLeaveChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leave_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveChangeInput"];
+            };
+        };
+        responses: {
+            /** @description What the change would do once approved: days, balance and the pay runs with a changed day. Nothing is written. The same rights and refusals as sending it, except that `reason` is not looked at. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveChangePreview"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -46676,7 +48230,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Locked payslips that took another unpaid leave than is right today, on days no attendance sheet settles: leave that was approved after the lock, or taken back after it (T-0294). The oldest month first, also of people who left. A day with an attendance difference is never here. Nothing is taken by itself: correct the payslip (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`), and the row is gone, or leave it with a reason. Needs payroll.run.read. 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID. */
+            /** @description Locked payslips that took another unpaid leave than is right today, on days no attendance sheet settles: leave that was approved after the lock, or taken back after it (T-0294). Also those whose paid leave changed after the lock, when their pay may be wrong (`paid_days`). The oldest month first, also of people who left. A day with an attendance difference is never here. Nothing is taken by itself: correct the payslip (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`), and the row is gone, or leave it with a reason. Needs payroll.run.read. 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -50923,6 +52477,8 @@ export interface operations {
                 /** @description The month of the run, `YYYY-MM`. */
                 month?: string;
                 pay_group_id?: string;
+                /** @description The number of the transfer (`12` or `#12`), or a part of the name of its pay group or of its `reference`; up to 100 characters, else 400 `q` TOO_LONG. */
+                q?: string;
                 run_id?: string;
                 state?: components["schemas"]["PayrollTransferState"];
                 /** @description Up to this day, as `from`. */
@@ -61981,6 +63537,8 @@ export interface operations {
                 reason_kind?: "PERSONAL" | "WORK";
                 /** @description Together with `ends_at`. */
                 starts_at?: components["schemas"]["Timestamp"];
+                /** @description True: the whole work day; then without the two times. */
+                whole_day?: boolean;
                 work_date: string;
             };
             header?: never;

@@ -26,9 +26,11 @@ import { reportsResources } from '../src/reports.ts';
 import { rolesResources } from '../src/roles.ts';
 import { scheduleResources } from '../src/schedule.ts';
 import { sheetResources } from '../src/sheet.ts';
+import { companyTasksResources } from '../src/companyTasks.ts';
 import { tasksResources } from '../src/tasks.ts';
 import { timeResources } from '../src/time.ts';
 import { ticketsResources } from '../src/tickets.ts';
+import { transfersResources } from '../src/transfers.ts';
 import { payrunResources } from '../src/payrun.ts';
 import { tripsResources } from '../src/trips.ts';
 import { todayResources } from '../src/today.ts';
@@ -84,6 +86,7 @@ describe('resources', () => {
     leave: leaveResources,
     time: timeResources,
     today: todayResources,
+    transfers: transfersResources,
     trips: tripsResources,
     tickets: ticketsResources,
     payrun: payrunResources,
@@ -100,6 +103,7 @@ describe('resources', () => {
     roles: rolesResources,
     schedule: scheduleResources,
     sheet: sheetResources,
+    companyTasks: companyTasksResources,
     tasks: tasksResources,
     attachments: attachmentsResources,
   } as const;
@@ -113,6 +117,8 @@ describe('resources', () => {
     'common:nav.maker',
     // The name of a field in quotation marks, in a list.
     'payroll:paySettings.loans.entity.quoted',
+    // Where a company task is used: "request type: approval path" (T-0209).
+    'companyTasks:used_path',
     // Employee list (T-0243): "name: value", "from – to" and "group (count)" — the words come from other strings.
     'people:list.chips.value',
     'people:list.chips.range',

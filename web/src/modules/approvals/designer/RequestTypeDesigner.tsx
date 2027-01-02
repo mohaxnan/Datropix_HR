@@ -11,7 +11,7 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { approvalsApi } from '../approvalsApi';
-import type { Chain, RequestForm, RequestType } from '../approvalsTypes';
+import type { Chain, FormField, RequestForm, RequestType } from '../approvalsTypes';
 import { FormDialog, Notice, usePick } from '../approvalsUi';
 import { APPROVALS_PATHS, DESIGNER_TABS, type DesignerTab, parseDesignerTab } from '../paths';
 import { DeleteDraftDialog, ToggleDialog } from '../RequestTypesPage';
@@ -34,6 +34,8 @@ type Dialog = 'preview' | 'publish' | 'discard' | 'copy' | 'toggle' | 'delete' |
 export interface DesignerContext {
   type: RequestType;
   form: RequestForm | null;
+  /** Fields stored on a built-in type before (T-0236): kept and shown, used by nothing. `form` is null there. */
+  unusedFields: readonly FormField[];
   chains: readonly Chain[];
   /** The type changed on the server (save of a tab, publish): reload the list entry. */
   reloadType: () => void;
@@ -90,9 +92,10 @@ export function RequestTypeDesigner({ id }: { id: string }) {
     return <ApiFailureState failure={form.state.failure} onRetry={form.reload} />;
   }
 
-  const draftForm = form.state.status === 'ready' ? form.state.data : null;
+  const storedForm = form.state.status === 'ready' ? form.state.data : null;
   const status = typeStatus(type);
   const builtIn = isBuiltIn(type);
+  const draftForm = type.takes_fields ? storedForm : null;
   const tab = parseDesignerTab(search) ?? (builtIn ? 'paths' : 'general');
   const shownTabs = new Set([...visited, tab]);
   const name = pick(type.name_ar, type.name_en);
@@ -102,6 +105,7 @@ export function RequestTypeDesigner({ id }: { id: string }) {
   const context: DesignerContext = {
     type,
     form: draftForm,
+    unusedFields: type.takes_fields ? [] : (storedForm?.fields ?? []),
     chains: chains.state.data.items,
     reloadType: types.reload,
     setForm: (next) => form.setData(next),
@@ -146,7 +150,7 @@ export function RequestTypeDesigner({ id }: { id: string }) {
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             <TypeStatusBadge status={status} />
-            {type.published_form_version ? <span>{t('rd.version', { n: type.published_form_version })}</span> : null}
+            {type.published_form_version && type.takes_fields ? <span>{t('rd.version', { n: type.published_form_version })}</span> : null}
             {builtIn ? <span>{t('rd.source.builtin', { module: t(`rd.module.${type.module}`, { defaultValue: type.module ?? '' }) })}</span> : null}
           </span>
         }

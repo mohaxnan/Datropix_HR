@@ -216,6 +216,7 @@ pub fn end_moment(
         punches,
         correction: None,
         away,
+        whole_day_away: false,
         leave_half,
         accepted,
     });
@@ -362,6 +363,8 @@ pub async fn send_due(
     };
     let holidays = calendar.holidays_of(tx, &ids, from, to).await?;
     let leaves = calendar.approved_leave(tx, &ids, from, to).await?;
+    // T-0237: whoever may be away the whole day is not reminded to punch.
+    let allowed_away = crate::short_absence::whole_days(tx, &ids, from, to).await?;
     let (Some(first), Some(last)) = (
         due.iter().map(|one| one.window.0).min(),
         due.iter().map(|one| one.window.1).max(),
@@ -396,7 +399,10 @@ pub async fn send_due(
         {
             continue;
         }
-        if !allowed.contains(&one.employee) || holidays.on(one.employee, one.date) {
+        if !allowed.contains(&one.employee)
+            || holidays.on(one.employee, one.date)
+            || allowed_away.approved(one.employee, one.date)
+        {
             continue;
         }
         // A leave day gets no reminder. On a half-day leave only the moments of the half he works count.

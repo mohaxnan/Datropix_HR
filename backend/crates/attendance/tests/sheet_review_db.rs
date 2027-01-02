@@ -67,6 +67,7 @@ async fn two_step_chain(w: &World) {
         &RequestMeta::default(),
         type_id,
         &ChainInput {
+            after_actions: None,
             name: "HR, then the operations lead".into(),
             priority: 10,
             condition: None,

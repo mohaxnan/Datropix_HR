@@ -16,7 +16,7 @@ import type { FormField, RequestType } from '../approvalsTypes';
 import { usePersonLabel, usePick } from '../approvalsUi';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
 import { type ConditionFact, type FactReference, codeNameKey, factKindOf, factNameKey, factsOfForm } from './conditionFacts';
-import { formatUnits } from './formModel';
+import { CONDITION_TYPES, formatUnits } from './formModel';
 
 export interface ConditionCatalogue {
   status: 'loading' | 'ready' | 'failed';
@@ -39,6 +39,15 @@ export function useConditionCatalogue(type: RequestType, formFields: readonly Fo
     ? { ...shared, status: 'ready', facts: state.data.facts, open: state.data.open_request_facts }
     : // Without the list, the form's own fields and a typed name still work.
       { ...shared, status: state.status, facts: factsOfForm(formFields), open: state.status === 'failed' };
+}
+
+/** For the words of a stored condition only: it may still ask about a stored field that no request fills in (any more). */
+export function withUnusedFields(catalogue: ConditionCatalogue, unused: readonly FormField[]): ConditionCatalogue {
+  const extra = factsOfForm(unused.filter((field) => field.key))
+    .filter((fact) => !catalogue.facts.some((known) => known.field === fact.field))
+    // A kind of field no condition takes today: its value is shown as it was written.
+    .map((fact): ConditionFact => (CONDITION_TYPES.has(fact.field_type!) ? fact : { ...fact, value_type: 'TEXT' }));
+  return extra.length === 0 ? catalogue : { ...catalogue, facts: [...catalogue.facts, ...extra], formFields: [...catalogue.formFields, ...unused] };
 }
 
 export interface NamedItem {

@@ -11,6 +11,8 @@ const CODES = {
   letterLanguage: ['AR', 'EN'],
   loanKind: ['LOAN', 'ADVANCE'],
   loanChange: ['POSTPONE', 'RESCHEDULE', 'SETTLE'],
+  lockedPay: ['MAY_DIFFER'],
+  leaveChange: ['CANCEL', 'EARLY_RETURN', 'EXTEND', 'CONFIRM_RETURN'],
   custodyKind: ['ISSUE', 'RETURN'],
   custodyCategory: ['LAPTOP', 'PHONE', 'VEHICLE', 'ACCESS_CARD', 'SIM_CARD', 'KEY', 'TOOL', 'UNIFORM', 'OTHER'],
   settleEffect: ['FULL', 'FEWER_INSTALLMENTS', 'SMALLER_INSTALLMENTS'],
@@ -40,7 +42,8 @@ const CODES = {
     'WITHHOLD_RAISE',
     'DEFER_PROMOTION',
   ],
-  occurrence: ['1', '2', '3', '4'],
+  occurrence: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'],
+  severity: ['LOW', 'MEDIUM', 'HIGH'],
   terminationType: [
     'CONTRACT_END',
     'EMPLOYER_TERMINATION',
@@ -149,6 +152,13 @@ export const FACT_LABELS = [
   'language',
   'leave_type_code',
   'days',
+  'leave_change_kind',
+  'leave_change_days',
+  'leave_start',
+  'leave_end_before',
+  'leave_end_after',
+  'leave_return_date',
+  'leave_pay_may_differ',
   'work_date',
   'loan_kind',
   'principal',
@@ -169,6 +179,7 @@ export const FACT_LABELS = [
   'intended_on',
   'violation_code',
   'occurrence',
+  'severity',
   'penalty_kind',
   'deduction_amount',
   'earlier_months_paid_less',
@@ -238,6 +249,8 @@ interface FactSpec {
 /** Facts the request's own card already shows (leave, attendance correction) or that only make a link. */
 const ELSEWHERE: Record<string, readonly string[]> = {
   leave: ['leave_type_code', 'day_part'],
+  // The type stands in the line above; the id makes the card.
+  leave_change: ['leave_type_code', 'leave_request_id'],
   loan_change: ['loan_id'],
   // Read together with the start and with the minutes of the month.
   short_absence: ['to_time', 'limit_minutes'],
@@ -307,6 +320,18 @@ const SPECS: Record<string, readonly FactSpec[]> = {
   ],
   // A half-day leave (T-0253) carries `days: 1`, the counted date: the leave card says "half a day", so the "1" is not shown (q880-2).
   leave: [{ key: 'days', label: 'days', read: count, unless: (all) => all.day_part === 'FIRST_HALF' || all.day_part === 'SECOND_HALF' }],
+  // A change of an approved leave (T-0153): what is asked and until when.
+  leave_change: [
+    { key: 'kind', label: 'leave_change_kind', read: names('leaveChange'), line: true },
+    { key: 'start_date', label: 'leave_start', read: date },
+    { key: 'end_date_before', label: 'leave_end_before', read: date },
+    // For the two returns the day back says it.
+    { key: 'end_date_after', label: 'leave_end_after', read: date, line: (all) => all.kind === 'EXTEND', lineLabel: true },
+    { key: 'return_date', label: 'leave_return_date', read: date, line: true, lineLabel: true },
+    { key: 'days', label: 'leave_change_days', read: count, unless: (all) => all.days === 0 },
+    // As it was when the change was sent (q1182-5).
+    { key: 'pay_may_differ', label: 'leave_pay_may_differ', read: (value) => (value === true ? { kind: 'names', keys: ['lockedPay.MAY_DIFFER'] } : null), unless: (all) => all.pay_may_differ === false, line: true },
+  ],
   attendance_correction: [{ key: 'work_date', label: 'work_date', read: date }],
   // When, how long and how many this month: the approver decides from the line (T-0207).
   short_absence: [
@@ -378,6 +403,11 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'occurrence', label: 'occurrence', read: names('occurrence') },
     { key: 'penalty_kind', label: 'penalty_kind', read: names('penaltyKind'), line: true },
     { key: 'deduction_amount', label: 'deduction_amount', read: money, line: true },
+  ],
+  // No words of the report and no day: whoever decides reads them from the report itself (T-0299).
+  violation_report: [
+    { key: 'violation_code', label: 'violation_code', read: violation },
+    { key: 'severity', label: 'severity', read: names('severity'), line: true, lineLabel: true },
   ],
   eos_settlement: [
     // Less than the calculated amount by hand: before anything else, in the line too (T-0290).

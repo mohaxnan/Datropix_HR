@@ -57,7 +57,7 @@ const BASICS: ReadonlyArray<[string, readonly Ref[]]> = [
     ['COMPANY', 'GENERAL', 'CALENDAR', 'ORG', 'POSITIONS', ['ORG', 'work_locations'], ['ORG', 'areas'], ['ORG', 'business_units'], ['ORG', 'grades'], 'DISCIPLINE', ['DISCIPLINE', 'violation_types']],
   ],
   ['people', [['ORG', 'employee_fields'], ['ORG', 'employee_groups'], ['ORG', 'prehire_form'], ['CUSTODY', 'custody_types']]],
-  ['requests', ['REQUEST_TYPES', 'TASK_RULES', ['TASK_RULES', 'exit_plans'], 'LETTERS', 'ALERTS', ['ALERTS', 'alert_schedule'], ['ALERTS', 'email'], ['ALERTS', 'email_log']]],
+  ['requests', ['REQUEST_TYPES', ['TASK_RULES', 'company_tasks'], 'TASK_RULES', ['TASK_RULES', 'exit_plans'], 'LETTERS', 'ALERTS', ['ALERTS', 'alert_schedule'], ['ALERTS', 'email'], ['ALERTS', 'email_log']]],
   ['access', ['ROLES', ['ROLES', 'role_lookup'], ['ROLES', 'role_compare'], 'USERS', 'SECURITY', 'AUDIT']],
 ];
 const HR: ReadonlyArray<[string, readonly Ref[]]> = [

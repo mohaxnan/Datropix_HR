@@ -10,7 +10,7 @@ import { useApprovalsTranslation } from './useApprovalsTranslation';
 export const actedAs = (entry: HistoryEntry): NonNullable<HistoryEntry['acted_as']> => entry.acted_as ?? (entry.actor_membership_id ? 'SELF' : 'SYSTEM');
 
 /** Why a step has no approver of its own (`HistoryEntry.reason`): one sentence each for «passed over» and «handed on». */
-const NO_APPROVER_REASONS = ['no_actor', 'no_department_head', 'self_actor'] as const;
+const NO_APPROVER_REASONS = ['no_actor', 'no_department_head', 'self_actor', 'chosen_person_left'] as const;
 /** The path left the step to the system, which may not approve it now: a person decides. */
 const AUTO_HELD = 'auto_held';
 
@@ -60,7 +60,7 @@ export function useHistoryLine(detail: RequestDetail) {
       {' — '}
       {t('history.by', { actor: member(entry.actor_membership_id, entry.actor, unnamed(entry)) })}
       {entry.on_behalf_of_membership_id ? (
-        <> ({t(actedAs(entry) === 'IN_PLACE' ? 'history.insteadOf' : 'history.onBehalf', { actor: member(entry.on_behalf_of_membership_id, entry.on_behalf_of, t('history.unnamed.approver')) })})</>
+        <> ({t(actedAs(entry) === 'IN_PLACE' || actedAs(entry) === 'SYSTEM' ? 'history.insteadOf' : 'history.onBehalf', { actor: member(entry.on_behalf_of_membership_id, entry.on_behalf_of, t('history.unnamed.approver')) })})</>
       ) : null}
       {entry.to_membership_id || entry.to_role_code ? (
         <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id, entry.to, t('history.unnamed.approver')) : roleName(entry.to_role_code) })}</>

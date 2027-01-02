@@ -44,6 +44,7 @@ fn module(state: &AppState) -> Alerts {
         Arc::new(SystemClock),
         Arc::new(people::directory::PeopleDirectory),
     )
+    .with_texts(Arc::new(approvals::after_actions::PathTexts))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

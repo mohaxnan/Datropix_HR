@@ -1,6 +1,7 @@
 import { addDays } from '@datropix/date-utils';
 import { toLatinDigits } from '@/lib/digits';
-import type { Penalty, PenaltyKind, ViolationInput, ViolationType, ViolationTypeInput } from './disciplineTypes';
+import { isClock } from './logModel';
+import type { Penalty, PenaltyKind, ViolationInput, ViolationSeverity, ViolationType, ViolationTypeInput } from './disciplineTypes';
 
 /** Contract limits (T-0124 `ViolationTypeInput`, `ViolationInput`, `Penalty`). */
 export const NAME_MAX = 300;
@@ -12,9 +13,8 @@ export const MAX_SUSPENSION_DAYS = 5;
 /** A violation may be recorded up to a year back. */
 export const RECORD_BACK_DAYS = 365;
 export const CODE_PATTERN = /^[a-z][a-z0-9_]{1,59}$/;
-export const CATEGORY_PATTERN = /^[A-Z][A-Z0-9_]{1,39}$/;
-/** The 4 steps of a type: 1st, 2nd, 3rd, 4th-and-later occurrence. */
-export const STEPS = 4;
+/** A rule has 1 to 10 steps; the last one counts for every later time (T-0299). */
+export const MAX_STEPS = 10;
 
 export type Errors<K extends string> = Partial<Record<K, string>>;
 
@@ -54,6 +54,8 @@ export interface StepValues {
   kind: PenaltyKind;
   /** DEDUCTION: % of the daily wage (100 = one day); SUSPENSION: days. Text as typed. */
   amount: string;
+  /** As the law has it: what stands in `kind` and `amount` is then not sent. */
+  law: boolean;
 }
 
 export interface TypeFormValues {
@@ -62,6 +64,9 @@ export interface TypeFormValues {
   name_ar: string;
   name_en: string;
   active: boolean;
+  /** '' = none stated. */
+  severity: ViolationSeverity | '';
+  attachments_required: boolean;
   steps: StepValues[];
 }
 
@@ -71,23 +76,28 @@ export const EMPTY_TYPE_FORM: TypeFormValues = {
   name_ar: '',
   name_en: '',
   active: true,
-  steps: [
-    { kind: 'WRITTEN_WARNING', amount: '' },
-    { kind: 'DEDUCTION', amount: '' },
-    { kind: 'DEDUCTION', amount: '' },
-    { kind: 'SUSPENSION', amount: '' },
-  ],
+  severity: '',
+  attachments_required: false,
+  steps: [{ kind: 'WRITTEN_WARNING', amount: '', law: false }],
 };
 
 /** The form of an existing type (deduction back as a percentage of the daily wage). */
 export function typeFormOf(type: ViolationType): TypeFormValues {
-  const steps = Array.from({ length: STEPS }, (_, index) => {
-    const penalty = type.penalties[index] ?? type.penalties[type.penalties.length - 1] ?? { kind: 'WRITTEN_WARNING', deduction_bp: null, suspension_days: null };
+  const steps = type.penalties.map((penalty, index) => {
     const amount =
       penalty.kind === 'DEDUCTION' ? trimNumber((penalty.deduction_bp ?? 0) / 100) : penalty.kind === 'SUSPENSION' ? String(penalty.suspension_days ?? '') : '';
-    return { kind: penalty.kind, amount };
+    return { kind: penalty.kind, amount, law: type.step_sources?.[index] === 'LAW' && type.law_penalties?.[index] !== undefined };
   });
-  return { code: type.code, category: type.category, name_ar: type.name_ar, name_en: type.name_en, active: type.active, steps };
+  return {
+    code: type.code,
+    category: type.category,
+    name_ar: type.name_ar,
+    name_en: type.name_en,
+    active: type.active,
+    severity: type.severity ?? '',
+    attachments_required: type.attachments_required ?? false,
+    steps,
+  };
 }
 
 const number = (text: string): number | null => {
@@ -96,7 +106,7 @@ const number = (text: string): number | null => {
 };
 
 /** One step → the contract `Penalty`, or the error key of its amount. */
-export function stepPenalty(step: StepValues): { penalty: Penalty | null; error?: string } {
+export function stepPenalty(step: Pick<StepValues, 'kind' | 'amount'>): { penalty: Penalty | null; error?: string } {
   if (step.kind === 'DEDUCTION') {
     if (!step.amount.trim()) return { penalty: null, error: 'form.required' };
     const percent = number(step.amount);
@@ -113,9 +123,10 @@ export function stepPenalty(step: StepValues): { penalty: Penalty | null; error?
   return { penalty: { kind: step.kind, deduction_bp: null, suspension_days: null } };
 }
 
-export type TypeFormErrors = Errors<'code' | 'category' | 'name_ar' | 'name_en' | 'step0' | 'step1' | 'step2' | 'step3'>;
+export type TypeFormErrors = Errors<'code' | 'category' | 'name_ar' | 'name_en' | `step${number}`>;
 
-export function validateType(values: TypeFormValues, { isNew }: { isNew: boolean }): { errors: TypeFormErrors; body: ViolationTypeInput | null } {
+/** `law`: the penalties of the law of this rule, for the steps that follow it. */
+export function validateType(values: TypeFormValues, { isNew, law = [] }: { isNew: boolean; law?: readonly Penalty[] }): { errors: TypeFormErrors; body: ViolationTypeInput | null } {
   const errors: TypeFormErrors = {};
   const code = values.code.trim();
   if (isNew) {
@@ -124,22 +135,32 @@ export function validateType(values: TypeFormValues, { isNew }: { isNew: boolean
   }
   const category = values.category.trim();
   if (!category) errors.category = 'form.required';
-  else if (!CATEGORY_PATTERN.test(category)) errors.category = 'table.error.category';
   for (const key of ['name_ar', 'name_en'] as const) {
     const name = values[key].trim();
     if (!name) errors[key] = 'form.required';
     else if (name.length > NAME_MAX) errors[key] = 'form.tooLong';
   }
   const penalties: Penalty[] = [];
-  values.steps.slice(0, STEPS).forEach((step, index) => {
-    const { penalty, error } = stepPenalty(step);
+  values.steps.slice(0, MAX_STEPS).forEach((step, index) => {
+    const asLaw = step.law ? law[index] : undefined;
+    const { penalty, error } = asLaw ? { penalty: asLaw, error: undefined } : stepPenalty(step);
     if (penalty) penalties.push(penalty);
-    else errors[`step${index}` as 'step0'] = error;
+    else errors[`step${index}`] = error;
   });
   if (Object.keys(errors).length > 0) return { errors, body: null };
   return {
     errors,
-    body: { code, category, name_ar: values.name_ar.trim(), name_en: values.name_en.trim(), active: values.active, penalties },
+    body: {
+      code,
+      category,
+      name_ar: values.name_ar.trim(),
+      name_en: values.name_en.trim(),
+      active: values.active,
+      penalties,
+      attachments_required: values.attachments_required,
+      // Null takes a stated one away again.
+      severity: values.severity || null,
+    },
   };
 }
 
@@ -150,7 +171,13 @@ export interface ViolationFormValues {
   violation_code: string;
   occurred_on: string;
   discovered_on: string;
+  /** '' = not given. */
+  occurred_time: string;
+  /** '' = the one of the rule. */
+  severity: ViolationSeverity | '';
   investigation_notes: string;
+  /** He may read the notes and open the files. */
+  share: boolean;
 }
 
 const isCivil = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -186,6 +213,7 @@ export function validateViolation(values: ViolationFormValues, today: string): {
     else if (isCivil(values.occurred_on) && values.discovered_on < values.occurred_on) errors.discovered_on = 'record.error.beforeOccurred';
     else if (discoveredTooLate(values.discovered_on, today)) errors.discovered_on = 'record.error.discoveredTooLate';
   }
+  if (values.occurred_time && !isClock(values.occurred_time)) errors.occurred_time = 'record.error.time';
   const notes = values.investigation_notes.trim();
   if (!notes) errors.investigation_notes = 'form.required';
   else if (notes.length > NOTES_MAX) errors.investigation_notes = 'form.tooLong';
@@ -198,6 +226,9 @@ export function validateViolation(values: ViolationFormValues, today: string): {
       occurred_on: values.occurred_on,
       discovered_on: values.discovered_on || null,
       investigation_notes: notes,
+      ...(values.occurred_time ? { occurred_time: values.occurred_time } : {}),
+      ...(values.severity ? { severity: values.severity } : {}),
+      share_with_employee: values.share,
     },
   };
 }
@@ -210,6 +241,7 @@ export const SERVER_CODE: Record<string, string> = {
   BEFORE_OCCURRED_ON: 'record.error.beforeOccurred',
   DISCOVERED_OVER_30_DAYS_AGO: 'record.error.discoveredTooLate',
   INACTIVE: 'record.error.inactive',
+  NOT_FOR_EMPLOYEE: 'record.error.notForEmployee',
   OWN_VIOLATION_RECORD: 'record.error.ownRecord',
   TOO_LONG: 'form.tooLong',
   INVALID_LENGTH: 'form.tooLong',

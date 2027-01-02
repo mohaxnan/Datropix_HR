@@ -36,6 +36,7 @@ const EMPLOYEE_KEYS = new Set(EMPLOYEE_ORDER);
 /** Request facts worded here: not on the request's page, or shown there together with another one. */
 const OWN_WORDS: Readonly<Record<string, readonly string[]>> = {
   leave: ['leave_type_code'],
+  leave_change: ['leave_type_code'],
   short_absence: ['from_time', 'to_time', 'minutes', 'month_minutes', 'limit_minutes'],
   overtime_request: ['minutes', 'worked_minutes'],
   'time.device_binding': ['platform', 'label'],
@@ -65,6 +66,8 @@ const CODE_WORDS: Readonly<Record<string, keyof typeof FACT_CODES>> = {
   'letter.letter_type': 'letterType',
   'letter.language': 'letterLanguage',
   'discipline_penalty.penalty_kind': 'penaltyKind',
+  'violation_report.severity': 'severity',
+  'leave_change.kind': 'leaveChange',
 };
 
 /** The i18n key of one code of a fixed list; null when no screen has a word for it. */

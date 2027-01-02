@@ -54,6 +54,8 @@ const OWNER: &[&str] = &["owner"];
 const ADMINS: &[&str] = &["owner", "hr_admin"];
 const HR: &[&str] = &["owner", "hr_admin", "hr_officer"];
 const EVERYONE: &[&str] = &["owner", "hr_admin", "hr_officer", "manager", "employee"];
+/// T-0299: who may report a violation.
+const HR_AND_MANAGER: &[&str] = &["owner", "hr_admin", "hr_officer", "manager"];
 const NOBODY: &[&str] = &[];
 
 /// Endpoints with no permission code: no authentication (`/health`, `/openapi.json`), or the
@@ -239,6 +241,18 @@ const OBJECTION_OWNED: [(&str, &str); 2] = [
     ("POST", "/v1/discipline/objections/{objection_id}/decision"),
 ];
 
+/// T-0299: the exemption needs an APPROVED penalty and succeeds once. Permission, scope and his own penalty are tested in
+/// crates/discipline tests/employee_side_db.rs.
+const EXEMPTION_ONCE: [(&str, &str); 1] =
+    [("POST", "/v1/discipline/violations/{violation_id}/exemption")];
+
+/// T-0299: one report, read by who sent it and its path, changed only while it is returned. Tested per person in
+/// crates/discipline tests/employee_side_db.rs.
+const REPORT_ELSEWHERE: [(&str, &str); 2] = [
+    ("GET", "/v1/discipline/reports/{report_id}"),
+    ("PUT", "/v1/discipline/reports/{report_id}"),
+];
+
 /// T-0149: operations that succeed once per sheet or difference (confirm with the numbers just read,
 /// reopen, settle), so no second role could get a 2xx here, and reading one difference, which needs
 /// one. They are tested per role in crates/attendance tests/sheet_confirm_db.rs. T-0231 slice 2: moving an ADDED
@@ -332,6 +346,10 @@ const COMPANY_TASK_OWNED: [(&str, &str); 4] = [
     ("POST", "/v1/company-tasks/{task_id}/active"),
     ("PUT", "/v1/approvals/chains/{chain_id}/tasks"),
 ];
+
+/// T-0236: a path is removed once, so no second role could get a 2xx here. Who may (owner, hr_admin; 403 for everybody else, 404
+/// for another company's) is tested in crates/approvals tests/approvals_db.rs.
+const CHAIN_REMOVED_ONCE: [(&str, &str); 1] = [("DELETE", "/v1/approvals/chains/{chain_id}")];
 
 /// T-0206: what succeeds once per request and day (the reminder) or per waiting step (taking it over),
 /// so no second role could get a 2xx here. Who may is tested in crates/reports tests/all_requests_db.rs.
@@ -5493,6 +5511,56 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "PUT",
+            "/v1/discipline/violation-types/{violation_code}/active",
+            "/v1/discipline/violation-types/late_15_no_impact/active".into(),
+            Some(json!({"active": true})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/discipline/categories",
+            "/v1/discipline/categories".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/discipline/categories",
+            "/v1/discipline/categories".into(),
+            Some(json!({"code": "MATRIX_NEW", "name_ar": "فئة", "name_en": "Matrix"})),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/discipline/categories/{category_code}",
+            "/v1/discipline/categories/MATRIX_NEW".into(),
+            Some(json!({"name_ar": "فئة أخرى", "name_en": "Matrix again"})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/discipline/categories/{category_code}",
+            "/v1/discipline/categories/MATRIX_NEW".into(),
+            None,
+            ADMINS,
+        ),
+        // The rule the case above added.
+        case(
+            "DELETE",
+            "/v1/discipline/violation-types/{violation_code}",
+            "/v1/discipline/violation-types/matrix_new".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/discipline/violation-types/{violation_code}/reset",
+            "/v1/discipline/violation-types/late_15_no_impact/reset".into(),
+            Some(json!({"occurrence": 1})),
+            ADMINS,
+        ),
+        case(
             "POST",
             "/v1/discipline/violations/preview",
             "/v1/discipline/violations/preview".into(),
@@ -5530,6 +5598,39 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/discipline/violations/{violation_id}/timeline",
             format!("/v1/discipline/violations/{violation}/timeline"),
             None,
+            HR,
+        ),
+        // T-0299: each reader's log holds the people in his reach, so it opens for everyone; one entry needs him in reach.
+        case(
+            "GET",
+            "/v1/discipline/log",
+            "/v1/discipline/log?state=OPEN&sort=SEVERITY&order=ASC".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/discipline/log/{violation_id}",
+            format!("/v1/discipline/log/{violation}?state=OPEN"),
+            None,
+            HR,
+        ),
+        // T-0299: a manager's list holds what he sent; the fixture employee is in no team, so only HR reports about him.
+        case(
+            "GET",
+            "/v1/discipline/reports",
+            "/v1/discipline/reports?status=PENDING".into(),
+            None,
+            HR_AND_MANAGER,
+        ),
+        case(
+            "POST",
+            "/v1/discipline/reports",
+            "/v1/discipline/reports".into(),
+            Some(json!({
+                "employee_id": employee, "violation_code": "absence_day", "occurred_on": recent,
+                "description": "Matrix report"
+            })),
             HR,
         ),
         case(
@@ -5753,6 +5854,10 @@ async fn custody_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> C
             occurred_on: kernel::CivilDate::from_naive(today - chrono::Duration::days(2)),
             discovered_on: None,
             investigation_notes: "Matrix investigation".into(),
+            occurred_time: None,
+            severity: None,
+            share_with_employee: None,
+            attachment_file_ids: None,
         },
     )
     .await
@@ -6753,7 +6858,7 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
-        // T-0221: what it would do first, then the cancelling.
+        // T-0221: what cancelling would do; the cancelling itself comes last.
         case(
             "GET",
             "/v1/leave/requests/{leave_request_id}/cancellation",
@@ -6761,6 +6866,44 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // T-0153: the changes of an approved leave. The lists give everyone what his `leave.request.read` covers; the
+        // leave of somebody else is changed with `leave.request.submit_on_behalf`.
+        case(
+            "GET",
+            "/v1/leave/changes",
+            "/v1/leave/changes".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/leave/not-back",
+            "/v1/leave/not-back".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/leave/requests/{leave_request_id}/changes",
+            format!("/v1/leave/requests/{approved}/changes"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/leave/requests/{leave_request_id}/changes/preview",
+            format!("/v1/leave/requests/{approved}/changes/preview"),
+            Some(json!({"kind": "CANCEL"})),
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/leave/requests/{leave_request_id}/changes",
+            format!("/v1/leave/requests/{approved}/changes"),
+            Some(json!({"kind": "CANCEL", "reason": "Synthetic cancelling reason"})),
+            HR,
+        ),
+        // T-0221: after the changes, which need a leave that stands; it closes the change that waits by now.
         case(
             "POST",
             "/v1/leave/requests/{leave_request_id}/cancellation",
@@ -6883,6 +7026,7 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // Nobody is named: an earlier case ends the employment of `target`.
         case(
             "POST",
             "/v1/company-tasks",
@@ -6999,6 +7143,13 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/approvals/request-types/{request_type_id}/chains",
             format!("/v1/approvals/request-types/{type_id}/chains"),
             Some(chain_body.clone()),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/chains/{chain_id}/copy",
+            format!("/v1/approvals/chains/{chain}/copy"),
+            Some(json!({"name": "Fallback copy"})),
             ADMINS,
         ),
         case(
@@ -7475,8 +7626,9 @@ async fn time_ids(
         &attendance::short_absence::ShortAbsenceInput {
             employee_id: Some(employee_id),
             work_date: kernel::CivilDate::from_ymd(2026, 11, 10).unwrap(),
-            starts_at: hour(10),
-            ends_at: hour(11),
+            starts_at: Some(hour(10)),
+            ends_at: Some(hour(11)),
+            whole_day: false,
             reason: "Matrix absence".into(),
             reason_kind: None,
         },
@@ -7763,7 +7915,8 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
     let module = leave::Leave::new(
         db.app_user().clone(),
         std::sync::Arc::new(kernel::SystemClock),
-    );
+    )
+    .with_settlements(std::sync::Arc::new(eos::leavers::KnownLeavers));
     let meta = audit::RequestMeta::default();
     let holiday = leave::holidays::create(
         &module,
@@ -7778,34 +7931,37 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
     )
     .await
     .unwrap();
-    let request = leave::requests::submit(
-        &module,
-        &as_owner,
-        &meta,
-        &leave::requests::LeaveRequestInput {
+    let day = |month, day| kernel::CivilDate::from_ymd(2027, month, day).unwrap();
+    let mut sent = Vec::new();
+    for (code, start_date, end_date) in [
+        ("exam", day(2, 1), day(2, 1)),
+        ("unpaid", day(6, 7), day(6, 8)),
+    ] {
+        let input = leave::requests::LeaveRequestInput {
             day_part: None,
             outside_window_reason: None,
             employee_id: Some(employee_id),
-            leave_type_code: "exam".into(),
-            start_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
-            end_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
+            leave_type_code: code.into(),
+            start_date,
+            end_date,
             note: None,
             paper_file_ids: Vec::new(),
             event_date: None,
-        },
-    )
-    .await
-    .unwrap();
+        };
+        let request = leave::requests::submit(&module, &as_owner, &meta, &input)
+            .await
+            .unwrap();
+        sent.push(request.id);
+    }
+    let (request, approved) = (sent[0], sent[1]);
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
-    let approved = sqlx::query_scalar(
-        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
-         days, pay_breakdown, status, decided_at) \
-         SELECT tenant_id, $2, id, code, DATE '2027-06-07', DATE '2027-06-08', 2, '[]', 'APPROVED', now() \
-         FROM leave_types WHERE tenant_id = $1 AND code = 'unpaid' LIMIT 1 RETURNING id",
+    // Sent like any other: a leave without an approval request (imported) takes no changes (T-0153).
+    sqlx::query(
+        "UPDATE leave_requests SET status = 'APPROVED', decided_at = now() WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant.tenant_id.as_uuid())
-    .bind(employee_id)
-    .fetch_one(&mut *tx)
+    .bind(approved)
+    .execute(&mut *tx)
     .await
     .unwrap();
     // T-0116 d669-1: a written year end of the employee's annual balance, for the correction case.
@@ -7836,7 +7992,7 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
     .unwrap();
     LeaveIds {
         holiday: holiday.id,
-        request: request.id,
+        request,
         approved,
         entitlement: entitlement.id,
     }
@@ -7886,6 +8042,7 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
         &meta,
         request_type.id,
         &approvals::config::ChainInput {
+            after_actions: None,
             name: "Fallback".into(),
             priority: 0,
             condition: None,
@@ -8102,11 +8259,14 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(SELF_OWNED.iter())
         .chain(OPERATION_OWNED.iter())
         .chain(OBJECTION_OWNED.iter())
+        .chain(EXEMPTION_ONCE.iter())
+        .chain(REPORT_ELSEWHERE.iter())
         .chain(TASK_OWNED.iter())
         .chain(EXIT_PLAN_OWNED.iter())
         .chain(COMPANY_TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
         .chain(REMIND_ONCE.iter())
+        .chain(CHAIN_REMOVED_ONCE.iter())
         .chain(SETTLEMENT_SHEET_ONCE.iter())
         .chain(SHEET_REMINDER_ELSEWHERE.iter())
         .chain(EMAIL_TEST_NEEDS_SERVER.iter())
@@ -8426,6 +8586,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         async move {
             let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
             for builtin in [
+                leave::changes::approval_type(),
                 loans::approval_type(),
                 loans::change_approval_type(),
                 eos::approval_type(),
@@ -8433,6 +8594,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
                 custody::approval_type(),
                 attendance::devices::binding_type(),
                 attendance::sheet::review_type(),
+                discipline::reports::approval_type(),
             ] {
                 approvals::config::ensure_builtin_type(&mut tx, &builtin)
                     .await
@@ -8485,6 +8647,24 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         json!({"kind": "ISSUE", "category": "LAPTOP"}),
     )
     .await;
+    // T-0299: what a manager reported, without a severity.
+    let report_record = Uuid::now_v7();
+    let report_request = send(
+        "violation_report",
+        report_record,
+        json!({"violation_code": "absence_day"}),
+    )
+    .await;
+    // T-0153: a request to cancel the fixture's approved leave.
+    let leave_change_record = Uuid::now_v7();
+    let approved_leave = fixture.leave.approved;
+    let leave_change_request = send(
+        "leave_change",
+        leave_change_record,
+        json!({"leave_request_id": approved_leave, "kind": "CANCEL", "leave_type_code": "unpaid", "days": 2,
+            "start_date": "2027-06-07", "end_date_before": "2027-06-08", "pay_may_differ": true}),
+    )
+    .await;
     // T-0242 S3: a phone binding request and its PENDING phone row (synthetic key hash).
     let device_record = Uuid::now_v7();
     let device_request = send(
@@ -8531,6 +8711,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
             &audit::RequestMeta::default(),
             switch.id,
             &approvals::config::ChainInput {
+                after_actions: None,
                 name: "Synthetic chain".to_owned(),
                 priority: 0,
                 condition: None,
@@ -8593,6 +8774,20 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .await
     .unwrap();
     sqlx::query(
+        "INSERT INTO leave_changes (id, tenant_id, leave_request_id, employee_id, kind, end_date_before, \
+           days_change_x100, reason, approval_request_id, requested_by_membership_id) \
+         SELECT $1, tenant_id, id, employee_id, 'CANCEL', end_date, -200, 'Synthetic reason', $4, $5 \
+         FROM leave_requests WHERE tenant_id = $2 AND id = $3",
+    )
+    .bind(leave_change_record)
+    .bind(t)
+    .bind(approved_leave)
+    .bind(leave_change_request)
+    .bind(owner.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
         "INSERT INTO hr_letters (id, tenant_id, employee_id, letter_type, language, approval_request_id) \
          VALUES ($1, $2, $3, 'EXPERIENCE', 'EN', $4)",
     )
@@ -8626,6 +8821,19 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .bind(t)
     .bind(fixture.employee_id)
     .bind(device_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO discipline_reports (id, tenant_id, employee_id, violation_code, occurred_on, reported_on, \
+           description, reported_by_membership_id, approval_request_id) \
+         VALUES ($1, $2, $3, 'absence_day', DATE '2027-01-01', DATE '2027-01-02', 'Synthetic report', $4, $5)",
+    )
+    .bind(report_record)
+    .bind(t)
+    .bind(fixture.employee_id)
+    .bind(owner.membership_id)
+    .bind(report_request)
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -8726,8 +8934,15 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("attendance_correction", json!({"work_date": "2020-01-01"})),
         ("custody_request", json!({"category": "PHONE"})),
         ("discipline_penalty", json!({"deduction_amount": 1})),
+        // What was written is never a fact: one that appears is reported.
+        (
+            "violation_report",
+            json!({"violation_code": "other", "description": "x"}),
+        ),
         ("eos_settlement", json!({"service_days": -1})),
         ("leave", json!({"amount": 1, "days": 300})),
+        // The reason of a change is never a fact: one that appears is reported.
+        ("leave_change", json!({"days": 300, "reason": "x"})),
         ("letter", json!({"letter_type": "NOC"})),
         ("loan", json!({"first_month": "2027-02", "principal": 1})),
         (

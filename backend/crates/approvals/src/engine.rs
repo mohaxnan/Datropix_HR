@@ -498,7 +498,7 @@ pub(crate) fn passing_holder() -> Resolution {
 }
 
 /// Ends a request as its last decision does: the status with its event and notices, and for an
-/// approval what follows it.
+/// approval what follows it. What its path does then ([`crate::after_actions`]) is a job of the event.
 pub(crate) async fn conclude(
     engine: &Approvals,
     tx: &mut TenantTx,
@@ -692,7 +692,10 @@ pub(crate) async fn finish(
 ) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE approval_requests SET status = $3, current_step = NULL, assignee_membership_id = NULL, \
-         assignee_role_code = NULL, step_due_at = NULL, decided_at = $4 WHERE tenant_id = $1 AND id = $2",
+         assignee_role_code = NULL, step_due_at = NULL, decided_at = $4, \
+         after_actions = CASE WHEN $3 = 'APPROVED' THEN (SELECT NULLIF(c.after_actions, '[]'::jsonb) FROM approval_chains c \
+           WHERE c.tenant_id = $1 AND c.id = approval_requests.chain_id) END \
+         WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(request.id)

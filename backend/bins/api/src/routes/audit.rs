@@ -69,7 +69,9 @@ pub async fn list_audit_events(
         principal,
         access: state.access.as_ref(),
     };
-    let mut events = audit::list(&state.database, &caller, &filter, &page).await?;
+    let mut events =
+        approvals::audit_view::list(&super::approvals::engine(&state), &caller, &filter, &page)
+            .await?;
     with_employees(&state, &caller, &mut events).await?;
     Ok(ApiJson(events))
 }

@@ -36,26 +36,37 @@ import {
 import '@/modules/payroll/words/work';
 
 /** How many, and the two sums: for the employees and against them are never set off against each other. */
-export function DifferenceSums({ sum }: { sum: OpenDifferenceSum }) {
+export function DifferenceSums({ sum, byHand }: { /** What rows without an amount are called where somebody has to look at them; with nothing else there are no sums then. */ byHand?: string; sum: Pick<OpenDifferenceSum, 'count' | 'to_pay' | 'to_take' | 'without_amount'> & { /** Those whose amount is 0. */ without_effect?: number } }) {
   const { t } = usePayrollTranslation();
+  const sides = byHand === undefined || sum.without_amount < sum.count;
   return (
     <dl className="mb-4 flex flex-wrap gap-x-8 gap-y-2 text-sm">
       <div>
         <dt className="text-xs text-muted-foreground">{t('waiting.diff.count')}</dt>
         <dd className="font-semibold tabular-nums">{sum.count}</dd>
       </div>
-      <div>
-        <dt className="text-xs text-muted-foreground">{t('waiting.diff.toPay')}</dt>
-        <dd className="font-semibold"><Sar halalas={sum.to_pay} unit /></dd>
-      </div>
-      <div>
-        <dt className="text-xs text-muted-foreground">{t('waiting.diff.toTake')}</dt>
-        <dd className="font-semibold"><Sar halalas={Math.abs(sum.to_take)} unit /></dd>
-      </div>
+      {sides ? (
+        <>
+          <div>
+            <dt className="text-xs text-muted-foreground">{t('waiting.diff.toPay')}</dt>
+            <dd className="font-semibold"><Sar halalas={sum.to_pay} unit /></dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">{t('waiting.diff.toTake')}</dt>
+            <dd className="font-semibold"><Sar halalas={Math.abs(sum.to_take)} unit /></dd>
+          </div>
+        </>
+      ) : null}
       {sum.without_amount > 0 ? (
         <div>
-          <dt className="text-xs text-muted-foreground">{t('waiting.diff.withoutAmount')}</dt>
+          <dt className="text-xs text-muted-foreground">{byHand ?? t('waiting.diff.withoutAmount')}</dt>
           <dd className="font-semibold tabular-nums">{sum.without_amount}</dd>
+        </div>
+      ) : null}
+      {sum.without_effect ? (
+        <div>
+          <dt className="text-xs text-muted-foreground">{t('waiting.diff.withoutEffect')}</dt>
+          <dd className="font-semibold tabular-nums">{sum.without_effect}</dd>
         </div>
       ) : null}
     </dl>

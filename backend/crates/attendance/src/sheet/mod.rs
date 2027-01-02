@@ -338,12 +338,18 @@ impl Records {
                 .is_some_and(|d| d.facts != day.facts(item))
     }
 
+    /// An absence that deducts nothing: HR excused it, or the whole day was allowed (T-0237).
+    fn excused(&self, employee: Uuid, day: &SheetDay) -> bool {
+        day.absence_excused
+            || self
+                .decision(employee, day, Decidable::Absence)
+                .is_some_and(|d| d.code == SheetDecisionCode::Excused)
+    }
+
     /// The day with the decisions in force applied: what the sheet counts.
     fn value(&self, employee: Uuid, day: &SheetDay) -> SheetDayValue {
         let mut value = day.value();
-        value.absence_excused = self
-            .decision(employee, day, Decidable::Absence)
-            .is_some_and(|d| d.code == SheetDecisionCode::Excused);
+        value.absence_excused = self.excused(employee, day);
         value.minutes_waived = self.decision(employee, day, Decidable::Policy).is_some();
         value.missing_punch_not_worked = day.may_be_not_worked()
             && self
@@ -908,6 +914,11 @@ async fn confirmed_records(
         let decided = records
             .decisions
             .contains_key(&(employee, date, Decidable::Overtime));
+        // Excused without an answer of HR: an approved short absence allowed the whole day (T-0237).
+        let by_hr = records
+            .decisions
+            .get(&(employee, date, Decidable::Absence))
+            .is_some_and(|d| d.code == SheetDecisionCode::Excused);
         records.days.entry(employee).or_default().push(SheetDay {
             date,
             status: value.status,
@@ -929,6 +940,8 @@ async fn confirmed_records(
             overtime_requested_minutes: value.overtime_requested_minutes,
             deduction_exempt: value.deduction_exempt,
             punch_exempt: false,
+            absence_excused: value.absence_excused && !by_hr,
+            excuse_taken_back: false,
         });
     }
     records.count_this_month(scope.month.year());

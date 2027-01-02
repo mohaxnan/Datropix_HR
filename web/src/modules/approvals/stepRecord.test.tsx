@@ -80,6 +80,7 @@ describe('the record of a step', () => {
     ['rejected by the path', entry('REJECT', { ...SYSTEM, reason: 'auto_rejected' }), /رُفض الطلب تلقائيًا حسب المسار — بواسطة النظام/, /Request rejected automatically, as the path says — by The system/],
     ['held for a person', entry('ESCALATE', { ...SYSTEM, reason: 'auto_held', to_role_code: 'hr_admin' }), /حُوّلت الخطوة إلى شخص يقرر فيها.+إلى مدير الموارد البشرية/, /Step handed to a person: it cannot be approved automatically now.+to HR admin/],
     ['skipped by rule', entry('SKIP', { ...SYSTEM, reason: 'self_actor' }), /تُخطّيت الخطوة: معتمدها هو صاحب الطلب — بواسطة النظام/, /Step skipped: its approver is the person the request is for — by The system/],
+    ['skipped: the chosen person left', entry('SKIP', { ...SYSTEM, reason: 'chosen_person_left', on_behalf_of_membership_id: MOCK_MANAGER }), /تُخطّيت الخطوة: الشخص المحدد ليس مستخدماً نشطاً في الشركة — بواسطة النظام.+بدلًا عن منى سالم/, /Step skipped: the chosen person is not an active user of the company — by The system.+instead of Mona Salem/],
     ['to the delegate after the limit', entry('DELEGATE', { ...SYSTEM, reason: 'timeout', to_membership_id: MOCK_HR }), /حُوّلت الخطوة إلى المفوَّض بعد تجاوز المدة المحددة/, /Step moved to the delegate after the time limit passed/],
     ['reminded by the daily scan', entry('REMIND', SYSTEM), /ذُكِّر المعتمِد — بواسطة النظام/, /Approver reminded — by The system/],
   ])('%s', async (_, line, ar, en) => {

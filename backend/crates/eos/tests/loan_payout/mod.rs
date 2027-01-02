@@ -1075,6 +1075,7 @@ async fn asks_to_resign(w: &World) -> Uuid {
         .unwrap()
         .request_type_id;
     let chain = approvals::config::ChainInput {
+        after_actions: None,
         name: "Company chain".into(),
         priority: 0,
         condition: None,

@@ -34,7 +34,7 @@ pub enum PresenceStatus {
     NotCheckedIn,
     /// The working hours are over without a check-in.
     Absent,
-    /// Approved leave.
+    /// Approved leave, or an approved short absence for the whole day (T-0237).
     OnLeave,
     /// A public holiday.
     Holiday,
@@ -106,6 +106,9 @@ pub async fn of_employee(
     // he comes back with is read as his check-in here as it is on the sheet.
     let mut absences = crate::short_absence::approved(&mut tx, &ids, today, today).await?;
     let away = absences.remove(&(employee_id, today)).unwrap_or_default();
+    let allowed = crate::short_absence::whole_days(&mut tx, &ids, today, today)
+        .await?
+        .approved(employee_id, today);
     tx.commit().await?;
 
     let chain = units.remove(&employee_id).unwrap_or_default();
@@ -127,6 +130,7 @@ pub async fn of_employee(
         punches,
         correction: corrections.get(&(employee_id, today)).copied(),
         away: &away,
+        whole_day_away: allowed,
         leave_half: leave.hours(),
         accepted: &of_day.accepted,
     });
@@ -136,6 +140,10 @@ pub async fn of_employee(
         .and_then(|plan| plan.bounds(today));
     let status = status_of(&result, punches, shift.map(|(_, end)| end), module.now());
     let status = in_leave_half(status, leave.away, module.now());
+    let status = match status {
+        PresenceStatus::NotCheckedIn | PresenceStatus::Absent if allowed => PresenceStatus::OnLeave,
+        status => status,
+    };
     Ok(AttendanceNow {
         status,
         check_in: result.check_in.map(Timestamp::from_datetime),
@@ -240,6 +248,7 @@ mod tests {
             punches,
             correction: None,
             away: &[],
+            whole_day_away: false,
             leave_half: &[],
             accepted: &[],
         });

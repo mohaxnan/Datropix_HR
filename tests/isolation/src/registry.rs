@@ -516,6 +516,30 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                     'عطلة', marker FROM p"
         ),
     },
+    // T-0153: a new leave with its approval request, and the change of it.
+    TenantTable {
+        name: "public.leave_changes",
+        insert: with_params!(
+            employee_cte!(),
+            ", t AS (INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count) \
+                    SELECT tenant_id, 'qa_' || left(tag, 20), DATE '2026-01-01', 'نوع', marker, 'NONE', 'CALENDAR' FROM p \
+                    RETURNING tenant_id, id, code), \
+             r AS (INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, \
+                    end_date, days, pay_breakdown, status, decided_at) \
+                    SELECT e.tenant_id, e.id, t.id, t.code, DATE '2026-02-01', DATE '2026-02-02', 2, '[]', 'APPROVED', now() \
+                    FROM e, t RETURNING tenant_id, id, employee_id), \
+             q AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                    SELECT tenant_id, 'qa_lc_' || tag, 'نوع', marker FROM p RETURNING tenant_id, id), \
+             a AS (INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+                    chain_id, chain_version, steps, current_step, assignee_role_code) \
+                    SELECT q.tenant_id, q.id, p.membership_id, p.membership_id, gen_random_uuid(), 1, '[]', 1, 'owner' \
+                    FROM q, p RETURNING tenant_id, id) \
+             INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, days_change_x100, \
+                    reason, approval_request_id, requested_by_membership_id) \
+             SELECT r.tenant_id, r.id, r.employee_id, 'CANCEL', DATE '2026-02-02', -200, 'Synthetic ' || p.marker, a.id, \
+                    p.membership_id FROM r, a, p"
+        ),
+    },
     TenantTable {
         name: "public.leave_requests",
         insert: with_params!(
@@ -2041,6 +2065,44 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT v.tenant_id, v.id, v.employee_id, p.membership_id, p.marker, DATE '2026-12-31', DATE '2027-01-15' FROM v, p"
         ),
     },
+    // T-0299: the numbers of the module, the exemption from a penalty and what a manager reported.
+    TenantTable {
+        name: "public.discipline_counters",
+        insert: with_params!(
+            " INSERT INTO discipline_counters AS c (tenant_id, kind, last_number) SELECT tenant_id, 'REPORT', 1 FROM p \
+             ON CONFLICT (tenant_id, kind) DO UPDATE SET last_number = c.last_number + 1"
+        ),
+    },
+    TenantTable {
+        name: "public.discipline_categories",
+        insert: with_params!(
+            " INSERT INTO discipline_categories (tenant_id, code, name_ar, name_en) \
+             SELECT tenant_id, 'QA_' || upper(tag), 'فئة', marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.discipline_exemptions",
+        insert: with_params!(
+            employee_cte!(),
+            ", v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    SELECT e.tenant_id, e.id, 'qa_' || p.tag, DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', \
+                    0, 0, p.marker FROM e, p RETURNING tenant_id, id, employee_id) \
+             INSERT INTO discipline_exemptions (tenant_id, violation_id, employee_id, reason, exempted_by_membership_id, \
+             given_up_amount, taken_amount) \
+             SELECT v.tenant_id, v.id, v.employee_id, 'qa reason ' || p.marker, p.membership_id, 0, 0 FROM v, p"
+        ),
+    },
+    TenantTable {
+        name: "public.discipline_reports",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO discipline_reports (tenant_id, employee_id, violation_code, occurred_on, reported_on, description, \
+             reported_by_membership_id) \
+             SELECT e.tenant_id, e.id, 'qa_' || p.tag, DATE '2026-03-01', DATE '2026-03-01', p.marker, p.membership_id \
+             FROM e, p"
+        ),
+    },
     // T-0148 tasks tables. Task numbers / counter years are random so repeated inserts never clash.
     TenantTable {
         name: "public.task_templates",
@@ -2679,6 +2741,56 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.leave_balances.leave_balances_employee_fk",
         target: FkTarget::Employee,
         statement: "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code) VALUES ($2, $1::uuid, 'annual')",
+    },
+    // T-0153 (0184): each row of A is whole but for one foreign parent, and of a leave on which no change waits
+    // (leave_changes_one_open would answer before the foreign key).
+    FkProbe {
+        constraint: "public.leave_changes.leave_changes_leave_fk",
+        target: FkTarget::LeaveRequest,
+        statement: "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, \
+                    end_date_after, days_change_x100, approval_request_id, requested_by_membership_id) \
+                    SELECT $2, $1::uuid, e.id, 'EXTEND', DATE '2026-04-01', DATE '2026-04-02', 100, a.id, $3 \
+                    FROM employees e, approval_requests a WHERE e.tenant_id = $2 AND a.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.leave_changes.leave_changes_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, \
+                    end_date_after, days_change_x100, approval_request_id, requested_by_membership_id) \
+                    SELECT $2, r.id, $1::uuid, 'EXTEND', DATE '2026-04-01', DATE '2026-04-02', 100, a.id, $3 \
+                    FROM leave_requests r, approval_requests a WHERE r.tenant_id = $2 AND a.tenant_id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM leave_changes c WHERE c.tenant_id = r.tenant_id \
+                    AND c.leave_request_id = r.id) LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.leave_changes.leave_changes_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, \
+                    end_date_after, days_change_x100, approval_request_id, requested_by_membership_id) \
+                    SELECT $2, r.id, r.employee_id, 'EXTEND', DATE '2026-04-01', DATE '2026-04-02', 100, $1::uuid, $3 \
+                    FROM leave_requests r WHERE r.tenant_id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM leave_changes c WHERE c.tenant_id = r.tenant_id \
+                    AND c.leave_request_id = r.id) LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.leave_changes.leave_changes_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, \
+                    end_date_after, days_change_x100, approval_request_id, requested_by_membership_id) \
+                    SELECT $2, r.id, r.employee_id, 'EXTEND', DATE '2026-04-01', DATE '2026-04-02', 100, a.id, $1::uuid \
+                    FROM leave_requests r, approval_requests a WHERE r.tenant_id = $2 AND a.tenant_id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM leave_changes c WHERE c.tenant_id = r.tenant_id \
+                    AND c.leave_request_id = r.id) LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.leave_requests.leave_requests_history_of_fk",
+        target: FkTarget::LeaveRequest,
+        statement: "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, \
+                    end_date, days, pay_breakdown, status, decided_at, cancelled_at, cancelled_by_membership_id, \
+                    cancel_reason, history_of_leave_id) \
+                    SELECT $2, e.id, t.id, t.code, DATE '2026-02-01', DATE '2026-02-01', 1, '[]', 'CANCELLED', now(), now(), \
+                    $3, 'Synthetic reason', $1::uuid \
+                    FROM employees e, leave_types t WHERE e.tenant_id = $2 AND t.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.leave_requests.leave_requests_approval_fk",
@@ -5316,6 +5428,73 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "UPDATE discipline_objections SET refund_run_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM discipline_objections WHERE tenant_id = $2 \
                     AND status = 'SUBMITTED' ORDER BY id LIMIT 1)",
+    },
+    // T-0299: the exemption and the report.
+    FkProbe {
+        constraint: "public.discipline_exemptions.discipline_exemptions_violation_fk",
+        target: FkTarget::Violation,
+        statement: "INSERT INTO discipline_exemptions (tenant_id, violation_id, employee_id, reason, exempted_by_membership_id, \
+                    given_up_amount, taken_amount) \
+                    SELECT $2, $1::uuid, e.id, 'probe reason', m.id, 0, 0 \
+                    FROM employees e, user_memberships m WHERE e.tenant_id = $2 AND m.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_exemptions.discipline_exemptions_employee_fk",
+        target: FkTarget::Employee,
+        statement: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    SELECT $2, e.id, 'probe', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, 'probe' \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1 RETURNING id) \
+                    INSERT INTO discipline_exemptions (tenant_id, violation_id, employee_id, reason, exempted_by_membership_id, \
+                    given_up_amount, taken_amount) \
+                    SELECT $2, v.id, $1::uuid, 'probe reason', m.id, 0, 0 \
+                    FROM v, user_memberships m WHERE m.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_exemptions.discipline_exemptions_exempted_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    SELECT $2, e.id, 'probe', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, 'probe' \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1 RETURNING id, employee_id) \
+                    INSERT INTO discipline_exemptions (tenant_id, violation_id, employee_id, reason, exempted_by_membership_id, \
+                    given_up_amount, taken_amount) \
+                    SELECT $2, v.id, v.employee_id, 'probe reason', $1::uuid, 0, 0 FROM v",
+    },
+    FkProbe {
+        constraint: "public.discipline_exemptions.discipline_exemptions_refund_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "UPDATE discipline_exemptions SET refund_run_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM discipline_exemptions WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.discipline_reports.discipline_reports_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO discipline_reports (tenant_id, employee_id, violation_code, occurred_on, reported_on, description, \
+                    reported_by_membership_id) \
+                    SELECT $2, $1::uuid, 'probe', DATE '2026-03-01', DATE '2026-03-01', 'probe', m.id \
+                    FROM user_memberships m WHERE m.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_reports.discipline_reports_reported_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO discipline_reports (tenant_id, employee_id, violation_code, occurred_on, reported_on, description, \
+                    reported_by_membership_id) \
+                    SELECT $2, e.id, 'probe', DATE '2026-03-01', DATE '2026-03-01', 'probe', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_reports.discipline_reports_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "UPDATE discipline_reports SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM discipline_reports WHERE tenant_id = $2 AND status = 'PENDING' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.discipline_reports.discipline_reports_violation_fk",
+        target: FkTarget::Violation,
+        statement: "UPDATE discipline_reports SET status = 'APPROVED', decided_at = now(), violation_id = $1::uuid \
+                    WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM discipline_reports WHERE tenant_id = $2 AND status = 'PENDING' ORDER BY id LIMIT 1)",
     },
     // T-0119 today tables (A's own alert next to the attacked membership FK).
     FkProbe {

@@ -11,7 +11,8 @@ use approvals::audience::Audience;
 use approvals::bulk::{BulkDecisionInput, BulkDecisionResult};
 use approvals::config::AfterApproval;
 use approvals::config::{
-    Chain, ChainInput, ChainPage, RequestType, RequestTypeInput, RequestTypePage, RequestTypeUpdate,
+    Chain, ChainCopyInput, ChainInput, ChainPage, RequestType, RequestTypeInput, RequestTypePage,
+    RequestTypeUpdate,
 };
 use approvals::counts::RequestStatusCounts;
 use approvals::delegations::{Delegation, DelegationInput, DelegationPage};
@@ -67,7 +68,7 @@ pub(crate) fn engine(state: &AppState) -> Approvals {
         ),
         Approvals::with_cancel_guard,
     );
-    decide_guards()
+    decide_guards(state)
         .into_iter()
         .fold(engine, Approvals::with_decide_guard)
         .with_stand_in_guard(Arc::new(payroll::stand_in::PreparersGuard))
@@ -77,10 +78,11 @@ pub(crate) fn engine(state: &AppState) -> Approvals {
         .with_taken_back(Arc::new(::attendance::overtime_request::TakenBackOvertime))
         .with_taken_back(Arc::new(payroll::trips::TakenBackTrips))
         .with_taken_back(Arc::new(payroll::tickets::TakenBackTickets))
+        .with_chain_part(Arc::new(tasks::chain_tasks::PathTasks))
 }
 
 /// The modules' decide guards of the generic engine.
-fn decide_guards() -> Vec<Arc<dyn approvals::DecideGuard>> {
+fn decide_guards(state: &AppState) -> Vec<Arc<dyn approvals::DecideGuard>> {
     vec![
         discipline::decide_guard(Arc::new(SystemClock)),
         loans::decide_guard(Arc::new(SystemClock)),
@@ -89,6 +91,8 @@ fn decide_guards() -> Vec<Arc<dyn approvals::DecideGuard>> {
         Arc::new(eos::settlement_makers::MakersGuard),
         Arc::new(eos::earlier_months::EarlierMonthsGuard),
         ::leave::approval_check::decide_guard(),
+        ::leave::approval_check::settlement_guard(crate::routes::leave::module(state)),
+        ::leave::change_decision::decide_guard(crate::routes::leave::module(state)),
         ::eos::resignations::decide_guard(Arc::new(SystemClock)),
     ]
 }
@@ -486,7 +490,7 @@ pub async fn list_available_request_types(
     operation_id = "getRequestForm",
     params(RequestTypePath, FormQuery),
     responses(
-        (status = 200, description = "The form fields of that version.", body = RequestForm),
+        (status = 200, description = "The form fields of that version. Of a built-in type: fields stored on it earlier, which are kept but not in use.", body = RequestForm),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -514,7 +518,7 @@ pub async fn get_request_form(
     params(RequestTypePath),
     request_body = RequestFormInput,
     responses(
-        (status = 200, description = "The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409).", body = RequestForm),
+        (status = 200, description = "The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). 400 `fields` NOT_ALLOWED for a built-in type: its module asks what it needs.", body = RequestForm),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -541,7 +545,7 @@ pub async fn update_request_form(
     operation_id = "discardRequestFormDraft",
     params(RequestTypePath),
     responses(
-        (status = 204, description = "The unpublished draft is discarded; the published version stays."),
+        (status = 204, description = "The unpublished draft is discarded; the published version stays. 400 `fields` NOT_ALLOWED for a built-in type: what is stored there is kept."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -835,6 +839,65 @@ pub async fn update_chain(
     )
     .await?;
     Ok(ApiJson(chain))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/approvals/chains/{chain_id}",
+    tag = "approvals",
+    operation_id = "deleteApprovalChain",
+    params(ChainPath, ChainVersionQuery),
+    responses(
+        (status = 204, description = "Taken off the list of its type for good. Requests that wait on it go on and keep the tasks and the actions it had. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_chain(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ChainPath>,
+    ApiQuery(query): ApiQuery<ChainVersionQuery>,
+) -> Result<StatusCode, ApiError> {
+    approvals::config::remove_chain(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.chain_id,
+        query.expected_version,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/approvals/chains/{chain_id}/copy",
+    tag = "approvals",
+    operation_id = "copyApprovalChain",
+    params(ChainPath),
+    request_body = ChainCopyInput,
+    responses(
+        (status = 201, description = "The new chain: the same conditions, steps, priority and tasks, switched off. Checked like a new chain: 400 names a stored step that is refused today.", body = Chain),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn copy_chain(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ChainPath>,
+    ApiJson(input): ApiJson<ChainCopyInput>,
+) -> Result<(StatusCode, ApiJson<Chain>), ApiError> {
+    let chain = approvals::config::copy_chain(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.chain_id,
+        &input,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, ApiJson(chain)))
 }
 
 // --- requests -------------------------------------------------------------------------------------

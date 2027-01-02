@@ -266,7 +266,7 @@ describe('punch places — phone binding tab (T-0242 W1 part for S3)', () => {
   const AUTO = /approves a new-phone request without anyone looking at it/;
 
   it('warns when a published path lets the system approve a new phone (S3-10)', async () => {
-    const api = setup([TYPES, chains([{ actor: 'DIRECT_MANAGER', sla_days: 2, on_timeout: 'AUTO_APPROVE' }])]);
+    const api = setup([TYPES, chains([{ actor: 'AUTO_APPROVE', sla_days: 0, on_timeout: 'ESCALATE' }])]);
     open(api);
     expect(await screen.findByText(AUTO)).toBeInTheDocument();
   });

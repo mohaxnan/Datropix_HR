@@ -24,12 +24,13 @@ use uuid::Uuid;
 
 use crate::book::{load_book, unit_chains};
 use crate::compute::{
-    AttendanceTotals, Away, Correction, DayFacts, DayResult, DayStatus, OpenMode, PlanKind,
-    away_minutes, compute_day, local_instant,
+    AttendanceTotals, Away, Correction, DayFacts, DayResult, DayStatus, LateCountsFrom, OpenMode,
+    PlanKind, away_minutes, compute_day, local_instant, union,
 };
 use crate::half_leave::{DayLeave, HalfLeaveDay, LeaveDayPart, day_leave};
 use crate::outside::AcceptedPunches;
 use crate::punches::{check_range, punches_between};
+use crate::short_absence::AskedAway;
 use crate::zones::LocationZones;
 use crate::{
     ATTENDANCE_READ, AbsenceCalendar, Attendance, ensure_setup, invalid, query_failed,
@@ -82,6 +83,8 @@ pub struct AttendanceDay {
     /// T-0207: how many of the late, early-leave and short minutes above an approved short absence
     /// covers; the monthly sheet does not count them. Always sent.
     pub excused_minutes: Option<i64>,
+    /// T-0237: ABSENT, and an approved short absence allows the whole day: nothing is deducted for it. Always sent.
+    pub absence_excused: Option<bool>,
 }
 
 /// The half of a day that is approved leave (T-0253 S2). With `judged` the status and the minutes of the day are
@@ -190,7 +193,7 @@ pub async fn employee_days(
                  mut day,
                  half_leave,
              }| {
-                totals.add_beside(&day.result, half_leave.as_ref());
+                totals.add_beside(&day.for_totals(), half_leave.as_ref());
                 day.leave_type_code = mask.shown_owned(employee_id, day.leave_type_code.as_deref());
                 day.into_wire(half_leave)
             },
@@ -261,7 +264,7 @@ pub async fn monthly_summary(
         .map(|employee| {
             let mut totals = AttendanceTotals::default();
             for judged in computed.get(&employee.id).into_iter().flatten() {
-                totals.add_beside(&judged.day.result, judged.half_leave.as_ref());
+                totals.add_beside(&judged.day.for_totals(), judged.half_leave.as_ref());
             }
             AttendanceSummaryItem {
                 employee_id: employee.id,
@@ -357,6 +360,8 @@ pub struct ComputedDay {
     pub overtime_requested_minutes: Option<i64>,
     /// Attendance deducts nothing on this day (T-0284). It changes no number of the day.
     pub deduction_exempt: bool,
+    /// An approved short absence of the whole day was taken back (T-0237), and none is approved now.
+    pub excuse_taken_back: bool,
 }
 
 impl ComputedDay {
@@ -365,6 +370,15 @@ impl ComputedDay {
         self.with_absence
             .as_ref()
             .map_or(&self.result, |judged| &judged.result)
+    }
+
+    /// The day as the totals count it: without its short absences, but an absence allowed for the whole day costs
+    /// nothing (T-0237).
+    fn for_totals(&self) -> DayResult {
+        DayResult {
+            absence_excused: self.settled().absence_excused,
+            ..self.result
+        }
     }
 }
 
@@ -420,6 +434,10 @@ impl ComputedDay {
             excused_minutes: Some(
                 self.with_absence
                     .map_or(0, |judged| judged.result.excused_minutes),
+            ),
+            absence_excused: Some(
+                self.with_absence
+                    .is_some_and(|judged| judged.result.absence_excused),
             ),
         }
     }
@@ -510,7 +528,7 @@ pub(crate) async fn compute_days(
         .collect())
 }
 
-/// [`compute`] as if one more short absence were approved: `also_away` = (employee, work day, hours); None = the
+/// [`compute`] as if one more short absence were approved: `also_away` = (employee, work day, what is asked); None = the
 /// days as they are. Nothing is stored; this is how a request shows what approving it changes (T-0237 slice 2).
 pub(crate) async fn compute_days_as_if(
     calendar: &dyn AbsenceCalendar,
@@ -518,7 +536,7 @@ pub(crate) async fn compute_days_as_if(
     employees: &[EmployeeFacts],
     (from, to): (NaiveDate, NaiveDate),
     now: Option<DateTime<Utc>>,
-    also_away: Option<(Uuid, NaiveDate, Away)>,
+    also_away: Option<(Uuid, NaiveDate, AskedAway)>,
 ) -> Result<HashMap<Uuid, Vec<ComputedDay>>, AppError> {
     let judged = Halves::Judged;
     let days =
@@ -535,7 +553,7 @@ async fn compute_days_inner(
     employees: &[EmployeeFacts],
     (from, to): (NaiveDate, NaiveDate),
     now: Option<DateTime<Utc>>,
-    also_away: Option<(Uuid, NaiveDate, Away)>,
+    also_away: Option<(Uuid, NaiveDate, AskedAway)>,
     halves: Halves,
 ) -> Result<HashMap<Uuid, Vec<JudgedDay>>, AppError> {
     let mut out = HashMap::new();
@@ -561,11 +579,16 @@ async fn compute_days_inner(
     let accepted = AcceptedPunches::read(tx, &ids, start, end).await?;
     let corrections = approved_corrections(tx, &ids, read_from, to).await?;
     let mut absences = crate::short_absence::approved(tx, &ids, read_from, to).await?;
-    if let Some((employee, day, hours)) = also_away {
+    let mut whole_days = crate::short_absence::whole_days(tx, &ids, read_from, to).await?;
+    if let Some((employee, day, asked)) = also_away {
         let of_day = absences.entry((employee, day)).or_default();
-        of_day.push(hours);
+        of_day.push(asked.hours);
         of_day.sort_by_key(|away| away.from);
+        if asked.whole_day {
+            whole_days.allow(employee, day);
+        }
     }
+    let lateness = crate::policies::whole_lateness(tx, employees, (read_from, to)).await?;
     let overtime = crate::overtime_request::approved(tx, &ids, read_from, to).await?;
     let no_units = Vec::new();
     for employee in employees {
@@ -590,7 +613,14 @@ async fn compute_days_inner(
                 employee.hire_date <= date && employee.end_date.is_none_or(|end| date <= end);
             let resolved = book.resolve(employee.id, chain, date, false);
             let plan = book.plan(&resolved, date, book.ramadan(employee.id, date));
-            let (plan, window) = zones.day(employee.id, plan, date);
+            let (mut plan, window) = zones.day(employee.id, plan, date);
+            // T-0237: his excuse policy counts the whole lateness beyond the grace, also where the pattern
+            // counts only what is beyond it.
+            if let Some(plan) = plan.as_mut()
+                && lateness.counts(employee.id, chain, date)
+            {
+                plan.tolerance.late_counts_from = LateCountsFrom::PeriodStart;
+            }
             let of_day = accepted.day(employee.id, date, window, own);
             let leave = day_leave(&leaves, employee.id, date, plan.as_ref());
             let leave = match halves {
@@ -612,17 +642,42 @@ async fn compute_days_inner(
                 punches: &of_day.punches,
                 correction: corrections.get(&(employee.id, date)).copied(),
                 away: &[],
+                whole_day_away: false,
                 leave_half: leave.hours(),
                 accepted: &of_day.accepted,
             };
             let away: &[Away] = absences
                 .get(&(employee.id, date))
                 .map_or(&[][..], Vec::as_slice);
+            let whole_day_away = whole_days.approved(employee.id, date);
+            // Allowed for the day, not for the hours its schedule had then: the schedule of now is covered. (A week
+            // of hours keeps the hours asked for: a day has none of its own.)
+            let of_week = matches!(
+                plan.as_ref().map(|p| &p.kind),
+                Some(PlanKind::Open(open)) if open.mode == OpenMode::Weekly
+            );
+            let all_day;
+            let away = if whole_day_away && !of_week {
+                all_day = union(
+                    away,
+                    &[Away {
+                        from: window.0,
+                        to: window.1,
+                    }],
+                );
+                &all_day
+            } else {
+                away
+            };
             let mut result = compute_day(&facts);
             let exact_late_minutes = result.late_minutes;
             result.late_minutes = rounded_down(exact_late_minutes, rounding);
             let with_absence = (!away.is_empty()).then(|| {
-                let mut judged = compute_day(&DayFacts { away, ..facts });
+                let mut judged = compute_day(&DayFacts {
+                    away,
+                    whole_day_away,
+                    ..facts
+                });
                 let exact_late_minutes = judged.late_minutes;
                 judged.late_minutes = rounded_down(exact_late_minutes, rounding);
                 WithAbsence {
@@ -680,6 +735,7 @@ async fn compute_days_inner(
                     with_absence,
                     overtime_requested_minutes: overtime.get(&(employee.id, date)).copied(),
                     deduction_exempt,
+                    excuse_taken_back: whole_days.taken_back(employee.id, date),
                 },
                 half_leave: leave.half,
             });

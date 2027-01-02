@@ -19,6 +19,21 @@ use crate::query_failed;
 const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
     ("leave", "leave", &["leave_type_code", "days"]),
     (
+        "leave_change",
+        "leave_change",
+        &[
+            "leave_request_id",
+            "kind",
+            "leave_type_code",
+            "days",
+            "start_date",
+            "end_date_before",
+            "end_date_after",
+            "return_date",
+            "pay_may_differ",
+        ],
+    ),
+    (
         "loan",
         "loans",
         &[
@@ -92,6 +107,11 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "penalty_kind",
             "deduction_amount",
         ],
+    ),
+    (
+        "violation_report",
+        "discipline",
+        &["violation_code", "severity"],
     ),
     ("custody_request", "custody", &["kind", "category"]),
     (

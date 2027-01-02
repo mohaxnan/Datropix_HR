@@ -191,6 +191,78 @@ pub async fn unpaid_leaves(
         .collect())
 }
 
+/// A paid leave, sick leave too, that began or stopped to count after a run with one of its days was locked (T-0153, q1176-2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaidLeave {
+    /// Whose, which days and when, as for a leave without pay.
+    pub leave: UnpaidLeave,
+    /// Its type has pay tiers: a day of it can be paid in part.
+    pub tiered: bool,
+}
+
+/// The paid leaves of the company, or of one person, that changed after one of `runs` was locked: (first day, last day, lock). A leave that
+/// was taken back is among them.
+pub async fn paid_leaves_changed(
+    tx: &mut TenantTx,
+    employee: Option<Uuid>,
+    runs: &[(NaiveDate, NaiveDate, DateTime<Utc>)],
+) -> Result<Vec<PaidLeave>, AppError> {
+    type Row = (
+        Uuid,
+        NaiveDate,
+        NaiveDate,
+        i64,
+        bool,
+        DateTime<Utc>,
+        Option<DateTime<Utc>>,
+        bool,
+    );
+    if runs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let firsts: Vec<NaiveDate> = runs.iter().map(|run| run.0).collect();
+    let lasts: Vec<NaiveDate> = runs.iter().map(|run| run.1).collect();
+    let locks: Vec<DateTime<Utc>> = runs.iter().map(|run| run.2).collect();
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT r.employee_id, r.start_date, r.end_date, (CASE WHEN r.day_part IS NULL THEN 100 ELSE r.days_x100 END)::bigint, \
+                r.status = 'APPROVED', r.decided_at, r.cancelled_at, t.pay_tiers IS NOT NULL \
+         FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id \
+         WHERE r.tenant_id = $1 AND ($2::uuid IS NULL OR r.employee_id = $2) AND r.decided_at IS NOT NULL \
+           AND (r.status = 'APPROVED' OR r.cancelled_at IS NOT NULL) AND NOT (t.pay_bp = 0 AND t.pay_tiers IS NULL) \
+           AND EXISTS (SELECT 1 FROM UNNEST($3::date[], $4::date[], $5::timestamptz[]) AS run (first, last, locked) \
+                       WHERE r.start_date <= run.last AND r.end_date >= run.first \
+                         AND GREATEST(r.decided_at, r.cancelled_at) > run.locked) \
+         ORDER BY r.employee_id, r.start_date, r.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(firsts)
+    .bind(lasts)
+    .bind(locks)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the paid leaves that changed after a lock"))?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(employee_id, start, end, day_x100, approved, decided_at, cancelled_at, tiered)| {
+                PaidLeave {
+                    leave: UnpaidLeave {
+                        employee_id,
+                        start,
+                        end,
+                        day_x100,
+                        approved,
+                        decided_at,
+                        cancelled_at,
+                    },
+                    tiered,
+                }
+            },
+        )
+        .collect())
+}
+
 /// The codes of the leave types that pay nothing, as [`unpaid_days_x100`] counts them (T-0149).
 pub async fn unpaid_type_codes(tx: &mut TenantTx) -> Result<HashSet<String>, AppError> {
     let codes: Vec<String> = sqlx::query_scalar(

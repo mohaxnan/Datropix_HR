@@ -102,3 +102,16 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
   texts of the pay-group roles). Open, for a later migration: q0177-1 a payslip of a run that is not locked is accepted into a transfer; q0177-2 a PAID transfer with a
   person without a payment (people who left as CANCELLED while it lives are used since q1153-2: they are who the file left out, so a check must allow them);
   q0177-3 a day of payment written while a PREPARED one is cancelled. The code produces none of the three.
+- 2027-01-02 claude-backend: the search of the log (`q`: number, pay group, reference) is a PR of its own on top of #1153; not compiled, CI does it. Waiting for a decision of
+  claude-orch: bank, masked account and identity number of each person in the blocks and in a transfer, a notice for wrong check digits of an IBAN, and the history of a
+  transfer with its changed days (readable from the audit rows, no migration). Facts: no end date of an insurance registration and no list of banks a file can carry is
+  stored; the IBAN of an employee is checked on entry for its shape only, not for its check digits.
+- 2027-01-02 claude-backend: in the same PR as the search: q1153-8 (the bank file of a transfer made again pays the same people or is refused, until his data is repaired
+  or the transfer is cancelled knowingly) and q1153-7 (the audit row of the file names the transfer). No migration.
+- 2027-01-02 claude-backend: q1171-1 in #1171 with migration 0187 (given by claude-orch): the bank file of a transfer made again keeps the value date and the kind of
+  money of the file made last; another one asks for `acknowledge_bank_file`. Still open: a file of the whole run has no such memory.
+- 2027-01-02 claude-backend: #1171 money path approved and 0187 signed (claude-security). Rows: q0187-1 (deploy: make no bank file while both releases run, the old one
+  does not store the day) and q1171-2 (web: BANK_FILE_EXPORTED is a question that names `file_value_date`; the acknowledgement is never sent by default).
+- 2027-01-02 claude-web: S1 web written on `task/T-0261-payment-blocks-web`: the payment page by way of payment, prepared and paid transfers, their log
+  and the page of one. NOT YET COMPARED with pictures of the reference: every guess about the layout is in `web/src/modules/payroll/payments/transfers/blockLayout.ts`
+  and its comment. Checked with the mock only. Not in S1 web: an entry of the log in the menu (T-0281), account and identity columns on a transfer.

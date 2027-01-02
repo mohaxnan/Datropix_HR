@@ -99,6 +99,29 @@ describe('employee groups list (T-0172)', () => {
     expect(api.people.groups.groups.map((group) => group.id)).toEqual([operations!.id]);
   });
 
+  it('says in words that a leave type, an attendance policy or a violation names it, and opens the page where it is changed', async () => {
+    const api = mockApi();
+    const id = '70000000-0000-4000-8000-0000000000a1';
+    const use = { id, name_ar: 'سياسة' } as const;
+    api.people.groups.usesOf = () => [
+      { ...use, kind: 'LEAVE_TYPE_AUDIENCE', name_en: 'Study leave', code: null },
+      { ...use, kind: 'TIME_POLICY_TARGET', name_en: 'Field hours', code: 'OVERTIME' },
+      { ...use, kind: 'TIME_POLICY_TARGET', id: `${id.slice(0, -1)}2`, name_en: 'Field places', code: 'PUNCH_LOCATION' },
+      { ...use, kind: 'VIOLATION_RULE_AUDIENCE', name_en: 'Late arrival', code: null },
+    ];
+    const { user } = render(<GroupsPage />, api);
+    await chooseDelete(user, 'Safety committee');
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText(/^Who can take the leave type/)).toBeInTheDocument();
+    expect(dialog.getAllByText(/^Who the attendance policy covers/)).toHaveLength(2);
+    expect(dialog.getByText(/^Who the violation applies to/)).toBeInTheDocument();
+    const to = (name: string) => dialog.getByRole('link', { name }).getAttribute('href');
+    expect(to('Study leave')).toBe('/admin/leave');
+    expect(to('Field hours')).toBe('/admin/time/policies');
+    expect(to('Field places')).toMatch(/policies/);
+    expect(to('Late arrival')).toBe('/discipline/table');
+  });
+
   it('a group named by a setting after the dialog opened: the server refusal (409 IN_USE) shows the uses', async () => {
     const api = mockApi();
     const safety = api.people.groups.groups[1]!;
@@ -139,11 +162,12 @@ describe('employee groups list (T-0172)', () => {
     const named = (kind: GroupUse['kind'], id: string, code: string | null = null) => ({ kind, id, code, name_ar: id, name_en: id });
     api.people.groups.usesOf = (id) =>
       id === operations!.id
-        ? [named('REQUEST_TYPE_AUDIENCE', 'r1'), named('REQUEST_TYPE_AUDIENCE', 'r2'), named('APPROVAL_PATH_CONDITION', 'r3'), named('LEAVE_TYPE_AUDIENCE', 'l1'), named('TIME_POLICY_TARGET', 't1', 'EXCUSE'), named('TIME_POLICY_TARGET', 't2', 'PUNCH_LOCATION')]
+        ? [named('REQUEST_TYPE_AUDIENCE', 'r1'), named('REQUEST_TYPE_AUDIENCE', 'r2'), named('APPROVAL_PATH_CONDITION', 'r3'), named('LEAVE_TYPE_AUDIENCE', 'l1'), named('TIME_POLICY_TARGET', 't1', 'EXCUSE'), named('TIME_POLICY_TARGET', 't2', 'PUNCH_LOCATION'), named('VIOLATION_RULE_AUDIENCE', 'v1')]
         : [];
     const { user } = render(<GroupsPage />, api);
     const row = within(await screen.findByRole('listitem', { name: 'Operations past probation' }));
     expect((await row.findByText('Request types')).textContent).toBe('Request types 2');
+    expect(row.getByText('Violations')).toBeInTheDocument();
     await user.click(row.getByRole('button', { name: 'Where Operations past probation is used' }));
     const links = within(await screen.findByRole('dialog')).getAllByRole('link');
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
@@ -153,6 +177,7 @@ describe('employee groups list (T-0172)', () => {
       '/admin/leave',
       '/admin/time/policies?kind=EXCUSE',
       '/admin/time/punch-places?tab=policies',
+      '/discipline/table',
     ]);
   });
 

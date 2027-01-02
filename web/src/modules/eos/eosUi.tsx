@@ -16,7 +16,7 @@ import { entriesOf, partOf, isOutside } from './adjust/adjustModel';
 import { TRIPS_PATHS } from '@/modules/trips/paths';
 import { mayOpenTrips } from '@/modules/trips/ways';
 import { SHEET_WARNINGS } from './attendance/attendanceModel';
-import { OpenDifferences, OpenSheets, UnpaidNote } from './attendance/OpenAttendance';
+import { LateLeave, OpenDifferences, OpenSheets, UnpaidNote } from './attendance/OpenAttendance';
 import { useDuration } from '@/modules/time/timeUi';
 import { DIFFERENCE_WARNINGS, outsideOf, takenOf } from './differences/differencesModel';
 import { useCause } from './differences/useCause';
@@ -429,6 +429,7 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                   </>
                 ) : null}
                 {warning === 'ATTENDANCE_DIFFERENCES_OPEN' ? <OpenDifferences settlement={s} /> : null}
+                {warning === 'LATE_UNPAID_LEAVE' ? <LateLeave settlement={s} /> : null}
                 {warning === 'BUSINESS_TRIPS_UNPAID' ? <UnpaidNote settlement={s} kind="trips" /> : null}
                 {warning === 'FLIGHT_TICKETS_UNPAID' ? <UnpaidNote settlement={s} kind="tickets" /> : null}
                 {warning === 'BUSINESS_TRIPS_NO_AMOUNT' && mayOpenTrips(can) ? (

@@ -22,7 +22,10 @@ use kernel::{AppError, ErrorCode, FakeClock, PageRequest, TenantContext};
 use serde_json::{Value, json};
 use tasks::chain_tasks::{ChainTasks, ChainTasksInput};
 use tasks::company_tasks::{CompanyTask, CompanyTaskActiveInput, CompanyTaskInput};
-use tasks::model::{TaskClosure, TaskListItem, TaskRuleRun, TaskRuleStepNote, TaskState, TaskView};
+use tasks::model::{
+    TaskClosure, TaskListItem, TaskRuleRun, TaskRuleStepNote, TaskRuleStepOutcome, TaskState,
+    TaskView,
+};
 use tasks::runs::RunFilter;
 use tasks::tasks::TaskFilter;
 use tasks::upcoming::{UpcomingTaskOrigin, UpcomingTasks};
@@ -310,6 +313,46 @@ async fn request_with(w: &World, path: Uuid, facts: Value) -> Uuid {
     .unwrap();
     tx.commit().await.unwrap();
     id
+}
+
+/// A request that waits for a decision on `path`.
+async fn waiting_on(w: &World, path: Uuid) -> Uuid {
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let id = sqlx::query_scalar(
+        "INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+           chain_id, chain_version, steps, status, current_step, assignee_membership_id) \
+         VALUES ($1, $2, $3, $4, $5, 1, '[]', 'IN_APPROVAL', 1, $6) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.request_type)
+    .bind(w.staff.membership_id)
+    .bind(w.staff_employee)
+    .bind(path)
+    .bind(w.owner.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+/// A request of [`waiting_on`] is approved.
+async fn decided(w: &World, request: Uuid) {
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE approval_requests SET status = 'APPROVED', decided_at = now(), current_step = NULL, \
+           assignee_membership_id = NULL WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
 }
 
 async fn approve(w: &World, request: Uuid) {
@@ -860,6 +903,67 @@ async fn a_task_nobody_is_named_for_yet_opens_for_hr_until_somebody_is() {
     w.db.drop_database().await;
 }
 
+/// T-0236: a copied path opens the same tasks. A removed one opens them for a request that waited on it, and holds a
+/// task back only so long.
+#[tokio::test]
+async fn a_copied_path_brings_its_tasks_and_a_removed_one_keeps_them_for_who_waits() {
+    use approvals::config::{ChainCopyInput, copy_chain, remove_chain};
+
+    let w = world().await;
+    let engine = Approvals::new(
+        w.db.app_user().clone(),
+        Arc::new(MembershipDirectory),
+        w.clock.clone(),
+    )
+    .with_chain_part(Arc::new(tasks::chain_tasks::PathTasks));
+    let admin = caller(&w.admin);
+    let one = add(&w, "مهمة أولى", &person(&w.first)).await;
+    let two = add(&w, "مهمة ثانية", &person(&w.first)).await;
+    set(&w, w.path_a, &[two.id, one.id], 0).await.unwrap();
+    let name = ChainCopyInput {
+        name: "Copy".into(),
+    };
+    let copy = copy_chain(&engine, &admin, &meta(), w.path_a, &name)
+        .await
+        .unwrap();
+    let tasks_of = async |chain: Uuid| {
+        tasks::chain_tasks::list(&w.module, &admin, w.request_type)
+            .await
+            .unwrap()
+            .items
+            .into_iter()
+            .find(|path| path.chain_id == chain)
+            .map(|path| path.tasks.iter().map(|task| task.id).collect::<Vec<_>>())
+    };
+    assert_eq!(tasks_of(copy.id).await, Some(vec![two.id, one.id]));
+
+    let waiting = waiting_on(&w, w.path_a).await;
+    remove_chain(&engine, &admin, &meta(), copy.id, None)
+        .await
+        .unwrap();
+    remove_chain(&engine, &admin, &meta(), w.path_a, None)
+        .await
+        .unwrap();
+    assert_eq!(tasks_of(w.path_a).await, None);
+    let refused = set(&w, w.path_a, &[one.id], 1).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::NotFound);
+    assert_eq!(forecast(&w, waiting).await.items.len(), 2);
+    let refused = tasks::company_tasks::remove(&w.module, &admin, &meta(), one.id, one.version)
+        .await
+        .unwrap_err();
+    assert_eq!(details(&refused), [("task", "WAITING_REQUESTS")]);
+
+    decided(&w, waiting).await;
+    approve(&w, waiting).await;
+    let mut opened = titles(&w, &w.first).await;
+    opened.sort_unstable();
+    assert_eq!(opened, ["مهمة أولى", "مهمة ثانية"]);
+    tasks::company_tasks::remove(&w.module, &admin, &meta(), one.id, one.version)
+        .await
+        .unwrap();
+    w.db.drop_database().await;
+}
+
 /// q0179-1.
 #[tokio::test]
 async fn a_role_is_kept_by_the_task_it_does_and_freed_when_the_task_is_removed() {
@@ -902,6 +1006,87 @@ async fn a_role_is_kept_by_the_task_it_does_and_freed_when_the_task_is_removed()
         .await
         .unwrap();
     delete().await.unwrap();
+    w.db.drop_database().await;
+}
+
+/// T-0299: of a violation report nobody is given a task who is the person it is about, by name or by a role he holds. The log
+/// says so, to everybody but him.
+#[tokio::test]
+async fn no_task_about_a_request_goes_to_who_must_not_know_of_it() {
+    let w = world().await;
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    // The only HR admin is the person it is about.
+    sqlx::query("UPDATE employees SET membership_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(w.staff_employee)
+        .bind(w.admin.membership_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE approval_request_types SET code = 'violation_report' WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.request_type)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let role: Uuid =
+        sqlx::query_scalar("SELECT id FROM roles WHERE tenant_id = $1 AND code = 'hr_admin'")
+            .bind(w.tenant.tenant_id.as_uuid())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.commit().await.unwrap();
+    let himself = add(&w, "مهمة له", &person(&w.admin)).await;
+    let other = add(&w, "مهمة لغيره", &person(&w.second)).await;
+    let pool = add(&w, "مهمة دوره", &json!({"kind": "ROLE", "role_id": role})).await;
+    set(&w, w.path_a, &[himself.id, other.id, pool.id], 0)
+        .await
+        .unwrap();
+
+    let waiting = waiting_on(&w, w.path_a).await;
+    let coming: Vec<String> = forecast(&w, waiting)
+        .await
+        .items
+        .into_iter()
+        .map(|one| one.title_ar)
+        .collect();
+    assert_eq!(coming, ["مهمة لغيره"]);
+
+    let request = approved(&w, w.path_a).await;
+    assert!(mine(&w, &w.admin).await.is_empty());
+    assert_eq!(titles(&w, &w.second).await, ["مهمة لغيره"]);
+    let runs = log(&w, request).await;
+    assert_eq!(runs.len(), 1);
+    let outcomes: Vec<_> = runs[0].steps.iter().map(|step| step.outcome).collect();
+    assert_eq!(
+        outcomes,
+        [
+            TaskRuleStepOutcome::SubjectNotTold,
+            TaskRuleStepOutcome::Opened,
+            TaskRuleStepOutcome::SubjectNotTold,
+        ]
+    );
+    // He manages the rules, and his log does not show that there is such a request.
+    let page = PageRequest::new(None, None).unwrap();
+    let his = tasks::runs::list(&w.module, &caller(&w.admin), RunFilter::default(), &page)
+        .await
+        .unwrap();
+    assert!(his.items.is_empty());
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let told: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND recipient_membership_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.admin.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(told, 0);
     w.db.drop_database().await;
 }
 

@@ -1,3 +1,4 @@
+import type { LateLeave } from '@/modules/payroll/lateLeave/lateLeaveModel';
 import type { Schemas } from '@datropix/api-client';
 import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
@@ -40,6 +41,7 @@ import { type MockEntryName, companyNameHandlers, legalWarnings } from './compan
 import { type StoredCorrection, correctionLines, correctionsByHand, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
 import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
 import { type OutsideMock, createOutsideMock, outsidePaymentHandlers } from './outsidePaymentsMock';
+import { transferHandlers } from './transfersMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { createLateJoinerHandlers, earlierMonthLines } from './lateJoinerHandlers';
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
@@ -159,6 +161,8 @@ export interface PayrollDb {
   month?: MonthMock;
   /** Attendance differences no locked salary has settled, the oldest day first (`payrollMonthHandlers`, T-0231). */
   openDifferences?: OpenDifference[];
+  /** Locked payslips that took another unpaid leave than is right now (T-0294); none unless a test or the demo sets them. */
+  lateLeave?: LateLeave[];
   /** Reopenings of locked runs: the right, the copied payslips and the audit entries (`payrollReopenHandlers`, T-0244 S2). */
   reopen: ReopenMock;
   /** Who entered, changed and deleted what, and the records behind the amounts of other modules (T-0278 S3). */
@@ -1620,6 +1624,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       });
     }),
     ...paymentHandlers(db, rowFacts),
+    ...transferHandlers(db, rowFacts),
     ...outsidePaymentHandlers(db, rowFacts),
     // The bank file (WPS) and the Mudad pre-check (T-0244 S9a): `payrollExportMock`.
     ...createPayrollExportHandlers(db, {

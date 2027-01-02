@@ -1786,7 +1786,8 @@
         "REQUEST_TYPE_AUDIENCE": "من يحق له تقديم الطلب",
         "APPROVAL_PATH_CONDITION": "شرط في مسار الموافقة على",
         "LEAVE_TYPE_AUDIENCE": "من يحق له نوع الإجازة",
-        "TIME_POLICY_TARGET": "من تشمله سياسة الحضور"
+        "TIME_POLICY_TARGET": "من تشمله سياسة الحضور",
+        "VIOLATION_RULE_AUDIENCE": "من تنطبق عليه المخالفة"
       }
     },
     "delete": {
@@ -1856,7 +1857,8 @@
         "REQUEST_TYPE_AUDIENCE": "أنواع الطلبات",
         "APPROVAL_PATH_CONDITION": "مسارات الموافقة",
         "LEAVE_TYPE_AUDIENCE": "أنواع الإجازات",
-        "TIME_POLICY_TARGET": "سياسات الحضور"
+        "TIME_POLICY_TARGET": "سياسات الحضور",
+        "VIOLATION_RULE_AUDIENCE": "المخالفات"
       },
       "count": "النتائج: {{shown}} من {{total}}",
       "moreManagers_zero": "ولا مدير آخر",

@@ -36,6 +36,8 @@ pub enum GroupUseKind {
     LeaveTypeAudience,
     /// Whom an attendance policy covers (`/v1/time/policies`, T-0237 slice 2); `code` is the policy's kind.
     TimePolicyTarget,
+    /// Whom a rule of the violation table applies to (`/v1/discipline/violation-types`, T-0299).
+    ViolationRuleAudience,
 }
 
 pub type GroupUseFuture<'a> =

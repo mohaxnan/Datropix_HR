@@ -12,6 +12,7 @@
 - 2027-01-02, T-0290: warnings named in `SALARY_WARNINGS` are said by the salary card, never by the list of `eosUi.tsx`, so `CLOSED_FACTS` does not matter for them. An addition can be paid outside the settlement (`isOutside`): a text about what the settlement pays must ask for it. A test that reads sent calls must record PUT too.
 - 2027-01-02, T-0278 S13: new words of the run page and the timeline go into `payrun` (`usePayrunTranslation`), never into `payroll` (size limit). `hidesEmpty(view)` says whether empty columns are hidden in the look on screen. In the timeline a bar that can be pressed must come after the lines of the days in the document, or they lie over it: tests do not see that, a browser does. A new worktree needs `npm run tokens` in `web/` before vite. The mock shows days before joining with `db.daysBeforeJoining` and `joiner_difference: OWN_LINES`.
 - 2027-01-02, T-0236 conditions by name: `conditionModel(cond, {lists: true})` and `toCondition(model, {saved})` are for the path editor; the tasks module calls both without options. Pass `saved`, or a stored condition is rewritten and the server judges it again. `mocks/conditionFactsMock.ts` mirrors the Rust catalogue by hand: a new fact there needs a name in `rd.cond.*`, else it is not offered.
+- 2027-01-02, T-0261 S1 web: `payroll/payments/transfers/`. `/payments` of a run is the blocks, `?tab=` the old list of people: a link to one status must name the tab. Our guesses about the layout are in `blockLayout.ts` only. Two files of strings in one hook need `useTranslation([a, b], { nsMode: 'fallback' })`; without it only the first is read and the raw key is shown. A form that reads its page again after a refusal must keep the names it was opened with. `seedTransfers` is the demo.
 - 2027-01-02, T-0200: `leave/EmployeeLeaveHistory.tsx` reads all pages of one person (`readLeaveHistory`), so groups, filters and totals are counted in the browser; a page that fails is said, never counted as all.
   Days of different leave types are never added together. A leave over the turn of the year is divided by `counted_dates`, or named as not divided.
 - 2027-01-02, T-0252: year ends of a balance (`leave/YearEndLines.tsx`, `yearEndCorrectionModel.ts`): the newest correction is what stands; a correction is insert-only without a key, so a send without an answer is looked
@@ -2473,6 +2474,8 @@
 - A new lazy i18n namespace is listed in the i18n test as well.
 - Two calendars make a range too long for a table cell: `TripDayLines` puts from, to and the count on lines of their own.
 - 2027-01-02: controls of the payroll settings (`task/T-0280-pay-settings-looks-web`). Their look comes from `useControlLook()` in `lib/themeScope.tsx`, set by the shell; `Select` is then a box with the control inside, so `className` sizes the box.
+- 2027-01-02: late unpaid leave (`modules/payroll/lateLeave/`, T-0294). Amounts keep the server's sign (below 0 = against the employee) and are shown as two sides, never netted. The pages it is pointed at from: payroll page, month check, settlement warning.
+- 2027-01-02: the pay group of the payroll settings lives in the address only (`paySettings/settingsGroup.ts`, `keep(href)`, in #1152): a new tab, form or way back goes through it, never through state of its own.
 - The loaders of the settings, catalogue and access pages are in `web/src/app/settingsPages.ts`, loaded with the first of them; new pages of that kind go there, not into `pages.tsx` (budget of the page table: 45 kB).
 - 2027-01-02: run table part 4 (#1145, #1147) approved; names of pay lines must change on server and web together (`payslipNames.test.tsx` reads `payslip_pdf.rs`).
 - 2027-01-02: page of a pay group. `SettingsHead part=` names the open part in the browser tab for a page with its own menu. Links from a group carry `&group=`. The currency shows only with a right on the company settings: tests need `createSettingsHandlers()` and `settingsRead`.
@@ -2492,7 +2495,38 @@
 - Every answer of a change of a settlement has `unpaid_trips` and `unpaid_tickets` as null. `useSettlementNow` reads again; never read null there as "nothing left".
 - An addition with `payment_way` OUTSIDE_RUN is in no total: `isOutside` in `adjustModel.ts`. The printed settlement lists it apart, and the receipt names it as not covered.
 - Stop a process by its id. Heavy checks only through `~/dev/web-check.sh`.
+- 2027-01-02: stage options (`task/T-0236-stage-options-web`). What a step may say comes from `stepRules(type, fields)` and `silenceRefused(choice, noPersonAfter(steps, i), rules)` in `approvalsTypes.ts`; screen and mock both use them. The mock stores paths without `people` (`StoredChain`) and adds them in `chainView`.
+- Heavy checks go through `~/dev/web-check.sh <command>`; vitest with `--maxWorkers=2`.
+- 2027-01-02: actions after the approval (`task/T-0236-chain-actions-web`). Model in `approvals/afterActions.ts`. A save leaves `after_actions` out when they did not change: the server then keeps them without judging a person who has left. The request takes the actions of its path when it is APPROVED, not when it is sent. A removed path: a waiting request keeps the tasks and actions the path had (server on `task/T-0236-type-switches`).
+
+## 2027-01-02 — T-0209: company tasks (branch `task/T-0209-company-tasks-web`)
+- `modules/tasks/company/`. The `assignee` of an answer is never null: nobody yet = kind PERSON without a person, `missing` true (`isUnassigned`). What is sent may be null.
+- A 204 of the client has no data and `callApi` takes that for a failure: return `{ data: true, response }` (see `remove` in `companyTasks.ts`).
+- A new settings page needs its link in `settingsSections.ts`, its place in `paySettings/menuModel.ts`, and its path in `lib/themeScope.tsx`; without the second the menu marks another page.
+- `role="alert"` on a notice of one's own breaks tests of the page around it that look for the only alert.
+
+## 2027-01-02 — T-0153: changes of an approved leave (branch `task/T-0153-leave-return-web`)
+- `modules/leave/LeaveChangeDialog.tsx` is one dialog for the four kinds; which button shows comes only from `follow_ups` of the leave.
+- Days, balance and runs come only from the preview. When an extension lacks balance, the days left come from `day-count` with the new last day.
+- A page of a list may be shorter than its limit: show "empty" only when `has_more` is false.
+- A setting that lists leave types: `LEAVE_TYPES_KEY` with `useLeaveTypeNames`; a key that means nothing without another goes in `SHOWN_WHEN`.
+- The mock's leave codes are upper case (`ANNUAL`), the server's lower case: never compare with a code in a screen.
+- 2027-01-02: late leave page holds unpaid and paid leave (T-0153). `days` can be empty; `amount` null means "check by hand"; the way of a paid day comes from `paidWay` (`lateLeaveModel.ts`).
 - 2027-01-02: settlement cards (`FormulaCard.tsx`). `seen` holds what the card was opened on: an unchanged card follows a newer state, a changed one keeps what was typed. The rules of the company are shown as a formula but are not an own one until saved.
+
+## 2027-01-02 — T-0299: violations, reports and rules (branch `task/T-0299-violations-web`)
+- `occurrence` is the step of the rule, `prior_count + 1` is which time it is: never show one for the other.
+- "Exempted" and "cancelled" are two states with two words. An exempted violation is never called cancelled.
+- What an exemption does to the money is decided by the server (409 `taken_money` REQUIRED): `exemptModel.ts`. The question never has a default.
+- Switching a rule sends the rule as it came with the other `active`, or the server takes it for reviewed (`disciplineApi.switchType`).
+- A call that answers 204 has no `data`: `callApi` takes it for a failure unless the api file gives one.
+- `LeaveAudienceFields` serves "applies to" of a rule too; everyone is sent as `{}`, null would leave it as it was.
+- The demo of the mock: `mocks/disciplineDemo.ts`; tests use the plain `createDisciplineDb`.
+
+## 2027-01-02 — T-0299: after the review
+- Names of violation categories come from the server (`discipline/categories.ts`); a rule may carry a code without a name, then the code is shown.
+- "Exempted" does not end the objection when the money was kept: ask `objectionStep` in `caseModel.ts`, never the stage alone.
+- A hidden word after a button's text gives a name without the space ("RenameConduct"): use `aria-label`.
 - 2027-01-02: invitations page (T-0264 S4 web). A text made only of other strings needs its key in `allowedLatin` of `packages/i18n/test/i18n.test.ts`. The mock has one `users` db: `seedInvitations` takes the user away from a few demo employees, so "never signed in" counts differ in the demo.
 ## 2027-01-02: saves that lose values (branch `task/T-0255-shift-group-editors`)
 - A PUT replaces the record: whatever the GET returned and the form does not show must be sent back as read. Write the round trip as a test (`toInput(values(record))` against the record) whenever the contract gains a field.

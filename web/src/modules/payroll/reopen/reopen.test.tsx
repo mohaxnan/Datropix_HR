@@ -152,14 +152,17 @@ describe('reopening a locked run (T-0244 S2)', () => {
     expect(dialog.queryByRole('textbox', { name: REASON })).toBeNull();
   });
 
-  it('409 run RUN_PAID_BY_HAND: says what to take back first, with the way there, and nothing of a correction', async () => {
-    const api = setup({ extra: [refusedWith('run', 'RUN_PAID_BY_HAND')] });
+  it.each([
+    ['RUN_PAID_BY_HAND', /دُفع يدويًا\. ألغِ ذلك التسجيل أولًا/, 'سجل ما يُصرف يدويًا', 'outside-payments'],
+    ['RUN_HAS_TRANSFER', /ألغِ الدفعة أولًا/, 'صرف الرواتب', 'payments'],
+  ])('409 run %s: says what to take back first, with the way there, and nothing of a correction', async (code, sentence, link, page) => {
+    const api = setup({ extra: [refusedWith('run', code)] });
     const { user, dialog } = await openDialog(api);
     await user.type(dialog.getByRole('textbox', { name: REASON }), WHY);
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
     const alert = within(await dialog.findByRole('alert'));
-    expect(alert.getByText(/دُفع يدويًا\. ألغِ ذلك التسجيل أولًا/)).toBeInTheDocument();
-    expect(alert.getByRole('link', { name: 'سجل ما يُصرف يدويًا' })).toHaveAttribute('href', `/payroll/runs/${api.locked.id}/outside-payments`);
+    expect(alert.getByText(sentence)).toBeInTheDocument();
+    expect(alert.getByRole('link', { name: link })).toHaveAttribute('href', `/payroll/runs/${api.locked.id}/${page}`);
     expect(alert.queryByText(/صحّح القسيمة الخاطئة/)).toBeNull();
   });
 

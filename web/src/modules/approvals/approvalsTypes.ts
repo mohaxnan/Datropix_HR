@@ -12,6 +12,9 @@ export type Chain = Schemas['Chain'];
 export type ChainInput = Schemas['ChainInput'];
 /** A row of the list of all requests (T-0206): no facts, no answers. */
 export type RequestOverviewItem = Schemas['RequestOverviewItem'];
+/** What is done once a request on the path is approved (T-0236). */
+export type AfterAction = Schemas['AfterAction'];
+export type AfterActionKind = Schemas['AfterActionKind'];
 export type StepSpec = Schemas['StepSpec'];
 export type StepActor = Schemas['StepActor'];
 export type OnTimeout = Schemas['OnTimeout'];
@@ -88,6 +91,9 @@ export const STEP_ACTORS: readonly StepActor[] = [
   'DEPARTMENT_HEAD',
   'MAIN_DEPARTMENT_HEAD',
   'BRANCH_MANAGER',
+  'AREA_MANAGER',
+  'BUSINESS_UNIT_MANAGER',
+  'GROUP_MANAGER',
   'ROLE',
   'PERSON',
   'AUTO_APPROVE',
@@ -98,10 +104,15 @@ export const STEP_ACTORS: readonly StepActor[] = [
  * Step kinds that name the head of something the employee belongs to (T-0171, T-0236). Each may find nobody
  * (no head, or the head is the requester / the person the request is about); then the step's "if nobody" rule applies.
  */
-export const HEAD_ACTORS = ['DEPARTMENT_HEAD', 'MAIN_DEPARTMENT_HEAD', 'BRANCH_MANAGER'] as const;
+export const HEAD_ACTORS = ['DEPARTMENT_HEAD', 'MAIN_DEPARTMENT_HEAD', 'BRANCH_MANAGER', 'AREA_MANAGER', 'BUSINESS_UNIT_MANAGER', 'GROUP_MANAGER'] as const;
 export type HeadActor = (typeof HEAD_ACTORS)[number];
 export function isHeadActor(actor: StepActor): actor is HeadActor {
   return (HEAD_ACTORS as readonly StepActor[]).includes(actor);
+}
+/** Those that look for one person and nobody above him: each explains whom it means. */
+export type NamedHeadActor = Exclude<HeadActor, 'DEPARTMENT_HEAD'>;
+export function namedHead(actor: StepActor): NamedHeadActor | null {
+  return actor !== 'DEPARTMENT_HEAD' && isHeadActor(actor) ? actor : null;
 }
 export const ON_TIMEOUTS: readonly OnTimeout[] = ['ESCALATE', 'AUTO_SKIP', 'DELEGATE', 'REASSIGN', 'AUTO_APPROVE'];
 
@@ -115,25 +126,72 @@ export function isAutomaticActor(actor: StepActor): boolean {
 }
 
 /**
- * Money request types (T-0160): payroll, loans, end of service / final settlement are confirmed by a
+ * Money request types (T-0160): payroll, loans, end of service / final settlement and overtime are confirmed by a
  * person, never by the clock. Mirrors `approvals::money` on the server (which enforces it); the
  * screen only hides the choices the server would refuse.
  */
-const MONEY_TYPE_CODES: readonly string[] = ['payroll_run', 'loan', 'eos_settlement'];
+const MONEY_TYPE_CODES: readonly string[] = ['payroll_run', 'business_trip', 'loan', 'loan_change', 'eos_settlement', 'overtime_request'];
 const MONEY_MODULES: readonly string[] = ['payroll', 'loans', 'eos'];
 export function isMoneyType(type: { code: string; module?: string | null }): boolean {
   return MONEY_TYPE_CODES.includes(type.code) || (!!type.module && MONEY_MODULES.includes(type.module));
 }
 
-/** The timeout choices a step may offer: a money type never approves by timeout (none on any step, no skip on the last). */
-export function timeoutChoices(money: boolean, last: boolean): readonly OnTimeout[] {
-  if (!money) return ON_TIMEOUTS;
-  return ON_TIMEOUTS.filter((choice) => choice !== 'AUTO_APPROVE' && !(last && choice === 'AUTO_SKIP'));
+/** Not money, but a person approves it (`RequestKindDescriptor.needs_person`), and a resignation he rejects too. */
+const PERSON_APPROVES: readonly string[] = ['attendance_review', 'resignation', 'discipline_penalty', 'violation_report'];
+const PERSON_REJECTS: readonly string[] = ['resignation'];
+
+/** Built-in types the employee concerned must not know of: the server never tells him, whatever is set (`RequestKindDescriptor.subject_told`). */
+const SUBJECT_NOT_TOLD: readonly string[] = ['violation_report'];
+export const subjectTold = (type: { code: string }): boolean => !SUBJECT_NOT_TOLD.includes(type.code);
+
+/** Why no step of a type passes when its time is over. */
+export type NoSilence = 'money' | 'person' | 'amount';
+
+/** What the steps of a type may not say; mirrors `approvals::money` on the server, which enforces it. */
+export interface StepRules {
+  /** The system approves no step. */
+  person: boolean;
+  /** The system rejects none either. */
+  rejects: boolean;
+  /** No step is skipped or approved because its time is over; null: only the last one of a person is not. */
+  silence: NoSilence | null;
+}
+export const FREE_STEPS: StepRules = { person: false, rejects: false, silence: null };
+
+/** `fields`: the saved form of the type; one that asks for an amount adds itself. */
+export function stepRules(type: { code: string; module?: string | null }, fields: readonly Pick<FormField, 'field_type'>[] = []): StepRules {
+  const money = isMoneyType(type);
+  const person = PERSON_APPROVES.includes(type.code);
+  const amount = fields.some((field) => field.field_type === 'AMOUNT');
+  return { person: money || person, rejects: PERSON_REJECTS.includes(type.code), silence: money ? 'money' : person ? 'person' : amount ? 'amount' : null };
 }
 
-/** The step kinds a step may offer: the system never approves a step of a money type (rejecting stays allowed). */
-export function actorChoices(money: boolean): readonly StepActor[] {
-  return money ? STEP_ACTORS.filter((actor) => actor !== 'AUTO_APPROVE') : STEP_ACTORS;
+/** No person decides after this step: the last one, also when automatic steps follow it. */
+export function noPersonAfter(steps: readonly { actor: StepActor }[], index: number): boolean {
+  return steps.slice(index + 1).every((step) => isAutomaticActor(step.actor));
+}
+
+const PASSES_BY_SILENCE: readonly OnTimeout[] = ['AUTO_SKIP', 'AUTO_APPROVE'];
+
+/** Why this choice does nothing on this step (a stored one escalates instead); null: it stands. `last`: `noPersonAfter`. */
+export function silenceRefused(onTimeout: OnTimeout, last: boolean, rules: StepRules): NoSilence | 'last' | null {
+  if (!PASSES_BY_SILENCE.includes(onTimeout)) return null;
+  return rules.silence ?? (last ? 'last' : null);
+}
+
+/** What happens when the time of a step is over, as the server does it. */
+export function timeoutInForce(onTimeout: OnTimeout, last: boolean, rules: StepRules): OnTimeout {
+  return silenceRefused(onTimeout, last, rules) ? 'ESCALATE' : onTimeout;
+}
+
+/** The timeout choices a step may offer: silence never approves a request (T-0236). */
+export function timeoutChoices(rules: StepRules, last: boolean): readonly OnTimeout[] {
+  return ON_TIMEOUTS.filter((choice) => !silenceRefused(choice, last, rules));
+}
+
+/** The step kinds a step may offer. */
+export function actorChoices(rules: StepRules): readonly StepActor[] {
+  return STEP_ACTORS.filter((actor) => !(rules.person && actor === 'AUTO_APPROVE') && !(rules.rejects && actor === 'AUTO_REJECT'));
 }
 /**
  * The built-in request type that asks for a new phone (T-0242 S3). A path that lets the system approve it makes
@@ -141,20 +199,12 @@ export function actorChoices(money: boolean): readonly StepActor[] {
  */
 export const DEVICE_BINDING_TYPE_CODE = 'time.device_binding';
 
-/** A step as the editor holds it (text numbers) or as the server sends it. */
-type StepShape = { actor: StepActor; sla_days: number | string; on_timeout: OnTimeout };
-
 /**
- * True when a request can be approved by the system alone on this path: a step the system approves, or a step whose
- * time limit ends in an automatic approval, or a last step skipped when its time is up (the request then closes as
- * approved). Mirrors the money guard above, which hides the same three choices.
+ * True when the path holds a step the system approves. A time limit never approves a request: on the last step of a
+ * person a stored skip or approval escalates (`timeoutInForce`).
  */
-export function approvesWithoutPerson(steps: readonly StepShape[]): boolean {
-  return steps.some((step, index) => {
-    if (step.actor === 'AUTO_APPROVE') return true;
-    if (isAutomaticActor(step.actor) || !(Number(step.sla_days) > 0)) return false;
-    return step.on_timeout === 'AUTO_APPROVE' || (index === steps.length - 1 && step.on_timeout === 'AUTO_SKIP');
-  });
+export function approvesWithoutPerson(steps: readonly { actor: StepActor }[]): boolean {
+  return steps.some((step) => step.actor === 'AUTO_APPROVE');
 }
 
 export const OPEN_STATUSES: readonly RequestStatus[] = ['IN_APPROVAL', 'RETURNED'];

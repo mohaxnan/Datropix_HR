@@ -129,8 +129,14 @@ pub async fn of_request(
         let english = english_titles(&mut tx, rule.id, &rule.event_code).await?;
         let plan = engine::plan_of(&mut tx, &rule, def, record).await?;
         withheld |= reader.facts_hidden && plan.lines.iter().any(|line| line.condition.is_some());
+        let mut kept = Vec::new();
+        for (index, line) in plan.lines.iter().enumerate() {
+            if engine::kept_from_subject(&mut tx, &context, line).await? {
+                kept.push(index);
+            }
+        }
         for (index, (after_another, conditional)) in
-            opening(&plan.lines, &context, reader.facts_hidden)
+            opening(&plan.lines, &context, reader.facts_hidden, &kept)
         {
             let line = &plan.lines[index];
             let pattern = line.title.as_deref().unwrap_or(def.code);
@@ -206,15 +212,20 @@ async fn english_titles(
 
 /// The lines that will or may open, by index, each with: does it wait for a line before it, and does it
 /// depend on that line's answer. A line whose condition does not hold on the request is left out, with all
-/// that come after it; with `facts_hidden` so is every line that has a condition.
+/// that come after it; with `facts_hidden` so is every line that has a condition, and so are the lines `kept`
+/// from the person the request is about (T-0299).
 fn opening(
     lines: &[TaskRuleLine],
     context: &Context,
     facts_hidden: bool,
+    kept: &[usize],
 ) -> Vec<(usize, (bool, bool))> {
     let mut found: Vec<(usize, (bool, bool))> = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        if engine::needs_exit_facts(line) || (facts_hidden && line.condition.is_some()) {
+        if engine::needs_exit_facts(line)
+            || (facts_hidden && line.condition.is_some())
+            || kept.contains(&index)
+        {
             continue;
         }
         let how = match line.after {

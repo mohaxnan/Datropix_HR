@@ -220,7 +220,11 @@ export const MONTH_DAY_KEYS: ReadonlySet<string> = new Set(['leave.balance_year_
 export const SHOWN_WHEN: Readonly<Record<string, { readonly key: string; readonly values: readonly unknown[] }>> = {
   'leave.balance_year_start': { key: 'leave.balance_year', values: ['CUSTOM'] },
   'leave.annual_carry_over_max_days': { key: 'leave.annual_year_end', values: ['CARRY_UP_TO'] },
+  'leave.return_confirmation_types': { key: 'leave.return_confirmation_required', values: [true] },
 };
+
+/** A list of the company's leave types, by code: the screen reads their names (T-0153). */
+export const LEAVE_TYPES_KEY = 'leave.return_confirmation_types';
 
 /** Whether the key is shown with the values on screen (unsaved ones included). Shown when the deciding key is unlisted. */
 export function isShown(setting: SettingView, settings: readonly SettingView[], drafts: Drafts): boolean {
@@ -280,6 +284,7 @@ export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {
   // -1 = no limit (T-0254 S1).
   'leave.request_max_past_days': { min: -1, max: 3650 },
   'leave.request_max_future_days': { min: -1, max: 3650 },
+  'leave.follow_up_days': { min: 0, max: 30 },
   'payroll.late_allowance_minutes': { min: 0, max: 600 },
   'time.short_absence_month_minutes': { min: 0, max: 6000 },
   'time.overtime_time_off_valid_days': { min: 1, max: 365 },

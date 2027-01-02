@@ -1266,7 +1266,8 @@ codes!(TaskRuleMismatch {
 });
 
 /// What happened to one line of a plan. WAITING = the task before it is not closed yet; NOT_REACHED =
-/// the task before it never opened or was cancelled (both derived, never stored).
+/// the task before it never opened or was cancelled (both derived, never stored). SUBJECT_NOT_TOLD = the
+/// task would go to the person the request is about, or to a role he holds, and he must not know of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -1277,6 +1278,7 @@ pub enum TaskRuleStepOutcome {
     NoRecord,
     NotSupported,
     SourceCancelled,
+    SubjectNotTold,
     Waiting,
     NotReached,
 }
@@ -1288,6 +1290,7 @@ codes!(TaskRuleStepOutcome {
     NoRecord = "NO_RECORD",
     NotSupported = "NOT_SUPPORTED",
     SourceCancelled = "SOURCE_CANCELLED",
+    SubjectNotTold = "SUBJECT_NOT_TOLD",
     Waiting = "WAITING",
     NotReached = "NOT_REACHED",
 });

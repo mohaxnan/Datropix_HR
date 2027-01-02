@@ -34,6 +34,18 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
+/** The rules of the list are those of the chosen employee, so they come after him. */
+async function pickRule(user: ReturnType<typeof renderScreen>['user'], dialog: HTMLElement, employeeId: string, code: string) {
+  const employee = dialog.querySelector<HTMLSelectElement>('select[name="employee_id"]');
+  if (employee) {
+    await waitFor(() => expect(employee.querySelector(`option[value="${employeeId}"]`)).not.toBeNull());
+    await user.selectOptions(employee, employeeId);
+  }
+  const rule = dialog.querySelector<HTMLSelectElement>('select[name="violation_code"]')!;
+  await waitFor(() => expect(rule.querySelector(`option[value="${code}"]`)).not.toBeNull());
+  await user.selectOptions(rule, code);
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -54,45 +66,6 @@ describe('Violations table', () => {
     expect(within(table).getByText('تحتاج مراجعة')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'إضافة مخالفة' })).toBeNull();
   });
-
-  it('lets an HR admin edit the steps of a violation', async () => {
-    const { client, db } = mockApi();
-    const { user } = renderScreen(<ViolationTypesPage />, { client, permissions: HR_ADMIN, locale: 'en' });
-    const table = await screen.findByRole('table', { name: 'Violations and penalties table' });
-    const smoking = within(table).getByRole('rowheader', { name: /Smoking/ }).closest('tr')!;
-    await user.click(within(smoking).getByRole('button', { name: /Edit/ }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit violation' });
-    expect(within(dialog).getByLabelText(/^Code/)).toBeDisabled();
-    const second = within(dialog).getByLabelText(/time 2\)/);
-    await user.clear(second);
-    await user.type(second, '600');
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(await within(dialog).findByText(/between 0.01 and 500/)).toBeInTheDocument();
-    await user.clear(second);
-    await user.type(second, '50');
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(db.types[2]!.penalties[1]).toEqual({ kind: 'DEDUCTION', deduction_bp: 5_000, suspension_days: null }));
-    expect(db.types[2]!.needs_verification).toBe(false);
-    expect(await screen.findByText('“Smoking in a banned area” was saved.')).toBeInTheDocument();
-  });
-
-  it('adds a violation type', async () => {
-    const { client, db } = mockApi();
-    const { user } = renderScreen(<ViolationTypesPage />, { client, permissions: HR_ADMIN, locale: 'en' });
-    await user.click(await screen.findByRole('button', { name: 'Add a violation' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add a violation to the table' });
-    await user.type(within(dialog).getByLabelText(/^Name in Arabic/), 'استخدام الجوال أثناء العمل');
-    await user.type(within(dialog).getByLabelText(/^Name in English/), 'Phone use at work');
-    await user.type(within(dialog).getByLabelText(/^Code/), 'phone_use');
-    await user.type(within(dialog).getByLabelText(/^Section/), 'work_organisation');
-    await user.type(within(dialog).getByLabelText(/time 2\)/), '10');
-    await user.type(within(dialog).getByLabelText(/time 3\)/), '25');
-    await user.type(within(dialog).getByLabelText(/Suspension days \(time 4\)/), '1');
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(db.types).toHaveLength(5));
-    expect(db.types[4]).toMatchObject({ code: 'phone_use', category: 'WORK_ORGANISATION', active: true });
-    expect(db.types[4]!.penalties.map((p) => p.kind)).toEqual(['WRITTEN_WARNING', 'DEDUCTION', 'DEDUCTION', 'SUSPENSION']);
-  });
 });
 
 describe('Record a violation', () => {
@@ -102,9 +75,7 @@ describe('Record a violation', () => {
     await user.click(await screen.findByRole('button', { name: 'تسجيل مخالفة' }));
     const dialog = await screen.findByRole('dialog', { name: 'تسجيل مخالفة' });
     expect(within(dialog).getByText(/اختر الموظف والمخالفة وتاريخها/)).toBeInTheDocument();
-    await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(5));
-    await user.selectOptions(within(dialog).getByLabelText(/^الموظف/), people.employees[0]!.id);
-    await user.selectOptions(within(dialog).getByLabelText(/^المخالفة/), 'late_up_to_15_min');
+    await pickRule(user, dialog, people.employees[0]!.id, 'late_up_to_15_min');
     // Two earlier lates, but only the approved (notified) one counts (Labour Law Art. 68, T-0128)
     // → the 2nd step: 5% of a 300 SAR day = 15 SAR.
     expect(await within(dialog).findByText(/خصم 5٪ من أجر يوم/)).toBeInTheDocument();
@@ -140,11 +111,9 @@ describe('Record a violation', () => {
     const { user } = renderScreen(<ViolationsPage />, { client, permissions: HR_ADMIN });
     await user.click(await screen.findByRole('button', { name: 'تسجيل مخالفة' }));
     const dialog = await screen.findByRole('dialog', { name: 'تسجيل مخالفة' });
-    await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(5));
     const occurred = within(dialog).getByLabelText(/^تاريخ المخالفة/) as HTMLInputElement;
     const today = occurred.value;
-    await user.selectOptions(within(dialog).getByLabelText(/^الموظف/), people.employees[0]!.id);
-    await user.selectOptions(within(dialog).getByLabelText(/^المخالفة/), 'late_up_to_15_min');
+    await pickRule(user, dialog, people.employees[0]!.id, 'late_up_to_15_min');
     await user.clear(occurred);
     await user.type(occurred, shift(today, -40));
     const discovered = within(dialog).getByLabelText(/^تاريخ اكتشافها/) as HTMLInputElement;
@@ -183,9 +152,7 @@ describe('Record a violation', () => {
     const { user } = renderScreen(<ViolationsPage />, { client, permissions: HR_ADMIN, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Record a violation' }));
     const dialog = await screen.findByRole('dialog', { name: 'Record a violation' });
-    await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(5));
-    await user.selectOptions(within(dialog).getByLabelText(/^Employee/), people.employees[0]!.id);
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: /^Violation/ }), 'late_up_to_15_min');
+    await pickRule(user, dialog, people.employees[0]!.id, 'late_up_to_15_min');
     await user.type(within(dialog).getByLabelText(/^Investigation record/), 'Late 14 minutes.');
     await user.click(within(dialog).getByRole('button', { name: /Record and notify/ }));
     expect(within(dialog).getByText(/Facts can't be edited after recording/)).toBeInTheDocument();
@@ -201,8 +168,7 @@ describe('Record a violation', () => {
     await user.click(screen.getByRole('button', { name: 'Record a violation' }));
     const dialog = await screen.findByRole('dialog', { name: 'Record a violation' });
     expect(within(dialog).queryByLabelText(/^Employee/)).toBeNull();
-    await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Assault on co-workers' })).toBeInTheDocument());
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: /^Violation/ }), 'assault_at_work');
+    await pickRule(user, dialog, people.employees[2]!.id, 'assault_at_work');
     expect(await within(dialog).findByText(/Dismissal without the end-of-service award/)).toBeInTheDocument();
     expect(within(dialog).getByText(/ending the contract and the end-of-service settlement are a separate step/)).toBeInTheDocument();
     expect(within(dialog).queryByText(/Deduction amount/)).toBeNull();
@@ -216,9 +182,10 @@ describe('Violations list and detail', () => {
     const table = await screen.findByRole('table', { name: 'المخالفات المسجلة' });
     expect(within(table).getAllByRole('row')).toHaveLength(1 + 3);
 
-    await user.click(screen.getByRole('button', { name: 'بانتظار الاعتماد' }));
+    await user.click(screen.getByRole('button', { name: 'مغلقة (1)' }));
     await waitFor(() => expect(within(screen.getByRole('table', { name: 'المخالفات المسجلة' })).getAllByRole('row')).toHaveLength(1 + 1));
-    await user.click(screen.getByRole('button', { name: 'الكل' }));
+    await user.click(screen.getByRole('button', { name: 'الكل (3)' }));
+    await user.click(screen.getByRole('button', { name: 'تصفية' }));
     await waitFor(() => expect(screen.getByRole('option', { name: new RegExp(people.employees[1]!.full_name_ar) })).toBeInTheDocument());
     await user.selectOptions(screen.getByLabelText('الموظف'), people.employees[1]!.id);
     await waitFor(() => expect(within(screen.getByRole('table', { name: 'المخالفات المسجلة' })).getAllByRole('row')).toHaveLength(1 + 1));
@@ -242,6 +209,7 @@ describe('Violations list and detail', () => {
     await user.click(screen.getByRole('button', { name: 'Show the record' }));
     expect(screen.getByText(/زحمة الطريق/)).toBeInTheDocument();
     // Timeline from /timeline.
+    await user.click(await screen.findByRole('button', { name: /^Statements and actions \(\d+\)$/ }));
     const timeline = await screen.findByRole('region', { name: 'Timeline' });
     expect(within(timeline).getByText('Violation recorded')).toBeInTheDocument();
     expect(within(timeline).getByText('Employee notified of the charge')).toBeInTheDocument();
@@ -273,6 +241,7 @@ describe('Violations list and detail', () => {
     const { user } = renderScreen(<ViolationPage id={absent.id} />, { client, permissions: DECIDER, locale: 'en' });
     expect(await screen.findByRole('heading', { level: 1, name: /Absence of one day/ })).toBeInTheDocument();
     expect(screen.getAllByText('Objection under review').length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: /^Statements and actions/ }));
     const objection = screen.getByRole('region', { name: 'Objection' });
     expect(await within(objection).findByText(/مراجعة طبية/)).toBeInTheDocument();
     expect(within(objection).getAllByText('Answer overdue').length).toBeGreaterThan(0);
@@ -305,7 +274,7 @@ describe('Violations list and detail', () => {
       ),
     ]);
     const { user } = renderScreen(<ViolationPage id={db.violations[2]!.id} />, { client, permissions: DECIDER });
-    await user.click(await screen.findByRole('button', { name: /إجراءات/ }));
+    await user.click(await screen.findByRole('button', { name: 'إجراءات' }));
     await user.click(await screen.findByRole('menuitem', { name: 'الرد على الاعتراض' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('radio', { name: 'رفض الاعتراض وإبقاء الجزاء' }));
@@ -325,14 +294,19 @@ describe('Violations list and detail', () => {
     expect(screen.queryByText(/زحمة الطريق/)).toBeNull();
   });
 
-  it('shows stage + money per row and the «needs action» chips for a decider (spec 09 §1)', async () => {
-    const { client } = mockApi();
+  it('says per row which time it was, what is open and why, and shows the objections to answer', async () => {
+    const { client, db } = mockApi();
+    // The step stops at the last one of the rule; the time it was goes on.
+    Object.assign(db.violations[1]!, { occurrence: 4, prior_count: 6 });
     const { user } = renderScreen(<ViolationsPage />, { client, permissions: DECIDER, locale: 'en' });
     const table = await screen.findByRole('table', { name: 'Recorded violations' });
-    expect(within(table).getByText('Awaiting employee statement')).toBeInTheDocument();
-    expect(within(table).getByText('Decided · objection period open')).toBeInTheDocument();
-    expect(within(table).getByText('Objection under review')).toBeInTheDocument();
-    expect(within(table).getByText('Deducted')).toBeInTheDocument();
+    const [objected, pending, decided] = within(table).getAllByRole('row').slice(1) as [HTMLElement, HTMLElement, HTMLElement];
+    expect(within(pending).getByText(/7th time/)).toBeInTheDocument();
+    expect(within(pending).getByText('Open')).toBeInTheDocument();
+    expect(within(pending).getByText('Penalty awaiting approval')).toBeInTheDocument();
+    expect(within(objected).getByText('Objection under review')).toBeInTheDocument();
+    expect(within(objected).getByText(/Deducted from salary/)).toBeInTheDocument();
+    expect(within(decided).getByText('Closed')).toBeInTheDocument();
     const chips = await screen.findByRole('region', { name: 'Needs action' });
     expect(await within(chips).findByRole('button', { name: /Objections to answer\s*1/ })).toBeInTheDocument();
     expect(within(chips).getByRole('button', { name: /Overdue\s*1/ })).toBeInTheDocument();
@@ -346,7 +320,7 @@ describe('Violations list and detail', () => {
     expect(await screen.findByText('المخالفة غير موجودة')).toBeInTheDocument();
     unmount();
     const denied = mockApi([
-      http.get('*/v1/discipline/violations', () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 })),
+      http.get('*/v1/discipline/log', () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 })),
     ]);
     renderScreen(<ViolationsPage />, { client: denied.client });
     expect(await screen.findByText('لا تملك صلاحية لعرض هذه الصفحة')).toBeInTheDocument();

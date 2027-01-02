@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
 import { type LeaveDb, companyLeaveType, createLeaveDb, createLeaveHandlers, defaultLeaveTypes } from '@/mocks/leaveHandlers';
@@ -233,6 +234,30 @@ describe('request dialog by type (T-0248 S4)', () => {
     await user.click(dialog.getByRole('button', { name: 'Send request' }));
     expect(await dialog.findByRole('alert')).toHaveTextContent('You cannot record this type for this employee. HR authorised for their papers records it.');
     expect(db.requests.some((request) => request.leave_type_code === 'IDDAH')).toBe(false);
+  });
+});
+
+describe('a new leave on days that a final settlement counted', () => {
+  const refused = http.post('*/v1/leave/requests', () =>
+    HttpResponse.json({ error: { code: 'CONFLICT', message: '', details: [{ field: 'settlement', code: 'SETTLED', message: '' }] } }, { status: 409 }),
+  );
+  it.each([
+    [undefined, 'Your final settlement already covers these days, or the leave balance they come from. Please ask HR.'],
+    [employeeId(2), /it has to be returned first\. If it is confirmed, the difference is settled by hand\.$/],
+  ])('says it to the employee and to HR in their own words', async (target, words) => {
+    const people = createPeopleDb({ count: 6 });
+    const approvals = createApprovalsDb({ withRequests: false });
+    const db = createLeaveDb({ employees: people.employees, approvals, today: TODAY });
+    const client = createMockApiClient([refused, ...createLeaveHandlers(db)]);
+    const { user } = renderScreen(
+      <RequestLeaveDialog types={db.types.filter((type) => type.code === 'ANNUAL')} balances={[]} employeeId={target} employeeName={target && 'Someone'} onClose={() => {}} onSubmitted={() => {}} />,
+      { client, locale: 'en' },
+    );
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText(/^From/), '2027-04-04');
+    await user.type(dialog.getByLabelText(/^To/), '2027-04-08');
+    await user.click(dialog.getByRole('button', { name: 'Send request' }));
+    expect(await dialog.findByText(words)).toBeInTheDocument();
   });
 });
 

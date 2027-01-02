@@ -8,6 +8,8 @@ import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
+import { LeaveChangeApprovalDetails } from '@/modules/leave/LeaveChanges';
+import { isLeaveChangeApproval, leaveIdOf, payMayDifferOf } from '@/modules/leave/leaveChangeModel';
 import { LeaveApprovalDetails, isLeaveApproval } from '@/modules/leave/LeaveApprovalDetails';
 import { CorrectionApprovalDetails, isCorrectionApproval } from '@/modules/time/CorrectionApprovalDetails';
 import { OvertimeRequestApprovalDetails, isOvertimeRequestApproval } from '@/modules/time/OvertimeRequestApprovalDetails';
@@ -17,6 +19,8 @@ import { TICKET_TYPE_CODE } from '@/modules/tickets/ticketTypes';
 import { TripApprovalDetails } from '@/modules/trips/TripApprovalDetails';
 import { TRIP_TYPE_CODE } from '@/modules/trips/tripTypes';
 import { RequestTasks } from '@/modules/tasks/RequestTasks';
+import { UpcomingTasks } from '@/modules/tasks/company/UpcomingTasks';
+import { ReportApprovalDetails } from '@/modules/discipline/ReportApprovalDetails';
 import { PayrollApprovalDetails, isPayrollApproval } from '@/modules/payroll/PayrollApprovalDetails';
 import { listOfOpened } from './allRequests';
 import { AwayApprover } from './AwayApprover';
@@ -140,6 +144,15 @@ export function RequestDetailPage({ id }: { id: string }) {
       />
       <Notice text={notice} />
       {isLeaveApproval(request) && request.entity_ref ? <LeaveApprovalDetails leaveRequestId={request.entity_ref} employee={request.subject} /> : null}
+      {isLeaveChangeApproval(request) ? (
+        <LeaveChangeApprovalDetails
+          requestId={request.id}
+          leaveId={leaveIdOf(request.facts)}
+          requestStatus={request.status}
+          payMayDiffer={payMayDifferOf(request.facts)}
+          fallback={<RequestFactsList request={request} withheld={state.data.facts_withheld === true} />}
+        />
+      ) : null}
       {isCorrectionApproval(request) && request.entity_ref ? (
         <CorrectionApprovalDetails
           correctionId={request.entity_ref}
@@ -155,6 +168,7 @@ export function RequestDetailPage({ id }: { id: string }) {
       {isTrip ? <TripApprovalDetails request={request} employeeName={request.subject ? person(request.subject) : t('fact.noName')} /> : null}
       {isTicket ? <TicketApprovalDetails request={request} employeeName={request.subject ? person(request.subject) : t('fact.noName')} /> : null}
       {isPayrollApproval(request) ? <PayrollApprovalDetails request={request} /> : null}
+      {request.request_type_code === 'violation_report' && request.entity_ref ? <ReportApprovalDetails request={request} /> : null}
       <AnswersSection
         fields={state.data.form_fields}
         answers={state.data.answers as Record<string, unknown> | null}
@@ -167,11 +181,13 @@ export function RequestDetailPage({ id }: { id: string }) {
           typeName={typeName}
           withheld={state.data.facts_withheld === true}
           // A form's answers are shown above and its facts are copies of them; the payroll run, the short absence, the
-          // overtime request, the business trip and the flight tickets have their own cards.
+          // overtime request, the business trip, the flight tickets and the reported violation have their own cards.
           showFacts={
             !isPayrollApproval(request) &&
             !isShortAbsenceApproval(request) &&
+            !isLeaveChangeApproval(request) &&
             !isOvertimeRequestApproval(request) &&
+            request.request_type_code !== 'violation_report' &&
             !isTrip &&
             !isTicket &&
             (isBuiltInType(request.request_type_code) || state.data.form_fields.length === 0)
@@ -179,6 +195,7 @@ export function RequestDetailPage({ id }: { id: string }) {
         />
         <PathSection detail={state.data} onReminder={(next) => reminded(state.data, next)} onStale={stale} />
       </div>
+      {request.status === 'IN_APPROVAL' ? <UpcomingTasks request={request} /> : null}
       {(request.status === 'APPROVED' || request.status === 'CANCELLED') && types.state.status !== 'loading' ? (
         <RequestTasks request={request} module={type?.module ?? null} />
       ) : null}

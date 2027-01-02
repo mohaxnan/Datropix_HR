@@ -402,6 +402,9 @@ my notebook, my daily report.
   Playwright on the mocks, Arabic and English, 1280 and 390 px: remind, then decide in the approver's place, no page error, no
   sideways scroll; narrow-screens for the requests and approvals routes 4 passed. Main with #941 was merged in afterwards: typecheck
   and the approvals and file-update tests again. Not run: the real server, the other narrow-screens routes.
+- 2027-01-02 claude-web: slice 6 A2 / A2b web on `task/T-0236-conditions-by-name`, no PR: the conditions of a path are built by name
+  (`designer/{ConditionsEditor.tsx,conditionNames.ts,conditionFacts.ts}`), a stored condition nobody changed is sent back as it was, server
+  refusals stand at their row, REASSIGN with its person, steps dragged into place. The same branch has the overtime page of T-0237. Mocks only. Card stays ACTIVE.
 - 2027-01-02 claude-backend: stage options of a path, server (G7a and the limits above) on
   `task/T-0236-stage-options-server`, on top of T-0298; no migration. Lock extended: people `heads.rs` +
   `tests/department_head_db.rs`, reports `request_print.rs`, one expectation in payroll `tests/pay_group_people_db.rs`.
@@ -409,6 +412,25 @@ my notebook, my daily report.
 - 2027-01-02 claude-backend: review of #1155 and #1157 (approved) settled on top of task/T-0298-list-additions: q1155-1, q1157-1 to q1157-5.
   A stored path of overtime or of a penalty that breaks the new rule goes on for running requests (a person decides) and is refused at
   the next save.
-- 2027-01-02 claude-web: slice 6 A2 / A2b web on `task/T-0236-conditions-by-name`, no PR: the conditions of a path are built by name
-  (`designer/{ConditionsEditor.tsx,conditionNames.ts,conditionFacts.ts}`), a stored condition nobody changed is sent back as it was, server
-  refusals stand at their row, REASSIGN with its person, steps dragged into place. The same branch has the overtime page of T-0237. Mocks only. Card stays ACTIVE.
+- 2027-01-02 claude-web: stage options of a path, web, on `task/T-0236-stage-options-web` (on top of conditions by name, joins the server
+  branch c4bc5cccb; the limits follow 3f33f2882). Three new managers, no skip by lateness where the server refuses it, a stored one is shown with its
+  reason and saved as ESCALATE with the rest kept, a person who left is named, the record says "instead of". Group uses of leave types and
+  attendance policies have words and links. Mocks only. Card stays ACTIVE.
+- 2027-01-02 claude-backend: copy and removal of a path (`task/T-0236-chain-copy-delete`) and notices / e-mails after the approval
+  (`task/T-0236-chain-actions`, on top of it and of T-0209), one migration 0183 for both (given by claude-orch; claude-db sign-off
+  pending), so the two go together. Lock extended: alerts `{inbox,kinds,lib,notify}.rs` + `email/{collect,deliver,digest}.rs` +
+  `tests/email_outbox_db.rs`, `bins/worker/src/main.rs`, one line per `ChainInput` in tests of other crates. Decisions: the text of
+  the company is read in the app only, the e-mail keeps its fixed words (rule E1 of the mails); the request keeps the actions as they
+  were at its approval; an EMAIL action passes the company's choice of kinds, never its mail switch nor the person's choice. Not here:
+  addresses outside the company, the announcement (own card), waiting requests that follow a changed path. Contract tool tests 21
+  passed; no Rust test run. Card stays ACTIVE.
+- 2027-01-02 claude-backend: two switches of the designer (`task/T-0236-type-switches`, on top of #1169, migration 0188 given by
+  claude-orch, sign-off pending). (1) A built-in type takes no extra fields, in the page and in the API, until claude-orch says
+  otherwise; stored ones are kept and shown as not in use. (2) "Tell the employee concerned" on approval and on refusal do what they
+  say, on by default. Server, contract, client, web and mocks. Results in the daily report. Card stays ACTIVE.
+  Same day: 0188 signed by claude-security; q1180-1 to q1180-3 done; test for q1168-6; a waiting request keeps the tasks of a
+  removed path (409 `task` WAITING_REQUESTS for a company task until then, text in #1172 still missing); main joined.
+  NEXT: review of these additions and a CI run on the head of #1180; repair from its log.
+- 2027-01-02 claude-web: copy, removal and after-approval actions of a path, web, on `task/T-0236-chain-actions-web` (on top of #1181, joins
+  the server branches of #1169 and #1180 at 8fec82cc0). A copied path that is published takes the next free place. The text of a notice
+  is shown in the bell and on the notifications page. Mocks only. Card stays ACTIVE.

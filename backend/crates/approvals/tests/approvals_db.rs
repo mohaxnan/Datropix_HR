@@ -31,7 +31,11 @@ use kernel::{AppError, CivilDate, ErrorCode, FakeClock, PageRequest, TenantConte
 use serde_json::json;
 use uuid::Uuid;
 
-const REGISTRY: Registry = Registry::new(&[access::PERMISSIONS, approvals::PERMISSIONS]);
+const REGISTRY: Registry = Registry::new(&[
+    access::PERMISSIONS,
+    alerts::PERMISSIONS,
+    approvals::PERMISSIONS,
+]);
 static ACCESS: RoleAccess = RoleAccess;
 
 /// An org directory with a manager chain per subject (membership = subject).
@@ -213,6 +217,7 @@ impl World {
                 &RequestMeta::default(),
                 created.id,
                 &ChainInput {
+                    after_actions: None,
                     name: format!("chain {priority}"),
                     priority,
                     condition,
@@ -631,6 +636,21 @@ async fn a_reader_of_a_request_is_told_no_more_than_its_page_tells_him() {
     assert_eq!(told.status, RequestStatus::InApproval);
     assert!(!told.sees_answers);
     assert!(reader(w.hr, about_him).await.unwrap().sees_answers);
+
+    // q1168-6: an amount is withheld from whoever reads requests without the right to loans, and from
+    // nobody who is part of this one.
+    let steps = vec![manager_step(1, 0, OnTimeout::Escalate)];
+    w.request_type_of(Some("loans"), "loan", vec![(0, None, steps)])
+        .await;
+    let loan = json!({"principal": 500_000});
+    let loan = w.submit(w.employee, "loan", loan).await.unwrap().id;
+    for (who, hidden) in [(w.hr, true), (w.manager, false), (w.employee, false)] {
+        assert_eq!(reader(who, loan).await.unwrap().facts_hidden, hidden);
+        let page = approvals::requests::get(&w.engine(), &w.caller(who), loan)
+            .await
+            .unwrap();
+        assert_eq!(page.facts_withheld, hidden);
+    }
 }
 
 #[tokio::test]
@@ -718,6 +738,13 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
             json!({"leave_type_code": "annual", "days": 20}),
             "days",
         ),
+        "leave_change" => (
+            "leave_change",
+            json!({"leave_request_id": Uuid::now_v7(), "kind": "EXTEND", "leave_type_code": "annual", "days": 3,
+                "start_date": "2026-12-01", "end_date_before": "2026-12-10", "end_date_after": "2026-12-13",
+                "pay_may_differ": false}),
+            "days",
+        ),
         "attendance_correction" => ("time", json!({"work_date": "2026-12-01"}), "work_date"),
         "short_absence" => (
             "time",
@@ -761,6 +788,11 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
             "discipline",
             json!({"violation_code": "V01", "occurrence": 2, "penalty_kind": "DEDUCTION", "deduction_amount": 50_000}),
             "deduction_amount",
+        ),
+        "violation_report" => (
+            "discipline",
+            json!({"violation_code": "V01", "severity": "HIGH"}),
+            "violation_code",
         ),
         "custody_request" => (
             "custody",
@@ -1595,6 +1627,7 @@ async fn the_system_never_approves_money_or_past_a_module_rule() {
         &RequestMeta::default(),
         loan,
         &ChainInput {
+            after_actions: None,
             name: "system".into(),
             priority: 0,
             condition: None,
@@ -1614,6 +1647,7 @@ async fn the_system_never_approves_money_or_past_a_module_rule() {
         &RequestMeta::default(),
         loan,
         &ChainInput {
+            after_actions: None,
             name: "refuse".into(),
             priority: 5,
             condition: None,
@@ -1897,6 +1931,7 @@ async fn silence_never_passes_the_last_step() {
             &RequestMeta::default(),
             kind,
             &ChainInput {
+                after_actions: None,
                 name: "silent".into(),
                 priority: 7,
                 condition: None,
@@ -1957,6 +1992,7 @@ async fn silence_never_leaves_a_request_to_automatic_steps() {
         &RequestMeta::default(),
         kind,
         &ChainInput {
+            after_actions: None,
             name: "silent".into(),
             priority: 7,
             condition: None,
@@ -2206,6 +2242,7 @@ async fn a_timeout_hands_the_step_to_its_named_employee() {
                 &RequestMeta::default(),
                 handover,
                 &ChainInput {
+                    after_actions: None,
                     name: "more".into(),
                     priority: 7,
                     condition: None,
@@ -2289,6 +2326,7 @@ async fn a_person_must_approve(w: &World, module: &str, code: &str) {
         .request_type_of(Some(module), code, vec![(0, None, two_steps)])
         .await;
     let chain = |name: &str, priority, steps| ChainInput {
+        after_actions: None,
         name: name.into(),
         priority,
         condition: None,
@@ -2399,6 +2437,7 @@ async fn a_kind_that_needs_a_person_is_never_approved_by_the_system_or_the_clock
         &RequestMeta::default(),
         correction,
         &ChainInput {
+            after_actions: None,
             name: "automatic".into(),
             priority: 0,
             condition: None,
@@ -2430,6 +2469,7 @@ async fn a_resignation_is_never_rejected_by_the_system() {
         )
         .await;
     let rejecting = |priority| ChainInput {
+        after_actions: None,
         name: "automatic".into(),
         priority,
         condition: None,
@@ -3148,4 +3188,272 @@ async fn my_approvals_hold_what_waits_and_what_i_decided() {
         .unwrap();
     assert_eq!(ids(w.other, all(), 50).await, [(open, false)]);
     assert_eq!(ids(w.manager, all(), 1).await, [(open, false)]);
+}
+
+/// T-0236: a path is copied switched off and removed for good; a request that waits on it goes on, and the last path without
+/// conditions stays.
+#[tokio::test]
+async fn a_path_is_copied_and_removed() {
+    use approvals::config::{ChainCopyInput, copy_chain, list_chains, remove_chain};
+
+    let w = World::new().await;
+    let condition = json!({"field": "request.days", "op": "gte", "value": 5});
+    let step = || vec![manager_step(1, 2, OnTimeout::Escalate)];
+    let request_type = w
+        .request_type(
+            "leave",
+            vec![(5, Some(condition.clone()), step()), (0, None, step())],
+        )
+        .await;
+    let (engine, hr) = (w.engine(), w.caller(w.hr));
+    let meta = RequestMeta::default();
+    let listed = async || list_chains(&engine, &hr, request_type).await.unwrap().items;
+    let chains = listed().await;
+    let (long, fallback) = (chains[0].clone(), chains[1].clone());
+    let waiting = w
+        .submit(w.employee, "leave", json!({"days": 6}))
+        .await
+        .unwrap();
+    assert_eq!(waiting.chain_id, long.id);
+
+    let named = |name: &str| ChainCopyInput { name: name.into() };
+    let copy = copy_chain(&engine, &hr, &meta, long.id, &named(" Second "))
+        .await
+        .unwrap();
+    assert_eq!(
+        (copy.name.as_str(), copy.active, copy.version),
+        ("Second", false, 1)
+    );
+    assert_eq!(copy.condition, Some(condition));
+    assert_eq!((&copy.steps, copy.priority), (&long.steps, long.priority));
+    assert_eq!(listed().await.len(), 3);
+    let nameless = copy_chain(&engine, &hr, &meta, long.id, &named(" "))
+        .await
+        .unwrap_err();
+    assert_eq!(nameless.details[0].field, "name");
+
+    // Only who manages the types.
+    for who in [w.manager, w.employee] {
+        let who = w.caller(who);
+        let copied = copy_chain(&engine, &who, &meta, long.id, &named("No")).await;
+        assert_eq!(copied.unwrap_err().code, ErrorCode::Forbidden);
+        let removed = remove_chain(&engine, &who, &meta, long.id, None).await;
+        assert_eq!(removed.unwrap_err().code, ErrorCode::Forbidden);
+    }
+
+    let conflict = |result: Result<(), AppError>| {
+        let error = result.unwrap_err();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        error.details[0].code.clone()
+    };
+    let stale = remove_chain(&engine, &hr, &meta, long.id, Some(long.version + 1)).await;
+    assert_eq!(conflict(stale), "STALE_VERSION");
+    let last = remove_chain(&engine, &hr, &meta, fallback.id, None).await;
+    assert_eq!(conflict(last), "LAST_FALLBACK");
+    remove_chain(&engine, &hr, &meta, long.id, Some(long.version))
+        .await
+        .unwrap();
+    let left: Vec<_> = listed().await.iter().map(|chain| chain.id).collect();
+    assert_eq!(left, [fallback.id, copy.id]);
+    // Gone for every use.
+    let again = remove_chain(&engine, &hr, &meta, long.id, None).await;
+    assert_eq!(again.unwrap_err().code, ErrorCode::NotFound);
+    let copied = copy_chain(&engine, &hr, &meta, long.id, &named("No")).await;
+    assert_eq!(copied.unwrap_err().code, ErrorCode::NotFound);
+
+    // The waiting request goes on; a new one takes the path that is left.
+    let approved = w
+        .decide(w.manager, waiting.id, Decision::Approve, waiting.activation)
+        .await
+        .unwrap();
+    assert_eq!(approved.status, RequestStatus::Approved);
+    let next = w
+        .submit(w.employee, "leave", json!({"days": 6}))
+        .await
+        .unwrap();
+    assert_eq!(next.chain_id, fallback.id);
+
+    // Another path without conditions: now this one may go.
+    let second = copy_chain(&engine, &hr, &meta, fallback.id, &named("Other"))
+        .await
+        .unwrap();
+    let input = ChainInput {
+        after_actions: None,
+        name: second.name.clone(),
+        priority: 1,
+        condition: None,
+        steps: second.steps.clone(),
+        active: true,
+    };
+    approvals::config::update_chain(&engine, &hr, &meta, second.id, None, &input)
+        .await
+        .unwrap();
+    remove_chain(&engine, &hr, &meta, fallback.id, None)
+        .await
+        .unwrap();
+}
+
+/// T-0236: who the path names is told once the request is approved, in the app or also by mail, with the text of the company
+/// as it was at the approval; nobody is told the same thing twice, and a repeated job adds nothing.
+#[tokio::test]
+async fn a_path_tells_people_after_the_approval() {
+    use approvals::after_actions::{AfterAction, AfterActionKind, AfterActionTo, PathTexts, run};
+    use approvals::config::{ChainCopyInput, copy_chain, list_chains, update_chain};
+
+    let w = World::new().await;
+    let steps = || vec![manager_step(1, 2, OnTimeout::Escalate)];
+    let request_type = w.request_type("leave", vec![(0, None, steps())]).await;
+    let (engine, hr) = (w.engine(), w.caller(w.hr));
+    let meta = RequestMeta::default();
+    let chain = list_chains(&engine, &hr, request_type).await.unwrap().items[0].clone();
+    assert!(chain.after_actions.is_empty());
+
+    let action = |kind, to, text_en: Option<&str>| AfterAction {
+        kind,
+        to,
+        text_ar: None,
+        text_en: text_en.map(str::to_owned),
+    };
+    let person = |who: Principal| AfterActionTo {
+        membership_ids: vec![who.membership_id],
+        ..AfterActionTo::default()
+    };
+    let save = async |actions: Option<Vec<AfterAction>>| {
+        let input = ChainInput {
+            name: chain.name.clone(),
+            priority: 0,
+            condition: None,
+            steps: steps(),
+            active: true,
+            after_actions: actions,
+        };
+        update_chain(&engine, &hr, &meta, chain.id, None, &input).await
+    };
+    let to_role = |code: &str| AfterActionTo {
+        role_codes: vec![code.to_owned()],
+        ..AfterActionTo::default()
+    };
+    let requester = AfterActionTo {
+        requester: true,
+        ..AfterActionTo::default()
+    };
+    let stranger = AfterActionTo {
+        membership_ids: vec![Uuid::now_v7()],
+        ..AfterActionTo::default()
+    };
+    let refused = save(Some(vec![action(
+        AfterActionKind::Notice,
+        AfterActionTo::default(),
+        None,
+    )]))
+    .await
+    .unwrap_err();
+    assert_eq!(refused.details[0].field, "after_actions[0].to");
+    let refused = save(Some(vec![
+        action(AfterActionKind::Notice, to_role("no_such_role"), None),
+        action(AfterActionKind::Email, stranger, None),
+    ]))
+    .await
+    .unwrap_err();
+    let fields: Vec<_> = refused.details.iter().map(|d| d.field.as_str()).collect();
+    assert_eq!(
+        fields,
+        [
+            "after_actions[0].to.role_codes[0]",
+            "after_actions[1].to.membership_ids[0]"
+        ]
+    );
+
+    let actions = vec![
+        action(
+            AfterActionKind::Notice,
+            to_role("hr_admin"),
+            Some(" Bring the papers "),
+        ),
+        action(
+            AfterActionKind::Email,
+            person(w.other),
+            Some("Bring the papers"),
+        ),
+        // The one who sent it knows already: no second notice, but a mail about the first.
+        action(AfterActionKind::Email, requester, None),
+        action(AfterActionKind::Notice, person(w.employee), None),
+    ];
+    let saved = save(Some(actions)).await.unwrap();
+    assert_eq!(saved.after_actions.len(), 4);
+    assert_eq!(
+        saved.after_actions[0].text_en.as_deref(),
+        Some("Bring the papers")
+    );
+    let named: Vec<_> = saved.people.iter().map(|one| one.membership_id).collect();
+    assert!(named.contains(&w.other.membership_id) && named.contains(&w.employee.membership_id));
+    // A page that knows nothing of them leaves them as they are; a copy takes them along.
+    assert_eq!(save(None).await.unwrap().after_actions, saved.after_actions);
+    let copy_name = ChainCopyInput {
+        name: "Copy".into(),
+    };
+    let copy = copy_chain(&engine, &hr, &meta, chain.id, &copy_name).await;
+    assert_eq!(copy.unwrap().after_actions, saved.after_actions);
+
+    let request = w
+        .submit(w.employee, "leave", json!({"days": 2}))
+        .await
+        .unwrap();
+    let run_job = async || {
+        let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+        let written = run(&engine, &mut tx, request.id).await.unwrap();
+        tx.commit().await.unwrap();
+        written
+    };
+    // Nothing before the approval.
+    assert_eq!(run_job().await, 0);
+    w.decide(w.manager, request.id, Decision::Approve, request.activation)
+        .await
+        .unwrap();
+    // The path changes before the job runs: the request goes by what was there at its approval.
+    save(Some(Vec::new())).await.unwrap();
+    assert_eq!(run_job().await, 2);
+    assert_eq!(run_job().await, 0);
+
+    // (kind, in the app only, mail asked) of each person's notices about the approval.
+    let has = async |who: Principal| {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let rows: Vec<(bool, bool)> = sqlx::query_as(
+            "SELECT in_app_only, mail_asked FROM notifications WHERE tenant_id = $1 \
+               AND recipient_membership_id = $2 AND kind = 'REQUEST_APPROVED'",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(who.membership_id)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        rows
+    };
+    assert_eq!(has(w.hr).await, [(true, false)]);
+    assert_eq!(has(w.other).await, [(false, true)]);
+    assert_eq!(has(w.employee).await, [(false, true)]);
+    assert!(has(w.manager).await.is_empty());
+
+    // The reader sees the text; the row holds only the number of the action.
+    let module = alerts::Alerts::new(
+        w.db.app_user().clone(),
+        w.clock.clone(),
+        Arc::new(alerts::NoNames),
+    )
+    .with_texts(Arc::new(PathTexts));
+    let page = PageRequest::new(None, None).unwrap();
+    let text_for = async |who: Principal| {
+        let filter = alerts::inbox::NotificationFilter::default();
+        let list = alerts::inbox::list(&module, &w.caller(who), filter, &page)
+            .await
+            .unwrap();
+        list.items
+            .into_iter()
+            .find(|one| one.entity_id == request.id && one.params.message_no.is_some())
+            .and_then(|one| one.message?.text_en)
+    };
+    assert_eq!(text_for(w.hr).await.as_deref(), Some("Bring the papers"));
+    assert_eq!(text_for(w.other).await.as_deref(), Some("Bring the papers"));
+    assert_eq!(text_for(w.employee).await, None);
 }

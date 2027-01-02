@@ -482,11 +482,7 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
         "إيقاف عن العمل بدون أجر",
         "Unpaid suspension",
     ),
-    (
-        "DISCIPLINARY_REFUND",
-        "استرداد جزاء بعد الاعتراض",
-        "Penalty refund (objection)",
-    ),
+    ("DISCIPLINARY_REFUND", "استرداد مبلغ جزاء", "Penalty refund"),
     (
         "CUSTODY_DAMAGE",
         "خصم تلف أو فقد عهدة",

@@ -1,0 +1,618 @@
+//! The log of violations (T-0299): every violation of the people the reader may read (`discipline.violation.read`, per
+//! person), searched, filtered, sorted and counted, and the place of one of them in that same list. One function decides
+//! what is in the list and in which order ([`found`]); the page, the counts, the total, previous and next all come from it,
+//! so none of them tells of a violation out of reach.
+//!
+//! A reader's own violations are left out unless he may also record on himself, the rule of the other HR views
+//! (`violations::forbid_self_read`); nobody reads the investigation notes here.
+
+use std::cmp::Ordering;
+use std::collections::HashMap;
+
+use access::{Caller, Target};
+use chrono::NaiveDate;
+use db::TenantTx;
+use kernel::{AppError, CivilDate, EmployeeRef, Money, PageInfo, PageRequest, Timestamp};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::exemptions::{self, ViolationExemption};
+use crate::objections::{self, ObjectionStatus};
+use crate::rules::Penalty;
+use crate::types::ViolationSeverity;
+use crate::violations::{
+    DeductionStatus, Violation, ViolationStatus, forbid_self_read, load, load_many,
+};
+use crate::{
+    Discipline, VIOLATION_READ, VIOLATION_RECORD, invalid, query_failed, require_on_employee,
+};
+
+const Q_MAX: usize = 100;
+/// Search hits by name: more people than any company has.
+const NAMES_MAX: i64 = 100_000;
+
+/// OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his
+/// objection was accepted. CLOSED: every other one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ViolationLogState {
+    Open,
+    Closed,
+    Exempted,
+}
+
+/// The state of a violation: an open objection opens also a case he was exempted from.
+pub fn state_of(
+    status: ViolationStatus,
+    objection: Option<ObjectionStatus>,
+    exempted: bool,
+) -> ViolationLogState {
+    if status == ViolationStatus::PendingApproval || objection == Some(ObjectionStatus::Submitted) {
+        ViolationLogState::Open
+    } else if exempted || objection == Some(ObjectionStatus::Accepted) {
+        ViolationLogState::Exempted
+    } else {
+        ViolationLogState::Closed
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ViolationLogSort {
+    #[default]
+    Number,
+    OccurredOn,
+    NameAr,
+    NameEn,
+    Severity,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "UPPERCASE")]
+pub enum ViolationLogOrder {
+    Asc,
+    #[default]
+    Desc,
+}
+
+/// What the reader looks for; everything unset = every violation in reach.
+#[derive(Debug, Clone, Default)]
+pub struct ViolationLogFilter {
+    /// Part of the name or the employee number, or the number of the violation.
+    pub q: Option<String>,
+    pub state: Option<ViolationLogState>,
+    pub category: Option<String>,
+    pub severity: Option<ViolationSeverity>,
+    pub employee_id: Option<Uuid>,
+    pub from: Option<CivilDate>,
+    pub to: Option<CivilDate>,
+    pub sort: ViolationLogSort,
+    pub order: ViolationLogOrder,
+}
+
+/// One violation in the log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ViolationLogEntry {
+    pub id: Uuid,
+    pub number: i64,
+    pub employee: EmployeeRef,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub job_title_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub job_title_en: Option<String>,
+    pub violation_code: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub violation_name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub violation_name_en: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub category: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub severity: Option<ViolationSeverity>,
+    pub occurred_on: CivilDate,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(required = true, pattern = r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    )]
+    pub occurred_time: Option<String>,
+    pub created_at: Timestamp,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub reporter: Option<EmployeeRef>,
+    pub prior_count: i32,
+    pub occurrence: i32,
+    pub penalty: Penalty,
+    pub status: ViolationStatus,
+    pub state: ViolationLogState,
+    pub deduction_status: DeductionStatus,
+    pub deduction_amount: Money,
+    pub deducted_amount: Money,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub objection_status: Option<ObjectionStatus>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub exempted_at: Option<Timestamp>,
+    pub attachment_owner_id: Uuid,
+    pub attachment_count: i64,
+}
+
+/// How many fit the filters, whatever `state` was asked for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ViolationLogCounts {
+    pub open: i64,
+    pub closed: i64,
+    pub exempted: i64,
+    pub all: i64,
+}
+
+/// One page of the violation log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ViolationLogPage {
+    pub items: Vec<ViolationLogEntry>,
+    pub counts: ViolationLogCounts,
+    pub total: i64,
+    pub page: PageInfo,
+}
+
+/// The place of a violation in the list with the filters and the order asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ViolationLogPosition {
+    /// 1 = the first of the list.
+    pub number: i64,
+    pub total: i64,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub previous_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub next_id: Option<Uuid>,
+}
+
+/// One violation of the log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ViolationLogDetail {
+    pub entry: ViolationLogEntry,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub position: Option<ViolationLogPosition>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub exemption: Option<ViolationExemption>,
+    pub shared_with_employee: bool,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub report_id: Option<Uuid>,
+    pub can_exempt: bool,
+    pub exempt_taken_amount: Money,
+}
+
+/// The list: needs `discipline.violation.read` at any reach. 400 `q` TOO_LONG, `to` BEFORE_FROM, `cursor` INVALID_VALUE.
+pub async fn list(
+    module: &Discipline,
+    caller: &Caller<'_>,
+    filter: &ViolationLogFilter,
+    page: &PageRequest,
+) -> Result<ViolationLogPage, AppError> {
+    let after = page
+        .cursor
+        .as_deref()
+        .map(|text| Uuid::try_parse(text).map_err(|_| invalid("cursor", "INVALID_VALUE")))
+        .transpose()?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let list = found(&mut tx, caller, filter).await?;
+    // The cursor is the last violation of the page before: it goes on behind it, also when new ones came in.
+    let start = match after {
+        None => 0,
+        Some(last) => {
+            1 + list
+                .keys
+                .iter()
+                .position(|key| key.id == last)
+                .ok_or_else(|| invalid("cursor", "INVALID_VALUE"))?
+        }
+    };
+    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    let ids: Vec<Uuid> = list
+        .keys
+        .iter()
+        .skip(start)
+        .take(limit)
+        .map(|key| key.id)
+        .collect();
+    let more = list.keys.len() > start + ids.len();
+    let violations = load_many(&mut tx, &ids).await?;
+    let items = entries_of(&mut tx, violations).await?;
+    tx.commit().await?;
+    let page = match ids.last().filter(|_| more) {
+        Some(last) => {
+            PageInfo::more(last.simple().to_string()).map_err(|_| AppError::internal())?
+        }
+        None => PageInfo::last(),
+    };
+    Ok(ViolationLogPage {
+        items,
+        counts: list.counts,
+        total: count(list.keys.len()),
+        page,
+    })
+}
+
+/// One violation with its place in the list of `filter`. The rights of `violations::get`.
+pub async fn get(
+    module: &Discipline,
+    caller: &Caller<'_>,
+    id: Uuid,
+    filter: &ViolationLogFilter,
+) -> Result<ViolationLogDetail, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, VIOLATION_READ).await?;
+    let violation = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    require_on_employee(&mut tx, caller, VIOLATION_READ, violation.employee_id).await?;
+    forbid_self_read(&mut tx, caller, violation.employee_id).await?;
+    let keys = found(&mut tx, caller, filter).await?.keys;
+    let position = keys
+        .iter()
+        .position(|key| key.id == id)
+        .map(|at| ViolationLogPosition {
+            number: count(at + 1),
+            total: count(keys.len()),
+            previous_id: at
+                .checked_sub(1)
+                .and_then(|at| keys.get(at))
+                .map(|key| key.id),
+            next_id: keys.get(at + 1).map(|key| key.id),
+        });
+    let mut exemption = exemptions::of_violation(&mut tx, id).await?;
+    let me = caller.principal.membership_id;
+    if people::directory::employee_of_membership(&mut tx, me).await? == Some(violation.employee_id)
+        && let Some(exemption) = exemption.as_mut()
+    {
+        exemption.reason = None;
+    }
+    let can_exempt = exemptions::may_exempt(&mut tx, caller, &violation).await?;
+    let taken = if can_exempt {
+        exemptions::taken_of(&violation)
+    } else {
+        0
+    };
+    let shared_with_employee = violation.case.shared;
+    let report_id = violation.case.report_id;
+    let entry = entries_of(&mut tx, vec![violation])
+        .await?
+        .pop()
+        .ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(ViolationLogDetail {
+        entry,
+        position,
+        exemption,
+        shared_with_employee,
+        report_id,
+        can_exempt,
+        exempt_taken_amount: Money::from_halalas(taken),
+    })
+}
+
+// --- the list -------------------------------------------------------------------------------------
+
+/// What the list is sorted and counted by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Key {
+    id: Uuid,
+    employee_id: Uuid,
+    number: i64,
+    occurred_on: NaiveDate,
+    severity: Option<ViolationSeverity>,
+}
+
+struct Found {
+    /// With the state asked for, in the order asked for.
+    keys: Vec<Key>,
+    counts: ViolationLogCounts,
+}
+
+fn count(of: usize) -> i64 {
+    i64::try_from(of).unwrap_or(i64::MAX)
+}
+
+/// The people whose violations `caller` reads: `None` = everybody. And he himself, when his own are left out.
+async fn reach(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+) -> Result<(Option<Vec<Uuid>>, Option<Uuid>), AppError> {
+    let grants = caller.grants(tx, VIOLATION_READ).await?;
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    let hidden = match own {
+        Some(own) if !crate::holds_on(tx, caller, VIOLATION_RECORD, own).await? => Some(own),
+        _ => None,
+    };
+    if grants.has_all() {
+        return Ok((None, hidden));
+    }
+    let with_violations: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT employee_id FROM discipline_violations WHERE tenant_id = $1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list employees with violations"))?;
+    let subjects = people::directory::subjects_of(tx, &with_violations).await?;
+    let covered = subjects
+        .into_iter()
+        .filter(|(_, subject)| grants.covers(&caller.principal, &Target::Subject(subject.clone())))
+        .map(|(id, _)| id)
+        .collect();
+    Ok((Some(covered), hidden))
+}
+
+/// One row of the list as the database answers it.
+type Row = (
+    Uuid,
+    Uuid,
+    i64,
+    NaiveDate,
+    Option<String>,
+    String,
+    Option<String>,
+    bool,
+);
+
+async fn found(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    filter: &ViolationLogFilter,
+) -> Result<Found, AppError> {
+    let (reach, hidden) = reach(tx, caller).await?;
+    let text = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+    if text.is_some_and(|text| text.chars().count() > Q_MAX) {
+        return Err(invalid("q", "TOO_LONG"));
+    }
+    if filter
+        .from
+        .zip(filter.to)
+        .is_some_and(|(from, to)| to < from)
+    {
+        return Err(invalid("to", "BEFORE_FROM"));
+    }
+    let named = match text {
+        Some(text) => people::insights::ids_matching_name(tx, text, NAMES_MAX).await?,
+        None => Vec::new(),
+    };
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT v.id, v.employee_id, v.number, v.occurred_on, v.severity, v.status, o.status, x.violation_id IS NOT NULL \
+         FROM discipline_violations v \
+         LEFT JOIN discipline_violation_types t ON t.tenant_id = v.tenant_id AND t.code = v.violation_code \
+         LEFT JOIN discipline_objections o ON o.tenant_id = v.tenant_id AND o.violation_id = v.id \
+         LEFT JOIN discipline_exemptions x ON x.tenant_id = v.tenant_id AND x.violation_id = v.id \
+         WHERE v.tenant_id = $1 AND ($2::uuid[] IS NULL OR v.employee_id = ANY($2)) \
+           AND ($3::uuid IS NULL OR v.employee_id <> $3) AND ($4::uuid IS NULL OR v.employee_id = $4) \
+           AND ($5::text IS NULL OR t.category = $5) AND ($6::text IS NULL OR v.severity = $6) \
+           AND ($7::date IS NULL OR v.occurred_on >= $7) AND ($8::date IS NULL OR v.occurred_on <= $8) \
+           AND ($9::text IS NULL OR v.number::text = ltrim($9, '#') OR v.employee_id = ANY($10))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(reach)
+    .bind(hidden)
+    .bind(filter.employee_id)
+    .bind(&filter.category)
+    .bind(filter.severity.map(ViolationSeverity::db_value))
+    .bind(filter.from.map(|day| day.as_naive()))
+    .bind(filter.to.map(|day| day.as_naive()))
+    .bind(text)
+    .bind(named)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list the violation log"))?;
+    let mut counts = ViolationLogCounts::default();
+    let mut keys = Vec::with_capacity(rows.len());
+    for (id, employee_id, number, occurred_on, severity, status, objection, exempted) in rows {
+        let status = ViolationStatus::from_db(&status).ok_or_else(AppError::internal)?;
+        let objection = objection
+            .as_deref()
+            .map(|text| ObjectionStatus::from_db(text).ok_or_else(AppError::internal))
+            .transpose()?;
+        let state = state_of(status, objection, exempted);
+        counts.all += 1;
+        match state {
+            ViolationLogState::Open => counts.open += 1,
+            ViolationLogState::Closed => counts.closed += 1,
+            ViolationLogState::Exempted => counts.exempted += 1,
+        }
+        if filter.state.is_none_or(|wanted| wanted == state) {
+            keys.push(Key {
+                id,
+                employee_id,
+                number,
+                occurred_on,
+                severity: severity.as_deref().and_then(ViolationSeverity::from_db),
+            });
+        }
+    }
+    let names = match filter.sort {
+        ViolationLogSort::NameAr | ViolationLogSort::NameEn => {
+            let people: Vec<Uuid> = keys.iter().map(|key| key.employee_id).collect();
+            people::insights::employee_refs(tx, &people)
+                .await?
+                .into_iter()
+                .map(|person| {
+                    let name = if filter.sort == ViolationLogSort::NameAr {
+                        person.full_name_ar
+                    } else {
+                        person.full_name_en.to_lowercase()
+                    };
+                    (person.id, name)
+                })
+                .collect()
+        }
+        _ => HashMap::new(),
+    };
+    keys.sort_by(|a, b| compare(a, b, filter.sort, filter.order, &names));
+    Ok(Found { keys, counts })
+}
+
+/// Equal ones by their number, in the same direction; violations without a severity last either way.
+fn compare(
+    a: &Key,
+    b: &Key,
+    sort: ViolationLogSort,
+    order: ViolationLogOrder,
+    names: &HashMap<Uuid, String>,
+) -> Ordering {
+    let turned = |one: Ordering| match order {
+        ViolationLogOrder::Asc => one,
+        ViolationLogOrder::Desc => one.reverse(),
+    };
+    let first = match sort {
+        ViolationLogSort::Number => Ordering::Equal,
+        ViolationLogSort::OccurredOn => turned(a.occurred_on.cmp(&b.occurred_on)),
+        ViolationLogSort::NameAr | ViolationLogSort::NameEn => {
+            turned(names.get(&a.employee_id).cmp(&names.get(&b.employee_id)))
+        }
+        ViolationLogSort::Severity => match (a.severity, b.severity) {
+            (Some(a), Some(b)) => turned(a.cmp(&b)),
+            (a, b) => b.is_some().cmp(&a.is_some()),
+        },
+    };
+    first.then_with(|| turned(a.number.cmp(&b.number)))
+}
+
+/// The record its files are under: the report it came from, else the violation.
+fn files_of(violation: &Violation) -> Uuid {
+    violation.case.report_id.unwrap_or(violation.id)
+}
+
+async fn entries_of(
+    tx: &mut TenantTx,
+    violations: Vec<Violation>,
+) -> Result<Vec<ViolationLogEntry>, AppError> {
+    let people: Vec<Uuid> = violations.iter().map(|v| v.employee_id).collect();
+    let refs: HashMap<Uuid, EmployeeRef> = people::insights::employee_refs(tx, &people)
+        .await?
+        .into_iter()
+        .map(|person| (person.id, person))
+        .collect();
+    let titles = people::placements::job_titles_of(tx, &people).await?;
+    let mut recorders: HashMap<Uuid, Uuid> = HashMap::new();
+    for v in &violations {
+        // Rows recorded before T-0142 name nobody: who sent the penalty for approval recorded it.
+        let recorder = match v.case.recorded_by {
+            Some(recorder) => Some(recorder),
+            None => objections::recorder_of(tx, v.id).await?,
+        };
+        if let Some(recorder) = recorder {
+            recorders.insert(v.id, recorder);
+        }
+    }
+    let members: Vec<Uuid> = recorders.values().copied().collect();
+    let reporters = people::insights::refs_by_employee_or_membership(tx, &members).await?;
+    let ids: Vec<Uuid> = violations.iter().map(files_of).collect();
+    let files =
+        files::lifecycle::count_of_records(tx, crate::attachments::OWNER_TYPE, &ids).await?;
+    violations
+        .into_iter()
+        .map(|v| {
+            let title = titles.get(&v.employee_id);
+            Ok(ViolationLogEntry {
+                employee: refs
+                    .get(&v.employee_id)
+                    .cloned()
+                    .ok_or_else(AppError::internal)?,
+                job_title_ar: title.map(|title| title.0.clone()),
+                job_title_en: title.and_then(|title| title.1.clone()),
+                reporter: recorders
+                    .get(&v.id)
+                    .and_then(|who| reporters.get(who))
+                    .cloned(),
+                state: state_of(v.status, v.objection_status, v.exempted_at.is_some()),
+                attachment_owner_id: files_of(&v),
+                attachment_count: files.get(&files_of(&v)).map_or(0, |count| count.usable),
+                id: v.id,
+                number: v.case.number,
+                violation_code: v.violation_code,
+                violation_name_ar: v.violation_name_ar,
+                violation_name_en: v.violation_name_en,
+                category: v.case.category,
+                severity: v.case.severity,
+                occurred_on: v.occurred_on,
+                occurred_time: v.case.occurred_time,
+                created_at: v.created_at,
+                prior_count: v.prior_count,
+                occurrence: v.occurrence,
+                penalty: v.penalty,
+                status: v.status,
+                deduction_status: v.deduction_status,
+                deduction_amount: v.deduction_amount,
+                deducted_amount: v.deducted_amount,
+                objection_status: v.objection_status,
+                exempted_at: v.exempted_at,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(number: i64, severity: Option<ViolationSeverity>) -> Key {
+        Key {
+            id: Uuid::nil(),
+            employee_id: Uuid::nil(),
+            number,
+            occurred_on: NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(),
+            severity,
+        }
+    }
+
+    fn sorted(mut keys: Vec<Key>, sort: ViolationLogSort, order: ViolationLogOrder) -> Vec<i64> {
+        keys.sort_by(|a, b| compare(a, b, sort, order, &HashMap::new()));
+        keys.into_iter().map(|key| key.number).collect()
+    }
+
+    #[test]
+    fn a_violation_without_a_severity_comes_last_either_way() {
+        use ViolationSeverity::{High, Low};
+        let keys = || {
+            vec![
+                key(1, None),
+                key(2, Some(High)),
+                key(3, Some(Low)),
+                key(4, Some(High)),
+            ]
+        };
+        let by = ViolationLogSort::Severity;
+        assert_eq!(sorted(keys(), by, ViolationLogOrder::Desc), [4, 2, 3, 1]);
+        assert_eq!(sorted(keys(), by, ViolationLogOrder::Asc), [3, 2, 4, 1]);
+        let plain = ViolationLogSort::default();
+        assert_eq!(
+            sorted(keys(), plain, ViolationLogOrder::default()),
+            [4, 3, 2, 1]
+        );
+    }
+
+    #[test]
+    fn the_state_follows_the_objection_first() {
+        use ViolationLogState::{Closed, Exempted, Open};
+        use ViolationStatus::{Approved, Cancelled, PendingApproval, Rejected};
+        for (status, objection, exempted, state) in [
+            (PendingApproval, None, false, Open),
+            (Approved, None, false, Closed),
+            (Approved, Some(ObjectionStatus::Submitted), false, Open),
+            (Approved, Some(ObjectionStatus::Submitted), true, Open),
+            (Approved, Some(ObjectionStatus::Accepted), false, Exempted),
+            (Approved, Some(ObjectionStatus::Amended), false, Closed),
+            (Approved, None, true, Exempted),
+            (Rejected, None, false, Closed),
+            (Cancelled, None, false, Closed),
+        ] {
+            assert_eq!(state_of(status, objection, exempted), state);
+        }
+    }
+}

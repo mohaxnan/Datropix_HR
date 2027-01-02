@@ -627,6 +627,14 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("deduction_amount", Amount),
         ],
     ),
+    // What a manager reported (T-0299). What he wrote is not here on purpose: a path chosen by it would tell it.
+    (
+        "violation_report",
+        &[
+            reference("violation_code", FactReference::Violation),
+            code("severity", &["LOW", "MEDIUM", "HIGH"]),
+        ],
+    ),
     // The employee's own resignation (T-0257). The reason he gives is not here on purpose: a path
     // chosen by it would tell the reason to people who may not read it.
     (
@@ -636,6 +644,25 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("notice_required_days", Number),
             fact("notice_given_days", Number),
             fact("notice_shortfall_days", Number),
+        ],
+    ),
+    // A change of an approved leave (T-0153). `days` = the dates the leave grows or shrinks by. `pay_may_differ` = a changed
+    // day was in a locked pay run when the change was sent.
+    (
+        "leave_change",
+        &[
+            fact("leave_request_id", Text),
+            code(
+                "kind",
+                &["CANCEL", "EARLY_RETURN", "EXTEND", "CONFIRM_RETURN"],
+            ),
+            reference("leave_type_code", FactReference::LeaveType),
+            fact("days", Number),
+            fact("start_date", Date),
+            fact("end_date_before", Date),
+            fact("end_date_after", Date),
+            fact("return_date", Date),
+            fact("pay_may_differ", FactValueType::YesNo),
         ],
     ),
 ];

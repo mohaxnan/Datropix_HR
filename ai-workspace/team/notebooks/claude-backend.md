@@ -2361,6 +2361,12 @@
   event that the release before never asks for; the engine, its log and its once-per-request key come for free. (2) A forecast that calls the engine's own functions cannot say something else than what opens.
   (3) `task_rules` is listed in `rules::list`: every new kind must be left out there and in `update`. (4) A new part of a request's page takes
   the result of `sees_answers`, not only its error, and what `get` withholds. NEXT: CI of #1168 (joined in #1169).
+- 2027-01-02 T-0236 copy, removal and after-approval actions of a path (#1169, migration 0183). Lessons: (1) what a company writes for
+  a later moment (a text, a list of people) is copied to the record at that moment; read live it would change under somebody who has read it.
+  (2) The mail module asks the company's choice of kinds twice, when it collects and when it sends: an exception must stand in both.
+  (3) `utoipa` closes a request schema by `deny_unknown_fields`, so the contract needs `additionalProperties: false` too; only the contract
+  job sees it. (4) The fields a company adds to a built-in kind are stored but no module asks for them (`requests.rs`, `SubmitInput`).
+  NEXT: CI of #1169 with #1168; repair from its log.
 - The check of sending and locking a run calculates it again and compares (`inputs.rs`). So whatever a new calculation would leave out is refused by itself, if `for_run` leaves it out also for a sent run; only add the plain reason. Look there before writing a check of your own (q1150-1). A flag that says "a settlement has it" tells an employee that he leaves: never show it to himself.
 - 2027-01-02 T-0290 S-F1 the last salary in the settlement (branch `task/T-0290-last-salary-server`, migration 0176). Lessons: (1) do not write a second payroll arithmetic: calculate the month for one person in a savepoint and undo it; take
 - 2027-01-02 T-0290 S-F1 repairs: a trigger function may have been replaced since the migration that made it (`payroll_runs_check_skip`: 0101, then 0110 per pay group). Before CREATE OR REPLACE take the body of the NEWEST migration that names it: `grep -n 'FUNCTION <name>' backend/migrations/*.sql`.
@@ -2369,3 +2375,21 @@
 - 2027-01-02 T-0294 late unpaid leave of a month without a sheet (#1158, migration 0178) and the gaps of the pay groups (#1159). Lessons: (1) an amount that a list shows for a correction must come from the correction itself: a daily wage
   times the days was false where live attendance had taken the day as an absence. (2) A new field of a struct breaks the unit tests that build it: search all `Struct {` also below `mod tests`. (3) A date in the contract is `$ref: CivilDate` or
   `Timestamp`, never `type: string`. (4) Look at `df` during a build turn: others fill the disk too. NEXT: the `rust` job of the third batch; the fixed deduction amount waits on `task/T-0280-fixed-deduction-server` for a word of claude-orch.
+- 2027-01-02 T-0299 violations, server (branch `task/T-0299-violations-server`, migration 0182). Lessons: (1) a request about somebody who must
+  not know of it needs `subject_told: false` in `approvals::kinds`: lists, details, notices and the overdue alert each named him. (2) One job belongs to
+  one approvals module: the record of a second kind is looked up in the same handler. (3) The files of a report stay under its id when it becomes a
+  violation: readers use `attachment_owner_id`, never the id of the violation. NEXT: the first CI run (nothing compiled locally), then the money review.
+  Later the same day: (a) every tenant table needs UNIQUE (tenant_id, id), also a counter nobody refers to; read `crates/db/tests/catalog.rs` before
+  a migration is signed. (b) `alerts::notify` keeps one notice per kind and record: a second event of the same kind needs `.once_per(..)`, or it is
+  dropped without an error. (c) A new fact with codes in the approvals catalogue needs its words in `crates/reports/src/request_words.rs`.
+  (d) `FOR KEY SHARE` needs an UPDATE right on a column. (e) `uuid` is built with v7 only.
+- 2027-01-02 T-0153 changes of an approved leave (branch `task/T-0153-leave-return-server`, migration 0184, not compiled). Lessons: (1) everything that asks "what was in force then" reads `decided_at` / `cancelled_at`, so keep the old version
+  as a closed row instead of editing dates: sheets, locked runs and the sick year stay right without new code. (2) A new approval kind is registered in many places (kinds, fact catalog, names, money, task brief, reports words and print,
+  worker, routes, ops SQL, matrix, isolation, restore seed): grep an existing kind first. (3) `ensure_setup` must also seed it for companies that already use the module. (4) What a decide guard refuses at the last approval can become true again before the job: the job asks again and holds the rows, and somebody is told when it does not apply.
+  (5) Write a day with the module's clock, never `now()` of the database: a test with a fixed clock sees the difference. NEXT: first CI compile, join with the web branch.
+- 2027-01-02 T-0236 type switches (branch task/T-0236-type-switches, migration 0188). Lessons: (1) a stored switch that did nothing
+  holds whatever the page showed, not a choice: before it starts to count, set the rows to what people lived with. (2) A data
+  migration needs NO FORCE / FORCE around its UPDATE, and its test needs two companies plus the proof that the bare UPDATE reaches
+  nothing. (3) `AfterApproval` is read strictly from the row: a new key in it breaks the release before. (4) What hangs on a
+  removed path stays for the requests that wait on it; a new reason for a 409 needs its own code when the page explains the old one
+  from data that is empty now.

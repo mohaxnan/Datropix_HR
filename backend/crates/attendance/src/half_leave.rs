@@ -160,9 +160,11 @@ pub fn hours_of(plan: &DayPlan, date: NaiveDate, part: LeaveDayPart) -> Option<A
 }
 
 /// Hundredths of the day `day` was absent: a whole day, or the other half of a judged half-day leave. The leave
-/// half is the leave's, so one day never counts more than 100 between the two.
+/// half is the leave's, so one day never counts more than 100 between the two. Nothing when he was allowed to be away
+/// the whole day (T-0237).
 pub fn absent_x100(day: &DayResult, half: Option<&HalfLeaveDay>) -> i64 {
     match (day.status, half) {
+        _ if day.absence_excused => 0,
         (DayStatus::Absent, Some(half)) if half.judged => WHOLE_DAY_X100 - HALF_DAY_X100,
         (DayStatus::Absent, _) => WHOLE_DAY_X100,
         _ => 0,
@@ -462,6 +464,7 @@ mod judged_days {
                 punches: &punches,
                 correction: None,
                 away: self.away,
+                whole_day_away: false,
                 leave_half: leave.hours(),
                 accepted: &[],
             });
@@ -788,6 +791,7 @@ mod judged_days {
                 punches: &[],
                 correction: None,
                 away: &[],
+                whole_day_away: false,
                 leave_half: &hours,
                 accepted: &[],
             });

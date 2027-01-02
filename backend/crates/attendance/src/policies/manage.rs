@@ -25,6 +25,7 @@ use super::{
     load_kind_for, resolve, winner,
 };
 use crate::punch_location::{PunchLocationRules, check_punch_location, groups, overrides};
+use crate::sheet::{Affected, refuse_confirmed_days};
 use crate::{
     ATTENDANCE_READ, Attendance, SHIFT_MANAGE, field_error, query_failed, require_on_employee,
 };
@@ -315,6 +316,34 @@ fn normalize(input: &TimePolicyInput) -> Result<Normalized, AppError> {
         }),
         _ => Err(AppError::validation(problems)),
     }
+}
+
+/// Puts the day from which an EXCUSE policy counts the whole lateness into what is stored ([`ExcuseRules::dated`]).
+/// A day back that would change a day of a confirmed attendance sheet is refused (409 SHEET_CONFIRMED).
+async fn date_lateness(
+    tx: &mut TenantTx,
+    n: &mut Normalized,
+    (input, before): (&TimePolicyInput, Option<&ExcuseRules>),
+    today: NaiveDate,
+) -> Result<(), AppError> {
+    let Some(rules) = input.excuse.as_ref() else {
+        return Ok(());
+    };
+    let (rules, changed) = rules
+        .dated(before, today)
+        .map_err(|problem| AppError::validation(vec![problem]))?;
+    if let Some((first, last)) = changed {
+        refuse_confirmed_days(tx, Affected::Company, first, Some(last))
+            .await
+            .map_err(|mut error| {
+                for detail in &mut error.details {
+                    detail.field = "excuse.whole_lateness_from".to_owned();
+                }
+                error
+            })?;
+    }
+    n.rules = serde_json::to_value(rules).map_err(|_| AppError::internal())?;
+    Ok(())
 }
 
 fn conflict(field: &str, code: &str, message: &str) -> AppError {
@@ -942,7 +971,7 @@ pub async fn create(
     meta: &RequestMeta,
     input: &TimePolicyInput,
 ) -> Result<TimePolicy, AppError> {
-    let n = normalize(input)?;
+    let mut n = normalize(input)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
@@ -974,6 +1003,7 @@ pub async fn create(
             "This kind has as many policies as allowed.",
         ));
     }
+    date_lateness(&mut tx, &mut n, (input, None), module.today()).await?;
     let position = new_position(&mut tx, input.kind, n.applies_to_all).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
@@ -1014,7 +1044,7 @@ pub async fn update(
     id: Uuid,
     input: &TimePolicyInput,
 ) -> Result<TimePolicy, AppError> {
-    let n = normalize(input)?;
+    let mut n = normalize(input)?;
     let Some(expected) = input.expected_version else {
         return Err(crate::invalid("expected_version", "REQUIRED"));
     };
@@ -1042,6 +1072,8 @@ pub async fn update(
             "Another policy of this kind has this name.",
         ));
     }
+    let had = (input, before.excuse.as_ref());
+    date_lateness(&mut tx, &mut n, had, module.today()).await?;
     sqlx::query(
         "UPDATE time_policies SET name = $3, applies_to_all = $4, rules = $5, version = version + 1 \
          WHERE tenant_id = $1 AND id = $2",

@@ -24,6 +24,17 @@ use crate::requests::{RequestDetail, answers_of, to_api};
 /// (built-in type, the facts that are shown). A type that is not here shows nothing.
 const SHOWN: &[(&str, &[&str])] = &[
     ("leave", &["days"]),
+    (
+        "leave_change",
+        &[
+            "kind",
+            "days",
+            "start_date",
+            "end_date_before",
+            "end_date_after",
+            "return_date",
+        ],
+    ),
     ("attendance_correction", &["work_date"]),
     ("short_absence", &["work_date", "from_time", "to_time"]),
     ("overtime_request", &["work_date", "minutes"]),
@@ -176,6 +187,7 @@ mod tests {
             "loan",
             "loan_change",
             "discipline_penalty",
+            "violation_report",
             "eos_settlement",
             "new",
         ] {

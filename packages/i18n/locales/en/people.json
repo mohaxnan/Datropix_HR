@@ -1746,7 +1746,8 @@
         "REQUEST_TYPE_AUDIENCE": "Who can submit the request",
         "APPROVAL_PATH_CONDITION": "A condition on the approval path of",
         "LEAVE_TYPE_AUDIENCE": "Who can take the leave type",
-        "TIME_POLICY_TARGET": "Who the attendance policy covers"
+        "TIME_POLICY_TARGET": "Who the attendance policy covers",
+        "VIOLATION_RULE_AUDIENCE": "Who the violation applies to"
       }
     },
     "delete": {
@@ -1816,7 +1817,8 @@
         "REQUEST_TYPE_AUDIENCE": "Request types",
         "APPROVAL_PATH_CONDITION": "Approval paths",
         "LEAVE_TYPE_AUDIENCE": "Leave types",
-        "TIME_POLICY_TARGET": "Attendance policies"
+        "TIME_POLICY_TARGET": "Attendance policies",
+        "VIOLATION_RULE_AUDIENCE": "Violations"
       },
       "count": "Results: {{shown}} of {{total}}",
       "moreManagers_one": "and {{count}} more manager",

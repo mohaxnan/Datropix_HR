@@ -60,8 +60,9 @@ async fn ask_absence(w: &World, who: &Principal, day: u32, hour: u32) -> ShortAb
     let input = ShortAbsenceInput {
         employee_id: None,
         work_date: civil(day),
-        starts_at: at(hour),
-        ends_at: at(hour + 1),
+        starts_at: Some(at(hour)),
+        ends_at: Some(at(hour + 1)),
+        whole_day: false,
         reason: "Synthetic appointment".into(),
         reason_kind: None,
     };

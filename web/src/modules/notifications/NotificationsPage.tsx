@@ -12,7 +12,7 @@ import { usePaged } from '@/modules/approvals/usePaged';
 import { type Notification, announceNotificationsChanged, notificationsApi } from './notificationsApi';
 import { EMAIL_MANAGE } from './emailApi';
 import { notificationHref } from './notificationsModel';
-import { KindIcon, useCreatedAt, useNotificationText } from './notificationsUi';
+import { KindIcon, NotificationMessage, useCreatedAt, useNotificationText } from './notificationsUi';
 import { NOTIFICATIONS_PATHS, readUnreadFilter } from './paths';
 import { useNotificationsTranslation } from './useNotificationsTranslation';
 
@@ -38,6 +38,7 @@ export function NotificationsPage() {
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const managesCustody = can(PERMISSION.custodyAssignmentManage);
+  const readsLeave = can(PERMISSION.leaveRead) && can(PERMISSION.employeeRead);
   const managesEmail = can(EMAIL_MANAGE);
 
   const markLocal = (ids: Set<string> | 'all') =>
@@ -109,7 +110,7 @@ export function NotificationsPage() {
         <ul aria-label={t('page.listLabel')} className="flex flex-col divide-y divide-border rounded-card border border-border bg-card">
           {paged.items.map((n) => {
             const sentence = text(n);
-            const href = notificationHref(n, { managesCustody, managesEmail });
+            const href = notificationHref(n, { managesCustody, readsLeave, managesEmail });
             return (
               <li key={n.id} className={cn('flex flex-col gap-3 p-4 sm:flex-row sm:items-start', n.read ? null : 'bg-accent/40')}>
                 <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -125,6 +126,7 @@ export function NotificationsPage() {
                         sentence
                       )}
                     </p>
+                    <NotificationMessage n={n} />
                     <p className="text-xs text-muted-foreground">{createdAt(n)}</p>
                   </div>
                 </div>

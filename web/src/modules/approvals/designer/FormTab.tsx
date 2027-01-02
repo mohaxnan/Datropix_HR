@@ -12,7 +12,7 @@ import { approvalsApi } from '../approvalsApi';
 import { FIELD_TYPES, type FieldType, type FormField } from '../approvalsTypes';
 import { Badge, FormDialog, usePick } from '../approvalsUi';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
-import { isBuiltIn, useNarrow } from './designerUi';
+import { useNarrow } from './designerUi';
 import { FieldEditor } from './FieldEditor';
 import { CONDITION_TYPES, MAX_FIELDS, chainsUsingField, copyField, fieldErrorPath, previewFields } from './formModel';
 import { FormPreview, PreviewDialog } from './PreviewDialog';
@@ -23,9 +23,42 @@ type Editing = { index: number | null; type: FieldType } | null;
 /**
  * Tab «النموذج» (spec 10 §3.2): the fields in order with a live preview beside them (a full-screen sheet on
  * a phone). Reorder by drag OR the row menu «نقل لأعلى / لأسفل» (keyboard, WCAG 2.5.7). Edits stay local
- * until «حفظ المسودة»; publishing makes them a new version.
+ * until «حفظ المسودة»; publishing makes them a new version. Company types only: a built-in one takes no fields.
  */
 export function FormTab({ context }: { context: DesignerContext }) {
+  return context.type.takes_fields ? <CompanyForm context={context} /> : <ModuleForm context={context} />;
+}
+
+/** A built-in type: its module asks what it needs. Fields a company stored here before are shown, not used. */
+function ModuleForm({ context: { type, unusedFields } }: { context: DesignerContext }) {
+  const { t } = useApprovalsTranslation();
+  const pick = usePick();
+  return (
+    <div className="flex max-w-3xl flex-col gap-4">
+      <InlineMessage tone="info">
+        {type.module ? t('rd.field.from_module', { module: t(`rd.module.${type.module}`, { defaultValue: type.module }) }) : t('rd.field.from_system')}
+      </InlineMessage>
+      {unusedFields.length > 0 ? (
+        <section aria-labelledby="rd-unused-heading" className="flex flex-col gap-3">
+          <h2 id="rd-unused-heading" className="text-base font-semibold">
+            {t('rd.field.unused')}
+          </h2>
+          <p className="text-sm text-muted-foreground">{t('rd.field.unused_hint')}</p>
+          <ul className="flex flex-col gap-2">
+            {unusedFields.map((field) => (
+              <li key={field.key} className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-border bg-card p-3">
+                <span className="min-w-0 text-sm font-medium">{pick(field.label_ar, field.label_en)}</span>
+                <span className="text-xs text-muted-foreground">{t(`rd.field.type.${field.field_type}`)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function CompanyForm({ context }: { context: DesignerContext }) {
   const { t } = useApprovalsTranslation();
   const client = useApiClient();
   const pick = usePick();
@@ -133,11 +166,8 @@ export function FormTab({ context }: { context: DesignerContext }) {
   const list = (
     <section aria-labelledby="rd-fields-heading" className="flex min-w-0 flex-col gap-3">
       <h2 id="rd-fields-heading" className="text-base font-semibold">
-        {isBuiltIn(type) ? t('rd.field.extra') : t('rd.field.title')}
+        {t('rd.field.title')}
       </h2>
-      {isBuiltIn(type) ? (
-        <InlineMessage tone="info">{t('rd.field.from_module', { module: t(`rd.module.${type.module}`, { defaultValue: type.module ?? '' }) })}</InlineMessage>
-      ) : null}
       <div role="status" aria-live="polite" className="sr-only">
         {announcement}
       </div>
@@ -239,8 +269,7 @@ export function FormTab({ context }: { context: DesignerContext }) {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            {/* No file field on a built-in type: everyone who sees the answers would open it (T-0208). */}
-            {FIELD_TYPES.filter((fieldType) => fieldType !== 'ATTACHMENT' || !isBuiltIn(type)).map((fieldType) => (
+            {FIELD_TYPES.map((fieldType) => (
               <DropdownMenuItem key={fieldType} onSelect={() => setEditing({ index: null, type: fieldType })}>
                 {typeLabel(fieldType)}
               </DropdownMenuItem>
@@ -293,7 +322,6 @@ export function FormTab({ context }: { context: DesignerContext }) {
           earlier={fields.slice(0, editing.index ?? fields.length)}
           filesElsewhere={fields.reduce((sum, field, i) => sum + (i !== editing.index && field.field_type === 'ATTACHMENT' ? (field.max_files ?? 1) : 0), 0)}
           usedIn={editingField?.key ? chainsUsingField(chains, editingField.key) : []}
-          builtIn={isBuiltIn(type)}
           onClose={() => setEditing(null)}
           onSave={(field) => {
             if (editing.index === null) setFields([...fields, field]);

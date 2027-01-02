@@ -18,6 +18,8 @@ approvals = { workspace = true }
 audit = { workspace = true }
 chrono = { workspace = true }
 db = { workspace = true }
+# The files of a violation (T-0299).
+files = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 # Official holidays for the Art. 72 objection deadline (T-0142).

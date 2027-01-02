@@ -27,6 +27,7 @@ async fn main() -> ExitCode {
     // The group uses that live in modules people cannot call (T-0248: leave type audiences).
     people::groups::uses::register(Arc::new(leave::audience::LeaveTypeGroupUses));
     people::groups::uses::register(Arc::new(attendance::policies::manage::TimePolicyGroupUses));
+    people::groups::uses::register(Arc::new(discipline::audience::RuleGroupUses));
     let mut worker_config = WorkerConfig::new(format!("worker-{}", Uuid::now_v7()));
     worker_config.shutdown_grace = config.runtime.shutdown_timeout;
     let files = match files_handlers(&config) {
@@ -156,7 +157,13 @@ fn registry(
     );
     registry.register_job(
         approvals::STEP_TIMEOUT,
-        approvals::timeout::StepTimeoutHandler::new(approvals),
+        approvals::timeout::StepTimeoutHandler::new(approvals.clone()),
+        JobOptions::default(),
+    )?;
+    // What the path of an approved request does then: notices and e-mails (T-0236).
+    registry.register_job(
+        approvals::after_actions::AFTER_ACTIONS,
+        approvals::after_actions::AfterActionsHandler::new(approvals),
         JobOptions::default(),
     )?;
     // The decision job of every module with built-in request kinds; each is subscribed below, from the
@@ -166,6 +173,27 @@ fn registry(
         leave::decision::DECISION_JOB,
         leave::decision::DecisionHandler {
             payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
+        },
+        JobOptions::default(),
+    )?;
+    // The requests to change an approved leave (T-0153), applied with payroll's locked months; and every hour the first
+    // punch after a leave, which sends the confirmation of the return for a company that asks for it.
+    registry.register_job(
+        leave::change_decision::DECISION_JOB,
+        leave::change_decision::ChangeDecisionHandler {
+            leave: leave::Leave::new(database.clone(), Arc::new(kernel::SystemClock))
+                .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths))
+                .with_settlements(Arc::new(eos::leavers::KnownLeavers)),
+        },
+        JobOptions::default(),
+    )?;
+    registry.register_job(
+        leave::returns::FIRST_PUNCH_JOB,
+        leave::returns::FirstPunchHandler {
+            leave: leave::Leave::new(database.clone(), Arc::new(kernel::SystemClock))
+                .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths))
+                .with_settlements(Arc::new(eos::leavers::KnownLeavers)),
+            access: Arc::new(access::RoleAccess),
         },
         JobOptions::default(),
     )?;
@@ -286,10 +314,14 @@ fn registry(
         JobOptions::default(),
     )?;
     // Discipline (T-0124): approved → the penalty stands (money penalties go to payroll);
-    // rejected / cancelled → closed.
+    // rejected / cancelled → closed. An approved report becomes a violation (T-0299).
     registry.register_job(
         discipline::decision::DECISION_JOB,
-        discipline::decision::DecisionHandler,
+        discipline::decision::DecisionHandler::new(
+            discipline::Discipline::new(database.clone(), Arc::new(kernel::SystemClock))
+                .with_penalty_wage(Arc::new(payroll::full_month::PenaltyWages)),
+            Arc::new(access::RoleAccess),
+        ),
         JobOptions::default(),
     )?;
     // Resignation requests (T-0257): approved → one exit case is opened and tied to the request;
@@ -331,6 +363,11 @@ fn registry(
     ] {
         registry.subscribe(event, tasks::engine::APPLY_JOB, Retry::UpTo(10))?;
     }
+    registry.subscribe(
+        approvals::REQUEST_APPROVED,
+        approvals::after_actions::AFTER_ACTIONS,
+        Retry::UpTo(10),
+    )?;
     registry.register_job(
         tasks::daily::DAILY_JOB,
         tasks::daily::DailyHandler::new(Arc::new(kernel::SystemClock)),
@@ -424,8 +461,12 @@ mod tests {
     /// its `BuiltinType` stores, and the decision job its handler is registered under.
     #[tokio::test]
     async fn every_kind_is_the_one_its_module_wires() {
-        let wired_kinds: [(BuiltinType, JobKind); 16] = [
+        let wired_kinds: [(BuiltinType, JobKind); 18] = [
             (leave::approval_type(), leave::decision::DECISION_JOB),
+            (
+                leave::changes::approval_type(),
+                leave::change_decision::DECISION_JOB,
+            ),
             (
                 attendance::approval_type(),
                 attendance::decision::DECISION_JOB,
@@ -462,6 +503,10 @@ mod tests {
             (letters::approval_type(), letters::decision::DECISION_JOB),
             (
                 discipline::approval_type(),
+                discipline::decision::DECISION_JOB,
+            ),
+            (
+                discipline::reports::approval_type(),
                 discipline::decision::DECISION_JOB,
             ),
             (
@@ -511,6 +556,14 @@ mod tests {
         }
     }
 
+    /// T-0153: the schedule a company gets with the confirmation of a return has its job.
+    #[tokio::test]
+    async fn the_first_punch_after_a_leave_is_wired() {
+        let claimed = wired().claimable_kinds();
+        let job = leave::returns::FIRST_PUNCH_JOB;
+        assert!(claimed.iter().any(|one| one == job.as_str()));
+    }
+
     /// T-0234: the subscriptions read from the descriptors are those the worker wired by hand before, in
     /// the same order. Kept until the old lists are gone everywhere.
     #[tokio::test]
@@ -526,6 +579,7 @@ mod tests {
             letters::decision::DECISION_JOB,
             discipline::decision::DECISION_JOB,
             eos::resignation_decision::DECISION_JOB,
+            leave::change_decision::DECISION_JOB,
             tasks::engine::APPLY_JOB,
         ];
         for event in [
@@ -533,7 +587,12 @@ mod tests {
             approvals::REQUEST_REJECTED,
             approvals::REQUEST_CANCELLED,
         ] {
-            let expected: Vec<&JobKind> = decided.iter().collect();
+            // T-0236: what a path does after the approval.
+            let after = approvals::after_actions::AFTER_ACTIONS;
+            let mut expected: Vec<&JobKind> = decided.iter().collect();
+            if event == approvals::REQUEST_APPROVED {
+                expected.push(&after);
+            }
             assert_eq!(registry.subscribers(&event), expected, "{}", event.as_str());
         }
         // Attendance opens a returned sheet review again (T-0244 S6); payroll reopens a returned run.

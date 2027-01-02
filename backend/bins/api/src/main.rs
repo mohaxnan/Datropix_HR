@@ -39,6 +39,7 @@ async fn main() -> ExitCode {
     // The group uses that live in modules people cannot call (T-0248: leave type audiences).
     people::groups::uses::register(Arc::new(leave::audience::LeaveTypeGroupUses));
     people::groups::uses::register(Arc::new(attendance::policies::manage::TimePolicyGroupUses));
+    people::groups::uses::register(Arc::new(discipline::audience::RuleGroupUses));
     let identity = match config.identity.clone() {
         Some(identity_config) => {
             let clock: Arc<dyn kernel::Clock> = Arc::new(kernel::SystemClock);

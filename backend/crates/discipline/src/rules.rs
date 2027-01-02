@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 /// Labour Law Art. 68: a penalty may be increased for a repeat only while fewer than this many
 /// days have passed since the worker was notified of the previous penalty.
 pub const LOOKBACK_DAYS: i64 = 180;
-/// The 4th penalty applies to the 4th and every later occurrence.
-pub const STEPS: usize = 4;
+/// Steps one rule may have (T-0299); the last one applies to every later occurrence.
+pub const MAX_STEPS: usize = 10;
 /// One violation may cost at most 5 days' wage (Labour Law Art. 70).
 pub const MAX_DEDUCTION_BP: i32 = 50_000;
 /// Suspension without pay: at most 5 days (Labour Law Art. 70).
@@ -208,10 +208,10 @@ pub fn daily_wage(monthly: i64) -> i64 {
     (monthly * 2 + DAYS_PER_MONTH) / (DAYS_PER_MONTH * 2)
 }
 
-/// The problem codes of a 4-step table, as `penalties[i].<code>`.
+/// The problem codes of the steps of a rule, as `penalties[i].<code>`.
 pub fn table_problems(penalties: &[Penalty]) -> Vec<(String, &'static str)> {
-    if penalties.len() != STEPS {
-        return vec![("penalties".to_owned(), "MUST_HAVE_4_STEPS")];
+    if !(1..=MAX_STEPS).contains(&penalties.len()) {
+        return vec![("penalties".to_owned(), "MUST_HAVE_1_TO_10_STEPS")];
     }
     penalties
         .iter()
@@ -225,9 +225,10 @@ pub fn table_problems(penalties: &[Penalty]) -> Vec<(String, &'static str)> {
 }
 
 /// 1-based occurrence of a new violation after `prior` earlier ones in the look-back window,
-/// capped at 4.
-pub fn occurrence(prior: i64) -> i32 {
-    i32::try_from(prior.clamp(0, 3) + 1).unwrap_or(4)
+/// capped at the last of the rule's `steps`.
+pub fn occurrence(prior: i64, steps: usize) -> i32 {
+    let last = i32::try_from(steps.clamp(1, MAX_STEPS)).unwrap_or(1);
+    i32::try_from(prior.max(0)).map_or(last, |prior| prior.saturating_add(1).min(last))
 }
 
 /// One row of the default table.
@@ -365,7 +366,7 @@ pub const DEFAULT_TYPES: &[DefaultType] = &[
         name_en: "Continuous absence of 11 to 14 days without written permission or acceptable excuse (the days are unpaid as well)",
         // Annex 1 part 1 row 14. 2nd: defer promotion or withhold the raise once, together with a
         // written dismissal warning under Labour Law Art. 80 (HR writes it; the step cannot hold it).
-        // 3rd: dismissal. The schedule leaves the 4th empty; the table needs 4 steps, so the 4th
+        // 3rd: dismissal. The schedule leaves the 4th empty; the defaults have 4 steps, so the 4th
         // repeats the 3rd.
         penalties: [
             d(50_000),
@@ -573,9 +574,12 @@ mod tests {
             vec!["DEDUCTION_BP_NOT_ALLOWED", "SUSPENSION_DAYS_NOT_ALLOWED"]
         );
         assert_eq!(
-            table_problems(&[Penalty::warning()]),
-            vec![("penalties".to_owned(), "MUST_HAVE_4_STEPS")]
+            table_problems(&[]),
+            vec![("penalties".to_owned(), "MUST_HAVE_1_TO_10_STEPS")]
         );
+        assert_eq!(table_problems(&[Penalty::warning(); 11]).len(), 1);
+        assert!(table_problems(&[Penalty::warning()]).is_empty());
+        assert!(table_problems(&[Penalty::warning(); 10]).is_empty());
         let table = [
             Penalty::warning(),
             Penalty::deduction(0),
@@ -605,11 +609,15 @@ mod tests {
     }
 
     #[test]
-    fn occurrences_cap_at_four() {
-        assert_eq!(occurrence(0), 1);
-        assert_eq!(occurrence(1), 2);
-        assert_eq!(occurrence(3), 4);
-        assert_eq!(occurrence(9), 4);
+    fn occurrences_cap_at_the_last_step() {
+        assert_eq!(occurrence(0, 4), 1);
+        assert_eq!(occurrence(1, 4), 2);
+        assert_eq!(occurrence(3, 4), 4);
+        assert_eq!(occurrence(9, 4), 4);
+        assert_eq!(occurrence(0, 1), 1);
+        assert_eq!(occurrence(5, 1), 1);
+        assert_eq!(occurrence(5, 6), 6);
+        assert_eq!(occurrence(i64::MAX, 10), 10);
     }
 
     #[test]

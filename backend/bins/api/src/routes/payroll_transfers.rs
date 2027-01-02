@@ -43,6 +43,8 @@ pub struct PayrollTransferListQuery {
     pub from: Option<CivilDate>,
     /// Up to this day, as `from`.
     pub to: Option<CivilDate>,
+    /// The number of the transfer (`12` or `#12`), or a part of the name of its pay group or of its `reference`; up to 100 characters, else 400 `q` TOO_LONG.
+    pub q: Option<String>,
     /// Page size; default 50.
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
@@ -166,6 +168,7 @@ pub async fn list_payroll_transfers(
         state: query.state,
         from: query.from,
         to: query.to,
+        q: query.q,
     };
     Ok(ApiJson(
         transfers::list(&module, &caller, &filter, &page).await?,

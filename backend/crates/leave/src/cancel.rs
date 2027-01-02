@@ -16,6 +16,11 @@
 //! HR corrects it with an entry in the next run. Any other run stays as it is: payroll itself refuses
 //! to send or lock a run whose pay would be different now (T-0217, T-0219).
 //!
+//! Final settlement: once one was sent or confirmed, a leave it counted is refused ([`SETTLED`]), for it is never worked out
+//! again after the confirmation and no run or list would show the difference.
+//!
+//! A change of it that waits for approval (T-0153) is closed with it.
+//!
 //! Locks: the request first, as the decision job does, then the pay runs (shared, never waiting).
 
 use std::collections::HashMap;
@@ -39,7 +44,7 @@ use uuid::Uuid;
 use crate::balances::balance_of;
 use crate::law::BalanceRule;
 use crate::requests::{LeaveRequest, LeaveStatus, hide_private, load};
-use crate::types::{LeaveType, current_versions};
+use crate::types::{LeaveType, current_versions, version};
 use crate::{LEAVE_MANAGE, Leave, conflict, invalid, query_failed, require_on_employee};
 
 pub const REQUEST_CANCELLED: Action = Action::new("leave.request.cancel_approved");
@@ -54,6 +59,8 @@ pub const OWN_LEAVE: &str = "OWN_LEAVE";
 pub const NOT_APPROVED: &str = "NOT_APPROVED";
 /// 409 detail code: a day of the leave is in a locked pay run.
 pub const PAYROLL_LOCKED: &str = "PAYROLL_LOCKED";
+/// 409 `settlement` detail code: a final settlement that was sent or confirmed counted the days of this leave.
+pub const SETTLED: &str = "SETTLED";
 
 // --- the pay runs, as leave sees them -------------------------------------------------------------
 
@@ -97,7 +104,8 @@ pub type PayRunsFuture<'a> =
 /// What leave needs to know of payroll (payroll depends on leave, so it comes in through this port;
 /// `payroll::time_locks::LockedMonths` implements it): the runs with a day of `days` that hold a
 /// payslip of the employee or belong to one of his legal entities, oldest first. `hold` keeps them
-/// from moving until the caller's transaction ends; 409 `PAYROLL_BUSY` while one is being processed. It answers the confirmed
+/// from moving until the caller's transaction ends; 409 `PAYROLL_BUSY` while one is being processed, and when one was locked
+/// after the transaction began (what it writes would look older than the lock). It answers the confirmed
 /// attendance sheets too (T-0293).
 pub trait PayRuns: PayrollLocks {
     fn with_days_of<'a>(
@@ -106,6 +114,18 @@ pub trait PayRuns: PayrollLocks {
         days: LeaveDays<'a>,
         hold: bool,
     ) -> PayRunsFuture<'a>;
+}
+
+pub type SettledFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<Option<NaiveDate>, AppError>> + Send + 'a>>;
+
+/// What leave needs to know of final settlements (`eos` depends on leave, so it comes in through this port;
+/// `eos::leavers::KnownLeavers` implements it).
+pub trait Settlements: Send + Sync {
+    /// The latest last working day in a settlement of `employee` that was sent or confirmed. `hold` keeps every open one of his
+    /// from being sent or decided until the caller's transaction ends; 409 `PAYROLL_BUSY` while one is being processed.
+    fn sent_to<'a>(&'a self, tx: &'a mut TenantTx, employee: Uuid, hold: bool)
+    -> SettledFuture<'a>;
 }
 
 /// [`approvals::TakenBack`]: the leaves among these requests that HR took back (T-0230).
@@ -223,7 +243,9 @@ pub async fn preview(
     if request.status != LeaveStatus::Approved {
         return Err(not_approved());
     }
-    let pay_runs = runs_of(leave, &mut tx, &employee, &request, false).await?;
+    let days = (request.start_date.as_naive(), request.end_date.as_naive());
+    refuse_settled_leave(leave, &mut tx, &employee, &request, false).await?;
+    let pay_runs = runs_of(leave, &mut tx, &employee, days, false).await?;
     let today = leave.today();
     let counted = current_versions(&mut tx, today)
         .await?
@@ -264,7 +286,7 @@ pub async fn preview(
 }
 
 /// Takes an approved leave back (see the module docs). Needs `leave.type.manage` on the employee, and
-/// nobody does it for his own leave (400 [`OWN_LEAVE`]). 409 [`NOT_APPROVED`], [`PAYROLL_LOCKED`], or
+/// nobody does it for his own leave (400 [`OWN_LEAVE`]). 409 [`NOT_APPROVED`], [`SETTLED`], [`PAYROLL_LOCKED`], or
 /// `PAYROLL_BUSY` (try again). Pressed again: the cancelled leave as it is, nothing happens twice.
 pub async fn cancel(
     leave: &Leave,
@@ -290,7 +312,9 @@ pub async fn cancel(
     if request.status != LeaveStatus::Approved {
         return Err(not_approved());
     }
-    let pay_runs = runs_of(leave, &mut tx, &employee, &request, true).await?;
+    let days = (request.start_date.as_naive(), request.end_date.as_naive());
+    refuse_settled_leave(leave, &mut tx, &employee, &request, true).await?;
+    let pay_runs = runs_of(leave, &mut tx, &employee, days, true).await?;
     if any_locked(&pay_runs) {
         return Err(conflict(
             "A day of this leave is in a locked pay run. Correct it with an entry in the next run.",
@@ -314,11 +338,13 @@ pub async fn cancel(
     ))
     .await?;
     end_open_tasks(&mut tx, &request).await?;
+    let actor = Actor::from_principal(&caller.principal);
+    crate::changes::close_open(leave, &mut tx, (&actor, meta), id).await?;
     tell(&mut tx, &employee, &request).await?;
     let runs: Vec<Uuid> = pay_runs.iter().map(|run| run.run_id).collect();
     audit::record(
         &mut tx,
-        &Actor::from_principal(&caller.principal),
+        &actor,
         meta,
         AuditEvent {
             action: REQUEST_CANCELLED,
@@ -365,7 +391,7 @@ async fn open(
 
 /// APPROVED → CANCELLED, and the days back to the balance they were taken from. Returns the hundredths
 /// of a day given back (0 for a type whose balance is computed or that has none).
-async fn take_back(
+pub(crate) async fn take_back(
     tx: &mut TenantTx,
     request: &LeaveRequest,
     by: Uuid,
@@ -411,7 +437,7 @@ async fn take_back(
     Ok(days_x100)
 }
 
-async fn available(
+pub(crate) async fn available(
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
     leave_type: Option<&LeaveType>,
@@ -425,11 +451,69 @@ async fn available(
     }
 }
 
-async fn runs_of(
+/// The one rule of it: did a final settlement that was sent or confirmed count the days from `from` on, which a leave takes or
+/// gives back? It pays the salary up to the last working day, and the balance of a leave that is earned: that one holds every
+/// leave of the same service, later ones too. Somebody who was hired again after it has a new balance.
+pub(crate) async fn in_settlement(
+    leave: &Leave,
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    leave_type: &LeaveType,
+    from: NaiveDate,
+    hold: bool,
+) -> Result<bool, AppError> {
+    // Without them nobody can say whether the leave was paid, so nothing changes.
+    let settlements = leave.settlements.as_ref().ok_or_else(|| {
+        tracing::error!("leave is not connected to the final settlements");
+        AppError::internal()
+    })?;
+    let last = settlements.sent_to(tx, employee.id, hold).await?;
+    Ok(last.is_some_and(|last| {
+        from <= last
+            || (leave_type.balance_rule == BalanceRule::Accrual && employee.hire_date <= last)
+    }))
+}
+
+/// 409 [`SETTLED`] when [`in_settlement`]: for a new leave, a change of one and its take-back alike.
+pub(crate) async fn refuse_settled(
+    leave: &Leave,
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    leave_type: &LeaveType,
+    from: NaiveDate,
+    hold: bool,
+) -> Result<(), AppError> {
+    if in_settlement(leave, tx, employee, leave_type, from, hold).await? {
+        return Err(conflict(
+            "A final settlement that was sent or confirmed counted these days. While it waits for approval, let it be returned first; once it is confirmed, settle the difference by hand.",
+            "settlement",
+            SETTLED,
+        ));
+    }
+    Ok(())
+}
+
+/// [`refuse_settled`] for the whole of a stored leave.
+pub(crate) async fn refuse_settled_leave(
     leave: &Leave,
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
     request: &LeaveRequest,
+    hold: bool,
+) -> Result<(), AppError> {
+    let leave_type = version(tx, request.leave_type_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let from = request.start_date.as_naive();
+    refuse_settled(leave, tx, employee, &leave_type, from, hold).await
+}
+
+/// The pay runs with a day of `from..=to`, oldest first.
+pub(crate) async fn runs_of(
+    leave: &Leave,
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    (from, to): (NaiveDate, NaiveDate),
     hold: bool,
 ) -> Result<Vec<LeavePayRun>, AppError> {
     // Without payroll nobody can say whether the month is paid, so nothing is taken back.
@@ -437,7 +521,6 @@ async fn runs_of(
         tracing::error!("leave is not connected to payroll");
         AppError::internal()
     })?;
-    let (from, to) = (request.start_date.as_naive(), request.end_date.as_naive());
     let entities: Vec<Uuid> =
         people::entities::entity_histories(tx, std::slice::from_ref(employee))
             .await?
@@ -453,13 +536,16 @@ async fn runs_of(
     runs.with_days_of(tx, days, hold).await
 }
 
-fn any_locked(runs: &[LeavePayRun]) -> bool {
+pub(crate) fn any_locked(runs: &[LeavePayRun]) -> bool {
     runs.iter().any(|r| r.status == LeavePayRunStatus::Locked)
 }
 
 /// The task engine cancels the open tasks its rules made for this leave and tells who had them. A rule
 /// may hang its task on the leave or on its request, so both are named.
-async fn end_open_tasks(tx: &mut TenantTx, request: &LeaveRequest) -> Result<(), AppError> {
+pub(crate) async fn end_open_tasks(
+    tx: &mut TenantTx,
+    request: &LeaveRequest,
+) -> Result<(), AppError> {
     let records = [
         Some(("LEAVE_REQUEST", request.id)),
         request.approval_request_id.map(|id| ("REQUEST", id)),
@@ -476,7 +562,7 @@ async fn end_open_tasks(tx: &mut TenantTx, request: &LeaveRequest) -> Result<(),
 }
 
 /// LEAVE_CANCELLED to the employee's own user (no user = nobody to tell).
-async fn tell(
+pub(crate) async fn tell(
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
     request: &LeaveRequest,

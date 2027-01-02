@@ -128,12 +128,14 @@ const MissingConsentPage = lazy(() => import('@/modules/loans/MissingConsent').t
 const UnderpaidSickPage = lazy(() =>
   import('@/modules/payroll/UnderpaidSickLeave').then((module) => ({ default: module.UnderpaidSickPage })),
 );
+const LateLeavePage = lazy(() => import('@/modules/payroll/lateLeave/LateLeavePage').then((module) => ({ default: module.LateLeavePage })));
 const OpenDifferencesPage = lazy(() =>
   import('@/modules/payroll/waiting/OpenDifferences').then((module) => ({ default: module.OpenDifferencesPage })),
 );
 const OpenSalariesPage = lazy(() =>
   import('@/modules/payroll/waiting/OpenSalaries').then((module) => ({ default: module.OpenSalariesPage })),
 );
+const TransfersRoutePage = lazy(() => import('@/modules/payroll/payments/transfers/TransfersPage').then((module) => ({ default: module.TransfersRoutePage })));
 const LoansPage = lazy(() => import('@/modules/loans/LoansPages').then((module) => ({ default: module.LoansPage })));
 const LoanRoutePage = lazy(() => import('@/modules/loans/LoanPage').then((module) => ({ default: module.LoanRoutePage })));
 const AssetsPage = lazy(() => import('@/modules/custody/AssetsPage').then((module) => ({ default: module.AssetsPage })));
@@ -154,6 +156,12 @@ const ViolationsPage = lazy(() =>
 );
 const ViolationRoutePage = lazy(() =>
   import('@/modules/discipline/ViolationsPages').then((module) => ({ default: module.ViolationRoutePage })),
+);
+const ViolationReportsPage = lazy(() =>
+  import('@/modules/discipline/ReportPages').then((module) => ({ default: module.ReportsPage })),
+);
+const ViolationReportRoutePage = lazy(() =>
+  import('@/modules/discipline/ReportPages').then((module) => ({ default: module.ReportRoutePage })),
 );
 const ObjectionsPage = lazy(() =>
   import('@/modules/discipline/ObjectionsPage').then((module) => ({ default: module.ObjectionsPage })),
@@ -220,6 +228,7 @@ const RolesRoutePage = settingsPage('RolesRoutePage');
 const UserAccessRoutePage = settingsPage('UserAccessRoutePage');
 const UsersPage = settingsPage('UsersPage');
 const RulesPage = settingsPage('RulesPage');
+const CompanyTasksPage = settingsPage('CompanyTasksPage');
 const ExitPlansPage = settingsPage('ExitPlansPage');
 
 /** Path → page. Admin pages: ux/02-company-admin.md (users + roles come with T-0096 part B). */
@@ -300,7 +309,9 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/payroll/calculation-settings': PayCalculationSettingsPage,
   '/payroll/underpaid-sick-leave': UnderpaidSickPage,
   '/payroll/open-differences': OpenDifferencesPage,
+  '/payroll/late-unpaid-leave': LateLeavePage,
   '/payroll/open-payments': OpenSalariesPage,
+  '/payroll/transfers': TransfersRoutePage,
   '/eos': EosSettlementsPage,
   '/eos/settlements': EosSettlementsPage,
   '/eos/new': EosCalculatorPage,
@@ -323,6 +334,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/custody/mine': MyCustodyPage,
   '/discipline': ViolationsPage,
   '/discipline/violations': ViolationsPage,
+  '/discipline/reports': ViolationReportsPage,
   '/discipline/table': ViolationTypesPage,
   '/discipline/objections': ObjectionsPage,
   '/letters': MyLettersPage,
@@ -339,6 +351,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/me/access': MyAccessPage,
   '/tasks': TasksPage,
   '/tasks/rules': RulesPage,
+  '/tasks/company': CompanyTasksPage,
   '/tasks/exit-plans': ExitPlansPage,
 };
 
@@ -353,6 +366,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/requests/', page: RequestRoutePage },
   { prefix: '/admin/request-types/', page: RequestTypeRoutePage },
   { prefix: '/payroll/runs/', page: PayrollRoutePage },
+  { prefix: '/payroll/transfers/', page: TransfersRoutePage },
   { prefix: '/payroll/pay-groups/', page: GroupSettingsPage },
   { prefix: '/eos/settlements/', page: EosRoutePage },
   { prefix: '/eos/exits/', page: ExitRoutePage },
@@ -361,6 +375,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/custody/assets/', page: CustodyAssetRoutePage },
   { prefix: '/custody/damage-cases/', page: DamageCaseRoutePage },
   { prefix: '/discipline/violations/', page: ViolationRoutePage },
+  { prefix: '/discipline/reports/', page: ViolationReportRoutePage },
   { prefix: '/admin/settings/', page: SettingsRoutePage },
   { prefix: '/admin/roles/', page: RolesRoutePage },
   { prefix: '/admin/users/', page: UserAccessRoutePage },

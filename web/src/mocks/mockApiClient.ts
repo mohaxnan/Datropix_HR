@@ -21,6 +21,7 @@ import { linkDamageFiles, seedDamage } from './custodyDamageMock';
 import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
 import { departmentHeadFor } from './departmentHeads';
 import { seedDrafts } from './draftHandlers';
+import { seedDisciplineDemo, seedReports } from './disciplineDemo';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
 import { differenceLine } from './settlementDifferencesMock';
@@ -32,11 +33,13 @@ import { createFilesDb, createFilesHandlers, seedFile } from './filesHandlers';
 import { linkGroupsToApprovals, membersOf } from './groupsHandlers';
 import { createBalanceYearDb, createBalanceYearHandlers, yearEndLine } from './leaveBalanceYearHandlers';
 import { createEntitlementDb, createEntitlementHandlers } from './leaveEntitlementHandlers';
+import { seedLeaveChanges } from './leaveChangeHandlers';
 import { createInvitationsHandlers, seedInvitations } from './invitationsHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
 import { seedLoanEntities } from './loanEntityHandlers';
 import { seedLoanTypes } from './loanTypeHandlers';
+import { seedTransfers } from './transfersMock';
 import { createLoansDb, createLoansHandlers, linkLoanPapers, linkSettlementFiles, loanGuard, seedConsents, seedRunLoans, seedRunPayouts } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
 import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
@@ -58,9 +61,11 @@ import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
 import { createAttendanceMock } from './runAttendanceMock';
 import { createSettingsHandlers } from './settingsHandlers';
 import { createSettlementSettingsDb, createSettlementSettingsHandlers } from './settlementSettingsMock';
+import { createLateLeaveHandlers } from './lateLeaveMock';
 import { createSickReviewHandlers } from './sickReviewMock';
 import { createSheetBoardHandlers } from './sheetBoardHandlers';
 import { createSheetDb, createSheetHandlers } from './sheetHandlers';
+import { createCompanyTasksDb, createCompanyTasksHandlers, linkCompanyTasks } from './companyTasksMock';
 import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
 import { linkTaskRules } from './taskRunsMock';
 import { createTasksDb, createTasksHandlers, seedAnswerTasks } from './tasksHandlers';
@@ -141,6 +146,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     // One of them says that nothing arrived, one confirmed.
     if (slips[1]) employeeAnswers(payroll, run, slips[1], 'NOT_RECEIVED', 'راجعت البنك اليوم ولم يصل شيء.');
     if (slips[2]) employeeAnswers(payroll, run, slips[2], 'RECEIVED');
+    seedTransfers(payroll, run);
   }
   // Two of them have a business trip paid by hand outside that run, and one an expense claim: the first trip is paid (S3m-4).
   for (const run of payroll.runs.filter((one) => one.status === 'LOCKED')) {
@@ -196,6 +202,10 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   linkDamageFiles(custody, files);
   seedDamage(custody, people.employees[1]!.id);
   const discipline = createDisciplineDb({ people });
+  seedDisciplineDemo(discipline, files);
+  // The signed-in person reports; the request of a report is his.
+  discipline.reporter = people.employees[0]!.id;
+  seedReports(discipline, approvals, files);
   // A penalty in the run, with its record behind the amount (T-0278 S3).
   const penalty = discipline.violations.find((one) => one.deduction_status === 'DEDUCTED');
   if (penalty) payroll.history.sources.set(penalty.employee_id, [{ code: 'DISCIPLINARY_DEDUCTION', record_kind: 'VIOLATION', record_id: penalty.id, amount: penalty.effective_amount }]);
@@ -220,6 +230,9 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   seedAnswerTasks(tasks);
   const taskRules = createTaskRulesDb();
   linkTaskRules(taskRules, tasks, approvals);
+  const companyTasks = createCompanyTasksDb(approvals);
+  companyTasks.rules = taskRules;
+  linkCompanyTasks(companyTasks, tasks);
   // Exit plans (T-0258 S1): a published default plan and a draft; one confirmed exit case whose settlement shows
   // the plan that ran and its tasks.
   const eos = createEosDb({ loans, custody });
@@ -301,6 +314,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   files.modules.eos_settlement_remark = draftOnly;
   const leave = createLeaveDb({ employees: people.employees, approvals, files, opensPapers: true });
   leave.types.find((type) => type.code === 'SICK')!.paper_after_days = 1;
+  seedLeaveChanges(leave);
   const sheet = createSheetDb(time, { owner: true, seed: true });
   sheet.placeOf = (id) => people.job.places.get(id) ?? null;
   time.short.effect = (date) => ([...sheet.records].some(([key, record]) => record.confirmed && key.endsWith(`|${date.slice(0, 7)}`)) ? 'LATER_DIFFERENCE' : 'SHEET');
@@ -399,6 +413,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createSheetBoardHandlers(sheet),
     ...createTodayHandlers(),
     ...createSickReviewHandlers(payroll),
+    ...createLateLeaveHandlers(payroll),
     ...createTripRequestHandlers(tripRequests),
     ...createTicketRequestHandlers(ticketRequests),
     ...createPayrollHandlers(payroll),
@@ -417,6 +432,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     // Notices by e-mail (T-0173 S4/S5): a saved, tested company server; the test mail is answered at once;
     // a mail log with one mail of each outcome.
     ...createEmailHandlers(configuredEmailDb(demoEmailLog())),
+    ...createCompanyTasksHandlers(companyTasks),
     ...createTaskRulesHandlers(taskRules),
     ...createTasksHandlers(tasks),
     ...createReportsHandlers(createReportsDb({ people, payroll })),

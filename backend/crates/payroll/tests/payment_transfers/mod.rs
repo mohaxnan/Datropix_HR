@@ -636,6 +636,204 @@ async fn a_transfer_whose_bank_file_was_made_is_cancelled_knowingly() {
     w.db.drop_database().await;
 }
 
+/// E2 was in the first file and has no account any more: a second file without him would leave him open, and the next one would pay him twice.
+#[tokio::test]
+async fn a_file_made_again_leaves_nobody_out_who_was_in_the_first() {
+    use SalaryPaymentWay::WageFile;
+    let mut w = banked().await;
+    with_keys(&mut w).await;
+    bank_registered(&w, E2).await;
+    let run = locked(&w, "2026-10").await;
+    let rows = page(&w, &w.second_hr, run).await;
+    let ask = form(WageFile, targets(&rows, &[E1, E2]), None);
+    let made = create(&w, &w.second_hr, run, &ask).await.unwrap();
+    let id = made.transfer.id;
+    bank_file(&w, &w.hr, run, id).await;
+    // With the same people it is made as often as needed.
+    bank_file(&w, &w.hr, run, id).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET iban_enc = NULL, iban_bidx = NULL WHERE id = $1")
+        .bind(w.people[E2])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let input = WpsFileInput {
+        transfer_id: Some(id),
+        ..WpsFileInput::default()
+    };
+    let error = payroll::wps::export(&w.module, &caller(&w.hr), &meta(), run, &input)
+        .await
+        .unwrap_err();
+    let told: Vec<_> = error
+        .details
+        .iter()
+        .map(|d| (d.field.clone(), d.code.clone()))
+        .collect();
+    let person = format!("people[{}]", w.people[E2]);
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(
+        told,
+        [
+            ("transfer_id".to_owned(), "BANK_FILE_EXPORTED".to_owned()),
+            (person, "NO_IBAN".to_owned()),
+        ]
+    );
+    // Each file that was made names its transfer; the refused one is not told.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let files: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE tenant_id = $1 AND action = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(payroll::wps::WPS_EXPORTED.code())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(files.len(), 2);
+    for file in &files {
+        assert_eq!(file["transfer_id"], serde_json::json!(id));
+    }
+    // He is in the transfer still: the same version, and paid once with it.
+    let done = pay(&w, &w.second_hr, id, 1).await.unwrap();
+    adds_up(&done.page);
+    assert_eq!((done.transfer.people, done.left_out.len()), (2, 0));
+    at_most_once(&w).await;
+    w.db.drop_database().await;
+}
+
+/// The same file again has the same day and reference. Another day or kind is another file for the bank, which would pay both.
+#[tokio::test]
+async fn a_file_made_again_keeps_its_day_unless_somebody_knows() {
+    let mut w = banked().await;
+    with_keys(&mut w).await;
+    let run = locked(&w, "2026-10").await;
+    let rows = page(&w, &w.hr, run).await;
+    let ask = form(SalaryPaymentWay::WageFile, targets(&rows, &[E1]), None);
+    let id = create(&w, &w.hr, run, &ask).await.unwrap().transfer.id;
+    let (first_day, other_day) = (day(2030, 1, 10), day(2030, 1, 11));
+    let of = |value_date, wage_type, acknowledge_bank_file| WpsFileInput {
+        transfer_id: Some(id),
+        value_date,
+        wage_type,
+        acknowledge_bank_file,
+        ..WpsFileInput::default()
+    };
+    let file = async |input: WpsFileInput| {
+        payroll::wps::export(&w.module, &caller(&w.hr), &meta(), run, &input).await
+    };
+    let shown = async || {
+        let found = transfers::get(&w.module, &caller(&w.hr), id).await.unwrap();
+        (found.transfer.file_value_date, found.transfer.version)
+    };
+    assert_eq!(shown().await, (None, 1));
+    let first = file(of(Some(first_day), None, false)).await.unwrap();
+    let again = file(of(None, None, false)).await.unwrap();
+    assert_eq!(
+        (again.value_date, &again.file_reference),
+        (first_day, &first.file_reference)
+    );
+    let exported = || conflict("acknowledge_bank_file BANK_FILE_EXPORTED");
+    let settlements = Some(payroll::wps::WageType::Settlements);
+    assert_eq!(
+        refused(file(of(Some(other_day), None, false)).await),
+        exported()
+    );
+    assert_eq!(
+        refused(file(of(None, settlements, false)).await),
+        exported()
+    );
+    assert_eq!(shown().await, (Some(first_day), 1));
+    let other = file(of(Some(other_day), None, true)).await.unwrap();
+    assert_ne!(other.file_reference, first.file_reference);
+    // From now on that one is the file of the transfer.
+    let again = file(of(None, None, false)).await.unwrap();
+    assert_eq!(
+        (again.value_date, again.file_reference),
+        (other_day, other.file_reference)
+    );
+    assert_eq!(shown().await, (Some(other_day), 1));
+    assert_eq!(
+        refused(file(of(Some(first_day), None, false)).await),
+        exported()
+    );
+    w.db.drop_database().await;
+}
+
+/// The number, the name of the pay group and the reference; together with the other filters, and the page after.
+#[tokio::test]
+async fn the_log_is_searched() {
+    use PayrollTransferState::{Paid, Prepared};
+    use SalaryPaymentWay::{Direct, WageFile};
+    let w = banked().await;
+    let run = locked(&w, "2026-10").await;
+    let rows = page(&w, &w.second_hr, run).await;
+    let first = form(WageFile, targets(&rows, &[E1]), None);
+    create(&w, &w.second_hr, run, &first).await.unwrap();
+    let paid = PayrollTransferPaid {
+        reference: Some("TRX-77_A".into()),
+        ..paid_on(11, 1)
+    };
+    let second = form(Direct, targets(&rows, &[E2]), Some(paid));
+    create(&w, &w.second_hr, run, &second).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_pay_groups SET name_ar = 'رواتب الفرع', name_en = 'Branch pay'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let (one, two) = ((1, Prepared), (2, Paid));
+    for (q, found) in [
+        ("1", vec![one]),
+        ("#2", vec![two]),
+        (" trx-77 ", vec![two]),
+        ("الفرع", vec![two, one]),
+        ("branch", vec![two, one]),
+        // No sign of a pattern means anything.
+        ("%", vec![]),
+        ("77__", vec![]),
+        ("#3", vec![]),
+        (" ", vec![two, one]),
+    ] {
+        let filter = TransferFilter {
+            q: Some(q.into()),
+            ..TransferFilter::default()
+        };
+        assert_eq!(log(&w, &w.hr, &filter).await, found, "{q}");
+    }
+    let both = TransferFilter {
+        q: Some("branch".into()),
+        state: Some(Paid),
+        ..TransferFilter::default()
+    };
+    assert_eq!(log(&w, &w.hr, &both).await, [two]);
+    let all = TransferFilter {
+        state: None,
+        ..both
+    };
+    let list = async |cursor| {
+        let page = PageRequest::new(Some(1), cursor).unwrap();
+        transfers::list(&w.module, &caller(&w.hr), &all, &page)
+            .await
+            .unwrap()
+    };
+    let newest = list(None).await;
+    assert_eq!(newest.items[0].number, 2);
+    let next = newest.page.next_cursor().map(str::to_owned);
+    let older = list(next).await;
+    assert_eq!(older.items[0].number, 1);
+    assert!(!older.page.has_more());
+    let long = TransferFilter {
+        q: Some("x".repeat(101)),
+        ..TransferFilter::default()
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let refusal = transfers::list(&w.module, &caller(&w.hr), &long, &page).await;
+    assert_eq!(refused(refusal), invalid("q TOO_LONG"));
+    w.db.drop_database().await;
+}
+
 /// A role counts in its pay group only, and for what it gives.
 #[tokio::test]
 async fn a_role_in_the_pay_group_is_enough_there_and_nowhere_else() {

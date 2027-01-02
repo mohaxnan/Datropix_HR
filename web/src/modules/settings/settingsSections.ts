@@ -230,8 +230,11 @@ export const SECTIONS: readonly SectionDef[] = [
     groups: [],
     changeCode: 'tasks.rule.manage',
     readCodes: ['tasks.rule.manage'],
-    // Exit plans (T-0258): the tasks an exit opens, kept with the rules (same right).
-    links: [{ id: 'exit_plans', href: '/tasks/exit-plans' }],
+    // The company's own tasks (T-0209) and the exit plans (T-0258) are kept with the rules (same right).
+    links: [
+      { id: 'company_tasks', href: '/tasks/company' },
+      { id: 'exit_plans', href: '/tasks/exit-plans' },
+    ],
     needs: 'tasks.rule.manage',
   },
   {
@@ -429,6 +432,9 @@ export const AFFECTS: Readonly<Record<string, string>> = {
   'leave.balance_year_start': 'balance_year',
   'leave.annual_year_end': 'carry_over',
   'leave.half_day_enabled': 'half_day',
+  'leave.return_confirmation_required': 'leave_return',
+  'leave.return_confirmation_types': 'leave_return',
+  'leave.follow_up_days': 'leave_return',
   'security.session_idle_minutes': 'session',
   'security.session_absolute_minutes': 'session',
   'security.mfa_policy': 'mfa',

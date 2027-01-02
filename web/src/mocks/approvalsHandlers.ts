@@ -1,5 +1,6 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type {
+  AfterAction,
   ApprovalRequest,
   Chain,
   ChainInput,
@@ -19,7 +20,8 @@ import type {
   StepSpec,
   SubmitInput,
 } from '@/modules/approvals/approvalsTypes';
-import { asApiObject, isAutomaticActor, isMoneyType } from '@/modules/approvals/approvalsTypes';
+import { FREE_STEPS, type NamedHeadActor, actorChoices, asApiObject, isAutomaticActor, noPersonAfter, silenceRefused, stepRules } from '@/modules/approvals/approvalsTypes';
+import { MAX_ACTIONS, actionValues, tellsSomebody } from '@/modules/approvals/afterActions';
 import { conditionFacts, conditionProblems } from './conditionFactsMock';
 import type { MockHead } from './departmentHeads';
 import { type FilesDb, takeFiles } from './filesHandlers';
@@ -70,6 +72,7 @@ export const MOCK_TYPE_DEFAULTS: Pick<
   | 'lifecycle'
   | 'published_form_version'
   | 'has_draft_form'
+  | 'takes_fields'
   | 'audience'
   | 'submit_limit'
   | 'requester_can_cancel'
@@ -85,11 +88,12 @@ export const MOCK_TYPE_DEFAULTS: Pick<
   lifecycle: 'PUBLISHED',
   published_form_version: null,
   has_draft_form: false,
+  takes_fields: true,
   audience: {},
   submit_limit: { kind: 'NONE', days: null },
   requester_can_cancel: true,
   reference_prefix: null,
-  after_approval: {},
+  after_approval: { notify_subject_on_approve: true, notify_subject_on_reject: true },
   fields_count: 0,
   chains_count: 1,
   publishable: true,
@@ -109,10 +113,13 @@ export function assignMock(request: ApprovalRequest, membershipId: string | null
 /** A stored request: the summary plus its steps snapshot and (T-0147) answers with the fields of its form version. */
 export type MockRequest = ApprovalRequest & { steps: StepSpec[]; answers?: Record<string, unknown> | null; form_fields?: FormField[] };
 
+export type StoredChain = Omit<Chain, 'people' | 'after_actions'> & Partial<Pick<Chain, 'after_actions'>>;
+
 export interface ApprovalsDb {
   me: string;
   types: RequestType[];
-  chains: Chain[];
+  /** As they are stored; `chainView` adds whom the steps name. */
+  chains: StoredChain[];
   /** Form versions + draft per request type id (T-0147). */
   forms: Record<string, TypeForms>;
   requests: MockRequest[];
@@ -125,7 +132,7 @@ export interface ApprovalsDb {
   /** Who answers a «department head» step (the people mock knows). Unset = nobody, like a company without heads. */
   departmentHead?: (subjectRef: string, requester: string) => MockHead | null;
   /** Who answers a «main department head» / «branch manager» step (T-0236). Unset = nobody. */
-  headOf?: (actor: 'MAIN_DEPARTMENT_HEAD' | 'BRANCH_MANAGER', subjectRef: string, requester: string) => MockHead | null;
+  headOf?: (actor: NamedHeadActor, subjectRef: string, requester: string) => MockHead | null;
   /** Whether `approvals.request.read` of the reader covers this request (T-0206). Unset = all of them. */
   reach?: (request: MockRequest) => boolean;
   /** The reader holds `approvals.request.act_for` (T-0206, slice 3). */
@@ -215,11 +222,10 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     updated_at: T0,
     ...MOCK_TYPE_DEFAULTS,
   };
-  const chains: Chain[] = [
+  const chains: StoredChain[] = [
     {
       id: uuid('20000000', 1),
       request_type_id: leave.id,
-      people: [],
       name: 'إجازة طويلة',
       priority: 200,
       condition: asApiObject({ all: [{ field: 'request.days', op: 'gt', value: 5 }] }),
@@ -235,7 +241,6 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     {
       id: uuid('20000000', 2),
       request_type_id: leave.id,
-      people: [],
       name: 'المسار العام',
       priority: 100,
       condition: null,
@@ -248,7 +253,6 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     {
       id: uuid('20000000', 3),
       request_type_id: letter.id,
-      people: [],
       name: 'Letters',
       priority: 100,
       condition: null,
@@ -375,19 +379,32 @@ function matches(condition: Chain['condition'], facts: Record<string, unknown>):
   }
 }
 
+/** Nobody with this id, or he is no active user any more. */
+const isActiveMember = (db: ApprovalsDb, id: string) => db.members.find((member) => member.membership_id === id)?.status === 'ACTIVE';
+
+/** A path as the server sends it: with everybody its steps name, each once. */
+function chainView(db: ApprovalsDb, chain: StoredChain): Chain {
+  const after_actions = chain.after_actions ?? [];
+  const inSteps = chain.steps.flatMap((step) => [step.membership_id, step.reassign_to_membership_id]);
+  const ids = new Set([...inSteps, ...after_actions.flatMap((action) => action.to.membership_ids ?? [])].filter((id) => typeof id === 'string'));
+  return { ...chain, after_actions, people: [...ids].map((id) => ({ membership_id: id, active: isActiveMember(db, id), person: mockPersonOf(id) })) };
+}
+
 /** Who gets a step. With a `reason` nobody was found for it, and it goes to the HR admin role. */
 interface Resolution {
   membershipId: string | null;
   person: EmployeeRef | null;
   roleCode: string | null;
-  reason: 'no_department_head' | 'no_actor' | null;
+  reason: 'no_department_head' | 'no_actor' | 'chosen_person_left' | null;
 }
 
 function resolveStep(db: ApprovalsDb, spec: StepSpec, subjectRef: string, requester: string): Resolution {
   const person = (id: string | null): Resolution => ({ membershipId: id, person: mockPersonOf(id), roleCode: null, reason: null });
   switch (spec.actor) {
     case 'PERSON':
-      return person(spec.membership_id ?? null);
+      return spec.membership_id && !isActiveMember(db, spec.membership_id)
+        ? { ...person(null), roleCode: 'hr_admin', reason: 'chosen_person_left' }
+        : person(spec.membership_id ?? null);
     case 'ROLE':
       return { ...person(null), roleCode: spec.role_code ?? null };
     case 'DEPARTMENT_HEAD': {
@@ -397,7 +414,10 @@ function resolveStep(db: ApprovalsDb, spec: StepSpec, subjectRef: string, reques
         : { ...person(null), roleCode: 'hr_admin', reason: 'no_department_head' };
     }
     case 'MAIN_DEPARTMENT_HEAD':
-    case 'BRANCH_MANAGER': {
+    case 'BRANCH_MANAGER':
+    case 'AREA_MANAGER':
+    case 'BUSINESS_UNIT_MANAGER':
+    case 'GROUP_MANAGER': {
       // T-0236: only that one head; nobody (or a party to the request) → `no_actor`.
       const head = db.headOf?.(spec.actor, subjectRef, requester);
       return head
@@ -485,6 +505,11 @@ function addMockType(db: ApprovalsDb, n: number, code: string, module: RequestTy
   const type: RequestType = { ...db.types[0]!, id: uuid('1d000000', n), code, module, name_ar, name_en };
   db.types.push(type);
   db.chains.push({ ...db.chains.find((chain) => chain.condition === null)!, id: uuid('2d000000', n), request_type_id: type.id });
+}
+
+/** The request type of a reported violation (T-0299). */
+export function addReportType(db: ApprovalsDb): void {
+  addMockType(db, 4, 'violation_report', 'discipline', 'بلاغ مخالفة', 'Violation report');
 }
 
 /** A settlement I sent and the manager rejected (T-0290 W4); the settlement keeps the id of the request. */
@@ -823,8 +848,10 @@ function withCounts(db: ApprovalsDb, type: RequestType): RequestType {
   return {
     ...type,
     published_form_version: published?.version ?? null,
-    has_draft_form: !!forms?.draft,
-    fields_count: published?.fields.length ?? 0,
+    // Fields stored on a built-in type are not in use (T-0236).
+    takes_fields: !type.module,
+    has_draft_form: !type.module && !!forms?.draft,
+    fields_count: type.module ? 0 : (published?.fields.length ?? 0),
     chains_count: db.chains.filter((chain) => chain.request_type_id === type.id && chain.active).length,
   };
 }
@@ -877,7 +904,6 @@ function seedType(
     db.chains.push({
       id: uuid('2a000000', n * 10 + index),
       request_type_id: type.id,
-      people: [],
       name: chain.name,
       priority: chain.priority,
       condition: chain.condition ? asApiObject(chain.condition) : null,
@@ -932,10 +958,34 @@ function checkCondition(db: ApprovalsDb, typeId: string, condition: unknown) {
   if (problems.length > 0) throw new MockError(400, 'VALIDATION_FAILED', problems);
 }
 
-/** `approvals::money::step_problems` for the step kind (T-0236): the system may not approve a step of a money type. */
-function moneyStepProblems(type: RequestType | undefined, steps: readonly StepSpec[]) {
-  if (!type || !isMoneyType(type)) return [];
-  return steps.flatMap((step, index) => (step.actor === 'AUTO_APPROVE' ? [{ field: `steps[${index}].actor`, code: 'NOT_ALLOWED_FOR_MONEY' }] : []));
+/** `approvals::money::problems_of`, and a named person who can take no step: what the server refuses in the steps of a path. */
+function stepProblems(db: ApprovalsDb, typeId: string, steps: readonly StepSpec[]) {
+  const type = db.types.find((candidate) => candidate.id === typeId);
+  const forms = type && db.forms[type.id];
+  const rules = type ? stepRules(type, [...(forms?.draft ?? []), ...(forms?.published.at(-1)?.fields ?? [])]) : FREE_STEPS;
+  const problems = steps.flatMap((step, index) => {
+    const at = (field: string, code: string) => ({ field: `steps[${index}].${field}`, code });
+    const refused = isAutomaticActor(step.actor) ? null : silenceRefused(step.on_timeout, noPersonAfter(steps, index), rules);
+    const gone = (id: string | null | undefined) => !!id && !isActiveMember(db, id);
+    return [
+      ...(actorChoices(rules).includes(step.actor) ? [] : [at('actor', 'NOT_ALLOWED_FOR_MONEY')]),
+      ...(refused ? [at('on_timeout', refused === 'last' ? 'NOT_ON_LAST_STEP' : 'NOT_ALLOWED_FOR_MONEY')] : []),
+      ...(gone(step.membership_id) ? [at('membership_id', 'NOT_FOUND')] : []),
+      ...(gone(step.reassign_to_membership_id) ? [at('reassign_to_membership_id', 'NOT_FOUND')] : []),
+    ];
+  });
+  if (problems.length > 0) throw new MockError(400, 'VALIDATION_FAILED', problems);
+}
+
+/** `after_actions::problems_of`, and somebody named who is no active user. Texts are kept trimmed. */
+function checkedActions(db: ApprovalsDb, actions: readonly AfterAction[]): AfterAction[] {
+  if (actions.length > MAX_ACTIONS) throw new MockError(400, 'VALIDATION_FAILED', [{ field: 'after_actions', code: 'TOO_MANY' }]);
+  const problems = actions.flatMap((action, index) => [
+    ...(tellsSomebody(actionValues(action)) ? [] : [{ field: `after_actions[${index}].to`, code: 'REQUIRED' }]),
+    ...(action.to.membership_ids ?? []).flatMap((id, at) => (isActiveMember(db, id) ? [] : [{ field: `after_actions[${index}].to.membership_ids[${at}]`, code: 'NOT_FOUND' }])),
+  ]);
+  if (problems.length > 0) throw new MockError(400, 'VALIDATION_FAILED', problems);
+  return actions.map((action) => ({ ...action, text_ar: action.text_ar?.trim() || null, text_en: action.text_en?.trim() || null }));
 }
 
 function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
@@ -980,7 +1030,7 @@ function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
               description_en: type.description_en,
               submit_mode: type.submit_mode,
               form_version: form?.version ?? null,
-              fields: form?.fields ?? [],
+              fields: type.module ? [] : (form?.fields ?? []),
               limit_reached: limit.reached,
               next_allowed_on: limit.next,
             };
@@ -1009,6 +1059,7 @@ function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
     http.put('*/v1/approvals/request-types/:id/form', async ({ request, params }) =>
       guard(async () => {
         const type = typeOf(params.id);
+        if (type.module) throw new MockError(400, 'VALIDATION_FAILED', [{ field: 'fields', code: 'NOT_ALLOWED' }]);
         const forms = formsOf(type);
         const input = (await request.json()) as { fields: FormField[] };
         const current = forms.draft ?? latestPublished(forms)?.fields ?? [];
@@ -1110,7 +1161,8 @@ function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
         const input = (await request.json()) as { request_type_id: string; subject_employee_id?: string | null; answers?: Record<string, unknown> | null; use_draft?: boolean };
         const type = typeOf(input.request_type_id);
         const forms = formsOf(type);
-        const fields = input.use_draft ? (forms.draft ?? latestPublished(forms)?.fields ?? []) : (latestPublished(forms)?.fields ?? []);
+        const stored = input.use_draft ? (forms.draft ?? latestPublished(forms)?.fields ?? []) : (latestPublished(forms)?.fields ?? []);
+        const fields = type.module ? [] : stored;
         const answers = input.answers ?? {};
         const subject = input.subject_employee_id ?? myEmployee();
         const facts = factsFromAnswers(fields, answers, today());
@@ -1125,7 +1177,7 @@ function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
           next_allowed_on: limit.next,
           chain_id: chain?.id ?? null,
           chain_name: chain?.name ?? null,
-          steps: dryRunSteps(db, chain?.steps ?? [HR_STEP], input.subject_employee_id ?? db.me, isMoneyType(type)),
+          steps: dryRunSteps(db, chain?.steps ?? [HR_STEP], input.subject_employee_id ?? db.me, stepRules(type).person),
           answer_errors: answerErrors(fields, answers, today()),
         });
       }),
@@ -1211,7 +1263,6 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
             db.chains.push({
               id: next(db, '20000000'),
               request_type_id: type.id,
-              people: [],
               name: chain.name,
               priority: chain.priority,
               condition: chain.condition ? asApiObject(chain.condition) : null,
@@ -1248,7 +1299,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
       guard(() => {
         if (!db.types.some((type) => type.id === params.id)) throw new MockError(404, 'NOT_FOUND');
         const items = db.chains.filter((chain) => chain.request_type_id === params.id).sort((a, b) => b.priority - a.priority);
-        return HttpResponse.json({ items, page: { has_more: false, next_cursor: null } });
+        return HttpResponse.json({ items: items.map((chain) => chainView(db, chain)), page: { has_more: false, next_cursor: null } });
       }),
     ),
     http.get('*/v1/approvals/request-types/:id/condition-facts', ({ params }) =>
@@ -1256,31 +1307,31 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         const type = db.types.find((candidate) => candidate.id === params.id);
         if (!type) throw new MockError(404, 'NOT_FOUND');
         const forms = db.forms[type.id];
-        return HttpResponse.json(conditionFacts(type, forms?.draft ?? forms?.published.at(-1)?.fields ?? []));
+        // A built-in type takes no fields, so the list has none of those stored before.
+        return HttpResponse.json(conditionFacts(type, type.module ? [] : (forms?.draft ?? forms?.published.at(-1)?.fields ?? [])));
       }),
     ),
     http.post('*/v1/approvals/request-types/:id/chains', async ({ request, params }) =>
       guard(async () => {
         const input = (await request.json()) as ChainInput;
         const typeId = params.id as string;
-        const refused = moneyStepProblems(db.types.find((type) => type.id === typeId), input.steps);
-        if (refused.length > 0) throw new MockError(400, 'VALIDATION_FAILED', refused);
+        stepProblems(db, typeId, input.steps);
         checkCondition(db, typeId, input.condition);
         if (input.active && db.chains.some((c) => c.request_type_id === typeId && c.active && c.priority === input.priority)) {
           throw new MockError(409, 'CONFLICT', [{ field: 'priority', code: 'DUPLICATE' }]);
         }
-        const chain: Chain = {
+        const chain: StoredChain = {
           id: next(db, '20000000'),
           request_type_id: typeId,
-          people: [],
           condition: null,
           ...input,
+          after_actions: checkedActions(db, input.after_actions ?? []),
           version: 1,
           created_at: at(),
           updated_at: at(),
         };
         db.chains.push(chain);
-        return HttpResponse.json(chain, { status: 201 });
+        return HttpResponse.json(chainView(db, chain), { status: 201 });
       }),
     ),
     http.put('*/v1/approvals/chains/:id', async ({ request, params }) =>
@@ -1293,8 +1344,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         if (expected !== null && Number(expected) !== chain.version) {
           throw new MockError(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
         }
-        const refused = moneyStepProblems(db.types.find((type) => type.id === chain.request_type_id), input.steps);
-        if (refused.length > 0) throw new MockError(400, 'VALIDATION_FAILED', refused);
+        stepProblems(db, chain.request_type_id, input.steps);
         // A stored condition sent back as it was is not judged again.
         if (JSON.stringify(input.condition ?? null) !== JSON.stringify(chain.condition ?? null)) checkCondition(db, chain.request_type_id, input.condition);
         if (
@@ -1303,8 +1353,38 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         ) {
           throw new MockError(409, 'CONFLICT', [{ field: 'priority', code: 'DUPLICATE' }]);
         }
-        Object.assign(chain, { condition: null, ...input, version: chain.version + 1, updated_at: at() });
-        return HttpResponse.json(chain);
+        // Left out: it keeps those it has.
+        const after_actions = input.after_actions ? checkedActions(db, input.after_actions) : chain.after_actions;
+        Object.assign(chain, { condition: null, ...input, after_actions, version: chain.version + 1, updated_at: at() });
+        return HttpResponse.json(chainView(db, chain));
+      }),
+    ),
+    http.post('*/v1/approvals/chains/:id/copy', async ({ request, params }) =>
+      guard(async () => {
+        const from = db.chains.find((candidate) => candidate.id === params.id);
+        if (!from) throw new MockError(404, 'NOT_FOUND');
+        const { name } = (await request.json()) as { name: string };
+        if (!name.trim()) throw new MockError(400, 'VALIDATION_FAILED', [{ field: 'name', code: 'INVALID_VALUE' }]);
+        // Checked like a new path.
+        stepProblems(db, from.request_type_id, from.steps);
+        const after_actions = checkedActions(db, from.after_actions ?? []);
+        const copy: StoredChain = { ...structuredClone(from), id: next(db, '20000000'), name: name.trim(), after_actions, active: false, version: 1, created_at: at(), updated_at: at() };
+        db.chains.push(copy);
+        return HttpResponse.json(chainView(db, copy), { status: 201 });
+      }),
+    ),
+    http.delete('*/v1/approvals/chains/:id', ({ request, params }) =>
+      guard(() => {
+        const chain = db.chains.find((candidate) => candidate.id === params.id);
+        if (!chain) throw new MockError(404, 'NOT_FOUND');
+        const expected = new URL(request.url).searchParams.get('expected_version');
+        if (expected !== null && Number(expected) !== chain.version) {
+          throw new MockError(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
+        }
+        const another = db.chains.some((one) => one !== chain && one.request_type_id === chain.request_type_id && one.active && !one.condition);
+        if (chain.active && !chain.condition && !another) throw new MockError(409, 'CONFLICT', [{ field: 'chain', code: 'LAST_FALLBACK' }]);
+        db.chains = db.chains.filter((one) => one !== chain);
+        return new HttpResponse(null, { status: 204 });
       }),
     ),
 

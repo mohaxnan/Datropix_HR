@@ -649,12 +649,13 @@ pub async fn settings_changed<'k>(
     let registered = async {
         let mut tx = leave.database.begin_tenant(tenant).await?;
         ensure_schedule(&mut tx).await?;
+        crate::returns::ensure_schedule(&mut tx).await?;
         tx.commit().await?;
         Ok::<(), AppError>(())
     }
     .await;
     if let Err(error) = registered {
-        tracing::warn!(code = ?error.code, "the leave year-end schedule was not registered after a settings change");
+        tracing::warn!(code = ?error.code, "the leave schedules were not registered after a settings change");
     }
 }
 
@@ -728,13 +729,14 @@ const LATE_APPROVAL_REASON: &str =
 /// line was written (the rule never raises a balance and never lets more lapse than was held). The written lines and
 /// HR's corrections stay; the newest correction stands as always. Audited per correction (system). Returns how many
 /// were written: 0 when no written year end comes after the start, or the type has no ACCRUAL version today.
+/// For an extended leave (T-0153) `request_id` is the version that was kept, and `before_x100` what it took.
 pub(crate) async fn approved_late(
     tx: &mut TenantTx,
     request_id: Uuid,
     employee_id: Uuid,
     code: &str,
     start: NaiveDate,
-    taken_x100: i64,
+    (taken_x100, before_x100): (i64, i64),
 ) -> Result<usize, AppError> {
     lock_year_ends(tx).await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
@@ -771,7 +773,7 @@ pub(crate) async fn approved_late(
         tx,
         &employee,
         &leave_type,
-        (start, taken_x100),
+        (start, taken_x100, before_x100),
         today,
     )
     .await?;

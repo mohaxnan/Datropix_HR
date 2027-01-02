@@ -59,7 +59,7 @@ const TYPE_SCREENS: Readonly<Record<string, ModuleScreens>> = {
 };
 
 /** Built-in types that start on a record (a change starts on the loan itself), not on their module's request page. */
-const ON_A_RECORD: readonly string[] = ['loan_change'];
+const ON_A_RECORD: readonly string[] = ['loan_change', 'leave_change'];
 
 function screensOf(type: TypeRef): ModuleScreens | null {
   if (!type.module || ON_A_RECORD.includes(type.code)) return null;
@@ -83,14 +83,17 @@ const STAFF_STARTS = {
   payroll_run: '/payroll/runs',
   eos_settlement: '/eos/settlements',
   discipline_penalty: '/discipline/violations',
+  violation_report: '/discipline/reports?new=1',
   loan_change: LOANS_PATHS.mine,
+  leave_change: '/leave/mine',
 } as const;
 
-export type StartText = keyof typeof STAFF_STARTS | 'loan_change_for' | 'custody_request_for' | 'not_allowed_for' | 'module';
+export type StartText = keyof typeof STAFF_STARTS | 'loan_change_for' | 'leave_change_for' | 'custody_request_for' | 'not_allowed_for' | 'module';
 
 /** What to tell someone who opens `/requests/new/<code>` of a type that `startScreen` has no screen for. */
 export function startOf(type: TypeRef, subject: string | null): { text: StartText; href: string | null } {
   if (type.code === 'loan_change' && subject) return { text: 'loan_change_for', href: null };
+  if (type.code === 'leave_change' && subject) return { text: 'leave_change_for', href: null };
   if (type.code === 'custody_request' && subject) return { text: 'custody_request_for', href: null };
   if (type.code in STAFF_STARTS) {
     const code = type.code as keyof typeof STAFF_STARTS;

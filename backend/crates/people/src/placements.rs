@@ -80,3 +80,24 @@ fn named(row: &PgRow, [id, ar, en]: [&str; 3]) -> Result<Option<Named>, sqlx::Er
         name_en: row.try_get::<Option<String>, _>(en)?.unwrap_or_default(),
     }))
 }
+
+/// The job title (Arabic, English) of each of `ids` that has one, whatever his state. No right is checked here.
+pub async fn job_titles_of(
+    tx: &mut TenantTx,
+    ids: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, (String, Option<String>)>, AppError> {
+    let rows: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT e.id, p.title_ar, p.title_en FROM employees e \
+         JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id \
+         WHERE e.tenant_id = $1 AND e.id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read job titles"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, ar, en)| (id, (ar, en)))
+        .collect())
+}

@@ -8,6 +8,8 @@ use approvals::config::BuiltinType;
 fn all_builtin_types() -> Vec<BuiltinType> {
     vec![
         leave::approval_type(),
+        // T-0153: cancel, shorten or extend an approved leave, or confirm the return from it.
+        leave::changes::approval_type(),
         loans::approval_type(),
         // T-0154: postpone / reschedule / early settlement of a loan.
         loans::change_approval_type(),
@@ -24,6 +26,8 @@ fn all_builtin_types() -> Vec<BuiltinType> {
         // T-0244 S6: a monthly attendance sheet sent for review.
         attendance::sheet::review_type(),
         discipline::approval_type(),
+        // T-0299: what a manager reported.
+        discipline::reports::approval_type(),
         custody::approval_type(),
         // T-0257 S1: the employee's own resignation (switched on by the company; no default chain).
         eos::resignations::resignation_type(),

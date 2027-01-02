@@ -14,6 +14,7 @@ import { leaveForRow } from './returnToRow';
 import { Fold } from './RunAttendanceBlock';
 import { type Checked, isPayrollBusy } from './useMonthCheck';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { MonthLateLeave } from './lateLeave/LateLeaveParts';
 import { MonthOpenDifferences } from './waiting/OpenDifferences';
 
 /** So many people at once; the rest on request. */
@@ -105,6 +106,7 @@ function Found({ check, wanted, onWanted }: { check: MonthCheck; wanted: string;
       {isSent(check) ? <InlineMessage tone="info" className="mb-3">{t('payMonth.check.sent')}</InlineMessage> : null}
       {/* Money of earlier months that still waits, whatever month it waits for: above the people (T-0231). */}
       <MonthOpenDifferences items={waiting} sum={check.open_differences_sum} />
+      <MonthLateLeave sum={check.late_unpaid_leave} entity={check.legal_entity_id} />
       {check.employee_count === 0 ? (
         <EmptyState icon={UsersIcon} title={t('payMonth.check.nobodyTitle')} description={t('payMonth.check.nobody')} />
       ) : check.items.length === 0 && waiting.length === 0 ? (

@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::engine::{self, Assignee, History, RequestRow, request_columns};
 use crate::org::OrgDirectory;
-use crate::requests::{HistoryEvent, RequestStatus, subject_target};
+use crate::requests::{HistoryEvent, RequestStatus, subject_target, untold_subject};
 use crate::{
     Approvals, DecideGuard, REQUEST_READ, day_start, field_error, query_failed,
     require_module_access, saudi_date,
@@ -69,7 +69,9 @@ pub async fn remind(
             let grants = caller.grants(&mut tx, REQUEST_READ).await?;
             let request = found.ok_or_else(AppError::not_found)?;
             let target = subject_target(engine, &mut tx, &request).await?;
-            if !grants.covers(&caller.principal, &target) {
+            if !grants.covers(&caller.principal, &target)
+                || untold_subject(engine, &mut tx, &request, me).await?
+            {
                 return Err(AppError::not_found());
             }
             request
