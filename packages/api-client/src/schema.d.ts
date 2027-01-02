@@ -4085,8 +4085,9 @@ export interface paths {
         get?: never;
         /**
          * @description What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
-         *     the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
-         *     NOT_OFFERED; `description` TOO_LONG, INVALID_VALUE or NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+         *     the base only, the frame around it stays; of overtime the whole formula too, while the setting `payroll.overtime_whole_formula`
+         *     is on. Whatever a formula gives, overtime is never paid below the law. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`,
+         *     `payment_way` NOT_OFFERED; `default_payment_way` NOT_ALLOWED; `description` TOO_LONG, INVALID_VALUE or NOT_OFFERED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED; `base`, `formula` or either with `.<place of the part>` and a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
          *     reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
          *     Audited.
          */
@@ -4108,8 +4109,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description Looks at a base without saving it: every problem with its place in `base`, and the whole formula with it in words.
-         *     Needs `payroll.component.manage`. 404 unknown item.
+         * @description Looks at a base, or at a whole formula of overtime, without saving it: every problem with its place in what was sent, and the
+         *     whole formula in words. Needs `payroll.component.manage`. 404 unknown item. 400 `base` REQUIRED; `formula` NOT_ALLOWED or
+         *     NOT_OFFERED.
          */
         post: operations["checkAttendanceItemBase"];
         delete?: never;
@@ -8579,6 +8581,8 @@ export interface paths {
          *     `work.weekly_hours` 1–48 · `payroll.attendance_source` `CONFIRMED_SHEET` | `LIVE` | `NONE` ·
          *     `payroll.early_leave_deduction` and `payroll.short_hours_deduction` `UNSET` | `NONE` | `MINUTE_RATE` ·
          *     `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
+         *     `payroll.overtime_whole_formula` true | false (default: only what the overtime hour is priced from can be written; a whole
+         *     formula that is in force stays when it is set to false; T-0280) ·
          *     `payroll.receipt_reminder_days` 1–30 (default 3) ·
          *     `payroll.cash_exemption_reference` up to 120 characters and `payroll.cash_exemption_date` `YYYY-MM-DD`, both empty by
          *     default (with both, payroll offers cash, T-0229) · `leave.sick_paper_less_chosen` true | false (default) ·
@@ -10800,7 +10804,7 @@ export interface components {
         AttendanceItem: {
             /**
              * @description What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
-             *     the full wage, of a penalty the basic salary.
+             *     the full wage, of a penalty the basic salary. Empty with `whole_formula`.
              */
             base: components["schemas"]["FormulaPart"][];
             /** @description Not stated here: a pay group follows the company, the company the built-in base. */
@@ -10812,6 +10816,8 @@ export interface components {
              *     money: its base is read when a violation is recorded, and a recorded one keeps its amount.
              */
             code: string;
+            /** @description The way of the overtime of the attendance sheets, and of an entry when none is chosen. */
+            default_payment_way?: components["schemas"]["EntryPaymentWay"];
             /** @description What the company says about it; of a pay group the company's too. Null: nothing. Always sent. */
             description?: string | null;
             /** @description It is deducted. False: what attendance finds stays on the sheet, and no line takes it. */
@@ -10838,13 +10844,28 @@ export interface components {
             may_switch: boolean;
             /** @description `enabled: true` can be sent here as well: wherever `may_switch` is true. */
             may_switch_on: boolean;
+            /**
+             * @description Another `formula` can be sent: OVERTIME, while the setting `payroll.overtime_whole_formula` is on. False with
+             *     `whole_formula` true: show the formula; a `base` with `formula` null can replace it, and null for both takes it
+             *     back. Always sent.
+             */
+            may_write_formula?: boolean;
             name_ar: string;
             name_en: string;
+            /** @description The ways that can be sent. */
+            offered_payment_ways?: components["schemas"]["PaymentWay"][];
             /**
              * Format: uuid
              * @description Null: the company.
              */
             pay_group_id: string | null;
+            /**
+             * @description How overtime reaches the employee; of the others always IN_RUN. What is paid by hand is in no net pay and no bank file.
+             *     Always sent, as the next three.
+             */
+            payment_way?: components["schemas"]["PaymentWay"];
+            /** @description Of `default_payment_way` too. Not stated here: a pay group follows the company, the company IN_RUN. */
+            payment_way_inherited?: boolean;
             /**
              * @description Only for LATE, EARLY_LEAVE, SHORT_HOURS and MISSING_PUNCH: the key of the company setting that is the company's switch, changed like every
              *     setting. A month whose attendance sheet is confirmed keeps the value of that time, and so it keeps what the pay group stated
@@ -10856,15 +10877,28 @@ export interface components {
              * @description Sent back as `expected_version`. 0: nothing is stated here yet.
              */
             version: number;
+            /**
+             * @description The company wrote all of `formula` itself and not only a base. Only for OVERTIME. It is in force also while
+             *     `may_write_formula` is false: switching the setting off changes nobody's pay. Always sent.
+             */
+            whole_formula?: boolean;
         };
-        /** @description A base to look at without saving it. */
+        /** @description A base, or a whole formula, to look at without saving it: one of the two. */
         AttendanceItemCheckInput: {
-            base: components["schemas"]["FormulaPart"][];
+            /** @description REQUIRED without `formula`. */
+            base?: components["schemas"]["FormulaPart"][] | null;
+            /** @description NOT_OFFERED where `may_write_formula` is false, NOT_ALLOWED together with `base`. */
+            formula?: components["schemas"]["FormulaPart"][] | null;
         };
-        /** @description What the company or the pay group states about the item from now on. It replaces what was stated. */
+        /**
+         * @description What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` and `description` stay as they
+         *     are when they are left out.
+         */
         AttendanceItemInput: {
             /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force. */
             base?: components["schemas"]["FormulaPart"][] | null;
+            /** @description Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run. */
+            default_payment_way?: null | components["schemas"]["EntryPaymentWay"];
             /**
              * @description The company's words about the item, up to 500 characters; an empty text removes them. Null or left out: they stay as they
              *     are. NOT_OFFERED for a pay group.
@@ -10877,10 +10911,23 @@ export interface components {
              * @description The `version` that was read.
              */
             expected_version: number;
+            /**
+             * @description The whole formula in place of a base: at most 400 parts. NOT_OFFERED where `may_write_formula` is false, but the one that
+             *     stands here can be sent again. NOT_ALLOWED together with `base`. A formula that is the frame around a base is saved as that
+             *     base. While a whole formula stands here this field is always said (left out: REQUIRED), so none is removed unsaid.
+             *     Null takes it back.
+             */
+            formula?: components["schemas"]["FormulaPart"][] | null;
+            /**
+             * @description Left out: as it is now. Null: not stated here any more. Another one than `offered_payment_ways` says is NOT_OFFERED. A change reaches a
+             *     calculated run with its next calculation, never a run that was sent or locked, and no entry that exists.
+             */
+            payment_way?: null | components["schemas"]["PaymentWay"];
         };
         AttendanceItemList: {
             /** @description What a base may be made of: the same for every item. */
             base_words: components["schemas"]["FormulaWords"];
+            formula_words?: components["schemas"]["FormulaWords"] | null;
             /** @description Always all of them, in the order to show them. */
             items: components["schemas"]["AttendanceItem"][];
         };
@@ -10905,6 +10952,8 @@ export interface components {
              * @description Halalas.
              */
             monthly_wage: number;
+            /** @description The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not. */
+            overtime_by_hand?: boolean;
             overtime_day: components["schemas"]["OvertimeDayRule"];
             /**
              * Format: int32
@@ -11226,8 +11275,14 @@ export interface components {
             offered_day_bases: components["schemas"]["DayBasis"][];
             /** @description The values of `joiner_difference` that can be chosen; every other value is refused (400 `joiner_difference` NOT_OFFERED). Always sent. */
             offered_joiner_differences?: components["schemas"]["JoinerDifference"][];
+            /** @description The values of `paid_leave_difference` that can be chosen; every other value is refused (400 `paid_leave_difference` NOT_OFFERED). Always sent. */
+            offered_paid_leave_differences?: components["schemas"]["PaidLeaveDifference"][];
             /** @description The prorations that can be chosen; every other value is refused (400 `proration` NOT_OFFERED). */
             offered_prorations: components["schemas"]["Proration"][];
+            /** @description How the payslips of the runs opened from now on show the days of annual leave (T-0280 S7). It changes no net. Always sent. */
+            paid_leave_difference?: components["schemas"]["PaidLeaveDifference"];
+            /** @description `paid_leave_difference` is not stated here, as `proration_inherited`. Always sent. */
+            paid_leave_difference_inherited?: boolean;
             /**
              * Format: uuid
              * @description The pay group these are the settings of; null = the company default.
@@ -11248,6 +11303,8 @@ export interface components {
             day_basis?: null | components["schemas"]["DayBasis"];
             /** @description One of `offered_joiner_differences`, or null (T-0278 S7). */
             joiner_difference?: null | components["schemas"]["JoinerDifference"];
+            /** @description One of `offered_paid_leave_differences`, or null (T-0280 S7). */
+            paid_leave_difference?: null | components["schemas"]["PaidLeaveDifference"];
             /** @description One of `offered_prorations`, or null. */
             proration?: null | components["schemas"]["Proration"];
         };
@@ -11520,7 +11577,8 @@ export interface components {
             change: components["schemas"]["ComparisonChange"];
             /**
              * @description The line codes whose amount differs, sorted. A name that was joined into another one counts as that one, also
-             *     in a month that still carries it.
+             *     in a month that still carries it. PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE count as the component they are a part
+             *     of, so leave shown apart changes nothing (T-0280 S7).
              */
             changed_codes: string[];
             current_gross: components["schemas"]["Money"] | null;
@@ -12525,6 +12583,8 @@ export interface components {
             day_basis: components["schemas"]["DayBasis"];
             /** @description How the payslips of the run show the days before joining (T-0278 S7). Always sent. */
             joiner_difference?: components["schemas"]["JoinerDifference"];
+            /** @description How the payslips of the run show the days of annual leave (T-0280 S7). Always sent. */
+            paid_leave_difference?: components["schemas"]["PaidLeaveDifference"];
             proration: components["schemas"]["Proration"];
         };
         /** @description A month worked in part counted as 30 days (T-0278 S7); the three add up to 30. */
@@ -16216,6 +16276,7 @@ export interface components {
         ItemBase: {
             /** @description The base for a full month, in riyals and exact: a whole number, or a fraction such as `10000/3`. */
             monthly: string;
+            own?: components["schemas"]["OwnFormula"] | null;
             problem?: components["schemas"]["FormulaStopReason"] | null;
             rule: components["schemas"]["LineFormula"];
         };
@@ -17668,7 +17729,7 @@ export interface components {
             /**
              * Format: int64
              * @description Halalas, and the amount of the line. Only with housing, when the formula gives less than the contract does for the days of
-             *     this month: what the contract gives; and with overtime, when the base gives less than the law: what the law gives. Not
+             *     this month: what the contract gives; and with overtime, when the base or the whole formula gives less than the law: what the law gives. Not
              *     sent otherwise.
              */
             raised_to?: number | null;
@@ -19207,6 +19268,8 @@ export interface components {
         OpenAttendanceDifference: {
             /** @description What it is worth now; below zero = to be taken from the employee. Null while the month of the day has no payslip from its attendance sheet, and always with NOT_PRICED. */
             amount: components["schemas"]["Money"] | null;
+            /** @description The part for overtime when the month of the day paid it by hand (T-0280), in neither `amount` nor a sum; below zero = he got more by hand than is right now. Not sent when there is none. */
+            by_hand?: components["schemas"]["Money"] | null;
             /**
              * Format: int64
              * @description Whole days from `since` to today in Saudi Arabia.
@@ -19475,21 +19538,31 @@ export interface components {
          */
         OutsidePunchState: "OPEN" | "ACCEPTED";
         /**
-         * @description An addition that was recorded in the run and is paid outside it (T-0280). Not part of the payslip: in no line and no
-         *     total.
+         * @description An addition that was recorded in the run and is paid outside it, or overtime that is (T-0280). Not part of the payslip: in
+         *     no line and no total.
          */
         OutsideRunAmount: {
             /**
              * Format: int64
-             * @description Halalas, > 0.
+             * @description Halalas. Below zero only for overtime of an earlier month: he got more by hand than is right now.
              */
             amount: number;
-            /** @description The code of the addition. */
+            /**
+             * @description The code of the addition; OVERTIME for all hours of this month that are paid by hand; the code of the line of an earlier
+             *     month for a later change of its overtime.
+             */
             code: string;
+            formula?: components["schemas"]["LineFormula"] | null;
+            /**
+             * Format: int64
+             * @description Only with OVERTIME: the minutes. Not sent otherwise.
+             */
+            minutes?: number | null;
             /** @description Its name when the run was calculated. */
             name_ar: string;
             /** @description The Arabic name when there is no English one. */
             name_en: string;
+            overtime?: components["schemas"]["OvertimeBasis"] | null;
         };
         /**
          * @description How the amount of an OVERTIME line was calculated (T-0218). All money in halalas:
@@ -19507,7 +19580,7 @@ export interface components {
             day_rule: components["schemas"]["OvertimeDayRule"];
             /**
              * Format: int64
-             * @description What one hour of overtime pays.
+             * @description What one hour of overtime pays. With `whole_formula` an average: the amount of the line over its hours. The formula can pay one hour more than another.
              */
             hour_amount: number;
             /**
@@ -19540,6 +19613,11 @@ export interface components {
              * @description The part of the hourly basic wage paid on top, in basis points: 5000 = 50 %.
              */
             premium_bp: number;
+            /**
+             * @description The company wrote the whole formula (T-0280): `formula` on the line says how the hours were priced, and the wages here
+             *     are those of the full and the basic wage, which it may use or not. Not sent otherwise.
+             */
+            whole_formula?: boolean;
         };
         /** @description What must be true of the day before overtime can be asked for. Either one means only after the day. */
         OvertimeConditions: {
@@ -19865,6 +19943,14 @@ export interface components {
             leave: components["schemas"]["OverviewLeave"];
             status: null | components["schemas"]["PresenceStatus"];
         };
+        /** @description A whole formula of overtime with what it needs of one person beside the full wage, the basic salary, the hours and the rate. */
+        OwnFormula: {
+            /** @description Code of an allowance it names → its amount for a full month, in riyals and exact, as `monthly`. */
+            items: {
+                [key: string]: string;
+            };
+            parts: components["schemas"]["FormulaPart"][];
+        };
         /** @description The `page` object of every list response. */
         PageInfo: {
             /** @description True if another page exists after this one. */
@@ -19879,6 +19965,12 @@ export interface components {
              * @description Halalas; below zero = taken from the salary. 0: the change is worth nothing, and no line shows it.
              */
             amount: number;
+            /**
+             * Format: int64
+             * @description Halalas: the part for overtime when that month paid it by hand (T-0280). It is not in `amount`, and is shown with the
+             *     amounts outside the run; below zero = he got more by hand than is right now. Not sent when there is none.
+             */
+            by_hand?: number;
             consent_on?: components["schemas"]["CivilDate"] | null;
             /** @description `/v1/time/sheet-differences/{id}`. */
             difference_ids: string[];
@@ -19890,6 +19982,15 @@ export interface components {
              */
             sheet_id: string;
         };
+        /**
+         * @description How a payslip shows what somebody is paid for the days of his approved annual leave (T-0280 S7).
+         *     IN_PAY = the leave is inside each fixed component (the built-in value); OWN_LINES = each component is without those
+         *     days, and lines of their own (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE) carry them, each day at the wage of a day, and all
+         *     of the component when he was on leave the whole month. An allowance that a formula works out keeps its one line.
+         *     The gross, the deductions and the net are the same.
+         * @enum {string}
+         */
+        PaidLeaveDifference: "IN_PAY" | "OWN_LINES";
         /**
          * @description FIXED = clock-time periods; OPEN = hours only (no lateness, only missing hours).
          * @enum {string}
@@ -20552,6 +20653,8 @@ export interface components {
              * @description Stable English code: BASIC, HOUSING, OTHER, a recurring component code, JOINER_DIFFERENCE_BASIC,
              *     JOINER_DIFFERENCE_ALLOWANCE (the days before joining, one line for the basic salary and one for each
              *     allowance, `of_code` says which; only in a run whose `day_rules.joiner_difference` is OWN_LINES, T-0278 S7),
+             *     PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE (the days of annual leave in the same way, above zero; only in a run whose
+             *     `day_rules.paid_leave_difference` is OWN_LINES, T-0280 S7),
              *     OVERTIME, ABSENCE,
              *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
              *     that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
@@ -20575,8 +20678,10 @@ export interface components {
             /** @description The English name of `name_ar`. Not sent when there is none. */
             name_en?: string | null;
             /**
-             * @description Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE: the code of the component whose days before
-             *     joining these are (T-0278 S7). `quantity` is then those days. Not sent for any other line.
+             * @description Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE (the days before joining, T-0278 S7), and with
+             *     PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE (the days of annual leave, T-0280 S7). It is the code of the component whose
+             *     days these are, and `quantity` is those days. All lines of one component together are what is paid of it. Not sent
+             *     for any other line.
              */
             of_code?: string | null;
             overtime?: components["schemas"]["OvertimeBasis"] | null;
@@ -20587,9 +20692,9 @@ export interface components {
             quantity: number | null;
             /**
              * Format: int64
-             * @description Only with ABSENCE and UNPAID_LEAVE of a month with a half-day leave (T-0253 S2): the days in hundredths,
-             *     50 = half a day, 150 = a day and a half; `quantity` is then rounded down. Not sent for whole days and for
-             *     any other line.
+             * @description Only in a month with a half-day leave, with ABSENCE and UNPAID_LEAVE (T-0253 S2), with PAID_LEAVE_BASIC and
+             *     PAID_LEAVE_ALLOWANCE and the components they belong to (T-0280 S7). The days in hundredths, 50 = half a day,
+             *     150 = a day and a half; `quantity` is then rounded down. Not sent for whole days and for any other line.
              */
             quantity_x100?: number | null;
             /**
@@ -21659,6 +21764,12 @@ export interface components {
             figures: components["schemas"]["PayslipCorrectionFigures"];
             /** @description Late minutes counted today differ from those of the payslip. They are not priced here: type the right amount of LATE when it matters. */
             late_minutes_changed: boolean;
+            overtime_by_hand?: components["schemas"]["OutsideRunAmount"] | null;
+            /**
+             * @description With `start_from` DATA: by the data of today the hours or the amount of `overtime_by_hand` are others. The correction
+             *     does not settle it. Always sent.
+             */
+            overtime_by_hand_changed?: boolean;
             /** @description Null when no money is owed. */
             waits_for: components["schemas"]["PayslipCorrectionWaitsFor"] | null;
         };
@@ -21872,8 +21983,8 @@ export interface components {
              */
             missing_punch_days?: number;
             /**
-             * @description Additions recorded in the run and paid by hand outside it (T-0280), one per entry: for information only. They are
-             *     in no line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over.
+             * @description Additions recorded in the run and paid by hand outside it (T-0280), one per entry, and overtime that is: for
+             *     information only. They are in no line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over.
              *     Not sent when there are none, and for payslips calculated before.
              */
             outside_run?: components["schemas"]["OutsideRunAmount"][];
@@ -23962,6 +24073,12 @@ export interface components {
              * @description Halalas; below zero = taken from the salary.
              */
             amount: number;
+            /**
+             * Format: int64
+             * @description Halalas: the part for overtime when that month paid it by hand (T-0280). It is not in `amount`; below zero = he got more
+             *     by hand than is right now. Not sent when there is none.
+             */
+            by_hand?: number | null;
             consent_on?: components["schemas"]["CivilDate"] | null;
             employee: components["schemas"]["EmployeeRef"];
             /** @description `YYYY-MM`: the month of the changed days. */
@@ -24054,7 +24171,8 @@ export interface components {
          * @description Where an item of a run stands on the run page and in its Excel file (T-0235).
          *     FIXED_PAY = an earning of the contract (BASIC, HOUSING, OTHER) or of a recurring pay component of the
          *     employee, and what the days before joining take off them (JOINER_DIFFERENCE_BASIC, JOINER_DIFFERENCE_ALLOWANCE,
-         *     last in the group and below zero, so that the total of the group is what is paid; T-0278 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
+         *     last in the group and below zero, so that the total of the group is what is paid; T-0278 S7), and the days of annual
+         *     leave shown apart from them (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE; T-0280 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
          *     months, corrections, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
          *     PAYMENT = net and how it is paid, never the group of an item.
          * @enum {string}
@@ -24307,8 +24425,8 @@ export interface components {
              */
             overtime_minutes?: number | null;
             /**
-             * @description An ADDITION with an amount: in the run or outside it (T-0280), one of the ways the item has in the run's pay group
-             *     (else 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED). Without it the entry takes the default of the item. OUTSIDE_RUN
+             * @description An ADDITION with an amount, or OVERTIME: in the run or outside it (T-0280), one of the ways the item has in the run's
+             *     pay group (else 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED). Without it the entry takes the default of the item. OUTSIDE_RUN
              *     for anything else: NOT_ALLOWED.
              */
             payment_way?: components["schemas"]["EntryPaymentWay"] | null;
@@ -24362,7 +24480,7 @@ export interface components {
              */
             overtime_minutes?: number | null;
             /**
-             * @description An ADDITION with an amount: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the
+             * @description An ADDITION with an amount, or OVERTIME: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the
              *     item lost it since; with another item or in `days` the way has to fit (409 PAYMENT_WAY_NOT_ALLOWED, 400
              *     NOT_ALLOWED).
              */
@@ -24386,7 +24504,7 @@ export interface components {
         RunGroupTotals: {
             /** @description The items of group ADDITION: the total additions. */
             additions: components["schemas"]["Money"];
-            /** @description `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent. */
+            /** @description `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent. */
             allowances?: components["schemas"]["Money"];
             /**
              * @description What the month costs the company (T-0278 S10, T-0280): earnings + additions without `loan_payouts` − deductions without
@@ -24419,6 +24537,7 @@ export interface components {
          *     no total, cost or net has it.
          */
         RunOutsideItem: {
+            /** @description Below zero when a later change took more overtime back than it gave (T-0280). */
             amount: components["schemas"]["Money"];
             code: string;
             /**
@@ -24704,10 +24823,11 @@ export interface components {
         };
         /**
          * @description A column of the salary table. The employee (number and name) always comes first and is not named.
-         *     WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage, overtime and the two JOINER_DIFFERENCE
+         *     WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage, overtime, the two PAID_LEAVE and the two JOINER_DIFFERENCE
          *     items (T-0278 S7: BASIC and ALLOWANCES are the full month's pay of a run that shows the days before joining on
          *     lines of their own; ask for the items as columns of their own, else the file says that they are not
-         *     in it); DEDUCTIONS = every
+         *     in it; the same with the two PAID_LEAVE items, T-0280 S7, without which BASIC and ALLOWANCES lack the days of annual
+         *     leave); DEDUCTIONS = every
          *     deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
          *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
          *     FIXED_PAY_TOTAL / ADDITIONS_TOTAL = the earnings of group FIXED_PAY / ADDITION (T-0235); GROSS = every
@@ -38512,7 +38632,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Every problem of the base, each placed in `base`, and the whole formula in words. Nothing is saved. */
+            /** @description Every problem of the base, or of a whole formula of overtime, each with its place, and the whole formula in words. Nothing is saved. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38574,7 +38694,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` / `joiner_difference` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences`. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences` / `offered_paid_leave_differences`. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39656,7 +39776,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;

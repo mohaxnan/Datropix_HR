@@ -15,7 +15,9 @@ use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
 use kernel::{AppError, ErrorCode, FakeClock, TenantContext};
 use payroll::Payroll;
-use payroll::calc::{DayBasis, DayRules, DaysOfThirty, JoinerDifference, Proration};
+use payroll::calc::{
+    DayBasis, DayRules, DaysOfThirty, JoinerDifference, PaidLeaveDifference, Proration,
+};
 use payroll::calculation_settings::{self, CalculationSettings, CalculationSettingsInput};
 use payroll::pay_groups::{PayGroupInput, PayGroupMemberInput, PayGroupRunInput};
 use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunStatus};
@@ -345,6 +347,7 @@ const BUILT_IN: DayRules = DayRules {
     day_basis: DayBasis::Days30,
     proration: Proration::CalendarDays,
     joiner_difference: JoinerDifference::InPay,
+    paid_leave_difference: PaidLeaveDifference::InPay,
 };
 
 #[tokio::test]
@@ -571,6 +574,7 @@ async fn the_database_keeps_the_settings_of_a_run_and_one_row_per_scope() {
         "UPDATE payroll_runs SET day_basis = 'CALENDAR_DAYS' WHERE id = $1",
         "UPDATE payroll_runs SET proration = 'DAY_BASIS' WHERE id = $1",
         "UPDATE payroll_runs SET joiner_difference = 'OWN_LINES' WHERE id = $1",
+        "UPDATE payroll_runs SET paid_leave_difference = 'OWN_LINES' WHERE id = $1",
     ] {
         let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
             .await
@@ -588,19 +592,19 @@ async fn the_database_keeps_the_settings_of_a_run_and_one_row_per_scope() {
     let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
         .await
         .unwrap();
-    let taken: (String, String, String) = sqlx::query_as(
+    let taken: (String, String, String, String) = sqlx::query_as(
         "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, day_basis, proration, \
-           joiner_difference) \
-         VALUES ($1, $2, DATE '2031-01-01', DATE '2031-01-31', 'CALENDAR_DAYS', 'DAY_BASIS', 'OWN_LINES') \
-         RETURNING day_basis, proration, joiner_difference",
+           joiner_difference, paid_leave_difference) \
+         VALUES ($1, $2, DATE '2031-01-01', DATE '2031-01-31', 'CALENDAR_DAYS', 'DAY_BASIS', 'OWN_LINES', 'OWN_LINES') \
+         RETURNING day_basis, proration, joiner_difference, paid_leave_difference",
     )
     .bind(w.tenant.tenant_id.as_uuid())
     .bind(w.entity)
     .fetch_one(&mut *tx)
     .await
     .unwrap();
-    let built_in = ("DAYS_30", "CALENDAR_DAYS", "IN_PAY");
-    assert_eq!((&*taken.0, &*taken.1, &*taken.2), built_in);
+    let built_in = ("DAYS_30", "CALENDAR_DAYS", "IN_PAY", "IN_PAY");
+    assert_eq!((&*taken.0, &*taken.1, &*taken.2, &*taken.3), built_in);
     tx.rollback().await.unwrap();
 
     // One row per scope, the company's too; only known values.
@@ -620,6 +624,10 @@ async fn the_database_keeps_the_settings_of_a_run_and_one_row_per_scope() {
         ),
         (
             "UPDATE payroll_calculation_settings SET joiner_difference = 'HIDDEN' WHERE tenant_id = $1",
+            "23514",
+        ),
+        (
+            "UPDATE payroll_calculation_settings SET paid_leave_difference = 'HIDDEN' WHERE tenant_id = $1",
             "23514",
         ),
     ] {
@@ -1015,6 +1023,242 @@ async fn the_days_before_joining_are_taken_off_thirty_when_a_run_carries_it() {
     assert_eq!(
         (whole.work_days.days_paid, whole.work_days.month_counted_as),
         (31, None)
+    );
+    w.db.drop_database().await;
+}
+
+async fn show_leave(
+    w: &World,
+    pay_group: Option<Uuid>,
+    paid_leave_difference: PaidLeaveDifference,
+) -> CalculationSettings {
+    calculation_settings::set(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        pay_group,
+        &CalculationSettingsInput {
+            paid_leave_difference: Some(paid_leave_difference),
+            ..CalculationSettingsInput::default()
+        },
+    )
+    .await
+    .unwrap()
+}
+
+/// A leave of the seeded type `code` as the leave module stores it; `half` = the morning of its one day.
+async fn leave(
+    w: &World,
+    employee: Uuid,
+    code: &str,
+    days: (&str, &str),
+    status: &str,
+    half: bool,
+) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    let inserted = sqlx::query(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at, day_part, part_start_minute, part_end_minute) \
+         SELECT $1, $2, id, code, $4::date, $5::date, $5::date - $4::date + 1, '[]', $6, \
+                CASE WHEN $6 = 'PENDING' THEN NULL ELSE TIMESTAMPTZ '2026-12-20 09:00:00+00' END, \
+                CASE WHEN $7 THEN 'FIRST_HALF' END, CASE WHEN $7 THEN 480 END, CASE WHEN $7 THEN 720 END \
+         FROM leave_types WHERE tenant_id = $1 AND code = $3 ORDER BY effective_from DESC LIMIT 1",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(code)
+    .bind(days.0)
+    .bind(days.1)
+    .bind(status)
+    .bind(half)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(inserted.rows_affected(), 1);
+    tx.commit().await.unwrap();
+}
+
+/// T-0280 S7: the company shows annual leave on lines of its own, the branch in the pay. What is paid is the same; only days of
+/// approved annual leave inside the employment and the month count; a run keeps its way; a leave approved after the run was sent
+/// does not stop it and is nothing to correct.
+#[tokio::test]
+async fn annual_leave_is_shown_as_the_run_was_opened_and_changes_no_net() {
+    let w = world().await;
+    let [j1, j2] = w.joiners;
+    full_pay(&w, j1).await;
+    full_pay(&w, j2).await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    place(&w, branch, j2, "2027-01").await;
+    let company = settings(&w, None).await;
+    assert_eq!(company.paid_leave_difference, PaidLeaveDifference::InPay);
+    assert!(company.paid_leave_difference_inherited);
+    assert_eq!(
+        company.offered_paid_leave_differences,
+        [PaidLeaveDifference::InPay, PaidLeaveDifference::OwnLines]
+    );
+    show_leave(&w, None, PaidLeaveDifference::OwnLines).await;
+    let of_branch = settings(&w, Some(branch)).await;
+    assert_eq!(
+        of_branch.paid_leave_difference,
+        PaidLeaveDifference::OwnLines
+    );
+    assert!(of_branch.paid_leave_difference_inherited);
+    show_leave(&w, Some(branch), PaidLeaveDifference::InPay).await;
+
+    // E1: ten days, two of a leave that goes on in February, and half a day; what is not approved does not count.
+    leave(
+        &w,
+        w.old_hand,
+        "annual",
+        ("2027-01-04", "2027-01-13"),
+        "APPROVED",
+        false,
+    )
+    .await;
+    leave(
+        &w,
+        w.old_hand,
+        "annual",
+        ("2027-01-30", "2027-02-05"),
+        "APPROVED",
+        false,
+    )
+    .await;
+    leave(
+        &w,
+        w.old_hand,
+        "annual",
+        ("2027-01-18", "2027-01-18"),
+        "APPROVED",
+        true,
+    )
+    .await;
+    leave(
+        &w,
+        w.old_hand,
+        "annual",
+        ("2027-01-20", "2027-01-21"),
+        "PENDING",
+        false,
+    )
+    .await;
+    // Both joiners: five days after the first day of work, and days before it, which are nobody's pay.
+    for joiner in [j1, j2] {
+        leave(
+            &w,
+            joiner,
+            "annual",
+            ("2027-01-14", "2027-01-20"),
+            "APPROVED",
+            false,
+        )
+        .await;
+    }
+
+    let main = default_run(&w, "2027-01").await;
+    let other = group_run(&w, branch, "2027-01").await;
+    assert_eq!(
+        main.day_rules.paid_leave_difference,
+        PaidLeaveDifference::OwnLines
+    );
+    assert_eq!(other.day_rules, BUILT_IN);
+    calculate(&w, main.id).await;
+    calculate(&w, other.id).await;
+    let (basic, allowance) = ("PAID_LEAVE_BASIC", "PAID_LEAVE_ALLOWANCE");
+    let e1 = payslip(&w, main.id, w.old_hand).await;
+    // 6 000.00 x 12.5 / 30
+    assert_eq!(
+        lines(&e1)[..2],
+        [
+            ("BASIC", None, 350_000, Some(18)),
+            (basic, Some("BASIC"), 250_000, Some(12)),
+        ]
+    );
+    assert_eq!(
+        (e1.lines[0].quantity_x100, e1.lines[1].quantity_x100),
+        (Some(1_850), Some(1_250))
+    );
+    assert_eq!(e1.gross_amount.halalas(), 600_000);
+    let (own, in_pay) = (
+        payslip(&w, main.id, j1).await,
+        payslip(&w, other.id, j2).await,
+    );
+    assert_eq!(
+        lines(&own)[..6],
+        [
+            ("BASIC", None, 309_677 - 100_000, Some(11)),
+            ("HOUSING", None, 77_419 - 25_000, Some(11)),
+            ("TRANSPORT", None, 20_645 - 6_667, Some(11)),
+            (basic, Some("BASIC"), 100_000, Some(5)),
+            (allowance, Some("HOUSING"), 25_000, Some(5)),
+            (allowance, Some("TRANSPORT"), 6_667, Some(5)),
+        ]
+    );
+    let money = |slip: &payroll::payslips::Payslip| {
+        (
+            slip.gross_amount.halalas(),
+            slip.deduction_amount.halalas(),
+            slip.net_amount.halalas(),
+            slip.employer_contribution.halalas(),
+        )
+    };
+    assert_eq!(money(&own), money(&in_pay));
+    assert_eq!(own.work_days, in_pay.work_days);
+    assert!(in_pay.lines.iter().all(|line| line.of_code.is_none()));
+    let columns = payroll::columns::run_columns(&w.module, &caller(&w.hr), main.id)
+        .await
+        .unwrap();
+    let named = columns.columns.iter().find(|c| c.code == basic).unwrap();
+    assert_eq!((named.amount.halalas(), named.employee_count), (350_000, 2));
+    assert_eq!(named.name_ar, "الإجازة السنوية: الراتب الأساسي");
+    assert_eq!(named.name_en, "Annual leave: basic salary");
+    assert_eq!(columns.totals.fixed_pay, columns.totals.gross);
+
+    // The company goes back; the run does not. A leave approved after the run was sent moves no money: it locks as it is.
+    show_leave(&w, None, PaidLeaveDifference::InPay).await;
+    calculate(&w, main.id).await;
+    assert_eq!(payslip(&w, main.id, j1).await.lines, own.lines);
+    payroll::runs::review(&w.module, &caller(&w.hr), &meta(), main.id)
+        .await
+        .unwrap();
+    leave(
+        &w,
+        w.old_hand,
+        "annual",
+        ("2027-01-25", "2027-01-26"),
+        "APPROVED",
+        false,
+    )
+    .await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE id = $1")
+        .bind(main.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    payroll::runs::lock(&w.module, &caller(&w.hr), &meta(), main.id)
+        .await
+        .unwrap();
+    assert_eq!(payslip(&w, main.id, w.old_hand).await.lines, e1.lines);
+    let nothing = payroll::corrections::PayslipCorrectionDraft {
+        start_from: None,
+        keep: None,
+        lines: None,
+    };
+    for employee in [w.old_hand, j1] {
+        let check =
+            payroll::corrections::preview(&w.module, &caller(&w.hr), main.id, employee, &nothing)
+                .await
+                .unwrap();
+        assert!(!check.changed);
+    }
+    // February takes the company's way of today.
+    let february = default_run(&w, "2027-02").await;
+    assert_eq!(
+        february.day_rules.paid_leave_difference,
+        PaidLeaveDifference::InPay
     );
     w.db.drop_database().await;
 }

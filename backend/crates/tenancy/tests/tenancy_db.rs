@@ -999,6 +999,7 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             settings::LATE_DEDUCTION,
             settings::LATE_ALLOWANCE_MINUTES,
             settings::OVERTIME_DAY_HOURS,
+            settings::OVERTIME_WHOLE_FORMULA,
             settings::RECEIPT_REMINDER_DAYS,
             settings::CASH_EXEMPTION_REFERENCE,
             settings::CASH_EXEMPTION_DATE,

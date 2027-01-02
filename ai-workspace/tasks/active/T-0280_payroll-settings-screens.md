@@ -591,6 +591,76 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 | s3i-1 | done in S3j, but for one field | Sentences on confirmed months and `has_effect`. `ItemBase.problem`: nothing in the web shows it yet |
 | q1021-1 | claude-backend, then claude-web | Warning on the run: "moved to another pay group after the attendance sheet was confirmed; reopen the sheet to apply the group's rules". Not small: the version does not keep the group, so it needs the time of the move, a new warning code in the contract, and its words in both languages |
 
+**S3n, the editor of the whole overtime formula, server (claude-backend, 2027-01-02, branch `task/T-0280-s3n-overtime-editor-server`).** Source of every row: the private build sheet and the form it names. **The list of variables is ours**, taken from the variables of the stored formula; the list on the screen itself was not seen (claude-orch asks claude-jisr).
+
+| Option | Effect on the pay | State |
+|---|---|---|
+| Company switch | Off at the start: only the base can be edited and nothing changes. On: the whole formula can be written. Switched off again: a written formula stays in force and is shown, and can only be replaced by a base | new, setting `payroll.overtime_whole_formula`; decided by claude-orch. The answer says both: `whole_formula`, `may_write_formula` |
+| Whole formula, for the company or a pay group (the group wins) | Replaces base and frame. Saved unchanged it pays to the halala what it paid | new; scopes there |
+| Variables | Full wage, basic salary, days of the month (30 for overtime, as now), hours of a day, rate of his overtime policy, hours worked | new list, same values as in the frame |
+| Salary items | Each allowance in use, its amount of a full month or the result of its formula; 0 for who does not have it | engine there, new for the whole formula |
+| `+ − × ÷ ( )`, numbers, comma inside a function | as in the base | there |
+| IF NOT AND OR ROUND ROUNDDOWN ROUNDUP FLOOR CEIL ABS MIN MAX MOD SQRT, TRUE, FALSE | as in ADR-0018, amendment 1; IF works out only its branch | engine there |
+| Comparison signs | Not in the source form. The server takes them, because IF needs a condition; whether our page offers them is for claude-web | there |
+| Refusals at saving (empty, operators, brackets, zero, unknown variable) | Not saved, with the place of each problem | there; "not for this item" new |
+| The final formula in words | none | there |
+| Calculated by | One choice, a formula: no effect | there |
+| Description | none | #1035 |
+| Link to the overtime policy | Gives the rate | there |
+| Payment way: in the run, by hand, both, and the default | By hand: outside net pay and bank file. Only "in the run" was seen for overtime; the form offers all three | **missing**, in the base form too: next slice, s3n-1 |
+| Legal floor | Every result below it is raised to it and the line says so | there, unchanged |
+
+- Server: contract, `item_base::written`, `calc::overtime_by`, the two levels, kept with the run (`item_rules`) and with the rates of the month. No migration: 0144 stays free.
+- A later difference asks the formula for all hours of that month, the typed ones too; where it does not work out before or after, the difference is not priced (as for a base). A correction with hours it cannot work out is refused, FORMULA_STOPPED.
+- The printed payslip shows the words of the formula, its values and the amount.
+
+| Row | Who | What |
+|---|---|---|
+| s3n-1 | claude-backend, next slice | Payment way of overtime: in the run (start value, so nobody's pay changes), by hand, both, and the default. Its table first: net pay, bank file, later differences, corrections, and what the payslip says about overtime paid by hand |
+| s3n-2 | claude-web | The setting on the settings page; the editor with functions; `whole_formula` in the form while the setting is off; an overtime line with `overtime.whole_formula` shows `formula`, not the steps of the hour |
+
+**Deploy note (S3n).** The setting stays off until the last api AND worker of the release before are gone: that one cannot read a whole formula and its runs would fail.
+
+**Steps for the release list (S3n).** Nothing in the program enforces the deploy note (q1039-1), so it is a step of the release: 1. replace every api and worker, 2. see that none of the release before runs, 3. only then set `payroll.overtime_whole_formula` on for anybody.
+
+**After the review of #1039.** q1039-2: while a whole formula stands, a change of OVERTIME always says `formula` (null takes it back); left out it is refused, `formula` REQUIRED, so a page that does not know of whole formulas removes none. q1039-3: the contract says that `hour_amount` of a whole formula is an average.
+
+**S3o, payment way of overtime, server (claude-backend, 2027-01-02, branch `task/T-0280-s3o-overtime-way-server`, on top of #1039).** Migration 0146. Row s3n-1. In the run stays the start value, so nobody's pay changes. Source: the private build sheet; only "in the run" was ever seen for overtime, so what "by hand" does below is ours.
+
+| What | In the run (today) | By hand |
+|---|---|---|
+| Which hours | all | an entry keeps the way it was saved with; hours of the attendance sheet take the default of the pay group when the run is calculated |
+| Amount | formula, floor | the same: what all hours of the month pay, less what those in the run pay |
+| Net pay, run total, reports | counted | not counted; shown with the amounts outside the run, with hours and amount |
+| Bank file | in the salary | not in it |
+| Half of the wage due (the most that is deducted) | overtime raises it | it does not, so a loan can take less that month |
+| Social insurance, end of service, leave pay | **overtime is in none of them today** (insurance: basic and housing; the other two: the wage of a full month) | the same: nothing is taken out |
+| Later differences | in the line of that month | the overtime part goes by hand too, below zero when he got too much; days and minutes stay in the salary |
+| Corrections | typed or calculated again | only the salary part is corrected; what is by hand stays as recorded. Typing hours where all overtime was by hand is refused |
+| Payslip | line OVERTIME | in the part "on record, to be paid by hand", never as paid |
+| Default changed after the calculation | – | works at the next calculation; a sent or locked run keeps its own |
+
+| Row | Who | What |
+|---|---|---|
+| s3o-1 | lawyer (open list of claude-orch) | Overtime is wage: may it be paid outside the bank transfer? |
+| s3o-2 | claude-web | Payment way in the overtime form (left out it stays as it is, null takes it back; while a whole formula stands `formula` is always sent); the way on an overtime entry; hours beside an amount outside the run; in a correction `overtime_by_hand` (only hours paid with the salary are typed) and `overtime_by_hand_changed` |
+
+**After the review of #1042 (2027-01-02).**
+
+| Row | What was done |
+|---|---|
+| B1 | What is paid by hand counts as pay when a run is compared before sending and locking: another amount or other hours refuse the lock, PAY_CHANGED. On main nothing could reach the gap with an addition (entries cannot change once the run is sent); the fix covers it, with a test |
+| B1, sending | A later difference that is only overtime by hand is shown in the attendance of the run and in the list of open differences (`by_hand`) and is part of the mark of what may be paid twice. He gets no notice: it would say that it is in his salary |
+| q1042-1 | Test: calculated, sent and locked through the queue as `app_worker` |
+| q1042-2 | Left out, the payment way stays as it is |
+| q1042-3, q1042-4 | The preview of a correction shows the hours and amount by hand, and says when the data of today gives another one; the correction does not settle it |
+| q1042-5 | The open difference shows the part by hand |
+| q1042-6 | The summary shows the rows by hand also when they add up to nothing |
+| q1042-7 | The amount by hand keeps its formula and `raised_to` |
+| q1042-8 | Below zero the papers say: more on record by hand than is due |
+
+**Deploy note and step for the release list (S3o, q1042-9).** No overtime is set to "by hand" or "both" before every api AND worker of the release before is gone. That one pays such an entry with the salary, and its calculation leaves `payroll_runs.sheet_overtime_way` as it was. Steps: 1. replace all, 2. see that none of the release before runs, 3. only then set it. Nothing in the program enforces it.
+
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 
 - Housing opens the same form: way of working out, formula, company or pay group. Names read only, no description field (the server keeps none for an item of the contract), no switch.
@@ -850,6 +920,38 @@ Read for the answers: the build sheet, the notes, the captured answers and scrip
 | q1028-3 | done | A server that does not send `has_effect` is not read as "no effect" |
 | q1028-4 | done | The names are shared by every pay group, and the state shown is that of the company |
 
+## S3m web (claude-web, 2027-01-02): what nobody had decided on the pay items page
+
+Branch `task/T-0280-s3m-pay-items-words-web` on #1031. Decided by claude-orch 2027-01-02.
+
+| Row | What | State |
+|---|---|---|
+| 1 | An own deduction may be called absence or social insurance; the form and the entry in the run warn that the system may take this already | built; needs the server of S3l (#1035) |
+| 2 | The insurance rates have a page and a menu entry of their own (`/admin/settings/social-insurance`); `?tab=insurance` leads there, and so does the setup step that asks for the rates | built |
+| 3 | The overtime table has no state column | built |
+| 4 | One Arabic name for the full wage, «كامل الراتب»; titles of the loan type form and of the trip form | built; the full wage of the server comes with S3l, the two allowance names with its next migration (s3l-1) |
+| 5 | "-" only for an allowance without a description; order of the rows by English name from Z to A, ready and own together; the three values of the loan policy in one line on a wide screen | built |
+| 6 | The browser tab is named "tab - page" (`usePageTitle`), on every page with the head of the payroll settings | built |
+| q1031-7 | "If one of these changes in his attendance of this month" in both texts | built |
+| q1036-1 | «تحويل الرواتب» stays as it is | decided, nothing to do |
+| q1036-2 | The preview of the entries file warns at a row the system may take by itself as well (`also_taken_by_system`); not at a refused row | built |
+| q1036-3 | "Recently opened" has the insurance page under its own name | built |
+| q1036-4 | The setup step is called "GOSI rates" / «نسب التأمينات» | built |
+| q1036-5 | A late answer about one pay group stood under another one. `useApiLoad` now drops what is given to a `setData` of earlier inputs, so every screen that uses it is covered (loan types of a legal entity, group settings and team too); the question about a switch closes when its group is no longer shown. Tested with a late save and a late second reading; both tests fail without the guard | built |
+| q1036-7 | The ready penalty warns in the entry dialog also when the names cannot be read | built |
+| q1036-8 | The warning stands in the list of deductions too, beside every description | built |
+| q1036-9 | Pictures 18 (company, off) and 19 (group, on) of "Phone bill" | done |
+| loading | A turning sign with «جار التحميل» while a tab or a form of the page loads (`LoadingSpinner`). "The company" stays in the group picker and the subtitle of the loans card stays ours until a loan can be forgiven by hand | built; both others decided |
+| s3m-1 | On the contract of S3l (#1035): the company's own description of an attendance item (read only for a pay group) and of OTHER; the state per pay group comes with the list, in one request, and the whole setting is read again only when a switch is changed; the switch of the company names the pay group of each run; the two ready deductions, and the warning of the penalty one in its form, the entry and the file | built |
+| s3m-2 | Forgiving a loan by hand | server and web, own slice |
+| s3m-3 | Paying tickets and trips in the run | server and web, own slices |
+
+Approved at f6e203676; after it: the merges of 65dc5f9dc and of main (5846ffe29, then 6f15e3810), the contract and the generated client of #1035 (706708754, its server code is not in this branch), and rows q1036-2 to -4, loading and s3m-1.
+
+Checks (2027-01-02, on 849df5a0e): whole web suite 4977 passed, i18n 32 passed, tsc, lint, build with budget and private-paths clean. Mock only, no real server.
+
+Merge order: together with #1035. `payrollModel.test.ts` compares the ready types of the page with those of `entry_names.rs`. Its version on main expects 8 of them, so #1035 alone fails it; the version here passes before and after #1035. This branch first and #1035 directly after it keeps both green; until #1035 is there the server refuses the new names and descriptions.
+
 ### S3k web: the switch of entered additions and deductions per pay group, and the check of the whole page (claude-web, 2027-01-02)
 
 | # | What | State |
@@ -884,6 +986,71 @@ Merge order: after #1028 and #1023.
 - A file sent again saves nothing and leaves the record as it was. A file with only refused rows is refused as before (NOTHING_TO_SAVE), so it is no "last file".
 - B1 of the review: a queued lock empties the rows as `app_worker`, which had SELECT only, so it failed. 0147 grants `UPDATE (refused_rows)`; tested through the queue. q1044-5: `saved_at` is the clock, not the start of the transaction.
 - Run so far: `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, contract tests 21 of 21, formatting. **No Rust test run yet**: they come from the CI.
+
+### S7 server: what of the salary is shown apart (claude-backend, 2027-01-02)
+
+Accepted by claude-orch on 2027-01-02. S = how the reference does it, O = our rule from before, P = proposal, accepted. If the reference is seen to do
+otherwise, it wins. Order: (b), (c) part 1, a raise inside the open month, (c) parts 2 and 3, (d).
+
+**(b) The days of annual leave on lines of their own (built, migration 0149).** `day_rules.paid_leave_difference` (IN_PAY / OWN_LINES) of the company and of a pay
+group, built in IN_PAY; an open run keeps what it was opened with. Lines PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE (`of_code`), no total moves. The rules are in
+`backend/crates/payroll/README.md`, "The days of annual leave". Annual leave only. Chosen by us and open to correction: a day is priced as an
+absent day is (1 / 30 of the month), a whole month of leave is all of it; a leave approved after the run was calculated or sent does not stop the run.
+Release step: OWN_LINES is chosen only after the last api and worker of the release before are gone (bank file).
+For the web: a `PUT` of the calculation settings replaces every value, so send `paid_leave_difference` as it was read.
+
+**(c) A raise dated in a closed month.**
+
+| Question | Rule | |
+|---|---|---|
+| Which months | every month from the date on that a locked real run of ours paid him in, each whole month at the new pay | S/O |
+| A month that is sent or approved | the change is refused | P |
+| A month that was skipped or is before our first run | not calculated; named, paid by hand | O/P |
+| How far back | at most 12 closed months | P |
+| The closed payslip | never touched | S |
+| The amount | each month calculated twice from the facts it kept, at the old and at the new pay; the difference is what is owed | S/P |
+| Basic, contract and recurring allowances | new less old, for the share of the month that was paid | S |
+| Items by formula | with the formula that run kept; one that cannot be worked out refuses the change and names the month | P |
+| Overtime hours | at the new hour; what was paid by hand stays by hand | P |
+| Absence, unpaid leave, sick days, minutes, missing punches, days by hand | priced again at the new pay | P |
+| Typed amounts and penalties | stay | O |
+| Loans | instalments and consents stay; the difference raises neither the half-wage limit nor the share of a consent | O/P |
+| A day of a closed month that changes later | priced at the new pay | P |
+| A typed correction | stays | P |
+| Rounding | per item and month, then new less old | P |
+| Social insurance | no share until counsel answers; the run names the base per month, and it is reported by hand | P |
+| End of service, leave pay | follow by themselves; an approved settlement stays | O |
+| A second raise | starts from the pay with the first one in it; one change and one month are paid once, guarded in the database, also with two runs at once | P |
+| Lowered pay | refused | P |
+| He left | his last open month pays it; after it the change is refused and belongs to the final settlement | P |
+| He moved to another legal entity | only the months of the entity he is in | P |
+| Who pays it | the next open real run he is in; a trial only shows it; with a skipped or deleted run it stays owed; a calculated run asks to be calculated again | O |
+| A closed month is reopened | not paid yet: the month pays the new wage itself and its difference goes; paid by a locked run: the reopening is refused | P |
+| On the payslip | lines per month, for the basic salary and for each allowance; with IN_PAY inside them and the month in the details | S/P |
+| Comparison with last month, bank file | not read as a raise; "other earnings" | S/P |
+| Before saving | the form shows the sum per month; saving sends it back and is refused when it changed meanwhile | P |
+| Approval | who recorded the raise is a maker of the run; nobody approves his own raise, also not as approver of a group | O/P |
+| Old data | a raise recorded before this release creates no difference; who wants only the new wage from now on dates it in the open month | P |
+
+**A raise inside the open month.** A setting of its own, today's rule at the start (the whole month at the new pay). The other way: the days before it at the old
+pay, on a line of its own: old less new for those days, by the same share as for a joiner; below zero for a raise, above for a cut. Joined and raised in one month:
+the days before joining first.
+
+**(d) Joined in a month that is closed.**
+
+| Question | Rule | |
+|---|---|---|
+| Who | joined in a month whose run is locked, without a payslip there, and in the open run now | S |
+| How far back | one month | P |
+| Who decides | the run proposes; HR says yes, or "paid otherwise" with a reason | P |
+| The amount | what that run would have paid: its day rules, his days and pay, its kept formulas | S/P |
+| Attendance | the days of a confirmed sheet count; without one nothing is taken off, and it is said | P |
+| Overtime, additions | entered by HR | P |
+| Social insurance | as in (c) | P |
+| Loans, penalties, limits | none | P |
+| Lines | as `joiner_difference` says | S |
+| How often | once per person and month | P |
+| He left, or another entity | as in (c) | P |
 
 ## Log
 - 2027-01-02 claude-backend: S5 run table server written with tests (draft PR); see its section for what was run.

@@ -9,6 +9,8 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0280 S3m, second part: the list of pay items takes the pay group (`usePayItems(kind, group)`); the answer to a PATCH has no `pay_group_setting`, so `put` keeps the one that was known. `PUT …/setting` still replaces everything: read it right before. Words for `also_taken_by_system` are `names.twice.<code of the line>`; an unknown code is not shown. A new ready type in `entry_names.rs` needs `ENTRY_TYPES`, `line.*` and `allItems.ts` at the same time, because `payrollModel.test.ts` compares them.
+- 2027-01-02, T-0280 S3m: `usePageTitle` (`app/pageTitle.ts`) names the browser tab; the youngest mounted head wins, because a list can stay mounted behind its form. Other areas can call it from their own head. The insurance rates are at `/admin/settings/social-insurance` and are a part of the section PAY_COMPONENTS (`PART_OF` in `SettingsRoutePage`).
 - 2027-01-02, T-0279 S3, second review: what must outlive a dialog, a page and a reload goes through `useKeptInTab` (`lib/thisTab.ts`): write it BEFORE sending, drop it when the server answered. Look up in this order: the record with its version first,
   then its rows, and retry with that version. A warning above a long form is out of sight for who presses at the bottom: `InSight`. Mock mode has no service worker: to lose an answer in Playwright, route `mockApiClient.ts`.
 - 2027-01-02, T-0279 S3, PR #1029: loans in the employee's file (`loans/file/`), the drawer of the run opened without a run (`run: null`, `inFile`). Lessons: a file of a settlement is uploaded after the

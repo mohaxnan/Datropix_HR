@@ -17,7 +17,9 @@ import { type SearchEntry, search } from './settingsSearch';
 import {
   CLUSTER_ORDER,
   type Cluster,
+  RECENT_PAGES,
   isKeySection,
+  isRecentPage,
   popularSections,
   readRecent,
   rememberRecent,
@@ -141,9 +143,11 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
 
 function RecentSections({ visible }: { visible: readonly Visible[] }) {
   const { t } = useAdminTranslation();
-  const recent = readRecent()
-    .map((section) => visible.find(({ def }) => def.section === section))
-    .filter((item): item is Visible => Boolean(item));
+  const recent = readRecent().flatMap((key) => {
+    const page = isRecentPage(key) ? RECENT_PAGES[key] : null;
+    const def = visible.find((one) => one.def.section === (page?.of ?? key))?.def;
+    return def ? [{ key, href: page?.href ?? def.href, name: isRecentPage(key) ? t(`hub.page.${key}`) : t(`hub.section.${key}`) }] : [];
+  });
   if (recent.length === 0) return null;
   return (
     <nav aria-labelledby="hub-recent" className="mb-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
@@ -151,10 +155,10 @@ function RecentSections({ visible }: { visible: readonly Visible[] }) {
         {t('hub.recent')}:
       </h2>
       <ul className="flex flex-wrap gap-x-3 gap-y-1">
-        {recent.map(({ def }) => (
-          <li key={def.section}>
-            <Link href={def.href} className="text-primary underline-offset-4 hover:underline">
-              {t(`hub.section.${def.section}`)}
+        {recent.map(({ key, href, name }) => (
+          <li key={key}>
+            <Link href={href} className="text-primary underline-offset-4 hover:underline">
+              {name}
             </Link>
           </li>
         ))}

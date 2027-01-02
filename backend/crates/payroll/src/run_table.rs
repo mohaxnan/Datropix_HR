@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::calc::{LineKind, PayLine, is_joiner_difference};
+use crate::calc::{LineKind, PayLine, is_joiner_difference, is_paid_leave, is_part_of_component};
 use crate::columns::{Groups, RunColumnGroup, outside_run_of};
 use crate::group_rights::{GroupRight, on_run};
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
@@ -56,10 +56,11 @@ pub enum RunTableColumnName {
     /// Days paid.
     WorkDays,
     /// The line BASIC. In a run that shows the days before joining on lines of their own (T-0278 S7) it is the pay of the
-    /// full month; the difference is the ITEM JOINER_DIFFERENCE_BASIC.
+    /// full month; the difference is the ITEM JOINER_DIFFERENCE_BASIC. In one that shows annual leave on lines of its own (T-0280
+    /// S7) it is without those days: they are the ITEM PAID_LEAVE_BASIC.
     Basic,
-    /// Every earning but the basic wage, overtime and the days before joining (the ITEMs JOINER_DIFFERENCE_BASIC and
-    /// JOINER_DIFFERENCE_ALLOWANCE).
+    /// Every earning but the basic wage, overtime, the days before joining (the ITEMs JOINER_DIFFERENCE_BASIC and
+    /// JOINER_DIFFERENCE_ALLOWANCE) and the days of annual leave (PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE).
     Allowances,
     Overtime,
     /// Every deduction but the GOSI share.
@@ -312,6 +313,7 @@ async fn prepare(
         notes: {
             let mut notes = notes(&run, &entity, shown.len(), payslips.len(), language);
             notes.extend(joiner_note(&shown, &input.columns, ar));
+            notes.extend(leave_note(&shown, &input.columns, ar));
             notes.extend(outside_note(&shown, ar));
             notes
         },
@@ -430,7 +432,7 @@ fn counts_in(line: &PayLine, column: &RunTableColumn, groups: &Groups) -> bool {
         RunTableColumnName::Basic => earning && code == "BASIC",
         RunTableColumnName::Overtime => earning && code == "OVERTIME",
         RunTableColumnName::Allowances => {
-            earning && code != "BASIC" && code != "OVERTIME" && !is_joiner_difference(code)
+            earning && code != "BASIC" && code != "OVERTIME" && !is_part_of_component(code)
         }
         RunTableColumnName::Gosi => deduction && code == "GOSI_EMPLOYEE",
         RunTableColumnName::Deductions => deduction && code != "GOSI_EMPLOYEE",
@@ -685,7 +687,7 @@ fn headers(
                     Some(LineKind::Deduction) => pick("من الخصومات:", "Of deductions:"),
                     _ => pick("من البدلات والإضافات:", "Of allowances and additions:"),
                 };
-                if is_joiner_difference(code) {
+                if is_part_of_component(code) {
                     // Part of no other column: BASIC and ALLOWANCES are without it.
                     (name.to_owned(), 24.0)
                 } else {
@@ -709,6 +711,30 @@ fn headers(
 /// The basic salary or the allowances of a joiner are shown for the full month, and the column with the days before he
 /// joined was not asked for: without this line the columns would seem not to add up.
 fn joiner_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Option<String> {
+    let text = if ar {
+        "الراتب الأساسي والبدلات هنا لشهر كامل، ولا يظهر في هذا الملف عمود فرق الأيام قبل المباشرة لمن باشر خلال الشهر."
+    } else {
+        "Basic pay and allowances are of a full month here; the column with the days before joining is not in this file."
+    };
+    part_is_missing(shown, columns, is_joiner_difference).then(|| text.to_owned())
+}
+
+/// The same of the days of annual leave that a run shows on lines of their own (T-0280 S7).
+fn leave_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Option<String> {
+    let text = if ar {
+        "الراتب الأساسي والبدلات هنا بدون أيام الإجازة السنوية المدفوعة، ولا يظهر عمودها في هذا الملف."
+    } else {
+        "Basic pay and allowances are without the paid days of annual leave here; their column is not in this file."
+    };
+    part_is_missing(shown, columns, is_paid_leave).then(|| text.to_owned())
+}
+
+/// Somebody has a line `is_part` of a component that has a column here, and that line has none.
+fn part_is_missing(
+    shown: &[&Payslip],
+    columns: &[RunTableColumn],
+    is_part: fn(&str) -> bool,
+) -> bool {
     use RunTableColumnName as C;
     let has = |name: C| columns.iter().any(|column| column.column == name);
     let item = |code: &str| {
@@ -716,7 +742,7 @@ fn joiner_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Opti
             .iter()
             .any(|column| column.code.as_deref() == Some(code))
     };
-    let missing = shown.iter().flat_map(|slip| &slip.lines).any(|line| {
+    shown.iter().flat_map(|slip| &slip.lines).any(|line| {
         let of = line.component();
         let full = item(of)
             || if of == "BASIC" {
@@ -724,15 +750,7 @@ fn joiner_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Opti
             } else {
                 has(C::Allowances)
             };
-        is_joiner_difference(&line.code) && full && !item(&line.code)
-    });
-    missing.then(|| {
-        let text = if ar {
-            "الراتب الأساسي والبدلات هنا لشهر كامل، ولا يظهر في هذا الملف عمود فرق الأيام قبل المباشرة لمن باشر خلال الشهر."
-        } else {
-            "Basic pay and allowances are of a full month here; the column with the days before joining is not in this file."
-        };
-        text.to_owned()
+        is_part(&line.code) && full && !item(&line.code)
     })
 }
 
@@ -1441,5 +1459,39 @@ mod tests {
         let in_pay = [slip(1, joiner_lines(JoinerDifference::InPay))];
         let shown: Vec<&Payslip> = in_pay.iter().collect();
         assert_eq!(joiner_note(&shown, &columns[..2], true), None);
+    }
+
+    /// T-0280 S7: the days of annual leave in columns of their own, and the row still adds up.
+    #[test]
+    fn annual_leave_has_columns_of_its_own() {
+        use crate::calc::{PaidLeaveDifference, leave_lines};
+        let slips = [slip(1, leave_lines(PaidLeaveDifference::OwnLines))];
+        let groups = Groups::of(&slips, &HashSet::new());
+        let columns = [
+            column(RunTableColumnName::Basic),
+            column(RunTableColumnName::Allowances),
+            item("PAID_LEAVE_BASIC", LineKind::Earning),
+            item("PAID_LEAVE_ALLOWANCE", LineKind::Earning),
+            column(RunTableColumnName::Gross),
+            column(RunTableColumnName::FixedPayTotal),
+        ];
+        assert!(check_columns(&slips, &columns).is_ok());
+        let cells: Vec<i64> = columns
+            .iter()
+            .map(|c| amount(&slips[0], c, &groups).unwrap())
+            .collect();
+        // A third of the month; the allowances with the bonus of 100.00.
+        assert_eq!(
+            cells,
+            [666_667, 216_667, 333_333, 103_333, 1_320_000, 1_310_000]
+        );
+        assert_eq!(cells[..4].iter().sum::<i64>(), cells[4]);
+        let shown: Vec<&Payslip> = slips.iter().collect();
+        assert_eq!(leave_note(&shown, &columns, true), None);
+        assert!(leave_note(&shown, &columns[..3], true).is_some());
+        assert_eq!(joiner_note(&shown, &columns[..2], true), None);
+        let in_pay = [slip(1, leave_lines(PaidLeaveDifference::InPay))];
+        let shown: Vec<&Payslip> = in_pay.iter().collect();
+        assert_eq!(leave_note(&shown, &columns[..2], true), None);
     }
 }

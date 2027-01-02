@@ -293,7 +293,7 @@ pub enum LineProblem {
     RootBelowZero,
     /// A number on the way is too large, or too long a fraction, to be exact.
     TooLarge,
-    /// The result is more than an allowance may be in a month.
+    /// The result is more than a pay item may be in a month.
     AboveMaximum,
     /// A value the formula needs is not there for this person.
     ValueMissing,
@@ -332,8 +332,8 @@ impl LineProblem {
                 "A number in the formula is too large to be exact for this employee.",
             ),
             LineProblem::AboveMaximum => (
-                "نتيجة المعادلة أكبر من الحد الأعلى للبدل في الشهر (1,000,000,000 ريال) لهذا الموظف.",
-                "The result of the formula is more than an allowance may be in a month (1,000,000,000 SAR) for this employee.",
+                "نتيجة المعادلة أكبر من الحد الأعلى للبند في الشهر (1,000,000,000 ريال) لهذا الموظف.",
+                "The result of the formula is more than a pay item may be in a month (1,000,000,000 SAR) for this employee.",
             ),
             LineProblem::ValueMissing => (
                 "قيمة تحتاجها المعادلة غير موجودة لهذا الموظف.",

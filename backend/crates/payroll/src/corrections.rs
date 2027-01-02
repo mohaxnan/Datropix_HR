@@ -39,6 +39,7 @@ use crate::calc::{
 };
 use crate::correction_pdf;
 use crate::entry_names::{is_remembered, is_reserved_code, listed};
+use crate::entry_ways::OutsideRunAmount;
 use crate::item_base::{ABSENCE, BASE_ITEMS, ItemBase, LATE, UNPAID_LEAVE, days_at_their_base};
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name, name_then};
 use crate::payslips::{
@@ -242,6 +243,14 @@ pub struct PayslipCorrectionPreview {
     /// Late minutes counted today differ from those of the payslip. They are not priced here: type the right
     /// amount of LATE when it matters.
     pub late_minutes_changed: bool,
+    /// The overtime of the payslip that is paid by hand (T-0280), with its hours. No correction changes it: the hours typed for
+    /// OVERTIME are only those paid with the salary. Not sent when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overtime_by_hand: Option<OutsideRunAmount>,
+    /// With `start_from` DATA: by the data of today the hours or the amount of `overtime_by_hand` are others. The correction does not
+    /// settle it. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub overtime_by_hand_changed: bool,
     pub figures: PayslipCorrectionFigures,
 }
 
@@ -843,12 +852,12 @@ fn right_lines(
     from_sheet: bool,
 ) -> Result<Vec<PayLine>, AppError> {
     let from_data = calculated.is_some();
-    // A fixed component and its line of the days before joining stand together: one without the other is no pay of
-    // anything (T-0278 S7).
+    // A fixed component and its lines of the days before joining (T-0278 S7) and of annual leave (T-0280 S7) stand together:
+    // one without the other is no pay of anything.
     let stands: BTreeSet<&str> = stands
         .iter()
         .flat_map(|code| {
-            let of: Vec<&str> = if calc::is_joiner_difference(code) {
+            let of: Vec<&str> = if calc::is_part_of_component(code) {
                 base.iter()
                     .filter(|line| line.code == *code)
                     .map(PayLine::component)
@@ -924,9 +933,9 @@ fn side(lines: &[PayLine], kind: LineKind, code: &str) -> (i64, Option<i64>, Opt
         .collect();
     let unit = of.iter().find_map(|l| l.unit);
     let quantities = of.iter().filter_map(|l| l.quantity);
-    // The days before joining are the same days on the line of each allowance.
+    // The days before joining, and those of annual leave, are the same days on the line of each allowance.
     let quantity = unit.map(|_| {
-        if calc::is_joiner_difference(code) {
+        if calc::is_part_of_component(code) {
             quantities.max().unwrap_or(0)
         } else {
             quantities.sum()
@@ -1105,6 +1114,8 @@ struct Built {
     by_hand: BTreeSet<String>,
     monthly_wage: Option<i64>,
     late_minutes_changed: bool,
+    overtime_by_hand: Option<OutsideRunAmount>,
+    overtime_by_hand_changed: bool,
     attendance: PayslipCorrectionAttendance,
     figures: PayslipCorrectionFigures,
 }
@@ -1192,6 +1203,11 @@ async fn has_formulas(tx: &mut TenantTx, run_id: Uuid) -> Result<bool, AppError>
     .map_err(query_failed("read whether a run has formulas"))
 }
 
+/// The overtime of the month that is paid by hand.
+fn overtime_by_hand(outside: &[OutsideRunAmount]) -> Option<&OutsideRunAmount> {
+    outside.iter().find(|one| one.code == OVERTIME)
+}
+
 async fn build(
     module: &Payroll,
     tx: &mut TenantTx,
@@ -1211,6 +1227,16 @@ async fn build(
         .collect();
     let from_sheet = !versions.is_empty();
     let (typed, mut by_hand) = read_draft(draft, base, from_sheet)?;
+    // All his overtime is paid by hand: an hour typed here would be paid again, with the salary.
+    let hand = overtime_by_hand(&payslip.facts.outside_run);
+    let all_by_hand = hand.is_some() && base.iter().all(|line| line.code != OVERTIME);
+    if all_by_hand && typed.contains_key(OVERTIME) {
+        return Err(conflict(
+            "The overtime of this month is paid by hand, outside the payroll run. A correction changes only what was paid with the salary.",
+            "draft.lines",
+            crate::entry_ways::WAY_NOT_ALLOWED,
+        ));
+    }
     by_hand.extend(standing.into_iter().flat_map(|c| c.by_hand.iter().cloned()));
 
     let mut monthly_wage = match standing {
@@ -1224,6 +1250,7 @@ async fn build(
     .filter(|wage| *wage > 0);
     let mut full_wage = full_wage_of(tx, run.id, payslip, standing).await?;
     let mut late_minutes_changed = false;
+    let mut overtime_by_hand_changed = false;
     let calculated = if draft.start_from.unwrap_or_default() == PayslipCorrectionStart::Data {
         let entries = entries_of(tx, run.id).await?;
         // As the payslip read it, whatever the company chose since.
@@ -1252,11 +1279,25 @@ async fn build(
             )
         })?;
         // The overtime hour as it was priced, not as the company prices it today (T-0218).
-        if let Some(basis) = base.iter().find_map(|l| l.overtime.as_ref()) {
+        let of_lines = base.iter().find_map(|l| l.overtime.as_ref());
+        if let Some(basis) = of_lines.or_else(|| hand?.overtime.as_ref()) {
             month.overtime_day = basis.day_rule;
             month.overtime_premium_bp = basis.premium_bp;
         }
+        // The closed payslip's split stays: a leave approved since moves no money, so it is nothing to correct. One that was
+        // taken back is no longer shown (T-0280 S7).
+        month.paid_leave_x100 = month.paid_leave_x100.min(calc::shown_leave_x100(base));
+        let minutes = overtime_by_hand(&person.facts.outside_run).and_then(|one| one.minutes);
+        let now = month.overtime_by_hand(minutes.unwrap_or(0));
+        overtime_by_hand_changed = now.map(|line| (line.quantity, line.amount))
+            != hand.map(|one| (one.minutes, one.amount));
         apply_to_month(&mut month, &typed);
+        if month.overtime_problem(month.overtime_minutes).is_some() {
+            return Err(draft_conflict(
+                crate::item_rules::FORMULA_STOPPED,
+                "The formula of overtime cannot be worked out for these hours. Type other hours, or start from what was paid.",
+            ));
+        }
         monthly_wage = Some(month.wage_of_days());
         full_wage = Some(month.monthly_wage());
         let mut lines = calculate(&month).lines;
@@ -1291,6 +1332,8 @@ async fn build(
         by_hand,
         monthly_wage,
         late_minutes_changed: late_minutes_changed && !from_sheet,
+        overtime_by_hand: hand.cloned(),
+        overtime_by_hand_changed,
         attendance: PayslipCorrectionAttendance {
             from_sheet,
             differences_waiting: changed_days.waiting,
@@ -1408,6 +1451,8 @@ pub async fn preview(
         waits_for: waits.get(&employee_id).copied().filter(|_| difference != 0),
         attendance: built.attendance,
         late_minutes_changed: built.late_minutes_changed,
+        overtime_by_hand: built.overtime_by_hand,
+        overtime_by_hand_changed: built.overtime_by_hand_changed,
         figures: built.figures,
     })
 }
@@ -2108,6 +2153,39 @@ mod tests {
         // Nobody types them.
         assert_eq!(amount_kind(JOINER_DIFFERENCE_BASIC, &base), None);
         assert_eq!(amount_kind(JOINER_DIFFERENCE_ALLOWANCE, &base), None);
+    }
+
+    /// T-0280 S7: a fixed component and its days of annual leave are kept, or calculated again, together.
+    #[test]
+    fn the_days_of_annual_leave_stand_with_their_component() {
+        use crate::calc::{
+            PAID_LEAVE_ALLOWANCE, PAID_LEAVE_BASIC, PaidLeaveDifference, leave_lines,
+            shown_leave_x100,
+        };
+        let base = leave_lines(PaidLeaveDifference::OwnLines);
+        assert_eq!(shown_leave_x100(&base), 1_000);
+        // Calculated again without the leave: the same pay, in the components.
+        let after = |keep: &[&str]| {
+            let stands = keep.iter().map(|code| (*code).to_owned()).collect();
+            let calculated = Some(leave_lines(PaidLeaveDifference::InPay));
+            let (typed, wages) = (TypedLines::new(), DayWages::default());
+            let right = right_lines(&base, calculated, &stands, &typed, &wages, false).unwrap();
+            assert_eq!(net(&right), net(&base), "{keep:?}");
+            right
+                .iter()
+                .filter(|l| calc::is_paid_leave(&l.code))
+                .count()
+        };
+        assert_eq!(after(&[]), 0);
+        assert_eq!(after(&["BASIC"]), 1);
+        assert_eq!(after(&[PAID_LEAVE_BASIC]), 1);
+        assert_eq!(after(&["HOUSING"]), 1);
+        assert_eq!(after(&[PAID_LEAVE_ALLOWANCE]), 2);
+        assert_eq!(
+            side(&base, LineKind::Earning, PAID_LEAVE_ALLOWANCE),
+            (103_333, Some(10), Some(LineUnit::Days))
+        );
+        assert_eq!(amount_kind(PAID_LEAVE_BASIC, &base), None);
     }
 
     #[test]

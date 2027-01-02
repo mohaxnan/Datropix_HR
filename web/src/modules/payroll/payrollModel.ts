@@ -210,7 +210,7 @@ export const ENTRY_TYPES = {
     'PRIOR_UNDERPAYMENT',
     'OTHER_ADDITION',
   ],
-  DEDUCTION: ['ADVANCE_RECOVERY', 'DAMAGE_OR_LOSS', 'TRAFFIC_FINE', 'PHONE_BILL', 'PRIOR_OVERPAYMENT', 'OTHER_DEDUCTION'],
+  DEDUCTION: ['ADVANCE_RECOVERY', 'DAMAGE_OR_LOSS', 'TRAFFIC_FINE', 'PHONE_BILL', 'PRIOR_OVERPAYMENT', 'DED_READY_PENALTY', 'DED_READY_ADJUSTMENT', 'OTHER_DEDUCTION'],
 } as const;
 
 /** The code the server gives an addition / deduction sent without one (backend `runs.rs`). */

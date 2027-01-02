@@ -438,6 +438,16 @@ way HOUSING is worked out is set here (next section).
 - **Own descriptions without a row of the item**: housing and OTHER of the contract (`PATCH`, description only), and what attendance works out (`AttendanceItemInput.description`); in
   `payroll_item_settings.description` of the company's row (0134).
 
+### Overtime by hand (T-0280 S3o, migration 0146)
+
+- The item OVERTIME has the same ways (`attendance_items`: `payment_way`, `default_payment_way`), for the company or a pay group. Built in: in the run, so nobody's pay changes.
+- An **entry** keeps its way. The overtime of the **attendance sheets** takes the default at the calculation (`entry_ways::sheet_overtime_way`); `payroll_runs.sheet_overtime_way` keeps it, and a run
+  that was sent, or was ever locked, is calculated with what it kept.
+- All hours are priced together, so the floor of the law and a formula that depends on the hours hold over both; by hand = all − what the run pays (`EmployeeMonth::overtime_by_hand`). It stands in
+  `facts.outside_run` (code OVERTIME, with minutes), never in a line, the net or the bank file. Overtime is in no social insurance, end of service or leave pay, whichever way it is paid.
+- A **later difference** of a sheet goes the way its month went (`PaidDifference.by_hand`). A **correction** cannot type overtime of a month that paid all of it by hand (409 PAYMENT_WAY_NOT_ALLOWED). The preview of a correction shows the hours by hand and says when the data of today gives others.
+- It counts as pay in `inputs::pay`: a run whose amount by hand is outdated is neither sent nor locked.
+
 ## What a day or an hour taken off is priced from (src/attendance_items.rs, src/item_base.rs, T-0280 S3d, migration 0135)
 `GET /v1/payroll/attendance-items` (`?pay_group_id=`), `PUT …/{code}`, `POST …/{code}/base-check`. Unpaid leave, sick days below full pay, absence, lateness, early leave, short hours.
 - **Frame and base.** The frame belongs to the program (`item_base::frame`), the company or a pay group writes the base: full wage, basic salary, allowances in use. Stored is the WHOLE
@@ -463,6 +473,10 @@ way HOUSING is worked out is set here (next section).
 - **Overtime** (OVERTIME, T-0280 S3h, migration 0139, an ADDITION row): base over the hour of the full wage, plus the premium of his overtime policy on the basic hour, which the base does not
   change. Floor (Art. 107): hour of the full wage + 50 % of the basic hour, with a day of at most 8 hours also where the company divides by the contract's day; below it the line is raised
   (`LineFormula::raised_to`, `calc::overtime_at`). Built in, the full wage is paid as before, without this floor for the contract's day. The base reads the full wage also in a month worked in part.
+- **The whole formula of overtime** (T-0280 S3n, no migration): while the company setting `payroll.overtime_whole_formula` is on (off at the start), OVERTIME takes `formula` in place of `base`, for
+  the company or a pay group, stored in the same place (`item_base::written` tells the two apart). It names the full wage, the basic salary, the days of the month (30), the hours of a day, the rate, the hours and
+  every allowance in use, with all functions of the engine. Same floor and `raised_to`. A result that cannot be worked out for the hours of this month stops the line (`EmployeeMonth::overtime_problem`).
+  Switching the setting off changes no pay: the formula stays in force, and a base can replace it. `ItemBase::own` keeps it with the rates of the month, so a later difference asks it for all hours of that month.
 - **Penalties** (DISCIPLINARY_DEDUCTION, every penalty that takes money): built in is the BASIC salary. No run reads it and no change marks one. `full_month::PenaltyWages` answers the discipline
   module (port `discipline::PenaltyWage`, wired by the api) when a violation is previewed or recorded, with the group and the amounts of the day it occurred, at most the full wage; the amount is frozen
   there. The caps of a month stay counted on the basic salary (`calc::monthly_penalty_cap`).
@@ -549,6 +563,20 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
   the full amount. The insurance wage of a part month always follows the days of the calendar.
 - Run table and Excel: BASIC and ALLOWANCES are the full month's pay, the two differences are items of group FIXED_PAY; a file with a full
   column and without its difference says so in a note.
+
+## The days of annual leave (src/calc.rs, T-0280 S7)
+- `day_rules.paid_leave_difference`, company and pay group, kept by the run as `joiner_difference`. `IN_PAY` (built in): the leave is
+  inside each fixed component. `OWN_LINES`: each component is without those days, and after the fixed lines come `PAID_LEAVE_BASIC` and one
+  `PAID_LEAVE_ALLOWANCE` per allowance, above zero; `of_code` names the component. Lines only: no total moves by a halala.
+- Which days: approved requests of the type `annual` at full pay, calendar days, inside the month and the employment
+  (`leave::payroll::annual_paid_days_x100`); a half-day request counts half (`quantity_x100`). Sick, unpaid and other paid leave never.
+- How much: the monthly amount x days / the day divisor, the wage of a day that an absent day costs, never more than what the month
+  pays of the component; all of it when he was on leave every day of his employment in the month. The rest stays with the component.
+- A component worked out by a formula keeps its one line, as for a joiner.
+- The split is no pay: a leave approved after the calculation is not read as a change of the run (`inputs::pay`), so a run that was sent or
+  approved can be locked, and its payslips show the leave as it was known when they were calculated. A correction of a closed payslip
+  keeps its split, and drops days that were taken back since.
+- Readers of lines: as for the days before joining, `PayLine::component()`; `calc::is_part_of_component` is true for both.
 
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
@@ -745,6 +773,8 @@ numbers and is never logged (the audit row holds counts only).
 - Third setting (T-0278 S7, migration 0126): `joiner_difference`, how a payslip shows the days before joining (next section). It
   changes no net. The third `proration`, DAYS_BEFORE_JOINING, is known and calculated but not offered (ADR-0018);
   `proration_choices[]` of the answer says for each value in which months it pays less than the days of the calendar.
+- Fourth setting (T-0280 S7, migration 0149): `paid_leave_difference`, the days of annual leave on lines of their own (section "The days of
+  annual leave"). It changes no net either.
 - `PUT` replaces every value of the scope: a client sends all the values that were stated, else the missing one is inherited again.
 - Scopes: the company default (`pay_group_id` NULL) and one pay group, one row each in `payroll_calculation_settings`. A
   value not stated is inherited: group -> company -> built in. `GET` / `PUT /v1/payroll/calculation-settings` and

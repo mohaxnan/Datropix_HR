@@ -283,7 +283,7 @@
       "nameLong": "The name is too long. Use at most 60 characters.",
       "nameSymbols": "Write a name with a letter or a digit, not only symbols.",
       "nameStopped": "Your company stopped this name. Write another name, or turn it on again in “Pay components” in the settings.",
-      "nameReserved": "This is the name of an item the system calculates itself, like absence, lateness, loan installments and insurance. Write another name.",
+      "nameReserved": "This is the name of an item the system calculates itself, like lateness and loan installments. Write another name.",
       "nameGone": "This name is no longer saved. Save again to store it as a new name.",
       "way": "This item can no longer be paid this way. Check the way shown here, then save."
     },
@@ -348,6 +348,8 @@
     "TRAFFIC_FINE": "Traffic fine",
     "PHONE_BILL": "Phone bill",
     "PRIOR_OVERPAYMENT": "Overpaid in an earlier month",
+    "DED_READY_PENALTY": "Penalty deduction",
+    "DED_READY_ADJUSTMENT": "Manual adjustment",
     "OTHER_DEDUCTION": "Other deduction",
     "ADD_READY_SPECIAL_ALLOWANCE": "Special allowance",
     "ADD_READY_SALES_INCENTIVE": "Sales incentive",
@@ -910,7 +912,12 @@
       "DEDUCTION": "Deductions"
     },
     "link": "Change or stop your company's names",
-    "linkNew": "(opens in a new window)"
+    "linkNew": "(opens in a new window)",
+    "twice": {
+      "ABSENCE": "The system may deduct absence by itself. If you enter it under this item too, the employee could be charged twice.",
+      "GOSI_EMPLOYEE": "The system may deduct social insurance by itself. If you enter it under this item too, the employee could be charged twice.",
+      "DISCIPLINARY_DEDUCTION": "The system may deduct the penalty of a recorded violation by itself. If you enter it under this item too, the employee could be charged twice."
+    }
   },
   "carried": {
     "title": "Amounts carried to next month",
@@ -4203,6 +4210,7 @@
       "groups": "Pay group settings",
       "components": "Pay components",
       "eos": "Leave settlement and end of service",
+      "insurance": "Social insurance",
       "attendancePolicies": "Attendance-linked pay policies",
       "words": {
         "quick": "all settings, hub",
@@ -4214,9 +4222,10 @@
         "leave": "balance, holidays, carry over, leaves, vacation, holiday, annual, sick",
         "payroll": "salary, wage, payroll, pay",
         "groups": "group members, day wage, 30 days, part month, calculation, rename, groups, salary",
-        "components": "additions, deductions, insurance, GOSI, variable pay, component, addition, deduction, allowance, bonus, pay components and GOSI, other expenses, ticket, tickets, flight, travel",
+        "components": "additions, deductions, variable pay, component, addition, deduction, allowance, bonus, pay components and GOSI, other expenses, ticket, tickets, flight, travel",
         "eos": "settlement, article 84, article 85, final pay, EOS, gratuity, leave pay, vacation",
-        "attendancePolicies": "overtime, day hours, hour rate, cash payment, receipt, over time, hour, policy"
+        "attendancePolicies": "overtime, day hours, hour rate, cash payment, receipt, over time, hour, policy",
+        "insurance": "insurance, GOSI, rates, contributions, employee share, employer share"
       },
       "more": "Other results"
     },
@@ -4682,7 +4691,8 @@
         "send": "Submit",
         "saveChanges": "Save changes",
         "differsForm": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save changes” to save what you wrote.",
-        "descriptionReady": "Left empty, our ready description is shown: {{text}}"
+        "descriptionReady": "Left empty, our ready description is shown: {{text}}",
+        "descriptionRefused": "This description cannot be saved. Remove unusual characters from it and try again."
       },
       "switch": {
         "offAllowance": "It is no longer offered, and not accepted for one more employee.",
@@ -4836,7 +4846,8 @@
         "notHere": "The pay group in the link is not there or is no longer active. Shown now is what holds for the company.",
         "groupsLoading": "Loading the pay groups…",
         "badBase": "The change was not saved, because the stored formula of this deduction is no longer accepted. Correct it in its form, then try again.",
-        "openForm": "Open the form of “{{name}}”"
+        "openForm": "Open the form of “{{name}}”",
+        "fixedDescription": "The description is not changed here, because it is the same for every pay group. Change it in the setting of the company."
       },
       "pay": {
         "title": "Payment way",
@@ -4880,7 +4891,6 @@
         "follow": "Follow the company",
         "followTitle": "Let “{{name}}” follow the company?",
         "free": "Delete its entries in these runs or send the runs for approval, then check again. If nothing of it is left in them, the change is saved.",
-        "failed": "The state of some items in this group could not be read.",
         "unread": "Could not be read",
         "gone": "The item or the pay group is not there any more, so nothing was saved.",
         "onDone": "“{{name}}” is on for the pay group “{{group}}”.",
@@ -4908,7 +4918,7 @@
           "en": "e.g. Personal loan, Urgent loan"
         },
         "payout": {
-          "title": "How it is paid out",
+          "title": "Salary transfer",
           "question": "How does the money of this loan reach the employee?",
           "way": {
             "IN_RUN": "In the payroll run",
@@ -4944,7 +4954,7 @@
           "notSaved": "“{{name}}” was turned on, but the company setting “Salary advance” was not saved. This type cannot be asked for until the setting is on. Try again.",
           "unknown": "“{{name}}” was turned on, but no answer came for the company setting “Salary advance”, so we do not know whether it was saved. Try again: saving twice does no harm."
         },
-        "details": "Loan details",
+        "details": "Financial support details",
         "back": "Back to the loans",
         "leave": "If you leave now, what you changed in this type is lost.",
         "stillSaving": "Wait until the save is done. Then the list opens; if it fails, what you typed is still here.",
@@ -5156,8 +5166,7 @@
         "deleted": "The policy is deleted: {{name}}.",
         "saved": "The policy is saved: {{name}}.",
         "placesOf": "Destinations of the policy: {{name}}",
-        "addTitle": "Add a business trip policy",
-        "editTitle": "Edit a business trip policy",
+        "formTitle": "Business trip policy",
         "name": "Policy name",
         "nameTaken": "There is a policy with this name.",
         "basis": "How the stay is counted",
@@ -5521,7 +5530,7 @@
     },
     "base": {
       "title": "Formulas that give no amount for this employee",
-      "later": "This month has none of them, so the pay is not affected. Correct the formula in “Pay components” and calculate the run again before it is locked. If his attendance of this month changes after that and the formula was not corrected in time, the change is not priced, and you settle it by hand.",
+      "later": "This month has none of them, so the pay is not affected. Correct the formula in “Pay components” and calculate the run again before it is locked. If one of these changes in his attendance of this month after that and the formula was not corrected in time, the change is not priced, and you settle it by hand.",
       "reason": {
         "DIVIDED_BY_ZERO": "The formula divides by zero.",
         "BELOW_ZERO": "The result of the formula is below zero.",
@@ -5531,7 +5540,7 @@
         "VALUE_MISSING": "A value the formula needs is not there for him.",
         "USES_STOPPED_ITEM": "The formula uses an item that could not be worked out for him."
       },
-      "locked": "If his attendance of this month changes, the change is not priced, and you settle it by hand."
+      "locked": "If one of these changes in his attendance of this month, the change is not priced, and you settle it by hand."
     }
   },
   "oldLine": {

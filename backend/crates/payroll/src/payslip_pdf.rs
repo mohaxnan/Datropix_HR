@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::calc::{
     JOINER_DIFFERENCE_ALLOWANCE, JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, OvertimeBasis,
-    PayLine,
+    PAID_LEAVE_ALLOWANCE, PAID_LEAVE_BASIC, PayLine,
 };
 use crate::entry_ways::OutsideRunAmount;
 use crate::payments::PayslipEarlierSalary;
@@ -138,6 +138,14 @@ fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) 
                 PayslipLanguage::En => format!("{JOINER_EN}: {of}"),
             }
         }
+        // The days of annual leave, of which allowance (T-0280 S7).
+        (None, _, _) if line.code == PAID_LEAVE_ALLOWANCE => {
+            let of = label_of(line.component(), header, language);
+            match language {
+                PayslipLanguage::Ar => format!("{LEAVE_AR}: {of}"),
+                PayslipLanguage::En => format!("{LEAVE_EN}: {of}"),
+            }
+        }
         (None, _, _) => label_of(&line.code, header, language),
     }
 }
@@ -145,6 +153,9 @@ fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) 
 /// What the lines of the days before joining are called; the names in [`SYSTEM_LABELS`] start with it.
 const JOINER_AR: &str = "فرق الأيام قبل المباشرة";
 const JOINER_EN: &str = "Days before joining";
+/// The same of the lines of the days of annual leave.
+const LEAVE_AR: &str = "الإجازة السنوية";
+const LEAVE_EN: &str = "Annual leave";
 
 /// [`label_of`] with the company's component names given (also the payroll report, T-0168).
 pub(crate) fn label_with(
@@ -264,6 +275,17 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ("BASIC", "الراتب الأساسي", "Basic Salary"),
     ("HOUSING", "بدل سكن", "Housing"),
     ("OTHER", "بدلات أخرى", "Other allowances"),
+    // The days of annual leave, when the company shows them on lines of their own (T-0280 S7).
+    (
+        PAID_LEAVE_BASIC,
+        "الإجازة السنوية: الراتب الأساسي",
+        "Annual leave: basic salary",
+    ),
+    (
+        PAID_LEAVE_ALLOWANCE,
+        "الإجازة السنوية: البدلات",
+        "Annual leave: allowances",
+    ),
     // What a joiner is not paid of the full month, when the company shows it on lines of its own (T-0278 S7).
     (
         JOINER_DIFFERENCE_BASIC,
@@ -388,6 +410,30 @@ fn detail(line: &PayLine, language: PayslipLanguage) -> String {
 fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
     let pick = |a: &'static str, e: &'static str| if ar { a } else { e };
     let sar = |halalas: i64| ltr(&documents::format_money(halalas));
+    let title = pick("كيف حُسب العمل الإضافي", "How the overtime was calculated");
+    let rounded = pick(
+        "المبالغ هنا مقرّبة للعرض، وقد تختلف عن مبلغ البند بهللات قليلة.",
+        "The amounts here are rounded for reading and can differ from the item's amount by a few halalas.",
+    );
+    if let Some(rule) = line.formula.as_ref().filter(|_| basis.whole_formula) {
+        // The company's own formula: its words and its values, not the steps of the built-in hour (T-0280).
+        let mut steps = vec![if ar {
+            rule.sentence.ar.clone()
+        } else {
+            rule.sentence.en.clone()
+        }];
+        steps.extend(rule.values.iter().map(|used| {
+            let name = if ar { &used.name_ar } else { &used.name_en };
+            format!("{name}: {}", ltr(&used.value))
+        }));
+        let result = if rule.raised_to.is_some() {
+            pick("رُفع إلى الحد الأدنى النظامي", "Raised to the legal minimum")
+        } else {
+            pick("المبلغ", "Amount")
+        };
+        steps.push(format!("{result} =\u{a0}{}", sar(line.amount)));
+        return json!({ "title": title, "steps": steps, "notes": [rounded] });
+    }
     let days = days_word(basis.month_days, ar);
     let day = hours_word(basis.day_minutes, ar);
     let (wage, basic) = (sar(basis.hourly_wage), sar(basis.hourly_basic));
@@ -439,7 +485,7 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
         OvertimeDayRule::Contract => pick("ساعات يوم العقد كما هي", "the contract's day as it is"),
     };
     json!({
-        "title": pick("كيف حُسب العمل الإضافي", "How the overtime was calculated"),
+        "title": title,
         "steps": steps,
         "notes": [
             format!(
@@ -449,10 +495,7 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
                     "Hours of a day by the company setting at the time"
                 )
             ),
-            pick(
-                "المبالغ هنا مقرّبة للعرض، وقد تختلف عن مبلغ البند بهللات قليلة.",
-                "The amounts here are rounded for reading and can differ from the item's amount by a few halalas."
-            ),
+            rounded,
         ],
     })
 }
@@ -701,7 +744,16 @@ pub fn layout_inputs(
     inputs
 }
 
-/// His additions to be paid by hand outside the run (T-0280, s3f-3): apart from the net and from what is paid out with the run.
+/// After an amount below zero that is settled by hand. It says what is on record, never that he got it.
+pub(crate) const fn too_much_by_hand(ar: bool) -> &'static str {
+    if ar {
+        " (سُجّل له يدويًا أكثر من المستحق)"
+    } else {
+        " (more on record by hand than is due)"
+    }
+}
+
+/// His additions and overtime to be paid by hand outside the run (T-0280, s3f-3): apart from the net and from what is paid out with the run.
 /// The words say that they are on record, never that he got them: nobody records that.
 fn outside_inputs(outside: &[OutsideRunAmount], language: PayslipLanguage) -> Value {
     let ar = language == PayslipLanguage::Ar;
@@ -712,7 +764,17 @@ fn outside_inputs(outside: &[OutsideRunAmount], language: PayslipLanguage) -> Va
     let money = documents::format_money;
     let rows: Vec<[String; 2]> = outside
         .iter()
-        .map(|one| [pick(&one.name_ar, &one.name_en), money(one.amount)])
+        .map(|one| {
+            let mut name = pick(&one.name_ar, &one.name_en);
+            if let Some(minutes) = one.minutes {
+                let hours = ltr(&format!("{}:{:02}", minutes / 60, minutes % 60));
+                name.push_str(&format!(" ({hours})"));
+            }
+            if one.amount < 0 {
+                name.push_str(too_much_by_hand(ar));
+            }
+            [name, money(one.amount)]
+        })
         .collect();
     json!({
         "title": pick("إضافات مسجلة تُصرف يدويًا خارج المسير", "Additions on record, to be paid by hand outside the payroll run"),
@@ -1195,8 +1257,51 @@ mod tests {
             hourly_basic: 5_000,
             premium_bp: 5_000,
             hour_amount: 9_521,
+            whole_formula: false,
         });
         overtime
+    }
+
+    /// Two hours by the company's own formula: its words and values are printed, and no step of the built-in hour.
+    #[test]
+    fn a_whole_formula_of_overtime_prints_its_own_words() {
+        let mut own = overtime();
+        if let Some(basis) = own.overtime.as_mut() {
+            basis.whole_formula = true;
+        }
+        own.formula = Some(crate::item_rules::LineFormula {
+            sentence: crate::formula::Sentence {
+                ar: "عدد الساعات × 100".to_owned(),
+                en: "Number of hours × 100".to_owned(),
+            },
+            values: vec![crate::item_rules::LineFormulaValue {
+                name_ar: "عدد الساعات".to_owned(),
+                name_en: "Number of hours".to_owned(),
+                value: "2".to_owned(),
+            }],
+            raised_to: None,
+            lowered_to: None,
+        });
+        let steps = |own: &PayLine, ar: bool| {
+            explained(own.overtime.as_ref().unwrap(), own, ar)["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|step| step.as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            steps(&own, false),
+            [
+                "Number of hours × 100".to_owned(),
+                format!("Number of hours: {}", ltr("2")),
+                format!("Amount =\u{a0}{}", ltr("190.42")),
+            ]
+        );
+        if let Some(rule) = own.formula.as_mut() {
+            rule.raised_to = Some(19_042);
+        }
+        assert!(steps(&own, true)[2].starts_with("رُفع إلى الحد الأدنى النظامي"));
     }
 
     fn header() -> PayslipHeader {
@@ -1376,6 +1481,9 @@ mod tests {
             name_ar: name_ar.to_owned(),
             name_en: name_en.to_owned(),
             amount,
+            minutes: None,
+            overtime: None,
+            formula: None,
         };
         slip.facts.outside_run = vec![
             amount("مكافأة", "Bonus", 50_000),
@@ -1389,6 +1497,27 @@ mod tests {
             json!([["Bonus", "500.00"], ["Eid bonus", "0.01"]])
         );
         assert_eq!(outside["total"], "500.01");
+        // Overtime by hand says its hours too.
+        slip.facts
+            .outside_run
+            .push(OutsideRunAmount::of_overtime(overtime()));
+        let hours = inputs(&slip, PayslipLanguage::En);
+        assert_eq!(
+            hours["outside"]["rows"][2],
+            json!([format!("Overtime ({})", ltr("2:00")), "190.42"])
+        );
+        // Too much by hand in an earlier month is said in words, not by the sign alone.
+        slip.facts
+            .outside_run
+            .push(amount("فرق", "Overtime difference", -7_083));
+        let less = inputs(&slip, PayslipLanguage::En);
+        assert_eq!(
+            less["outside"]["rows"][3],
+            json!([
+                "Overtime difference (more on record by hand than is due)",
+                "-70.83"
+            ])
+        );
         for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
             let file = json!({
                 "lang": if language == PayslipLanguage::Ar { "ar" } else { "en" }, "title": "x", "draft": "",
@@ -1803,5 +1932,41 @@ mod tests {
         assert!(crate::entry_names::is_reserved_code(
             JOINER_DIFFERENCE_ALLOWANCE
         ));
+    }
+
+    /// T-0280 S7: the days of annual leave in both languages, each allowance by its name.
+    #[test]
+    fn the_days_of_annual_leave_are_named_on_the_payslip() {
+        use crate::calc::{PaidLeaveDifference, leave_lines};
+        let mut slip = payslip();
+        slip.lines = leave_lines(PaidLeaveDifference::OwnLines);
+        slip.facts.carried_forward.clear();
+        slip.gross_amount = Money::from_halalas(1_320_000);
+        slip.deduction_amount = Money::from_halalas(0);
+        slip.net_amount = Money::from_halalas(1_320_000);
+        let today = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        for (language, basic, housing, counted) in [
+            (
+                PayslipLanguage::Ar,
+                "الإجازة السنوية: الراتب الأساسي",
+                "الإجازة السنوية: بدل سكن",
+                "10 يوم",
+            ),
+            (
+                PayslipLanguage::En,
+                "Annual leave: basic salary",
+                "Annual leave: Housing",
+                "10 days",
+            ),
+        ] {
+            let inputs = layout_inputs(&slip, &run(RunStatus::Locked), &header(), language, today);
+            let rows = &inputs["sections"][0]["rows"];
+            assert_eq!(rows[3], json!([basic, counted, "3,333.33"]));
+            assert_eq!(rows[4], json!([housing, counted, "833.33"]));
+            assert_eq!(inputs["sections"][0]["total"], "13,200.00");
+        }
+        for code in [PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE] {
+            assert!(crate::entry_names::is_reserved_code(code));
+        }
     }
 }
