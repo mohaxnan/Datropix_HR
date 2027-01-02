@@ -154,7 +154,7 @@
     "differencesAfterConfirmed": "When this settlement was last calculated, attendance differences of this employee were in no payroll run, and they are not in this net amount. They may have been settled since: the list of open differences shows what is left, so check it before paying or deducting anything.",
     "BUSINESS_TRIPS_UNPAID": "This employee has approved business trips that no payroll run has paid or will pay. This settlement does not count them by itself.",
     "BUSINESS_TRIP_BY_HAND": "This settlement has an addition for business trips, and one of two things is true: a payroll run also carries a trip of this employee, or the addition is more than the trips that are not paid yet. Check that nothing is paid twice. A run that was never locked drops the trip when it is calculated again.",
-    "LATE_UNPAID_LEAVE": "Leave of this employee, unpaid or paid, changed after the runs of its months were locked. If there is a difference, it is not in this net amount."
+    "LATE_UNPAID_LEAVE": "Leave of this employee, unpaid, paid or sick leave, changed after the runs of its months were locked. If there is a difference, it is not in this net amount."
   },
   "custody": {
     "title": "Unreturned custody",

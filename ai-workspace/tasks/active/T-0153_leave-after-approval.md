@@ -103,7 +103,7 @@ Open rows:
 
 Branch `task/T-0153-late-paid-leave-web`, on the late leave page (#1161) and this server. Draft PR, waits for one reviewer, goes in with #1176.
 
-- `/payroll/late-unpaid-leave` shows `paid_days`: what was paid leave at the lock and what is now, and which way the pay can be wrong: still owed, paid too much, or another kind of leave.
+- `/payroll/late-unpaid-leave` shows `paid_days`: what was paid leave at the lock and what is now, and how the pay can be wrong. Sick leave is among these days, so both ways are named for an added day and for one taken back (q1187-1).
 - No amount reads "check by hand", in the row, the dialogs, the sums and the settlement. With only such rows there is no sum of 0.
 - Title, line on the payroll page, month check and every text of `LATE_UNPAID_LEAVE` in the settlement speak of leave, unpaid or paid.
 - Tests: 289 of the late leave page, the waiting differences and the settlements, 3 of them corrected afterwards and run again (44 passed); i18n 33; tsc, eslint. Pictures in Arabic at 1440 and 390 on mock data. Not run: full suite, build, CI, a real server.

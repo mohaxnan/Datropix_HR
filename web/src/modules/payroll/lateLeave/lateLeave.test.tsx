@@ -75,19 +75,28 @@ describe('the list', () => {
     expect(dialog.queryByText(/0\.00/)).toBeNull();
   });
 
-  it('changed paid leave: which way it can be wrong, with or without an amount (T-0153)', async () => {
+  it('changed paid or sick leave: both ways it can be wrong, with or without an amount (T-0153)', async () => {
     const api = setup();
     open(api);
     const owed = await rowOf(api.all[4]!);
     expect(owed.getByText(/^للموظف/)).toHaveTextContent('400.00');
     expect(within(owed.getByRole('list', { name: 'الأيام' })).getAllByRole('listitem')).toHaveLength(1);
-    expect(owed.getByText('إجازة مدفوعة، لكل يوم منها. عند القفل: لا شيء. والآن: يوم كامل. إن كان الراتب خصم ذلك غيابًا، فأجره باقٍ للموظف.')).toBeInTheDocument();
+    expect(owed.getByText('إجازة مدفوعة أو مرضية، لكل يوم منها. عند القفل: لا شيء. والآن: يوم كامل. إن كان الراتب خصم ذلك غيابًا، فقد يبقى للموظف أجر. وإن كانت إجازة مرضية بأجر أقل، فقد صُرف له أكثر مما يستحق.')).toBeInTheDocument();
     const byHand = await rowOf(api.all[5]!);
     expect(byHand.getByText('المبلغ غير معروف: راجع القسيمة يدويًا.')).toBeInTheDocument();
-    expect(byHand.getByText(/والآن: لا شيء\. إن لم يعمل الموظف فيه، فقد صُرف له أكثر مما يستحق\.$/)).toBeInTheDocument();
+    expect(byHand.getByText(/والآن: لا شيء\. إن لم يعمل الموظف فيه، فقد يكون صُرف له أكثر مما يستحق\. وإن عمل .*فقد يبقى له أجر\.$/)).toBeInTheDocument();
     expect(byHand.getByText(/تغيّر نوع الإجازة/)).toBeInTheDocument();
     expect(byHand.queryByText(/0\.00/)).toBeNull();
     expect(screen.getByText('تُراجع يدويًا').parentElement).toHaveTextContent(/2$/);
+  });
+
+  it('an added day without an amount can be owed or paid too much: no side is taken (q1187-1)', async () => {
+    const api = setup({ rows: (all) => [{ ...all[4]!, amount: null }] });
+    open(api);
+    const row = await rowOf(api.all[4]!);
+    expect(row.getByText('المبلغ غير معروف: راجع القسيمة يدويًا.')).toBeInTheDocument();
+    expect(row.getByText(/والآن: يوم كامل\. .*فقد يبقى للموظف أجر\. .*إجازة مرضية بأجر أقل، فقد صُرف له أكثر مما يستحق\.$/)).toBeInTheDocument();
+    expect(row.queryByText(/^للموظف|^على الموظف/)).toBeNull();
   });
 
   it('with rows to check by hand alone there is no sum of 0 (T-0153)', async () => {

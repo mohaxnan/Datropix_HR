@@ -39,8 +39,8 @@ export function rangesOf(days: readonly LateLeaveDay[]): DayRange[] {
 /** The days of paid leave, by what was leave at the lock (`taken`) and what is leave now (`due`). */
 export const paidRangesOf = (days: readonly LatePaidDay[]): DayRange[] => rangesOf(days.map(({ date, then_x100, now_x100 }) => ({ date, taken_x100: then_x100, right_x100: now_x100 })));
 
-/** Which way the pay of changed paid leave can be wrong: added leave may still be owed, leave taken back may be paid too much; the same share is leave of another kind. */
-export const paidWay = ({ taken, due }: DayRange): 'owed' | 'tooMuch' | 'kind' => (due > taken ? 'owed' : due < taken ? 'tooMuch' : 'kind');
+/** What happened to the leave of these days; the same share is leave of another kind. Never a side of the pay: sick leave is here too, paid in part or not at all, so each of them can be wrong both ways. */
+export const paidWay = ({ taken, due }: DayRange): 'added' | 'takenBack' | 'kind' => (due > taken ? 'added' : due < taken ? 'takenBack' : 'kind');
 
 export const sameRow = (a: LateLeave, b: LateLeave): boolean => a.run_id === b.run_id && a.employee.id === b.employee.id;
 
