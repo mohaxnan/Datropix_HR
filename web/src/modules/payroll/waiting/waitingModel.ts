@@ -80,7 +80,7 @@ export interface Step {
 export function stepOf(item: OpenDifference): Step | null {
   switch (item.state) {
     case 'UNDECIDED':
-    case 'AFTER_SETTLEMENT': // Settled by hand, and recorded as settled there.
+    case 'AFTER_SETTLEMENT': // Left as it is, or recorded there as settled when it really was.
       return { href: TIME_PATHS.sheet(item.legal_entity_id, item.month), label: 'sheet', needs: [PERMISSION.timeSheetManage] };
     case 'NO_RUN':
       return item.salary_month

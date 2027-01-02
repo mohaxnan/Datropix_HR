@@ -166,13 +166,13 @@ describe('moving an added difference', () => {
     expect(screen.queryByText(/حُسب قبل النقل/)).toBeNull();
   });
 
-  it('a day that came after his settlement was approved is settled by hand, and nothing says that the settlement takes it (q1144-9)', async () => {
+  it('a day that came after his settlement was approved is left as it is unless it was really paid or taken by hand, and nothing says that the settlement takes it (q1144-9)', async () => {
     const api = setup();
     const a = api.staff[0]!;
     api.db.openDifferences = [api.row(1, a, { state: 'AFTER_SETTLEMENT', left_on: '2026-10-31' })];
     api.show();
     const row = await rowOf(a.full_name_ar);
-    expect(row.getByText(/واعتُمدت مخالصته بدون هذا اليوم: سوّه يدويًا، ثم سجّل أنه سُوّي خارج المسير/)).toBeInTheDocument();
+    expect(row.getByText(/إن صرفته أو استرددته فعلًا يدويًا فسجّل أنه سُوّي خارج المسير، وإلا فاتركه كما هو/)).toBeInTheDocument();
     expect(row.getByRole('button', { name: /^سُوّي خارج المسير/ })).toBeInTheDocument();
     expect(row.queryByText(/من تلقاء نفسها/)).toBeNull();
   });
