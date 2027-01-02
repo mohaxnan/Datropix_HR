@@ -1,5 +1,5 @@
 import { type FocusEvent, type KeyboardEvent, type MouseEvent, useId, useRef, useState } from 'react';
-import { ChevronDownIcon } from 'lucide-react';
+import { ChevronDownIcon, InfoIcon, Trash2Icon } from 'lucide-react';
 import { Direction } from 'radix-ui';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -19,7 +19,7 @@ const UNFINISHED: ReadonlySet<string> = new Set(['EMPTY', 'ENDS_WITH_OPERATOR', 
  * Digits and signs are typed, names come from the lists. The field decides nothing: `problems` comes from who holds the value.
  * `whole`: functions, conditions and comparisons too, from a third list or typed by their English names (T-0280 S3n).
  */
-export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, frame, sentence: ofServer, whole = false, foldable = false, onDropped, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; /** Fixed parts around what is written here: the sentence says the whole. */ frame?: Frame | null; /** The whole formula in words as the server says it, where the fixed part is not known here; null: not known yet. */ sentence?: string | null; whole?: boolean; /** The sentence opens and closes. */ foldable?: boolean; /** True while the field says that letters were dropped: what he typed is not all in the value. */ onDropped?: (dropped: boolean) => void; onChange: (parts: readonly FormulaPart[]) => void }) {
+export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, frame, sentence: ofServer, whole = false, foldable = false, notes = true, onDropped, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; /** Fixed parts around what is written here: the sentence says the whole. */ frame?: Frame | null; /** The whole formula in words as the server says it, where the fixed part is not known here; null: not known yet. */ sentence?: string | null; whole?: boolean; /** The sentence opens and closes. */ foldable?: boolean; /** What its variables mean, under it; false: whoever holds it says that elsewhere. */ notes?: boolean; /** True while the field says that letters were dropped: what he typed is not all in the value. */ onDropped?: (dropped: boolean) => void; onChange: (parts: readonly FormulaPart[]) => void }) {
   const { t } = usePayrollTranslation();
   const forwardKey = Direction.useDirection() === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
   const names = useFormulaNames(known);
@@ -178,22 +178,50 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
 
   return (
     <div className="flex flex-col gap-2" onFocus={() => setInside(true)} onBlur={onBlur} data-formula="">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor={id} className="text-sm font-medium">
-          {label}
-          <span aria-hidden="true" className="text-danger-fg">
-            {' '}*
-          </span>
-        </label>
-        <div className="flex flex-wrap gap-2">
+      <label htmlFor={id} className="sr-only">
+        {label}
+      </label>
+      <div className={cn('rounded-input border border-input bg-card focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background', errors.length > 0 && 'border-danger-border')}>
+        {/* The keyboard works in the box for typing; pressing a part only moves the cursor there. */}
+        <div
+          onMouseDown={onPress}
+          className={cn(
+            'flex min-h-20 cursor-text flex-wrap content-start items-center gap-x-1 gap-y-1.5 rounded-t-input p-2 outline-none',
+              disabled && 'cursor-not-allowed opacity-60',
+          )}
+        >
+          {value.slice(0, draft.at).map(chip)}
+          <input
+            ref={input}
+            id={id}
+            type="text"
+            dir={blank ? undefined : 'ltr'}
+            inputMode={whole ? 'text' : 'decimal'}
+            autoCapitalize={whole ? 'characters' : undefined}
+            spellCheck={false}
+            autoComplete="off"
+            disabled={disabled}
+            value={typed}
+            size={Math.max(typed.length, 1)}
+            placeholder={blank ? t('formula.placeholder') : undefined}
+            aria-required="true"
+            aria-invalid={errors.length > 0 || undefined}
+            aria-describedby={[`${id}-hint`, sentence ? `${id}-sentence` : null, errors.length > 0 ? `${id}-error` : null].filter(Boolean).join(' ')}
+            className={cn('h-7 min-w-3 scroll-my-44 bg-transparent px-0.5 text-sm outline-none placeholder:text-muted-foreground', blank ? 'w-full' : 'field-sizing-content max-w-full')}
+            onChange={({ target }) => onText(target.value)}
+            onKeyDown={onKeyDown}
+          />
+          {value.slice(draft.at).map((part, index) => chip(part, draft.at + index))}
+        </div>
+        <div className="flex flex-wrap gap-2 border-t border-border p-2">
           <FormulaPicker label={t('formula.addVariable')} search={t('formula.searchVariable')} empty={t('formula.noVariable')} choices={variables} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onChosen={focus} />
           <FormulaPicker label={t('formula.addSign')} search={t('formula.searchSign')} empty={t('formula.noSign')} choices={signs} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onChosen={focus} />
           {whole ? <FormulaPicker label={t('formula.addFunction')} search={t('formula.searchFunction')} empty={t('formula.noFunction')} choices={functions} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onChosen={focus} /> : null}
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="sm"
-            className="max-md:h-11"
+            className="border-danger-border text-danger-fg hover:bg-danger-bg hover:text-danger-fg max-md:h-11"
             disabled={disabled || (value.length === 0 && !typed)}
             onClick={() => {
               setDropped('');
@@ -202,43 +230,13 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
               focus();
             }}
           >
+            <Trash2Icon aria-hidden="true" />
             {t('formula.clear')}
           </Button>
         </div>
       </div>
-      {/* The keyboard works in the box for typing; pressing a part only moves the cursor there. */}
-      <div
-        onMouseDown={onPress}
-        className={cn(
-          'flex min-h-20 cursor-text flex-wrap content-start items-center gap-x-1 gap-y-1.5 rounded-input border border-input bg-card p-2 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background',
-          errors.length > 0 && 'border-danger-border',
-          disabled && 'cursor-not-allowed opacity-60',
-        )}
-      >
-        {value.slice(0, draft.at).map(chip)}
-        <input
-          ref={input}
-          id={id}
-          type="text"
-          dir={blank ? undefined : 'ltr'}
-          inputMode={whole ? 'text' : 'decimal'}
-          autoCapitalize={whole ? 'characters' : undefined}
-          spellCheck={false}
-          autoComplete="off"
-          disabled={disabled}
-          value={typed}
-          size={Math.max(typed.length, 1)}
-          placeholder={blank ? t('formula.placeholder') : undefined}
-          aria-required="true"
-          aria-invalid={errors.length > 0 || undefined}
-          aria-describedby={[`${id}-hint`, sentence ? `${id}-sentence` : null, errors.length > 0 ? `${id}-error` : null].filter(Boolean).join(' ')}
-          className={cn('h-7 min-w-3 scroll-my-44 bg-transparent px-0.5 text-sm outline-none placeholder:text-muted-foreground', blank ? 'w-full' : 'field-sizing-content max-w-full')}
-          onChange={({ target }) => onText(target.value)}
-          onKeyDown={onKeyDown}
-        />
-        {value.slice(draft.at).map((part, index) => chip(part, draft.at + index))}
-      </div>
-      <p id={`${id}-hint`} className={cn('text-xs', warning ? 'text-warning-fg' : 'text-muted-foreground')}>
+      {/* How to type is shown from the first visit on; gone again when he leaves, it would move the button he is pressing. */}
+      <p id={`${id}-hint`} className={cn('text-xs', warning ? 'text-warning-fg' : 'text-muted-foreground', !warning && !inside && !wasIn && 'sr-only')}>
         {warning ?? t(whole ? 'formula.hintWhole' : 'formula.hint')}
       </p>
       <p role="status" aria-live="polite" className="sr-only">
@@ -254,7 +252,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
         <p className="text-xs text-muted-foreground">{checking}</p>
       ) : null}
       {sentence ? <FormulaSentence id={`${id}-sentence`} text={sentence} foldable={foldable} /> : null}
-      <FormulaNotes known={known} parts={value} />
+      {notes ? <FormulaNotes known={known} parts={value} /> : null}
     </div>
   );
 }
@@ -282,8 +280,8 @@ export function FormulaSentence({ id, text, title, foldable = false }: { id?: st
   const long = text.length >= LONG_SENTENCE;
   if (foldable) {
     return (
-      <div className="rounded-input border border-info-border bg-info-bg px-3 text-sm text-info-fg" data-formula-sentence="">
-        <button type="button" aria-expanded={open} className="flex min-h-11 w-full items-center gap-2 text-start font-medium" onClick={() => setOpen(!open)}>
+      <div className="rounded-input border border-border bg-card px-3 text-sm" data-formula-sentence="">
+        <button type="button" aria-expanded={open} className="flex min-h-11 w-full items-center gap-2 text-start font-semibold" onClick={() => setOpen(!open)}>
           <ChevronDownIcon aria-hidden="true" className={cn('size-4 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-180')} />
           {title ?? t('formula.sentence')}
         </button>
@@ -294,16 +292,20 @@ export function FormulaSentence({ id, text, title, foldable = false }: { id?: st
     );
   }
   return (
-    <div className="rounded-input border border-info-border bg-info-bg px-3 py-2 text-sm text-info-fg" data-formula-sentence="">
-      <p className="font-medium">{title ?? t('formula.sentence')}</p>
-      <p id={id} className={cn('wrap-anywhere', long && !open && 'line-clamp-2')}>
-        {text}
-      </p>
-      {long ? (
-        <button type="button" aria-expanded={open} className="inline-flex min-h-9 items-center font-medium underline underline-offset-4 max-md:min-h-11" onClick={() => setOpen(!open)}>
-          {t(open ? 'formula.fold' : 'formula.unfold')}
-        </button>
-      ) : null}
+    <div className="flex gap-2 rounded-input border border-s-4 border-border border-s-muted-foreground bg-card px-3 py-2 text-sm" data-formula-sentence="">
+      <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0">
+        {/* The formula speaks for itself; a title says whose it is when it is not the one written here. */}
+        <p className={title ? 'font-medium' : 'sr-only'}>{title ?? t('formula.sentence')}</p>
+        <p id={id} className={cn('wrap-anywhere', long && !open && 'line-clamp-2')}>
+          {text}
+        </p>
+        {long ? (
+          <button type="button" aria-expanded={open} className="inline-flex min-h-9 items-center font-medium underline underline-offset-4 max-md:min-h-11" onClick={() => setOpen(!open)}>
+            {t(open ? 'formula.fold' : 'formula.unfold')}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

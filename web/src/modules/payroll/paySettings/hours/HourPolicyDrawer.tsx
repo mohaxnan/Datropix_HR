@@ -180,7 +180,7 @@ export function HourPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
                 {(control) => <Input {...control} name={field} dir="auto" autoComplete="off" value={draft[field]} disabled={saving} onChange={({ target }) => change({ [field]: target.value }, field)} />}
               </Field>
             ))}
-            <Field label={t('paySettings.hours.hours')} hint={t('paySettings.hours.hoursHint')} required error={word(errors.hours)}>
+            <Field label={t('paySettings.hours.hoursADay')} hint={t('paySettings.hours.hoursHint')} required error={word(errors.hours)}>
               {(control) => (
                 <Select {...control} name="hours" value={draft.hours ?? ''} disabled={saving} onChange={({ target }) => change({ hours: target.value ? Number(target.value) : null }, 'hours')}>
                   <option value="">{t('paySettings.hours.choose')}</option>
@@ -249,7 +249,7 @@ export function HourPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t border-border px-5.5 py-4.5">
             <Button type="submit" className="max-md:h-11" disabled={!dirty || saving}>
-              {saving ? t('paySettings.expenses.saving') : t('paySettings.hours.save')}
+              {saving ? t('paySettings.expenses.saving') : t(from ? 'paySettings.hours.update' : 'paySettings.hours.save')}
             </Button>
             <Button type="button" variant="outline" className="max-md:h-11" disabled={saving} onClick={onClose}>
               {t('paySettings.cancel')}

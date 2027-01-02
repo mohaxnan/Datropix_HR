@@ -62,8 +62,20 @@ export function FormulaCard({
   // What is changed is what would count on that day: also a version of a later day can be replaced or ended.
   const standing = versionOn(versions, from || today)?.stated ?? null;
   const stated = standing?.parts ?? null;
-  const [way, setWay] = useState<Way>(stated ? 'FORMULA' : 'RULES');
+  /** Without a formula of its own the card opens on that of the rules, to be changed: as long as it stands as it is, nothing is to be saved. */
+  const [way, setWay] = useState<Way>('FORMULA');
   const [parts, setParts] = useState<readonly FormulaPart[]>(stated ?? base.rules_formula.parts);
+  // Another day was chosen, or the page was read again: where nothing was written the card shows what stands now, so an older formula is
+  // never saved unasked. What was written stays.
+  const stands = stated ?? base.rules_formula.parts;
+  const [seen, setSeen] = useState({ parts: stands, own: stated !== null });
+  if (seen.own !== (stated !== null) || !sameParts(seen.parts, stands)) {
+    setSeen({ parts: stands, own: stated !== null });
+    if (way === 'FORMULA' ? sameParts(parts, seen.parts) : !seen.own || !stated) {
+      setParts(stands);
+      if (stated) setWay('FORMULA');
+    }
+  }
   const [saving, setSaving] = useState(false);
   const [said, setSaid] = useState<Said>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -74,10 +86,13 @@ export function FormulaCard({
 
   const known: Vocabulary = { words: base.words, own: null, items: new Map() };
   const shown = way === 'FORMULA' ? parts : base.rules_formula.parts;
-  const changed = way !== (stated ? 'FORMULA' : 'RULES') || (way === 'FORMULA' && !sameParts(parts, stated ?? []));
+  const changed = way === 'FORMULA' ? !sameParts(parts, stands) : stated !== null;
+  /** What stands in the card is what the rules give. */
+  const asRules = way === 'RULES' || (!stated && !changed);
+  const inForce = versionOn(versions, today);
   const local = way === 'FORMULA' ? problemsOf(parts, known) : [];
   // The rules are shown as they are today, so their example is of today too.
-  const { answer, asking, failed } = usePreview(kind, shown, way === 'RULES' ? '' : from, local.length === 0);
+  const { answer, asking, failed } = usePreview(kind, shown, asRules ? '' : from, local.length === 0);
   const problems = local.length > 0 ? local : (answer?.problems ?? []).map(({ at, code }) => ({ at, code }));
   const blocked = way === 'FORMULA' && (problems.length > 0 || asking || (answer !== null && !answer.valid));
   const until = nextAfter(versions, from);
@@ -132,13 +147,19 @@ export function FormulaCard({
   }
 
   const busy = disabled || saving;
+  const preview = problems.length === 0 ? <PreviewText kind={kind} article={base.article} byRules={asRules} answer={answer} asking={asking} /> : null;
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3 rounded-card border border-border p-4">
+    <section aria-labelledby={id} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 md:px-6">
       <div>
         <h3 id={id} className="text-base font-semibold">
           {t(`settings.formula.title.${kind}`)}
         </h3>
         <p className="text-sm text-muted-foreground">{t(`settings.formula.about.${kind}`)}</p>
+        <p className="mt-2 text-sm" data-in-force="">
+          <span className="text-muted-foreground">{t('settings.formula.today')}</span>{' '}
+          <strong className="font-semibold">{inForce?.stated ? t('settings.formula.todayOwn', { date: dates.civil(inForce.effective_from) }) : t('settings.formula.ways.RULES')}</strong>
+          {inForce?.stated || !mayChange ? null : <span className="text-muted-foreground"> {t('settings.formula.todayRules')}</span>}
+        </p>
       </div>
       <Field label={t('settings.formula.way')} required>
         {(control) => (
@@ -169,6 +190,7 @@ export function FormulaCard({
           disabled={busy}
           whole
           foldable={folds}
+          notes={false}
           onDropped={(now) => (dropped.current = now)}
           onChange={(next) => {
             touch();
@@ -179,44 +201,19 @@ export function FormulaCard({
         <>
           <FormulaSentence
             foldable={folds}
-            title={way === 'RULES' ? t('settings.formula.rulesAs') : undefined}
-            text={withNamesApart(way === 'RULES' ? base.rules_formula.sentence[language] : (standing?.sentence[language] ?? ''), language)}
+            title={asRules ? t('settings.formula.rulesAs') : undefined}
+            text={withNamesApart(asRules ? base.rules_formula.sentence[language] : (standing?.sentence[language] ?? ''), language)}
           />
-          {way === 'FORMULA' ? <FormulaNotes known={known} parts={shown} /> : null}
         </>
       )}
-      {problems.length === 0 ? <PreviewText kind={kind} article={base.article} byRules={way === 'RULES'} answer={answer} asking={asking} /> : null}
-      {mayChange && (changed || versions.length > 0) ? (
-        <>
-          <Field label={t('settings.formula.from')} hint={t('settings.formula.fromHint')} required>
-            {(control) => (
-              <Input
-                {...control}
-                type="date"
-                className="max-w-sm max-md:h-11"
-                disabled={busy}
-                value={from}
-                onChange={({ target }) => {
-                  touch();
-                  setFrom(target.value);
-                  if (changed) return;
-                  // Nothing was written yet: the card shows what stands on the new day, so the day alone saves no older formula.
-                  const then = versionOn(versions, target.value || today)?.stated?.parts ?? null;
-                  setWay(then ? 'FORMULA' : 'RULES');
-                  setParts(then ?? base.rules_formula.parts);
-                }}
-              />
-            )}
-          </Field>
-          {changed && from && (replaced || from !== today) ? (
-            <InlineMessage tone={replaced ? 'warning' : 'info'}>
-              <p>{t(replaced ? 'settings.formula.replaces' : 'settings.formula.standsThen', { date: dates.civil(from) })}</p>
-              <p className="wrap-anywhere">{standing ? withNamesApart(standing.sentence[language], language) : t('settings.formula.ways.RULES')}</p>
-            </InlineMessage>
-          ) : null}
-          {until && from && changed ? <InlineMessage tone="warning">{t('settings.formula.until', { date: dates.civil(until) })}</InlineMessage> : null}
-        </>
+      {changed ? preview : null}
+      {mayChange && changed && from && (replaced || from !== today) ? (
+        <InlineMessage tone={replaced ? 'warning' : 'info'}>
+          <p>{t(replaced ? 'settings.formula.replaces' : 'settings.formula.standsThen', { date: dates.civil(from) })}</p>
+          <p className="wrap-anywhere">{standing ? withNamesApart(standing.sentence[language], language) : t('settings.formula.ways.RULES')}</p>
+        </InlineMessage>
       ) : null}
+      {mayChange && until && from && changed ? <InlineMessage tone="warning">{t('settings.formula.until', { date: dates.civil(until) })}</InlineMessage> : null}
       {failure ? <SaveFailureMessage failure={failure} /> : null}
       <SaidLine said={said} />
       {mayChange ? (
@@ -224,7 +221,34 @@ export function FormulaCard({
           {t(saving ? 'settings.saving' : 'settings.save')}
         </Button>
       ) : null}
-      {versions.length > 0 ? <Versions versions={versions} today={today} /> : null}
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted-foreground max-md:py-3">
+          {t(mayChange ? 'settings.formula.more' : 'settings.formula.moreRead')}
+          {changed ? ` — ${from ? t('settings.formula.counts', { date: dates.civil(from) }) : t('settings.formula.pickDay')}` : versions.length > 0 ? ` — ${t('settings.formula.versions', { count: versions.length })}` : null}
+        </summary>
+        <div className="mt-3 flex flex-col gap-3">
+          {changed ? null : preview}
+          {way === 'FORMULA' ? <FormulaNotes known={known} parts={shown} /> : null}
+          {mayChange ? (
+            <Field label={t('settings.formula.from')} hint={t('settings.formula.fromHint')} required>
+              {(control) => (
+                <Input
+                  {...control}
+                  type="date"
+                  className="max-w-sm max-md:h-11"
+                  disabled={busy}
+                  value={from}
+                  onChange={({ target }) => {
+                    touch();
+                    setFrom(target.value);
+                  }}
+                />
+              )}
+            </Field>
+          ) : null}
+          {versions.length > 0 ? <Versions versions={versions} today={today} /> : null}
+        </div>
+      </details>
     </section>
   );
 }
@@ -338,8 +362,8 @@ function Versions({ versions, today }: { versions: readonly FormulaVersion[]; to
   const pick = usePick();
   const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
   return (
-    <details className="text-sm">
-      <summary className="cursor-pointer font-medium max-md:py-3">{t('settings.formula.versions', { count: versions.length })}</summary>
+    <div>
+      <p className="font-medium">{t('settings.formula.versions', { count: versions.length })}</p>
       <ol className="mt-2 flex flex-col divide-y divide-border">
         {[...versions].reverse().map((version) => (
           <li key={version.id} className="flex flex-col gap-1 py-2">
@@ -354,6 +378,6 @@ function Versions({ versions, today }: { versions: readonly FormulaVersion[]; to
           </li>
         ))}
       </ol>
-    </details>
+    </div>
   );
 }
