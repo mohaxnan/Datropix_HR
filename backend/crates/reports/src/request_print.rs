@@ -242,6 +242,10 @@ fn event_words(event: HistoryEvent, reason: Option<&str>) -> (&'static str, &'st
             "تُخطّيت الخطوة: معتمدها هو صاحب الطلب",
             "Step skipped: its approver is the person the request is for",
         ),
+        (HistoryEvent::Skip, "chosen_person_left") => (
+            "تُخطّيت الخطوة: الشخص المختار لها لم يعد مستخدماً في الشركة",
+            "Step skipped: the person chosen for it is no longer a user of the company",
+        ),
         (HistoryEvent::Skip, _) => (
             "تم التخطي تلقائياً بعد تجاوز المدة المحددة",
             "Skipped automatically after the time limit passed",
@@ -257,6 +261,10 @@ fn event_words(event: HistoryEvent, reason: Option<&str>) -> (&'static str, &'st
         (HistoryEvent::Escalate, "self_actor") => (
             "حُوّلت الخطوة: معتمدها هو صاحب الطلب",
             "Step handed on: its approver is the person the request is for",
+        ),
+        (HistoryEvent::Escalate, "chosen_person_left") => (
+            "حُوّلت الخطوة: الشخص المختار لها لم يعد مستخدماً في الشركة",
+            "Step handed on: the person chosen for it is no longer a user of the company",
         ),
         (HistoryEvent::Escalate, _) => (
             "صُعِّد بعد تجاوز المدة المحددة",
@@ -491,7 +499,13 @@ impl Words<'_> {
         }];
         if entry.on_behalf_of_membership_id.is_some() {
             let name = self.member(entry.on_behalf_of.as_ref());
-            who.push(format!("{} {name}", self.pick("نيابةً عن", "on behalf of")));
+            // A row of the system names the chosen person who could not take the step.
+            let words = if entry.actor_membership_id.is_some() {
+                self.pick("نيابةً عن", "on behalf of")
+            } else {
+                self.pick("بدلاً من", "instead of")
+            };
+            who.push(format!("{words} {name}"));
         }
         // Taken over from a role in which nobody could decide: there is no name to print.
         let taken_over = matches!(entry.reason.as_deref(), Some("in_place" | "handed_over"));
@@ -744,6 +758,7 @@ mod tests {
                     form_version: None,
                     taken_back_at: None,
                     approve_refusal: None,
+                    bulk_refusal: None,
                 },
                 steps: Vec::new(),
                 history,

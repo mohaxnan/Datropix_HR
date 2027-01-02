@@ -295,6 +295,23 @@ impl World {
         Ok(request)
     }
 
+    /// Writes `steps` into a path around the save checks (a path stored before a rule).
+    async fn store_steps(&self, chain: Uuid, steps: &[StepSpec]) {
+        let mut tx = self.db.migrator().begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+            .bind(self.tenant.tenant_id.as_uuid().to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE approval_chains SET steps = $2 WHERE id = $1")
+            .bind(chain)
+            .bind(serde_json::to_value(steps).unwrap())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
     async fn chain(
         &self,
         type_id: Uuid,
@@ -1207,10 +1224,10 @@ async fn a_request_takes_its_files_and_only_the_right_people_open_them() {
     }
 }
 
-/// A timeout never approves a company-defined request unless that step says AUTO_APPROVE; built-in
-/// AUTO_SKIP keeps approving (old behaviour).
+/// A timeout never approves a company-defined request (T-0236): refused on save, blocked at the publish
+/// check, and a path stored before the rule goes up the line.
 #[tokio::test]
-async fn a_timeout_never_approves_a_custom_request_unless_the_step_says_so() {
+async fn a_timeout_never_approves_a_custom_request() {
     let w = World::new().await;
     let mut ids = Vec::new();
     for (name, on_timeout) in [
@@ -1224,23 +1241,49 @@ async fn a_timeout_never_approves_a_custom_request_unless_the_step_says_so() {
         let chains = approvals::config::list_chains(&w.engine(), &w.caller(w.hr), kind.id)
             .await
             .unwrap();
-        approvals::config::update_chain(
-            &w.engine(),
-            &w.caller(w.hr),
-            &RequestMeta::default(),
-            chains.items[0].id,
-            None,
-            &ChainInput {
+        let chain = chains.items[0].id;
+        let silent = role_step("manager", 1, on_timeout);
+        let save = |steps: Vec<StepSpec>| {
+            let input = ChainInput {
                 name: "Timed".into(),
                 priority: 0,
                 condition: None,
-                steps: vec![role_step("manager", 1, on_timeout)],
+                steps,
                 active: true,
-            },
-        )
-        .await
-        .unwrap();
+            };
+            let w = &w;
+            async move {
+                let meta = RequestMeta::default();
+                approvals::config::update_chain(
+                    &w.engine(),
+                    &w.caller(w.hr),
+                    &meta,
+                    chain,
+                    None,
+                    &input,
+                )
+                .await
+            }
+        };
+        let error = save(vec![silent.clone()]).await.unwrap_err();
+        let refused = |path: &str| (path.to_owned(), "NOT_ON_LAST_STEP".to_owned());
+        assert_eq!(codes(&error), [refused("steps[0].on_timeout")]);
+        // A step before the last one may be passed by silence: this form asks for no amount.
+        let person = role_step("manager", 1, OnTimeout::Escalate);
+        save(vec![silent.clone(), person.clone()]).await.unwrap();
+        save(vec![person]).await.unwrap();
         w.publish(kind.id).await;
+        w.store_steps(chain, &[silent]).await;
+        let check = approvals::designer::publish_check(&w.engine(), &w.caller(w.hr), kind.id)
+            .await
+            .unwrap();
+        let path = format!("chains[{chain}].steps[0].on_timeout");
+        assert!(
+            check
+                .errors
+                .iter()
+                .any(|e| (e.path.clone(), e.code.clone()) == refused(&path))
+        );
         let request = w
             .submit(w.employee, &kind.code, None, json!({"f1": "o1", "f2": "x"}))
             .await
@@ -1260,7 +1303,7 @@ async fn a_timeout_never_approves_a_custom_request_unless_the_step_says_so() {
     }
     assert_eq!(
         outcomes,
-        [TimeoutOutcome::Escalated, TimeoutOutcome::Skipped]
+        [TimeoutOutcome::Escalated, TimeoutOutcome::Escalated]
     );
     let world = &w;
     let status = |id| async move {
@@ -1271,7 +1314,67 @@ async fn a_timeout_never_approves_a_custom_request_unless_the_step_says_so() {
             .status
     };
     assert_eq!(status(ids[0].0).await, RequestStatus::InApproval);
-    assert_eq!(status(ids[1].0).await, RequestStatus::Approved);
+    assert_eq!(status(ids[1].0).await, RequestStatus::InApproval);
+}
+
+/// T-0236: a form that asks for an amount carries money, so silence decides none of its steps.
+#[tokio::test]
+async fn silence_decides_no_step_of_a_form_with_an_amount() {
+    let w = World::new().await;
+    let kind = w
+        .designer_type("Expense", Some(RequestTemplate::ExpenseClaim))
+        .await;
+    let steps = vec![
+        role_step("manager", 1, OnTimeout::AutoSkip),
+        role_step("hr_admin", 0, OnTimeout::Escalate),
+    ];
+    let error = approvals::config::create_chain(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        kind.id,
+        &ChainInput {
+            name: "Silent".into(),
+            priority: 77,
+            condition: None,
+            steps: steps.clone(),
+            active: true,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        codes(&error),
+        [(
+            "steps[0].on_timeout".to_owned(),
+            "NOT_ALLOWED_FOR_MONEY".to_owned()
+        )]
+    );
+    // Stored before the rule: the time limit hands the step on, it does not pass it.
+    w.publish(kind.id).await;
+    let chains = approvals::config::list_chains(&w.engine(), &w.caller(w.hr), kind.id)
+        .await
+        .unwrap();
+    for chain in &chains.items {
+        w.store_steps(chain.id, &steps).await;
+    }
+    let answers = json!({"f1": "o1", "f2": 50_000, "f3": "2026-12-13", "f4": "x"});
+    let request = w
+        .submit(w.employee, &kind.code, None, answers)
+        .await
+        .unwrap();
+    w.clock.advance(TimeDelta::days(2));
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let outcome = approvals::timeout::handle(&w.engine(), &mut tx, request.id, request.activation)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(outcome, TimeoutOutcome::Escalated);
+    let after = approvals::requests::get(&w.engine(), &w.caller(w.hr), request.id)
+        .await
+        .unwrap()
+        .request;
+    assert_eq!(after.current_step, Some(1));
 }
 
 /// Nobody decides his own request through a custom type: the only HR admin submits, the HR-admin
@@ -1584,7 +1687,7 @@ async fn a_step_without_approver_can_be_skipped_and_returned_answers_can_be_corr
 }
 
 /// T-0160 (s383-1): on a money type (here the loans type) a path may not let the clock approve:
-/// AUTO_APPROVE anywhere and AUTO_SKIP / SKIP on the last step are refused on save; a path stored
+/// AUTO_APPROVE and AUTO_SKIP anywhere and SKIP on the last step are refused on save; a path stored
 /// before the rule escalates at its timeout, stays pending and leaves an audit row. A built-in type
 /// missing from `approvals::money` is refused.
 #[tokio::test]
@@ -1628,9 +1731,9 @@ async fn a_timeout_never_approves_a_money_request() {
         (
             vec![
                 role_step("manager", 1, OnTimeout::AutoSkip),
-                role_step("hr_admin", 1, OnTimeout::AutoSkip),
+                role_step("hr_admin", 1, OnTimeout::Escalate),
             ],
-            "steps[1].on_timeout",
+            "steps[0].on_timeout",
         ),
         (vec![skip_last], "steps[0].if_no_actor"),
     ];
@@ -2215,4 +2318,45 @@ async fn a_path_condition_asks_for_groups_units_above_and_the_line_above() {
             .unwrap();
         assert!(none.is_empty());
     }
+}
+
+/// T-0298: a form that asks for an amount carries money too; one without is decided with others.
+#[tokio::test]
+async fn a_form_with_an_amount_is_not_decided_in_a_list() {
+    let w = World::new().await;
+    let mut codes = Vec::new();
+    for (name, template) in [
+        ("Expense", RequestTemplate::ExpenseClaim),
+        ("Plain", RequestTemplate::GeneralHr),
+    ] {
+        let kind = w.designer_type(name, Some(template)).await;
+        w.publish(kind.id).await;
+        codes.push(kind.code);
+    }
+    let amount = json!({"f1": "o1", "f2": 50_000, "f3": "2026-12-13", "f4": "x"});
+    let plain = json!({"f1": "o1", "f2": "x"});
+    let mut decided = Vec::new();
+    for (code, answers) in codes.iter().zip([amount, plain]) {
+        let request = w.submit(w.employee, code, None, answers).await.unwrap();
+        let input = approvals::bulk::BulkDecisionInput {
+            decision: approvals::bulk::BulkDecision::Approve,
+            requests: vec![approvals::bulk::BulkDecisionRequest {
+                request_id: request.id,
+                activation: request.activation,
+            }],
+            comment: None,
+        };
+        // Whoever it waits for: the manager, or the role of the first step.
+        let decider = if request.assignee_membership_id == Some(w.manager.membership_id) {
+            w.manager
+        } else {
+            w.hr
+        };
+        let meta = RequestMeta::default();
+        let result = approvals::bulk::decide(&w.engine(), &w.caller(decider), &meta, &input)
+            .await
+            .unwrap();
+        decided.push(result.items[0].code.clone());
+    }
+    assert_eq!(decided, [Some("CARRIES_MONEY".to_owned()), None]);
 }

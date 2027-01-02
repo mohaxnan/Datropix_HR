@@ -6718,6 +6718,30 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"request_type_code": "matrix", "facts": {"days": 2}})),
             EVERYONE,
         ),
+        // T-0298: every row of the answer says whether it was decided; who may is tested in crates/approvals.
+        case(
+            "GET",
+            "/v1/approvals/requests/counts",
+            "/v1/approvals/requests/counts".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/requests/decisions",
+            "/v1/approvals/requests/decisions".into(),
+            Some(
+                json!({"decision": "APPROVE", "requests": [{"request_id": Uuid::now_v7(), "activation": 1}]}),
+            ),
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/all-requests/counts",
+            "/v1/approvals/all-requests/counts?overdue=false".into(),
+            None,
+            HR,
+        ),
         // T-0206: every request of the people in the reader's reach.
         case(
             "GET",

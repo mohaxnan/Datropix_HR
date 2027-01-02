@@ -20,7 +20,7 @@ use crate::query_failed;
 
 pub type OrgFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
 
-/// A unit of the company whose head answers an approval step (T-0171, T-0236). The step kind of each
+/// A unit or group of the company whose head answers an approval step (T-0171, T-0236). The step kind of each
 /// row is [`crate::chain::StepActor::head_of`]; its lookup is [`OrgDirectory::head`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HeadOf {
@@ -32,17 +32,35 @@ pub enum HeadOf {
     MainDepartment,
     /// The subject's work location (branch): only its head.
     Branch,
+    /// The area of the subject's work location: only its manager.
+    Area,
+    /// The subject's business unit: only its manager.
+    BusinessUnit,
+    /// The employee groups the subject is a member of today, oldest first: the main manager of the
+    /// first one that can answer.
+    Group,
 }
 
 impl HeadOf {
-    pub const ALL: [HeadOf; 3] = [HeadOf::Department, HeadOf::MainDepartment, HeadOf::Branch];
+    pub const ALL: [HeadOf; 6] = [
+        HeadOf::Department,
+        HeadOf::MainDepartment,
+        HeadOf::Branch,
+        HeadOf::Area,
+        HeadOf::BusinessUnit,
+        HeadOf::Group,
+    ];
 
     /// The reason written in the history when nobody answers. DEPARTMENT_HEAD keeps its own code
     /// (T-0171); the other kinds use the general `no_actor`, which every reader already shows.
     pub const fn missing_reason(self) -> &'static str {
         match self {
             HeadOf::Department => "no_department_head",
-            HeadOf::MainDepartment | HeadOf::Branch => "no_actor",
+            HeadOf::MainDepartment
+            | HeadOf::Branch
+            | HeadOf::Area
+            | HeadOf::BusinessUnit
+            | HeadOf::Group => "no_actor",
         }
     }
 }

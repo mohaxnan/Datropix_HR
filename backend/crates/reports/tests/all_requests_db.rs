@@ -486,6 +486,32 @@ async fn a_reader_learns_only_of_requests_he_may_open() {
         }
     }
 
+    // The numbers on the chips are those of the list, and know of nothing out of reach either (T-0298).
+    w.approve(w.owner, of_ali).await;
+    w.approve(w.admin, of_ali).await;
+    for (reader, waiting, approved) in [(w.hr_all, 1, 1), (w.hr_first, 0, 1), (w.top, 1, 0)] {
+        // The chosen state does not narrow them.
+        let filter = OverviewFilter {
+            status: Some(RequestStatus::Approved),
+            ..OverviewFilter::default()
+        };
+        let counts = overview::counts(&engine, &caller(reader), &filter)
+            .await
+            .unwrap();
+        assert_eq!(counts.all, waiting + approved);
+        assert_eq!((counts.in_approval, counts.approved), (waiting, approved));
+        let listed = w.ids(reader, &filter).await.len();
+        assert_eq!(i64::try_from(listed).unwrap(), approved);
+        let found = overview::counts(&engine, &caller(reader), &search("nobody"))
+            .await
+            .unwrap();
+        assert_eq!(found.all, 0);
+    }
+    let refused = overview::counts(&engine, &caller(w.ali), &all)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+
     // The search tells nothing either: a person out of reach is like a name nobody has.
     for q in ["BASMA", "بسمة", "nobody", "%"] {
         let found = w.list(w.hr_first, &search(q)).await.unwrap();
