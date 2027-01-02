@@ -21185,9 +21185,9 @@ export interface components {
         /** @description How many differences, and their amounts on both sides. */
         OpenDifferenceSum: {
             /** @description Overtime in favour of employees that the month of the day paid by hand, above 0: HR hands it over, no run pays it. Not in `to_pay`. Not sent when there is none. */
-            by_hand_to_pay?: components["schemas"]["Money"];
+            by_hand_to_pay?: components["schemas"]["Money"] | null;
             /** @description The same where he got more by hand than is right now, below 0. Not in `to_take`. Not sent when there is none. */
-            by_hand_to_take?: components["schemas"]["Money"];
+            by_hand_to_take?: components["schemas"]["Money"] | null;
             /** Format: int64 */
             count: number;
             /** @description In favour of employees, 0 or above. */

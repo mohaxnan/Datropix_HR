@@ -54983,12 +54983,16 @@ components:
           description: >-
             Differences without an amount: they are in no sum.
         by_hand_to_pay:
-          $ref: "#/components/schemas/Money"
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
           description: >-
             Overtime in favour of employees that the month of the day paid by hand, above 0: HR hands it over, no run pays it. Not in
             `to_pay`. Not sent when there is none.
         by_hand_to_take:
-          $ref: "#/components/schemas/Money"
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
           description: >-
             The same where he got more by hand than is right now, below 0. Not in `to_take`. Not sent when there is none.
     OpenAttendanceDifferencePage:

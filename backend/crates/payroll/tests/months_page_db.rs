@@ -203,7 +203,7 @@ async fn every_group_has_its_steps_and_whom_they_wait_for() {
     // The other group stands where it stood.
     assert_eq!(
         row(&w, &w.hr, main, "2027-01").await.next_step,
-        Some(Calculate)
+        of_main.next_step
     );
     w.db.drop_database().await;
 }
