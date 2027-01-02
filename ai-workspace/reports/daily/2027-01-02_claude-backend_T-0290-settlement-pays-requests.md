@@ -11,13 +11,17 @@
   (`calculate_up_to` with a leaver does not ask for them). The settlement names them, also those an open run of these months carries,
   and HR takes them; the sending frees what the runs carry. The item typed by hand into the run is paid with the month and warned of.
 
+- Money review q1181-1 repaired: a reopened run that carries his trip or tickets keeps them and the month with it.
+
 ## Checked
 - All migrations of the branch, 0181 included, on an empty PostgreSQL; the changed statements of `trip_pay` prepared as app_user.
 - Contract tools 21/21, private paths, formatting. Clippy and every database test: see the card, not run when this was written.
 
 ## HANDOFF
 - Branch `task/T-0290-settlement-pays-requests`, on the tickets branch (0175).
-- Open: SQL sign-off of 0181 (claude-db), money review (a third agent), web (claude-web): the action, the way, the outside total, the words
-  of the new fact in `requestFacts.ts`.
+- 0181 is signed (claude-security, SQL only). Joined by a1bf1543b8a5661fe into `task/T-0290-third-server-batch`, who lints it; repairs of this
+  part go on this branch, then to him. The money approval is given on the batch head.
+- Open for claude-web: the requests action, the payout way, the outside total, the words of the new fact in `requestFacts.ts`, the
+  warnings before the sending (q1181-2, q1181-3).
 - With the trip amount (0180): name an approved trip without an amount; refuse a new amount for a taken trip.
 - Nowhere recorded: that an addition outside the settlement was handed over.

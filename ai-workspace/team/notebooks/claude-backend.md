@@ -2351,3 +2351,5 @@
 - 2027-01-02 T-0290 S-F1 the last salary in the settlement (branch `task/T-0290-last-salary-server`, migration 0176). Lessons: (1) do not write a second payroll arithmetic: calculate the month for one person in a savepoint and undo it; take
   every lock before the savepoint. (2) Then anything a run settles besides its own month has to be named as not payable here, or it is paid twice. (3) New facts of a request also belong in `bins/api/ops/builtin_request_facts.sql`.
   NEXT: CI, signature of 0176, money review.
+- 2027-01-02 T-0290 trips beside the last salary (q1138-9, q1181-1). Lessons: (1) when a run stops paying something, ask of every state of it (open, sent, reopened, bank file exported) who pays it then; the reopened one was forgotten. (2) Query texts must be
+  literals or UPPER_CASE constants, also from a macro: a struct field fails I-SQL-10, trait constants pass. NEXT: findings of the third server batch.
