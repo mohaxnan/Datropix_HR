@@ -2311,3 +2311,7 @@
 - 2027-01-02 T-0291 S-B and S-E insurance list and commission in the contribution wage (#1091, #1116, migration 0169). Lessons: (1) `created_at > calculated_at` proves nothing: both are the start of their transaction. Mark the runs when
   the version is stored, under a lock that the reader holds until its commit (`gosi::hold_rates`). (2) The side that stores never waits for that lock (409 PAYROLL_BUSY), so there is no deadlock with a run that is held. (3) A lock taken after a
   SAVEPOINT is gone when that savepoint is rolled back: take it before. NEXT: CI.
+- 2027-01-02 T-0290 S-H2, places and two orders of the exit cases list (#1125, no migration). Lessons: (1) an order by something another
+  module knows: the API asks for the ids, then that module, and hands the numbers in; the crate keeps its layer. (2) A cursor of an order
+  by name is the person's place, looked up again on the next page. (3) `CivilDate::as_naive` takes `&self`: `option.map(CivilDate::as_naive)`
+  does not compile, a closure does. NEXT: its first CI run.

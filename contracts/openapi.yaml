@@ -25669,15 +25669,37 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: business_unit_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: pay_group_id
+          in: query
+          description: "The pay group that pays him in the month of his last working day."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: overdue
+          in: query
+          description: "As `ExitCase.overdue`."
+          required: false
+          schema:
+            type: boolean
         - name: sort
           in: query
-          description: "Default CREATED."
+          description: "Default CREATED. NAME_AR, NAME_EN: the full name. PROGRESS: the part of his tasks that is done (`tasks`), cases without tasks last either way."
           required: false
           schema:
             type: string
             enum:
               - CREATED
               - LAST_WORKING_DAY
+              - NAME_AR
+              - NAME_EN
+              - PROGRESS
         - name: order
           in: query
           description: "Default DESC."
@@ -65340,6 +65362,21 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ExitTaskProgress"
             - type: "null"
+        overdue:
+          type:
+            - boolean
+            - "null"
+          description: "Only in the list. The last day to pay (`due_by`) has passed, the case is open, and its dues are not settled: no confirmed settlement that is paid, has nothing to pay, or by which the employee owes."
+        business_unit:
+          description: "Only in the list, and absent when he has none: his business unit now, or when he left."
+          oneOf:
+            - $ref: "#/components/schemas/ExitCasePlace"
+            - type: "null"
+        pay_group:
+          description: "Only in the list: the pay group that pays him in the month of his last working day."
+          oneOf:
+            - $ref: "#/components/schemas/ExitCasePlace"
+            - type: "null"
         events:
           type: array
           description: The history, oldest first; empty in lists.
@@ -65367,6 +65404,21 @@ components:
         cancelled:
           type: integer
           format: int64
+    ExitCasePlace:
+      type: object
+      description: A business unit or a pay group by name.
+      required: [id, name_ar, name_en]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+          description: "null = no English name: show the Arabic one."
     ExitTaskProgress:
       type: object
       description: The tasks that were opened for an exit, as its plan stood then.
