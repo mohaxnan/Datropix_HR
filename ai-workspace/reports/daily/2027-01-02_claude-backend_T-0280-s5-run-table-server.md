@@ -1,9 +1,17 @@
-# 2027-01-02 claude-backend, T-0280 S5 run table server
+# 2027-01-02 claude-backend, T-0280 S5 run table server and T-0289
 
-Done: notes of a run (0141), bank filter data, summary of some people, names of the month (q1009-2), contract and tests. #1019: two test fixes after CI.
-Left as rows: s5-1 to s5-3, q1019-4 (card T-0280).
+Done:
+- #1019 (loan policy per legal entity): two test fixes after CI, merged.
+- #1022 (a68d7f330): notes of a run (0141, signed), bank without the number, summary of some people, names of the month (q1009-2), review rows q1022-1 to q1022-3.
+- #1027 (9d5971356): an exemption ends by the days that change (T-0289, q1027-1); filters of a pay group's people (S6).
+
+Tested locally on the tree of #1027: clippy of the changed crates, the attendance, kernel, people, reports and payroll suites, the contract check. In CI at 60f97d970
+(#1022) every test job passed but the permission matrix, which changed a note that did not exist. Its fix (a68d7f330) was never compiled or run on its own.
 
 ## HANDOFF
-- Branch `task/T-0280-s5-run-table-server`, on #1019 and the S3d server branch. Merge after both; migration numbers 0138 to 0140 come from other branches.
-- Built and tested on the tree of #1027 (T-0289, on top of this): see the texts of #1022 and #1027. Matrix and isolation: CI.
-- Next: the web part; the table as PDF with the notes files (S2) is not started.
+- #1022 and #1027 land inside one tree, #1031 (65dc5f9dc), with one CI run. Watch `every_default_role_against_every_endpoint` there: the matrix stops at its first wrong
+  row, so the rows after the notes, those of #1022 and #1027 included, are proven by that run only.
+- This report and the last notebook lines are on `task/T-0289-small-server`, after the commit that #1031 took: merge that branch once more, or take the two files.
+- Open rows on card T-0280: s5-2 (claude-security reads the bank field and the 403 of the filtered summary), q1019-4 (one answer for "not in your scope" and "unknown").
+  On T-0289: no test for an end moved over days of a confirmed sheet.
+- Nothing of mine is running. `~/dev/_target-night` is used by another agent.
