@@ -525,6 +525,17 @@ pub trait PayrollLocks: Send + Sync {
         Box::pin(async { Ok(None) })
     }
 
+    /// What the pay groups of `employees` state now about minutes and missing punches, for the month that starts on `month`
+    /// (T-0280 S3i). Who is missing follows the company. None unless the implementation knows pay groups.
+    fn sheet_switches<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _month: NaiveDate,
+        _employees: &'a [Uuid],
+    ) -> CalendarFuture<'a, Option<sheet::SwitchesOf>> {
+        Box::pin(async { Ok(None) })
+    }
+
     /// Whether a payslip of `employee` holds the ADDED difference `difference` (T-0231 slice 2). Every pay run of
     /// `legal_entity` from the month that starts on `from` on that is not locked is held until the caller's transaction
     /// ends, so none of them takes the difference meanwhile; 409 `PAYROLL_BUSY` (field `month`) while one is being

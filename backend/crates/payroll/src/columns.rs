@@ -7,7 +7,7 @@
 //! item's own definition, never from its name; the totals of the groups per person and for the run are
 //! sums of the same stored lines, so fixed pay + additions = gross, exactly.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use access::Caller;
 use db::TenantTx;
@@ -128,6 +128,23 @@ pub struct RunRowTotals {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub left_out: Option<PayrollExclusionReason>,
     pub totals: RunGroupTotals,
+    /// His additions paid by hand outside the run (T-0280): in none of `totals`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub outside_run: Money,
+}
+
+/// An addition recorded in the run and paid by hand outside it (T-0280), over all its payslips. It is no column of the run: no
+/// total, cost or net has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunOutsideItem {
+    pub code: String,
+    pub name_ar: String,
+    /// The Arabic name when there is no English one.
+    pub name_en: String,
+    pub amount: Money,
+    /// The people who have it.
+    pub employee_count: i64,
 }
 
 /// The named items of a run (T-0180). The amounts of kind EARNING add up exactly to the run's
@@ -145,7 +162,7 @@ pub struct RunColumns {
     /// own lines first, the others in payslip order.
     pub columns: Vec<RunColumn>,
     /// The other pay items of the company in use (T-0278 S10), as in listPayItems without those that are off: nobody in this
-    /// calculation has them, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
+    /// calculation has them, also not outside the run, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
     /// first calculation. The Excel file of the table refuses them (NOT_IN_RUN). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub items_nobody_has: Vec<RunColumn>,
@@ -160,6 +177,17 @@ pub struct RunColumns {
     /// `employee_id`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub rows: Vec<RunRowTotals>,
+    /// What was recorded in the run and is paid by hand outside it (T-0280), by code: shown beside the run, in none of its
+    /// figures. Nothing says that it was handed over. Empty when there is none. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub outside_run: Vec<RunOutsideItem>,
+    /// The sum of `outside_run`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub outside_run_total: Money,
+    /// Of `outside_run_total`, what belongs to the people the run leaves out (the `rows` with `left_out`). Leaving somebody out
+    /// stops his salary only: these amounts are outside the run, so nothing here holds them back. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub outside_run_left_out: Money,
 }
 
 /// Needs `payroll.run.read`. 404 unknown run; no columns before the first calculation.
@@ -176,23 +204,29 @@ pub async fn run_columns(
     let calculation = Calculation::read(&mut tx, run_id).await?;
     let mut columns = columns_in(&mut tx, &calculation).await?;
     if columns.calculated_at.is_some() {
-        columns.items_nobody_has = items_nobody_has(module, &mut tx, &columns.columns).await?;
+        columns.items_nobody_has = items_nobody_has(module, &mut tx, &columns).await?;
     }
     tx.commit().await?;
     Ok(columns)
 }
 
-/// The pay items in use that are not among `columns`, each code and kind once: an allowance and an addition may share a code.
+/// The pay items in use that are not among the columns or outside the run, each code and kind once: an allowance and an addition
+/// may share a code.
 /// Names only: nothing about a person, a basis or its note.
 async fn items_nobody_has(
     module: &Payroll,
     tx: &mut TenantTx,
-    columns: &[RunColumn],
+    columns: &RunColumns,
 ) -> Result<Vec<RunColumn>, AppError> {
-    Ok(others_than(
-        columns,
-        crate::pay_items::in_use(module, tx).await?,
-    ))
+    let outside: HashSet<&str> = columns
+        .outside_run
+        .iter()
+        .map(|one| one.code.as_str())
+        .collect();
+    let mut in_use = crate::pay_items::in_use(module, tx).await?;
+    in_use
+        .retain(|item| item.kind != PayItemKind::Addition || !outside.contains(item.code.as_str()));
+    Ok(others_than(&columns.columns, in_use))
 }
 
 fn others_than(columns: &[RunColumn], in_use: Vec<PayItem>) -> Vec<RunColumn> {
@@ -253,6 +287,14 @@ pub(crate) async fn columns_in(
         items_nobody_has: Vec::new(),
         totals: sum_of_rows(&rows),
         totals_in_run: sum_of_rows(rows.iter().filter(|row| calculation.pays(row))),
+        outside_run: outside_items(payslips),
+        outside_run_total: Money::from_halalas(payslips.iter().map(outside_run_of).sum()),
+        outside_run_left_out: Money::from_halalas(
+            rows.iter()
+                .filter(|row| !calculation.pays(row))
+                .map(|row| row.outside_run.halalas())
+                .sum(),
+        ),
         rows,
     })
 }
@@ -280,6 +322,39 @@ fn rows_of(calculation: &Calculation, groups: &Groups) -> Vec<RunRowTotals> {
             employee_id: slip.employee_id,
             left_out: calculation.left_out.get(&slip.employee_id).copied(),
             totals: groups.totals_of(slip),
+            outside_run: Money::from_halalas(outside_run_of(slip)),
+        })
+        .collect()
+}
+
+/// What one person gets outside the run, in halalas.
+pub(crate) fn outside_run_of(slip: &Payslip) -> i64 {
+    slip.facts.outside_run.iter().map(|one| one.amount).sum()
+}
+
+fn outside_items(payslips: &[Payslip]) -> Vec<RunOutsideItem> {
+    let mut items: BTreeMap<&str, (RunOutsideItem, BTreeSet<Uuid>)> = BTreeMap::new();
+    for slip in payslips {
+        for one in &slip.facts.outside_run {
+            let (item, people) = items.entry(&one.code).or_insert_with(|| {
+                let item = RunOutsideItem {
+                    code: one.code.clone(),
+                    name_ar: one.name_ar.clone(),
+                    name_en: one.name_en.clone(),
+                    amount: Money::from_halalas(0),
+                    employee_count: 0,
+                };
+                (item, BTreeSet::new())
+            });
+            item.amount = Money::from_halalas(item.amount.halalas() + one.amount);
+            people.insert(slip.employee_id);
+        }
+    }
+    items
+        .into_values()
+        .map(|(item, people)| RunOutsideItem {
+            employee_count: i64::try_from(people.len()).unwrap_or(i64::MAX),
+            ..item
         })
         .collect()
 }
@@ -562,6 +637,7 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                outside_run: Vec::new(),
                 words: 1,
             },
             warnings: Vec::new(),
@@ -675,6 +751,7 @@ mod tests {
                 employee_id: slip.employee_id,
                 left_out: None,
                 totals: groups.totals_of(slip),
+                outside_run: Money::from_halalas(0),
             })
             .collect();
         let first = rows[0].totals;
@@ -759,6 +836,7 @@ mod tests {
             t.net.halalas()
         );
         let row = RunRowTotals {
+            outside_run: Money::from_halalas(0),
             employee_id: slips[0].employee_id,
             left_out: None,
             totals: t,

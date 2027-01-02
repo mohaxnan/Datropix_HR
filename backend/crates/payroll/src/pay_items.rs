@@ -178,7 +178,7 @@ pub struct PayItem {
     pub name_en: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub description: Option<String>,
-    /// What a ready allowance or housing is for, in our words: shown while `description` is null. Not sent for other items.
+    /// What a ready allowance, housing or a ready addition is for, in our words: shown while `description` is null. Not sent for other items.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ready_description_ar: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1005,6 +1005,9 @@ fn blank(kind: PayItemKind, source: PayItemSource, code: &str, name_ar: &str) ->
     let about = match components::ready_allowance(code) {
         Some(ready) if kind == PayItemKind::Allowance => Some((ready.about_ar, ready.about_en)),
         None if kind == PayItemKind::Allowance && code == HOUSING => Some(ABOUT_HOUSING),
+        None if kind == PayItemKind::Addition && source == PayItemSource::Ready => {
+            entry_names::about_addition(code)
+        }
         _ => None,
     };
     PayItem {
@@ -1191,11 +1194,16 @@ async fn ready_types(
     .map_err(query_failed("list ready types"))?;
     let mut rows: BTreeMap<String, ReadyRow> =
         rows.into_iter().map(|row| (row.0.clone(), row)).collect();
+    let own_instead = entry_names::own_instead(tx).await?;
     Ok(codes
         .into_iter()
         .filter_map(|code| {
             let (ar, en) = label(code)?;
             let (_, description, stopped_at, version, use_count, last) = rows.remove(code)?;
+            // Not touched yet, and the company has the same addition under a name of its own.
+            if version.is_none() && use_count == 0 && own_instead.contains(code) {
+                return None;
+            }
             Some(PayItem {
                 name_en: Some(en.to_owned()),
                 description,

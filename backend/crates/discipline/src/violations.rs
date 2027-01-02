@@ -3,7 +3,7 @@
 //! APPROVED penalties of the same type notified in the 180 days up to the occurrence date count
 //! (Art. 68, T-0128), capped at the 4th step. A violation discovered more than 30 days ago is
 //! refused (Art. 69). The penalty and the money it takes (from the basic salary on the
-//! occurrence date) are frozen and sent for approval in ONE transaction (approvals type
+//! occurrence date, or the base the company chose, [`crate::PenaltyWage`]) are frozen and sent for approval in ONE transaction (approvals type
 //! `discipline_penalty`). The decision job applies the decision; an approved money penalty is then
 //! deducted by the next payroll run ([`crate::payroll`]).
 
@@ -24,8 +24,8 @@ use crate::objections::ObjectionStatus;
 use crate::rules::{LOOKBACK_DAYS, Penalty, PenaltyKind, daily_wage, occurrence};
 use crate::types::find;
 use crate::{
-    APPROVAL_TYPE_CODE, Discipline, VIOLATION_READ, VIOLATION_RECORD, ensure_setup, field_error,
-    invalid, query_failed, require_on_employee,
+    APPROVAL_TYPE_CODE, Discipline, MonthlyWage, PenaltyWage, VIOLATION_READ, VIOLATION_RECORD,
+    ensure_setup, field_error, invalid, query_failed, require_on_employee,
 };
 
 pub const VIOLATION_RECORDED: Action = Action::new("discipline.violation.record");
@@ -120,11 +120,13 @@ pub struct PenaltyProposal {
     /// 1–4 (the 4th step applies to every later occurrence).
     pub occurrence: i32,
     pub penalty: Penalty,
-    /// Basic salary / 30 on `occurred_on` (0 without a contract).
+    /// The monthly base / 30 on `occurred_on` (0 without a contract). The base is the basic salary, or for a penalty that takes
+    /// money the one the company or the pay group chose (T-0280).
     pub daily_wage: Money,
     /// The money the penalty takes (DEDUCTION / SUSPENSION), else 0.
     pub deduction_amount: Money,
-    /// NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION. (DISCOVERED_OVER_30_DAYS_AGO is
+    /// NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION, PENALTY_BASE_NOT_WORKED_OUT (the chosen base cannot be
+    /// worked out for him, so the basic salary counts). (DISCOVERED_OVER_30_DAYS_AGO is
     /// a 422 since T-0128; violations recorded before may still carry it.)
     pub warnings: Vec<String>,
 }
@@ -396,6 +398,7 @@ fn check_dates(
 /// Computes the proposal in the caller's transaction (permission already checked, inputs valid).
 pub(crate) async fn propose(
     tx: &mut TenantTx,
+    wage: &dyn PenaltyWage,
     employee: &EmployeeFacts,
     code: &str,
     facts: &Facts,
@@ -432,7 +435,7 @@ pub(crate) async fn propose(
         .penalties
         .get(index)
         .ok_or_else(AppError::internal)?;
-    let basic = people::payroll::employees_for_period(
+    let paid = people::payroll::employees_for_period(
         tx,
         employee.legal_entity_id,
         facts.occurred_on,
@@ -441,8 +444,11 @@ pub(crate) async fn propose(
     )
     .await?
     .into_iter()
-    .find_map(|e| e.contract)
-    .map(|c| c.basic_salary);
+    .find(|e| e.contract.is_some());
+    let basic = paid
+        .as_ref()
+        .and_then(|e| e.contract)
+        .map(|c| c.basic_salary);
     let mut warnings = Vec::new();
     let takes_money = matches!(
         penalty.kind,
@@ -457,7 +463,14 @@ pub(crate) async fn propose(
     if violation_type.needs_verification {
         warnings.push("TABLE_NEEDS_VERIFICATION".to_owned());
     }
-    let basic = basic.unwrap_or(0);
+    let mut monthly = basic.unwrap_or(0);
+    if let Some(paid) = paid.as_ref().filter(|_| takes_money) {
+        match wage.monthly(tx, paid, facts.occurred_on).await? {
+            MonthlyWage::Basic => {}
+            MonthlyWage::Of(amount) => monthly = amount.max(0),
+            MonthlyWage::NotWorkedOut => warnings.push("PENALTY_BASE_NOT_WORKED_OUT".to_owned()),
+        }
+    }
     Ok(PenaltyProposal {
         employee_id: employee.id,
         violation_code: code.to_owned(),
@@ -465,8 +478,8 @@ pub(crate) async fn propose(
         prior_count: i32::try_from(prior).unwrap_or(i32::MAX),
         occurrence,
         penalty,
-        daily_wage: Money::from_halalas(daily_wage(basic)),
-        deduction_amount: Money::from_halalas(penalty.amount(basic)),
+        daily_wage: Money::from_halalas(daily_wage(monthly)),
+        deduction_amount: Money::from_halalas(penalty.amount(monthly)),
         warnings,
     })
 }
@@ -498,7 +511,8 @@ pub async fn preview(
         discovered_on,
         notes: None,
     };
-    let proposal = propose(&mut tx, &employee, &input.violation_code, &facts).await?;
+    let wage = module.penalty_wage.as_ref();
+    let proposal = propose(&mut tx, wage, &employee, &input.violation_code, &facts).await?;
     tx.commit().await?;
     Ok(proposal)
 }
@@ -557,7 +571,8 @@ pub async fn record(
         discovered_on,
         notes: Some(notes.to_owned()),
     };
-    let proposal = propose(&mut tx, &employee, &input.violation_code, &facts).await?;
+    let wage = module.penalty_wage.as_ref();
+    let proposal = propose(&mut tx, wage, &employee, &input.violation_code, &facts).await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
     // The employee's statement window (T-0142), frozen on the violation; the holiday list the
     // objection deadline reads is seeded with the leave setup.

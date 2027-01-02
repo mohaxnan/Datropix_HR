@@ -64,6 +64,8 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
     const formula = whole(code, base);
     return {
       code,
+      // Overtime and penalties are not in this mock yet (card rows s3h-3, s3i-1).
+      kind: 'DEDUCTION',
       name_ar: NAMES[code]![0],
       name_en: NAMES[code]![1],
       pay_group_id: group || null,
@@ -75,6 +77,7 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       may_switch: !leave && (group !== '' || code === 'ABSENCE'),
       // The minutes of a sheet are counted by the company's switch only.
       may_switch_on: !leave && (code === 'ABSENCE' || (group !== '' && code === 'MISSING_PUNCH')),
+      has_effect: true,
       setting_key: SETTINGS[code] ?? null,
       formula: { parts: formula, sentence: sentence(db, code, formula, nameOf) },
     };

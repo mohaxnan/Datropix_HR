@@ -26,7 +26,10 @@ use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
 
 use crate::attendance_month::{AttendanceRates, deducted_minutes, late_rule_of, within_the_day};
-use crate::calc::{EmployeeMonth, PayLine, SickReduction, calculate};
+use crate::calc::{
+    EARLY_LEAVE, EmployeeMonth, PayLine, SHORT_HOURS, SICK_LEAVE_REDUCED, SickReduction, calculate,
+};
+use crate::item_base::{ABSENCE, LATE, MISSING_PUNCH, OVERTIME, UNPAID_LEAVE};
 use crate::item_switches::Switches;
 use crate::payslip_pdf::{PayslipLanguage, month_name};
 use crate::payslips::{CarryReason, payslips_of};
@@ -209,7 +212,8 @@ impl Priced {
     }
 }
 
-/// None: no payslip of that month used the confirmed `version`, so its wages are not known.
+/// None: no payslip of that month used the confirmed `version`, so its wages are not known; or what changed is priced from a base
+/// that could not be worked out for him.
 async fn priced(
     tx: &mut TenantTx,
     employee: Uuid,
@@ -235,9 +239,13 @@ async fn priced(
         }
     }
     let (lost_before, lost_after) = sick_shares(tx, employee, &corrected, unpaid_types).await?;
-    // As that month was paid, also where its pay group stated something else than the sheet.
+    // As that month was paid. A sheet confirmed before 0140 does not know what the pay group stated; his payslip does.
     let switches = Switches(rates.switches.clone());
-    let policy = switches.over(corrected.policy);
+    let policy = if corrected.switches_kept {
+        corrected.policy
+    } else {
+        switches.over(corrected.policy)
+    };
     let taken = |days: &Days, lost: &Shares| {
         let mut taken = Taken::of(&policy, days, unpaid_types, lost);
         if !switches.absence() {
@@ -247,12 +255,41 @@ async fn priced(
     };
     let before = taken(&corrected.before, &lost_before);
     let after = taken(&corrected.after, &lost_after);
+    if moves_an_unknown_base(&rates, &before, &after) {
+        return Ok(None);
+    }
     Ok(Some(Priced {
         policy,
         rates,
         before,
         after,
     }))
+}
+
+/// Something between the two moved whose base was not worked out for that month: its worth is not known, never 0.
+fn moves_an_unknown_base(rates: &AttendanceRates, before: &Taken, after: &Taken) -> bool {
+    let minutes = |taken: &Taken, which: usize| -> i64 {
+        taken.minutes.iter().map(|minutes| minutes[which]).sum()
+    };
+    let of_minutes = |which: usize| minutes(before, which) != minutes(after, which);
+    [
+        (ABSENCE, before.absent != after.absent),
+        (MISSING_PUNCH, before.not_worked != after.not_worked),
+        (UNPAID_LEAVE, before.unpaid_leave != after.unpaid_leave),
+        (SICK_LEAVE_REDUCED, before.sick != after.sick),
+        (LATE, of_minutes(0)),
+        (EARLY_LEAVE, of_minutes(1)),
+        (SHORT_HOURS, of_minutes(2)),
+        (OVERTIME, before.overtime != after.overtime),
+    ]
+    .into_iter()
+    .any(|(code, moved)| {
+        moved
+            && rates
+                .bases
+                .get(code)
+                .is_some_and(|base| base.problem.is_some())
+    })
 }
 
 /// What one changed day is worth, as a later salary would pay it now (T-0231): halalas, below zero = taken. The
@@ -668,7 +705,7 @@ mod tests {
     #[test]
     fn a_difference_is_priced_from_the_base_of_its_month() {
         use crate::formula::{Exact, Sentence};
-        use crate::item_base::{ABSENCE, ItemBase};
+        use crate::item_base::ItemBase;
         use crate::item_rules::LineFormula;
         let base = ItemBase {
             monthly: Exact::whole(5_000),
@@ -681,6 +718,7 @@ mod tests {
                 raised_to: None,
                 lowered_to: None,
             },
+            problem: None,
         };
         let rates = AttendanceRates {
             bases: BTreeMap::from([(ABSENCE.to_owned(), base)]),
@@ -696,6 +734,26 @@ mod tests {
         };
         let gap = taken(DayStatus::Present) - taken(DayStatus::Absent);
         assert_eq!(gap, 16_667);
+
+        // The same base, not worked out for him: an absence that moves has no known worth, anything else has.
+        let mut unknown = rates.clone();
+        if let Some(base) = unknown.bases.get_mut(ABSENCE) {
+            base.problem = Some(crate::formula::LineProblem::DividedByZero);
+        }
+        let (none, one) = (
+            Taken::default(),
+            Taken {
+                absent: 1,
+                ..Taken::default()
+            },
+        );
+        let late = Taken {
+            minutes: vec![[40, 0, 0]],
+            ..Taken::default()
+        };
+        assert!(moves_an_unknown_base(&unknown, &one, &none));
+        assert!(!moves_an_unknown_base(&unknown, &late, &none));
+        assert!(!moves_an_unknown_base(&rates, &one, &none));
     }
 
     #[test]
