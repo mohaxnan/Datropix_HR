@@ -2395,4 +2395,5 @@
   from data that is empty now.
 - 2027-01-02 T-0327 violations, second part (branch `task/T-0327-violations-second-part`, migration 0191, not compiled). Lessons: (1) a row comparison `(a, b) IS DISTINCT FROM (c, d)` in the WHEN of a trigger does not dump
   to the same text twice: write the ORs out. (2) A choice of the company that changes what a record means is frozen on the record, NULL = what it always was. (3) The engine already knows how to keep a task from the
-  person it is about (`context.untold`): use it, do not filter afterwards. NEXT: first CI run, signature of 0191, web.
+  person it is about (`context.untold`): use it, do not filter afterwards. (4) A record kept from
+  the person it is about leaks through its request and its tasks too: one flag on the request (`subject_untold`), read by `approvals::requests::untold_about`, hides all three. NEXT: first CI run, signature of 0191, web.

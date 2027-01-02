@@ -38,8 +38,11 @@ approval through the approvals engine, and the payroll deduction of approved mon
   its notice (setting `discipline.violation_expiry_days`, at most the 180 days of Labour Law Art. 68, frozen when recorded;
   NULL = 180). The repeat count, `expires_on` and the state EXPIRED all read it. No money changes.
 - Telling (T-0327, setting `discipline.tell_by_task`, frozen when recorded): HR gets a task (catalog event VIOLATION_TO_TELL) instead
-  of the notice to the employee. `case::tell`, or his own statement, sets `told_at` and starts his days to answer; until then the
-  penalty is not approved (EMPLOYEE_NOT_TOLD).
+  of the notice to the employee. `case::tell` sets `told_at` and starts his days to answer; until then the penalty is not approved
+  (EMPLOYEE_NOT_TOLD) and he finds nothing of it, whatever he may do for others (`violations::kept_from`; his request in the
+  approvals: `submit_in_untold`; the tasks: `tasks::reach::kept_from`). Rejected before that, he never hears of it. When nobody but
+  himself could get the task, the owner gets it; when that is him too, the log says NOBODY_TO_TELL.
+- What a money penalty was worked out from (T-0327): `monthly_base` and `base_items`, kept when it is recorded, never worked out later.
 - `reports` — T-0299: what a manager reported (`discipline.violation.report`), approved by its own request `violation_report`
   before it is a violation. The person it is about learns nothing of it until then, in the approvals neither
   (`subject_told: false`). Returned, who sent it changes it; approved, the worker records the violation in his name.

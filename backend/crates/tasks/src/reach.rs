@@ -86,6 +86,33 @@ pub(crate) async fn relation(
     })
 }
 
+/// The records the caller must not know of because they are about himself: no task of one of them is shown to him.
+pub(crate) async fn kept_from(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+) -> Result<Vec<Uuid>, AppError> {
+    let me = caller.principal.membership_id;
+    approvals::requests::untold_about(tx, &people::directory::PeopleDirectory, me).await
+}
+
+/// 404 when `row` is a task of one of those records.
+async fn forbid_kept(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    row: &TaskRow,
+) -> Result<(), AppError> {
+    let records = row.records();
+    if !records.is_empty()
+        && kept_from(tx, caller)
+            .await?
+            .iter()
+            .any(|id| records.contains(id))
+    {
+        return Err(AppError::not_found());
+    }
+    Ok(())
+}
+
 /// The caller's relation, or 404 when he may neither read the task nor was sent its result. The
 /// caller of this function hides everything but the result from a receiver ([`Relation::can_read`]).
 pub(crate) async fn visible(
@@ -94,6 +121,7 @@ pub(crate) async fn visible(
     row: &TaskRow,
 ) -> Result<Relation, AppError> {
     crate::gate(tx, caller).await?;
+    forbid_kept(tx, caller, row).await?;
     let my_roles = access::pools::roles_of(tx, caller.principal.membership_id).await?;
     let relation = relation(tx, caller, row, &my_roles).await?;
     if relation.can_read() || relation.receiver {
@@ -110,6 +138,7 @@ pub(crate) async fn readable(
     row: &TaskRow,
 ) -> Result<(Relation, Vec<Uuid>), AppError> {
     crate::gate(tx, caller).await?;
+    forbid_kept(tx, caller, row).await?;
     let my_roles = access::pools::roles_of(tx, caller.principal.membership_id).await?;
     let relation = relation(tx, caller, row, &my_roles).await?;
     if relation.can_read() {

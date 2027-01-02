@@ -505,6 +505,15 @@ async fn sql7_a_real_b_parent_and_a_random_id_give_the_same_fk_error() {
                 "{role} {}: {with_real:?}",
                 fk.constraint
             );
+            if writes {
+                // The key under test refused it, not another one of the same statement.
+                assert_eq!(
+                    with_real.constraint.as_deref(),
+                    Some(constraint),
+                    "{role} {}: another constraint answered",
+                    fk.constraint
+                );
+            }
             assert_eq!(
                 with_real.masked(&[&real]),
                 with_random.masked(&[&random]),

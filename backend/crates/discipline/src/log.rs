@@ -4,7 +4,8 @@
 //! so none of them tells of a violation out of reach.
 //!
 //! A reader's own violations are left out unless he may also record on himself, the rule of the other HR views
-//! (`violations::forbid_self_read`); nobody reads the investigation notes here.
+//! (`violations::forbid_self_read`), and so are those he was not told of, whatever he may do; nobody reads the investigation notes
+//! here.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
@@ -21,7 +22,7 @@ use crate::objections::{self, ObjectionStatus};
 use crate::rules::Penalty;
 use crate::severities::{self, ViolationSeverity};
 use crate::violations::{
-    DeductionStatus, Violation, ViolationStatus, forbid_self_read, load, load_many,
+    DeductionStatus, Violation, ViolationStatus, forbid_self_read, forbid_untold, load, load_many,
 };
 use crate::{
     Discipline, VIOLATION_READ, VIOLATION_RECORD, invalid, query_failed, require_on_employee,
@@ -42,6 +43,28 @@ pub enum ViolationLogState {
     Closed,
     Exempted,
     Expired,
+}
+
+/// Where the telling of a violation stands that HR has still to tell the employee of (company setting `discipline.tell_by_task`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ViolationTelling {
+    /// Nobody told him yet; he finds nothing of it.
+    ToTell,
+    /// The same, and no task to tell him is open: nobody but himself would have got it.
+    NobodyToTell,
+}
+
+/// `None`: he knows of it, or it was decided before anybody told him.
+fn telling_of(violation: &Violation) -> Option<ViolationTelling> {
+    if !violation.untold() || violation.status != ViolationStatus::PendingApproval {
+        None
+    } else if violation.case.nobody_to_tell {
+        Some(ViolationTelling::NobodyToTell)
+    } else {
+        Some(ViolationTelling::ToTell)
+    }
 }
 
 /// The state of a violation: an open objection opens also a case he was exempted from. `expired`: the last day it counts has
@@ -144,6 +167,8 @@ pub struct ViolationLogEntry {
     pub attachment_count: i64,
     /// The last day it counts as an earlier violation; null while it does not count.
     pub expires_on: Option<CivilDate>,
+    /// It waits for its decision and the employee does not know of it: HR has still to tell him. Null otherwise.
+    pub telling: Option<ViolationTelling>,
 }
 
 /// How many fit the filters, whatever `state` was asked for.
@@ -282,6 +307,7 @@ pub async fn get(
         .await?;
     caller.grants(&mut tx, VIOLATION_READ).await?;
     let violation = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    forbid_untold(&mut tx, caller, &violation).await?;
     require_on_employee(&mut tx, caller, VIOLATION_READ, violation.employee_id).await?;
     forbid_self_read(&mut tx, caller, violation.employee_id).await?;
     let today = module.today();
@@ -355,19 +381,30 @@ fn count(of: usize) -> i64 {
     i64::try_from(of).unwrap_or(i64::MAX)
 }
 
-/// The people whose violations `caller` reads: `None` = everybody. And he himself, when his own are left out.
-async fn reach(
-    tx: &mut TenantTx,
-    caller: &Caller<'_>,
-) -> Result<(Option<Vec<Uuid>>, Option<Uuid>), AppError> {
+/// Whose violations a reader sees.
+struct Reach {
+    /// `None` = everybody.
+    people: Option<Vec<Uuid>>,
+    /// He himself.
+    own: Option<Uuid>,
+    /// None of his own; else those he was told of.
+    without_own: bool,
+}
+
+/// The people whose violations `caller` reads.
+async fn reach(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Reach, AppError> {
     let grants = caller.grants(tx, VIOLATION_READ).await?;
     let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
-    let hidden = match own {
-        Some(own) if !crate::holds_on(tx, caller, VIOLATION_RECORD, own).await? => Some(own),
-        _ => None,
+    let without_own = match own {
+        Some(own) => !crate::holds_on(tx, caller, VIOLATION_RECORD, own).await?,
+        None => false,
     };
     if grants.has_all() {
-        return Ok((None, hidden));
+        return Ok(Reach {
+            people: None,
+            own,
+            without_own,
+        });
     }
     let with_violations: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT employee_id FROM discipline_violations WHERE tenant_id = $1",
@@ -382,7 +419,11 @@ async fn reach(
         .filter(|(_, subject)| grants.covers(&caller.principal, &Target::Subject(subject.clone())))
         .map(|(id, _)| id)
         .collect();
-    Ok((Some(covered), hidden))
+    Ok(Reach {
+        people: Some(covered),
+        own,
+        without_own,
+    })
 }
 
 /// One row of the list as the database answers it.
@@ -412,7 +453,7 @@ async fn found(
     filter: &ViolationLogFilter,
     today: NaiveDate,
 ) -> Result<Found, AppError> {
-    let (reach, hidden) = reach(tx, caller).await?;
+    let reach = reach(tx, caller).await?;
     let text = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     if text.is_some_and(|text| text.chars().count() > Q_MAX) {
         return Err(invalid("q", "TOO_LONG"));
@@ -439,14 +480,14 @@ async fn found(
          LEFT JOIN discipline_objections o ON o.tenant_id = v.tenant_id AND o.violation_id = v.id \
          LEFT JOIN discipline_exemptions x ON x.tenant_id = v.tenant_id AND x.violation_id = v.id \
          WHERE v.tenant_id = $1 AND ($2::uuid[] IS NULL OR v.employee_id = ANY($2)) \
-           AND ($3::uuid IS NULL OR v.employee_id <> $3) AND ($4::uuid IS NULL OR v.employee_id = $4) \
+           AND NOT (v.employee_id IS NOT DISTINCT FROM $3 AND ($11 OR (v.tell_by_task AND v.told_at IS NULL))) AND ($4::uuid IS NULL OR v.employee_id = $4) \
            AND ($5::text IS NULL OR t.category = $5) AND ($6::text IS NULL OR v.severity = $6) \
            AND ($7::date IS NULL OR v.occurred_on >= $7) AND ($8::date IS NULL OR v.occurred_on <= $8) \
            AND ($9::text IS NULL OR v.number::text = ltrim($9, '#') OR v.employee_id = ANY($10))",
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(reach)
-    .bind(hidden)
+    .bind(reach.people)
+    .bind(reach.own)
     .bind(filter.employee_id)
     .bind(&filter.category)
     .bind(filter.severity.as_ref().map(ViolationSeverity::as_str))
@@ -454,6 +495,7 @@ async fn found(
     .bind(filter.to.map(|day| day.as_naive()))
     .bind(text)
     .bind(named)
+    .bind(reach.without_own)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list the violation log"))?;
@@ -608,6 +650,7 @@ async fn entries_of(
                     v.exempted_at.is_some(),
                     expired(v.expires_on.map(|day| day.as_naive()), today),
                 ),
+                telling: telling_of(&v),
                 attachment_owner_id: files_of(&v),
                 attachment_count: files.get(&files_of(&v)).map_or(0, |count| count.usable),
                 id: v.id,

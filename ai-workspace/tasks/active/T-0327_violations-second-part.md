@@ -23,23 +23,28 @@ reason; HR may tell the employee instead of the system.
 
 ## Files / areas locked
 - `contracts/openapi.yaml` (discipline), `backend/crates/discipline/**`, `backend/migrations/0191_*`, `backend/bins/api/src/routes/discipline.rs`
-- Small additions: `backend/crates/tasks/src/{rules,engine}.rs`, `backend/crates/tenancy/src/settings.rs`, `backend/crates/payroll/src/inputs.rs`,
+- Small additions: `backend/crates/tasks/**`, `backend/crates/approvals/src/{requests,engine,notices,overview}.rs`,
+  `backend/crates/reports/src/{request_print,discipline}.rs`, `backend/crates/payroll/src/{full_month,calc}.rs`, `tests/isolation/**` (q1193-2), `backend/crates/tenancy/src/settings.rs`, `backend/crates/payroll/src/inputs.rs`,
   `backend/bins/api/src/routes/{approvals,tasks}.rs`, test registries
 
 ## Acceptance criteria
 - [ ] One rule decides both the repeat count and the state EXPIRED; rows from before keep 180 days; no money changes.
 - [ ] A company adds, renames, orders and switches off severities; what holds one keeps it.
-- [ ] With telling by a task he gets no notice of the charge, his days run from the telling, no approval comes before, and nothing is said of a
-      report that waits.
+- [ ] With telling by a task he finds nothing of the violation until HR told him (lists, tasks, notices, figures, by an id); his days run from
+      the telling, no approval comes before, and nothing is said of a report that waits. Rejected before that, he never hears of it.
+- [ ] The task to tell him never rests with himself alone: the owner gets it, or the log says NOBODY_TO_TELL.
+- [ ] A violation keeps the month's wage and the pay items its penalty was worked out from; null for older ones.
+- [ ] A severity is printed by its name, never by its code.
 - [ ] Tenant isolation of the new table and the permission matrix of the new endpoints.
 
 ## Evidence
-- Migration 0191, file sha256 `7375a75088e6d0228136e93c80345cdfcd7f17279a8205ac4b3d1eabdb630c42`, signature pending. Applied after 0001 to 0189 to an empty PostgreSQL 17.12; dump and
-  restore give the same text; the trigger, the grants and the restore drill seed were run; the statements of the crate prepare as `app_user`.
+- Migration 0191, file sha256 `969106986604b972e7d0e8c273358ae5b4b696350588d3deb17e40d5ddca55c1`, signature pending. Applied after 0001 to 0189 to an empty PostgreSQL 17.12; dump and
+  restore give the same text; the trigger and the grants were run; the statements of discipline, approvals and tasks prepare as `app_user`.
 - Rust has not been compiled or run locally (disk): the first CI run does it.
 
 ## Open points
-- q0327-1: an approved money penalty that no run took yet is still taken after the violation expired.
-- q0327-2: when the HR role that gets the task holds the employee himself, no task opens; HR sees `tell_by_task` without `told_at`.
-- q0327-3: a severity the company added shows its code, not its name, on printed requests and in request names.
+- For the lawyer: a violation counts as an earlier one for at most 180 days (Labour Law Art. 68). Is that the right limit, and does it run
+  from the notice to the employee?
+- q0327-1: decided by claude-orch: expiry does not cancel an approved penalty; the contract says so.
+- q0327-2, q0327-3: closed (the owner gets the task, else NOBODY_TO_TELL; names instead of codes on paper and in request names).
 - q0327-4: rollout: see 0191 in `backend/migrations/AREA.md`.

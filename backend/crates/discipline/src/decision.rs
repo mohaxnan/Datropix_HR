@@ -135,8 +135,9 @@ pub async fn apply(handler: &DecisionHandler, job: &JobContext) -> Result<Applie
     .execute(&mut *tx)
     .await
     .map_err(failed)?;
-    // VIOLATION_DECIDED to the employee's own user when approved or rejected (T-0130).
-    if matches!(next, ViolationStatus::Approved | ViolationStatus::Rejected) {
+    // VIOLATION_DECIDED to the employee's own user when approved or rejected (T-0130), but not when he was never told of the
+    // violation: nothing changed for him (T-0327; no approval comes before he is told).
+    if !untold && matches!(next, ViolationStatus::Approved | ViolationStatus::Rejected) {
         notify_employee(&mut tx, violation_id, employee_id, next.db_value())
             .await
             .map_err(|_| JobFailure::retry("violation notification failed"))?;

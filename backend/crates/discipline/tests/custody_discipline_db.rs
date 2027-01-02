@@ -1488,6 +1488,24 @@ async fn the_company_chooses_what_a_penalty_is_priced_from() {
         .unwrap();
     assert_eq!(kept.daily_wage.halalas(), 33_333);
     assert_eq!(kept.deduction_amount, before.deduction_amount);
+    // What it was worked out from stays with it (T-0327).
+    let base_of = |one: &discipline::violations::Violation| {
+        (
+            one.monthly_base.map(|base| base.halalas()),
+            one.base_items.clone().unwrap_or_default(),
+        )
+    };
+    assert_eq!(base_of(&kept), (Some(1_000_000), vec!["BASIC".to_owned()]));
+    let record = async |code: &str| {
+        let input = violation(w.senior, code, day(2026, 12, 2));
+        discipline::violations::record(&w.discipline, &hr, &meta(), &input)
+            .await
+            .unwrap()
+    };
+    let items = vec!["BASIC".to_owned(), "HOUSING".to_owned()];
+    assert_eq!(base_of(&record(&code).await), (Some(1_250_000), items));
+    let warning = record("late_15_no_impact").await;
+    assert_eq!((warning.monthly_base, warning.base_items), (None, None));
     // A warning takes no money: nothing to price.
     let warning = preview("late_15_no_impact").await;
     assert_eq!(warning.deduction_amount.halalas(), 0);

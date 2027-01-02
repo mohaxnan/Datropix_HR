@@ -151,7 +151,7 @@ const MODULE_EVENTS: &[EventDef] = &[
         "tasks.auto.violation_statement",
     ),
     event(
-        // T-0327: the company chose that HR tells the employee of a recorded violation. TOLD = somebody said so, or he answered.
+        // T-0327: the company chose that HR tells the employee of a recorded violation. TOLD = somebody said so.
         "VIOLATION_TO_TELL",
         TaskSource::Violation,
         Some(TaskRecordType::Violation),

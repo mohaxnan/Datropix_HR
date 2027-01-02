@@ -1110,7 +1110,7 @@ async fn hr_gets_a_task_to_tell_the_employee_of_his_violation() {
         .collect();
     assert_eq!(states, [TaskState::Cancelled]);
 
-    // An officer with a violation: the task of his own pool would tell him.
+    // An officer with a violation: his colleague gets the task, and he hears and finds nothing of it until he was told.
     let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
         .await
         .unwrap();
@@ -1126,9 +1126,170 @@ async fn hr_gets_a_task_to_tell_the_employee_of_his_violation() {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    publish(&w, say(Uuid::now_v7(), "TO_TELL", himself)).await;
+    let his = untold_violation(&w, himself, w.officer.membership_id).await;
+    let notices = async || {
+        notifications(&w, "TASK_ASSIGNED")
+            .await
+            .iter()
+            .filter(|(to, _)| *to == w.officer.membership_id)
+            .count()
+    };
+    let (heard, open) = (
+        notices().await,
+        tasks::tasks::summary(&w.module, &caller(&w.officer))
+            .await
+            .unwrap()
+            .mine_open,
+    );
+    publish(&w, say(his, "TO_TELL", himself)).await;
     drain(&w).await;
-    for who in [&w.officer, &w.officer2] {
-        assert_eq!(tasks_of(&w, who, TaskView::Mine).await.len(), 2);
+    let task = tasks_of(&w, &w.officer2, TaskView::Mine)
+        .await
+        .into_iter()
+        .find(|task| task.state == TaskState::Open)
+        .unwrap();
+    assert_eq!(notices().await, heard);
+    for view in [TaskView::Mine, TaskView::All] {
+        assert!(
+            tasks_of(&w, &w.officer, view)
+                .await
+                .iter()
+                .all(|one| one.id != task.id)
+        );
     }
+    let summary = tasks::tasks::summary(&w.module, &caller(&w.officer))
+        .await
+        .unwrap();
+    assert_eq!(summary.mine_open, open);
+    let found = tasks::tasks::get(&w.module, &caller(&w.officer), task.id).await;
+    assert_eq!(found.unwrap_err().code, ErrorCode::NotFound);
+
+    // Told, he may find what was done about it.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let request: Uuid =
+        sqlx::query_scalar("SELECT approval_request_id FROM discipline_violations WHERE id = $1")
+            .bind(his)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    approvals::requests::subject_was_told(&mut tx, request)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    tasks::tasks::get(&w.module, &caller(&w.officer), task.id)
+        .await
+        .unwrap();
+}
+
+/// A violation of `employee`, whose user is `member`, that HR has still to tell him of, with its request.
+async fn untold_violation(w: &World, employee: Uuid, member: Uuid) -> Uuid {
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let violation: Uuid = sqlx::query_scalar(
+        "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, prior_count, \
+         occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes, warnings, statement_due_on, tell_by_task) \
+         VALUES ($1, $2, 'late_15', DATE '2026-12-01', DATE '2026-12-01', 0, 1, 'WRITTEN_WARNING', 0, 0, '', '{}', \
+           DATE '2026-12-06', true) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let request: Uuid = sqlx::query_scalar(
+        "WITH kind AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en, module) \
+             VALUES ($1, 'discipline_penalty', 'جزاء', 'Penalty', 'discipline') \
+             ON CONFLICT (tenant_id, code) DO UPDATE SET name_ar = EXCLUDED.name_ar RETURNING id), \
+           chain AS (INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps, active) \
+             SELECT $1, id, 'Synthetic', 0, '[{}]', false FROM kind RETURNING id, request_type_id) \
+         INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, subject_membership_id, \
+           entity_ref, facts, chain_id, chain_version, steps, current_step, assignee_role_code, subject_untold) \
+         SELECT $1, request_type_id, $2, $3, $4, $5, '{}', id, 1, '[{}]', 1, 'hr_admin', true FROM chain RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.officer2.membership_id)
+    .bind(employee)
+    .bind(member)
+    .bind(violation)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE discipline_violations SET approval_request_id = $2 WHERE id = $1")
+        .bind(violation)
+        .bind(request)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    violation
+}
+
+/// T-0327: nobody but himself in the role that gets the task: the owner gets it. Nobody but himself there either: the violation says so.
+#[tokio::test]
+async fn somebody_else_than_himself_is_to_tell_him() {
+    let w = world().await;
+    let suspend = async |who: &[&Principal]| {
+        for one in who {
+            access::testing::set_membership_status(w.db.app_user(), one, "suspended").await;
+        }
+    };
+    let to_tell = |violation: Uuid| {
+        DomainEvent::new(
+            tasks::engine::RECORD_STATE_CHANGED,
+            json!({"record_type": "VIOLATION", "record_id": violation, "state": "TO_TELL",
+                "cancelled": false, "employee_id": w.staff_employee, "legal_entity_id": null}),
+        )
+    };
+    let nobody = async |violation: Uuid| -> bool {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        sqlx::query_scalar("SELECT nobody_to_tell FROM discipline_violations WHERE id = $1")
+            .bind(violation)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap()
+    };
+    let pool = async |violation: Uuid| -> Option<String> {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        sqlx::query_scalar(
+            "SELECT r.code FROM tasks t JOIN roles r ON r.tenant_id = t.tenant_id AND r.id = t.pool_role_id \
+             WHERE t.record_id = $1",
+        )
+        .bind(violation)
+        .fetch_optional(&mut *tx)
+        .await
+        .unwrap()
+    };
+    // He alone holds the role of the rule.
+    suspend(&[&w.admin, &w.officer, &w.officer2]).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO membership_roles (tenant_id, membership_id, role_code, scope) VALUES ($1, $2, 'hr_officer', 'ALL')",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.staff.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let first = untold_violation(&w, w.staff_employee, w.staff.membership_id).await;
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let owner = member_with_role(migrator, app, w.tenant, DefaultRole::Owner).await;
+    publish(&w, to_tell(first)).await;
+    drain(&w).await;
+    assert_eq!(pool(first).await.as_deref(), Some("owner"));
+    assert!(!nobody(first).await);
+    assert!(
+        tasks_of(&w, &owner, TaskView::Mine)
+            .await
+            .iter()
+            .any(|task| task.source == TaskSource::Violation)
+    );
+
+    suspend(&[&owner]).await;
+    let second = untold_violation(&w, w.staff_employee, w.staff.membership_id).await;
+    publish(&w, to_tell(second)).await;
+    drain(&w).await;
+    assert_eq!(pool(second).await, None);
+    assert!(nobody(second).await);
 }

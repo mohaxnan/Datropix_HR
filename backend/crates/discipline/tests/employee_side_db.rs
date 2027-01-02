@@ -23,7 +23,7 @@ use discipline::categories::{self, ViolationCategoryInput, ViolationCategoryUpda
 use discipline::exemptions::{TakenMoney, ViolationExemption, ViolationExemptionInput};
 use discipline::log::{
     ViolationLogCounts, ViolationLogFilter, ViolationLogOrder, ViolationLogPage,
-    ViolationLogPosition, ViolationLogSort, ViolationLogState,
+    ViolationLogPosition, ViolationLogSort, ViolationLogState, ViolationTelling,
 };
 use discipline::objections::{
     ObjectionDecisionInput, ObjectionFilter, ObjectionInput, ObjectionOutcome, ObjectionStatus,
@@ -3328,6 +3328,155 @@ async fn telling(w: &World) -> Vec<String> {
     states
 }
 
+async fn own_violations(w: &World, who: &Principal) -> Vec<Uuid> {
+    let page = PageRequest {
+        limit: 50,
+        cursor: None,
+    };
+    discipline::violations::list_own(&w.discipline, &caller(who), None, &page)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|one| one.id)
+        .collect()
+}
+
+/// The requests and records the approvals keep from `who`.
+async fn kept_requests(w: &World, who: &Principal) -> Vec<Uuid> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let directory = people::directory::PeopleDirectory;
+    approvals::requests::untold_about(&mut tx, &directory, who.membership_id)
+        .await
+        .unwrap()
+}
+
+/// `who`, the employee of `violation`, finds nothing of it: not in his own list, by its id, in its course or through its request.
+async fn he_finds_nothing_of(
+    w: &World,
+    who: &Principal,
+    violation: &discipline::violations::Violation,
+) {
+    let me = caller(who);
+    let missing = |error: AppError| assert_eq!(error.code, ErrorCode::NotFound);
+    let id = violation.id;
+    assert!(!own_violations(w, who).await.contains(&id));
+    missing(
+        discipline::case::get_own(&w.discipline, &me, id)
+            .await
+            .unwrap_err(),
+    );
+    missing(
+        discipline::case::timeline_own(&w.discipline, &me, id)
+            .await
+            .unwrap_err(),
+    );
+    missing(
+        discipline::violations::get(&w.discipline, &me, id)
+            .await
+            .unwrap_err(),
+    );
+    missing(
+        discipline::case::timeline(&w.discipline, &me, id)
+            .await
+            .unwrap_err(),
+    );
+    missing(
+        discipline::log::get(&w.discipline, &me, id, &ViolationLogFilter::default())
+            .await
+            .unwrap_err(),
+    );
+    let request = violation.approval_request_id.unwrap();
+    missing(
+        approvals::requests::get(&w.generic, &me, request)
+            .await
+            .unwrap_err(),
+    );
+    let kept = kept_requests(w, who).await;
+    assert!(kept.contains(&id) && kept.contains(&request));
+}
+
+/// T-0327: also who reads every violation finds nothing of his own before he was told, nor its place among the others; and nobody
+/// but the others is told that nobody can tell him.
+#[tokio::test]
+async fn hr_finds_nothing_of_a_violation_of_its_own_before_it_was_told() {
+    let w = world().await;
+    choose(&w, "discipline.tell_by_task", "boolean", true.into()).await;
+    let hr2 = w.hr2;
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE employees SET membership_id = $2 WHERE id = $1")
+        .bind(w.junior)
+        .bind(hr2.membership_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let input = violation(w.junior, "absence_day", day(2026, 12, 9));
+    let his = discipline::violations::record(&w.discipline, &caller(&w.hr), &meta(), &input)
+        .await
+        .unwrap();
+    he_finds_nothing_of(&w, &hr2, &his).await;
+    let error = discipline::case::tell(&w.discipline, &caller(&hr2), &meta(), his.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let page = PageRequest {
+        limit: 50,
+        cursor: None,
+    };
+    let log = async |who: &Principal| {
+        discipline::log::list(
+            &w.discipline,
+            &caller(who),
+            &ViolationLogFilter::default(),
+            &page,
+        )
+        .await
+        .unwrap()
+    };
+    let all = async |who: &Principal| {
+        let filter = discipline::violations::ViolationFilter::default();
+        discipline::violations::list(&w.discipline, &caller(who), filter, &page)
+            .await
+            .unwrap()
+            .items
+            .len()
+    };
+    let figures = async |who: Uuid| {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let (from, to) = (day(2026, 12, 1).as_naive(), day(2026, 12, 31).as_naive());
+        discipline::reporting::violations_between(&mut tx, who, &[w.junior], from, to)
+            .await
+            .unwrap()
+            .len()
+    };
+    let seen = log(&hr2).await;
+    assert_eq!((seen.total, seen.counts.all, all(&hr2).await), (0, 0, 0));
+    assert!(seen.by_category.is_empty());
+    assert_eq!(figures(hr2.membership_id).await, 0);
+    let seen = log(&w.hr).await;
+    assert_eq!((seen.total, all(&w.hr).await), (1, 1));
+    assert_eq!(figures(w.hr.membership_id).await, 1);
+    assert_eq!(seen.items[0].telling, Some(ViolationTelling::ToTell));
+
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    discipline::case::nobody_to_tell(&mut tx, his.id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let telling = async || log(&w.hr).await.items[0].telling;
+    assert_eq!(telling().await, Some(ViolationTelling::NobodyToTell));
+    discipline::case::tell(&w.discipline, &caller(&w.hr), &meta(), his.id)
+        .await
+        .unwrap();
+    assert_eq!(telling().await, None);
+    assert_eq!((log(&hr2).await.total, all(&hr2).await), (1, 1));
+    assert_eq!(own_violations(&w, &hr2).await, [his.id]);
+    w.db.drop_database().await;
+}
+
 /// T-0327: HR tells him instead of the system. His days to answer start with that, and nothing is approved before.
 #[tokio::test]
 async fn hr_tells_the_employee_when_the_company_chose_so() {
@@ -3370,6 +3519,19 @@ async fn hr_tells_the_employee_when_the_company_chose_so() {
     assert!(kinds_for(&w, w.staff.membership_id).await.is_empty());
     assert_eq!(telling(&w).await, ["TO_TELL"]);
     assert!(can_tell(one.id).await);
+    he_finds_nothing_of(&w, &w.staff, &one).await;
+    let text = StatementInput {
+        text: "Synthetic statement.".into(),
+    };
+    let answer = async |id: Uuid| {
+        discipline::case::submit_statement(&w.discipline, &caller(&w.staff), &meta(), id, &text)
+            .await
+    };
+    assert_eq!(
+        answer(one.id).await.unwrap_err().code,
+        ErrorCode::NotFound,
+        "he cannot answer what he was not told of"
+    );
     let early = approve(one.approval_request_id).await.unwrap();
     assert_eq!(code_of(&early), Some(discipline::case::EMPLOYEE_NOT_TOLD));
     assert_eq!(
@@ -3391,6 +3553,13 @@ async fn hr_tells_the_employee_when_the_company_chose_so() {
         kinds_for(&w, w.staff.membership_id).await.is_empty(),
         "he is not told twice"
     );
+    // From now on it is his like every other one, with his days to answer.
+    let his = discipline::case::get_own(&w.discipline, &caller(&w.staff), one.id)
+        .await
+        .unwrap();
+    assert_eq!(his.statement_due_on, Some(day(2026, 12, 18)));
+    assert_eq!(own_violations(&w, &w.staff).await, [one.id]);
+    assert!(!kept_requests(&w, &w.staff).await.contains(&one.id));
     let timeline = discipline::case::timeline(&w.discipline, &hr, one.id)
         .await
         .unwrap();
@@ -3399,18 +3568,14 @@ async fn hr_tells_the_employee_when_the_company_chose_so() {
             && event.actor_membership_id == Some(w.hr.membership_id)
     }));
 
-    // He answered before anybody said so: he knows of it.
-    let two = record(w.senior, "late_15_no_impact").await;
-    let text = StatementInput {
-        text: "Synthetic statement.".into(),
-    };
-    discipline::case::submit_statement(&w.discipline, &caller(&w.staff), &meta(), two.id, &text)
-        .await
-        .unwrap();
-    assert!(read(&w, two.id).await.told_at.is_some());
-    assert!(approve(two.approval_request_id).await.is_none());
+    // He answers as soon as he was told, and it can be decided.
+    answer(one.id).await.unwrap();
+    assert!(approve(one.approval_request_id).await.is_none());
+    drain(&w).await;
+    let heard = kinds_for(&w, w.staff.membership_id).await;
+    assert!(heard.contains(&"VIOLATION_DECIDED".to_owned()));
 
-    // Rejected before he was told: nobody has to tell him of the charge any more.
+    // Rejected before he was told: nobody has to tell him of the charge any more, and he never hears of it.
     let three = record(w.senior, "late_30_no_impact").await;
     let request = three.approval_request_id.unwrap();
     assert!(
@@ -3422,6 +3587,13 @@ async fn hr_tells_the_employee_when_the_company_chose_so() {
     assert_eq!(telling(&w).await.last().unwrap(), "NOT_TO_TELL");
     let refused = tell(w.hr, three.id).await.unwrap_err();
     assert_eq!(first_detail(&refused), ("status", "VIOLATION_NOT_PENDING"));
+    assert_eq!(kinds_for(&w, w.staff.membership_id).await, heard);
+    he_finds_nothing_of(&w, &w.staff, &three).await;
+    assert_eq!(
+        read(&w, three.id).await.status,
+        ViolationStatus::Rejected,
+        "HR still reads it"
+    );
 
     // 30 days after the company learned of it he cannot be charged any more (Art. 69).
     let late = record(w.junior, "absence_day").await;

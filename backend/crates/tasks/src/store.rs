@@ -79,6 +79,12 @@ pub(crate) struct TaskRow {
 }
 
 impl TaskRow {
+    /// What it was opened for: the record it links to and the source of its rule.
+    pub fn records(&self) -> Vec<Uuid> {
+        let record = self.record.as_ref().map(|record| record.id);
+        record.into_iter().chain(self.source_ref).collect()
+    }
+
     /// Waiting in the role pool (nobody took it).
     pub fn in_pool(&self) -> bool {
         self.assignee_membership_id.is_none()
@@ -551,7 +557,30 @@ pub(crate) async fn doers(tx: &mut TenantTx, row: &TaskRow) -> Result<Vec<Uuid>,
     }
 }
 
-/// Writes one TASK_* notification about `row` to `recipients` (never `except`). Carries the task
+/// The user of the person `row` is about, when he must not know of its record ([`crate::reach::kept_from`]).
+pub(crate) async fn untold_subject(
+    tx: &mut TenantTx,
+    row: &TaskRow,
+) -> Result<Option<Uuid>, AppError> {
+    let records = row.records();
+    let Some(employee) = row.subject_employee_id.filter(|_| !records.is_empty()) else {
+        return Ok(None);
+    };
+    let Some(himself) = people::directory::memberships_of(tx, &[employee])
+        .await?
+        .remove(&employee)
+    else {
+        return Ok(None);
+    };
+    let directory = people::directory::PeopleDirectory;
+    let kept = approvals::requests::untold_about(tx, &directory, himself).await?;
+    Ok(kept
+        .iter()
+        .any(|id| records.contains(id))
+        .then_some(himself))
+}
+
+/// Writes one TASK_* notification about `row` to `recipients` (never `except`, nor the person it is about when he must not know). Carries the task
 /// number only: the title is read live by the UI, details and comments never travel.
 pub(crate) async fn notify(
     tx: &mut TenantTx,
@@ -561,11 +590,14 @@ pub(crate) async fn notify(
     except: Option<Uuid>,
     discriminator: Option<String>,
 ) -> Result<u64, AppError> {
-    let recipients: Vec<Uuid> = recipients
+    let mut recipients: Vec<Uuid> = recipients
         .iter()
         .copied()
         .filter(|member| Some(*member) != except)
         .collect();
+    if let Some(himself) = untold_subject(tx, row).await? {
+        recipients.retain(|member| *member != himself);
+    }
     if recipients.is_empty() {
         return Ok(0);
     }

@@ -100,6 +100,8 @@ pub(crate) struct RequestRow {
     /// The form version of a designer request (T-0147). The answers are NOT loaded here: only the
     /// request detail reads them, so no event, notice or audit row can carry them.
     pub form_version: Option<i32>,
+    /// The person it is about must not learn of this one request, whatever its kind says (T-0327).
+    pub subject_untold: bool,
 }
 
 impl RequestRow {
@@ -114,7 +116,7 @@ macro_rules! request_columns {
         "r.id, r.request_type_id, t.code AS type_code, t.module, r.requester_membership_id, r.subject_ref, \
          r.subject_membership_id, r.entity_ref, r.facts, r.status, r.round, r.chain_id, r.chain_version, r.steps, \
          r.current_step, r.assignee_membership_id, r.assignee_role_code, r.activation, r.step_due_at, \
-         r.submitted_at, r.decided_at, r.created_at, r.form_version"
+         r.submitted_at, r.decided_at, r.created_at, r.form_version, r.subject_untold"
     };
 }
 pub(crate) use request_columns;
@@ -183,6 +185,7 @@ pub(crate) fn to_row(row: &sqlx::postgres::PgRow) -> Result<RequestRow, AppError
             decided_at: row.try_get("decided_at")?,
             created_at: row.try_get("created_at")?,
             form_version: row.try_get("form_version")?,
+            subject_untold: row.try_get("subject_untold")?,
         })
     };
     read().map_err(query_failed("read request"))

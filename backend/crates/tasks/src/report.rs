@@ -86,10 +86,12 @@ pub async fn report(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("task report averages"))?;
+    let kept = crate::reach::kept_from(&mut tx, caller).await?;
     let unproven: Vec<UnprovenRow> =
         sqlx::query_as(
             "SELECT id, number, title, close_reason, closed_by_membership_id, closed_at FROM tasks \
              WHERE tenant_id = $1 AND closed_as = 'UNPROVEN' AND (closed_at AT TIME ZONE $4)::date BETWEEN $2 AND $3 \
+               AND (record_id IS NULL OR record_id <> ALL($6)) AND (source_ref IS NULL OR source_ref <> ALL($6)) \
              ORDER BY closed_at DESC, id LIMIT $5",
         )
         .bind(tenant)
@@ -97,6 +99,7 @@ pub async fn report(
         .bind(to)
         .bind(zone)
         .bind(MAX_UNPROVEN)
+        .bind(&kept)
         .fetch_all(&mut *tx)
         .await
         .map_err(query_failed("task report unproven"))?;

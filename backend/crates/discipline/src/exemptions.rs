@@ -203,6 +203,7 @@ pub async fn exempt(
         .await?;
     caller.grants(&mut tx, VIOLATION_EXEMPT).await?;
     let found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    crate::violations::forbid_untold(&mut tx, caller, &found).await?;
     require_on_employee(&mut tx, caller, VIOLATION_EXEMPT, found.employee_id).await?;
     let me = caller.principal.membership_id;
     if people::directory::employee_of_membership(&mut tx, me).await? == Some(found.employee_id) {

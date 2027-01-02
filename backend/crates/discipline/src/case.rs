@@ -1,7 +1,8 @@
 //! The employee side of a violation case (card T-0142; Labour Law Arts. 71–72, saudi-labor-rules
 //! R-DP-03 / R-DP-06):
 //! - the charge is notified in-app when HR records the violation ([`notify_charge`]), or, when the company chose so, HR gets a
-//!   task to tell him and says so ([`tell`], T-0327): his days to answer start then, and no approval comes before;
+//!   task to tell him and says so ([`tell`], T-0327): his days to answer start then, no approval comes before, and until then he
+//!   finds nothing of it anywhere ([`crate::violations::kept_from`]);
 //! - the employee submits ONE written statement while the violation is PENDING_APPROVAL
 //!   ([`submit_statement`]); while his statement window is open and no statement came, the penalty
 //!   cannot be approved ([`StatementWindowGuard`], an approvals decide guard; rejecting stays
@@ -10,7 +11,7 @@
 //! - one timeline of the case for HR ([`timeline`]) and for the employee himself ([`timeline_own`]),
 //!   never with the investigation notes.
 //!
-//! Employee endpoints read ONLY the caller's own violations (404 for anyone else's) and need
+//! Employee endpoints read ONLY the caller's own violations he was told of (404 for anyone else's) and need
 //! `discipline.violation.read` at any scope (every default role). Every write is audited without
 //! its text.
 
@@ -29,7 +30,7 @@ use uuid::Uuid;
 use crate::objections::{self, ObjectionStatus};
 use crate::violations::{
     DISCOVERY_WINDOW_DAYS, MyViolation, OpenedCase, Violation, ViolationStatus, forbid_own_record,
-    forbid_self_read, hide_own_notes, load, notified_instant,
+    forbid_self_read, forbid_untold, hide_own_notes, kept_from, load, notified_instant,
 };
 use crate::{
     APPROVAL_TYPE_CODE, Discipline, VIOLATION_READ, VIOLATION_RECORD, conflict, deadlines,
@@ -178,13 +179,28 @@ async fn announce(
     Ok(())
 }
 
-/// The violation was decided before HR told him: the task to do it ends. Of the decision he is told like everybody else.
+/// The violation was decided before HR told him: the task to do it ends, and he never hears of it.
 pub(crate) async fn end_telling(
     tx: &mut TenantTx,
     violation: Uuid,
     employee: Uuid,
 ) -> Result<(), AppError> {
     announce(tx, violation, employee, None, NOT_TO_TELL).await
+}
+
+/// No task to tell the employee of `violation` could be opened, because nobody but himself would get it: the log says so. For the task
+/// engine, in its transaction; nothing happens when the violation is gone. No permission check.
+pub async fn nobody_to_tell(tx: &mut TenantTx, violation: Uuid) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE discipline_violations SET nobody_to_tell = true \
+         WHERE tenant_id = $1 AND id = $2 AND tell_by_task AND told_at IS NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(violation)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("say that nobody can tell him"))?;
+    Ok(())
 }
 
 /// May `caller` say now that the employee was told of `violation`?
@@ -202,9 +218,9 @@ pub(crate) async fn may_tell(
 }
 
 /// Needs `discipline.violation.record` on the employee, never about oneself (400 `employee_id` OWN_VIOLATION_RECORD). HR says that
-/// the employee was told of the violation today: his days to answer start, and the task of HR closes. 409 `status` NOT_TOLD_BY_HR
+/// the employee was told of the violation today: his days to answer start, he finds it, and the task of HR closes. 409 `status` NOT_TOLD_BY_HR
 /// (the system told him), VIOLATION_NOT_PENDING; `told_at` ALREADY_TOLD; `discovered_on` DISCOVERED_OVER_30_DAYS_AGO (Labour Law
-/// Art. 69: he cannot be charged any more). Audited.
+/// Art. 69: he cannot be charged any more). 404 for the employee himself. Audited.
 pub async fn tell(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -217,6 +233,7 @@ pub async fn tell(
         .await?;
     caller.grants(&mut tx, VIOLATION_RECORD).await?;
     let found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    forbid_untold(&mut tx, caller, &found).await?;
     require_on_employee(&mut tx, caller, VIOLATION_RECORD, found.employee_id).await?;
     forbid_own_record(&mut tx, caller, found.employee_id).await?;
     lock_violation(&mut tx, id).await?;
@@ -250,7 +267,7 @@ pub async fn tell(
             "DISCOVERED_OVER_30_DAYS_AGO",
         ));
     }
-    let me = Some(caller.principal.membership_id);
+    let me = caller.principal.membership_id;
     let due = told(&mut tx, &found, me, today).await?;
     audit::record(
         &mut tx,
@@ -271,12 +288,12 @@ pub async fn tell(
     Ok(updated)
 }
 
-/// He knows of `violation` since now: writes it with his last day to answer, which it returns, and closes the task. The row is
-/// locked and he was not told before.
+/// He knows of `violation` since now: writes it with his last day to answer, which it returns, lets the approvals show him the
+/// request and closes the task. The row is locked and he was not told before.
 async fn told(
     tx: &mut TenantTx,
     violation: &Violation,
-    by: Option<Uuid>,
+    by: Uuid,
     today: NaiveDate,
 ) -> Result<NaiveDate, AppError> {
     let window = tenancy::current_settings(tx)
@@ -294,6 +311,9 @@ async fn told(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("save that he was told"))?;
+    if let Some(request) = violation.approval_request_id {
+        approvals::requests::subject_was_told(tx, request).await?;
+    }
     announce(tx, violation.id, violation.employee_id, None, TOLD).await?;
     Ok(due)
 }
@@ -309,7 +329,7 @@ pub(crate) async fn own_employee(
     people::directory::employee_of_membership(tx, caller.principal.membership_id).await
 }
 
-/// Violation `id` when it is the caller's own; 404 otherwise (never a hint that it exists).
+/// Violation `id` when it is the caller's own and he was told of it; 404 otherwise (never a hint that it exists).
 pub(crate) async fn own_violation(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
@@ -319,7 +339,7 @@ pub(crate) async fn own_violation(
         .await?
         .ok_or_else(AppError::not_found)?;
     let found = load(tx, id).await?.ok_or_else(AppError::not_found)?;
-    if found.employee_id != own {
+    if found.employee_id != own || kept_from(&found, Some(own)) {
         return Err(AppError::not_found());
     }
     Ok(found)
@@ -417,10 +437,6 @@ pub async fn submit_statement(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("save statement"))?;
-    // Who answers knows of it, whoever told him.
-    if found.untold() {
-        told(&mut tx, &found, None, module.today()).await?;
-    }
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -499,7 +515,7 @@ pub async fn acknowledge(
 // --- timeline -----------------------------------------------------------------------------------
 
 /// Needs `discipline.violation.read` on the violation's employee (one's own also needs
-/// `discipline.violation.record` on oneself, as for the HR violation views). 404 unknown.
+/// `discipline.violation.record` on oneself, as for the HR violation views). 404 unknown, and for one's own before one was told.
 pub async fn timeline(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -511,6 +527,7 @@ pub async fn timeline(
         .await?;
     caller.grants(&mut tx, VIOLATION_READ).await?;
     let found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    forbid_untold(&mut tx, caller, &found).await?;
     require_on_employee(&mut tx, caller, VIOLATION_READ, found.employee_id).await?;
     forbid_self_read(&mut tx, caller, found.employee_id).await?;
     let own =

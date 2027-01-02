@@ -28,6 +28,9 @@ use crate::{ReportFile, invalid};
 /// The layout (Typst source, part of the code).
 pub const LAYOUT: &str = include_str!("request_print.typ");
 
+/// The fact that holds the code of a severity of the company (T-0327).
+const SEVERITY: &str = "severity";
+
 /// Everything the paper shows, read before it is laid out.
 struct Printed {
     detail: RequestDetail,
@@ -35,6 +38,8 @@ struct Printed {
     type_en: String,
     roles: Vec<RoleName>,
     leave_types: Vec<leave::reporting::BalanceType>,
+    /// What the company calls its severities: (Arabic, English) by code.
+    severities: HashMap<String, (String, String)>,
     /// The people named in the answers of the form.
     people: HashMap<Uuid, EmployeeRef>,
     /// (Arabic, English) name of the legal entity the request belongs to; `None` when nobody can say.
@@ -69,6 +74,7 @@ pub async fn brief(
         return Ok(None);
     };
     let leave_period = leave_period(&mut tx, &found.detail.request).await?;
+    let severities = severities_of(&mut tx, &found.detail.request).await?;
     tx.commit().await?;
     let data = Printed {
         detail: found.detail,
@@ -76,6 +82,7 @@ pub async fn brief(
         type_en: found.type_name_en,
         roles: Vec::new(),
         leave_types: Vec::new(),
+        severities,
         people: HashMap::new(),
         company: None,
         leave_period,
@@ -104,6 +111,17 @@ fn brief_of(data: Printed) -> Brief {
         title_en: data.type_en,
         lines,
     }
+}
+
+/// Only a request that names a severity needs their names.
+async fn severities_of(
+    tx: &mut TenantTx,
+    request: &ApprovalRequest,
+) -> Result<HashMap<String, (String, String)>, AppError> {
+    if request.facts.get(SEVERITY).is_none() {
+        return Ok(HashMap::new());
+    }
+    discipline::severities::names(tx).await
 }
 
 async fn leave_period(
@@ -166,6 +184,7 @@ pub async fn pdf(
     let people = engine.org.names(&mut tx, &named).await?;
     let company = company_of(&mut tx, &detail.request).await?;
     let leave_period = leave_period(&mut tx, &detail.request).await?;
+    let severities = severities_of(&mut tx, &detail.request).await?;
     tx.commit().await?;
     let data = Printed {
         detail,
@@ -173,6 +192,7 @@ pub async fn pdf(
         type_en: request_type.name_en,
         roles,
         leave_types,
+        severities,
         people,
         company,
         leave_period,
@@ -337,6 +357,13 @@ impl Words<'_> {
     fn codes(&self, fact: &str, value: &str) -> Option<String> {
         let mut words = Vec::new();
         for code in value.split(',').map(str::trim) {
+            // The company names its severities itself; the words in the code are for one that it has no row of.
+            if fact == SEVERITY
+                && let Some((ar, en)) = self.data.severities.get(code)
+            {
+                words.push(self.pick(ar, en));
+                continue;
+            }
             let (_, _, ar, en) = CODES
                 .iter()
                 .find(|(of, known, _, _)| *of == fact && *known == code)?;
@@ -787,6 +814,10 @@ mod tests {
                 name_ar: "مدير الموارد البشرية".to_owned(),
                 name_en: "HR admin".to_owned(),
             }],
+            severities: HashMap::from([(
+                "SEV_X".to_owned(),
+                ("جسيمة جدا".to_owned(), "Very serious".to_owned()),
+            )]),
             leave_types: vec![leave::reporting::BalanceType {
                 code: "annual".to_owned(),
                 name_ar: "سنوية".to_owned(),
@@ -824,6 +855,20 @@ mod tests {
         assert!(!inputs.to_string().contains("BARTER"));
         let note = inputs["details"]["note"].as_str().unwrap();
         assert!(note.ends_with("here: 1"), "{note}");
+    }
+
+    /// T-0327: a severity by the name the company gave it, also one it added; its code never stands on the paper.
+    #[test]
+    fn a_severity_is_printed_by_its_name() {
+        let printed = |code: &str, language| {
+            let data = data("violation_report", json!({"severity": code}), vec![]);
+            layout_inputs(&data, language)["details"]["rows"].to_string()
+        };
+        let own = printed("SEV_X", PayslipLanguage::Ar);
+        assert!(own.contains("جسيمة جدا") && !own.contains("SEV_X"));
+        assert!(printed("SEV_X", PayslipLanguage::En).contains("Very serious"));
+        assert!(printed("HIGH", PayslipLanguage::En).contains("High"));
+        assert!(!printed("SEV_Y", PayslipLanguage::En).contains("SEV_Y"));
     }
 
     /// T-0230: from when to when, for whom, and that it was taken back although it was approved.

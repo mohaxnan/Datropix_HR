@@ -11,13 +11,19 @@
 --     company setting when it was recorded. NULL = 180, what it always was: old rows and those of the release before. Never more than
 --     180 (Labour Law Art. 68). That it has expired is worked out from the date; nothing writes it and no money changes.
 -- (4) discipline_violations + tell_by_task, told_at, told_by_membership_id: the company chose that HR tells him. Until told_at is
---     set his days to answer do not run; setting it also sets `statement_due_on`, once, and neither changes again (trigger).
+--     set his days to answer do not run and nothing shows him the violation; setting it also sets `statement_due_on`, once, and
+--     neither changes again (trigger). + nobody_to_tell: the task engine found nobody but himself to give the task to.
+-- (5) approval_requests + subject_untold: the person this one request is about must not learn of it from the approvals, as for the
+--     kinds that never tell him. Set when it is sent, taken off when he is told. False for every request there is.
+-- (6) discipline_violations + monthly_base, base_items: the month's wage the money of the penalty was worked out from and the codes
+--     of the pay items in it, as they were when it was recorded. No runtime role changes them. NULL for old rows and for a penalty
+--     that takes no money; nothing works them out later.
 --
 -- No row is written here: a company gets its three severities the first time the module runs (`discipline::ensure_setup`).
 -- Expand only. The release before this one works on this schema; it answers 500 where a severity that the company added is read, and
 -- does not wait for HR to tell him, so both are used only once the new release runs everywhere.
 -- ROLLBACK (only while no rule, violation or report holds another severity than the three, or an empty text):
---           DROP TABLE discipline_severities; the added columns; the trigger and function discipline_violations_check_told; the five
+--           DROP TABLE discipline_severities; the added columns (that of approval_requests too); the trigger and function discipline_violations_check_told; the five
 --           CHECKs again as in 0022 and 0182.
 --
 -- Written by claude-backend (card T-0327; 0191 given by claude-orch), after 0190.
@@ -79,7 +85,7 @@ ALTER TABLE discipline_reports
     DROP CONSTRAINT discipline_reports_description_check,
     ADD CONSTRAINT discipline_reports_description_check CHECK (char_length(description) <= 4000);
 
--- (3) and (4) -------------------------------------------------------------------------------------------------------
+-- (3), (4) and (6) -------------------------------------------------------------------------------------------------------
 
 ALTER TABLE discipline_violations
     ADD COLUMN expiry_days           smallint    CONSTRAINT discipline_violations_expiry_days_check
@@ -87,9 +93,14 @@ ALTER TABLE discipline_violations
     ADD COLUMN tell_by_task          boolean     NOT NULL DEFAULT false,
     ADD COLUMN told_at               timestamptz,
     ADD COLUMN told_by_membership_id uuid,
+    ADD COLUMN nobody_to_tell        boolean     NOT NULL DEFAULT false,
+    ADD COLUMN monthly_base          bigint      CONSTRAINT discipline_violations_monthly_base_check CHECK (monthly_base >= 0),
+    ADD COLUMN base_items            text[]      CONSTRAINT discipline_violations_base_items_check
+                                                 CHECK (array_position(base_items, NULL) IS NULL),
+    ADD CONSTRAINT discipline_violations_base CHECK ((monthly_base IS NULL) = (base_items IS NULL)),
     ADD CONSTRAINT discipline_violations_told CHECK (
         (told_at IS NULL OR (tell_by_task AND statement_due_on IS NOT NULL))
-        AND (told_by_membership_id IS NULL OR told_at IS NOT NULL)),
+        AND (told_by_membership_id IS NULL) = (told_at IS NULL)),
     ADD CONSTRAINT discipline_violations_told_by_fk FOREIGN KEY (tenant_id, told_by_membership_id)
         REFERENCES user_memberships (tenant_id, id);
 COMMENT ON COLUMN discipline_violations.expiry_days IS
@@ -97,9 +108,15 @@ COMMENT ON COLUMN discipline_violations.expiry_days IS
 COMMENT ON COLUMN discipline_violations.tell_by_task IS
     'HR tells the employee, the system sent him no notice of the charge (T-0327).';
 COMMENT ON COLUMN discipline_violations.told_at IS
-    'Only with tell_by_task: when HR said that he was told, or he answered. NULL = not yet (T-0327).';
+    'Only with tell_by_task: when HR said that he was told. NULL = not yet, and nothing shows him the violation (T-0327).';
 COMMENT ON COLUMN discipline_violations.told_by_membership_id IS
-    'Who said that he was told; NULL when he answered before anybody did (T-0327).';
+    'Who said that he was told (T-0327).';
+COMMENT ON COLUMN discipline_violations.nobody_to_tell IS
+    'No task to tell him could be opened: nobody but himself would get it (T-0327).';
+COMMENT ON COLUMN discipline_violations.monthly_base IS
+    'Halalas: the wage of a month the money of the penalty was worked out from, fixed when recorded; NULL = not known (T-0327).';
+COMMENT ON COLUMN discipline_violations.base_items IS
+    'The codes of the pay items in monthly_base (T-0327).';
 
 CREATE FUNCTION discipline_violations_check_told() RETURNS trigger
 LANGUAGE plpgsql
@@ -123,5 +140,14 @@ CREATE TRIGGER discipline_violations_check_told BEFORE UPDATE ON discipline_viol
           OR OLD.statement_due_on IS DISTINCT FROM NEW.statement_due_on)
     EXECUTE FUNCTION discipline_violations_check_told();
 
-GRANT INSERT (expiry_days, tell_by_task) ON discipline_violations TO app_user, app_worker;
+GRANT INSERT (expiry_days, tell_by_task, monthly_base, base_items) ON discipline_violations TO app_user, app_worker;
 GRANT UPDATE (told_at, told_by_membership_id, statement_due_on) ON discipline_violations TO app_user;
+GRANT UPDATE (nobody_to_tell) ON discipline_violations TO app_worker;
+
+-- (5) ---------------------------------------------------------------------------------------------------------------
+
+ALTER TABLE approval_requests ADD COLUMN subject_untold boolean NOT NULL DEFAULT false;
+COMMENT ON COLUMN approval_requests.subject_untold IS
+    'The person it is about must not learn of it here: no notice, and it is left out of what he reads (T-0327).';
+GRANT INSERT (subject_untold) ON approval_requests TO app_user, app_worker;
+GRANT UPDATE (subject_untold) ON approval_requests TO app_user;

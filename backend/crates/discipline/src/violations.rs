@@ -81,7 +81,7 @@ macro_rules! violation_columns {
          v.waive_reason, v.number, v.severity, v.occurred_time, v.share_with_employee, \
          v.recorded_by_membership_id, t.category, x.exempted_at, \
          o.refunded_total AS objection_refunded, x.taken_amount, x.taken_money, x.refunded_total AS exemption_refunded, \
-         p.id AS report_id, v.tell_by_task, v.told_at, ", $crate::violations::expires_on!(), " AS expires_on")
+         p.id AS report_id, v.tell_by_task, v.told_at, v.nobody_to_tell, v.monthly_base, v.base_items, ", $crate::violations::expires_on!(), " AS expires_on")
     };
 }
 
@@ -169,6 +169,17 @@ pub struct PenaltyProposal {
     /// worked out for him, so the basic salary counts). (DISCOVERED_OVER_30_DAYS_AGO is
     /// a 422 since T-0128; violations recorded before may still carry it.)
     pub warnings: Vec<String>,
+    /// What the money was worked out from; `None` when the penalty takes none or he has no contract. Kept with the violation.
+    #[serde(skip)]
+    pub(crate) base: Option<PenaltyBase>,
+}
+
+/// The wage of a month that the money of a penalty is worked out from (T-0327).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PenaltyBase {
+    /// Halalas.
+    pub(crate) monthly: i64,
+    pub(crate) items: Vec<String>,
 }
 
 /// A recorded violation.
@@ -265,9 +276,14 @@ pub struct Violation {
     /// HR tells the employee of it; he got no notice from the system (company setting `discipline.tell_by_task`, T-0327).
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub tell_by_task: bool,
-    /// Only with `tell_by_task`: when he was told. Null: not yet, so his days to answer do not run and the penalty cannot be
-    /// approved (409 EMPLOYEE_NOT_TOLD).
+    /// Only with `tell_by_task`: when he was told. Null: not yet, so he finds it nowhere, his days to answer do not run and the
+    /// penalty cannot be approved (409 EMPLOYEE_NOT_TOLD).
     pub told_at: Option<Timestamp>,
+    /// Halalas: the wage of a month `daily_wage` and `deduction_amount` were worked out from, as it was when the violation was
+    /// recorded. Null for a penalty that takes no money, without a contract, and for violations from before this was kept.
+    pub monthly_base: Option<Money>,
+    /// The codes of the pay items in `monthly_base`, the basic salary first. Null when that is.
+    pub base_items: Option<Vec<String>>,
     /// What the log shows of it (`/v1/discipline/log`).
     #[serde(skip)]
     pub(crate) case: CaseFacts,
@@ -286,6 +302,8 @@ pub(crate) struct CaseFacts {
     pub(crate) recorded_by: Option<Uuid>,
     /// The report it came from; its files stay under it.
     pub(crate) report_id: Option<Uuid>,
+    /// No task to tell him could be opened (T-0327).
+    pub(crate) nobody_to_tell: bool,
     /// Halalas a coming run pays back, for an exemption and a decided objection together.
     pub(crate) refund_due: i64,
     /// Halalas locked runs paid back.
@@ -298,7 +316,7 @@ impl Violation {
         self.case.number
     }
 
-    /// HR has still to tell him of it.
+    /// HR has still to tell him of it, or decided it before anybody did: nothing shows it to him ([`kept_from`]).
     pub(crate) fn untold(&self) -> bool {
         self.tell_by_task && self.told_at.is_none()
     }
@@ -636,12 +654,21 @@ pub(crate) async fn propose_by(
         warnings.push("TABLE_NEEDS_VERIFICATION".to_owned());
     }
     let mut monthly = basic.unwrap_or(0);
+    let mut base = None;
     if let Some(paid) = paid.as_ref().filter(|_| takes_money) {
+        let mut items = vec![crate::BASIC_ITEM.to_owned()];
         match wage.monthly(tx, paid, facts.occurred_on).await? {
             MonthlyWage::Basic => {}
-            MonthlyWage::Of(amount) => monthly = amount.max(0),
+            MonthlyWage::Of {
+                monthly: amount,
+                items: of,
+            } => {
+                monthly = amount.max(0);
+                items = of;
+            }
             MonthlyWage::NotWorkedOut => warnings.push("PENALTY_BASE_NOT_WORKED_OUT".to_owned()),
         }
+        base = Some(PenaltyBase { monthly, items });
     }
     Ok(PenaltyProposal {
         employee_id: employee.id,
@@ -653,6 +680,7 @@ pub(crate) async fn propose_by(
         daily_wage: Money::from_halalas(daily_wage(monthly)),
         deduction_amount: Money::from_halalas(penalty.amount(monthly)),
         warnings,
+        base,
     })
 }
 
@@ -815,8 +843,8 @@ pub(crate) async fn open_case(
     let tenant = *tx.tenant().tenant_id.as_uuid();
     // The employee's statement window (T-0142), frozen on the violation; the holiday list the
     // objection deadline reads is seeded with the leave setup.
-    // How long it counts and who tells him are frozen too (T-0327). When HR tells him, his days start with that
-    // ([`crate::case::tell`]) and the day written here holds for nobody.
+    // How long it counts, who tells him and what the money was worked out from are frozen too (T-0327). When HR tells him, his
+    // days start with that ([`crate::case::tell`]) and the day written here holds for nobody.
     let settings = tenancy::current_settings(tx).await?;
     let statement_due_on =
         deadlines::statement_due_on(today, settings.discipline_statement_window_days);
@@ -828,8 +856,8 @@ pub(crate) async fn open_case(
         "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
          prior_count, occurrence, penalty_kind, deduction_bp, suspension_days, daily_wage, deduction_amount, \
          investigation_notes, warnings, statement_due_on, recorded_by_membership_id, severity, occurred_time, \
-         share_with_employee, expiry_days, tell_by_task) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) \
+         share_with_employee, expiry_days, tell_by_task, monthly_base, base_items) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) \
          RETURNING id",
     )
     .bind(tenant)
@@ -853,6 +881,8 @@ pub(crate) async fn open_case(
     .bind(new.shared)
     .bind(expiry_days)
     .bind(tell_by_task)
+    .bind(proposal.base.as_ref().map(|base| base.monthly))
+    .bind(proposal.base.as_ref().map(|base| &base.items))
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("insert violation"))?;
@@ -867,7 +897,11 @@ pub(crate) async fn open_case(
         })),
     };
     let engine = &module.approvals;
-    let approval = if new.reported {
+    let approval = if tell_by_task {
+        // He hears nothing of it from the approvals either, until he was told.
+        approvals::requests::submit_in_untold(engine, tx, caller, meta, &request, new.reported)
+            .await?
+    } else if new.reported {
         approvals::requests::submit_in_allowed(engine, tx, caller, meta, &request).await?
     } else {
         approvals::requests::submit_in(engine, tx, caller, meta, &request).await?
@@ -925,6 +959,25 @@ pub(crate) async fn forbid_self_read(
     Ok(())
 }
 
+/// What the violation nobody told him of yet is to the employee himself, whatever he may do for others: not there (T-0327). Also
+/// when it was rejected or cancelled before anybody told him. `own`: the employee record of the reader.
+pub(crate) fn kept_from(violation: &Violation, own: Option<Uuid>) -> bool {
+    violation.untold() && own == Some(violation.employee_id)
+}
+
+/// 404 when `violation` is one of `caller`'s own that he was not told of ([`kept_from`]).
+pub(crate) async fn forbid_untold(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    violation: &Violation,
+) -> Result<(), AppError> {
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    if kept_from(violation, own) {
+        return Err(AppError::not_found());
+    }
+    Ok(())
+}
+
 /// Nobody records a violation (or previews its penalty) on his own employee record, whatever his
 /// role, the company owner included (conflict of interest, card T-0136). Checked after the
 /// permission check, so an outsider learns nothing new. 400 `employee_id` / `OWN_VIOLATION_RECORD`.
@@ -967,7 +1020,7 @@ pub(crate) async fn hide_own_notes(
 }
 
 /// Needs `discipline.violation.read` on the violation's employee; one's own violation also needs
-/// `discipline.violation.record` on oneself (see `forbid_self_read`). 404 unknown.
+/// `discipline.violation.record` on oneself (see `forbid_self_read`). 404 unknown, and for one's own before one was told of it.
 pub async fn get(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -979,6 +1032,7 @@ pub async fn get(
         .await?;
     caller.grants(&mut tx, VIOLATION_READ).await?;
     let mut found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    forbid_untold(&mut tx, caller, &found).await?;
     require_on_employee(&mut tx, caller, VIOLATION_READ, found.employee_id).await?;
     forbid_self_read(&mut tx, caller, found.employee_id).await?;
     hide_own_notes(&mut tx, caller, std::slice::from_mut(&mut found)).await?;
@@ -988,7 +1042,7 @@ pub async fn get(
 
 /// With `employee_id`: needs `discipline.violation.read` on that employee (one's own also needs
 /// `discipline.violation.record` on oneself); without it: company-wide read (scope ALL). Newest
-/// first.
+/// first. One's own are left out until one was told of them.
 pub async fn list(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -1007,16 +1061,20 @@ pub async fn list(
         }
         None => caller.require(&mut tx, VIOLATION_READ).await?,
     }
-    let mut result = fetch_page(&mut tx, &filter, after, page.limit).await?;
+    let me = caller.principal.membership_id;
+    let own = people::directory::employee_of_membership(&mut tx, me).await?;
+    let mut result = fetch_page(&mut tx, &filter, own, after, page.limit).await?;
     hide_own_notes(&mut tx, caller, &mut result.items).await?;
     tx.commit().await?;
     Ok(result)
 }
 
-/// One page of violations matching `filter` (no permission check: the callers checked theirs).
+/// One page of violations matching `filter` (no permission check: the callers checked theirs), without those of the reader's own
+/// employee record `own` that he was not told of ([`kept_from`]).
 async fn fetch_page(
     tx: &mut TenantTx,
     filter: &ViolationFilter,
+    own: Option<Uuid>,
     after: Option<(DateTime<Utc>, Uuid)>,
     limit: u32,
 ) -> Result<ViolationPage, AppError> {
@@ -1029,6 +1087,7 @@ async fn fetch_page(
         " WHERE v.tenant_id = $1 \
            AND ($2::uuid IS NULL OR v.employee_id = $2) AND ($3::text IS NULL OR v.status = $3) \
            AND ($4::timestamptz IS NULL OR (v.created_at, v.id) < ($4, $5)) \
+           AND NOT (v.employee_id IS NOT DISTINCT FROM $7 AND v.tell_by_task AND v.told_at IS NULL) \
          ORDER BY v.created_at DESC, v.id DESC LIMIT $6"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1037,6 +1096,7 @@ async fn fetch_page(
     .bind(after_at)
     .bind(after_id)
     .bind(i64::from(limit) + 1)
+    .bind(own)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list violations"))?;
@@ -1068,7 +1128,7 @@ async fn fetch_page(
 /// violations, newest first; an empty page when the caller is not linked to an employee. Never
 /// another employee's, whatever the caller's scope. The employee view ([`MyViolation`]): no
 /// investigation notes or other HR-internal fields. PENDING_APPROVAL ones are listed too, so he
-/// can answer them.
+/// can answer them, but for those HR has still to tell him of (T-0327).
 pub async fn list_own(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -1090,7 +1150,7 @@ pub async fn list_own(
                 employee_id: Some(employee),
                 status,
             };
-            let found = fetch_page(&mut tx, &filter, after, page.limit).await?;
+            let found = fetch_page(&mut tx, &filter, own, after, page.limit).await?;
             MyViolationPage {
                 items: found.items.into_iter().map(MyViolation::from).collect(),
                 page: found.page,
@@ -1274,6 +1334,10 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
             .map(CivilDate::from_naive),
         tell_by_task,
         told_at,
+        monthly_base: row
+            .try_get::<Option<i64>, _>("monthly_base")?
+            .map(Money::from_halalas),
+        base_items: row.try_get("base_items")?,
         // Filled by `fill_deadlines` (it reads the holiday list).
         objection_deadline: None,
         objection_id: row.try_get("objection_id")?,
@@ -1290,6 +1354,7 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
             shared: row.try_get("share_with_employee")?,
             recorded_by: row.try_get("recorded_by_membership_id")?,
             report_id: row.try_get("report_id")?,
+            nobody_to_tell: row.try_get("nobody_to_tell")?,
             refund_due,
             refunded,
         },

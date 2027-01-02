@@ -220,7 +220,7 @@ pub(crate) fn of_type_targets(request: &RequestRow) -> String {
 
 /// May the person `request` is about know of it?
 pub(crate) fn may_know(request: &RequestRow) -> bool {
-    crate::kinds::subject_told(&request.type_code)
+    crate::kinds::subject_told(&request.type_code) && !request.subject_untold
 }
 
 /// Does the type of `request` tell the person it is about of this outcome? A kind he must not know of

@@ -34484,6 +34484,8 @@ export interface components {
              * @description `/v1/approvals/requests/{id}`.
              */
             approval_request_id: string | null;
+            /** @description The codes of the pay items in `monthly_base`, the basic salary (BASIC) first: only those the employee had. HOUSING and OTHER are the amounts of the contract, the others the codes of the allowances. Null when `monthly_base` is. */
+            base_items?: string[] | null;
             created_at: components["schemas"]["Timestamp"];
             daily_wage: components["schemas"]["Money"];
             decided_at: components["schemas"]["Timestamp"] | null;
@@ -34514,7 +34516,7 @@ export interface components {
             employee_id: string;
             /** @description Somebody exempted him: the penalty no longer stands and there is nothing to object to. */
             exempted_at?: components["schemas"]["Timestamp"] | null;
-            /** @description APPROVED and it still stands: the last day it counts as an earlier violation (company setting `discipline.violation_expiry_days`, as it was when it was recorded). From the next day on it has expired. */
+            /** @description APPROVED and it still stands: the last day it counts as an earlier violation (company setting `discipline.violation_expiry_days`, as it was when it was recorded). From the next day on it has expired: later violations no longer count it, and nothing else changes. An approved penalty that payroll has not taken yet is still taken. */
             expires_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             id: string;
@@ -34524,6 +34526,8 @@ export interface components {
              *     reads the notes on his own violations, HR roles included (T-0136). Every other field stays.
              */
             investigation_notes: string | null;
+            /** @description The wage of a month that `daily_wage` and `deduction_amount` were worked out from, as it was when the violation was recorded. Null for a penalty that takes no money, without a contract, and for violations from before this was kept; it is never worked out afterwards. */
+            monthly_base?: components["schemas"]["Money"] | null;
             /**
              * @description When the employee was notified of the approved penalty (set with the approval: the decision
              *     is published to the employee's self-service). Starts the Art. 68 180-day repeat window.
@@ -34560,7 +34564,7 @@ export interface components {
             statement_due_on: components["schemas"]["CivilDate"] | null;
             statement_submitted_at: components["schemas"]["Timestamp"] | null;
             status: components["schemas"]["ViolationStatus"];
-            /** @description HR tells the employee of it; he got no notice from the system (company setting `discipline.tell_by_task`). */
+            /** @description HR tells the employee of it; he got no notice from the system (company setting `discipline.tell_by_task`). Until then, and for good when it is rejected or cancelled before, he finds it nowhere. */
             tell_by_task?: boolean;
             /** @description Only with `tell_by_task`: when he was told. Null: not yet, so his days to answer do not run (`statement_due_on` is null) and the penalty cannot be approved (409 `request_id` EMPLOYEE_NOT_TOLD). */
             told_at?: components["schemas"]["Timestamp"] | null;
@@ -34766,6 +34770,8 @@ export interface components {
             severity: components["schemas"]["ViolationSeverity"] | null;
             state: components["schemas"]["ViolationLogState"];
             status: components["schemas"]["ViolationStatus"];
+            /** @description It waits for its decision and the employee does not know of it: HR has still to tell him. Null otherwise. */
+            telling?: components["schemas"]["ViolationTelling"] | null;
             violation_code: string;
             violation_name_ar: string | null;
             violation_name_en: string | null;
@@ -34798,7 +34804,7 @@ export interface components {
             total: number;
         };
         /**
-         * @description OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. EXPIRED: approved, and so long ago that it no longer counts as an earlier violation (`expires_on` has passed); what was taken stays taken. CLOSED: every other one.
+         * @description OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. EXPIRED: approved, and so long ago that it no longer counts as an earlier violation (`expires_on` has passed); what was taken stays taken, and an approved penalty that payroll has not taken yet is still taken. CLOSED: every other one.
          * @enum {string}
          */
         ViolationLogState: "OPEN" | "CLOSED" | "EXEMPTED" | "EXPIRED";
@@ -34839,6 +34845,9 @@ export interface components {
             /** @description Null when he has no employee record. */
             reported_by: components["schemas"]["EmployeeRef"] | null;
             severity: components["schemas"]["ViolationSeverity"] | null;
+            /** @description The name of the severity, for who reads the report and has no right to the list of severities. */
+            severity_name_ar?: string | null;
+            severity_name_en?: string | null;
             status: components["schemas"]["ViolationReportStatus"];
             violation_code: string;
             /**
@@ -34939,6 +34948,11 @@ export interface components {
         };
         /** @enum {string} */
         ViolationStatus: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /**
+         * @description TO_TELL: nobody told the employee yet, so he finds nothing of the violation. NOBODY_TO_TELL: the same, and no task to tell him is open, because nobody but himself would have got it or the rule of the task is switched off; whoever may record violations on him can still say that he was told (`POST /v1/discipline/violations/{id}/told`).
+         * @enum {string}
+         */
+        ViolationTelling: "TO_TELL" | "NOBODY_TO_TELL";
         /** @description The case of one violation, oldest event first. */
         ViolationTimeline: {
             /** @description The company's answer deadline of the objection, if any. */
@@ -41017,7 +41031,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description HR told the employee of the violation today (company setting `discipline.tell_by_task`): his days to answer start, and the task of HR closes. Needs `discipline.violation.record` on him, 400 `employee_id` OWN_VIOLATION_RECORD for the caller's own. 409: `status` NOT_TOLD_BY_HR (the system told him) or VIOLATION_NOT_PENDING, `told_at` ALREADY_TOLD, `discovered_on` DISCOVERED_OVER_30_DAYS_AGO (Labour Law Art. 69). */
+            /** @description HR told the employee of the violation today (company setting `discipline.tell_by_task`): his days to answer start, he finds the violation from now on, and the task of HR closes. Needs `discipline.violation.record` on him; 404 for the caller's own. 409: `status` NOT_TOLD_BY_HR (the system told him) or VIOLATION_NOT_PENDING, `told_at` ALREADY_TOLD, `discovered_on` DISCOVERED_OVER_30_DAYS_AGO (Labour Law Art. 69). */
             200: {
                 headers: {
                     [name: string]: unknown;

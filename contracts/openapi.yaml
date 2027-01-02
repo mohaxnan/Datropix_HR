@@ -23750,7 +23750,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "HR told the employee of the violation today (company setting `discipline.tell_by_task`): his days to answer start, and the task of HR closes. Needs `discipline.violation.record` on him, 400 `employee_id` OWN_VIOLATION_RECORD for the caller's own. 409: `status` NOT_TOLD_BY_HR (the system told him) or VIOLATION_NOT_PENDING, `told_at` ALREADY_TOLD, `discovered_on` DISCOVERED_OVER_30_DAYS_AGO (Labour Law Art. 69)."
+          description: "HR told the employee of the violation today (company setting `discipline.tell_by_task`): his days to answer start, he finds the violation from now on, and the task of HR closes. Needs `discipline.violation.record` on him; 404 for the caller's own. 409: `status` NOT_TOLD_BY_HR (the system told him) or VIOLATION_NOT_PENDING, `told_at` ALREADY_TOLD, `discovered_on` DISCOVERED_OVER_30_DAYS_AGO (Labour Law Art. 69)."
           content:
             application/json:
               schema:
@@ -66309,14 +66309,26 @@ components:
         - effective_amount
         - decision_due_on
       properties:
+        monthly_base:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "The wage of a month that `daily_wage` and `deduction_amount` were worked out from, as it was when the violation was recorded. Null for a penalty that takes no money, without a contract, and for violations from before this was kept; it is never worked out afterwards."
+        base_items:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+          description: "The codes of the pay items in `monthly_base`, the basic salary (BASIC) first: only those the employee had. HOUSING and OTHER are the amounts of the contract, the others the codes of the allowances. Null when `monthly_base` is."
         expires_on:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
             - type: "null"
-          description: "APPROVED and it still stands: the last day it counts as an earlier violation (company setting `discipline.violation_expiry_days`, as it was when it was recorded). From the next day on it has expired."
+          description: "APPROVED and it still stands: the last day it counts as an earlier violation (company setting `discipline.violation_expiry_days`, as it was when it was recorded). From the next day on it has expired: later violations no longer count it, and nothing else changes. An approved penalty that payroll has not taken yet is still taken."
         tell_by_task:
           type: boolean
-          description: "HR tells the employee of it; he got no notice from the system (company setting `discipline.tell_by_task`)."
+          description: "HR tells the employee of it; he got no notice from the system (company setting `discipline.tell_by_task`). Until then, and for good when it is rejected or cancelled before, he finds it nowhere."
         told_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -66752,7 +66764,7 @@ components:
       additionalProperties: false
     ViolationLogState:
       type: string
-      description: "OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. EXPIRED: approved, and so long ago that it no longer counts as an earlier violation (`expires_on` has passed); what was taken stays taken. CLOSED: every other one."
+      description: "OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. EXPIRED: approved, and so long ago that it no longer counts as an earlier violation (`expires_on` has passed); what was taken stays taken, and an approved penalty that payroll has not taken yet is still taken. CLOSED: every other one."
       enum:
         - OPEN
         - CLOSED
@@ -66789,6 +66801,11 @@ components:
         - attachment_owner_id
         - attachment_count
       properties:
+        telling:
+          oneOf:
+            - $ref: "#/components/schemas/ViolationTelling"
+            - type: "null"
+          description: "It waits for its decision and the employee does not know of it: HR has still to tell him. Null otherwise."
         expires_on:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
@@ -67159,6 +67176,12 @@ components:
             - "null"
           description: "At most 4000 characters. Needed when the rule asks for a reason (400 REQUIRED)."
       additionalProperties: false
+    ViolationTelling:
+      type: string
+      description: "TO_TELL: nobody told the employee yet, so he finds nothing of the violation. NOBODY_TO_TELL: the same, and no task to tell him is open, because nobody but himself would have got it or the rule of the task is switched off; whoever may record violations on him can still say that he was told (`POST /v1/discipline/violations/{id}/told`)."
+      enum:
+        - TO_TELL
+        - NOBODY_TO_TELL
     ViolationReport:
       type: object
       description: "A report of a violation that waits for approval before it is one."
@@ -67212,6 +67235,15 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ViolationSeverity"
             - type: "null"
+        severity_name_ar:
+          type:
+            - string
+            - "null"
+          description: "The name of the severity, for who reads the report and has no right to the list of severities."
+        severity_name_en:
+          type:
+            - string
+            - "null"
         occurred_on:
           $ref: "#/components/schemas/CivilDate"
         occurred_time:

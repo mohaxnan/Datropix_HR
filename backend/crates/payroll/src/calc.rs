@@ -63,6 +63,8 @@ pub const DAYS_PER_MONTH_BASIS: i128 = 30;
 
 /// The line of the contract's housing allowance.
 pub(crate) const HOUSING: &str = "HOUSING";
+/// The pay item of the basic salary.
+pub(crate) const BASIC: &str = "BASIC";
 
 /// What the monthly wage is divided by for the wage of a day (T-0251 S1, T-0286): of absence, unpaid leave, the unpaid share of sick
 /// days, days added or taken off by hand, the minute wage of late, early-leave and short minutes, and the hour of overtime. The law

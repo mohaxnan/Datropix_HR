@@ -195,13 +195,20 @@ pub fn decide_guard(clock: Arc<dyn Clock>) -> Arc<dyn approvals::DecideGuard> {
     Arc::new(case::StatementWindowGuard { clock })
 }
 
+/// The pay item of the basic salary, as on a payslip.
+pub(crate) const BASIC_ITEM: &str = "BASIC";
+
 /// The monthly wage whose thirtieth is the day of a penalty.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MonthlyWage {
     /// The basic salary: nobody chose another one.
     Basic,
-    /// Halalas.
-    Of(i64),
+    Of {
+        /// Halalas.
+        monthly: i64,
+        /// The codes of the pay items it was worked out from, those he has; the basic salary first.
+        items: Vec<String>,
+    },
     /// The chosen base cannot be worked out for him: the basic salary counts, and the proposal says so.
     NotWorkedOut,
 }

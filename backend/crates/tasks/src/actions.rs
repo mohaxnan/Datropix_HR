@@ -691,6 +691,10 @@ async fn do_reassign(
     let (person, pool) = match (input.assignee_membership_id, input.pool_role_id) {
         (Some(person), _) => {
             reach::check_assignee(&mut tx, caller, person, "assignee_membership_id").await?;
+            // He would not find it, and nobody else would do it.
+            if store::untold_subject(&mut tx, &row).await? == Some(person) {
+                return Err(invalid("assignee_membership_id", "OUT_OF_REACH"));
+            }
             (Some(person), row.pool_role_id)
         }
         (None, Some(role)) => {

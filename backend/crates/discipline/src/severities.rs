@@ -2,6 +2,8 @@
 //! in the order and whether it is still offered. The three it starts with are only a start: the company renames them, adds
 //! others and switches off what it does not use. Nothing is deleted, because rules, violations and reports hold the code.
 
+use std::collections::HashMap;
+
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
@@ -173,6 +175,22 @@ pub(crate) async fn check(
         Some(false) => Err(invalid("severity", "INACTIVE")),
         None => Err(invalid("severity", "UNKNOWN")),
     }
+}
+
+/// The name of each severity of the company in Arabic and in English, by its code; switched off ones too. For a paper or a page that
+/// shows a record to somebody who may read it (no permission check). Empty until the module ran for the company.
+pub async fn names(tx: &mut TenantTx) -> Result<HashMap<String, (String, String)>, AppError> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT code, name_ar, name_en FROM discipline_severities WHERE tenant_id = $1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read severity names"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(code, ar, en)| (code, (ar, en)))
+        .collect())
 }
 
 /// The severities, the least serious first (no permission check: the callers checked theirs).

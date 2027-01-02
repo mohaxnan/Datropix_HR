@@ -551,6 +551,33 @@ pub async fn submit_in_allowed(
     .await
 }
 
+/// [`submit_in`], or with `allowed` [`submit_in_allowed`], about a person who must not learn of it from the approvals yet: he gets no
+/// notice, and nothing here shows it to him until [`subject_was_told`] (T-0327).
+pub async fn submit_in_untold(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &SubmitInput,
+    allowed: bool,
+) -> Result<ApprovalRequest, AppError> {
+    let started_by = StartedBy::ModuleUntold { allowed };
+    submit_core(engine, tx, caller, meta, &input.into(), started_by).await
+}
+
+/// The person request `id` of [`submit_in_untold`] is about knows of it now.
+pub async fn subject_was_told(tx: &mut TenantTx, id: Uuid) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE approval_requests SET subject_untold = false WHERE tenant_id = $1 AND id = $2 AND subject_untold",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("show a request to its subject"))?;
+    Ok(())
+}
+
 /// Who starts a request: a person through the API, or the module that owns the record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StartedBy {
@@ -558,6 +585,10 @@ enum StartedBy {
     Module,
     /// The module, which checked the right itself.
     ModuleAllowed,
+    /// The module, about a person who must not learn of it yet.
+    ModuleUntold {
+        allowed: bool,
+    },
     /// The module, on the chain that belongs to this record.
     ModuleFor {
         bound_to: Uuid,
@@ -573,7 +604,11 @@ async fn submit_core(
     started_by: StartedBy,
 ) -> Result<ApprovalRequest, AppError> {
     let me = caller.principal.membership_id;
-    let allowed = started_by == StartedBy::ModuleAllowed;
+    let allowed = matches!(
+        started_by,
+        StartedBy::ModuleAllowed | StartedBy::ModuleUntold { allowed: true }
+    );
+    let subject_untold = matches!(started_by, StartedBy::ModuleUntold { .. });
     if !allowed {
         crate::require_module_access(tx, caller).await?;
     }
@@ -659,7 +694,10 @@ async fn submit_core(
                 })?;
             (chain.id, chain.version, chain.steps)
         }
-        StartedBy::Person | StartedBy::Module | StartedBy::ModuleAllowed => {
+        StartedBy::Person
+        | StartedBy::Module
+        | StartedBy::ModuleAllowed
+        | StartedBy::ModuleUntold { .. } => {
             select(engine, tx, &request_type, subject_ref, &facts, on_behalf).await?
         }
     };
@@ -688,8 +726,8 @@ async fn submit_core(
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
          subject_membership_id, entity_ref, facts, chain_id, chain_version, steps, current_step, \
-         assignee_membership_id, assignee_role_code, step_due_at, form_version, answers) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $16, $11, $12, $13, $14, $15) RETURNING id",
+         assignee_membership_id, assignee_role_code, step_due_at, form_version, answers, subject_untold) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $16, $11, $12, $13, $14, $15, $17) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(request_type.id)
@@ -707,6 +745,7 @@ async fn submit_core(
     .bind(form_version)
     .bind(answers)
     .bind(step_no)
+    .bind(subject_untold)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("insert request"))?;
@@ -811,6 +850,8 @@ pub struct FollowUpFacts {
     /// The person the request is about (an employee id since T-0118).
     pub subject_ref: Uuid,
     pub requester_membership_id: Uuid,
+    /// He may know of the request (T-0299, T-0327).
+    pub subject_told: bool,
     /// Who approved the last step (none for an AUTO_APPROVE without a person).
     pub last_approver_membership_id: Option<Uuid>,
     /// The approval path the request runs on (T-0236: the tasks of that path).
@@ -830,6 +871,7 @@ pub async fn follow_up_facts(
     let failed = |error: sqlx::Error| AppError::from(db::DbError::from(error));
     let row = sqlx::query(
         "SELECT t.code, t.module, r.entity_ref, r.subject_ref, r.requester_membership_id, r.chain_id, r.facts, \
+           r.subject_untold, \
            (SELECT h.actor_membership_id FROM approval_history h \
             WHERE h.tenant_id = r.tenant_id AND h.request_id = r.id AND h.event = 'APPROVE' \
             ORDER BY h.occurred_at DESC, h.id DESC LIMIT 1) AS last_approver \
@@ -848,8 +890,11 @@ pub async fn follow_up_facts(
     let amount = ["amount", "principal"]
         .iter()
         .find_map(|key| facts.get(*key).and_then(Value::as_i64));
+    let code: String = row.try_get("code").map_err(failed)?;
+    let untold: bool = row.try_get("subject_untold").map_err(failed)?;
     Ok(Some(FollowUpFacts {
-        request_type_code: row.try_get("code").map_err(failed)?,
+        subject_told: crate::kinds::subject_told(&code) && !untold,
+        request_type_code: code,
         module: row.try_get("module").map_err(failed)?,
         entity_ref: row.try_get("entity_ref").map_err(failed)?,
         subject_ref: row.try_get("subject_ref").map_err(failed)?,
@@ -864,8 +909,8 @@ pub async fn follow_up_facts(
     }))
 }
 
-/// The requests about the member `me` of the kinds he must not know of (`subject_told`), and the records they are for, in the
-/// caller's transaction: for whoever leaves them out of what it shows him.
+/// The requests about the member `me` that he must not know of (of a kind that never tells him, `subject_told`, or sent with
+/// [`submit_in_untold`]), and the records they are for, in the caller's transaction: for whoever leaves them out of what it shows him.
 pub async fn untold_about(
     tx: &mut TenantTx,
     org: &dyn crate::org::OrgDirectory,
@@ -877,7 +922,7 @@ pub async fn untold_about(
            ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
            CROSS JOIN LATERAL (VALUES (r.id), (r.entity_ref)) AS x (id) \
          WHERE r.tenant_id = $1 AND (r.subject_ref = $2 OR r.subject_membership_id = $3) \
-           AND r.requester_membership_id <> $3 AND t.code = ANY($4) AND x.id IS NOT NULL \
+           AND r.requester_membership_id <> $3 AND (t.code = ANY($4) OR r.subject_untold) AND x.id IS NOT NULL \
          ORDER BY x.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1937,14 +1982,14 @@ pub(crate) async fn sees_answers(
     Ok(true)
 }
 
-/// Is `me` the person `request` is about, of a kind he is not told of ([`crate::kinds`] `subject_told`)?
+/// Is `me` the person `request` is about, who must not know of it ([`crate::notices::may_know`])?
 pub(crate) async fn untold_subject(
     engine: &Approvals,
     tx: &mut TenantTx,
     request: &RequestRow,
     me: Uuid,
 ) -> Result<bool, AppError> {
-    if crate::kinds::subject_told(&request.type_code) {
+    if crate::notices::may_know(request) {
         return Ok(false);
     }
     Ok(request.subject_membership == Some(me)
@@ -2300,7 +2345,7 @@ pub async fn open_about(
            ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
          WHERE r.tenant_id = $1 AND r.subject_ref = ANY($2) \
            AND r.status IN ('IN_APPROVAL', 'RETURNED') AND t.code <> ALL($4) \
-           AND NOT ($5 AND t.code = ANY($6)) \
+           AND NOT ($5 AND (t.code = ANY($6) OR r.subject_untold)) \
          ORDER BY r.submitted_at, r.id LIMIT $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -2344,7 +2389,7 @@ pub struct OverdueRequest {
     pub request_id: Uuid,
     /// The person the request is about (an employee id, or a membership for old requests).
     pub subject_ref: Uuid,
-    /// He must not learn of it (`subject_told` of its kind): what is shown of it names nobody (T-0299).
+    /// He must not learn of it: what is shown of it names nobody (T-0299).
     pub untold: bool,
     /// The Saudi civil date the step was due.
     pub due_date: chrono::NaiveDate,
@@ -2357,7 +2402,7 @@ pub async fn overdue(
     now: DateTime<Utc>,
 ) -> Result<Vec<OverdueRequest>, AppError> {
     let rows: Vec<(Uuid, Uuid, DateTime<Utc>, bool)> = sqlx::query_as(
-        "SELECT r.id, r.subject_ref, r.step_due_at, t.code = ANY($3) FROM approval_requests r \
+        "SELECT r.id, r.subject_ref, r.step_due_at, t.code = ANY($3) OR r.subject_untold FROM approval_requests r \
          JOIN approval_request_types t ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
          WHERE r.tenant_id = $1 AND r.status = 'IN_APPROVAL' AND r.step_due_at < $2 \
          ORDER BY r.step_due_at, r.id LIMIT 1000",
@@ -2386,7 +2431,7 @@ pub struct WaitingRequest {
     pub request_type_code: String,
     /// The employee the request is about (`None`: a subject that is not an employee).
     pub employee_id: Option<Uuid>,
-    /// The user of that person when the request was sent, and whether he may know of it (`subject_told` of its kind).
+    /// The user of that person when the request was sent, and whether he may know of it.
     pub subject_membership: Option<Uuid>,
     pub subject_told: bool,
     /// Whom or what the notice names (T-0191: a payroll run names no person).

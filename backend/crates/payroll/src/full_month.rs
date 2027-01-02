@@ -2,7 +2,7 @@
 //! wage" consists of besides the basic salary and the contract's other amount. For whoever needs the last actual wage outside
 //! a payroll run, such as the end of service.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
@@ -10,7 +10,7 @@ use kernel::AppError;
 use people::payroll::PayrollEmployee;
 use uuid::Uuid;
 
-use crate::calc::{AttendanceMinutes, EmployeeMonth, LEGAL_OVERTIME_PREMIUM_BP, LateRule};
+use crate::calc::{AttendanceMinutes, BASIC, EmployeeMonth, LEGAL_OVERTIME_PREMIUM_BP, LateRule};
 use crate::formula::{Part, Variable};
 use crate::item_base::{PENALTY, base_in};
 use crate::item_rules::{self, FormulaStop, RunRules, StatedFormulas};
@@ -203,26 +203,96 @@ impl discipline::PenaltyWage for PenaltyWages {
             let Some(base) = month.bases.get(PENALTY) else {
                 return Ok(discipline::MonthlyWage::Basic);
             };
+            let group = groups_then(tx, people, on).await?.remove(&employee.id);
+            let whole = item_rules::in_force(&stated, group).remove(PENALTY);
+            let named = whole
+                .as_deref()
+                .and_then(|whole| base_in(PENALTY, whole))
+                .unwrap_or_default();
             // A stopped allowance stands in the full wage with the amount entered for him, which is not what he is paid; a penalty is
             // fixed for good, so the full wage is not known then.
-            let unknown = if stops.is_empty() {
-                false
-            } else {
-                let group = groups_then(tx, people, on).await?.remove(&employee.id);
-                let whole = item_rules::in_force(&stated, group).remove(PENALTY);
-                let full = Variable::FullPackage.key();
-                let names_it = |part: &Part| matches!(part, Part::Variable { key } if key == full);
-                stops.iter().any(|stop| stop.code == PENALTY)
-                    || whole.is_some_and(|whole| {
-                        base_in(PENALTY, &whole).is_some_and(|base| base.iter().any(names_it))
-                    })
-            };
+            let full = Variable::FullPackage.key();
+            let of_all =
+                |part: &Part| matches!(part, Part::Variable { key } if key.as_str() == full);
+            let unknown = !stops.is_empty()
+                && (stops.iter().any(|stop| stop.code == PENALTY) || named.iter().any(of_all));
             if unknown {
                 return Ok(discipline::MonthlyWage::NotWorkedOut);
             }
             // A day never costs more than a day of the full wage.
             let wage = base.monthly.to_halalas().ok_or_else(AppError::internal)?;
-            Ok(discipline::MonthlyWage::Of(wage.min(month.monthly_wage())))
+            Ok(discipline::MonthlyWage::Of {
+                monthly: wage.min(month.monthly_wage()),
+                items: items_of(named, &month.parts_of_a_full_month()),
+            })
         })
+    }
+}
+
+/// The codes of the pay items the base `named` is worked out from, of those with an amount in `parts`, his full month: of the full wage
+/// all of them. The basic salary first, the others by their code.
+fn items_of(named: &[Part], parts: &BTreeMap<String, i64>) -> Vec<String> {
+    let mut codes = BTreeSet::new();
+    for part in named {
+        match part {
+            Part::Variable { key } if key == Variable::FullPackage.key() => {
+                codes.extend(parts.keys().map(String::as_str));
+            }
+            Part::Variable { key } if key == Variable::BasicSalary.key() => {
+                codes.insert(BASIC);
+            }
+            Part::Item { code } => {
+                codes.insert(code.as_str());
+            }
+            _ => {}
+        }
+    }
+    let has = |code: &str| parts.get(code).is_some_and(|amount| *amount > 0);
+    let basic = codes.remove(BASIC).then_some(BASIC);
+    basic
+        .into_iter()
+        .chain(codes.into_iter().filter(|code| has(code)))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formula::Operator;
+
+    #[test]
+    fn the_items_of_a_base_are_those_he_has() {
+        let parts: BTreeMap<String, i64> = [
+            ("BASIC", 800_000),
+            ("HOUSING", 200_000),
+            ("OTHER", 0),
+            ("FOOD", 30_000),
+            ("PAY_X", 50_000),
+        ]
+        .into_iter()
+        .map(|(code, amount)| (code.to_owned(), amount))
+        .collect();
+        let var = |variable: Variable| Part::Variable {
+            key: variable.key().to_owned(),
+        };
+        let item = |code: &str| Part::Item {
+            code: code.to_owned(),
+        };
+        let plus = Part::Operator {
+            name: Operator::Plus,
+        };
+        assert_eq!(
+            items_of(&[var(Variable::FullPackage)], &parts),
+            ["BASIC", "FOOD", "HOUSING", "PAY_X"]
+        );
+        let base = [
+            item("PAY_X"),
+            plus.clone(),
+            var(Variable::BasicSalary),
+            plus,
+            item("PAY_Y"),
+        ];
+        assert_eq!(items_of(&base, &parts), ["BASIC", "PAY_X"]);
     }
 }
