@@ -147,7 +147,10 @@ pub mod summary_pdf;
 pub mod ticket_policy;
 pub mod time_locks;
 pub mod trial;
+pub mod trip_amount;
+mod trip_pay;
 pub mod trip_policies;
+pub mod trips;
 pub mod windows;
 pub mod work_days;
 pub mod wps;
@@ -186,8 +189,24 @@ pub const COMPONENT_MANAGE: Permission = Permission::new("payroll.component.mana
 /// always the caller's own employee record, never anyone else's.
 pub const PAYSLIP_READ_OWN: Permission = Permission::new("payroll.payslip.read_own");
 
+/// View business trips of people in scope (T-0270).
+pub const TRIP_READ: Permission = Permission::new("payroll.trip.read");
+/// Request a business trip for oneself.
+pub const TRIP_REQUEST: Permission = Permission::new("payroll.trip.request");
+/// Request a business trip for another employee in scope.
+pub const TRIP_REQUEST_ON_BEHALF: Permission = Permission::new("payroll.trip.request_on_behalf");
+/// Cancel approved business trips of other employees in scope.
+pub const TRIP_MANAGE: Permission = Permission::new("payroll.trip.manage");
+
+const EVERYONE: &[DefaultRole] = &[
+    DefaultRole::HrAdmin,
+    DefaultRole::HrOfficer,
+    DefaultRole::Manager,
+    DefaultRole::Employee,
+];
+
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migrations 0020, 0099, 0104 and 0148.
+/// descriptions equal the catalog rows of migrations 0020, 0099, 0104, 0148 and 0169.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: RUN_READ,
@@ -234,12 +253,28 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: PAYSLIP_READ_OWN,
         description: "View and download one's own payslips of locked payroll runs",
-        roles: &[
-            DefaultRole::HrAdmin,
-            DefaultRole::HrOfficer,
-            DefaultRole::Manager,
-            DefaultRole::Employee,
-        ],
+        roles: EVERYONE,
+    },
+    // T-0270: the roles of the same rights on loans; migration 0169 gives them to every role that held those.
+    PermissionDef {
+        permission: TRIP_READ,
+        description: "View business trips of people in scope",
+        roles: EVERYONE,
+    },
+    PermissionDef {
+        permission: TRIP_REQUEST,
+        description: "Request a business trip for oneself",
+        roles: EVERYONE,
+    },
+    PermissionDef {
+        permission: TRIP_REQUEST_ON_BEHALF,
+        description: "Request a business trip for another employee in scope",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    PermissionDef {
+        permission: TRIP_MANAGE,
+        description: "Cancel approved business trips of employees in scope",
+        roles: &[DefaultRole::HrAdmin],
     },
 ];
 
@@ -314,7 +349,8 @@ impl Payroll {
 /// concurrent first uses are safe (unique keys + ON CONFLICT).
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     gosi::seed_defaults(tx).await?;
-    approvals::config::ensure_builtin_type(tx, &approval_type()).await
+    approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
+    approvals::config::ensure_builtin_type(tx, &trips::approval_type()).await
 }
 
 /// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.

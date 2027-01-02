@@ -419,6 +419,18 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
         ],
     ),
     (
+        "business_trip",
+        &[
+            fact("city", Text),
+            fact("first_day", Date),
+            fact("last_day", Date),
+            // From the first day to the last, both counted.
+            fact("days", Number),
+            // Several codes joined by commas.
+            fact("allowances", Text),
+        ],
+    ),
+    (
         "payroll_run",
         &[
             // One month, or several joined by commas.

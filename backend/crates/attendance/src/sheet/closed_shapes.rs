@@ -194,10 +194,12 @@ pub enum SheetDifferenceCause {
     ShortAbsence,
     /// An overtime request was approved, or taken back (T-0207).
     OvertimeRequest,
+    /// A business trip was approved, or cancelled (T-0270).
+    BusinessTrip,
 }
 
 impl SheetDifferenceCause {
-    pub const ALL: [SheetDifferenceCause; 9] = [
+    pub const ALL: [SheetDifferenceCause; 10] = [
         SheetDifferenceCause::Punch,
         SheetDifferenceCause::Correction,
         SheetDifferenceCause::Leave,
@@ -207,6 +209,7 @@ impl SheetDifferenceCause {
         SheetDifferenceCause::Employment,
         SheetDifferenceCause::ShortAbsence,
         SheetDifferenceCause::OvertimeRequest,
+        SheetDifferenceCause::BusinessTrip,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -220,6 +223,7 @@ impl SheetDifferenceCause {
             SheetDifferenceCause::Employment => "EMPLOYMENT",
             SheetDifferenceCause::ShortAbsence => "SHORT_ABSENCE",
             SheetDifferenceCause::OvertimeRequest => "OVERTIME_REQUEST",
+            SheetDifferenceCause::BusinessTrip => "BUSINESS_TRIP",
         }
     }
 

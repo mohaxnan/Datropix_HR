@@ -48,7 +48,13 @@ fn every_builtin_type_is_classified_and_money_types_never_auto_approve() {
     money.sort_unstable();
     assert_eq!(
         money,
-        ["eos_settlement", "loan", "loan_change", "payroll_run"]
+        [
+            "business_trip",
+            "eos_settlement",
+            "loan",
+            "loan_change",
+            "payroll_run"
+        ]
     );
     // Every classified code is a real built-in type (no stale entry).
     let codes: Vec<&str> = types.iter().map(|t| t.code).collect();

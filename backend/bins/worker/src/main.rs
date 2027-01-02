@@ -441,6 +441,10 @@ mod tests {
                 attendance::decision::DECISION_JOB,
             ),
             (payroll::approval_type(), payroll::decision::DECISION_JOB),
+            (
+                payroll::trips::approval_type(),
+                payroll::decision::DECISION_JOB,
+            ),
             (loans::approval_type(), loans::decision::DECISION_JOB),
             (loans::change_approval_type(), loans::decision::DECISION_JOB),
             (eos::approval_type(), eos::decision::DECISION_JOB),

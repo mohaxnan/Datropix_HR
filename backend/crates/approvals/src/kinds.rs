@@ -277,6 +277,25 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
             on_returned: true,
         },
     },
+    // A business trip (T-0270): approved, it is paid by his trip policy. No amount is in the request: the trip says it to who may
+    // see it.
+    RequestKindDescriptor {
+        code: "business_trip",
+        module: "payroll",
+        money: true,
+        needs_person: false,
+        person_rejects: false,
+        reader_right: None,
+        pay_facts: None,
+        share_fact: None,
+        condition_facts: &["city", "first_day", "last_day", "days", "allowances"],
+        record_type: None,
+        task_event: None,
+        decision: DecisionJob {
+            job: "payroll.run.decided",
+            on_returned: true,
+        },
+    },
     // Employee loan / advance.
     RequestKindDescriptor {
         code: "loan",

@@ -2428,6 +2428,15 @@ pub(crate) async fn calculate_up_to(
     let days_in_period = (to - from).num_days() + 1;
     let mut entries = entries_of(tx, run_id).await?;
     use_current_names(tx, entries.iter_mut()).await?;
+    // The approved business trips it pays (T-0270), as additions; which of them it really carries is said at the end.
+    let trips = crate::trip_pay::for_run(
+        tx,
+        &run,
+        basis.sent_at.is_some(),
+        basis.keep_rules || run.reopen_count > 0,
+    )
+    .await?;
+    entries.extend(trips.iter().cloned());
     let free_names = free_names_of(&entries);
     let allowance_names = crate::components::current_names(tx).await?;
     let Months {
@@ -2439,6 +2448,11 @@ pub(crate) async fn calculate_up_to(
         sheet_overtime,
     } = months_of(module, tx, &run, &entries, basis, None).await?;
     let ids: Vec<Uuid> = prepared.iter().map(|p| p.employee.id).collect();
+    let salaries = prepared
+        .iter()
+        .map(|person| (person.employee.id, person.month.is_some()))
+        .collect();
+    let trips = crate::trip_pay::reached(&trips, &salaries);
     let consents = Consents::read(tx, &ids).await?;
     let decisions = deduction_limit::allowances(tx, &ids).await?;
     // T-0244: what a court hold orders to keep back this month.
@@ -2774,7 +2788,9 @@ pub(crate) async fn calculate_up_to(
         .map_err(query_failed("insert payslip"))?;
     }
     if !run.is_trial {
-        loans::run_payout::hold(tx, run_id, &paid_out, run.wps_exported_at.is_some()).await?;
+        let exported = run.wps_exported_at.is_some();
+        loans::run_payout::hold(tx, run_id, &paid_out, exported).await?;
+        crate::trip_pay::hold(tx, run_id, &trips, exported).await?;
     }
     crate::exclusions::store(tx, &run).await?;
     sqlx::query(

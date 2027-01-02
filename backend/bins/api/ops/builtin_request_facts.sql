@@ -87,6 +87,14 @@ WITH record AS (
                                                 'worked_minutes', worked_minutes))
     FROM time_overtime_requests
     UNION ALL
+    SELECT 'business_trip', t.id, t.approval_request_id,
+           jsonb_strip_nulls(jsonb_build_object(
+               'city', c.name, 'first_day', t.first_day, 'last_day', t.last_day, 'days', t.last_day - t.first_day + 1,
+               'allowances', nullif(concat_ws(',', CASE WHEN t.accommodation THEN 'ACCOMMODATION' END,
+                                              CASE WHEN t.transport THEN 'TRANSPORT' END, CASE WHEN t.food THEN 'FOOD' END), '')))
+    FROM payroll_trips t
+    JOIN payroll_trip_cities c ON c.tenant_id = t.tenant_id AND c.id = t.city_id
+    UNION ALL
     SELECT 'letter', id, approval_request_id, jsonb_build_object('letter_type', letter_type, 'language', language)
     FROM hr_letters
     UNION ALL

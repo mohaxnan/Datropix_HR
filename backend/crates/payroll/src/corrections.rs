@@ -1705,7 +1705,8 @@ async fn build(
     let stood = insured_of(payslip, standing);
     let mut insured = stood;
     let calculated = if draft.start_from.unwrap_or_default() == PayslipCorrectionStart::Data {
-        let entries = entries_of(tx, run.id).await?;
+        let mut entries = entries_of(tx, run.id).await?;
+        entries.extend(crate::trip_pay::carried_by(tx, run.id, payslip.employee_id).await?);
         // As the payslip read it, whatever the company chose since.
         let to = Some(run.period_end.as_naive());
         let basis = Basis::of(run, std::slice::from_ref(payslip), to);

@@ -72,6 +72,7 @@ pub(crate) fn engine(state: &AppState) -> Approvals {
         .with_taken_back(Arc::new(::leave::cancel::TakenBackLeaves))
         .with_taken_back(Arc::new(::attendance::short_absence::TakenBackAbsences))
         .with_taken_back(Arc::new(::attendance::overtime_request::TakenBackOvertime))
+        .with_taken_back(Arc::new(payroll::trips::TakenBackTrips))
 }
 
 /// The modules' decide guards of the generic engine.
@@ -79,6 +80,7 @@ fn decide_guards() -> Vec<Arc<dyn approvals::DecideGuard>> {
     vec![
         discipline::decide_guard(Arc::new(SystemClock)),
         loans::decide_guard(Arc::new(SystemClock)),
+        Arc::new(payroll::trips::AmountGuard),
         Arc::new(eos::settlement_makers::MakersGuard),
         ::leave::approval_check::decide_guard(),
         ::eos::resignations::decide_guard(Arc::new(SystemClock)),

@@ -215,6 +215,7 @@ async fn take_apart(
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let installments = loans::payroll::release_run(tx, run.id).await?;
     let payouts = loans::run_payout::release(tx, run.id).await?;
+    let trips = crate::trip_pay::release(tx, run.id).await?;
     let held = discipline::payroll::release_run(tx, run.id).await?;
     let charges = custody::payroll::release_run(tx, run.id).await?;
     let corrected = crate::corrections::held_by_run(tx, run.id).await?;
@@ -222,6 +223,7 @@ async fn take_apart(
     let freed: BTreeSet<Uuid> = installments
         .iter()
         .chain(&payouts)
+        .chain(&trips)
         .chain(&held.penalties)
         .chain(&held.refunds)
         .chain(&charges)
