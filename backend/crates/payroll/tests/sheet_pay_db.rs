@@ -1987,7 +1987,11 @@ async fn trip_goes(w: &World, employee: Uuid, trip: Uuid, (first, last): (u32, u
         from: nov(first),
         to: nov(last),
     };
-    attendance::trips::add(&leave::calendar::LeaveCalendar, &mut tx, trip, days)
+    let ports = (
+        &leave::calendar::LeaveCalendar as &dyn attendance::AbsenceCalendar,
+        &LockedMonths as &dyn attendance::PayrollLocks,
+    );
+    attendance::trips::add(ports, &mut tx, trip, days)
         .await
         .unwrap();
     tx.commit().await.unwrap();
