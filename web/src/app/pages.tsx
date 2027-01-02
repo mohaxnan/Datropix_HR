@@ -10,19 +10,13 @@ import { navigate } from './router';
  * is needed before the session has answered, so a new page does not make the entry chunk larger.
  */
 
+/** A page of `settingsPages.ts`: that file comes with the first of them, the page right after it. */
+const settingsPage = (name: keyof (typeof import('./settingsPages'))['settingsPages']) =>
+  lazy<ComponentType>(() => import('./settingsPages').then(({ settingsPages }) => settingsPages[name]()));
+
 // Each module page is its own chunk (with its heavy deps, e.g. Motion), keeping the shell bundle small.
 const SummaryAlias = lazy(() => import('@/modules/time/SummaryAlias').then((module) => ({ default: module.SummaryAlias })));
 const TodayPage = lazy(() => import('@/modules/today/TodayPage').then((module) => ({ default: module.TodayPage })));
-const CompanyPage = lazy(() =>
-  import('@/modules/company/CompanyPage').then((module) => ({ default: module.CompanyPage })),
-);
-const SettingsHubPage = lazy(() =>
-  import('@/modules/settings/SettingsHubPage').then((module) => ({ default: module.SettingsHubPage })),
-);
-const SettingsRoutePage = lazy(() =>
-  import('@/modules/settings/SettingsRoutePage').then((module) => ({ default: module.SettingsRoutePage })),
-);
-const AuditPage = lazy(() => import('@/modules/audit/AuditPage').then((module) => ({ default: module.AuditPage })));
 const NotFoundPage = lazy(() =>
   import('@/modules/home/NotFoundPage').then((module) => ({ default: module.NotFoundPage })),
 );
@@ -44,9 +38,6 @@ const OrgChartPage = lazy(() =>
 const StructurePage = lazy(() =>
   import('@/modules/people/structure/StructurePage').then((module) => ({ default: module.StructurePage })),
 );
-const StructureGapPage = lazy(() =>
-  import('@/modules/people/structure/StructureGapPage').then((module) => ({ default: module.StructureGapPage })),
-);
 const PeopleChartPage = lazy(() =>
   import('@/modules/people/chart/PeopleChartPage').then((module) => ({ default: module.PeopleChartPage })),
 );
@@ -56,33 +47,14 @@ const PositionsPage = lazy(() =>
 const JobChangesPage = lazy(() =>
   import('@/modules/people/job/JobChangesPage').then((module) => ({ default: module.JobChangesPage })),
 );
-const FieldsPage = lazy(() => import('@/modules/people/fields/FieldsPage').then((module) => ({ default: module.FieldsPage })));
-const GroupsPage = lazy(() => import('@/modules/people/groups/GroupsPage').then((module) => ({ default: module.GroupsPage })));
-const GroupRoutePage = lazy(() =>
-  import('@/modules/people/groups/GroupEditorPage').then((module) => ({ default: module.GroupRoutePage })),
-);
-const WorkLocationsPage = lazy(() =>
-  import('@/modules/people/job/WorkLocationsPage').then((module) => ({ default: module.WorkLocationsPage })),
-);
-const BusinessUnitsPage = lazy(() =>
-  import('@/modules/people/catalogues/BusinessUnitsPage').then((module) => ({ default: module.BusinessUnitsPage })),
-);
-const GradesPage = lazy(() => import('@/modules/people/catalogues/GradesPage').then((module) => ({ default: module.GradesPage })));
 const PrehireFormPage = lazy(() =>
   import('@/modules/prehire/PrehireFormPage').then((module) => ({ default: module.PrehireFormPage })),
 );
-const AreasPage = lazy(() => import('@/modules/people/catalogues/AreasPage').then((module) => ({ default: module.AreasPage })));
 const ExpiringDocumentsPage = lazy(() =>
   import('@/modules/people/ExpiringDocumentsPage').then((module) => ({ default: module.ExpiringDocumentsPage })),
 );
 const ContractReviewsPage = lazy(() =>
   import('@/modules/people/reviews/ContractReviewsPage').then((module) => ({ default: module.ContractReviewsPage })),
-);
-const FileUpdatePage = lazy(() =>
-  import('@/modules/people/fileUpdate/FileUpdatePage').then((module) => ({ default: module.FileUpdatePage })),
-);
-const JisrImportPage = lazy(() =>
-  import('@/modules/people/JisrImportPage').then((module) => ({ default: module.JisrImportPage })),
 );
 const MyRequestsPage = lazy(() =>
   import('@/modules/approvals/MyRequestsPage').then((module) => ({ default: module.MyRequestsPage })),
@@ -91,14 +63,8 @@ const AllRequestsPage = lazy(() =>
   import('@/modules/approvals/AllRequestsPage').then((module) => ({ default: module.AllRequestsPage })),
 );
 const InboxPage = lazy(() => import('@/modules/approvals/InboxPage').then((module) => ({ default: module.InboxPage })));
-const RequestTypesPage = lazy(() =>
-  import('@/modules/approvals/RequestTypesPage').then((module) => ({ default: module.RequestTypesPage })),
-);
 const RequestRoutePage = lazy(() =>
   import('@/modules/approvals/ApprovalsRoutePages').then((module) => ({ default: module.RequestRoutePage })),
-);
-const RequestTypeRoutePage = lazy(() =>
-  import('@/modules/approvals/ApprovalsRoutePages').then((module) => ({ default: module.RequestTypeRoutePage })),
 );
 const MyLeavePage = lazy(() => import('@/modules/leave/MyLeavePage').then((module) => ({ default: module.MyLeavePage })));
 const TeamCalendarPage = lazy(() =>
@@ -106,9 +72,6 @@ const TeamCalendarPage = lazy(() =>
 );
 const LeaveBalancesPage = lazy(() =>
   import('@/modules/leave/LeaveBalancesPage').then((module) => ({ default: module.LeaveBalancesPage })),
-);
-const LeaveAdminPage = lazy(() =>
-  import('@/modules/leave/LeaveAdminPage').then((module) => ({ default: module.LeaveAdminPage })),
 );
 const DailyBoardPage = lazy(() =>
   import('@/modules/time/DailyBoardPage').then((module) => ({ default: module.DailyBoardPage })),
@@ -127,16 +90,7 @@ const SheetPage = lazy(() => import('@/modules/time/sheet/SheetPage').then((modu
 const IssuesBoardPage = lazy(() =>
   import('@/modules/time/sheet/board/IssuesBoardPage').then((module) => ({ default: module.IssuesBoardPage })),
 );
-const PatternsPage = lazy(() => import('@/modules/time/PatternsPage').then((module) => ({ default: module.PatternsPage })));
-const PatternEditorRoutePage = lazy(() =>
-  import('@/modules/time/PatternEditorPage').then((module) => ({ default: module.PatternEditorRoutePage })),
-);
 const RosterPage = lazy(() => import('@/modules/time/RosterPage').then((module) => ({ default: module.RosterPage })));
-const SpecialCasesPage = lazy(() =>
-  import('@/modules/time/SpecialCasesPage').then((module) => ({ default: module.SpecialCasesPage })),
-);
-const PoliciesPage = lazy(() => import('@/modules/time/policies/PoliciesPage').then((module) => ({ default: module.PoliciesPage })));
-const PunchPlacesPage = lazy(() => import('@/modules/time/punchPlaces/PunchPlacesPage').then((module) => ({ default: module.PunchPlacesPage })));
 const MySchedulePage = lazy(() => import('@/modules/me/MySchedulePage').then((module) => ({ default: module.MySchedulePage })));
 const PayrollRunsPage = lazy(() =>
   import('@/modules/payroll/PayrollRunsPage').then((module) => ({ default: module.PayrollRunsPage })),
@@ -146,18 +100,6 @@ const PayrollMonthPage = lazy(() =>
 );
 const PayrollCorrectionsPage = lazy(() =>
   import('@/modules/payroll/CorrectionsPage').then((module) => ({ default: module.CorrectionsPage })),
-);
-const EntryNamesPage = lazy(() =>
-  import('@/modules/payroll/EntryNamesPage').then((module) => ({ default: module.EntryNamesPage })),
-);
-const PayGroupsPage = lazy(() =>
-  import('@/modules/payroll/payGroups/PayGroupsPage').then((module) => ({ default: module.PayGroupsPage })),
-);
-const GroupSettingsPage = lazy(() =>
-  import('@/modules/payroll/payGroups/GroupSettingsPage').then((module) => ({ default: module.GroupSettingsPage })),
-);
-const PayCalculationSettingsPage = lazy(() =>
-  import('@/modules/payroll/calcSettings/CalculationSettingsPage').then((module) => ({ default: module.CalculationSettingsPage })),
 );
 const PayrollRoutePage = lazy(() =>
   import('@/modules/payroll/PayrollRoutePage').then((module) => ({ default: module.PayrollRoutePage })),
@@ -175,6 +117,8 @@ const ReportsRoutePage = lazy(() =>
   import('@/modules/reports/ReportsRoutePage').then((module) => ({ default: module.ReportsRoutePage })),
 );
 const MyLoansPage = lazy(() => import('@/modules/loans/LoansPages').then((module) => ({ default: module.MyLoansPage })));
+const MyTripsPage = lazy(() => import('@/modules/trips/TripsPages').then((module) => ({ default: module.MyTripsPage })));
+const TripsPage = lazy(() => import('@/modules/trips/TripsPages').then((module) => ({ default: module.TripsPage })));
 const MissingConsentPage = lazy(() => import('@/modules/loans/MissingConsent').then((module) => ({ default: module.MissingConsentPage })));
 const UnderpaidSickPage = lazy(() =>
   import('@/modules/payroll/UnderpaidSickLeave').then((module) => ({ default: module.UnderpaidSickPage })),
@@ -193,7 +137,6 @@ const MyCustodyPage = lazy(() =>
 );
 const CustodyAssetRoutePage = lazy(() => import('@/modules/custody/AssetPage').then((module) => ({ default: module.AssetRoutePage })));
 const AssignmentsPage = lazy(() => import('@/modules/custody/AssignmentsPage').then((module) => ({ default: module.AssignmentsPage })));
-const CustodyTypesPage = lazy(() => import('@/modules/custody/TypesPage').then((module) => ({ default: module.CustodyTypesPage })));
 const DamageCasesPage = lazy(() => import('@/modules/custody/DamageCasesPage').then((module) => ({ default: module.DamageCasesPage })));
 const DamageCaseRoutePage = lazy(() =>
   import('@/modules/custody/DamageCasePage').then((module) => ({ default: module.DamageCaseRoutePage })),
@@ -219,26 +162,13 @@ const ObjectionsPage = lazy(() =>
 const MyViolationRoutePage = lazy(() =>
   import('@/modules/me/MyViolationPage').then((module) => ({ default: module.MyViolationRoutePage })),
 );
-const ViolationTypesPage = lazy(() =>
-  import('@/modules/discipline/ViolationTypesPage').then((module) => ({ default: module.ViolationTypesPage })),
-);
 const MyLettersPage = lazy(() =>
   import('@/modules/letters/LettersPages').then((module) => ({ default: module.MyLettersPage })),
 );
 const LettersPage = lazy(() => import('@/modules/letters/LettersPages').then((module) => ({ default: module.LettersPage })));
-const LetterTemplatesPage = lazy(() =>
-  import('@/modules/letters/LetterTemplatesPage').then((module) => ({ default: module.LetterTemplatesPage })),
-);
 const NotificationsPage = lazy(() =>
   import('@/modules/notifications/NotificationsPage').then((module) => ({ default: module.NotificationsPage })),
 );
-const AlertSettingsPage = lazy(() =>
-  import('@/modules/notifications/AlertSettingsPage').then((module) => ({ default: module.AlertSettingsPage })),
-);
-const EmailSettingsPage = lazy(() =>
-  import('@/modules/notifications/EmailSettingsPage').then((module) => ({ default: module.EmailSettingsPage })),
-);
-const EmailLogPage = lazy(() => import('@/modules/notifications/EmailLogPage').then((module) => ({ default: module.EmailLogPage })));
 const MyEmailPage = lazy(() => import('@/modules/notifications/MyEmailPage').then((module) => ({ default: module.MyEmailPage })));
 const MyHomePage = lazy(() => import('@/modules/me/MyHomePage').then((module) => ({ default: module.MyHomePage })));
 const MyPayslipsPage = lazy(() =>
@@ -247,23 +177,51 @@ const MyPayslipsPage = lazy(() =>
 const MyViolationsPage = lazy(() =>
   import('@/modules/me/MyViolationsPage').then((module) => ({ default: module.MyViolationsPage })),
 );
-const RolesPage = lazy(() => import('@/modules/roles/RolesPage').then((module) => ({ default: module.RolesPage })));
-const RolesRoutePage = lazy(() =>
-  import('@/modules/roles/RolesRoutePage').then((module) => ({ default: module.RolesRoutePage })),
-);
-const UserAccessRoutePage = lazy(() =>
-  import('@/modules/roles/RolesRoutePage').then((module) => ({ default: module.UserAccessRoutePage })),
-);
-const UsersPage = lazy(() => import('@/modules/roles/users/UsersPage').then((module) => ({ default: module.UsersPage })));
 const MyAccessPage = lazy(() => import('@/modules/roles/UserAccessPage').then((module) => ({ default: module.MyAccessPage })));
 const TasksPage = lazy(() => import('@/modules/tasks/TasksPage').then((module) => ({ default: module.TasksPage })));
-const RulesPage = lazy(() => import('@/modules/tasks/admin/RulesPage').then((module) => ({ default: module.RulesPage })));
-const ExitPlansPage = lazy(() =>
-  import('@/modules/tasks/exitPlans/ExitPlansPage').then((module) => ({ default: module.ExitPlansPage })),
-);
 const TaskRoutePage = lazy(() =>
   import('@/modules/tasks/TaskRoutePage').then((module) => ({ default: module.TaskRoutePage })),
 );
+
+// Settings, catalogues and access: a few people open them now and then, so what they need to load is a file of its own.
+const CompanyPage = settingsPage('CompanyPage');
+const SettingsHubPage = settingsPage('SettingsHubPage');
+const SettingsRoutePage = settingsPage('SettingsRoutePage');
+const AuditPage = settingsPage('AuditPage');
+const StructureGapPage = settingsPage('StructureGapPage');
+const FieldsPage = settingsPage('FieldsPage');
+const GroupsPage = settingsPage('GroupsPage');
+const GroupRoutePage = settingsPage('GroupRoutePage');
+const WorkLocationsPage = settingsPage('WorkLocationsPage');
+const BusinessUnitsPage = settingsPage('BusinessUnitsPage');
+const GradesPage = settingsPage('GradesPage');
+const AreasPage = settingsPage('AreasPage');
+const FileUpdatePage = settingsPage('FileUpdatePage');
+const JisrImportPage = settingsPage('JisrImportPage');
+const RequestTypesPage = settingsPage('RequestTypesPage');
+const RequestTypeRoutePage = settingsPage('RequestTypeRoutePage');
+const LeaveAdminPage = settingsPage('LeaveAdminPage');
+const PatternsPage = settingsPage('PatternsPage');
+const PatternEditorRoutePage = settingsPage('PatternEditorRoutePage');
+const SpecialCasesPage = settingsPage('SpecialCasesPage');
+const PoliciesPage = settingsPage('PoliciesPage');
+const PunchPlacesPage = settingsPage('PunchPlacesPage');
+const EntryNamesPage = settingsPage('EntryNamesPage');
+const PayGroupsPage = settingsPage('PayGroupsPage');
+const GroupSettingsPage = settingsPage('GroupSettingsPage');
+const PayCalculationSettingsPage = settingsPage('PayCalculationSettingsPage');
+const CustodyTypesPage = settingsPage('CustodyTypesPage');
+const ViolationTypesPage = settingsPage('ViolationTypesPage');
+const LetterTemplatesPage = settingsPage('LetterTemplatesPage');
+const AlertSettingsPage = settingsPage('AlertSettingsPage');
+const EmailSettingsPage = settingsPage('EmailSettingsPage');
+const EmailLogPage = settingsPage('EmailLogPage');
+const RolesPage = settingsPage('RolesPage');
+const RolesRoutePage = settingsPage('RolesRoutePage');
+const UserAccessRoutePage = settingsPage('UserAccessRoutePage');
+const UsersPage = settingsPage('UsersPage');
+const RulesPage = settingsPage('RulesPage');
+const ExitPlansPage = settingsPage('ExitPlansPage');
 
 /** Path → page. Admin pages: ux/02-company-admin.md (users + roles come with T-0096 part B). */
 /**
@@ -352,6 +310,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/loans/mine': MyLoansPage,
   '/loans/manage': LoansPage,
   '/loans/missing-consent': MissingConsentPage,
+  '/trips/mine': MyTripsPage,
+  '/trips/manage': TripsPage,
   '/custody': AssetsPage,
   '/custody/assets': AssetsPage,
   '/custody/assignments': AssignmentsPage,

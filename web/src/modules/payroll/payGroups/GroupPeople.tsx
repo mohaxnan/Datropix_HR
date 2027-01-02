@@ -82,30 +82,20 @@ export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: {
       title={t('paySettings.part.people')}
       about={list.month ? t(list.searched ? 'paySettings.people.found' : 'paySettings.people.count', { n: list.total, month: monthLabel(list.month) }) : undefined}
       action={
-        mayManage && (group.active || mayMove) ? (
-          <div className="flex flex-wrap gap-2.5">
-            {group.active ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="max-md:h-11"
-                aria-haspopup="dialog"
-                onClick={() => {
-                  onOpen();
-                  setAdding(true);
-                }}
-              >
-                <PlusIcon aria-hidden="true" />
-                {t('landing.menu.place')}
-              </Button>
-            ) : null}
-            {mayMove ? (
-              <Button type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={() => leave(others)}>
-                <ArrowRightLeftIcon aria-hidden="true" />
-                {t('paySettings.people.move')}
-              </Button>
-            ) : null}
-          </div>
+        mayManage && group.active ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="max-md:h-11"
+            aria-haspopup="dialog"
+            onClick={() => {
+              onOpen();
+              setAdding(true);
+            }}
+          >
+            <PlusIcon aria-hidden="true" />
+            {t('landing.menu.place')}
+          </Button>
         ) : null
       }
     >
@@ -134,6 +124,7 @@ export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: {
         salary={!maySalary ? null : open ? (person) => { onOpen(); setSalaryOf(person); } : 'file'}
         // Out of a group is into the default one of the legal entity; out of that one only into another group.
         onRemove={mayManage && home ? () => leave([home]) : null}
+        onMove={mayMove ? () => leave(others) : null}
       />
       {group.is_default ? <p className="text-sm text-muted-foreground">{t('paySettings.people.defaultHint')}</p> : null}
       {salaryOf && open ? (
@@ -174,6 +165,7 @@ function MembersTable({
   mayFile,
   salary,
   onRemove,
+  onMove,
 }: {
   list: MemberPages;
   groups: readonly PayGroup[];
@@ -197,6 +189,7 @@ function MembersTable({
   /** Opens the drawer over the page; 'file' = the pay in his file; null = no right. */
   salary: ((person: GroupPerson) => void) | 'file' | null;
   onRemove: (() => void) | null;
+  onMove: (() => void) | null;
 }) {
   const { t } = usePayrollTranslation();
   const { nameOf, unitOf, labelOf, nextMoveOf, whyNotOf } = usePersonWords(groups);
@@ -264,16 +257,28 @@ function MembersTable({
           {t('paySettings.people.noneChosen')}
         </InlineMessage>
       ) : null}
-      {chosen.length > 0 ? (
+      {onPick && (people.length > 0 || chosen.length > 0) ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-input bg-muted px-3.5 py-2 text-sm">
-          <p role="status" className="font-semibold">
+          <p role="status" className={chosen.length > 0 ? 'font-semibold' : 'text-muted-foreground'}>
             {/* Of a search or a filter the total is that of who matches, not of the group. */}
-            {t(list.searched || state.status !== 'ready' ? 'paySettings.people.chosen' : 'paySettings.people.chosenOf', { n: chosen.length, total: list.total })}
+            {chosen.length === 0
+              ? t('paySettings.people.shownOf', { n: people.length, total: list.total })
+              : t(list.searched || state.status !== 'ready' ? 'paySettings.people.chosen' : 'paySettings.people.chosenOf', { n: chosen.length, total: list.total })}
           </p>
           <ChosenAway away={awayFrom(list, chosen)} onClear={(people) => choose(people, false)} />
-          <Button type="button" variant="ghost" size="sm" className="ms-auto max-md:h-11" onClick={() => onPick?.(new Map())}>
-            {t('paySettings.people.clearChosen')}
-          </Button>
+          <div className="ms-auto flex flex-wrap items-center gap-2">
+            {chosen.length > 0 ? (
+              <Button type="button" variant="ghost" size="sm" className="max-md:h-11" onClick={() => onPick(new Map())}>
+                {t('paySettings.people.clearChosen')}
+              </Button>
+            ) : null}
+            {onMove ? (
+              <Button type="button" variant="outline" size="sm" className="max-md:h-11" aria-haspopup="dialog" onClick={onMove}>
+                <ArrowRightLeftIcon aria-hidden="true" />
+                {t('paySettings.people.move')}
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
       {state.status === 'loading' ? (
@@ -286,7 +291,8 @@ function MembersTable({
         </p>
       ) : (
         <>
-          <PeopleShown list={list} />
+          {/* With nobody chosen the line above the list says it. */}
+          {onPick && chosen.length === 0 ? null : <PeopleShown list={list} />}
           <TableRegion label={t('paySettings.part.people')}>
             <table className="w-full text-sm">
               <caption className="sr-only">{t('paySettings.part.people')}</caption>

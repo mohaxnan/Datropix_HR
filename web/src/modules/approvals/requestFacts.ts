@@ -29,6 +29,7 @@ const CODES = {
     'ADVANCE_DISABLED',
     'WAGE_UNKNOWN',
   ],
+  tripAllowance: ['ACCOMMODATION', 'TRANSPORT', 'FOOD'],
   penaltyKind: [
     'WRITTEN_WARNING',
     'DEDUCTION',
@@ -75,6 +76,8 @@ export type FactValue =
   | { kind: 'monthMinutes'; minutes: number; limit: number | null }
   /** A name in both languages (the company's legal entity). */
   | { kind: 'name'; ar: string; en: string }
+  /** A name as the company wrote it, in one language (a city). */
+  | { kind: 'text'; text: string }
   /** Names of one or more choices: keys under `fact.value.` in the approvals strings. */
   | { kind: 'names'; keys: FactCodes[] }
   /** The violation is named by its own record, not by the request. */
@@ -95,6 +98,7 @@ const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const clock = (value: unknown): value is string => typeof value === 'string' && CLOCK.test(value);
 const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const minutesIn = (value: unknown): FactValue | null => (whole(value) ? { kind: 'minutes', minutes: value } : null);
+const written: FactSpec['read'] = (value) => (typeof value === 'string' && value.trim() ? { kind: 'text', text: value } : null);
 const violation = matching(/\S/, () => ({ kind: 'violation' }));
 /** Basis points of the monthly wage (3333 = 33.33%). */
 const share = (value: unknown): FactValue | null =>
@@ -118,6 +122,7 @@ export const FACT_LABELS = [
   'deduction_total',
   'net_total',
   'left_out_people',
+  'raises_without_past_count',
   'paid_net_total',
   'attendance_left_out_people',
   'attendance_left_out_days',
@@ -165,6 +170,7 @@ export const FACT_LABELS = [
   'earlier_months_paid_less',
   'earlier_months_in_settlement',
   'earlier_months_paid_outside',
+  'attendance_left_out_to_pay',
   'award_below_calculated',
   'leave_below_calculated',
   'termination_type',
@@ -183,6 +189,10 @@ export const FACT_LABELS = [
   'formulas_not_worked_out',
   'settlement_additions',
   'settlement_deductions',
+  'attendance_to_pay',
+  'attendance_to_take',
+  'attendance_days_left_out',
+  'attendance_left_out_to_take',
   'absence_date',
   'absence_hours',
   'absence_minutes',
@@ -192,6 +202,10 @@ export const FACT_LABELS = [
   'overtime_worked',
   'custody_kind',
   'custody_category',
+  'trip_city',
+  'trip_first_day',
+  'trip_last_day',
+  'trip_allowances',
 ] as const;
 type FactLabel = (typeof FACT_LABELS)[number];
 
@@ -243,6 +257,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     // Whom the run pays and their net, as sent (T-0288 S2c). A request of before has neither: its net is of the whole run.
     { key: 'paid_net_total', label: 'paid_net_total', read: money, line: true, lineLabel: true },
     { key: 'left_out_people', label: 'left_out_people', read: count, line: (all) => all.left_out_people !== 0, lineLabel: true },
+    // Raises whose closed months were left unpaid on purpose: who approves from the list reads of them too (q1140-3). Absent = none, or an older request.
+    { key: 'raises_without_past_count', label: 'raises_without_past_count', read: count, line: (all) => all.raises_without_past_count !== 0, unless: (all) => all.raises_without_past_count === 0, lineLabel: true },
     { key: 'net_total', label: 'net_total', read: money, line: (all) => money(all.paid_net_total) === null, lineLabel: true },
     // Said by the server only when there are any.
     { key: 'attendance_unconfirmed_people', label: 'attendance_unconfirmed_people', read: count },
@@ -324,6 +340,14 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'effect', label: 'settle_effect', read: names('settleEffect') },
     { key: 'intended_on', label: 'intended_on', read: date },
   ],
+  // Where, when and with which allowances; what it pays is on its own card (T-0270).
+  business_trip: [
+    { key: 'city', label: 'trip_city', read: written, line: true },
+    { key: 'first_day', label: 'trip_first_day', read: date, line: true },
+    { key: 'last_day', label: 'trip_last_day', read: date },
+    { key: 'days', label: 'days', read: count, line: true, lineLabel: true },
+    { key: 'allowances', label: 'trip_allowances', read: names('tripAllowance') },
+  ],
   custody_request: [
     { key: 'kind', label: 'custody_kind', read: names('custodyKind') },
     { key: 'category', label: 'custody_category', read: names('custodyCategory'), line: true },
@@ -343,6 +367,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     // Less than the calculated amount by hand: before anything else, in the line too (T-0290).
     // So are additions below what was decided for earlier months (T-0280 S7).
     { key: 'earlier_months_paid_less', label: 'earlier_months_paid_less', read: money, line: true, lineLabel: true },
+    // And what he is owed for changed attendance days that was left out with a reason.
+    { key: 'attendance_left_out_to_pay', label: 'attendance_left_out_to_pay', read: money, line: true, lineLabel: true },
     { key: 'award_below_calculated', label: 'award_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'leave_below_calculated', label: 'leave_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'termination_type', label: 'termination_type', read: names('terminationType'), line: true },
@@ -363,6 +389,10 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'formulas_not_worked_out', label: 'formulas_not_worked_out', read: count },
     { key: 'settlement_additions', label: 'settlement_additions', read: money },
     { key: 'settlement_deductions', label: 'settlement_deductions', read: money },
+    { key: 'attendance_to_pay', label: 'attendance_to_pay', read: money },
+    { key: 'attendance_to_take', label: 'attendance_to_take', read: money },
+    { key: 'attendance_days_left_out', label: 'attendance_days_left_out', read: count },
+    { key: 'attendance_left_out_to_take', label: 'attendance_left_out_to_take', read: money },
     { key: 'earlier_months_in_settlement', label: 'earlier_months_in_settlement', read: count },
     { key: 'earlier_months_paid_outside', label: 'earlier_months_paid_outside', read: count },
   ],

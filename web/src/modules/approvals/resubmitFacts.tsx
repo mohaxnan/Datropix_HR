@@ -37,6 +37,7 @@ const AFTER_CANCEL = [
   'attendance_correction',
   'short_absence',
   'overtime_request',
+  'business_trip',
   'letter',
   'loan',
   'loan_change',

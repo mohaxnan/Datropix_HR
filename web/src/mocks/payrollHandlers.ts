@@ -60,6 +60,7 @@ import { type TicketsMock, createTicketsMock, ticketPolicyHandlers } from './tic
 import { type HoursMock, createHoursMock, hourPolicyHandlers } from './hourPolicyHandlers';
 import { type InsurancePeopleMock, createInsurancePeopleMock, insurancePeopleHandlers } from './insurancePeopleMock';
 import { type TripsMock, createTripsMock, tripPeople, tripPolicyHandlers } from './tripPolicyHandlers';
+import { rowLoanTypes, withLoanTypes } from './loanColumns';
 import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import type { SalaryChangeOfMonth } from '@/modules/payroll/run/changesInMonth';
@@ -443,8 +444,8 @@ function changesInMonth(db: PayrollDb, run: PayrollRun, stored: Parameters<typeo
 export function calculate(db: PayrollDb, run: PayrollRun) {
   // An open run that was never locked takes the day basis and the part month of today (T-0286).
   if (run.day_rules && run.pay_group_id && !run.locked_at) {
-    const { day_basis, proration } = dayRulesOf(db, run.pay_group_id);
-    run.day_rules = { ...run.day_rules, day_basis, proration };
+    const { day_basis, proration, worked_days } = dayRulesOf(db, run.pay_group_id);
+    run.day_rules = { ...run.day_rules, day_basis, proration, worked_days };
   }
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);
@@ -817,7 +818,7 @@ const outsideOf = (slip: Payslip) => byHandSums(slip.facts.outside_run).toPay;
 
 /** `GET …/columns` as a whole: the columns, the run's sums by group and each payslip's, by employee code. */
 export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Payslip[]) {
-  const rows = [...slips].sort((a, b) => a.employee_code.localeCompare(b.employee_code)).map((slip) => ({ employee_id: slip.employee_id, totals: groupTotals(db, slip), outside_run: outsideOf(slip), outside_run_excess: byHandSums(slip.facts.outside_run).excess, note_count: noteCount(db, runId, slip.employee_id) }));
+  const rows = [...slips].sort((a, b) => a.employee_code.localeCompare(b.employee_code)).map((slip) => ({ employee_id: slip.employee_id, totals: groupTotals(db, slip), outside_run: outsideOf(slip), outside_run_excess: byHandSums(slip.facts.outside_run).excess, note_count: noteCount(db, runId, slip.employee_id), loan_types: rowLoanTypes(slip) }));
   const totals = rows.reduce<Required<RunGroupTotals>>(
     (sum, { totals: row }) => ({
       fixed_pay: sum.fixed_pay + row.fixed_pay,
@@ -833,7 +834,7 @@ export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Paysl
     }),
     { fixed_pay: 0, allowances: 0, cost: 0, loan_payouts: 0, loan_installments: 0, additions: 0, gross: 0, deductions: 0, net: 0, employer: 0 },
   );
-  const columns = runColumns(db, slips);
+  const columns = withLoanTypes(runColumns(db, slips), slips);
   const outside = new Map<string, Required<Schemas['RunOutsideItem']>>();
   for (const slip of slips) {
     const his = slip.facts.outside_run ?? [];

@@ -2,7 +2,7 @@ import { type ReactNode, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import { useSelfServiceOnly } from '@/lib/selfService';
-import { ThemeScopeProvider, isPaySettingsPath, isSettingsPath, themeScopeOf } from '@/lib/themeScope';
+import { ControlLookProvider, ThemeScopeProvider, isPaySettingsPath, isSettingsPath, themeScopeOf } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
 import { mayListRoute } from '../routePermissions';
 import { useLocationSearch } from '../router';
@@ -72,7 +72,7 @@ export function AppShell({ children, currentPath = window.location.pathname }: A
                   <PayrollTabs currentPath={currentPath} />
                 </div>
               ) : null}
-              {children}
+              <ControlLookProvider value={isPaySettingsPath(currentPath) ? 'settings' : undefined}>{children}</ControlLookProvider>
             </div>
           </main>
         </ThemeScopeProvider>

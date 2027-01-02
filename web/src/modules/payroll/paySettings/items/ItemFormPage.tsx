@@ -9,6 +9,7 @@ import { BasisFields } from '../../NameBasis';
 import type { PayItem, PayItemKind } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard, SettingsHead } from '../SettingsHead';
+import { useSettingsGroup } from '../settingsGroup';
 import { ItemPaymentFields } from './ItemPaymentFields';
 import { ItemValueFields, useSettableGroups } from './ItemValueFields';
 import type { ItemTasks } from './ItemsCard';
@@ -69,13 +70,15 @@ export function ItemFormPage({ asked, ...props }: Props & { asked: string }) {
 
 export function FormHead({ kind, ...props }: { kind: PayItemKind; title: string; actions?: ReactNode }) {
   const { t } = usePayrollTranslation();
-  return <SettingsHead {...props} above={{ title: t('paySettings.menu.components'), href: itemsHref(kind) }} pinned />;
+  const { keep } = useSettingsGroup();
+  return <SettingsHead {...props} above={{ title: t('paySettings.menu.components'), href: keep(itemsHref(kind)) }} pinned />;
 }
 
-export function BackLink({ kind, href = itemsHref(kind) }: { kind: PayItemKind; href?: string }) {
+export function BackLink({ kind }: { kind: PayItemKind }) {
   const { t } = usePayrollTranslation();
+  const { keep } = useSettingsGroup();
   return (
-    <Link href={href} className="mb-4 inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+    <Link href={keep(itemsHref(kind))} className="mb-4 inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
       {t(`paySettings.items.form.back.${kind}`)}
     </Link>
   );
@@ -110,6 +113,7 @@ function ItemForm({ kind, opened, tasks, onCode, item, setItem, value }: FormOf 
   const { t } = usePayrollTranslation();
   const nameOf = useItemName();
   const groups = useSettableGroups();
+  const home = useSettingsGroup().keep(itemsHref(kind));
   const formRef = useRef<HTMLFormElement>(null);
   const { onClose, onSaved, onGone, onJoin, ...props } = tasks.formOf(opened);
   /** The list opens a moment after the end; a second press in between is not another save. */
@@ -128,7 +132,7 @@ function ItemForm({ kind, opened, tasks, onCode, item, setItem, value }: FormOf 
       ended.current = true;
       end(...args);
       // He may have got away all the same: then he is not fetched back. A page that is still loading hides this one and keeps it mounted.
-      if (mounted.current && isFormAddress(kind)) guard.goTo(itemsHref(kind));
+      if (mounted.current && isFormAddress(kind)) guard.goTo(home);
     };
   /** Put back from the list of the removed ones while something is typed: the form stays. */
   const [put, setPut] = useState<string | null>(null);
@@ -143,7 +147,7 @@ function ItemForm({ kind, opened, tasks, onCode, item, setItem, value }: FormOf 
     void back.restore({ kind, code });
   };
   const form = useItemForm({ ...props, onRestore, item, setItem, value, groupName: groups.nameOf, onClose: ending(onClose), onSaved: ending(onSaved), onGone: ending(onGone), onJoin: onJoin && ending(onJoin) });
-  const guard = useLeaveGuard(form.unsaved || form.saving, itemsHref(kind));
+  const guard = useLeaveGuard(form.unsaved || form.saving, home);
   const { trouble, fields, saving, named } = form;
 
   // After half a save the address is that of the item: opened again, it is not added twice.
@@ -162,7 +166,7 @@ function ItemForm({ kind, opened, tasks, onCode, item, setItem, value }: FormOf 
 
   function leaveBy(say: () => void) {
     say();
-    guard.goTo(itemsHref(kind));
+    guard.goTo(home);
   }
 
   async function submit(event: FormEvent) {

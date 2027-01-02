@@ -44,10 +44,10 @@ function LeaveSettings({ settings, data }: { settings: Settings; data: Settlemen
       <LeastDays settings={settings} data={data} disabled={disabled} />
       {data.may_change ? null : <InlineMessage>{t('settings.readOnly')}</InlineMessage>}
       <section aria-label={t('settings.leavePay.title')} className="flex flex-col gap-4 rounded-card border border-border bg-card p-4 md:p-6">
-        {group ? (
+        {data.groups.length > 0 ? (
           <>
-            <GroupSelect groups={data.groups} value={group.pay_group_id} disabled={settings.saving} onChange={choice.choose} />
-            <LeavePay key={group.pay_group_id} group={group} settings={settings} coming={data.not_in_effect.includes('LEAVE_PAY_BASIS')} disabled={disabled} onDirty={choice.mark} />
+            <GroupSelect groups={data.groups} value={group?.pay_group_id ?? ''} disabled={settings.saving} onChange={choice.choose} />
+            {group ? <LeavePay key={group.pay_group_id} group={group} settings={settings} coming={data.not_in_effect.includes('LEAVE_PAY_BASIS')} disabled={disabled} onDirty={choice.mark} /> : null}
           </>
         ) : (
           <EmptyState headingLevel={2} title={t('settings.noGroups')} />

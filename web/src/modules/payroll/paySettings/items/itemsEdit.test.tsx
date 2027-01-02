@@ -416,15 +416,42 @@ describe('switches with a rule of their own', () => {
   it('what no page fills yet is locked, and says why to everybody', async () => {
     const { user } = await open('additions', setup());
     const why = 'لا يُوقف هذا البند ولا يُحذف الآن، لأن الصفحة التي تملؤه لم تتوفر بعد.';
-    for (const code of ['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP']) {
-      expect(row(code).getByRole('switch')).toBeDisabled();
-      expect(row(code).getByRole('switch')).toHaveAccessibleName(expect.stringContaining(why));
-    }
+    expect(row('ADD_READY_EXPENSE_CLAIM').getByRole('switch')).toBeDisabled();
+    expect(row('ADD_READY_EXPENSE_CLAIM').getByRole('switch')).toHaveAccessibleName(expect.stringContaining(why));
+    expect(row('ADD_READY_BUSINESS_TRIP').getByRole('switch')).toBeEnabled();
     await user.click(row('ADD_READY_EXPENSE_CLAIM').getByRole('button', { name: /^معلومات عن/ }));
     expect(await screen.findByText(why)).toBeInTheDocument();
     await user.keyboard('{Escape}');
     await user.click(row('ADD_READY_EXPENSE_CLAIM').getByRole('button', { name: /^حذف/ }));
     expect((await dialog()).queryByRole('button', { name: 'حذف' })).toBeNull();
+  });
+
+  const OPEN_TRIPS = /^لا يُوقف هذا البند ولا يُحذف الآن، لأن رحلات عمل تنتظر القرار، أو اعتُمدت بمبلغ لم يدخل مسيرًا بعد\. عددها: 3\./;
+  const openTrips = (field: string) => () =>
+    HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: 'r', details: [{ field, code: 'IN_OPEN_TRIPS' }, { field: 'trip_count', code: '3' }] } }, { status: 409 });
+
+  it('business trips stay on while trips are open, with their number and the way to them; else they go off', async () => {
+    let held = true;
+    const api = setup([http.patch(ITEM, () => (held ? openTrips('stopped')() : undefined))]);
+    const { user } = await open('additions', api, { codes: [...ALL, 'payroll.trip.read', 'payroll.trip.manage'] });
+    await user.click(row('ADD_READY_BUSINESS_TRIP').getByRole('switch'));
+    const question = await dialog();
+    expect(await question.findByText(OPEN_TRIPS)).toBeInTheDocument();
+    expect(question.getByRole('link', { name: 'افتح رحلات الموظفين' })).toHaveAttribute('href', '/trips/manage');
+    expect(question.getByText('لا يمكن طلب رحلة عمل جديدة ما دام موقوفًا.')).toBeInTheDocument();
+    held = false;
+    await user.click(question.getByRole('button', { name: 'إيقاف' }));
+    expect(await screen.findByText('أُوقف «رحلة عمل».')).toBeInTheDocument();
+  });
+
+  it('deleting it is refused the same way; who may not open the trips gets no link', async () => {
+    const api = setup([http.delete(ITEM, openTrips('code'))]);
+    const { user } = await open('additions', api);
+    await user.click(row('ADD_READY_BUSINESS_TRIP').getByRole('button', { name: /^حذف/ }));
+    const question = await dialog();
+    await user.click(question.getByRole('button', { name: 'حذف' }));
+    expect(await question.findByText(OPEN_TRIPS)).toBeInTheDocument();
+    expect(question.queryByRole('link')).toBeNull();
   });
 
   it('housing stays on while somebody has it in the contract, with the number of people; else it goes off at once', async () => {

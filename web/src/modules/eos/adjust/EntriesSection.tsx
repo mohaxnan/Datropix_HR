@@ -205,7 +205,7 @@ function AddEntryDialog({ settlement, kind, onRead, onDone, onClose }: DraftDial
         </Field>
         <div role="status" className="flex flex-col gap-2 empty:hidden">
           {names.settled && names.items.length === 0 && values.name.trim() ? <p className="text-sm text-muted-foreground">{t('adjust.entries.noMatch')}</p> : null}
-          {twice ? <InlineMessage tone="warning">{payroll(`names.twice.${twice}`)}</InlineMessage> : null}
+          {twice ? <InlineMessage tone="warning">{twice === 'ADD_READY_BUSINESS_TRIP' ? t('adjust.entries.tripHere') : payroll(`names.twice.${twice}`)}</InlineMessage> : null}
         </div>
         {names.failure ? <ApiFailureState failure={names.failure} onRetry={names.again} /> : null}
         <EntryNamesLink />

@@ -3,6 +3,7 @@ import { CUSTODY_PATHS } from '@/modules/custody/paths';
 import { LETTERS_PATHS } from '@/modules/letters/paths';
 import { LOANS_PATHS } from '@/modules/loans/paths';
 import { TIME_PATHS } from '@/modules/time/paths';
+import { TRIPS_PATHS } from '@/modules/trips/paths';
 import type { AvailableType } from './approvalsTypes';
 
 type TypeRef = Pick<AvailableType, 'module' | 'code'>;
@@ -52,6 +53,7 @@ const TYPE_SCREENS: Readonly<Record<string, ModuleScreens>> = {
     // The same rights as a short absence (T-0207 slice 2).
     onBehalf: PERMISSION.timeCorrectionSubmitOnBehalf,
   },
+  business_trip: { mine: TRIPS_PATHS.ask, forEmployee: TRIPS_PATHS.manageFor, onBehalf: PERMISSION.tripRequestOnBehalf },
 };
 
 /** Built-in types that start on a record (a change starts on the loan itself), not on their module's request page. */

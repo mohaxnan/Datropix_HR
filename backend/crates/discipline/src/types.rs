@@ -10,7 +10,7 @@ use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Utc};
 use db::TenantTx;
 use kernel::{AppError, Timestamp};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
@@ -173,7 +173,7 @@ pub struct ViolationTypeInput {
     /// 1 to 10 steps, the 1st occurrence first; the last one applies to every later occurrence.
     pub penalties: Vec<Penalty>,
     pub active: bool,
-    /// Omitted or null: stays as it is.
+    /// Omitted or null: none is stated.
     pub severity: Option<ViolationSeverity>,
     /// Omitted or null: stays as it is.
     pub attachments_required: Option<bool>,
@@ -189,11 +189,20 @@ impl ViolationTypeInput {
             name_en: self.name_en.clone(),
             penalties: self.penalties.clone(),
             active: self.active,
-            severity: self.severity,
+            severity: Some(self.severity),
             attachments_required: self.attachments_required,
             applies_to: self.applies_to.clone(),
         }
     }
+}
+
+/// A field sent as `null` is `Some(None)`; a field not sent stays `None` (serde default).
+fn present<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 /// The editable part of a violation type (full replacement).
@@ -211,8 +220,10 @@ pub struct ViolationTypeUpdate {
     /// 1 to 10 steps, the 1st occurrence first; the last one applies to every later occurrence.
     pub penalties: Vec<Penalty>,
     pub active: bool,
-    /// Omitted or null: stays as it is.
-    pub severity: Option<ViolationSeverity>,
+    /// Omitted: stays as it is; null: none is stated any more.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<ViolationSeverity>))]
+    #[serde(default, deserialize_with = "present")]
+    pub severity: Option<Option<ViolationSeverity>>,
     /// Omitted or null: stays as it is.
     pub attachments_required: Option<bool>,
     /// Whom it applies to; omitted or null: stays as it is.
@@ -417,7 +428,7 @@ pub async fn create(
     .bind(d.name_en.trim())
     .bind(serde_json::to_value(&d.penalties).map_err(|_| AppError::internal())?)
     .bind(d.active)
-    .bind(d.severity.map(ViolationSeverity::db_value))
+    .bind(d.severity.flatten().map(ViolationSeverity::db_value))
     .bind(d.attachments_required.unwrap_or(false))
     .bind(stored(d.applies_to.as_ref())?)
     .fetch_optional(&mut *tx)
@@ -481,7 +492,7 @@ pub async fn update(
     }
     sqlx::query(
         "UPDATE discipline_violation_types SET category = $3, name_ar = $4, name_en = $5, penalties = $6, \
-         active = $7, needs_verification = needs_verification AND $12, severity = COALESCE($8, severity), \
+         active = $7, needs_verification = needs_verification AND $12, severity = CASE WHEN $13 THEN $8 ELSE severity END, \
          attachments_required = COALESCE($9, attachments_required), \
          applies_to = CASE WHEN $10 THEN $11 ELSE applies_to END WHERE tenant_id = $1 AND code = $2",
     )
@@ -492,11 +503,12 @@ pub async fn update(
     .bind(input.name_en.trim())
     .bind(serde_json::to_value(&input.penalties).map_err(|_| AppError::internal())?)
     .bind(input.active)
-    .bind(input.severity.map(ViolationSeverity::db_value))
+    .bind(input.severity.flatten().map(ViolationSeverity::db_value))
     .bind(input.attachments_required)
     .bind(input.applies_to.is_some())
     .bind(stored(input.applies_to.as_ref())?)
     .bind(only_switched(&before, input))
+    .bind(input.severity.is_some())
     .execute(&mut *tx)
     .await
     .map_err(query_failed("update violation type"))?;
@@ -681,9 +693,7 @@ fn only_switched(before: &ViolationType, input: &ViolationTypeUpdate) -> bool {
         && input.name_ar.trim() == before.name_ar
         && input.name_en.trim() == before.name_en
         && input.penalties == before.penalties
-        && input
-            .severity
-            .is_none_or(|new| Some(new) == before.severity)
+        && input.severity.is_none_or(|new| new == before.severity)
         && input
             .attachments_required
             .is_none_or(|new| new == before.attachments_required)

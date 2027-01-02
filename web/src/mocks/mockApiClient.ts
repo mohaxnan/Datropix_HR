@@ -24,6 +24,7 @@ import { seedDrafts } from './draftHandlers';
 import { seedDisciplineDemo, seedReports } from './disciplineDemo';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
+import { differenceLine } from './settlementDifferencesMock';
 import { addMockSettlement, createEosDb, createEosHandlers, giveMockExit, recalculateMockSettlement } from './eosHandlers';
 import { addMockExitCase, confirmMockExitCase, createExitCasesDb, createExitCasesHandlers } from './exitCasesMock';
 import { confirmMockExit, createExitPlansDb, createExitPlansHandlers } from './exitPlansMock';
@@ -62,6 +63,7 @@ import { createSheetDb, createSheetHandlers } from './sheetHandlers';
 import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
 import { linkTaskRules } from './taskRunsMock';
 import { createTasksDb, createTasksHandlers, seedAnswerTasks } from './tasksHandlers';
+import { createTripRequestHandlers, createTripRequestsDb, seedTrips } from './tripRequestHandlers';
 import { seedOvertimeRequests } from './overtimeRequestHandlers';
 import { seedShortAbsences } from './shortAbsenceHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
@@ -208,6 +210,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   });
   seedShortAbsences(time);
   seedOvertimeRequests(time);
+  const tripRequests = createTripRequestsDb({ trips: payroll.trips, employees: people.employees, approvals, today: people.today });
+  seedTrips(tripRequests);
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
   linkGroupsToApprovals(people.groups, approvals);
   const tasks = createTasksDb({ people });
@@ -267,6 +271,12 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
       { part: 'LEAVE', amount: rejected.leave_encashment - 100_000, calculated: rejected.leave_encashment, is_calculated: false, reason: 'أيام أخذها ولم تُسجّل بعد', by: null, at: rejected.created_at },
     ],
   });
+  // Days of closed months that changed: one in the net, one left out, one whose overtime waits for an answer.
+  eos.differences.set(rejected.id, [
+    differenceLine(addDays(people.today, -52), { amount: 18_500 }),
+    differenceLine(addDays(people.today, -47), { amount: 6_000, state: 'LEFT_OUT', choice: { choice: 'LEAVE_OUT', accepted_minutes: null, reason: 'صُرف له نقدًا الشهر الماضي', chosen_at: rejected.created_at, chosen_by: null } }),
+    differenceLine(addDays(people.today, -45), { cause: 'PUNCH', state: 'OVERTIME_OPEN', amount: null, priced: 9_000, overtime_waiting_minutes: 90, overtime_offered_minutes: 60 }),
+  ]);
   recalculateMockSettlement(eos, rejected);
   const draftOnly = (ownerId: string, action: string) => {
     const of = eos.settlements.find(({ id }) => [...(eos.byHand.get(id)?.entries ?? []), ...(eos.byHand.get(id)?.remarks ?? [])].some((one) => one.id === ownerId));
@@ -372,6 +382,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createSheetBoardHandlers(sheet),
     ...createTodayHandlers(),
     ...createSickReviewHandlers(payroll),
+    ...createTripRequestHandlers(tripRequests),
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),
     ...createEosHandlers(eos),

@@ -20,7 +20,7 @@ import { CUTOFF, type GroupSettings, PAY_DAY, SHARING, SOURCE } from './groupSet
 import { payGroupsApi } from './payGroupsApi';
 import { usePaidInSar } from './usePaidInSar';
 import type { PayGroup } from './payGroupsModel';
-import { useGroupName } from './PayGroupUi';
+import { Riyal, useGroupName } from './PayGroupUi';
 import { LeaveQuestion } from './SaveLine';
 import { useSavedPart } from './useSavedPart';
 
@@ -33,7 +33,7 @@ interface DataProps {
   onChanged: (after: PayGroup, message: string) => void;
 }
 
-/** The first part: the names, the pay day and the state of the group, where attendance comes from, its payslips, and how a day's wage is calculated. */
+/** The first part: the names and days of the group, its currency, where attendance comes from, its payslips, how a day's wage is calculated, and whether it is on. */
 export function GroupData(props: DataProps) {
   const client = useApiClient();
   const groupId = props.group.id;
@@ -115,6 +115,10 @@ function Cards({ group, runs, entity, onOpen, onChanged, payDay, below }: DataPr
         {payDay}
       </SettingsCard>
 
+      <CurrencyCard />
+      {below}
+      <GroupCalcSettings groupId={group.id} latest={latest} />
+
       <SettingsCard
         id="pay-group-state"
         title={t('paySettings.data.state')}
@@ -141,10 +145,6 @@ function Cards({ group, runs, entity, onOpen, onChanged, payDay, below }: DataPr
         </div>
       </SettingsCard>
 
-      <CurrencyCard />
-      {below}
-      <GroupCalcSettings groupId={group.id} latest={latest} />
-
       {task === 'rename' ? (
         <RenameGroupDialog group={group} onClose={() => setTask(null)} onSaved={(after) => saved(after, t('groups.done.renamed', { name: groupName(after) }))} />
       ) : task === 'switch' ? (
@@ -159,8 +159,7 @@ function CurrencyCard() {
   const { t } = usePayrollTranslation();
   if (!usePaidInSar()) return null;
   return (
-    <SettingsCard id="pay-group-currency" title={t('paySettings.currency.title')}>
-      <FactStrips facts={[{ label: t('paySettings.currency.name'), value: t('paySettings.currency.SAR') }]} />
+    <SettingsCard id="pay-group-currency" title={t('paySettings.currency.title')} action={<Riyal />}>
       <p className="text-sm text-muted-foreground">{t('paySettings.currency.about')}</p>
     </SettingsCard>
   );

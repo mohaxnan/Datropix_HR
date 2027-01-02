@@ -16,6 +16,7 @@ import { REFUSED } from './LoanTypeDialogs';
 import { WaysFields } from './WaysFields';
 import { cleanName } from './itemChanges';
 import { useItemName } from './itemName';
+import { useSettingsGroup } from '../settingsGroup';
 import { LOANS_HREF } from './itemPaths';
 import { useTrouble } from './itemTrouble';
 import { PAYOUT_WAYS, type ReadTypes, type TypeField, type TypeOutcome, type TypeValues, addType, changeType, differences, pickFields, typeValues } from './loanTypeChanges';
@@ -57,6 +58,7 @@ function serverErrors(failure: ApiFailure): Errors {
 /** The page of a new type (`type` = null) and of one that is there; it stands in the place of the list. */
 export function LoanTypePage({ type: opened, types, perEntity = false, read, ...ends }: Props) {
   const { t } = usePayrollTranslation();
+  const home = useSettingsGroup().keep(LOANS_HREF);
   const client = useApiClient();
   const nameOf = useItemName();
   /** The state the change starts from: read again when somebody else was faster. */
@@ -137,10 +139,10 @@ export function LoanTypePage({ type: opened, types, perEntity = false, read, ...
   }
 
   const unsaved = differences(type ? typeValues(type) : NEW, values).length > 0;
-  const guard = useLeaveGuard(unsaved || saving, LOANS_HREF);
+  const guard = useLeaveGuard(unsaved || saving, home);
   function leave() {
     ended.current = true;
-    guard.goTo(LOANS_HREF);
+    guard.goTo(home);
   }
   function end(say: () => void) {
     say();
@@ -189,7 +191,7 @@ export function LoanTypePage({ type: opened, types, perEntity = false, read, ...
     <>
       <SettingsHead
         title={title}
-        above={{ title: t('paySettings.menu.components'), href: LOANS_HREF }}
+        above={{ title: t('paySettings.menu.components'), href: home }}
         pinned
         actions={
           <>
@@ -203,7 +205,7 @@ export function LoanTypePage({ type: opened, types, perEntity = false, read, ...
         }
       />
       <LeaveQuestion guard={guard} text={t('paySettings.loans.types.leave')} wait={saving ? t('paySettings.loans.types.stillSaving') : undefined} />
-      <Link href={LOANS_HREF} className="mb-4 inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+      <Link href={home} className="mb-4 inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
         {t('paySettings.loans.types.back')}
       </Link>
       <form ref={formRef} id={FORM_ID} noValidate tabIndex={-1} aria-label={title} onSubmit={(event) => void submit(event)} className="mx-auto flex max-w-175 flex-col gap-6 outline-none max-md:pb-20">

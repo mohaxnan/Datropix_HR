@@ -15,6 +15,7 @@ import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { Choice } from './Choice';
 import { DayBasisChoice, DayCost } from './DayBasisChoice';
+import { PartExample, PartMonthChoice } from './PartMonthChoice';
 import { type ChangeOutcome, calcSettingsApi, saveChange } from './calcSettingsApi';
 import {
   type CalculationSettings,
@@ -25,11 +26,15 @@ import {
   type Stated,
   changeOf,
   hasChoice,
+  holdsWith,
+  isByParts,
   isInherited,
   notOffered,
   offeredOf,
+  pairRefused,
   reachedBy,
   statedOf,
+  takesParts,
   takesSetting,
   valueOf,
 } from './calcSettingsModel';
@@ -78,14 +83,23 @@ export function CalcSettingsForm({
   const [taken, setTaken] = useState<Reach | null>(null);
   /** Somebody else changed the settings first: nothing was saved and the form shows what holds now. */
   const [changed, setChanged] = useState(false);
+  /** Two choices that don't go together were to be saved: nothing was sent. */
+  const [apart, setApart] = useState(false);
   const doneRef = useRef<HTMLDivElement>(null);
   const refused = notOffered(failure);
   const anyChoice = SETTINGS.some((setting) => hasChoice(settings, setting));
 
+  const above = groupId ? company : null;
+  const basis = holdsWith(settings, draft, above, 'day_basis');
+  const goApart = (next: Stated) => {
+    const [day, part] = [holdsWith(settings, next, above, 'day_basis'), holdsWith(settings, next, above, 'proration')];
+    return day !== null && part !== null && isByParts(part) && !takesParts(day);
+  };
+
   // What happened is said where a screen reader hears it, and the keyboard goes on from there.
   useEffect(() => {
-    if (done || failure || changed) doneRef.current?.focus();
-  }, [done, failure, changed]);
+    if (done || failure || changed || apart) doneRef.current?.focus();
+  }, [done, failure, changed, apart]);
 
   function showNow(now: CalculationSettings) {
     setDraft(statedOf(now));
@@ -98,6 +112,11 @@ export function CalcSettingsForm({
     setDone(null);
     setFailure(null);
     setChanged(false);
+    setApart(false);
+    if (goApart(next)) {
+      setApart(true);
+      return;
+    }
     const change = changeOf(settings, next);
     if (Object.keys(change).length === 0) {
       setDone('unchanged');
@@ -118,7 +137,7 @@ export function CalcSettingsForm({
       showNow(now);
       return;
     }
-    const reach = reachedBy(now, change, groupId ? company : null);
+    const reach = reachedBy(now, change, above);
     if (reach.runs.length > 0) {
       setSaving(false);
       setAsked({ now, change, reach, text });
@@ -173,8 +192,12 @@ export function CalcSettingsForm({
             mayChange={mayChange}
             saving={saving}
             stated={draft[setting]}
+            basis={basis}
+            apart={goApart(draft)}
+            groupId={groupId}
             onPick={(value) => {
               setDone(null);
+              setApart(false);
               setChanged(false);
               setDraft((before) => ({ ...before, [setting]: value }));
             }}
@@ -207,6 +230,11 @@ export function CalcSettingsForm({
               {t('calc.stale')}
             </InlineMessage>
           ) : null}
+          {apart ? (
+            <InlineMessage tone="danger" role="alert">
+              {t('calc.pair.refused')}
+            </InlineMessage>
+          ) : null}
           {failure && unread ? (
             <InlineMessage tone="danger" role="alert">
               {t('calc.unread')}
@@ -217,6 +245,11 @@ export function CalcSettingsForm({
               <Button type="button" variant="outline" size="sm" className="mt-2 max-md:h-11" onClick={onStale}>
                 {t('calc.readAgain')}
               </Button>
+            </InlineMessage>
+          ) : pairRefused(failure) ? (
+            <InlineMessage tone="danger" role="alert">
+              <p>{t('calc.pair.refused')}</p>
+              {groupId ? null : <p>{t('calc.pair.ofGroup')}</p>}
             </InlineMessage>
           ) : failure ? (
             <SaveFailureMessage failure={failure} denied={t('calc.denied')} />
@@ -284,6 +317,9 @@ function SettingCard({
   mayChange,
   saving,
   stated,
+  basis,
+  apart,
+  groupId,
   onPick,
   onFollowCompany,
 }: {
@@ -295,6 +331,11 @@ function SettingCard({
   saving: boolean;
   /** What the form states now: a value, or null = not stated here. */
   stated: string | null;
+  /** The day basis as it is chosen now; null = the company's, which could not be read. */
+  basis: string | null;
+  /** The part month and the day basis chosen now don't go together. */
+  apart: boolean;
+  groupId: string | null;
   onPick: (value: string | null) => void;
   onFollowCompany: () => void;
 }) {
@@ -308,6 +349,9 @@ function SettingCard({
   // Not stated: a group shows "as the company"; the company shows the value that holds.
   const picked = stated ?? (isGroup ? null : inForce);
   const companyValue = company ? text.label(setting, valueOf(company, setting)) : null;
+
+  /** The part month of the example: what is chosen now, or what holds where nothing is stated. */
+  const shownPart = stated ?? (company ? valueOf(company, setting) : inherited ? inForce : null);
 
   const asCompany = isGroup ? (
     <Choice name={setting} checked={picked === null} label={companyValue ? t('calc.asCompanyNow', { value: companyValue }) : t('calc.asCompany')} about={t('calc.asCompanyHint')} onChange={() => onPick(null)} />
@@ -347,6 +391,8 @@ function SettingCard({
           <legend className="mb-1 text-sm font-semibold">{t(isGroup ? 'calc.chooseGroup' : 'calc.choose')}</legend>
           {setting === 'day_basis' ? (
             <DayBasisChoice settings={settings} picked={picked} companyBasis={company ? valueOf(company, setting) : inherited ? inForce : null} lead={asCompany} onPick={onPick} />
+          ) : setting === 'proration' ? (
+            <PartMonthChoice settings={settings} picked={picked} basis={basis} apart={apart} lead={asCompany} onPick={onPick} />
           ) : (
             <>
               {asCompany}
@@ -369,6 +415,7 @@ function SettingCard({
         </>
       )}
       {setting === 'day_basis' && !choice ? <DayCost settings={settings} basis={inForce} /> : null}
+      {setting === 'proration' && basis && shownPart && offered.includes(shownPart) && !apart ? <PartExample groupId={groupId} basis={basis} proration={shownPart} /> : null}
     </section>
   );
 }
