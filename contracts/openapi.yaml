@@ -13368,6 +13368,77 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-groups/{pay_group_id}/settings/cutoff-preview:
+    get:
+      tags:
+        - payroll
+      operationId: previewPayGroupCutoff
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: day
+          in: query
+          description: The cut-off day to look at, 1-31; omit for the calendar month.
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 31
+            minimum: 1
+      responses:
+        "200":
+          description: The days the next three months without a run would count with this cut-off day (T-0288). Nothing is saved. 404 unknown group; 400 `day` OUT_OF_RANGE. Needs payroll.run.read or a role in this group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroupWindowPreview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-groups/{pay_group_id}/windows/{month}:
+    put:
+      tags:
+        - payroll
+      operationId: setPayGroupWindow
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: path
+          description: "`YYYY-MM`: the month whose salary is paid."
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayGroupWindowInput"
+        required: true
+      responses:
+        "200":
+          description: "The settings of the group with their new `version` (T-0288). The last day whose attendance this one month counts is another one; the cut-off day of the group stays, and the month after begins on the day after. The first day follows from the month before and cannot be chosen. An open run of the month has to be calculated again. Not for use yet and not complete: a day of the month before is priced with the pay of this month, also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day, and of somebody who moves into a group that pays from the confirmed sheet from the day after his last cut-off to the end of that month; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. The same warning names the days of a month that had no run or was skipped: they are not counted by themselves. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (more than a year ahead), `to` OUT_OF_RANGE (not a day of that month); 409 `expected_version` STALE_VERSION, `month` GROUP_RUN_SENT (the run was sent or ever locked), LATER_MONTH_OPENED, `to` SHEET_IS_MONTHLY (the group, or its open run, does not take its attendance LIVE or from NONE by its own choice). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new day."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroupSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/trip-policies:
     get:
       tags:
@@ -26503,6 +26574,19 @@ components:
         company_attendance_source:
           $ref: "#/components/schemas/SheetAttendanceSource"
           description: The company's setting `payroll.attendance_source`.
+        cutoff_day:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: |-
+            The cut-off day (T-0288): 1-31, the last day in a shorter month. A run counts absence, lateness, unpaid leave and reduced
+            sick days up to this day of its month, and the next run from the day after; the salary stays that of the calendar month.
+            Null = the calendar month. **Not for use yet; not complete:** a day of the month before is priced with the pay of this month,
+            also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of
+            his last month to his last day, and of somebody who moves into a group that pays from the confirmed sheet from the day
+            after his last cut-off to the end of that month; his payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days.
+            Somebody who joins after the cut-off is paid in his own month. Always sent.
         email_ready:
           type: boolean
           description: |-
@@ -26511,6 +26595,9 @@ components:
         may_change:
           type: boolean
           description: The caller may change them.
+        next_window:
+          $ref: "#/components/schemas/PayGroupWindow"
+          description: The days the open run counts, else those of the next month without a run (T-0288). Always sent.
         pay_day:
           type:
             - integer
@@ -26540,6 +26627,16 @@ components:
             - $ref: "#/components/schemas/SheetAttendanceSource"
               description: Null = follow the company.
             - type: "null"
+        cutoff_day:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: |-
+            1-31, or null for the calendar month; left out = it stays (T-0288). See `cutoff_day` of the answer for the days that no run
+            counts yet.
+          maximum: 31
+          minimum: 1
         expected_version:
           type: integer
           format: int32
@@ -43060,6 +43157,90 @@ components:
             format: uuid
           description: "Who is taken out, at most 10,000: the default policy holds for them, else their contract. Whoever is not in it is passed over."
       additionalProperties: false
+    AttendanceWindow:
+      type: object
+      description: A first and a last day, both counted.
+      required:
+        - from
+        - to
+      properties:
+        from:
+          $ref: "#/components/schemas/CivilDate"
+        to:
+          $ref: "#/components/schemas/CivilDate"
+    PayGroupWindow:
+      type: object
+      description: The days one month of a pay group counts.
+      required:
+        - month
+        - from
+        - to
+        - days
+        - set_by_hand
+      properties:
+        days:
+          type: integer
+          format: int64
+          description: "How many days it has: another number than usual in the first month after a change."
+        from:
+          $ref: "#/components/schemas/CivilDate"
+        month:
+          type: string
+          description: "`YYYY-MM`: the month whose salary is paid."
+        set_by_hand:
+          type: boolean
+          description: The last day was set by hand for this month.
+        to:
+          $ref: "#/components/schemas/CivilDate"
+    PayGroupWindowInput:
+      type: object
+      description: Another last day for one month.
+      required:
+        - to
+        - expected_version
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` of the group's settings the caller read.
+        to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: A day of that month; null = the cut-off day again.
+            - type: "null"
+      additionalProperties: false
+    PayGroupWindowPreview:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupWindow"
+          description: The next three months without a run, in order.
+    PayslipWindow:
+      type: object
+      description: The days of a payslip whose attendance and leave were counted, when they are not those of its month (T-0288).
+      required:
+        - from
+        - to
+      properties:
+        from:
+          $ref: "#/components/schemas/CivilDate"
+        not_counted:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttendanceWindow"
+          description: |-
+            Days of his that no run counts: between the last run that counted him and this one, when a month had no run or was skipped; of a
+            leaver after the cut-off of his last run; and before the month for somebody who came from a group with a cut-off day into one
+            that pays from the confirmed sheet. Not sent when there are none.
+        not_taken:
+          $ref: "#/components/schemas/Money"
+          description: "Halalas: what these days cost above the salary of the month. It was not taken, and no later run takes it."
+        to:
+          $ref: "#/components/schemas/CivilDate"
     TripCity:
       type: object
       description: A city a trip policy can name.
@@ -46026,8 +46207,7 @@ components:
           description: >-
             The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent.
           items:
-            type: string
-            format: date
+            $ref: "#/components/schemas/CivilDate"
         difference:
           $ref: "#/components/schemas/Money"
           description: >-
@@ -46096,8 +46276,7 @@ components:
           description: >-
             The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent.
           items:
-            type: string
-            format: date
+            $ref: "#/components/schemas/CivilDate"
         difference:
           $ref: "#/components/schemas/Money"
           description: >-
@@ -46910,6 +47089,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+        attendance_window:
+          $ref: "#/components/schemas/AttendanceWindow"
+          description: |-
+            The days whose absence, lateness, unpaid leave and reduced sick days the run counts (T-0288): its calendar month, or from
+            one cut-off day of its pay group to the next. The salary is always that of the calendar month. Always sent.
         calculated_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -46940,6 +47124,13 @@ components:
           description: |-
             A trial run (T-0244 S9): calculated and exported, never sent, locked or paid, deletable; its payslips are
             never the employees'. Always sent.
+        last_entry_file:
+          oneOf:
+            - $ref: "#/components/schemas/RunEntryFile"
+              description: |-
+                The last file of entries that was saved in this run (T-0280 S5): when, by whom and the counts; null when none was. Always
+                sent.
+            - type: "null"
         legal_entity_id:
           type: string
           format: uuid
@@ -46986,13 +47177,6 @@ components:
           oneOf:
             - $ref: "#/components/schemas/RunPaymentSummary"
               description: Who was paid and who is still due (T-0150). Sent for a LOCKED run only.
-            - type: "null"
-        last_entry_file:
-          oneOf:
-            - $ref: "#/components/schemas/RunEntryFile"
-              description: |-
-                The last file of entries that was saved in this run (T-0280 S5): when, by whom and the counts; null when none was.
-                Always sent.
             - type: "null"
         payslips_shared_from:
           oneOf:
@@ -47866,8 +48050,7 @@ components:
           description: >-
             The days of this month whose change HR settled outside payroll, when a correction from the data of today moves what the days and hours of the month are priced from. It does not price them again, and what they are worth more or less is settled outside payroll too. Else empty. Always sent.
           items:
-            type: string
-            format: date
+            $ref: "#/components/schemas/CivilDate"
     PayslipCorrectionCancelInput:
       type: object
       description: "Why a correction is closed without a run."
@@ -48687,32 +48870,11 @@ components:
         - not_priced
         - differences
       properties:
-        waiting:
+        differences:
           type: array
           items:
-            $ref: "#/components/schemas/WaitingDifference"
-          description: Differences against him that this payslip does not take, and why (T-0229). Not sent when there are none.
-        source:
-          $ref: "#/components/schemas/SheetAttendanceSource"
-        sheets:
-          type: array
-          items:
-            $ref: "#/components/schemas/PayslipSheet"
-          description: |-
-            The sheets that hold his days of the month: one, or two when he moved between legal entities. Empty
-            unless the source is CONFIRMED_SHEET.
-        left_out:
-          type: boolean
-          description: |-
-            The sheet does not count him (HR left him out, or he was recorded after the confirmation):
-            attendance changed nothing here.
-        exempt:
-          description: >-
-            T-0284: what was counted on his days exempt from attendance deductions. It costs nothing and is in none of the other
-            numbers of the payslip. Not sent when there is none.
-          oneOf:
-            - $ref: "#/components/schemas/ExemptAttendance"
-            - type: "null"
+            $ref: "#/components/schemas/PaidDifference"
+          description: Differences of earlier months this payslip settles.
         excused_days:
           type: integer
           format: int64
@@ -48721,6 +48883,25 @@ components:
           type: integer
           format: int64
           description: "Minutes an approved short absence covers: not in the late, early-leave and short minutes."
+        exempt:
+          oneOf:
+            - $ref: "#/components/schemas/ExemptAttendance"
+              description: |-
+                What was counted on his days exempt from attendance deductions (T-0284): it costs nothing and is in none of the other
+                numbers. Not sent when there is none.
+            - type: "null"
+        left_out:
+          type: boolean
+          description: |-
+            The sheet does not count him (HR left him out, or he was recorded after the confirmation):
+            attendance changed nothing here.
+        not_priced:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnpricedAttendance"
+          description: |-
+            What was counted and changed no pay because the company chose nothing for it: the reasons of the
+            warning ATTENDANCE_NOT_PRICED.
         overtime_minutes:
           type: integer
           format: int64
@@ -48733,13 +48914,6 @@ components:
           description: |-
             Overtime attendance found that this payslip does not pay: waiting on an open sheet, or with the source
             LIVE all of it (there it is entered by hand).
-        not_priced:
-          type: array
-          items:
-            $ref: "#/components/schemas/UnpricedAttendance"
-          description: |-
-            What was counted and changed no pay because the company chose nothing for it: the reasons of the
-            warning ATTENDANCE_NOT_PRICED.
         rates:
           oneOf:
             - $ref: "#/components/schemas/AttendanceRates"
@@ -48747,11 +48921,25 @@ components:
                 The wages attendance was priced with. A later difference of this month uses them again. Not sent
                 without a contract.
             - type: "null"
-        differences:
+        sheets:
           type: array
           items:
-            $ref: "#/components/schemas/PaidDifference"
-          description: Differences of earlier months this payslip settles.
+            $ref: "#/components/schemas/PayslipSheet"
+          description: |-
+            The sheets that hold his days of the month: one, or two when he moved between legal entities. Empty
+            unless the source is CONFIRMED_SHEET.
+        source:
+          $ref: "#/components/schemas/SheetAttendanceSource"
+        waiting:
+          type: array
+          items:
+            $ref: "#/components/schemas/WaitingDifference"
+          description: Differences against him that this payslip does not take, and why (T-0229). Not sent when there are none.
+        window:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipWindow"
+              description: The days that were counted, when they are not those of the month (T-0288); not sent otherwise.
+            - type: "null"
     PayslipSheet:
       type: object
       description: A sheet a payslip was calculated from.

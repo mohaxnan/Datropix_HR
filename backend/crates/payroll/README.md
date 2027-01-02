@@ -862,6 +862,15 @@ numbers and is never logged (the audit row holds counts only).
 - **Who gives a role:** `platform.role.assign`, and holding for the whole company each right of the role given or taken.
 - Both cards share `people_version`: a stale `expected_version` is 409 STALE_VERSION.
 
+## The days a run counts (src/windows.rs, T-0288 S1, migration 0154)
+- **The rule stands in one place** (`Ends::window`): from the day after the last day the run before counted, to the cut-off day of the group in the run's month, or the day set by hand for it. No cut-off = the calendar month.
+- **The salary is always that of the calendar month.** Absence, lateness, unpaid leave and reduced sick days follow the window. Whoever reads attendance or leave for a run asks `PeopleWindows`, never `period_start` and `period_end`.
+- **Each person has his own first day** (`of_people`): the day after the last run that covered him, in whatever group. A run that was ever locked reads the days its payslips kept.
+- **Stored on the run when it is opened** (`store`, also for trial runs) and never changed once it was sent or locked. NULL = the calendar month, also when a cut-off gives exactly that.
+- **At most the salary:** with other days than the month's, the lines of pay not earned never take more than the fixed pay of the month (`EmployeeMonth::within_the_salary`). The rest is `window.not_taken` with the warning ATTENDANCE_OVER_SALARY; nothing carries it on.
+- **Locks of past days** (`time_locks`) read `counted_from`, `window_from` and `window_to`; the attendance sheet and the months of loans stay on the calendar month.
+- **Not counted yet**, said by ATTENDANCE_DAYS_NOT_COUNTED and `window.not_counted`: the days between the last run that counted him and this one when a month had no run or was skipped (`between`; never counted by themselves, and only where a cut-off day is at work), a leaver's days after his last cut-off (S3), and the days before the month of somebody who comes from a cut-off into a group that pays from the confirmed sheet (S2). The confirmed sheet is for whole months, so a cut-off needs the group's own source LIVE or NONE.
+
 ## Settings of a pay group (src/pay_group_settings.rs, T-0280 S1, migration 0128)
 - `GET / PUT /v1/payroll/pay-groups/{id}/settings`: pay day, attendance source, sharing of the payslips. A PUT replaces all of them at
   the `version` read. Untouched = the behaviour before. Right to change: as the calculation settings, or PAYROLL_ADMIN of the group.

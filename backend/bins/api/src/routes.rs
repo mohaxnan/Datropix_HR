@@ -706,6 +706,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_pay_groups::get_pay_group_settings,
             payroll_pay_groups::set_pay_group_settings
         ))
+        .routes(routes!(payroll_pay_groups::preview_pay_group_cutoff))
+        .routes(routes!(payroll_pay_groups::set_pay_group_window))
         .routes(routes!(payroll_pay_groups::create_pay_group_run))
         .routes(routes!(payroll_pay_groups::get_pay_group_people))
         .routes(routes!(payroll_pay_groups::set_pay_group_approval))

@@ -484,6 +484,10 @@ mod tests {
             month: "2027-01".to_owned(),
             period_start: day(1),
             period_end: day(31),
+            attendance_window: crate::windows::AttendanceWindow {
+                from: day(1),
+                to: day(31),
+            },
             status,
             skipped_at: None,
             skip_reason: None,

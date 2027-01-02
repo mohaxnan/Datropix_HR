@@ -35,6 +35,7 @@ use crate::group_rights::{GroupRight, may_on_group, on_group};
 use crate::pay_group_people::STALE_VERSION;
 use crate::receipts;
 use crate::runs::{PayrollRun, RunStatus};
+use crate::windows::{self, PayGroupWindow};
 use crate::{Payroll, conflict, invalid, query_failed};
 
 pub const SETTINGS_UPDATED: Action = Action::new("payroll.pay_group.update_settings");
@@ -48,12 +49,21 @@ const PAY_DAYS: std::ops::RangeInclusive<i32> = 1..=31;
 const SHARE_AFTER: std::ops::RangeInclusive<i32> = 0..=31;
 
 /// A value that may be null but not left out: a PUT replaces everything, so a forgotten field is refused, never cleared.
-fn stated<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+pub(crate) fn stated<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
 {
     Option::deserialize(deserializer)
+}
+
+/// A field that may be left out (None: it stays) or null (`Some(None)`).
+fn kept_or_stated<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(deserializer).map(Some)
 }
 
 /// How the people of a group get their payslips.
@@ -83,6 +93,18 @@ pub struct PayGroupSettings {
     /// 1-31, the last day in a shorter month; null = not stated.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub pay_day: Option<i32>,
+    /// The cut-off day (T-0288): 1-31, the last day in a shorter month. A run counts absence, lateness, unpaid leave and reduced
+    /// sick days up to this day of its month, and the next run from the day after; the salary stays that of the calendar month.
+    /// Null = the calendar month. **Not for use yet; not complete:** a day of the month before is priced with the pay of this month,
+    /// also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of
+    /// his last month to his last day, and of somebody who moves into a group that pays from the confirmed sheet from the day
+    /// after his last cut-off to the end of that month; his payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days.
+    /// Somebody who joins after the cut-off is paid in his own month. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub cutoff_day: Option<i32>,
+    /// The days the open run counts, else those of the next month without a run (T-0288). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub next_window: PayGroupWindow,
     /// What the group chose for the runs opened from now on; null = it follows the company.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub attendance_source: Option<SheetAttendanceSource>,
@@ -108,6 +130,11 @@ pub struct PayGroupSettingsInput {
     )]
     #[serde(deserialize_with = "stated")]
     pub pay_day: Option<i32>,
+    /// 1-31, or null for the calendar month; left out = it stays (T-0288). See `cutoff_day` of the answer for the days that no run
+    /// counts yet.
+    #[cfg_attr(feature = "openapi", schema(required = false, value_type = Option<i32>, minimum = 1, maximum = 31))]
+    #[serde(default, deserialize_with = "kept_or_stated")]
+    pub cutoff_day: Option<Option<i32>>,
     /// Null = follow the company.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     #[serde(deserialize_with = "stated")]
@@ -121,6 +148,7 @@ pub struct PayGroupSettingsInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Stored {
     pay_day: Option<i32>,
+    cutoff_day: Option<i32>,
     attendance_source: Option<SheetAttendanceSource>,
     sharing: PayslipSharing,
 }
@@ -129,6 +157,7 @@ impl Stored {
     fn as_json(self) -> serde_json::Value {
         json!({
             "pay_day": self.pay_day,
+            "cutoff_day": self.cutoff_day,
             "attendance_source": self.attendance_source,
             "payslip_sharing": self.sharing,
         })
@@ -158,9 +187,9 @@ pub(crate) fn source_from(
 
 /// 404 unknown group. `lock`: held until the transaction ends, so two people saving follow each other.
 async fn stored(tx: &mut TenantTx, group: Uuid, lock: bool) -> Result<(Stored, i32), AppError> {
-    const READ: &str = "SELECT pay_day, attendance_source, payslip_sharing, payslip_share_after_days, payslip_email, \
+    const READ: &str = "SELECT pay_day, cutoff_day, attendance_source, payslip_sharing, payslip_share_after_days, payslip_email, \
          settings_version FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2";
-    const HOLD: &str = "SELECT pay_day, attendance_source, payslip_sharing, payslip_share_after_days, payslip_email, \
+    const HOLD: &str = "SELECT pay_day, cutoff_day, attendance_source, payslip_sharing, payslip_share_after_days, payslip_email, \
          settings_version FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR UPDATE";
     let query = if lock {
         sqlx::query(HOLD)
@@ -178,8 +207,10 @@ async fn stored(tx: &mut TenantTx, group: Uuid, lock: bool) -> Result<(Stored, i
         let source: Option<String> = row.try_get("attendance_source")?;
         let days: Option<i16> = row.try_get("payslip_share_after_days")?;
         let pay_day: Option<i16> = row.try_get("pay_day")?;
+        let cutoff_day: Option<i16> = row.try_get("cutoff_day")?;
         let stored = Stored {
             pay_day: pay_day.map(i32::from),
+            cutoff_day: cutoff_day.map(i32::from),
             attendance_source: source_from(source.as_deref())?,
             sharing: PayslipSharing {
                 enabled: row.try_get("payslip_sharing")?,
@@ -192,16 +223,49 @@ async fn stored(tx: &mut TenantTx, group: Uuid, lock: bool) -> Result<(Stored, i
     read().map_err(query_failed("decode the settings of a pay group"))
 }
 
-async fn read(
+fn stale() -> AppError {
+    conflict(
+        "Somebody changed the settings of this pay group since you read them. Read them again.",
+        "expected_version",
+        STALE_VERSION,
+    )
+}
+
+/// Holds the order of the months of the group's legal entity, as opening a run does, then the group, for another writer of its
+/// settings. 404 unknown group; 409 `expected_version` STALE_VERSION. Its attendance source.
+pub(crate) async fn held(
+    tx: &mut TenantTx,
+    group: Uuid,
+    expected_version: i32,
+) -> Result<Option<SheetAttendanceSource>, AppError> {
+    let (stored, version) = stored_in_order(tx, group).await?;
+    if version != expected_version {
+        return Err(stale());
+    }
+    Ok(stored.attendance_source)
+}
+
+async fn stored_in_order(tx: &mut TenantTx, group: Uuid) -> Result<(Stored, i32), AppError> {
+    let found = crate::pay_groups::find(tx, group)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    crate::month_order::hold_month_order(tx, found.legal_entity_id).await?;
+    stored(tx, group, true).await
+}
+
+pub(crate) async fn read(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     group: Uuid,
+    today: NaiveDate,
 ) -> Result<PayGroupSettings, AppError> {
     let (stored, version) = stored(tx, group, false).await?;
     Ok(PayGroupSettings {
         pay_group_id: group,
         version,
         pay_day: stored.pay_day,
+        cutoff_day: stored.cutoff_day,
+        next_window: windows::ahead(tx, group, today).await?.next(),
         attendance_source: stored.attendance_source,
         company_attendance_source: crate::attendance_month::company_source(tx).await?,
         payslip_sharing: stored.sharing,
@@ -222,13 +286,14 @@ pub async fn get(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     on_group(&mut tx, caller, GroupRight::View, pay_group_id).await?;
-    let settings = read(&mut tx, caller, pay_group_id).await?;
+    let settings = read(&mut tx, caller, pay_group_id, module.today()).await?;
     tx.commit().await?;
     Ok(settings)
 }
 
 /// Needs `payroll.component.manage`, or the role PAYROLL_ADMIN in the group. 404 unknown group; 400 `pay_day`,
-/// `payslip_sharing.share_after_days` OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Audited with the old and the new
+/// `cutoff_day`, `payslip_sharing.share_after_days` OUT_OF_RANGE; 409 `expected_version` STALE_VERSION, and for the cut-off day those of
+/// [`windows::check_settings`]. Audited with the old and the new
 /// values; the same again changes nothing.
 pub async fn set(
     module: &Payroll,
@@ -249,23 +314,22 @@ pub async fn set(
     if days.is_some_and(|days| !SHARE_AFTER.contains(&days)) {
         return Err(invalid("payslip_sharing.share_after_days", "OUT_OF_RANGE"));
     }
-    let (before, version) = stored(&mut tx, pay_group_id, true).await?;
+    let (before, version) = stored_in_order(&mut tx, pay_group_id).await?;
     if version != input.expected_version {
-        return Err(conflict(
-            "Somebody changed the settings of this pay group since you read them. Read them again.",
-            "expected_version",
-            STALE_VERSION,
-        ));
+        return Err(stale());
     }
     let after = Stored {
         pay_day: input.pay_day,
+        cutoff_day: input.cutoff_day.unwrap_or(before.cutoff_day),
         attendance_source: input.attendance_source,
         sharing: input.payslip_sharing,
     };
+    let ahead = windows::ahead(&mut tx, pay_group_id, module.today()).await?;
+    windows::check_settings(&ahead, after.cutoff_day, after.attendance_source)?;
     if after != before {
         sqlx::query(
             "UPDATE payroll_pay_groups SET pay_day = $3, attendance_source = $4, payslip_sharing = $5, \
-               payslip_share_after_days = $6, payslip_email = $7, settings_version = settings_version + 1 \
+               payslip_share_after_days = $6, payslip_email = $7, cutoff_day = $8, settings_version = settings_version + 1 \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -275,6 +339,7 @@ pub async fn set(
         .bind(after.sharing.enabled)
         .bind(after.sharing.share_after_days)
         .bind(after.sharing.email)
+        .bind(after.cutoff_day)
         .execute(&mut *tx)
         .await
         .map_err(query_failed("save the settings of a pay group"))?;
@@ -291,13 +356,16 @@ pub async fn set(
             },
         )
         .await?;
+        if after.cutoff_day != before.cutoff_day {
+            windows::store_trials(&mut tx, pay_group_id).await?;
+        }
         if after.sharing.enabled && !before.sharing.enabled {
             // He was not asked about a salary paid while he could not open the payslip.
             let scope = receipts::PaidIn::Group(pay_group_id);
             receipts::ask_when_shown(&mut tx, scope, module.today()).await?;
         }
     }
-    let settings = read(&mut tx, caller, pay_group_id).await?;
+    let settings = read(&mut tx, caller, pay_group_id, module.today()).await?;
     tx.commit().await?;
     Ok(settings)
 }
