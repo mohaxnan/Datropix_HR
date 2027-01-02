@@ -173,6 +173,6 @@ pub async fn withdraw_overtime_request(
     let caller = caller(&state, principal);
     let id = path.overtime_request_id;
     Ok(ApiJson(
-        overtime_request::withdraw(&module(&state), &caller, &meta, id, &input).await?,
+        overtime_request::withdraw(&time_module(&state), &caller, &meta, id, &input).await?,
     ))
 }

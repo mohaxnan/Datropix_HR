@@ -696,7 +696,7 @@ async fn decided(
     day: NaiveDate,
 ) -> Result<(), AppError> {
     fact_changed(
-        module.calendar.as_ref(),
+        module.ports(),
         tx,
         &[FactDays::of_punch(stored.employee_id, day)],
         SheetDifferenceCause::Punch,

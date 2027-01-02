@@ -288,8 +288,9 @@ pub struct PayslipCorrectionPreview {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayslipCorrectionAttendance {
-    /// The payslip used a confirmed sheet: a day that changed later is settled as a difference of that sheet and
-    /// is not part of the correction. False: the correction itself takes changed days.
+    /// The payslip used a confirmed sheet, or was paid without it: a day with a difference of that sheet is settled there and is not part
+    /// of the correction, whatever HR answered, also a day after the closing day or of somebody left out of the sheet. A leave on such a
+    /// day that has no difference is part of it. False: the correction itself takes changed days.
     pub from_sheet: bool,
     /// Changed days of this person and month that wait for HR's decision on the sheet.
     pub differences_waiting: i64,

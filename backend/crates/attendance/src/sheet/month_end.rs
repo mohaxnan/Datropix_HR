@@ -24,7 +24,7 @@ use super::days::{Decidable, SheetDay};
 use super::{
     Records, SheetOf, ensure_sheet, members_of, month_text, reconcile, records_with, scope_of,
 };
-use crate::{AbsenceCalendar, PayrollLocks};
+use crate::{AbsenceCalendar, PayrollLocks, SheetPorts};
 
 pub const MONTH_END_JOB: JobKind = JobKind::from_static("time.sheet.month_end");
 pub const SCHEDULE: ScheduleName = ScheduleName::from_static("time.sheet_month_end");
@@ -121,7 +121,7 @@ pub async fn run(
 ) -> Result<Ran, AppError> {
     let today = approvals::saudi_date(now);
     let mut ran = Ran {
-        differences: judge_later_days(calendar, tx, entity, None, today).await?,
+        differences: judge_later_days((calendar, locks), tx, entity, None, today).await?,
         ..Ran::default()
     };
     let Some(this) = today.with_day(1) else {
@@ -154,7 +154,7 @@ pub async fn run(
 
 /// Judges the later days of every confirmed sheet of `entity` that waits for it.
 pub(super) async fn judge_later_days(
-    calendar: &dyn AbsenceCalendar,
+    ports: SheetPorts<'_>,
     tx: &mut TenantTx,
     entity: Uuid,
     before: Option<NaiveDate>,
@@ -163,7 +163,7 @@ pub(super) async fn judge_later_days(
     let mut differences = 0;
     for sheet in reconcile::sheets_with_later_days(tx, entity, before, today).await? {
         reconcile::lock_entity(tx, entity, true).await?;
-        differences += reconcile::judge_later_days(calendar, tx, sheet).await?;
+        differences += reconcile::judge_later_days(ports, tx, sheet).await?;
     }
     Ok(differences)
 }

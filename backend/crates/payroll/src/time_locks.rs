@@ -1,8 +1,10 @@
 //! [`attendance::PayrollLocks`] (card T-0144 D4): a schedule change never reaches a day inside a
 //! LOCKED payroll run of the employee's legal entity. Read in the caller's tenant transaction.
 
+use std::collections::HashMap;
+
 use attendance::sheet::{
-    DifferenceHolder, PaidWithout, SheetOf, SheetPayRunState, SheetPlaces, SwitchesOf,
+    DifferenceHolder, LeaveTaken, PaidWithout, SheetOf, SheetPayRunState, SheetPlaces, SwitchesOf,
 };
 use attendance::{CalendarFuture, PayrollLocks};
 use chrono::{Datelike, NaiveDate};
@@ -187,6 +189,23 @@ impl PayrollLocks for LockedMonths {
         month: NaiveDate,
     ) -> CalendarFuture<'a, PaidWithout> {
         Box::pin(crate::unconfirmed::paid_without(tx, of, month))
+    }
+
+    /// T-0293.
+    fn leave_taken<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        of: SheetOf,
+        month: NaiveDate,
+        employees: &'a [Uuid],
+        hold: bool,
+    ) -> CalendarFuture<'a, HashMap<Uuid, LeaveTaken>> {
+        Box::pin(crate::unconfirmed::leave_taken(
+            tx,
+            (of, month),
+            employees,
+            hold,
+        ))
     }
 
     /// T-0288 S2b.

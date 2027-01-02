@@ -99,6 +99,18 @@ struct World {
 /// Payroll with no run yet over the leave's days (the real one is tested in payroll).
 struct NoRuns;
 
+impl attendance::PayrollLocks for NoRuns {
+    fn locked<'a>(
+        &'a self,
+        _tx: &'a mut db::TenantTx,
+        _legal_entities: &'a [Uuid],
+        _from: NaiveDate,
+        _to: NaiveDate,
+    ) -> attendance::CalendarFuture<'a, bool> {
+        Box::pin(async { Ok(false) })
+    }
+}
+
 impl PayRuns for NoRuns {
     fn with_days_of<'a>(
         &'a self,

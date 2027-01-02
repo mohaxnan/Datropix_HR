@@ -835,6 +835,7 @@ async fn stale_line_with_a_pending_request(w: &World) -> leave::requests::LeaveR
 async fn approve(w: &World, request: &leave::requests::LeaveRequest) -> Applied {
     let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
     let applied = leave::decision::apply_in(
+        &attendance::NoPayrollLocks,
         &mut tx,
         request.approval_request_id.unwrap(),
         request.id,

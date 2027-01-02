@@ -360,7 +360,7 @@ pub async fn create_punch(
     ApiJson(input): ApiJson<PunchInput>,
 ) -> Result<(StatusCode, ApiJson<PunchRecord>), ApiError> {
     let caller = caller(&state, principal);
-    let created = attendance::punches::create(&module(&state), &caller, &meta, &input).await?;
+    let created = attendance::punches::create(&time_module(&state), &caller, &meta, &input).await?;
     Ok((StatusCode::CREATED, ApiJson(created)))
 }
 
@@ -389,7 +389,7 @@ pub async fn import_punches(
 ) -> Result<ApiJson<PunchImportResult>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        attendance::punches::import(&module(&state), &caller, &meta, &input).await?,
+        attendance::punches::import(&time_module(&state), &caller, &meta, &input).await?,
     ))
 }
 
@@ -702,7 +702,8 @@ pub async fn withdraw_short_absence(
     let caller = caller(&state, principal);
     let id = path.short_absence_id;
     Ok(ApiJson(
-        attendance::short_absence::withdraw(&module(&state), &caller, &meta, id, &input).await?,
+        attendance::short_absence::withdraw(&time_module(&state), &caller, &meta, id, &input)
+            .await?,
     ))
 }
 

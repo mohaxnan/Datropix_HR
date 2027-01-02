@@ -155,6 +155,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
     let router = people_field_routes(router);
     let router = time_routes(router);
     let router = payroll_routes(router);
+    let router = payroll_run_routes(router);
     let router = benefit_routes(router);
     let router = custody_routes(router);
     let router = custody_damage_routes(router);
@@ -750,6 +751,12 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_limits::create_court_decision
         ))
         .routes(routes!(payroll_limits::end_court_decision))
+}
+
+/// What is done with one run, its payslips and its payments. Apart from [`payroll_routes`]: one group is one chain of calls, and its
+/// length is what the stack has to hold.
+fn payroll_run_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
         .routes(routes!(
             payroll::get_payroll_run,
             payroll::delete_payroll_run

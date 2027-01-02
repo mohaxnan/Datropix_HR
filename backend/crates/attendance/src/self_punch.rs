@@ -726,7 +726,7 @@ pub async fn punch(
     let zones = LocationZones::of(&mut tx, &[employee.id]).await?;
     let day = zones.local_date(employee.id, punched_at);
     fact_changed(
-        module.calendar.as_ref(),
+        module.ports(),
         &mut tx,
         &[FactDays::of_punch(employee.id, day)],
         SheetDifferenceCause::Punch,

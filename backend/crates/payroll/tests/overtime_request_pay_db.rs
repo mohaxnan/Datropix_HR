@@ -246,7 +246,7 @@ async fn approved(w: &World, employee_id: Uuid, minutes: i32) -> Uuid {
     };
     let calendar = leave::calendar::LeaveCalendar;
     let cause = SheetDifferenceCause::OvertimeRequest;
-    sheet::fact_changed(&calendar, &mut tx, &[days], cause)
+    sheet::fact_changed((&calendar, &LockedMonths), &mut tx, &[days], cause)
         .await
         .unwrap();
     tx.commit().await.unwrap();
