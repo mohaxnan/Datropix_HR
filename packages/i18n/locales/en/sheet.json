@@ -794,5 +794,6 @@
       "all": "All places of work",
       "closed": "{{name}} (closed)"
     }
-  }
+  },
+  "settlementSheets": "Sheets of settlements"
 }

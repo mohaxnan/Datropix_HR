@@ -9,7 +9,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Badge, FormDialog } from '@/modules/approvals/approvalsUi';
 import { PAYROLL_PATHS } from '@/modules/payroll/paths';
 import { textareaClasses } from '@/modules/time/scheduleUi';
-import { useMonthLabel } from '@/modules/time/timeUi';
+import { useDuration, useMonthLabel } from '@/modules/time/timeUi';
 import { type DraftDialogProps, type DraftSectionProps, SaveNotes } from '../adjust/DraftParts';
 import { useDraftSave } from '../adjust/useDraftSave';
 import { eosApi } from '../eosApi';
@@ -90,6 +90,7 @@ export function SalarySection({ settlement: s, editable, headingRef, onOpen, onC
 
 function MonthText({ one, draft }: { one: SalaryMonth; draft: boolean }) {
   const { t } = useEosTranslation();
+  const duration = useDuration();
   const month = useMonthLabel();
   const dates = useDateFormatters();
   const mayRun = usePermissions().can(PERMISSION.payrollRunRead);
@@ -131,6 +132,7 @@ function MonthText({ one, draft }: { one: SalaryMonth; draft: boolean }) {
               {t('salary.outside')} <Money halalas={one.outside_amount} unit />{stand === 'HERE' ? `. ${t('salary.outsideHere')}` : null}
             </p>
           ) : null}
+          {one.overtime_unpaid_minutes > 0 ? <p>{t('salary.overtimeUnpaid', { time: duration(one.overtime_unpaid_minutes) })}</p> : null}
           {one.kept_back > 0 ? (
             <p>
               {t('salary.keptBack')} <Money halalas={one.kept_back} unit />{stand === 'HERE' ? `. ${t('salary.keptBackHere')}` : null}

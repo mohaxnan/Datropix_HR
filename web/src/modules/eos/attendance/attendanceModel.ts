@@ -8,14 +8,20 @@ export type SettlementAttendance = Schemas['SettlementAttendance'];
 export type SheetState = Schemas['SettlementSheetState'];
 export type SheetRequest = Schemas['SettlementSheetRequest'];
 export type LeaverDay = Schemas['LeaverDay'];
+export type SheetTotals = Schemas['SettlementSheetTotals'];
 
 export const SHEET_STATES = ['NOT_ASKED', 'PENDING', 'CONFIRMED', 'DISMISSED'] as const satisfies readonly SheetState[];
 export const REASON_MIN = 3;
 export const REASON_MAX = 500;
 /** The warnings of a settlement that its card about these days says. */
-export const SHEET_WARNINGS: readonly string[] = ['ATTENDANCE_SHEET_MISSING', 'ATTENDANCE_SHEET_CHANGED', 'NO_SHEET_REVIEWER'];
+export const SHEET_WARNINGS: readonly string[] = ['ATTENDANCE_SHEET_MISSING', 'ATTENDANCE_SHEET_CHANGED', 'NO_SHEET_REVIEWER', 'ATTENDANCE_LEFT_OUT', 'ATTENDANCE_OVERTIME_UNPAID'];
+/** Of those, what has to be put right; the other two only say what the settlement is without. */
+export const SHEET_MISSING = SHEET_WARNINGS.slice(0, 3);
 
-export type Act = { kind: 'ask' } | { kind: 'confirm' } | { kind: 'dismiss'; reason: string } | { kind: 'handOver'; to: string };
+export type Act = { kind: 'ask' } | { kind: 'confirm' } | { kind: 'dismiss'; reason: string; leaveOvertime: boolean } | { kind: 'handOver'; to: string };
+
+/** Overtime of the days shown that the settlement pays only when they are confirmed. */
+export const overtimeOf = (totals: Pick<SheetTotals, 'overtime_approved_minutes' | 'overtime_waiting_minutes'>): number => totals.overtime_approved_minutes + totals.overtime_waiting_minutes;
 
 /** `now` is what `act` asked for, seen from how it stood `before`. */
 export function isDone(act: Act, before: SettlementAttendance, now: SettlementAttendance): boolean {
@@ -29,12 +35,12 @@ export function isDone(act: Act, before: SettlementAttendance, now: SettlementAt
 }
 
 /** Refusals with a sentence of their own. */
-const REFUSALS = ['OWN_SETTLEMENT', 'NOT_DRAFT', 'NOT_OPEN', 'SHEET_PENDING', 'NOTHING_TO_REVIEW', 'NOT_PENDING', 'NOT_OVER', 'DAYS_CHANGED', 'HAS_REVIEWER', 'PREPARED_THE_SHEET'];
+const REFUSALS = ['OWN_SETTLEMENT', 'NOT_DRAFT', 'NOT_OPEN', 'SHEET_PENDING', 'NOTHING_TO_REVIEW', 'NOT_PENDING', 'NOT_OVER', 'DAYS_CHANGED', 'OVERTIME_UNPAID', 'HAS_REVIEWER', 'PREPARED_THE_SHEET'];
 export const refusalOf = (failure: ApiFailure): string | null => failure.details.find(({ field, code }) => field !== 'employee_id' && REFUSALS.includes(code))?.code ?? null;
 /** What is wrong with the person chosen. */
 const PERSON = ['NOT_FOUND', 'IS_LEAVER', 'NO_USER', 'CANNOT_READ', 'PREPARED_THE_SHEET'];
 export const personRefusal = (failure: ApiFailure): string | null => failure.details.find(({ field, code }) => field === 'employee_id' && PERSON.includes(code))?.code ?? null;
 
-/** The settlement is not sent until its days are confirmed. */
+/** The settlement is not sent until its days are confirmed or left out. */
 export const sheetRefusal = (failure: ApiFailure): 'ATTENDANCE_SHEET_MISSING' | 'ATTENDANCE_SHEET_CHANGED' | null =>
   (['ATTENDANCE_SHEET_MISSING', 'ATTENDANCE_SHEET_CHANGED'] as const).find((code) => failure.details.some((detail) => detail.code === code)) ?? null;

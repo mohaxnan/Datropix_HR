@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Link } from '@/app/router';
 import { InlineMessage } from '@/components/ui/field';
+import { useDuration } from '@/modules/time/timeUi';
 import type { Settlement } from '../eosTypes';
 import { EOS_PATHS } from '../paths';
 import { useEosTranslation } from '../useEosTranslation';
-import { SHEET_WARNINGS } from './attendanceModel';
+import { SHEET_MISSING, SHEET_WARNINGS } from './attendanceModel';
+import { LeftOut } from './LeftOut';
 import { SheetBadge } from './SheetBadge';
 
 /** On the settlement: where the review of the last days stands, what is missing, and the way to the days. */
@@ -18,9 +20,12 @@ export function AttendanceCard({
 }) {
   const { t } = useEosTranslation();
   const sheet = s.attendance_sheet;
-  const missing = SHEET_WARNINGS.filter((code) => s.warnings.includes(code));
+  const duration = useDuration();
+  const said = SHEET_WARNINGS.filter((code) => s.warnings.includes(code));
+  const missing = said.filter((code) => SHEET_MISSING.includes(code));
+  const unpaid = sheet?.overtime_unpaid_minutes ?? 0;
   // Nobody asked and nothing is missing: there are no days to review.
-  const none = !sheet || (sheet.state === 'NOT_ASKED' && missing.length === 0);
+  const none = !sheet || (sheet.state === 'NOT_ASKED' && said.length === 0 && unpaid === 0);
   const [stood, setStood] = useState(!none);
   if (rest === 'known' && stood === none) setStood(!none);
   const unknown = rest !== 'known' && stood;
@@ -46,6 +51,13 @@ export function AttendanceCard({
               {code === 'ATTENDANCE_SHEET_CHANGED' && s.status === 'DRAFT' ? ` ${t('attendance.askAgain')}` : null}
             </p>
           ))}
+        </InlineMessage>
+      ) : null}
+      {sheet?.left_out ? <LeftOut leftOut={sheet.left_out} /> : null}
+      {unpaid > 0 ? (
+        <InlineMessage tone="warning">
+          <p>{t('attendance.overtimeUnpaid.text', { time: duration(unpaid) })}</p>
+          <p>{t(`attendance.overtimeUnpaid.${s.status === 'DRAFT' ? 'draft' : s.status === 'PENDING_APPROVAL' ? 'pending' : 'closed'}`)}</p>
         </InlineMessage>
       ) : null}
     </section>

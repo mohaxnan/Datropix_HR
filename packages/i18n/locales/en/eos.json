@@ -333,7 +333,8 @@
     "ackByHand": "It does not cover overtime and additions that are paid by hand outside its amount: {{months}}.",
     "ackHandMonth": "{{month}} ({{amount}} SAR)",
     "ackOutside": "It does not cover the additions that are paid by hand outside this settlement: {{items}}.",
-    "ackOutsideOne": "{{name}} ({{amount}} SAR)"
+    "ackOutsideOne": "{{name}} ({{amount}} SAR)",
+    "ackOvertime": "It does not cover overtime recorded for me that is in no amount of this settlement: {{time}}."
   },
   "exitLines": {
     "title": "Exit amounts",
@@ -1286,7 +1287,7 @@
       "NOT_ASKED": "Attendance review not asked for",
       "PENDING": "Attendance waiting for review",
       "CONFIRMED": "Attendance reviewed",
-      "DISMISSED": "Attendance review rejected",
+      "DISMISSED": "Goes on without the last days",
       "CHANGED": "Attendance changed after the review"
     },
     "notAskedHint": "Settlements that need no review are found too.",
@@ -1296,7 +1297,7 @@
       "NO_SHEET_REVIEWER": "Nobody can review these days. Open the attendance review and hand it to somebody."
     },
     "sending": {
-      "ATTENDANCE_SHEET_MISSING": "The settlement was not sent: your company sends none before the attendance of the last days is reviewed and confirmed.",
+      "ATTENDANCE_SHEET_MISSING": "The settlement was not sent: your company sends none before the attendance of the last days is confirmed or left out.",
       "ATTENDANCE_SHEET_CHANGED": "The settlement was not sent: the last days or their attendance changed after the review. Ask for the review again."
     },
     "about": "About this review",
@@ -1304,12 +1305,12 @@
     "employee": "Employee",
     "lastDay": "Last working day",
     "condition": "Before the settlement is sent",
-    "required": "These days must be confirmed first",
+    "required": "These days must be confirmed or left out first",
     "notRequired": "The review is not a condition for sending",
     "waitsFor": "Waiting for",
     "and": ", ",
-    "notOver": "The days can be confirmed once the last working day ({{date}}) is over.",
-    "youAsked": "You asked for this review, so somebody else confirms or rejects it.",
+    "notOver": "The days can be confirmed or left out once the last working day ({{date}}) is over.",
+    "youAsked": "You asked for this review, so somebody else decides it.",
     "noReviewer": "Only the employee himself or whoever asked for it could review these days. Hand it to somebody else.",
     "noReviewerAsk": "Only the employee himself or whoever asked for it could review these days. Somebody who manages settlements can hand it to another person.",
     "noDays": "No days to review",
@@ -1323,8 +1324,11 @@
       "early": "Left early",
       "short": "Short hours",
       "excused": "Approved short absence",
-      "overtime": "Overtime",
-      "notes": "In the monthly sheet"
+      "notes": "In the monthly sheet",
+      "planned": "Planned",
+      "worked": "Worked",
+      "overtimeApproved": "Approved overtime",
+      "overtimeWaiting": "Overtime nobody answered"
     },
     "item": {
       "OPEN": "not decided",
@@ -1335,7 +1339,7 @@
     "did": {
       "ASKED": "Asked for by",
       "CONFIRMED": "Confirmed by",
-      "DISMISSED": "Rejected by"
+      "DISMISSED": "Left out by"
     },
     "because": "Reason: {{reason}}",
     "confirmedDays": "Days confirmed: {{number}}, last working day {{date}}",
@@ -1352,24 +1356,28 @@
     "confirm": {
       "open": "Confirm the days",
       "title": "Confirm the last days of {{name}}?",
-      "text": "You confirm that you reviewed the days shown, for this settlement. The salary in it may count with them. This confirms no day for a payroll run and changes no attendance.",
+      "text": "You confirm that you reviewed the days shown, for this settlement. The salary in it may count with them, and overtime nobody answered is accepted for it. This confirms no day for a payroll run and changes no attendance.",
       "submit": "Confirm",
-      "done": "The days were confirmed for this settlement."
+      "done": "The days were confirmed for this settlement. While it is a draft, recalculate it so that its amounts follow."
     },
     "dismiss": {
-      "open": "Reject the review",
-      "title": "Reject the attendance review of {{name}}?",
-      "text": "Write what has to be put right. The review can be asked for again afterwards.",
+      "open": "Go on without these days",
+      "title": "Go on without the last days of {{name}}?",
+      "text": "The settlement goes on without these days: their attendance adds nothing and deducts nothing. Unpaid leave still counts. While the settlement is a draft, the review can be asked for again.",
       "reason": "Reason",
-      "hint": "{{min}} to {{max}} characters. People who can see this review can read it.",
+      "hint": "{{min}} to {{max}} characters. Whoever reads the settlement can read it.",
       "length": "Write {{min}} to {{max}} characters.",
-      "submit": "Reject",
-      "done": "The review was rejected; the reason is kept in the history."
+      "overtime": "These days have overtime. Approved: {{approved}}. Not answered: {{waiting}}.",
+      "overtimeHow": "The settlement does not pay it. While the settlement is a draft, it can be entered as overtime in his open payroll run of the month, or as an addition in the settlement. Once the settlement is confirmed, no payroll run and no correction of a payslip pays it.",
+      "tick": "I know that this overtime is not paid in the settlement",
+      "tickNeeded": "Tick this to go on without these days.",
+      "submit": "Go on without them",
+      "done": "The settlement goes on without these days. While it is a draft, recalculate it so that its amounts follow."
     },
     "handOver": {
       "open": "Hand to somebody",
       "title": "Hand over the attendance review of {{name}}",
-      "text": "The person you choose can confirm or reject these days and gets no other right. He is notified.",
+      "text": "The person you choose can confirm these days or leave them out, and gets no other right. He is notified.",
       "to": "To whom?",
       "hint": "Somebody with a user who can see the attendance of this employee.",
       "submit": "Hand over",
@@ -1382,10 +1390,11 @@
       "SHEET_PENDING": "The review was asked for before and is waiting.",
       "NOTHING_TO_REVIEW": "Not asked for: there are no days to review.",
       "NOT_PENDING": "Not done: no review is waiting now. This is how it stands.",
-      "NOT_OVER": "Not confirmed: the last working day is not over yet.",
-      "DAYS_CHANGED": "Not confirmed: the attendance changed after you opened the page. Check the days as they are now, then confirm.",
+      "NOT_OVER": "Not done: the last working day is not over yet.",
+      "DAYS_CHANGED": "Not done: the attendance changed after you opened the page. Check the days as they are now, then decide.",
       "HAS_REVIEWER": "Not handed over: somebody can review it now.",
-      "PREPARED_THE_SHEET": "Not done: you asked for this review, so somebody else decides it."
+      "PREPARED_THE_SHEET": "Not done: you asked for this review, so somebody else decides it.",
+      "OVERTIME_UNPAID": "Not done: these days have overtime. Check the days as they are now, then decide."
     },
     "person": {
       "NOT_FOUND": "This employee was not found.",
@@ -1402,7 +1411,71 @@
     "askAgain": "Ask for the review again.",
     "noDaysYet": "The last working day is not over yet. Days appear here as they pass.",
     "reading": "The state of the review is being read again after the change…",
-    "unread": "The state of the review couldn't be read after the change, so this page can't show whether a day changed."
+    "unread": "The state of the review couldn't be read after the change, so this page can't show whether a day changed.",
+    "youCaused": "The system asked for this review because of your change, so somebody else decides it.",
+    "total": "Total",
+    "bySystem": "Asked for by the system",
+    "becauseOf": "after a change by {{name}}",
+    "leftOutDays": "Days left out: {{number}}, last working day {{date}}",
+    "leftOut": {
+      "title": "What the settlement is without",
+      "text": "Days left out: {{number}}. Their attendance adds nothing and deducts nothing.",
+      "absent": "Days of absence: {{number}}",
+      "nothing": "There was no lateness, absence or overtime in them."
+    },
+    "overtimeUnpaid": {
+      "text": "Overtime recorded for him that is in no amount of this settlement: {{time}}.",
+      "draft": "To pay it, enter it as overtime in his open payroll run of the month, or as an addition here. Once the settlement is confirmed, no payroll run and no correction of a payslip pays it.",
+      "pending": "Once the settlement is confirmed, no payroll run and no correction of a payslip pays it.",
+      "closed": "No payroll run and no correction of a payslip pays it any more. The receipt says that it is not included."
+    },
+    "waiting": {
+      "text": "Requests of his that touch these days wait for a decision. Decided first, they change the days.",
+      "kind": {
+        "CORRECTION": "Punch correction",
+        "SHORT_ABSENCE": "Short absence",
+        "OVERTIME": "Overtime request",
+        "LEAVE": "Leave request"
+      }
+    },
+    "differences": {
+      "title": "Changed days of closed months: {{number}}",
+      "text": "They are not part of this review, and deciding it does not change them. They are chosen on the page of the settlement."
+    },
+    "sheets": {
+      "title": "Attendance sheets of settlements",
+      "subtitle": "The last days of each leaver, reviewed for his settlement. The one asked for last comes first.",
+      "wayIn": "Attendance sheets",
+      "all": "All attendance sheets of settlements",
+      "toSettlements": "Settlements",
+      "state": {
+        "PENDING": "In review",
+        "CONFIRMED": "Approved",
+        "DISMISSED": "Left out"
+      },
+      "kind": {
+        "FINAL": "Final settlement",
+        "LEAVE": "Leave settlement"
+      },
+      "fact": {
+        "kind": "Type",
+        "payGroup": "Pay group",
+        "from": "From",
+        "to": "To",
+        "asked": "Asked for",
+        "waitsFor": "Waiting for",
+        "confirmedBy": "Confirmed by",
+        "leftOutBy": "Left out by"
+      },
+      "yours": "You can decide it",
+      "viewOf": "View the attendance sheet of {{name}}",
+      "total_one": "1 attendance sheet",
+      "total_other": "{{count}} attendance sheets",
+      "emptyTitle": "No attendance sheets yet",
+      "empty": "When a sheet is asked for a settlement, it shows here.",
+      "emptyFiltered": "No attendance sheets match these filters",
+      "noLeave": "Leave settlements have no attendance sheets yet."
+    }
   },
   "months": {
     "title": "Earlier months",
@@ -1483,7 +1556,7 @@
     "leave": "Something you typed here is not saved. If you leave, it is lost.",
     "finalSheet": {
       "title": "The final settlement needs an approved attendance sheet",
-      "about": "Every settlement needs an attendance sheet of its last days. It is asked for on the page of the settlement, and confirming it is a condition: the settlement is not sent for approval before that. No sheet is needed when there are no days to review."
+      "about": "The system asks for an attendance sheet of every final settlement by itself. The settlement is sent for approval once its sheet is confirmed, or once whoever reviews it lets the settlement go on without these days. No sheet is needed when there are no days to review. Drafts that exist when you turn this on get theirs shortly after. Off: the system asks nobody, and the settlement only says that the days were not reviewed."
     },
     "leaveSheet": {
       "title": "The leave settlement needs an approved attendance sheet",
@@ -1746,7 +1819,8 @@
       "SETTLEMENT_SHEET": "Attendance comes from the review of the last days for this settlement.",
       "RECORDS": "Attendance as it is recorded: the pay group does not wait for a sheet.",
       "NOT_REVIEWED": "Nobody confirmed the attendance of these days, so nothing is added or deducted for attendance.",
-      "NOT_USED": "The pay of this pay group does not depend on attendance."
+      "NOT_USED": "The pay of this pay group does not depend on attendance.",
+      "LEFT_OUT": "This settlement goes on without the attendance of these days, so nothing is added or deducted for attendance."
     },
     "attendanceTo": "It counts up to {{date}}.",
     "choose": "Choose",
@@ -1782,7 +1856,8 @@
     "runClosed": "The payroll run of one of these months was sent or locked after this settlement was sent, so the month was not calculated again. Check whether the salary, leave or attendance of that month changed since. This stops nothing.",
     "runClosedPay": "The payroll run of a salary month in this settlement was sent or locked after the settlement was sent, so the month was not calculated again. Before you pay, check whether the salary, leave or attendance of that month changed since.",
     "runClosedWays": "There are two ways out: HR returns or reopens that run and then recalculates the settlement, or you leave the month out with a reason and add the salary by hand under \"Additions and deductions\".",
-    "leftOutClosed": "This settlement does not calculate it, and its run was sent or locked without the employee. The salary is paid only if it is added by hand under \"Additions and deductions\", or if the run is returned or reopened to include the employee."
+    "leftOutClosed": "This settlement does not calculate it, and its run was sent or locked without the employee. The salary is paid only if it is added by hand under \"Additions and deductions\", or if the run is returned or reopened to include the employee.",
+    "overtimeUnpaid": "Overtime of this month that is in no amount: {{time}}."
   },
   "openLeaves": {
     "kind": {

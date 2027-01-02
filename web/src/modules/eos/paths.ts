@@ -5,6 +5,8 @@ export const EOS_PATHS = {
   settlement: (id: string) => `/eos/settlements/${encodeURIComponent(id)}`,
   /** The attendance of the last days, reviewed before it is sent. */
   attendance: (id: string) => `/eos/settlements/${encodeURIComponent(id)}/attendance`,
+  /** The attendance sheets of every settlement. */
+  sheets: '/eos/settlement-sheets',
   exits: '/eos/exits',
   editExitCase: (id: string) => `/eos/exits/${encodeURIComponent(id)}/edit`,
   exitCase: (id: string) => `/eos/exits/${encodeURIComponent(id)}`,

@@ -113,6 +113,7 @@ const EosSettlementsPage = lazy(() =>
 const EosCalculatorPage = lazy(() =>
   import('@/modules/eos/EosCalculatorPage').then((module) => ({ default: module.EosCalculatorPage })),
 );
+const SettlementSheetsPage = lazy(() => import('@/modules/eos/attendance/SheetsPage').then((module) => ({ default: module.SheetsPage })));
 const ExitCasesPage = lazy(() => import('@/modules/eos/exit/ExitCasesPage').then((module) => ({ default: module.ExitCasesPage })));
 const ExitRoutePage = lazy(() => import('@/modules/eos/exit/ExitRoutePage').then((module) => ({ default: module.ExitRoutePage })));
 const EosRoutePage = lazy(() => import('@/modules/eos/EosRoutePage').then((module) => ({ default: module.EosRoutePage })));
@@ -315,6 +316,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/eos': EosSettlementsPage,
   '/eos/settlements': EosSettlementsPage,
   '/eos/new': EosCalculatorPage,
+  '/eos/settlement-sheets': SettlementSheetsPage,
   '/eos/exits': ExitCasesPage,
   '/reports': ReportsRoutePage,
   '/loans': MyLoansPage,
