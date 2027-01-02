@@ -321,6 +321,20 @@ describe('editing', () => {
     expect(sent[1]![1]).toMatchObject({ add_employee_ids: ['p-3'], remove_employee_ids: [], expected_version: 2 });
   });
 
+  it('a newer version with all of it in place: says that nothing is left to save', async () => {
+    const { user, db } = open({ prepare: two });
+    await user.click(await edit());
+    await user.click(button('اختيار الموظفين'));
+    await user.click(await screen.findByRole('checkbox', { name: 'موظف ثالث · E-3' }));
+    await user.click(button('اعتماد الاختيار'));
+    db.placed.set('p-3', 'h-6');
+    db.policies[0]!.version = 2;
+    await user.click(save());
+    expect(await screen.findByText('السياسة الآن كما أردتها، ولم يبق شيء تحفظه.')).toBeInTheDocument();
+    expect(screen.queryByText(/ثم احفظ/)).toBeNull();
+    expect(save()).toBeDisabled();
+  });
+
   it('a lost answer: with all the people in place there is nothing left to save', async () => {
     const { user, db, sent } = open({
       prepare: two,

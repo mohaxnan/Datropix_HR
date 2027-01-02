@@ -5362,6 +5362,7 @@
       "nameTaken": "There is a policy with this name.",
       "hoursTaken": "Another policy has these hours.",
       "stale": "Somebody else changed this policy before you: {{names}}. What he changed is shown now, and the rest of what you typed stayed. Check it, then save.",
+      "nothingLeft": "The policy is already as you wanted it; nothing is left to save.",
       "stalePeople": "Somebody else changed the employees of this policy before you. What you changed stayed. Check it, then save.",
       "again": "No answer came from the server, and there is a newer version of this policy now: your change may be in it, or somebody else's. Saving again sets it as it stands here, and nobody is placed twice.",
       "gone": "Somebody else deleted this policy. What you typed is still here; saving adds a new policy.",

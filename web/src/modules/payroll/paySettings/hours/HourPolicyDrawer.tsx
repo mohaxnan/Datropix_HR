@@ -89,9 +89,12 @@ export function HourPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
         return wrong(outcome.errors);
       case 'stale': {
         const { draft: next, taken } = rebased(draft, from!, outcome.policy);
-        setDraft({ ...next, ...outcome.people });
+        const left = { ...next, ...outcome.people };
+        setDraft(left);
         setFrom(outcome.policy);
-        setNotice(taken.length > 0 ? t('paySettings.hours.stale', { names: taken.map((field) => t(`paySettings.hours.${field}`)).join(t('paySettings.people.separator')) }) : t('paySettings.hours.stalePeople'));
+        // An earlier save without an answer went through, or somebody else did the same.
+        if (!isChanged(left, outcome.policy)) setNotice(t('paySettings.hours.nothingLeft'));
+        else setNotice(taken.length > 0 ? t('paySettings.hours.stale', { names: taken.map((field) => t(`paySettings.hours.${field}`)).join(t('paySettings.people.separator')) }) : t('paySettings.hours.stalePeople'));
         break;
       }
       case 'again':
