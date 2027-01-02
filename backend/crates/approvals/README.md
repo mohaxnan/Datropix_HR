@@ -72,9 +72,9 @@ day for a request; the notices already written are the record for that limit. Ea
 step that waits (T-0236 slice 6 A3): who pressed, or nobody for the scan. It is no part in the request: readers of the history that ask
 "who took part" or "since when does it wait" leave REMIND out.
 
-**What the reader may do** (`requests::get`): `can_decide`, `can_return`, `can_cancel`, `can_resubmit`, `can_remind`, `can_act_for`. They
-ask the same questions as the services, so what is not offered is refused; a module's rule on an approval (balance, statement window,
-consent) is still judged when the decision is sent, with its reason. There is no comment on its own: a comment goes with a decision, a
+**What the reader may do** (`requests::get`): `can_decide`, `can_approve`, `can_return`, `can_cancel`, `can_resubmit`, `can_remind`,
+`can_act_for`. They ask the same questions as the services, so what is not offered is refused; a module's rule on an approval (balance,
+statement window, consent) is judged again when the decision is sent. There is no comment on its own: a comment goes with a decision, a
 cancel or a resubmit.
 
 **Who may decide and not approve** (q1092-3). `can_decide`: the step is his. `can_approve`: he may also approve it. When not,
