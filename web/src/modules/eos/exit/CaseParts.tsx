@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { useEosTranslation } from '../useEosTranslation';
-import { type ExitCase, type Stage, percentOf, unknownOf } from './exitModel';
+import { type ExitCase, type Stage, outcomeOf, percentOf, unknownOf } from './exitModel';
 import { ProgressBar } from './exitUi';
 
 /** How far the exit has come, in per cent and stage by stage. */
@@ -79,7 +79,7 @@ export function CaseHistory({ exitCase: c, onClose }: { exitCase: ExitCase; onCl
                 t(event.actor_membership_id ? 'exit.history.noRecord' : 'exit.history.system')
               )}
             </p>
-            {event.kind === 'COMPLETED' && typeof closeReason(event.changes) === 'string' ? <p className="mt-1">{t(`exit.close.reasons.${closeReason(event.changes)}`)}</p> : null}
+            {event.kind === 'COMPLETED' && typeof closeReason(event.changes) === 'string' ? <p className="mt-1">{outcomeOf(c, String(closeReason(event.changes))) ? t(`exit.close.reasons.${closeReason(event.changes)}`) : t('exit.case.closedOnly')}</p> : null}
             {event.kind === 'CHANGED' ? (
               <ul className="mt-1 flex flex-col gap-1">
                 {FIELDS.filter((field) => field in event.changes).map((field) => {

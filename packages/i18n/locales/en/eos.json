@@ -417,7 +417,8 @@
       "save": "Undo the record",
       "keep": "Keep the record",
       "done": "The payment record was undone. This settlement now has no recorded payment.",
-      "doneOther": "The payment record was undone, but the saved reason is not the one you typed last. Check it in the undone records."
+      "doneOther": "The payment record was undone, but the saved reason is not the one you typed last. Check it in the undone records.",
+      "reopens": "If this payment completed the exit case, the case is opened again."
     },
     "reversed": {
       "title_one": "{{count}} undone payment record",
@@ -719,7 +720,8 @@
       "completedOn": "This case was completed: {{date}}.",
       "completed": "This case is completed.",
       "closedByHand": "It was closed by hand: {{reason}}.",
-      "stillActive": "The case is completed, but the employee's file is still active: the system does not close the file or the access by itself yet. End the employment in the employee's file and close the access."
+      "stillActive": "The case is completed, but the employee's file is still active: the system does not close the file or the access by itself yet. End the employment in the employee's file and close the access.",
+      "closedOnly": "It was closed by hand."
     },
     "cancelReason": {
       "WITHDRAWN": "Reason: the employee withdrew the resignation.",
@@ -821,7 +823,9 @@
       "tasks": "Tasks: {{done}} of {{total}}",
       "owes": "The employee owes",
       "amountUnknown": "Not known",
-      "reading": "Loading"
+      "reading": "Loading",
+      "duesOpen": "Dues not closed yet",
+      "duesUnknown": "Not known whether the dues are closed"
     },
     "requests": {
       "title": "Resignation requests from employees",
@@ -863,7 +867,7 @@
       "opened": "Open the case",
       "confirmed": "Confirm the case",
       "settlement": "Settlement approval",
-      "payment": "Settle the dues",
+      "payment": "Close the dues",
       "fileClosed": "Close the employee's file",
       "title": "Progress",
       "done": "{{done}} of {{all}} done",
@@ -1004,7 +1008,8 @@
       "refused": {
         "SELF_EXIT_CASE": "Not closed: this is your own case, so somebody else closes it.",
         "NOTHING_OWED": "Not closed: this case completes by itself when its settlement is paid. Close this window to see how it stands now."
-      }
+      },
+      "others": "This case completes by itself when its settlement is paid. If it was paid and the case is still open, somebody who can see settlements closes it."
     }
   },
   "rulesBelowLaw": {
@@ -1172,5 +1177,128 @@
       "TOO_MANY": "Nothing was saved: the settlement has reached the limit. Delete an item first.",
       "AMOUNT_CHANGED": "What you typed was not saved: somebody else changed this amount. Close this window and check it as it is now."
     }
+  },
+  "attendance": {
+    "title": "Attendance review",
+    "pageTitle": "Attendance of the last days: {{name}}",
+    "back": "Back to the settlement",
+    "open": "Open the attendance review",
+    "badge": {
+      "NOT_ASKED": "Attendance review not asked for",
+      "PENDING": "Attendance waiting for review",
+      "CONFIRMED": "Attendance reviewed",
+      "DISMISSED": "Attendance review rejected",
+      "CHANGED": "Attendance changed after the review"
+    },
+    "notAskedHint": "Settlements that need no review are found too.",
+    "warning": {
+      "ATTENDANCE_SHEET_MISSING": "The attendance of the last days of this employee is not reviewed yet.",
+      "ATTENDANCE_SHEET_CHANGED": "The last days or their attendance changed after the review. Ask for the review again.",
+      "NO_SHEET_REVIEWER": "Nobody can review these days. Open the attendance review and hand it to somebody."
+    },
+    "sending": {
+      "ATTENDANCE_SHEET_MISSING": "The settlement was not sent: your company sends none before the attendance of the last days is reviewed and confirmed.",
+      "ATTENDANCE_SHEET_CHANGED": "The settlement was not sent: the last days or their attendance changed after the review. Ask for the review again."
+    },
+    "about": "About this review",
+    "noPay": "These days are in no confirmed monthly sheet and in no locked payroll run. The review is for the settlement only: it confirms no day for pay.",
+    "employee": "Employee",
+    "lastDay": "Last working day",
+    "condition": "Before the settlement is sent",
+    "required": "These days must be confirmed first",
+    "notRequired": "The review is not a condition for sending",
+    "waitsFor": "Waiting for",
+    "and": ", ",
+    "notOver": "The days can be confirmed once the last working day ({{date}}) is over.",
+    "youAsked": "You asked for this review, so somebody else confirms or rejects it.",
+    "noReviewer": "Only the employee himself or whoever asked for it could review these days. Hand it to somebody else.",
+    "noReviewerAsk": "Only the employee himself or whoever asked for it could review these days. Somebody who manages settlements can hand it to another person.",
+    "noDays": "No days to review",
+    "noDaysText": "The last days are in a confirmed monthly sheet or a locked payroll run, or this pay does not depend on attendance.",
+    "col": {
+      "day": "Day",
+      "status": "Status",
+      "in": "In",
+      "out": "Out",
+      "late": "Late",
+      "early": "Left early",
+      "short": "Short hours",
+      "excused": "Approved short absence",
+      "overtime": "Overtime",
+      "notes": "In the monthly sheet"
+    },
+    "item": {
+      "OPEN": "not decided",
+      "DECIDED": "decided",
+      "SETTLED": "finished"
+    },
+    "history": "Review history",
+    "did": {
+      "ASKED": "Asked for by",
+      "CONFIRMED": "Confirmed by",
+      "DISMISSED": "Rejected by"
+    },
+    "because": "Reason: {{reason}}",
+    "confirmedDays": "Days confirmed: {{number}}, last working day {{date}}",
+    "handedTo": "Handed to {{name}}",
+    "noRecord": "a user without an employee record",
+    "ask": {
+      "open": "Ask for an attendance review",
+      "again": "Ask for the review again",
+      "title": "Ask for a review of the attendance of {{name}}?",
+      "text": "Whoever can confirm this attendance is notified. You cannot confirm what you asked for yourself, unless you are the account owner.",
+      "submit": "Ask for the review",
+      "done": "The attendance review was asked for."
+    },
+    "confirm": {
+      "open": "Confirm the days",
+      "title": "Confirm the last days of {{name}}?",
+      "text": "You confirm that you reviewed the days shown, for this settlement. This confirms no day for pay and changes no attendance.",
+      "submit": "Confirm",
+      "done": "The days were confirmed for this settlement."
+    },
+    "dismiss": {
+      "open": "Reject the review",
+      "title": "Reject the attendance review of {{name}}?",
+      "text": "Write what has to be put right. The review can be asked for again afterwards.",
+      "reason": "Reason",
+      "hint": "{{min}} to {{max}} characters. People who can see this review can read it.",
+      "length": "Write {{min}} to {{max}} characters.",
+      "submit": "Reject",
+      "done": "The review was rejected; the reason is kept in the history."
+    },
+    "handOver": {
+      "open": "Hand to somebody",
+      "title": "Hand over the attendance review of {{name}}",
+      "text": "The person you choose can confirm or reject these days and gets no other right. He is notified.",
+      "to": "To whom?",
+      "hint": "Somebody with a user who can see the attendance of this employee.",
+      "submit": "Hand over",
+      "done": "The review was handed over."
+    },
+    "refused": {
+      "OWN_SETTLEMENT": "Not done: this is your own settlement, so somebody else works on it.",
+      "NOT_DRAFT": "Not asked for: the settlement is no longer a draft.",
+      "NOT_OPEN": "Not done: this settlement is already decided.",
+      "SHEET_PENDING": "The review was asked for before and is waiting.",
+      "NOTHING_TO_REVIEW": "Not asked for: there are no days to review.",
+      "NOT_PENDING": "Not done: no review is waiting now. This is how it stands.",
+      "NOT_OVER": "Not confirmed: the last working day is not over yet.",
+      "DAYS_CHANGED": "Not confirmed: the attendance changed after you opened the page. Check the days as they are now, then confirm.",
+      "HAS_REVIEWER": "Not handed over: somebody can review it now.",
+      "PREPARED_THE_SHEET": "Not done: you asked for this review, so somebody else decides it."
+    },
+    "person": {
+      "NOT_FOUND": "This employee was not found.",
+      "IS_LEAVER": "This is the employee himself. Choose somebody else.",
+      "NO_USER": "This person has no user to sign in with. Choose somebody else.",
+      "CANNOT_READ": "This person cannot see the attendance of the employee. Choose somebody else.",
+      "PREPARED_THE_SHEET": "It is not handed to you or to whoever asked for it. Choose somebody else."
+    },
+    "denied": "You do not have the right for this step.",
+    "unknown": "The server's answer did not arrive, and we don't know whether the step was done. You can try again: it is never done twice.",
+    "notSaved": "The server's answer did not arrive, and when we checked, the step was not done. Try again.",
+    "moved": "The server's answer did not arrive, and the review has changed. This is how it stands now, so check it.",
+    "days": "Last days: {{number}}"
   }
 }

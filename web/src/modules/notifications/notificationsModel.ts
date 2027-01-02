@@ -2,6 +2,7 @@ import { toLatinDigits } from '@/lib/digits';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { CUSTODY_PATHS } from '@/modules/custody/paths';
 import { DISCIPLINE_PATHS } from '@/modules/discipline/paths';
+import { EOS_PATHS } from '@/modules/eos/paths';
 import { LETTERS_PATHS } from '@/modules/letters/paths';
 import { LOANS_PATHS } from '@/modules/loans/paths';
 import { ME_PATHS } from '@/modules/me/paths';
@@ -92,6 +93,8 @@ export const KNOWN_KINDS = [
   'PUNCH_REMINDER',
   // T-0278: to whoever can confirm the attendance sheet of a legal entity: payroll waits for it.
   'ATTENDANCE_SHEET_REMINDER',
+  // T-0290: to whoever can confirm the last days of a leaver; it names nobody.
+  'SETTLEMENT_SHEET_WAITING',
 ] as const satisfies ReadonlyArray<Notification['kind']>;
 
 /** The profile tab a notification opens (`?tab=` of `/people/employees/<id>`). */
@@ -166,6 +169,9 @@ export function notificationHref(
       if (n.kind === 'ATTENDANCE_SHEET_REMINDER') return TIME_PATHS.sheet(n.params.legal_entity_id ?? n.legal_entity?.id, n.params.period);
       // T-0149: his own month, never the sheet of the entity.
       return n.params.period ? `${TIME_PATHS.attendance}?month=${encodeURIComponent(n.params.period)}` : TIME_PATHS.attendance;
+    case 'SETTLEMENT':
+      // To who reviews the last days; he may not read the settlement itself.
+      return n.kind === 'SETTLEMENT_SHEET_WAITING' ? EOS_PATHS.attendance(n.entity_id) : null;
     case 'SCHEDULE':
       return ME_PATHS.schedule;
     case 'LOAN':
@@ -294,6 +300,7 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'CUSTODY_CHARGED':
     case 'CUSTODY_CHARGE_OBJECTED':
     case 'CUSTODY_REQUEST_CLOSED':
+    case 'SETTLEMENT_SHEET_WAITING':
       return { key: `kind.${n.kind}` };
     case 'ATTENDANCE_DIFFERENCE_ADDED':
     case 'SALARY_SHEET_RECORDED':

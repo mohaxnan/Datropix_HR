@@ -349,6 +349,8 @@ export function closing(c: ExitCase, paid: boolean | undefined): 'owes' | 'settl
   if (c.status !== 'IN_PROGRESS') return null;
   return c.employee_owes ? 'owes' : paid ? 'settled' : null;
 }
+/** What to say of the outcome of a case closed by hand: nothing where nothing was owed. */
+export const outcomeOf = (c: ExitCase, reason: string | null | undefined): string | null => (reason && (reason !== 'OTHER' || c.employee_owes) ? reason : null);
 export const CLOSE_REASONS = ['RECEIVED', 'WAIVED', 'OTHER'] as const satisfies readonly ExitCloseReason[];
 export const CLOSE_NOTE_MIN = 10;
 export const CLOSE_NOTE_MAX = 500;

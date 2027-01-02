@@ -15,6 +15,7 @@ import { usePaged } from '@/modules/approvals/usePaged';
 import { SortHeader } from '@/modules/people/list/SortHeader';
 import { eosApi } from './eosApi';
 import type { Settlement, SettlementStatus } from './eosTypes';
+import { SheetBadge } from './attendance/SheetBadge';
 import { Money, SettlementStatusBadge, TwoDates, moneyClasses, tdClasses, thClasses } from './eosUi';
 import { SettlementFiltersPanel } from './list/SettlementFiltersPanel';
 import { useSettlementsDownload } from './list/SettlementsDownload';
@@ -241,6 +242,7 @@ function SettlementsTable({ items, order, onSort }: { items: readonly Settlement
                   <span className="flex flex-wrap gap-1">
                     <SettlementStatusBadge status={s.status} />
                     <PaymentBadge settlement={s} />
+                    {s.attendance_sheet && s.attendance_sheet.state !== 'NOT_ASKED' ? <SheetBadge sheet={s.attendance_sheet} /> : null}
                     {/* Not approved yet, and it should have been paid by now. */}
                     {paymentState(s) === 'none' && daysLate(s, today) > 0 ? (
                       <Badge tone="danger" icon={TriangleAlertIcon}>

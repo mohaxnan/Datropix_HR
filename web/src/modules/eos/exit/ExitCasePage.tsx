@@ -23,7 +23,7 @@ import { useEosTranslation } from '../useEosTranslation';
 import { CancelDialog, CloseDialog, ConfirmDialog } from './CaseDialogs';
 import { CaseHistory, CaseProgress } from './CaseParts';
 import { exitApi } from './exitApi';
-import { type ExitCase, MISSING_TO_CONFIRM, cancelBlock, closing, dueState, editBlock, isOpen, paymentOf, stagesOf } from './exitModel';
+import { type ExitCase, MISSING_TO_CONFIRM, cancelBlock, closing, dueState, editBlock, isOpen, outcomeOf, paymentOf, stagesOf } from './exitModel';
 import { ExitStatusBadge, Fact, FactCard } from './exitUi';
 
 /** `/eos/exits/<id>`: one exit case: why, when, the notice, what follows, its history, and confirming, changing or cancelling it. */
@@ -89,6 +89,9 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
   const warnings = c.warnings.filter((code) => code !== 'PAYMENT_OVERDUE' || (settlement.state.status !== 'loading' && dueState(c, paid) !== null));
   // It closes by itself when it is paid; where no payment will, somebody closes it.
   const closes = mayChange && known ? closing(c, paid) : null;
+  const outcome = outcomeOf(c, c.close_reason);
+  // Whether it was paid is on the settlement, which he may not see: no button, and why.
+  const closedByOthers = mayChange && !maySettlements && c.status === 'IN_PROGRESS' && c.settlement_status === 'CONFIRMED' && !c.employee_owes;
   const shown = { exitCase: c, name };
   const close = (unsure: boolean) => {
     setDialog(null);
@@ -157,11 +160,12 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
         {c.status === 'COMPLETED' ? (
           <InlineMessage tone="success">
             <p>{c.completed_at ? t('exit.case.completedOn', { date: dates.instant(c.completed_at) }) : t('exit.case.completed')}</p>
-            {c.close_reason ? <p>{t('exit.case.closedByHand', { reason: t(`exit.close.reasons.${c.close_reason}`) })}</p> : null}
+            {c.close_reason ? <p>{outcome ? t('exit.case.closedByHand', { reason: t(`exit.close.reasons.${outcome}`) }) : t('exit.case.closedOnly')}</p> : null}
             {c.close_note ? <p className="whitespace-pre-line wrap-anywhere">{c.close_note}</p> : null}
           </InlineMessage>
         ) : null}
         {c.status === 'IN_PROGRESS' && active !== false ? <InlineMessage tone="info">{t('exit.case.inProgress')}</InlineMessage> : null}
+        {closedByOthers ? <InlineMessage tone="info">{t('exit.close.others')}</InlineMessage> : null}
         {/* Completing a case pays nobody and closes no file. */}
         {c.status === 'COMPLETED' && active ? <InlineMessage tone="warning">{t('exit.case.stillActive')}</InlineMessage> : null}
         {held.length > 0 ? (

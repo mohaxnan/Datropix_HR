@@ -33,6 +33,8 @@ import {
 import type { Settlement, SettlementDocument, TerminationType } from './eosTypes';
 import { PaymentBadge, PaymentSection } from './payment/PaymentSection';
 import { SentBack } from './SentBack';
+import { AttendanceCard } from './attendance/AttendanceCard';
+import { sheetRefusal } from './attendance/attendanceModel';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
 import { EOS_PATHS } from './paths';
 import { useEosTranslation } from './useEosTranslation';
@@ -98,6 +100,7 @@ function SettlementView({
   const [loanBlocked, setLoanBlocked] = useState(false);
   const [rulesBlocked, setRulesBlocked] = useState(false);
   const [editBlocked, setEditBlocked] = useState(false);
+  const [sheetBlocked, setSheetBlocked] = useState<ReturnType<typeof sheetRefusal>>(null);
   const [wageBlocked, setWageBlocked] = useState<ReturnType<typeof wageRefusal>>(null);
   const custodyHeading = useRef<HTMLHeadingElement | null>(null);
   // The exit lines (T-0152 S2): why sending stopped, a change not saved yet, and what the last save changed.
@@ -158,6 +161,7 @@ function SettlementView({
     setLoanBlocked(false);
     setRulesBlocked(false);
     setWageBlocked(null);
+    setSheetBlocked(null);
     setEditBlocked(false);
     const outcome = await callApi(() => eosApi.submit(client, s.id));
     if (outcome.ok) {
@@ -191,6 +195,11 @@ function SettlementView({
     }
     if (isRulesBelowLaw(outcome.failure)) {
       setRulesBlocked(true);
+      return;
+    }
+    const sheet = sheetRefusal(outcome.failure);
+    if (sheet) {
+      setSheetBlocked(sheet);
       return;
     }
     if (isLoanPayoutInPayroll(outcome.failure)) {
@@ -299,6 +308,14 @@ function SettlementView({
             {t(s.warnings.includes('RULES_BELOW_LAW') ? 'rulesBelowLaw.refused' : 'rulesBelowLaw.refusedRecalculate')}
           </InlineMessage>
         ) : null}
+        {sheetBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            <p>{t(`attendance.sending.${sheetBlocked}`)}</p>
+            <Link href={EOS_PATHS.attendance(s.id)} className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4">
+              {t('attendance.open')}
+            </Link>
+          </InlineMessage>
+        ) : null}
         {loanBlocked ? (
           <InlineMessage tone="danger" role="alert">
             {t('warning.LOAN_PAYOUT_IN_PAYROLL')}
@@ -356,6 +373,7 @@ function SettlementView({
           }}
           onReload={onReload}
         />
+        <AttendanceCard settlement={s} />
         {/* The exit lines (T-0152 S2): notice debt, notice pay, Art. 77 compensation, confirmed by HR. */}
         {s.status !== 'CANCELLED' && exitLinesOf(s).shown ? (
           <EosExitLinesSection

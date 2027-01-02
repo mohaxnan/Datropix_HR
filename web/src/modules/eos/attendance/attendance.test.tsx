@@ -1,0 +1,205 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { addMockSettlement, createEosDb, createEosHandlers } from '@/mocks/eosHandlers';
+import { createLoansDb } from '@/mocks/loansHandlers';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { type MockSheet, giveMockSheet, mockLeaverDay } from '@/mocks/settlementSheetMock';
+import { renderScreen } from '@/test/fakeApi';
+import { EosRoutePage } from '../EosRoutePage';
+import { EosSettlementsPage } from '../EosSettlementsPage';
+
+vi.setConfig({ testTimeout: 20_000 });
+const P = PERMISSION;
+const HR = [P.employeeRead, P.eosRead, P.eosManage];
+const REVIEWER = [P.employeeRead, P.timeSheetConfirm];
+const SHEET = '*/v1/eos/settlements/:id/attendance-sheet';
+
+/** Employee 0 leaves; 1 manages settlements; 2 reviews attendance. */
+function world(sheet: Partial<MockSheet> = {}) {
+  const people = createPeopleDb({ count: 8 });
+  const loans = createLoansDb({ people });
+  loans.loans.length = 0;
+  const db = createEosDb({ loans });
+  const id = (n: number) => people.employees[n]!.id;
+  const name = (n: number) => people.employees[n]!.full_name_en;
+  const settlement = addMockSettlement(db, { employee_id: id(0), termination_type: 'CONTRACT_END', last_working_day: '2026-03-31' });
+  const given = giveMockSheet(db, settlement, {
+    days: [mockLeaverDay('2026-03-30', { late_minutes: 25 }), mockLeaverDay('2026-03-31', { day_status: 'ABSENT', check_in: null, check_out: null, items: [{ type: 'ABSENCE', state: 'OPEN' }] })],
+    reviewers: [id(2)],
+    ...sheet,
+  });
+  const extra: RequestHandler[] = [];
+  const show = (as: number, permissions: readonly string[], page = `/eos/settlements/${settlement.id}/attendance`, locale: 'ar' | 'en' = 'en') => {
+    db.me = id(as);
+    window.history.replaceState(null, '', page);
+    const client = createMockApiClient([...extra, http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: db.me, requestable_types: [] })), ...createPeopleHandlers(people), ...createEosHandlers(db)]);
+    return renderScreen(page === '/eos/settlements' ? <EosSettlementsPage /> : <EosRoutePage />, { client, permissions: grantedPermissions(permissions as string[]), locale });
+  };
+  /** As if the one who manages settlements had asked. */
+  const asked = () => given.requests.unshift({ id: 'd7000000-0000-4000-8000-0000000000aa', state: 'PENDING', asked_at: '2026-04-01T08:00:00Z', asked_by: { id: id(1), employee_code: 'E1', full_name_ar: people.employees[1]!.full_name_ar, full_name_en: name(1) }, decided_at: null, decided_by: null, handed_to: null, reason: null, day_count: null, last_day: null });
+  return { db, people, settlement, given, extra, id, name, show, asked };
+}
+type User = ReturnType<typeof renderScreen>['user'];
+const press = (user: User, name: string) => user.click(screen.getByRole('button', { name }));
+const inDialog = async (user: User, name: string) => user.click(within(await screen.findByRole('dialog')).getByRole('button', { name }));
+
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
+describe('the attendance of the last days before a settlement (T-0290 W9)', () => {
+  it('shows each day; who manages settlements asks, and does not decide what he asked for', async () => {
+    const w = world();
+    const { user } = w.show(1, HR);
+    const table = await screen.findByRole('table', { name: 'Last days: 2' });
+    expect(within(table).getByRole('row', { name: /Tue/ })).toHaveTextContent('Absence without leave (not decided)');
+    expect(within(table).getByRole('row', { name: /Mon/ })).toHaveTextContent('25 min');
+    expect(screen.getByRole('link', { name: 'Back to the settlement' })).toHaveAttribute('href', `/eos/settlements/${w.settlement.id}`);
+    await press(user, 'Ask for an attendance review');
+    await inDialog(user, 'Ask for the review');
+    expect(await screen.findByText('The attendance review was asked for.')).toBeInTheDocument();
+    expect(screen.getByText('Attendance waiting for review')).toBeInTheDocument();
+    expect(screen.getByText('You asked for this review, so somebody else confirms or rejects it.')).toBeInTheDocument();
+    expect(screen.getByText(w.name(2))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Confirm the days|Reject the review|Hand to somebody|Ask for/ })).toBeNull();
+  });
+
+  it('the reviewer confirms without reading the settlement, and is told that no day is confirmed for pay', async () => {
+    const w = world();
+    w.asked();
+    const { user } = w.show(2, REVIEWER);
+    await screen.findByRole('table');
+    expect(screen.queryByRole('link', { name: 'Back to the settlement' })).toBeNull();
+    await press(user, 'Confirm the days');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('This confirms no day for pay and changes no attendance.');
+    await inDialog(user, 'Confirm');
+    expect(await screen.findByText('The days were confirmed for this settlement.')).toBeInTheDocument();
+    expect(screen.getByText(/Days confirmed: 2/)).toBeInTheDocument();
+    expect(w.given.requests[0]).toMatchObject({ state: 'CONFIRMED', day_count: 2 });
+  });
+
+  it('days that changed meanwhile are not confirmed: they are shown as they are now', async () => {
+    const w = world();
+    w.asked();
+    const { user } = w.show(2, REVIEWER);
+    await screen.findByRole('table', { name: 'Last days: 2' });
+    w.given.days.push(mockLeaverDay('2026-03-29'));
+    await press(user, 'Confirm the days');
+    await inDialog(user, 'Confirm');
+    expect(await screen.findByText(/Not confirmed: the attendance changed after you opened the page/)).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Last days: 3' })).toBeInTheDocument();
+    expect(w.given.requests[0]!.state).toBe('PENDING');
+  });
+
+  it('rejecting needs a reason; a lost answer is looked up and never sent twice', async () => {
+    const w = world();
+    w.asked();
+    let sent = 0;
+    const { user } = (() => {
+      w.extra.push(
+        http.post(`${SHEET}/dismiss`, async ({ request }) => {
+          sent += 1;
+          Object.assign(w.given.requests[0]!, { state: 'DISMISSED', decided_at: '2026-04-02T08:00:00Z', reason: ((await request.json()) as { reason: string }).reason });
+          return HttpResponse.error();
+        }),
+      );
+      return w.show(2, REVIEWER);
+    })();
+    await screen.findByRole('table');
+    await press(user, 'Reject the review');
+    await inDialog(user, 'Reject');
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('This field is required.')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/Reason/), 'ab');
+    await inDialog(user, 'Reject');
+    expect(within(dialog).getByText('Write 3 to 500 characters.')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/Reason/), 'sence is a leave');
+    await inDialog(user, 'Reject');
+    expect(await screen.findByText('The review was rejected; the reason is kept in the history.')).toBeInTheDocument();
+    expect(screen.getByText('Reason: absence is a leave')).toBeInTheDocument();
+    expect(sent).toBe(1);
+  });
+
+  it('a lost answer of a step that did not arrive says so, and it can be sent again', async () => {
+    const w = world();
+    let lost = true;
+    w.extra.push(http.post(SHEET, () => (lost ? ((lost = false), HttpResponse.error()) : undefined)));
+    const { user } = w.show(1, HR);
+    await screen.findByRole('table');
+    await press(user, 'Ask for an attendance review');
+    await inDialog(user, 'Ask for the review');
+    expect(await screen.findByText(/when we checked, the step was not done/)).toBeInTheDocument();
+    await inDialog(user, 'Ask for the review');
+    expect(await screen.findByText('The attendance review was asked for.')).toBeInTheDocument();
+    expect(w.given.requests).toHaveLength(1);
+  });
+
+  it('with nobody to review it, it is handed to one person: not the leaver, not who asked', async () => {
+    const w = world({ reviewers: [] });
+    w.asked();
+    const { user } = w.show(1, HR);
+    expect(await screen.findByText(/Only the employee himself or whoever asked for it could review these days/)).toBeInTheDocument();
+    await press(user, 'Hand to somebody');
+    const dialog = await screen.findByRole('dialog');
+    const choice = await within(dialog).findByRole('combobox', { name: /To whom/ });
+    await waitFor(() => expect(choice).toBeEnabled());
+    expect(await within(dialog).findByRole('option', { name: new RegExp(w.name(3)) })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: new RegExp(w.name(0)) })).toBeNull();
+    expect(screen.queryByRole('option', { name: new RegExp(w.name(1)) })).toBeNull();
+    await user.selectOptions(choice, w.id(3));
+    await inDialog(user, 'Hand over');
+    expect(await screen.findByText('The review was handed over.')).toBeInTheDocument();
+    expect(screen.getByText(`Handed to ${w.name(3)}`)).toBeInTheDocument();
+  });
+
+  it('before the last day is over the days are not confirmed, and why', async () => {
+    const w = world();
+    w.settlement.last_working_day = '2099-01-31';
+    w.asked();
+    w.show(2, REVIEWER);
+    expect(await screen.findByText(/The days can be confirmed once the last working day/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm the days' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reject the review' })).toBeInTheDocument();
+  });
+
+  it('the settlement says what is missing, and why it is not sent, with the way there', async () => {
+    const w = world();
+    w.db.needsSheet = true;
+    const { user } = w.show(1, HR, `/eos/settlements/${w.settlement.id}`);
+    expect(await screen.findByText('The attendance of the last days of this employee is not reviewed yet.')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Send for approval' }));
+    await inDialog(user, 'Yes, send for approval');
+    const alert = await screen.findByText(/your company sends none before the attendance of the last days is reviewed/);
+    expect(within(alert.closest<HTMLElement>('[role=alert]')!).getByRole('link', { name: 'Open the attendance review' })).toHaveAttribute('href', `/eos/settlements/${w.settlement.id}/attendance`);
+    expect(w.settlement.status).toBe('DRAFT');
+  });
+
+  it('a settlement without days to review says nothing of it; the list shows and filters the state', async () => {
+    const w = world({ days: [] });
+    const { unmount } = w.show(1, HR, `/eos/settlements/${w.settlement.id}`);
+    await screen.findByRole('article');
+    expect(screen.queryByRole('heading', { name: 'Attendance review' })).toBeNull();
+    unmount();
+    w.asked();
+    const queries: string[] = [];
+    w.extra.push(http.get('*/v1/eos/settlements', ({ request }) => void queries.push(new URL(request.url).searchParams.get('attendance_sheet') ?? '')));
+    const { user } = w.show(1, HR, '/eos/settlements');
+    expect(await screen.findByRole('row', { name: new RegExp(w.name(0)) })).toHaveTextContent('Attendance waiting for review');
+    await press(user, 'Filters');
+    await user.selectOptions(within(await screen.findByRole('dialog')).getByLabelText('Attendance review'), 'CONFIRMED');
+    await inDialog(user, 'Apply');
+    expect(await screen.findByText('No settlements match these filters')).toBeInTheDocument();
+    expect(queries.at(-1)).toBe('CONFIRMED');
+  });
+
+  it('in Arabic', async () => {
+    const w = world();
+    w.asked();
+    w.show(2, REVIEWER, undefined, 'ar');
+    const table = await screen.findByRole('table', { name: 'الأيام الأخيرة: 2' });
+    expect(table).toHaveTextContent('غياب بلا إجازة');
+    expect(screen.getByRole('button', { name: 'أكّد الأيام' })).toBeInTheDocument();
+  });
+});

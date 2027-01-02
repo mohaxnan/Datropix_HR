@@ -169,22 +169,35 @@ describe('the list of exit cases (T-0290 W7)', () => {
     const second = w.show('/eos/exits', { permissions: BASE });
     expect(await screen.findByText('Check the payment')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: /Settlement amount/ })).toBeNull();
-    // The payment stays a stage, and is said to be unknown (q1074-5).
-    expect(rows()[0]).toHaveTextContent('60%');
-    expect(rows()[0]).toHaveTextContent('Not known: Settle the dues');
+    // The bar is the plan; whether the dues are closed is said to be unknown (q1074-5).
+    expect(rows()[0]).toHaveTextContent(/0%Tasks: 0 of \d+Not known whether the dues are closed/);
     second.unmount();
     let broken = true;
     w.extra.push(http.get('*/v1/eos/settlements', () => (broken ? HttpResponse.error() : undefined)));
     const third = w.show('/eos/exits');
     expect(await screen.findByText(/amounts and payments could not be loaded/)).toBeInTheDocument();
-    expect(await screen.findByText(/Not known: Settle the dues/)).toBeInTheDocument();
+    expect(await screen.findByText('Not known whether the dues are closed')).toBeInTheDocument();
     broken = false;
     third.unmount();
     Object.assign(w.settlementOf(one), { payment });
     w.show('/eos/exits', { permissions: BASE });
     await card('Completed 1');
-    await waitFor(() => expect(rows()[0]).toHaveTextContent('80%'));
-    expect(screen.queryByText(/Not known|Late|Check the payment/)).toBeNull();
+    await waitFor(() => expect(rows()[0]).toHaveTextContent(/Tasks: 0 of/));
+    expect(screen.queryByText(/Not known|Dues not closed|Late|Check the payment/)).toBeNull();
+  });
+
+  it('every task done is not everything paid: the list says so under the bar; without a plan the stages count', async () => {
+    const w = world();
+    w.settled(0, 250_000);
+    for (const task of w.db.tasks.tasks) task.state = 'DONE';
+    const first = w.show('/eos/exits');
+    expect(await screen.findByText('Dues not closed yet')).toBeInTheDocument();
+    expect(rows()[0]).toHaveTextContent('100%');
+    first.unmount();
+    w.db.tasks.tasks.length = 0;
+    w.show('/eos/exits');
+    await waitFor(() => expect(rows()[0]).toHaveTextContent('60%'));
+    expect(screen.queryByText(/Tasks:|Dues not closed yet/)).toBeNull();
   });
 
   it('shows the last update, the tasks of the plan, and who owes the company', async () => {
@@ -196,6 +209,7 @@ describe('the list of exit cases (T-0290 W7)', () => {
     w.show('/eos/exits');
     expect(await screen.findByText(`Tasks: 1 of ${total}`)).toBeInTheDocument();
     expect(screen.getByText('The employee owes')).toBeInTheDocument();
+    expect(rows()[0]).toHaveTextContent(`${Math.round(100 / total)}%`);
     expect(screen.getByRole('columnheader', { name: 'Last update' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'In progress 1' })).toBeInTheDocument();
   });
@@ -477,14 +491,14 @@ describe('what the case page adds (T-0290 W7)', () => {
     Object.assign(w.settlementOf(one), { payment });
     const second = w.show(`/eos/exits/${one.id}`);
     const stages = await screen.findByRole('list', { name: 'Stages of the exit' });
-    await waitFor(() => expect(within(stages).getByText('Settle the dues').parentElement).toHaveTextContent('(done)'));
+    await waitFor(() => expect(within(stages).getByText('Close the dues').parentElement).toHaveTextContent('(done)'));
     expect(screen.queryByText(/The last day to pay the dues/)).toBeNull();
     second.unmount();
     // Without the right to settlements the payment is a stage that is not known, and the file is closed: never 100%.
     Object.assign(w.settlementOf(one), { payment: null });
     w.staff[0]!.status = 'INACTIVE' as never;
     const third = w.show(`/eos/exits/${one.id}`, { permissions: BASE });
-    expect(within(await screen.findByRole('list', { name: 'Stages of the exit' })).getByText('Settle the dues').parentElement).toHaveTextContent('(not known)');
+    expect(within(await screen.findByRole('list', { name: 'Stages of the exit' })).getByText('Close the dues').parentElement).toHaveTextContent('(not known)');
     expect(screen.getByText('80% · 4 of 5 done · Not known: 1')).toBeInTheDocument();
     third.unmount();
     // The same when the settlement cannot be read.
@@ -606,6 +620,13 @@ describe('how an exit case ends (T-0290 S-H2)', () => {
     await user.click(dialog.getByRole('button', { name: 'Close the case' }));
     expect(await screen.findByText('The case was closed.')).toBeInTheDocument();
     expect(one.close_reason).toBe('OTHER');
+    // Nothing was owed, so no outcome of an amount is named (q1115-2).
+    expect(screen.getByText('It was closed by hand.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'History' }));
+    expect(within(await screen.findByRole('dialog')).getByText('It was closed by hand.')).toBeInTheDocument();
+    expect(screen.queryByText(/Another outcome/)).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const two = w.settled(1, -100);
     for (const permissions of [[P.employeeRead, P.eosRead, P.eosExitRead], FULL]) {
       if (permissions === FULL) w.db.me = w.staff[1]!.id;
@@ -616,5 +637,14 @@ describe('how an exit case ends (T-0290 S-H2)', () => {
       expect(screen.queryByRole('button', { name: 'Close the case' })).toBeNull();
       shown.unmount();
     }
+  });
+
+  it('who may not see settlements reads who closes a case that was paid and left open (q1115-3)', async () => {
+    const w = world();
+    w.db.closesItself = false;
+    const one = w.settled(0, 50_000);
+    w.show(`/eos/exits/${one.id}`, { permissions: BASE });
+    expect(await screen.findByText(/somebody who can see settlements closes it/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close the case' })).toBeNull();
   });
 });

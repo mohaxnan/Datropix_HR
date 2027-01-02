@@ -71,6 +71,7 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   EMAIL_DELIVERY_FAILING: MailWarningIcon,
   PUNCH_REMINDER: FingerprintIcon,
   ATTENDANCE_SHEET_REMINDER: BellRingIcon,
+  SETTLEMENT_SHEET_WAITING: CalendarClockIcon,
 };
 
 /** The kind's icon (a bell for a kind this build does not know). */

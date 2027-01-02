@@ -25,7 +25,7 @@ import { CASE_GROUPS, type CaseFilters, type CaseGroup, type CaseOrder, DEFAULT_
 import { CaseFiltersPanel } from './CaseFiltersPanel';
 import { exitApi } from './exitApi';
 import { useCaseMoney } from './exitLists';
-import { type ExitCase, dueState, isOpen, percentOf, stagesOf, unknownOf } from './exitModel';
+import { type ExitCase, type Stage, dueState, isOpen, percentOf, stagesOf, unknownOf } from './exitModel';
 import { ExitStatusBadge, ProgressBar } from './exitUi';
 import { ResignationRequests } from './ResignationRequests';
 
@@ -268,8 +268,6 @@ function CasesTable({ items, money, directory, entities, today, order, onSort, a
             const paid = paidOf(c, money.all);
             const due = reading ? null : dueState(c, paid);
             const stages = stagesOf(c, paid, employee ? employee.status === 'ACTIVE' : undefined);
-            const percent = percentOf(stages);
-            const unknown = unknownOf(stages);
             const entity = entities.find(({ id }) => id === employee?.legal_entity_id);
             return (
               <tr key={c.id} className="border-t border-border">
@@ -303,13 +301,7 @@ function CasesTable({ items, money, directory, entities, today, order, onSort, a
                   ) : null}
                 </td>
                 <td className={tdClasses}>
-                  {c.status === 'CANCELLED' ? <NoneYet /> : reading ? <Reading /> : (
-                    <>
-                      <ProgressBar percent={percent} label={`${percent}%`} />
-                      {c.tasks && c.tasks.total > 0 ? <span className="mt-1 block text-xs text-muted-foreground">{t('exit.list.tasks', { done: c.tasks.done, total: c.tasks.total })}</span> : null}
-                      {unknown.length > 0 ? <span className="mt-1 block text-xs text-muted-foreground">{t('exit.list.notKnown', { stages: unknown.map(({ key }) => t(`exit.path.${key}`)).join(' · ') })}</span> : null}
-                    </>
-                  )}
+                  {c.status === 'CANCELLED' ? <NoneYet /> : reading ? <Reading /> : <Progress exitCase={c} stages={stages} />}
                 </td>
                 <td className={tdClasses}>{settlement?.payment ? <Badge tone="success" icon={BanknoteIcon}>{t('list.payment.PAID')}</Badge> : c.settlement_status ? <SettlementStatusBadge status={c.settlement_status} /> : <NoneYet />}
                   {c.status === 'IN_PROGRESS' && c.employee_owes ? (
@@ -335,6 +327,33 @@ function CasesTable({ items, money, directory, entities, today, order, onSort, a
         </tbody>
       </table>
     </TableRegion>
+  );
+}
+
+/**
+ * The done tasks of the plan; without a plan, the stages of the case. Every task may be done and the dues still open, so that
+ * is said under the bar.
+ */
+function Progress({ exitCase: c, stages }: { exitCase: ExitCase; stages: readonly Stage[] }) {
+  const { t } = useEosTranslation();
+  const tasks = c.tasks && c.tasks.total > 0 ? c.tasks : null;
+  const percent = tasks ? Math.round((100 * tasks.done) / tasks.total) : percentOf(stages);
+  const dues = stages.find(({ key }) => key === 'payment')!.done;
+  const unknown = tasks ? [] : unknownOf(stages);
+  const lines = [
+    ...(tasks ? [t('exit.list.tasks', { done: tasks.done, total: tasks.total })] : []),
+    ...(tasks && !dues ? [t(dues === undefined ? 'exit.list.duesUnknown' : 'exit.list.duesOpen')] : []),
+    ...(unknown.length > 0 ? [t('exit.list.notKnown', { stages: unknown.map(({ key }) => t(`exit.path.${key}`)).join(' · ') })] : []),
+  ];
+  return (
+    <>
+      <ProgressBar percent={percent} label={`${percent}%`} />
+      {lines.map((line) => (
+        <span key={line} className="mt-1 block text-xs text-muted-foreground">
+          {line}
+        </span>
+      ))}
+    </>
   );
 }
 

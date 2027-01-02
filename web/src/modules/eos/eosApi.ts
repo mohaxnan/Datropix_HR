@@ -1,4 +1,5 @@
 import type { ApiClient } from '@datropix/api-client';
+import type { Act } from './attendance/attendanceModel';
 import type { ListQuery } from './list/settlementFilters';
 import type { EntryKind, RecalculateInput, SettlementAmountInput, SettlementCustodyInput, SettlementEntryInput, SettlementEntryUpdate, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementRemarkInput, SettlementRemarkUpdate } from './eosTypes';
 
@@ -39,6 +40,22 @@ export const eosApi = {
    * inbox). 409 `custody: CUSTODY_OUTSTANDING` while an item is neither charged nor waived.
    */
   submit: (client: ApiClient, id: string) => client.POST('/v1/eos/settlements/{settlement_id}/submit', { params: one(id) }),
+  /** The last days to review before it is sent. Also for who decides them and may not read the settlement. */
+  attendance: (client: ApiClient, id: string) => client.GET('/v1/eos/settlements/{settlement_id}/attendance-sheet', { params: one(id) }),
+  /** One step of that review; `daysKey` names the days that were shown. Every step answers how it stands now. */
+  reviewAttendance: (client: ApiClient, id: string, act: Act, daysKey: string) => {
+    const params = one(id);
+    switch (act.kind) {
+      case 'ask':
+        return client.POST('/v1/eos/settlements/{settlement_id}/attendance-sheet', { params });
+      case 'confirm':
+        return client.POST('/v1/eos/settlements/{settlement_id}/attendance-sheet/confirm', { params, body: { days_key: daysKey } });
+      case 'dismiss':
+        return client.POST('/v1/eos/settlements/{settlement_id}/attendance-sheet/dismiss', { params, body: { reason: act.reason } });
+      case 'handOver':
+        return client.POST('/v1/eos/settlements/{settlement_id}/attendance-sheet/hand-over', { params, body: { employee_id: act.to } });
+    }
+  },
   /** DRAFT → CANCELLED. */
   cancel: (client: ApiClient, id: string) => client.POST('/v1/eos/settlements/{settlement_id}/cancel', { params: one(id) }),
   /** Records that the net amount was paid outside the system. The same key with the same content is stored once. */

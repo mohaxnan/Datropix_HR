@@ -34,6 +34,7 @@ import { MOCK_ME } from './approvalsHandlers';
 import { type FilesDb, fileCounts } from './filesHandlers';
 import { ENTRY_TYPES } from '@/modules/payroll/payrollModel';
 import { printedName } from './entryNames';
+import { type MockSheet, createSettlementSheetHandlers, sheetOf, sheetStops, sheetWarnings } from './settlementSheetMock';
 
 /**
  * MSW handlers for `/v1/eos/*` (paths and shapes of the T-0122 backend `routes/eos.rs` +
@@ -112,11 +113,14 @@ export interface EosDb {
   files: FilesDb | null;
   /** What was stored under each idempotency key. */
   paymentKeys: Map<string, { record: string; content: string }>;
+  /** The last days to review of a settlement, and its reviews; `needsSheet`: none is sent before they are confirmed. */
+  sheets: Map<string, MockSheet>;
+  needsSheet: boolean;
   seq: number;
 }
 
 export function createEosDb({ loans = createLoansDb(), custody = null }: { loans?: LoansDb; custody?: CustodyDb | null } = {}): EosDb {
-  return { rules: { from: '2005-01-01', below: [] }, loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, cashExempt: false, me: null, owner: false, byHand: new Map(), inOpenRun: new Set(), files: null, paymentKeys: new Map(), seq: 0 };
+  return { rules: { from: '2005-01-01', below: [] }, loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, cashExempt: false, me: null, owner: false, byHand: new Map(), inOpenRun: new Set(), files: null, paymentKeys: new Map(), sheets: new Map(), needsSheet: false, seq: 0 };
 }
 
 /** The OPEN custody assignments of an employee, oldest first (`custody::clearance::outstanding_of`). */
@@ -198,7 +202,7 @@ function personRef(people: PeopleDb, id: string): Settlement['employee'] {
 }
 
 /** The parts both the list and one settlement carry: whose it is, and the ways it may be paid in. */
-const common = (db: EosDb, settlement: Settlement): Settlement => ({ ...settlement, employee: personRef(db.loans.people, settlement.employee_id), payment_methods: db.cashExempt ? ['BANK_TRANSFER', 'CASH'] : ['BANK_TRANSFER'] });
+const common = (db: EosDb, settlement: Settlement): Settlement => ({ ...settlement, attendance_sheet: sheetOf(db, settlement), employee: personRef(db.loans.people, settlement.employee_id), payment_methods: db.cashExempt ? ['BANK_TRANSFER', 'CASH'] : ['BANK_TRANSFER'] });
 
 const SETTLEMENTS_PER_PAGE = 50;
 const PEOPLE_FILTERS = ['q', 'legal_entity_id', 'org_unit_id', 'position_id', 'work_location_id', 'nationality'];
@@ -210,6 +214,7 @@ function searched(db: EosDb, query: URLSearchParams): Settlement[] | Response {
   const asked = new URLSearchParams([...query].filter(([key]) => PEOPLE_FILTERS.includes(key)));
   const people = matching(db.loans.people, asked).map(({ id }) => id);
   const statuses = query.get('status')?.split(',');
+  const sheets = query.get('attendance_sheet')?.split(',');
   const overdue = (s: Settlement) => s.status !== 'CANCELLED' && s.net_amount > 0 && !s.payment && !!s.due_by && s.due_by < db.loans.today;
   const is = (key: string, value: boolean) => !query.get(key) || query.get(key) === String(value);
   const sort = query.get('sort') ?? 'CREATED';
@@ -223,6 +228,7 @@ function searched(db: EosDb, query: URLSearchParams): Settlement[] | Response {
         (!query.get('employee_id') || query.get('employee_id') === s.employee_id) &&
         (!from || s.last_working_day >= from) &&
         (!to || s.last_working_day <= to) &&
+        (!sheets || sheets.includes(sheetOf(db, s)!.state)) &&
         is('paid', !!s.payment) &&
         is('overdue', overdue(s)),
     )
@@ -234,10 +240,11 @@ function asRead(db: EosDb, settlement: Settlement): Settlement {
   const open = settlement.status === 'DRAFT' || settlement.status === 'PENDING_APPROVAL';
   const read = {
     ...common(db, settlement),
+    warnings: [...settlement.warnings, ...sheetWarnings(db, settlement)],
     entries: settlement.entries?.map((entry) => ({ ...entry, ...fileCounts(db.files ?? undefined, 'eos_settlement_entry', entry.id) })),
     remarks: settlement.remarks?.map((remark) => ({ ...remark, ...fileCounts(db.files ?? undefined, 'eos_settlement_remark', remark.id) })),
   };
-  return open && !settlement.warnings.includes('WAGE_CHANGED') && wageChanged(db, settlement) ? { ...read, warnings: [...settlement.warnings, 'WAGE_CHANGED'] } : read;
+  return open && !settlement.warnings.includes('WAGE_CHANGED') && wageChanged(db, settlement) ? { ...read, warnings: [...read.warnings, 'WAGE_CHANGED'] } : read;
 }
 
 function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termination_type' | 'last_working_day'>, settlementId?: string) {
@@ -469,6 +476,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
   const entryProblem = (amount: number, note: string | null) => (amount < 1 || amount > 100_000_000_000 ? invalid('amount', 'OUT_OF_RANGE') : note && size(note) > 500 ? invalid('note', 'TOO_LONG') : null);
   const bodyWrong = (body: string) => (size(body) < 1 || size(body) > 1000 ? invalid('body', 'LENGTH') : null);
   return [
+    ...createSettlementSheetHandlers(db),
     http.get('*/v1/eos/settlements', ({ request }) => {
       const query = new URL(request.url).searchParams;
       const found = searched(db, query);
@@ -625,6 +633,8 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       leaves(db.loans, settlement.employee_id);
       if (onUnpaidPayslip(db.loans, settlement.employee_id)) return error(409, 'CONFLICT', [{ field: 'loans', code: 'LOAN_PAYOUT_IN_PAYROLL' }]);
       if (db.outdatedConfirmation.has(settlement.id)) return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'CONFIRMATION_OUTDATED' }]);
+      const sheet = sheetStops(db, settlement);
+      if (sheet) return conflict('attendance_sheet', sheet);
       db.frozen.set(settlement.id, outstandingCustody(db, settlement.employee_id).map((item) => item.id));
       settlement.warnings = settlement.warnings.filter((code) => code !== 'LOAN_PAYOUT_IN_PAYROLL');
       Object.assign(settlement, { status: 'PENDING_APPROVAL', submitted_at: new Date().toISOString(), approval_request_id: uuid('b1000000', ++db.seq) });
