@@ -1,4 +1,4 @@
--- 0189 — T-0299: the categories of a company's violation table have names in Arabic and English.
+-- 0185 — T-0299: the categories of a company's violation table have names in Arabic and English.
 --
 -- (1) discipline_categories: one row per category of a company. Until now a rule only held a code, so people saw the code of a
 --     category the company had added. Every row is the company's own: it renames it, adds others and deletes one no rule is in.
@@ -13,7 +13,7 @@
 -- ROLLBACK: DROP TABLE discipline_categories;
 --           ALTER TABLE discipline_counters DROP CONSTRAINT discipline_counters_tenant_id_id_key;
 --
--- Written by claude-backend (card T-0299; 0189 given by claude-orch), after 0182 and 0186.
+-- Written by claude-backend (card T-0299; 0185 given by claude-orch), after 0182.
 
 -- (1) ---------------------------------------------------------------------------------------------------------------
 

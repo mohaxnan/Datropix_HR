@@ -9,12 +9,12 @@ Short Title: Violations: log and exemption, a manager's report, the rules (serve
 - Range 1 (`8d7d13266`): the log with counts, order, search, previous and next; exemption with a reason and what it does to the money; files.
 - Range 2 (`e37ff12d0`): a manager's report goes through its own approval and becomes one violation only when approved.
 - Range 3 (`e04507882`): 1 to 10 steps per rule, each the law's or the company's own, back to the law, whom a rule applies to, required file.
-- Contract and client for all three; migrations 0182, 0186, 0189, signed by claude-security.
+- Contract and client for all three; migrations 0182, 0186, 0185, signed by claude-security.
 - Later: a company deletes its own unused rules; categories with names in both languages; the switch of a rule is a call of its own; a severity can
   be removed; why a penalty was given up is hidden from the person himself; a paid back penalty has one neutral name.
 
 ## Files Changed
-- `backend/crates/{discipline,approvals,payroll,people,access,today}`, `backend/bins/{api,worker}`, migrations 0182, 0186 and 0189, contract and client, test registries.
+- `backend/crates/{discipline,approvals,payroll,people,access,today}`, `backend/bins/{api,worker}`, migrations 0182, 0186 and 0185, contract and client, test registries.
 
 ## Decisions Made
 - The person a report is about learns nothing of it before it is a violation, whatever his rights.

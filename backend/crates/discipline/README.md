@@ -40,4 +40,4 @@ approval through the approvals engine, and the payroll deduction of approved mon
 
 Tables: `discipline_violation_types`, `discipline_violations` (migration 0022), `discipline_violation_responses`,
 `discipline_objections` (migration 0030), `discipline_exemptions`, `discipline_reports`, `discipline_counters`
-(migration 0182), `discipline_categories` (migration 0189). API: `/v1/discipline/*`, `/v1/me/violations/*`.
+(migration 0182), `discipline_categories` (migration 0185). API: `/v1/discipline/*`, `/v1/me/violations/*`.
