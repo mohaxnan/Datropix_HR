@@ -86,6 +86,10 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("formulas_not_worked_out", "عدد معادلات مجموعة الرواتب التي تعذر حسابها، فاحتُسب المبلغ بقواعد الشركة", "Formulas of the pay group that could not be worked out, paid by the company's rules", Kind::Count),
     ("settlement_additions", "إضافات على المخالصة", "Additions to the settlement", Kind::Money),
     ("settlement_deductions", "خصومات على المخالصة", "Deductions from the settlement", Kind::Money),
+    // T-0280 S7, q1111-3: the months before whose run was locked without him.
+    ("earlier_months_paid_less", "إضافات الأشهر السابقة أقل من المبلغ الذي تقرر صرفه بمقدار", "The additions for earlier months are below the amount decided for them by", Kind::Money),
+    ("earlier_months_in_settlement", "عدد الأشهر السابقة المصروفة ضمن المخالصة", "Earlier months paid by this settlement", Kind::Count),
+    ("earlier_months_paid_outside", "عدد الأشهر السابقة المصروفة خارج النظام", "Earlier months paid outside the system", Kind::Count),
     ("net_amount", "صافي المستحقات", "Net due", Kind::Money),
     ("platform", "نظام الجوال", "Phone system", Kind::Code),
     // T-0257: the employee's own resignation.

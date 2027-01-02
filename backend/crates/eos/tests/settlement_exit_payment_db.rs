@@ -7,6 +7,7 @@
 
 mod exit_close;
 mod last_wage;
+mod owed_months;
 mod settlement_by_hand;
 mod settlement_sheet;
 

@@ -12,10 +12,11 @@ use access::testing::{member_with_role, tenant_with_roles};
 use approvals::requests::Decision;
 use approvals::stand_in::{DecideForInput, decide_for};
 use group_world::*;
-use kernel::ErrorCode;
+use kernel::{ErrorCode, Money};
 use payroll::late_joiners::{
     self, LateJoinerAttendance, LateJoinerDecision, LateJoinerDecisionInput, LateJoinerProblem,
     LateJoinerTakeBackInput, OwedEarlierMonth, OwedEarlierMonthState, PayrollLateJoiner,
+    SettlementAnswer,
 };
 use payroll::payslips::Payslip;
 use payroll::reopen::PayrollRunReopenInput;
@@ -825,6 +826,85 @@ async fn whoever_left_is_named_until_somebody_answers() {
     w.db.drop_database().await;
 }
 
+/// His final settlement pays the month with an addition: no run pays it or takes it back, and without the addition it is proposed again.
+#[tokio::test]
+async fn what_a_settlement_pays_no_run_pays() {
+    let w = world().await;
+    let (_, late) = joined(&w).await;
+    let february = w.open(w.default_group().await, "2027-02").await;
+    let at = (february, late);
+    let check = list(&w, february).await[0].check.clone();
+    decide(&w, at, &pay(check)).await.unwrap();
+    w.calculate(february).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let settlement: Uuid = sqlx::query_scalar(
+        "INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base, \
+         award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+         VALUES ($1, $2, 'RESIGNATION', DATE '2027-02-28', 39, 100, 0, 0, 0, 0, '{}') RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(late)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let hr = caller(&w.hr);
+    let actor = audit::Actor::from_principal(&hr.principal);
+    let (by, entry) = ((&actor, w.hr.membership_id), Uuid::now_v7());
+    let answer = SettlementAnswer {
+        settlement_id: settlement,
+        cancelled: &[],
+        employee_id: late,
+        month: "2027-01",
+        paid_by: Some((entry, Money::from_halalas(50_000))),
+        reason: REASON,
+    };
+    // The run that has it is open: the decision is taken back, and the run is calculated again without it.
+    late_joiners::answer_for_settlement(&mut tx, by, &meta(), answer)
+        .await
+        .unwrap();
+    let other = SettlementAnswer {
+        settlement_id: Uuid::now_v7(),
+        ..answer
+    };
+    let twice = late_joiners::answer_for_settlement(&mut tx, by, &meta(), other).await;
+    refused(twice, ErrorCode::Conflict, "month", "NOT_OWED");
+    tx.commit().await.unwrap();
+    assert!(owed(&w, late).await.is_empty());
+    w.calculate(february).await;
+    assert_eq!(earlier(&payslip(&w, february, late).await), (0, false));
+    let again = decide(&w, at, &otherwise(REASON)).await;
+    refused(again, ErrorCode::Conflict, "decision", "DECIDED");
+    refused(
+        take_back(&w, at).await,
+        ErrorCode::Conflict,
+        "decision",
+        "IN_SETTLEMENT",
+    );
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let another = (settlement, Some(Uuid::now_v7()));
+    late_joiners::released_by_settlement(&mut tx, by, &meta(), another)
+        .await
+        .unwrap();
+    assert_eq!(
+        late_joiners::answered_by(&mut tx, &[settlement])
+            .await
+            .unwrap()[0]
+            .entry_id,
+        Some(entry)
+    );
+    late_joiners::released_by_settlement(&mut tx, by, &meta(), (settlement, Some(entry)))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    w.calculate(february).await;
+    assert_eq!(earlier(&payslip(&w, february, late).await), (0, true));
+    let rows = list(&w, february).await;
+    assert!(rows[0].decision.is_none() && rows[0].check.is_some());
+    assert_eq!(owed(&w, late).await.len(), 1);
+    w.db.drop_database().await;
+}
+
 /// Another pay group of the same legal entity, with `employee` in it from `month` on.
 async fn group_of(w: &World, employee: Uuid, month: &str) -> Uuid {
     let other = group(w, "مجموعة أخرى").await;
@@ -845,7 +925,7 @@ async fn group_of(w: &World, employee: Uuid, month: &str) -> Uuid {
     other
 }
 
-/// For a final settlement: the run that has it is named while it is open, and nothing is owed once it was sent.
+/// For a final settlement: the run that has it is named until it is locked, and nothing is owed after that.
 #[tokio::test]
 async fn a_settlement_reads_what_is_still_owed() {
     let w = world().await;
@@ -867,6 +947,25 @@ async fn a_settlement_reads_what_is_still_owed() {
     assert_eq!(owed(&w, late).await, [wanted(None)]);
     w.calculate(february).await;
     assert_eq!(owed(&w, late).await, [wanted(Some(february))]);
+    // q1111-1: a run that was sent or approved can still be sent back; the month is paid once the run is locked.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for status in ["REVIEWED", "APPROVED"] {
+        sqlx::query("UPDATE payroll_runs SET status = $2 WHERE id = $1")
+            .bind(february)
+            .bind(status)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let waiting = OwedEarlierMonth {
+            state: OwedEarlierMonthState::RunNotLocked,
+            ..wanted(Some(february))
+        };
+        assert_eq!(
+            late_joiners::owed_to(&mut tx, late).await.unwrap(),
+            [waiting]
+        );
+    }
+    tx.rollback().await.unwrap();
     locked(&w, february).await;
     assert!(owed(&w, late).await.is_empty());
     assert!(owed(&w, w.people[2]).await.is_empty());

@@ -74,8 +74,26 @@ WITH record AS (
                'formulas_not_worked_out', NULLIF((SELECT count(*) FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
                    WHERE f ->> 'problem' IS NOT NULL AND NOT (f ->> 'formula' = 'ART_77' AND contract_compensation IS NOT NULL)), 0),
                'settlement_additions', NULLIF(additions_total, 0),
-               'settlement_deductions', NULLIF(deductions_total, 0)))
-    FROM eos_settlements
+               'settlement_deductions', NULLIF(deductions_total, 0),
+               -- T-0280 S7: the months before, as they were answered when it was sent.
+               'earlier_months_paid_less', NULLIF(m.paid_less, 0),
+               'earlier_months_in_settlement', NULLIF(m.in_settlement, 0),
+               'earlier_months_paid_outside', NULLIF(m.paid_outside, 0)))
+    FROM eos_settlements AS s
+    CROSS JOIN LATERAL (
+        SELECT coalesce(sum(greatest(e.known - e.paid, 0)), 0)::bigint AS paid_less,
+               coalesce(sum(e.months) FILTER (WHERE e.paid IS NOT NULL), 0)::bigint AS in_settlement,
+               coalesce(sum(e.months) FILTER (WHERE e.paid IS NULL), 0)::bigint AS paid_outside
+        FROM (SELECT x.amount AS paid, count(*) AS months,
+                     sum((SELECT p.amount FROM payroll_late_joiners AS p
+                          WHERE p.tenant_id = j.tenant_id AND p.employee_id = j.employee_id AND p.month_start = j.month_start
+                            AND p.decision = 'PAY' ORDER BY p.decided_at DESC, p.id DESC LIMIT 1)) AS known
+              FROM payroll_late_joiners AS j
+              JOIN eos_settlements AS o ON o.tenant_id = j.tenant_id AND o.id = j.settlement_id
+              LEFT JOIN eos_settlement_entries AS x ON x.tenant_id = j.tenant_id AND x.id = j.settlement_entry_id
+              WHERE j.tenant_id = s.tenant_id AND j.employee_id = s.employee_id AND (o.id = s.id OR o.status = 'CANCELLED')
+                AND j.decided_at <= s.submitted_at AND (j.taken_back_at IS NULL OR j.taken_back_at > s.submitted_at)
+              GROUP BY j.settlement_entry_id, x.amount) AS e) AS m
     UNION ALL
     SELECT 'payroll_run', id, approval_request_id,
            jsonb_build_object('month', to_char(period_start, 'YYYY-MM'), 'employee_count', employee_count,

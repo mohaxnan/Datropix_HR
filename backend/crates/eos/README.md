@@ -78,6 +78,22 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 - Not yet: the screen, a request sent by HR for somebody else, papers, a company list of reasons, telling HR that a
   case was opened.
 
+## Months still owed from before (T-0280 S7, q1086-1, -7, -8; payroll's migration 0167)
+
+- `earlier_months`: a leaver who joined in a month whose payroll run was locked without him is named by `owed_months` of his settlement
+  (`payroll::late_joiners::owed_to`), however long ago. Sending is refused while nobody decided about one (409 EARLIER_MONTH_UNDECIDED);
+  confirming (`EarlierMonthsGuard` at the last step, and the decision job again) and paying also while a run is to pay it and none did
+  (EARLIER_MONTH_NOT_PAID). Paying also while the run that pays it is sent but not locked (EARLIER_MONTH_RUN_NOT_LOCKED). A settlement
+  already paid asks nothing.
+- The way out: `PUT …/earlier-months/{month}` with a reason: PAID_OUTSIDE until it is paid, or IN_SETTLEMENT with an addition of the draft.
+  Payroll keeps it. Deleting the addition or cancelling the settlement (the exit case too) opens the month again in the same transaction.
+  Once it was sent, a month its addition pays stays so. What a cancelled settlement said was paid outside is shown by the next one, which
+  can answer anew.
+- An addition lower than what runs were to pay for its months: EARLIER_MONTH_PAID_LESS, with both amounts in `answered_months`, and a fact
+  in the approval request beside the number of months answered either way. `payroll_late_joiners.amount` of IN_SETTLEMENT is the whole
+  addition when it was answered: never add it up or show it as the pay of the month, read the addition (q0167-3).
+- Whoever answers had a hand in the settlement: he does not approve it.
+
 ## What the company states about settlements (T-0290 S-C, migration 0156)
 
 - `settlement_settings` (`GET/PUT /v1/eos/settlement-settings`, `PUT …/groups/{pay_group_id}`; read `eos.settlement.read`,

@@ -30,6 +30,7 @@ use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
+use crate::earlier_months;
 use crate::formula_rules::SettlementFormulaKind;
 use crate::rules::{EosLine, EosLineKind};
 use crate::settlement_makers;
@@ -676,7 +677,7 @@ pub(crate) async fn record(
     Ok(())
 }
 
-fn entry_in(settlement: &Settlement, entry_id: Uuid) -> Option<&SettlementEntry> {
+pub(crate) fn entry_in(settlement: &Settlement, entry_id: Uuid) -> Option<&SettlementEntry> {
     settlement.entries.iter().find(|entry| entry.id == entry_id)
 }
 
@@ -811,7 +812,7 @@ pub async fn change_entry(
 }
 
 /// Needs `eos.settlement.manage`. 404 unknown settlement or entry; 409 NOT_DRAFT, STALE_VERSION; 400 `settlement_id`
-/// OWN_SETTLEMENT. Recalculates. Its files go with it. Audited without the note.
+/// OWN_SETTLEMENT. Recalculates. Its files go with it, and a month it paid is owed again. Audited without the note.
 pub async fn delete_entry(
     module: &Eos,
     caller: &Caller<'_>,
@@ -834,6 +835,7 @@ pub async fn delete_entry(
         .execute(&mut *tx)
         .await
         .map_err(query_failed("delete settlement entry"))?;
+    earlier_months::released(&mut tx, caller, meta, (id, Some(entry_id))).await?;
     let after = recalculated(&mut tx, &before).await?;
     record(
         &mut tx,

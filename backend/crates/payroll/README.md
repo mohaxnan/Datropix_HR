@@ -152,7 +152,8 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   his sheet of it changed, the decision is `changed`, no run pays it, the warning stands and it is decided again. What a change after that gives, a raise
   from before it too (`not_calculated` PAID_WITH_LATER_RUN), is entered by hand. Who left before the month of the run is covered by none: the
   runs of his last pay group go on naming him (`left_on`, `problem` LEFT), only PAID_OTHERWISE answers, and his final settlement reads what is open
-  from `late_joiners::owed_to`. A deleted run leaves it owed. While a decision stands the locked run is not reopened (409 `run` RUN_HAS_LATE_JOINERS,
+  from `late_joiners::owed_to`, months of any age, and answers it (`answer_for_settlement`): PAID_OTHERWISE, or IN_SETTLEMENT with the addition that pays it. Without
+  that addition the month is open again (`released_by_settlement`). A deleted run leaves it owed. While a decision stands the locked run is not reopened (409 `run` RUN_HAS_LATE_JOINERS,
   and a trigger). Nobody decides about himself, and who decided PAY does not approve the paying run in somebody's place.
 - `expected_version` belongs to one date: read the salary again when the date changes.
 - Rights: `people.employee.write` + `payroll.run.read`, and `payroll.component.manage` when an allowance changes, company-wide. Never

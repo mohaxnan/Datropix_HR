@@ -122,6 +122,9 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "compensation_by_formula",
             "compensation_raised_to_rules",
             "formulas_not_worked_out",
+            "earlier_months_paid_less",
+            "earlier_months_in_settlement",
+            "earlier_months_paid_outside",
         ],
     ),
     (

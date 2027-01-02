@@ -1136,6 +1136,57 @@ async fn approval_rechecks_the_last_wage() {
     assert_eq!(done.wage_parts, again.wage_parts);
 }
 
+/// T-0280 S7 (q1086-1): the engine of these tests asks no guard of the settlement. An approval that comes through all the same confirms
+/// nothing while a month is owed: the decision job looks again.
+#[tokio::test]
+async fn the_decision_job_confirms_nothing_while_a_month_is_owed() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let input = SettlementInput {
+        employee_id: w.junior,
+        termination_type: TerminationType::ContractEnd,
+        last_working_day: CivilDate::from_naive(date(2026, 12, 31)),
+        note: None,
+    };
+    let draft = eos::settlements::create(&w.eos, &hr, &meta(), &input)
+        .await
+        .unwrap();
+    let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    let month = PayrollRunInput {
+        legal_entity_id: w.entity,
+        month: "2026-10".to_owned(),
+    };
+    let run = create_run(&w.payroll, &hr, &meta(), &month).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for status in ["CALCULATED", "REVIEWED", "APPROVED", "LOCKED"] {
+        sqlx::query(
+            "UPDATE payroll_runs SET status = $2, locked_at = CASE WHEN $2 = 'LOCKED' THEN now() END WHERE id = $1",
+        )
+        .bind(run.id)
+        .bind(status)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    decide_all(
+        &w.loans.approvals,
+        &w,
+        pending.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let back = eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(back.status, SettlementStatus::Draft);
+    let code = eos::earlier_months::EARLIER_MONTH_OWED;
+    assert_eq!(back.warnings.iter().filter(|w| *w == code).count(), 1);
+    assert_eq!(back.owed_months[0].month, "2026-10");
+}
+
 /// The statuses the decision job wrote to the audit log for `action` on a record, oldest first (T-0223).
 async fn audited_decisions(w: &World, action: &str, id: Uuid) -> Vec<String> {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();

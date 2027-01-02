@@ -913,6 +913,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::confirm_eos_settlement_attendance))
         .routes(routes!(eos::dismiss_eos_settlement_attendance))
         .routes(routes!(eos::hand_over_eos_settlement_attendance))
+        .routes(routes!(eos::answer_eos_settlement_month))
         .routes(routes!(eos::add_eos_settlement_remark))
         .routes(routes!(
             eos::change_eos_settlement_remark,
